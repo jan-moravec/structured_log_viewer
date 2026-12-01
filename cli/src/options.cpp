@@ -812,7 +812,7 @@ void AddTail(CLI::App &root, CommandParser &command)
         "--queue-limit",
         tail.queueLimit,
         "Bytes a tcp:// or udp:// listener queues while the parser catches up. Past it the oldest data is dropped and "
-        "counted. 0 is unbounded. The default is 16 MiB."
+        "counted. 0 is unbounded. The default is 64 MiB."
     )
         ->type_name("BYTES");
     app.add_flag("--strict", tail.strict, "Exit 4 when the parse reported errors. The default is to keep going.");

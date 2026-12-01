@@ -561,7 +561,7 @@ TEST_CASE(
     options.disableNativeWatcher = true;
     options.pollInterval = 5ms;
     options.readChunkBytes = 1024;
-    options.maxQueuedBytes = 4096;
+    options.maxQueueBytes = 4096;
     TailingBytesProducer producer(path, 10, options);
 
     // Pre-fill keeps only the last lines, so append after it has run.
@@ -594,7 +594,7 @@ TEST_CASE(
     options.disableNativeWatcher = true;
     options.pollInterval = 5ms;
     options.readChunkBytes = 1024;
-    options.maxQueuedBytes = 4096;
+    options.maxQueueBytes = 4096;
     TailingBytesProducer producer(path, 10, options);
 
     std::string collected;

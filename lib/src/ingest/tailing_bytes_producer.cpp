@@ -597,7 +597,7 @@ void TailingBytesProducerImpl::WorkerMain()
         bool queueHasRoom = false;
         {
             const std::scoped_lock lock(mMutex);
-            queueHasRoom = mReadyBuffer.size() - mReadyConsumed < mOptions.maxQueuedBytes;
+            queueHasRoom = mReadyBuffer.size() - mReadyConsumed < mOptions.maxQueueBytes;
         }
         if (IsValidHandle(mHandle) && queueHasRoom)
         {
@@ -757,7 +757,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         {
             {
                 std::unique_lock<std::mutex> lock(mMutex);
-                if (mReadyBuffer.size() - mReadyConsumed >= mOptions.maxQueuedBytes)
+                if (mReadyBuffer.size() - mReadyConsumed >= mOptions.maxQueueBytes)
                 {
                     mCv.wait_for(lock, mOptions.pollInterval, [&] {
                         return mStopRequested.load(std::memory_order_acquire);
