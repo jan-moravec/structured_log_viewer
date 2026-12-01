@@ -540,7 +540,12 @@ std::chrono::system_clock::time_point UtcTime(int year, unsigned month, unsigned
     };
 }
 
-/** @brief A stream of two batches of syslog timestamps. The clock moves from 31 December to 1 January between them. */
+/**
+ * @brief A stream of two batches of syslog timestamps. The clock moves from 31 December to 1 January between them.
+ *
+ * The key is not a name that marks a time, so the parser converts it only when a column asks for it, and with the
+ * clock the test gives it rather than the real one.
+ */
 struct NewYearStream
 {
     std::string firstBatch;
@@ -551,8 +556,8 @@ struct NewYearStream
     {
         for (std::size_t i = 0; i < CLOCK_TEST_LINES_PER_BATCH; ++i)
         {
-            firstBatch += "{\"ts\":\"Dec 31 23:59:58\"}\n";
-            secondBatch += "{\"ts\":\"Jan  1 00:00:01\"}\n";
+            firstBatch += "{\"logged\":\"Dec 31 23:59:58\"}\n";
+            secondBatch += "{\"logged\":\"Jan  1 00:00:01\"}\n";
         }
     }
 
@@ -601,7 +606,7 @@ struct TableFeedingSink final : ParseSink
 
 std::int64_t TimestampMicros(const LogData &data, std::size_t row)
 {
-    const LogValue value = test_common::ValueByName(data.Lines()[row], data.Keys(), "ts");
+    const LogValue value = test_common::ValueByName(data.Lines()[row], data.Keys(), "logged");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -632,7 +637,7 @@ TEST_CASE(
     } sink(stream);
 
     ParserOptions options;
-    options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
+    options.columns = {TimeColumn("logged", "%b %e %H:%M:%S")};
     options.clock = [&stream] { return stream.now; };
     ParseStream(*producer, *source, JsonSpec(), sink, options);
 
@@ -640,7 +645,7 @@ TEST_CASE(
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     const auto micros = [&](std::size_t row) {
-        const LogValue value = test_common::ValueByName(*lines[row], sink.Keys(), "ts");
+        const LogValue value = test_common::ValueByName(*lines[row], sink.Keys(), "logged");
         const auto *stamp = std::get_if<TimeStamp>(&value);
         REQUIRE(stamp != nullptr);
         return stamp->time_since_epoch().count();
@@ -659,8 +664,8 @@ TEST_CASE(
 
     LogConfiguration configuration;
     configuration.columns.push_back({
-        .header = "ts",
-        .keys = {"ts"},
+        .header = "logged",
+        .keys = {"logged"},
         .printFormat = "%F %H:%M:%S",
         .type = ColumnType::Time,
         .parseFormats = {"%b %e %H:%M:%S"},
