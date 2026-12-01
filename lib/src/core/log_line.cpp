@@ -82,14 +82,14 @@ loglib::CompactLogValue MakeCompactFromVariant(LineSource &source, size_t lineId
             }
             else if constexpr (std::is_same_v<T, std::string_view>)
             {
-                // MmapSlice when the view aliases stable bytes;
+                // Slice when the view aliases stable bytes;
                 // otherwise promote to owned.
                 const std::span<const char> stable = source.StableBytes();
                 if (!stable.empty() && alt.data() >= stable.data() &&
                     alt.data() + alt.size() <= stable.data() + stable.size())
                 {
                     const auto offset = static_cast<uint64_t>(alt.data() - stable.data());
-                    return loglib::CompactLogValue::MakeMmapSlice(offset, static_cast<uint32_t>(alt.size()));
+                    return loglib::CompactLogValue::MakeSlice(offset, static_cast<uint32_t>(alt.size()));
                 }
                 return PromoteToOwnedString(source, lineId, alt);
             }
@@ -221,9 +221,9 @@ std::optional<std::string_view> LogLine::PeekStringView(const loglib::CompactLog
     {
         return std::nullopt;
     }
-    if (slot.tag == loglib::CompactTag::MmapSlice)
+    if (slot.tag == loglib::CompactTag::Slice)
     {
-        const std::string_view bytes = mSource->ResolveMmapBytes(slot.payload, slot.aux, LineId());
+        const std::string_view bytes = mSource->ResolveSlice(slot.payload, slot.aux, LineId());
         if (bytes.empty() && slot.aux != 0)
         {
             return std::nullopt;
@@ -232,7 +232,7 @@ std::optional<std::string_view> LogLine::PeekStringView(const loglib::CompactLog
     }
     if (slot.tag == loglib::CompactTag::OwnedString)
     {
-        return mSource->ResolveOwnedBytes(slot.payload, slot.aux, LineId());
+        return mSource->ResolveOwned(slot.payload, slot.aux, LineId());
     }
     return std::nullopt;
 }
@@ -244,7 +244,7 @@ LogValue LogLine::GetValue(KeyId id) const
     {
         return LogValue{std::monostate{}};
     }
-    return compact->Materialise(mSource, LineId(), id);
+    return compact->ToLogValue(mSource, LineId(), id);
 }
 
 void LogLine::SetValue(KeyId id, const LogValue &value)
@@ -296,7 +296,7 @@ std::vector<std::pair<KeyId, LogValue>> LogLine::IndexedValues() const
     for (uint32_t i = 0; i < mValues.Size(); ++i)
     {
         const auto &entry = mValues.Data()[i];
-        result.emplace_back(entry.Key(), entry.Materialise(mSource, LineId(), entry.Key()));
+        result.emplace_back(entry.Key(), entry.ToLogValue(mSource, LineId(), entry.Key()));
     }
     return result;
 }

@@ -61,7 +61,7 @@ constexpr size_t STREAMING_READ_BUFFER_SIZE = 64 * 1024;
  * @brief Turns the string values that appear in the stored raw line into slices of it.
  *
  * A stream row keeps its raw line, so a value that is a substring of that line need not be stored a second time. Each
- * such OwnedString field becomes a MmapSlice field that the stream source resolves against the raw line. Values that
+ * such OwnedString field becomes a Slice field that the stream source resolves against the raw line. Values that
  * are not in the line, such as decoded escapes or text added from continuation lines, stay owned, and ownedArena is
  * rebuilt to hold only those.
  */

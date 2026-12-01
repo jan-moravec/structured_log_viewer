@@ -579,10 +579,10 @@ std::string_view LogTable::GetValueOrFormatted(size_t row, size_t column, std::s
         {
             continue;
         }
-        if (slot->tag == CompactTag::MmapSlice || slot->tag == CompactTag::OwnedString)
+        if (slot->tag == CompactTag::Slice || slot->tag == CompactTag::OwnedString)
         {
             const std::optional<std::string_view> bytes = line.PeekStringView(*slot);
-            if (slot->tag == CompactTag::MmapSlice)
+            if (slot->tag == CompactTag::Slice)
             {
                 if (!bytes.has_value())
                 {
@@ -599,7 +599,7 @@ std::string_view LogTable::GetValueOrFormatted(size_t row, size_t column, std::s
             buffer.assign(*bytes);
             return buffer;
         }
-        const LogValue value = slot->Materialise(line.Source(), line.LineId(), id);
+        const LogValue value = slot->ToLogValue(line.Source(), line.LineId(), id);
         if (std::holds_alternative<std::monostate>(value))
         {
             continue;

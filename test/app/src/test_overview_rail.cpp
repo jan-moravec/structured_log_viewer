@@ -2589,7 +2589,7 @@ private slots:
     /// hard 10 000-hit cap on the sorted-rows cache is only safe
     /// if callers can accumulate counters cheaply without the
     /// intermediate list.
-    static void TestForEachMatchingRowStreamsWithoutMaterialising()
+    static void TestForEachMatchingRowStreamsWithoutMaterializing()
     {
         LogModel model;
         QObject owner;

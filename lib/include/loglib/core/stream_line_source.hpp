@@ -40,11 +40,11 @@ class BytesProducer;
  * It keeps the text of every line, and the decoded strings of that line, in memory. Eviction drops the entries of the
  * oldest lines, which is how a streaming session stays within its retention limit.
  *
- * - Its bytes are not stable, so parsers store decoded values as OwnedString cells. A MmapSlice cell of a stream row is
+ * - Its bytes are not stable, so parsers store decoded values as OwnedString cells. A Slice cell of a stream row is
  * a slice of the raw line of the row, which the source keeps.
  * - It supports eviction.
  * - A reader-writer lock guards all state, so a parser thread can append while other threads read or evict. A view from
- *   ResolveOwnedBytes or ResolveMmapBytes is invalid once its line is evicted.
+ *   ResolveOwned or ResolveSlice is invalid once its line is evicted.
  * - Each read takes the lock on its own. A loop over many rows takes it once with a ReadBatch instead.
  */
 class StreamLineSource final : public LineSource
@@ -69,11 +69,11 @@ public:
 
     void AppendRawLine(size_t lineId, std::string &out) const override;
 
-    [[nodiscard]] std::string_view ResolveMmapBytes(
+    [[nodiscard]] std::string_view ResolveSlice(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept override;
 
-    [[nodiscard]] std::string_view ResolveOwnedBytes(
+    [[nodiscard]] std::string_view ResolveOwned(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept override;
 

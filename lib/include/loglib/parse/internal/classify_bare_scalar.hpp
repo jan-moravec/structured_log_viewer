@@ -126,7 +126,7 @@ inline bool TryParseFiniteDouble(std::string_view raw, double &outValue)
 /**
  * @brief Turns text into a compact string value.
  *
- * Text inside the file range becomes a MmapSlice and costs no copy. Other text is copied into ownedArena as an
+ * Text inside the file range becomes a Slice and costs no copy. Other text is copied into ownedArena as an
  * OwnedString. A streaming caller passes a null fileBegin to skip the range check, because comparing pointers of
  * unrelated objects is undefined. It is inline for hot paths.
  */
@@ -137,7 +137,7 @@ inline CompactLogValue MakeStringCompact(
     if (fileBegin != nullptr && sv.data() >= fileBegin && sv.data() + sv.size() <= fileBegin + fileSize)
     {
         const auto offset = static_cast<uint64_t>(sv.data() - fileBegin);
-        return CompactLogValue::MakeMmapSlice(offset, static_cast<uint32_t>(sv.size()));
+        return CompactLogValue::MakeSlice(offset, static_cast<uint32_t>(sv.size()));
     }
     const uint64_t offset = ownedArena.size();
     ownedArena.append(sv.data(), sv.size());

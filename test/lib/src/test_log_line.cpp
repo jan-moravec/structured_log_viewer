@@ -371,7 +371,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     CHECK(std::holds_alternative<std::monostate>(looseLine.GetValue(levelKey)));
 }
 
-TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from MmapSlice / OwnedString", "[log_line][enum][helpers]")
+TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
 {
     const TestLogFile testFile;
     LogData data;

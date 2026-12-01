@@ -280,7 +280,7 @@ SharedMixed MakeSharedStreamMessages(const Tier &tier)
                 const auto length = static_cast<std::uint32_t>(message.size());
                 const std::size_t lineId = source.AppendLine(std::string(PREFIX) + message + R"("})", std::string{});
                 std::vector<CompactLogValue> values;
-                values.push_back(CompactLogValue::MakeMmapSlice(PREFIX.size(), length).WithKey(messageKey));
+                values.push_back(CompactLogValue::MakeSlice(PREFIX.size(), length).WithKey(messageKey));
                 batch.lines.emplace_back(std::move(values), source, lineId);
             }
             AppendFixtureBatch(table, std::move(batch));

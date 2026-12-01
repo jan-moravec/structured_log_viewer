@@ -225,7 +225,7 @@ TEST_CASE(
 
     const CompactLogValue *msgSlot = line.FindCompact(msg);
     REQUIRE(msgSlot != nullptr);
-    CHECK(msgSlot->tag == CompactTag::MmapSlice);
+    CHECK(msgSlot->tag == CompactTag::Slice);
     CHECK(*line.PeekStringView(msg) == "plain text");
     CHECK(std::get<std::string>(line.GetValue(msg)) == "plain text");
 

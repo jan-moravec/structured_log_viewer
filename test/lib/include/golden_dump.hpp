@@ -86,7 +86,7 @@ struct ParseDump
     {
     case loglib::CompactTag::Monostate:
         return "null";
-    case loglib::CompactTag::MmapSlice:
+    case loglib::CompactTag::Slice:
         return "slice";
     case loglib::CompactTag::OwnedString:
         return "owned";

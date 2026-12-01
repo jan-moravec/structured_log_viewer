@@ -58,7 +58,7 @@ TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[Stream
     CHECK_THROWS_AS(source.RawLine(4), std::out_of_range);
 }
 
-TEST_CASE("StreamLineSource: ResolveOwnedBytes resolves per-line arenas", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[StreamLineSource]")
 {
     StreamLineSource source(std::filesystem::path("s.log"), nullptr);
 
@@ -71,33 +71,33 @@ TEST_CASE("StreamLineSource: ResolveOwnedBytes resolves per-line arenas", "[Stre
     const size_t id1 = source.AppendLine("raw 1", lineOneArena);
     const size_t id2 = source.AppendLine("raw 2", lineTwoArena);
 
-    CHECK(source.ResolveOwnedBytes(0, 5, id1) == "alpha");
-    CHECK(source.ResolveOwnedBytes(5, 4, id1) == "beta");
-    CHECK(source.ResolveOwnedBytes(0, 5, id2) == "gamma");
-    CHECK(source.ResolveOwnedBytes(5, 5, id2) == "delta");
-    CHECK(source.ResolveOwnedBytes(10, 7, id2) == "epsilon");
+    CHECK(source.ResolveOwned(0, 5, id1) == "alpha");
+    CHECK(source.ResolveOwned(5, 4, id1) == "beta");
+    CHECK(source.ResolveOwned(0, 5, id2) == "gamma");
+    CHECK(source.ResolveOwned(5, 5, id2) == "delta");
+    CHECK(source.ResolveOwned(10, 7, id2) == "epsilon");
 
     // Resolving across line boundaries is not allowed: each id has its
     // own private arena.
-    CHECK(source.ResolveOwnedBytes(0, 5, /*lineId=*/0).empty());
-    CHECK(source.ResolveOwnedBytes(0, 5, /*lineId=*/3).empty());
+    CHECK(source.ResolveOwned(0, 5, /*lineId=*/0).empty());
+    CHECK(source.ResolveOwned(0, 5, /*lineId=*/3).empty());
 
     // Out-of-range payloads return an empty view, not a partial one.
-    CHECK(source.ResolveOwnedBytes(0, 1024, id1).empty());
-    CHECK(source.ResolveOwnedBytes(lineOneArena.size(), 1, id1).empty());
+    CHECK(source.ResolveOwned(0, 1024, id1).empty());
+    CHECK(source.ResolveOwned(lineOneArena.size(), 1, id1).empty());
 }
 
-TEST_CASE("StreamLineSource: ResolveMmapBytes resolves slices of the raw line", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[StreamLineSource]")
 {
     StreamLineSource source(std::filesystem::path("s.log"), nullptr);
     const size_t id = source.AppendLine(R"({"msg":"hello"})", "");
 
-    CHECK(source.ResolveMmapBytes(8, 5, id) == "hello");
+    CHECK(source.ResolveSlice(8, 5, id) == "hello");
     CHECK_FALSE(source.SlicesOutliveRows());
 
     // A range past the end of the line, or a line that does not exist, gives an empty view and not a partial one.
-    CHECK(source.ResolveMmapBytes(8, 64, id).empty());
-    CHECK(source.ResolveMmapBytes(0, 1, id + 1).empty());
+    CHECK(source.ResolveSlice(8, 64, id).empty());
+    CHECK(source.ResolveSlice(0, 1, id + 1).empty());
 }
 
 TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk", "[StreamLineSource]")
@@ -113,8 +113,8 @@ TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk",
         const StreamLineSource::ReadBatch nested(&source);
         const StreamLineSource::ReadBatch none(nullptr);
 
-        CHECK(source.ResolveOwnedBytes(0, 7, id) == "payload");
-        CHECK(source.ResolveMmapBytes(0, 3, id) == "raw");
+        CHECK(source.ResolveOwned(0, 7, id) == "payload");
+        CHECK(source.ResolveSlice(0, 3, id) == "raw");
         CHECK(source.Size() == 1);
 
         writer = std::thread([&] {
@@ -148,14 +148,14 @@ TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[StreamLineSource
     // Surviving lines still resolve correctly (raw text + owned arena).
     CHECK(source.RawLine(3) == "c");
     CHECK(source.RawLine(4) == "d");
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/3) == "payloadC");
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/4) == "payloadD");
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/3) == "payloadC");
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/4) == "payloadD");
 
     // Evicted ids no longer resolve.
     CHECK_THROWS_AS(source.RawLine(1), std::out_of_range);
     CHECK_THROWS_AS(source.RawLine(2), std::out_of_range);
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/1).empty());
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/2).empty());
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/1).empty());
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/2).empty());
 
     // New appends continue from where the counter left off.
     const size_t e = source.AppendLine("e", "");

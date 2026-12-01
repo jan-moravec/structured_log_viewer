@@ -19,7 +19,7 @@ bool TagMatchesType(CompactTag tag, ColumnType declaredType) noexcept
     case Type::Any:
         return true;
     case Type::String:
-        return tag == Tag::MmapSlice || tag == Tag::OwnedString || tag == Tag::DictRef;
+        return tag == Tag::Slice || tag == Tag::OwnedString || tag == Tag::DictRef;
     case Type::Boolean:
         return tag == Tag::Bool;
     case Type::Integer:

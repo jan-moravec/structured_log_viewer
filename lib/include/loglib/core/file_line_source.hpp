@@ -43,7 +43,7 @@ struct MemoryStats;
 /**
  * @brief LineSource for a file that has a fixed size.
  *
- * Static parsing runs directly over the bytes, and the rows it produces resolve their MmapSlice and OwnedString cells
+ * Static parsing runs directly over the bytes, and the rows it produces resolve their Slice and OwnedString cells
  * through this source. It cannot evict lines.
  */
 class FileLineSource final : public LineSource
@@ -92,7 +92,7 @@ public:
 
     void AppendRawLine(size_t lineId, std::string &out) const override;
 
-    [[nodiscard]] std::string_view ResolveMmapBytes(
+    [[nodiscard]] std::string_view ResolveSlice(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept override;
 
@@ -101,7 +101,7 @@ public:
      *
      * Safe to call while another thread appends. The view stays valid for the life of the source.
      */
-    [[nodiscard]] std::string_view ResolveOwnedBytes(
+    [[nodiscard]] std::string_view ResolveOwned(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept override;
 

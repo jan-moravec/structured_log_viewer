@@ -45,13 +45,13 @@ std::optional<std::string_view> ExtractStringBytes(
     }
     const CompactLogValue &value = *it;
     const LineSource *source = line.Source();
-    if (value.tag == CompactTag::MmapSlice)
+    if (value.tag == CompactTag::Slice)
     {
         if (source == nullptr)
         {
             return std::nullopt;
         }
-        const std::string_view bytes = source->ResolveMmapBytes(value.payload, value.aux, line.LineId());
+        const std::string_view bytes = source->ResolveSlice(value.payload, value.aux, line.LineId());
         if (bytes.empty() && value.aux != 0)
         {
             return std::nullopt;
@@ -72,7 +72,7 @@ std::optional<std::string_view> ExtractStringBytes(
         {
             return std::nullopt;
         }
-        const std::string_view bytes = source->ResolveOwnedBytes(value.payload, value.aux, line.LineId());
+        const std::string_view bytes = source->ResolveOwned(value.payload, value.aux, line.LineId());
         if (bytes.empty() && value.aux != 0)
         {
             return std::nullopt;

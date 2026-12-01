@@ -39,8 +39,7 @@ ContinuationSpliceOutcome SpliceCrossBatchContinuation(
     {
         return ContinuationSpliceOutcome::MissingTarget;
     }
-    if (slot->tag != CompactTag::OwnedString && slot->tag != CompactTag::MmapSlice &&
-        slot->tag != CompactTag::Monostate)
+    if (slot->tag != CompactTag::OwnedString && slot->tag != CompactTag::Slice && slot->tag != CompactTag::Monostate)
     {
         return ContinuationSpliceOutcome::NonStringTarget;
     }

@@ -77,26 +77,26 @@ public:
     }
 
     /**
-     * @brief Returns the bytes of a MmapSlice cell. A file source resolves it against its mapping and a stream source
-     * against the raw line of the row.
+     * @brief Returns the bytes of a Slice cell, a slice of the source's bytes: the mapped file, or the raw line of a
+     * stream row.
      */
-    [[nodiscard]] virtual std::string_view ResolveMmapBytes(
+    [[nodiscard]] virtual std::string_view ResolveSlice(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept = 0;
 
     /** @brief Returns the bytes of an OwnedString cell. Empty if the range is not stored. */
-    [[nodiscard]] virtual std::string_view ResolveOwnedBytes(
+    [[nodiscard]] virtual std::string_view ResolveOwned(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept = 0;
 
     /**
-     * @brief The bytes a parser may point MmapSlice cells into. A file source returns its mapping, a stream source
+     * @brief The bytes a parser may point Slice cells into. A file source returns its mapping, a stream source
      * nothing.
      */
     [[nodiscard]] virtual std::span<const char> StableBytes() const noexcept = 0;
 
     /**
-     * @brief True when the bytes of a MmapSlice cell stay valid after its row is evicted. A file mapping lives as long
+     * @brief True when the bytes of a Slice cell stay valid after its row is evicted. A file mapping lives as long
      * as the source, but a stream source drops the raw line of a row together with the row, so a reader that keeps a
      * value must copy it.
      */
@@ -122,7 +122,7 @@ public:
     }
 
 protected:
-    /** @brief For a source whose MmapSlice bytes are dropped with their row. */
+    /** @brief For a source whose Slice bytes are dropped with their row. */
     explicit LineSource(bool slicesOutliveRows) noexcept
         : mSlicesOutliveRows(slicesOutliveRows)
     {

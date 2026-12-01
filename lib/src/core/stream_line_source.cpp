@@ -44,7 +44,7 @@ void StreamLineSource::AppendRawLine(size_t lineId, std::string &out) const
     out.append(mLines[IndexForLocked(lineId)]);
 }
 
-std::string_view StreamLineSource::ResolveMmapBytes(uint64_t offset, uint32_t length, size_t lineId) const noexcept
+std::string_view StreamLineSource::ResolveSlice(uint64_t offset, uint32_t length, size_t lineId) const noexcept
 {
     const auto guard = LockForRead();
     if (!LineIsLiveLocked(lineId))
@@ -61,7 +61,7 @@ std::string_view StreamLineSource::ResolveMmapBytes(uint64_t offset, uint32_t le
     return {line.data() + offset, length};
 }
 
-std::string_view StreamLineSource::ResolveOwnedBytes(uint64_t offset, uint32_t length, size_t lineId) const noexcept
+std::string_view StreamLineSource::ResolveOwned(uint64_t offset, uint32_t length, size_t lineId) const noexcept
 {
     const auto guard = LockForRead();
     if (!LineIsLiveLocked(lineId))

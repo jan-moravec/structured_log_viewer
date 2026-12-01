@@ -114,7 +114,7 @@ void InsertSorted(std::vector<loglib::CompactLogValue> &out, KeyId id, loglib::C
 }
 
 /**
- * Turns a string into a compact value. Text that lies inside the mapped file becomes a MmapSlice value with no copy.
+ * Turns a string into a compact value. Text that lies inside the mapped file becomes a Slice value with no copy.
  * Other text is appended to ownedArena and becomes an OwnedString value.
  */
 loglib::CompactLogValue MakeStringCompact(
@@ -124,7 +124,7 @@ loglib::CompactLogValue MakeStringCompact(
     if (sv.data() >= fileBegin && sv.data() + sv.size() <= fileBegin + fileSize)
     {
         const auto offset = static_cast<uint64_t>(sv.data() - fileBegin);
-        return loglib::CompactLogValue::MakeMmapSlice(offset, static_cast<uint32_t>(sv.size()));
+        return loglib::CompactLogValue::MakeSlice(offset, static_cast<uint32_t>(sv.size()));
     }
     const uint64_t offset = ownedArena.size();
     ownedArena.append(sv.data(), sv.size());

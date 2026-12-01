@@ -76,7 +76,7 @@ std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
  * typed (status codes, byte counts, ...), matching CSV's
  * bare-cell typing.
  *
- * fileBegin/fileSize enable the zero-copy MmapSlice fast
+ * fileBegin/fileSize enable the zero-copy Slice fast
  * path for static parsing; streaming callers pass nullptr/0.
  * errorOut is populated on no-match / match-limit / other
  * errors and the function returns false; the caller decides

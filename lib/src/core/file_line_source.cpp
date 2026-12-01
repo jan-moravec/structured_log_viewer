@@ -193,7 +193,7 @@ std::string_view FileLineSource::RawLineBytes(size_t lineId) const
     return bytes;
 }
 
-std::string_view FileLineSource::ResolveMmapBytes(uint64_t offset, uint32_t length, size_t /*lineId*/) const noexcept
+std::string_view FileLineSource::ResolveSlice(uint64_t offset, uint32_t length, size_t /*lineId*/) const noexcept
 {
     if (mData == nullptr || offset > mSize || offset + length > mSize)
     {
@@ -202,7 +202,7 @@ std::string_view FileLineSource::ResolveMmapBytes(uint64_t offset, uint32_t leng
     return {mData + offset, length};
 }
 
-std::string_view FileLineSource::ResolveOwnedBytes(uint64_t offset, uint32_t length, size_t /*lineId*/) const noexcept
+std::string_view FileLineSource::ResolveOwned(uint64_t offset, uint32_t length, size_t /*lineId*/) const noexcept
 {
     return mOwnedStrings->View(offset, length);
 }

@@ -148,13 +148,13 @@ public:
         }
         return {};
     }
-    [[nodiscard]] std::string_view ResolveMmapBytes(
+    [[nodiscard]] std::string_view ResolveSlice(
         std::uint64_t /*ownerId*/, std::uint32_t /*offset*/, std::size_t /*length*/
     ) const noexcept override
     {
         return {};
     }
-    [[nodiscard]] std::string_view ResolveOwnedBytes(
+    [[nodiscard]] std::string_view ResolveOwned(
         std::uint64_t /*ownerId*/, std::uint32_t /*offset*/, std::size_t /*length*/
     ) const noexcept override
     {

@@ -336,21 +336,21 @@ void RegisterAllocationBenchmark()
     RegisterSmall("Allocation footprint and string_view fast-path fraction", [input](benchmark::State &state) {
         const LogData &data = input->Get().result.data;
         std::size_t totalValues = 0;
-        std::size_t mmapSliceValues = 0;
+        std::size_t sliceValues = 0;
         std::size_t ownedStringValues = 0;
         std::size_t dictRefValues = 0;
         for (const auto _ : state)
         {
-            totalValues = mmapSliceValues = ownedStringValues = dictRefValues = 0;
+            totalValues = sliceValues = ownedStringValues = dictRefValues = 0;
             for (const LogLine &line : data.Lines())
             {
                 for (std::size_t i = 0; i < data.Keys().Size(); ++i)
                 {
                     const auto id = static_cast<KeyId>(i);
                     const CompactLogValue *compact = line.FindCompact(id);
-                    if (compact != nullptr && compact->tag == CompactTag::MmapSlice)
+                    if (compact != nullptr && compact->tag == CompactTag::Slice)
                     {
-                        ++mmapSliceValues;
+                        ++sliceValues;
                         ++totalValues;
                     }
                     else if (compact != nullptr && compact->tag == CompactTag::OwnedString)
@@ -371,19 +371,19 @@ void RegisterAllocationBenchmark()
             }
             benchmark::DoNotOptimize(totalValues);
         }
-        if (mmapSliceValues == 0)
+        if (sliceValues == 0)
         {
             Fail(state, "no value took the string_view fast path");
             return;
         }
-        const std::size_t totalStringValues = mmapSliceValues + ownedStringValues + dictRefValues;
+        const std::size_t totalStringValues = sliceValues + ownedStringValues + dictRefValues;
         state.counters["lines"] = static_cast<double>(data.Lines().size());
         state.counters["values"] = static_cast<double>(totalValues);
-        state.counters["MmapSlice"] = static_cast<double>(mmapSliceValues);
+        state.counters["Slice"] = static_cast<double>(sliceValues);
         state.counters["OwnedString"] = static_cast<double>(ownedStringValues);
         state.counters["DictRef"] = static_cast<double>(dictRefValues);
         state.counters["fast_path_fraction_pct"] =
-            100.0 * static_cast<double>(mmapSliceValues) / static_cast<double>(totalStringValues);
+            100.0 * static_cast<double>(sliceValues) / static_cast<double>(totalStringValues);
         // One vector heap allocation per line (the compact-pair vector), plus zero per owned string: those are
         // coalesced in the FileLineSource arena after the stream.
         state.counters["allocation_upper_bound"] = static_cast<double>(data.Lines().size());
