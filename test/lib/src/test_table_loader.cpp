@@ -255,7 +255,7 @@ namespace
 {
 
 /** Forwards to a TableSink and records which thread each call ran on and whether two calls overlapped. */
-class ThreadRecordingSink final : public LogParseSink
+class ThreadRecordingSink final : public ParseSink
 {
 public:
     explicit ThreadRecordingSink(LogTable &table)
@@ -357,7 +357,7 @@ namespace
 {
 
 /** Passes everything to a TableSink and keeps which time keys each batch claims to have converted. */
-class ConvertedKeysSink final : public LogParseSink
+class ConvertedKeysSink final : public ParseSink
 {
 public:
     explicit ConvertedKeysSink(LogTable &table)

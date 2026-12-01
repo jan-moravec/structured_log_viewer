@@ -21,8 +21,8 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
 #include <chrono>
@@ -141,7 +141,7 @@ struct ParseDump
 }
 
 /** @brief A sink that keeps what every batch holds, in order, as text. */
-class DumpSink final : public loglib::LogParseSink
+class DumpSink final : public loglib::ParseSink
 {
 public:
     loglib::KeyIndex &Keys() override

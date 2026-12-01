@@ -4,7 +4,7 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/table/log_table.hpp>
@@ -33,7 +33,7 @@ namespace
  * A sink with no Qt in it. It runs on the pipeline thread and passes each batch to another thread through a queue,
  * which is how a viewer receives rows.
  */
-class HandOffSink final : public LogParseSink
+class HandOffSink final : public ParseSink
 {
 public:
     explicit HandOffSink(KeyIndex &keys)

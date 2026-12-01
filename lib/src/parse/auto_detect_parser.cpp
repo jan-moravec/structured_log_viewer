@@ -122,7 +122,7 @@ AutoDetectParser::AutoDetectParser(
 {
 }
 
-void AutoDetectParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
+void AutoDetectParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions options) const
 {
     // Static files are detected from their head bytes, which are read once.
     FormatSpec detected = DetectFormat(ReadProbeHead(source.Path()), mCatalog).value_or(FormatSpec{});
@@ -132,7 +132,7 @@ void AutoDetectParser::Parse(FileLineSource &source, LogParseSink &sink, ParserO
 }
 
 void AutoDetectParser::Parse(
-    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+    BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
 ) const
 {
     // The read-ahead the caller already took comes first, then the peek, so the detector sees the head bytes that the

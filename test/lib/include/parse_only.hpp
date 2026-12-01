@@ -14,8 +14,8 @@
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_data.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
 #include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -44,7 +44,7 @@ namespace internal
 /**
  * @brief A sink that collects every batch of one parse into a single LogData. Use one sink for each parse.
  */
-class BufferingSink : public LogParseSink
+class BufferingSink : public ParseSink
 {
 public:
     /** @brief Takes ownership of the source. The line offsets arrive with the batches and are applied by TakeData. */

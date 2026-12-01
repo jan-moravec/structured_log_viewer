@@ -7,7 +7,7 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/parse/parsers/regex_parser.hpp>
@@ -370,11 +370,11 @@ TEST_CASE("RegexParser surfaces columns in pattern-source order [regex]", "[rege
 namespace
 {
 
-/// `LogParseSink` that records every emitted batch verbatim so
+/// `ParseSink` that records every emitted batch verbatim so
 /// the test can assert on `newKeys`. Owns its `KeyIndex` so the
 /// streaming parser interns into a sink-local index rather than
 /// mutating a shared one.
-struct CollectingStreamSink final : loglib::LogParseSink
+struct CollectingStreamSink final : loglib::ParseSink
 {
     loglib::KeyIndex keys;
     std::vector<loglib::RowBatch> batches;

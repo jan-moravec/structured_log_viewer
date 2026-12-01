@@ -23,8 +23,8 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
@@ -383,7 +383,7 @@ void AppendField(std::string &line, std::string_view text)
  * appeared yet holds its rows back; the run fails with that flag's
  * message once the stream ends or too many rows are waiting.
  */
-class TailSink final : public loglib::LogParseSink
+class TailSink final : public loglib::ParseSink
 {
 public:
     TailSink(

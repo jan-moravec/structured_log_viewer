@@ -9,8 +9,8 @@
 #pragma once
 
 #include "loglib/core/log_line.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
 #include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 
 #include <string>
@@ -35,7 +35,7 @@ public:
      * @brief Parses a static file. Every row refers to source and has the zero-based line number of the file as its
      * id.
      */
-    void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(FileLineSource &source, ParseSink &sink, ParserOptions options = {}) const override;
 
     /**
      * @brief Parses a live stream. Every line from the producer is stored with AppendLine, and the row refers to
@@ -44,7 +44,7 @@ public:
     void Parse(
         BytesProducer &producer,
         StreamLineSource &source,
-        LogParseSink &sink,
+        ParseSink &sink,
         ParserOptions options = {},
         std::string readAhead = {}
     ) const override;

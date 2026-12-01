@@ -5,7 +5,7 @@
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
@@ -87,7 +87,7 @@ namespace
     loglib::ParserOptions options;
     options.stopToken = stopToken;
     options.threads = 1;
-    loglib::LogParseSink &sink = *model.Sink();
+    loglib::ParseSink &sink = *model.Sink();
     loglib::JsonParser{}.Parse(*parseSource, sink, options);
 
     const bool finished = finishedSpy.count() > 0 || finishedSpy.wait(60000);

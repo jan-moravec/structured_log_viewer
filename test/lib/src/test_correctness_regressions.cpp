@@ -16,8 +16,8 @@
 #include <loglib/ingest/tailing_bytes_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/query/filter_compile.hpp>
@@ -59,7 +59,7 @@ namespace
 {
 
 /// Applies each batch to the file the way a consumer does, one flush at a time.
-class CoalescingFileSink : public LogParseSink
+class CoalescingFileSink : public ParseSink
 {
 public:
     explicit CoalescingFileSink(FileLineSource &file)
@@ -121,7 +121,7 @@ LogTable TableOf(LogData data)
     return test_common_lib::TableFromData(std::move(data), ColumnLayout{});
 }
 
-class CollectingSink : public LogParseSink
+class CollectingSink : public ParseSink
 {
 public:
     KeyIndex &Keys() override

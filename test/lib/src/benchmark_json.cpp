@@ -51,7 +51,7 @@ namespace
 
 // JsonParser::Parse adapter for RegisterStreaming. A free function rather than a ParserStreamFn global
 // to avoid bugprone-throwing-static-initialization (the std::function ctor is not noexcept).
-void JsonStream(FileLineSource &source, LogParseSink &sink, const ParserOptions &options)
+void JsonStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     JsonParser{}.Parse(source, sink, options);
 }
@@ -142,7 +142,7 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
 }
 
 // Asks for a stop after the first batch and records when the parse reports it was cancelled.
-struct LatencySink : LogParseSink
+struct LatencySink : ParseSink
 {
     KeyIndex keys;
     loglib::StopSource stop;

@@ -10,8 +10,8 @@
 #pragma once
 
 #include "loglib/core/log_line.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
 #include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/parse/regex_templates.hpp"
 
@@ -57,13 +57,13 @@ public:
     explicit RegexParser(RegexSettings settings);
 
     /** @brief Parses a static file with the pattern given to the constructor. */
-    void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(FileLineSource &source, ParseSink &sink, ParserOptions options = {}) const override;
 
     /** @brief Parses a live stream with the pattern given to the constructor. */
     void Parse(
         BytesProducer &producer,
         StreamLineSource &source,
-        LogParseSink &sink,
+        ParseSink &sink,
         ParserOptions options = {},
         std::string readAhead = {}
     ) const override;

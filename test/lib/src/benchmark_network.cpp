@@ -16,7 +16,7 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/tcp_server_producer.hpp>
 #include <loglib/ingest/udp_server_producer.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/table/log_table.hpp>

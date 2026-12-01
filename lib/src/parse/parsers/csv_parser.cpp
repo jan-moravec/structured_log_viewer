@@ -397,14 +397,14 @@ bool LooksLikeCsv(std::string_view sniffBuffer)
 }
 
 void CsvParser::Parse(
-    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+    BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
 ) const
 {
     CsvLineDecoder decoder;
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void CsvParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
+void CsvParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions options) const
 {
     const std::span<const char> bytes = source.StableBytes();
 

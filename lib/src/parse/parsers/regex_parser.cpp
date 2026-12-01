@@ -309,7 +309,7 @@ static_assert(internal::LineDecoder<RegexLineDecoder>, "RegexLineDecoder must sa
  * pipeline. Both presets behave identically for a single-batch
  * error pass, but the symmetry keeps call sites consistent.
  */
-void EmitErrorAndFinish(LogParseSink &sink, std::string_view message, bool streaming = false)
+void EmitErrorAndFinish(ParseSink &sink, std::string_view message, bool streaming = false)
 {
     sink.OnStarted();
     KeyIndex &keys = sink.Keys();
@@ -335,7 +335,7 @@ RegexParser::RegexParser(RegexSettings settings)
 }
 
 void RegexParser::Parse(
-    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+    BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
 ) const
 {
     const std::string &pattern = mPattern;
@@ -386,7 +386,7 @@ void RegexParser::Parse(
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead), columnKeys);
 }
 
-void RegexParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
+void RegexParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions options) const
 {
     // An empty pattern fails with the same error as the streaming overload.
     const std::string &pattern = mPattern;

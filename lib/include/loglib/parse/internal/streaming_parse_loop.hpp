@@ -18,7 +18,7 @@
 #include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/parse_runtime.hpp"
 #include "loglib/parse/internal/record_assembler.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
@@ -78,7 +78,7 @@ void RunStreamingParseLoopBody(
     BytesProducer &producer,
     StreamLineSource &source,
     Decoder &decoder,
-    LogParseSink &sink,
+    ParseSink &sink,
     const ParserOptions &options,
     BatchCoalescer &coalescer,
     size_t &nextLineNumber,
@@ -483,7 +483,7 @@ void RunStreamingParseLoop(
     BytesProducer &producer,
     StreamLineSource &source,
     Decoder &decoder,
-    LogParseSink &sink,
+    ParseSink &sink,
     const ParserOptions &options,
     std::string readAhead = {},
     std::span<const KeyId> declaredKeys = {}

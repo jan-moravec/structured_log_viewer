@@ -13,7 +13,7 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 
@@ -38,8 +38,8 @@
 
 using loglib::JsonParser;
 using loglib::KeyIndex;
-using loglib::LogParseSink;
 using loglib::ParserOptions;
+using loglib::ParseSink;
 using loglib::RowBatch;
 using loglib::StopSource;
 using loglib::StreamLineSource;
@@ -91,7 +91,7 @@ private:
  * key (the parser stamps it on the emitted LogLine via
  * StreamLineSource::AppendLine).
  */
-struct LatencyMeasuringSink final : LogParseSink
+struct LatencyMeasuringSink final : ParseSink
 {
     KeyIndex keys;
     std::mutex mu;

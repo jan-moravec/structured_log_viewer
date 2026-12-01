@@ -11,7 +11,7 @@
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/regex_parser.hpp>
 #include <loglib/parse/regex_templates.hpp>
@@ -65,7 +65,7 @@ StreamingFixture MakeTemplateFixture(
             test_common::RecordSchema{},
             fileName
         ),
-        .parser = [settings](FileLineSource &source, LogParseSink &sink, const ParserOptions &options) {
+        .parser = [settings](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
             RegexParser{settings}.Parse(source, sink, options);
         },
     };
@@ -217,7 +217,7 @@ StreamingFixture MakePythonTracebackFixture(
             fileName
         ),
         .parser = [guard, &extra](
-                      FileLineSource &source, LogParseSink &sink, const ParserOptions &options
+                      FileLineSource &source, ParseSink &sink, const ParserOptions &options
                   ) { RegexParser{extra.regex}.Parse(source, sink, options); },
         .keepAlive = guard,
     };
@@ -333,8 +333,7 @@ void RegisterRegexBenchmarks()
                 test_common::RecordSchema{},
                 "bench_regex_java_multiline.log"
             ),
-            .parser = [pattern,
-                       headerAnchor](FileLineSource &source, LogParseSink &sink, const ParserOptions &options) {
+            .parser = [pattern, headerAnchor](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
                 RegexParser{
                     {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = headerAnchor}
                 }.Parse(source, sink, options);

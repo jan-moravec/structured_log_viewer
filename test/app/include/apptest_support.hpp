@@ -25,7 +25,7 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/output/file_loading.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 
 #include <QAction>

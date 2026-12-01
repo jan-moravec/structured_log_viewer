@@ -6,8 +6,8 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/logfmt_parser.hpp>
 
@@ -398,7 +398,7 @@ TEST_CASE(
 namespace
 {
 
-struct CollectingStreamSink final : loglib::LogParseSink
+struct CollectingStreamSink final : loglib::ParseSink
 {
     loglib::KeyIndex keys;
     std::vector<loglib::RowBatch> batches;

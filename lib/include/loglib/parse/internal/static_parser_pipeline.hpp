@@ -19,7 +19,7 @@
 #include "loglib/parse/internal/decoded_batch.hpp"
 #include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/parse_runtime.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
@@ -77,7 +77,7 @@ ContinuationSpliceOutcome SpliceCrossBatchContinuation(
 template <LineDecoder Decoder, class MakeDecoder>
 void RunStaticParserPipelineBody(
     FileLineSource &source,
-    LogParseSink &sink,
+    ParseSink &sink,
     const ParserOptions &options,
     const MakeDecoder &makeDecoder,
     BatchCoalescer &coalescer,
@@ -450,7 +450,7 @@ void RunStaticParserPipelineBody(
 template <LineDecoder Decoder, class MakeDecoder>
 void RunStaticParserPipeline(
     FileLineSource &source,
-    LogParseSink &sink,
+    ParseSink &sink,
     const ParserOptions &options,
     const MakeDecoder &makeDecoder,
     std::span<const KeyId> declaredKeys = {}

@@ -13,7 +13,7 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/parse/parsers/logfmt_parser.hpp>
@@ -60,7 +60,7 @@ std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute
     return total.count();
 }
 
-struct CollectingSink : LogParseSink
+struct CollectingSink : ParseSink
 {
     KeyIndex keys;
     std::vector<RowBatch> batches;
@@ -553,7 +553,7 @@ struct NewYearStream
 };
 
 /** @brief Forwards every batch to a table, and moves the stream's clock after the first one. */
-struct TableFeedingSink final : LogParseSink
+struct TableFeedingSink final : ParseSink
 {
     TableFeedingSink(LogTable &tableToFeed, NewYearStream &streamToMove)
         : table(&tableToFeed), stream(&streamToMove)

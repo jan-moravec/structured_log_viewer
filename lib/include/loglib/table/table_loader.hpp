@@ -23,8 +23,8 @@
 #include "loglib/core/row_batch.hpp"
 #include "loglib/core/stop_token.hpp"
 #include "loglib/core/stream_line_source.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
 #include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/table/log_table.hpp"
 
@@ -48,7 +48,7 @@ inline constexpr std::size_t MAX_STORED_PARSE_ERRORS = 1000;
  * Use one sink for each parse. The errors of a batch are taken out of it before it is appended, so the table never
  * sees them. The table must outlive the sink and must not be used by anything else while the parse runs.
  */
-class TableSink final : public LogParseSink
+class TableSink final : public ParseSink
 {
 public:
     explicit TableSink(LogTable &table) noexcept;

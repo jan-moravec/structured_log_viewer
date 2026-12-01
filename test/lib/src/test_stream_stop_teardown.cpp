@@ -10,7 +10,7 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/internal/tailing_bytes_producer_test_access.hpp>
 #include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 
@@ -32,8 +32,8 @@
 
 using loglib::JsonParser;
 using loglib::KeyIndex;
-using loglib::LogParseSink;
 using loglib::ParserOptions;
+using loglib::ParseSink;
 using loglib::RowBatch;
 using loglib::StopSource;
 using loglib::StreamLineSource;
@@ -90,7 +90,7 @@ void Append(const std::filesystem::path &path, std::string_view text)
 
 /// Counts batches and reports `OnFinished` so we can assert clean exit.
 /// (Library tests don't link Qt, so `QtStreamingLogSink` isn't available.)
-struct CountingSink final : LogParseSink
+struct CountingSink final : ParseSink
 {
     KeyIndex keys;
     std::atomic<size_t> batchCount{0};

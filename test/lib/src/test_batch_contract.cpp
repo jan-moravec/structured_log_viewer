@@ -13,8 +13,8 @@
 #include <loglib/parse/internal/line_decoder.hpp>
 #include <loglib/parse/internal/static_parser_pipeline.hpp>
 #include <loglib/parse/internal/streaming_parse_loop.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/csv_parser.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
@@ -47,7 +47,7 @@ namespace
 {
 
 /** Keeps every batch of a parse, in order, with the number of OnStarted and OnFinished calls. */
-class RecordingSink final : public LogParseSink
+class RecordingSink final : public ParseSink
 {
 public:
     KeyIndex &Keys() override
@@ -285,7 +285,7 @@ namespace
 {
 
 /** Appends every batch to a table, like the CLI does, and remembers whether a batch made the table convert a column. */
-class AppendingSink final : public LogParseSink
+class AppendingSink final : public ParseSink
 {
 public:
     explicit AppendingSink(LogTable &table)
@@ -1259,7 +1259,7 @@ namespace
 {
 
 /** Counts the calls a driver makes, and can throw from OnBatch or OnFinished. */
-class CountingSink final : public LogParseSink
+class CountingSink final : public ParseSink
 {
 public:
     enum class ThrowFrom

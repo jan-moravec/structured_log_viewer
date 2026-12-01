@@ -15,8 +15,8 @@
 #include <loglib/config/column_layout.hpp>
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/row_batch.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/table/table_loader.hpp>
@@ -58,7 +58,7 @@ enum class TimePath
 }
 
 /** @brief A sink that forwards every call to a TableSink and nothing else. */
-class NoFeedbackSink final : public loglib::LogParseSink
+class NoFeedbackSink final : public loglib::ParseSink
 {
 public:
     explicit NoFeedbackSink(loglib::LogTable &table)

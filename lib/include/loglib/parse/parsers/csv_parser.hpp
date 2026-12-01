@@ -10,8 +10,8 @@
 #pragma once
 
 #include "loglib/core/log_line.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
 #include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 
 #include <string>
@@ -52,7 +52,7 @@ public:
      * @brief Parses a static file. The header is read first to map the columns to key ids, then the pipeline runs.
      * The decoder records the offset of the header line and emits no row for it.
      */
-    void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(FileLineSource &source, ParseSink &sink, ParserOptions options = {}) const override;
 
     /**
      * @brief Parses a live stream. The first non-blank line is the header and produces no row. The lines after it
@@ -61,7 +61,7 @@ public:
     void Parse(
         BytesProducer &producer,
         StreamLineSource &source,
-        LogParseSink &sink,
+        ParseSink &sink,
         ParserOptions options = {},
         std::string readAhead = {}
     ) const override;

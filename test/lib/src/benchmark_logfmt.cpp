@@ -7,7 +7,7 @@
 #include "common.hpp"
 
 #include <loglib/core/file_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/logfmt_parser.hpp>
 
@@ -29,7 +29,7 @@ namespace
 
 // LogfmtParser::Parse adapter for RegisterStreaming. Free function (rather than a ParserStreamFn
 // global) to avoid bugprone-throwing-static-initialization from std::function's ctor.
-void LogfmtStream(FileLineSource &source, LogParseSink &sink, const ParserOptions &options)
+void LogfmtStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     LogfmtParser{}.Parse(source, sink, options);
 }

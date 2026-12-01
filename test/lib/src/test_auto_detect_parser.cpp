@@ -7,8 +7,8 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
 #include <test_common/temp_dir.hpp>
@@ -36,8 +36,8 @@
 using loglib::AutoDetectParser;
 using loglib::BytesProducer;
 using loglib::KeyIndex;
-using loglib::LogParseSink;
 using loglib::ParserOptions;
+using loglib::ParseSink;
 using loglib::RowBatch;
 using loglib::StreamLineSource;
 using test_common::TempDir;
@@ -48,7 +48,7 @@ namespace
 
 /// Sink that counts parsed rows; format-specific decoding is tested
 /// elsewhere.
-class CollectingSink final : public LogParseSink
+class CollectingSink final : public ParseSink
 {
 public:
     KeyIndex &Keys() override

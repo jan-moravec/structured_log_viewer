@@ -3,7 +3,7 @@
 #include "bounded_batch_queue.hpp"
 
 #include <loglib/core/stop_token.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 
 #include <QObject>
 #include <QPointer>
@@ -17,7 +17,7 @@
 
 class LogModel;
 
-/// Qt adapter that forwards `loglib::LogParseSink` callbacks from a worker
+/// Qt adapter that forwards `loglib::ParseSink` callbacks from a worker
 /// thread to a `LogModel` on the GUI thread. Generation/stop-source live on
 /// the GUI thread; worker callbacks enqueue into a bounded SPSC queue and
 /// schedule a single GUI-thread drain lambda per drain epoch.
@@ -34,7 +34,7 @@ class LogModel;
 /// and posts it once. The paused buffer is bounded by the retention cap
 /// so an indefinitely-paused noisy producer cannot OOM. Pause path and
 /// bounded-queue path are disjoint.
-class QtStreamingLogSink : public QObject, public loglib::LogParseSink
+class QtStreamingLogSink : public QObject, public loglib::ParseSink
 {
     Q_OBJECT
 

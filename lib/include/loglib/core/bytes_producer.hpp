@@ -50,7 +50,7 @@ enum class SourceStatus
  * @brief Supplies bytes to the streaming parse.
  *
  * Implementations are TailingBytesProducer, TcpServerProducer, UdpServerProducer and StdinBytesProducer. The parser
- * drives and the producer supplies bytes; a producer knows nothing about LogParseSink or ParserOptions. Static files do
+ * drives and the producer supplies bytes; a producer knows nothing about ParseSink or ParserOptions. Static files do
  * not use this interface. They go through FileLineSource.
  */
 class BytesProducer

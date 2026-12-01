@@ -17,7 +17,7 @@ namespace loglib
 {
 
 class FileLineSource;
-class LogParseSink;
+class ParseSink;
 class BytesProducer;
 class StreamLineSource;
 
@@ -36,7 +36,7 @@ public:
      * @brief Parses a static file and sends the result to the sink. Rows refer to source, and their line ids are
      * zero-based line numbers of the file.
      */
-    virtual void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const = 0;
+    virtual void Parse(FileLineSource &source, ParseSink &sink, ParserOptions options = {}) const = 0;
 
     /**
      * @brief Parses a live stream from producer until it ends or options.stopToken fires. The readAhead bytes, which an
@@ -46,7 +46,7 @@ public:
     virtual void Parse(
         BytesProducer &producer,
         StreamLineSource &source,
-        LogParseSink &sink,
+        ParseSink &sink,
         ParserOptions options = {},
         std::string readAhead = {}
     ) const = 0;

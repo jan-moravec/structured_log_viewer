@@ -22,7 +22,7 @@ namespace loglib
 {
 
 class FileLineSource;
-class LogParseSink;
+class ParseSink;
 class BytesProducer;
 class StreamLineSource;
 
@@ -65,7 +65,7 @@ public:
     );
 
     /** @brief Detects the format from the start of the file and lets the matching parser handle it. */
-    void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(FileLineSource &source, ParseSink &sink, ParserOptions options = {}) const override;
 
     /**
      * @brief Detects the format of a stream and lets the matching parser handle it.
@@ -78,7 +78,7 @@ public:
     void Parse(
         BytesProducer &producer,
         StreamLineSource &source,
-        LogParseSink &sink,
+        ParseSink &sink,
         ParserOptions options = {},
         std::string readAhead = {}
     ) const override;

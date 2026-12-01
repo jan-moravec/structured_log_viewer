@@ -114,7 +114,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
         std::vector<std::vector<KeyId>> claimed;
         {
             // Every batch of the parse is recorded to see what it claims.
-            struct RecordingSink final : LogParseSink
+            struct RecordingSink final : ParseSink
             {
                 explicit RecordingSink(LogTable &table)
                     : inner(table)

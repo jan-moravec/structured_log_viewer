@@ -15,8 +15,8 @@
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/row_batch.hpp"
 #include "loglib/parse/format_detection.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
 #include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 
 #include <cstddef>
@@ -43,7 +43,7 @@ namespace loglib::fuzz
  * A row stores its strings as offsets into the source, and building a string view from them reads nothing. The sink
  * therefore folds each byte into a checksum, and ParseBytes stores the checksum where the optimizer cannot drop it.
  */
-class ReadingSink final : public LogParseSink
+class ReadingSink final : public ParseSink
 {
 public:
     KeyIndex &Keys() override

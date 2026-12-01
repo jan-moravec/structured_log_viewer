@@ -7,8 +7,8 @@
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_data.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
 #include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/parsers/csv_parser.hpp>
 #include <loglib/table/log_table.hpp>
@@ -88,7 +88,7 @@ namespace
 // Forwards batches into a `LogTable`, mirroring the GUI sink path.
 // Exercises column creation via `RowBatch::newKeys` (which the
 // value-only `BufferingSink` from `ParseFile` does not).
-struct TableSink : loglib::LogParseSink
+struct TableSink : loglib::ParseSink
 {
     loglib::LogTable *table = nullptr;
     loglib::KeyIndex &Keys() override
