@@ -159,6 +159,7 @@ add_executable(
     "src/benchmark_network.cpp"
     "src/benchmark_regex.cpp"
     "src/benchmark_session_bundle.cpp"
+    "src/benchmark_stdin.cpp"
     "src/benchmark_stream.cpp"
     "src/benchmark_table.cpp"
     "src/benchmark_time_conversion.cpp"

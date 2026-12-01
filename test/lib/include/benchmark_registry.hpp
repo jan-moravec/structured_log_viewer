@@ -19,6 +19,7 @@ void RegisterRowFilterBenchmarks();
 void RegisterLogfmtBenchmarks();
 void RegisterMemoryBenchmarks();
 void RegisterNetworkBenchmarks();
+void RegisterStdinBenchmarks();
 void RegisterRegexBenchmarks();
 void RegisterSessionBundleBenchmarks();
 void RegisterStreamBenchmarks();
