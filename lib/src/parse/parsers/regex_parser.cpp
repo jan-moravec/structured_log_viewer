@@ -334,7 +334,9 @@ RegexParser::RegexParser(RegexSettings settings)
 {
 }
 
-void RegexParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void RegexParser::Parse(
+    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+) const
 {
     const std::string &pattern = mPattern;
     if (pattern.empty())
@@ -381,7 +383,7 @@ void RegexParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOpti
 
     RegexLineDecoder decoder(compiled, columnKeys, mode, anchorPtr);
     // The named groups are interned up front, so the loop announces them as declared keys.
-    internal::RunStreamingParseLoop(source, decoder, sink, options, columnKeys);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead), columnKeys);
 }
 
 void RegexParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const

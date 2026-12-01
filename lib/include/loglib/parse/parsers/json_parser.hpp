@@ -20,6 +20,7 @@ namespace loglib
 {
 
 class FileLineSource;
+class BytesProducer;
 class StreamLineSource;
 
 /**
@@ -40,7 +41,13 @@ public:
      * @brief Parses a live stream. Every line from the producer is stored with AppendLine, and the row refers to
      * source with the id AppendLine returned, counting from 1.
      */
-    void Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(
+        BytesProducer &producer,
+        StreamLineSource &source,
+        LogParseSink &sink,
+        ParserOptions options = {},
+        std::string readAhead = {}
+    ) const override;
 };
 
 } // namespace loglib

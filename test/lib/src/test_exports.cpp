@@ -213,7 +213,7 @@ private:
 
 loglib::LogTable BuildFixtureTable(std::vector<std::string> rawLines, std::size_t rowCount, bool extraFields = false)
 {
-    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"), nullptr);
+    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"));
     for (auto &raw : rawLines)
     {
         stream->AppendLine(std::move(raw), {});
@@ -517,7 +517,7 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
 TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[exports][row_exporter]")
 {
     std::vector<std::string> raws = {"raw1", "raw2", "raw3", "raw4"};
-    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.csv"), nullptr);
+    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.csv"));
     for (auto &raw : raws)
     {
         stream->AppendLine(std::move(raw), {});
@@ -574,7 +574,7 @@ TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[expo
 TEST_CASE("exports: JSON Lines keeps a trailing .0 on whole-valued doubles", "[exports][row_exporter]")
 {
     std::vector<std::string> raws = {"row 0", "row 1", "row 2", "row 3"};
-    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"), nullptr);
+    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"));
     for (auto &raw : raws)
     {
         stream->AppendLine(std::move(raw), {});
@@ -681,7 +681,7 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
         return out;
     };
 
-    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"), nullptr);
+    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"));
     for (std::size_t i = 0; i < texts.size(); ++i)
     {
         stream->AppendLine("raw", {});
@@ -742,7 +742,7 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
 TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][row_exporter]")
 {
     const std::vector<std::string> raws = {"raw1"};
-    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.md"), nullptr);
+    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.md"));
     stream->AppendLine("raw1", {});
     auto *sourcePtr = stream.get();
 

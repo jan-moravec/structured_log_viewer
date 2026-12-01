@@ -71,7 +71,7 @@ private:
 
 loglib::LogTable BuildSparseTable()
 {
-    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("sparse.jsonl"), nullptr);
+    auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("sparse.jsonl"));
     stream->AppendLine(R"({"a":"x","c":"z"})", {});
     auto *sourcePtr = stream.get();
 

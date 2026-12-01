@@ -649,11 +649,11 @@ private slots:
         // static head is evicted atomically; the counter must
         // reflect the actual eviction count. Build the live-tail
         // rows as
-        // `LogLine`s referencing a no-producer `StreamLineSource` we
+        // `LogLine`s referencing a `StreamLineSource` we
         // wire up directly (not via the model — the model is mid-static-
         // session here).
         const size_t overflowRows = 30;
-        loglib::StreamLineSource liveTailSource(std::filesystem::path("synthetic"), nullptr);
+        loglib::StreamLineSource liveTailSource(std::filesystem::path("synthetic"));
         {
             loglib::RowBatch batch;
             batch.firstLineNumber = staticBatchRows + 1;

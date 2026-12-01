@@ -4,12 +4,18 @@
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/parse/auto_detect_parser.hpp>
+#include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parsers/csv_parser.hpp>
 #include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_parser.hpp>
+#include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/table/table_loader.hpp>
+#include <loglib/time/time_zone_context.hpp>
 
 #include <test_common/log_line_debug.hpp>
 
@@ -62,9 +68,13 @@ namespace
     return file.CreateFileLineSource();
 }
 
-[[nodiscard]] std::unique_ptr<StreamLineSource> StreamSourceOf(const std::string &bytes)
+// Parses bytes into the table as a stream read in chunks of 4 KiB.
+ParseOutcome ParseStreamInto(LogTable &table, const LogParser &parser, const std::string &bytes)
 {
-    return std::make_unique<StreamLineSource>("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, 4096));
+    InMemoryBytesProducer producer(bytes, 4096);
+    return ParseIntoTable(
+        table, parser, producer, std::make_unique<StreamLineSource>("memory.log"), ParserOptionsFor(table)
+    );
 }
 
 [[nodiscard]] std::string LineOf(const std::string &bytes, size_t index)
@@ -173,8 +183,7 @@ TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream"
         }
         {
             LogTable table;
-            const ParseOutcome outcome =
-                ParseIntoTable(table, *testCase.parser, StreamSourceOf(testCase.bytes), ParserOptionsFor(table));
+            const ParseOutcome outcome = ParseStreamInto(table, *testCase.parser, testCase.bytes);
             CHECK(outcome.linesConsumed == testCase.lines);
             CHECK(outcome.errors.size() == testCase.errors);
         }
@@ -232,9 +241,10 @@ TEST_CASE("ParseIntoTable passes on a failure and keeps the rows that arrived", 
     };
 
     LogTable table;
-    auto source = std::make_unique<StreamLineSource>("memory.log", std::make_unique<FailingProducer>());
+    auto producer = std::make_unique<FailingProducer>();
+    auto source = std::make_unique<StreamLineSource>("memory.log");
     CHECK_THROWS_AS(
-        ParseIntoTable(table, JsonParser{}, std::move(source), ParserOptionsFor(table)), std::runtime_error
+        ParseIntoTable(table, JsonParser{}, *producer, std::move(source), ParserOptionsFor(table)), std::runtime_error
     );
     CHECK(table.Data().Sources().size() == 1);
     // The record the parser still holds when it fails is dropped, so the table can hold fewer rows than were read.
@@ -317,11 +327,12 @@ TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps 
     SECTION("stream")
     {
         LogTable table;
-        auto source = StreamSourceOf(JsonRows(500));
+        InMemoryBytesProducer producer(JsonRows(500), 4096);
+        auto source = std::make_unique<StreamLineSource>("memory.log");
         StreamLineSource &sourceRef = *source;
         table.BeginStreaming(std::move(source));
         ThreadRecordingSink sink(table);
-        JsonParser{}.Parse(sourceRef, sink, ParserOptionsFor(table));
+        JsonParser{}.Parse(producer, sourceRef, sink, ParserOptionsFor(table));
         CHECK(sink.AllOn(std::this_thread::get_id()));
         CHECK_FALSE(sink.Overlapped());
         CHECK(table.RowCount() == 500);
@@ -523,19 +534,6 @@ TEST_CASE("ParserOptionsFor carries the table's columns and zone", "[table_loade
     CHECK(options.columns[0].keys == std::vector<std::string>{"ts"});
 }
 
-TEST_CASE("LiveProducer is the producer of the last stream and null for files", "[table_loader][live_producer]")
-{
-    LogTable table;
-    CHECK(table.LiveProducer() == nullptr);
-
-    const TestLogFile file("table_loader_live.jsonl");
-    ParseIntoTable(table, JsonParser{}, FileSourceOf(file, JsonRows(2)), ParserOptionsFor(table));
-    CHECK(table.LiveProducer() == nullptr);
-
-    ParseIntoTable(table, JsonParser{}, StreamSourceOf(JsonRows(2)), ParserOptionsFor(table));
-    CHECK(table.LiveProducer() != nullptr);
-}
-
 TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex after a move", "[table_loader][keys]")
 {
     // A row stores key ids only. The names come from the index of the table that owns the row, wherever the table
@@ -634,7 +632,7 @@ TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader][
     }
     SECTION("stream source")
     {
-        ParseIntoTable(table, JsonParser{}, StreamSourceOf(bytes), ParserOptionsFor(table));
+        ParseStreamInto(table, JsonParser{}, bytes);
     }
     FinishLoading(table);
     CheckLevelCells(table, levels, ROWS);
@@ -664,4 +662,81 @@ TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[ta
     ParseIntoTable(table, JsonParser{}, FileSourceOf(second, LevelRows(secondLevels, ROWS)), ParserOptionsFor(table));
     FinishLoading(table);
     CheckLevelCells(table, secondLevels, ROWS);
+}
+
+TEST_CASE("A filter reads every stream source of a table while lines are appended", "[table_loader][read_scope]")
+{
+    // Two stream sources, as when a rotated series is followed. A writer keeps appending lines to both while the
+    // filter reads rows of both, so the filter must hold the read lock of each source and not only of the last one.
+    constexpr int ROWS_PER_SOURCE = 400;
+    const auto rows = [](int first) {
+        std::string bytes;
+        for (int i = first; i < first + ROWS_PER_SOURCE; ++i)
+        {
+            bytes += R"({"msg":")" + std::string(i % 2 == 0 ? "keep-" : "drop-") + std::to_string(i) + "\"}\n";
+        }
+        return bytes;
+    };
+
+    LogTable table;
+    InMemoryBytesProducer firstProducer(rows(0), 4096);
+    auto first = std::make_unique<StreamLineSource>("first.log");
+    StreamLineSource *firstPtr = first.get();
+    ParseIntoTable(table, JsonParser{}, firstProducer, std::move(first), ParserOptionsFor(table));
+    InMemoryBytesProducer secondProducer(rows(ROWS_PER_SOURCE), 4096);
+    auto second = std::make_unique<StreamLineSource>("second.log");
+    StreamLineSource *secondPtr = second.get();
+    ParseIntoTable(table, JsonParser{}, secondProducer, std::move(second), ParserOptionsFor(table));
+    FinishLoading(table);
+    REQUIRE(table.RowCount() == 2 * ROWS_PER_SOURCE);
+    REQUIRE(table.Data().Sources().size() == 2);
+
+    const auto expression = ParseQuery("msg:keep", TimeZoneContext{});
+    REQUIRE(expression.has_value());
+    const CompiledFilterExpression compiled = CompileFilter(*expression, table);
+
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        while (!stop.load(std::memory_order_acquire))
+        {
+            static_cast<void>(firstPtr->AppendLine(R"({"msg":"late"})", std::string{}));
+            static_cast<void>(secondPtr->AppendLine(R"({"msg":"late"})", std::string{}));
+        }
+    });
+    for (int round = 0; round < 50; ++round)
+    {
+        CHECK(FilterAcceptedRows(table, compiled).size() == ROWS_PER_SOURCE);
+    }
+    stop.store(true, std::memory_order_release);
+    writer.join();
+}
+
+TEST_CASE("Detection read-ahead is parsed first and exactly once", "[table_loader][read_ahead]")
+{
+    // The caller already took the first lines, and the producer hands out the rest a few bytes at a time, so the
+    // detection peek takes several reads. Every line must reach the table once, in order.
+    constexpr int LINES = 60;
+    std::string readAhead;
+    std::string rest;
+    for (int i = 0; i < LINES; ++i)
+    {
+        (i < 3 ? readAhead : rest) += "level=info n=" + std::to_string(i) + "\n";
+    }
+    InMemoryBytesProducer producer(rest, 3);
+    LogTable table;
+    ParseIntoTable(
+        table,
+        AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0}),
+        producer,
+        std::make_unique<StreamLineSource>("memory.log"),
+        ParserOptionsFor(table),
+        readAhead
+    );
+
+    REQUIRE(table.RowCount() == LINES);
+    for (int i = 0; i < LINES; ++i)
+    {
+        const LogLine &line = table.Data().Lines()[static_cast<size_t>(i)];
+        CHECK(line.Source()->RawLine(line.LineId()) == "level=info n=" + std::to_string(i));
+    }
 }

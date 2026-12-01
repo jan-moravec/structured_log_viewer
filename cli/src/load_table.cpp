@@ -229,11 +229,11 @@ public:
             return LoadFail(ExitCode::Input, std::format("failed to attach to stdin: {}", ex.what()));
         }
 
-        auto lineSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path{"-"}, std::move(producer));
-        lineSource->UnreadBytes(std::move(peek));
+        auto lineSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path{"-"});
         try
         {
-            Parse(*format, std::move(lineSource));
+            // The peeked bytes are parsed first, then what the producer reads after them.
+            ParseStream(*format, *producer, std::move(lineSource), std::move(peek));
         }
         catch (const std::exception &ex)
         {
@@ -376,15 +376,41 @@ private:
         }
     }
 
-    template <typename Source> void Parse(const loglib::FormatSpec &format, std::unique_ptr<Source> source)
+    void Parse(const loglib::FormatSpec &format, std::unique_ptr<loglib::FileLineSource> source)
     {
         const auto parser = loglib::MakeParser(format);
-        loglib::ParseOutcome outcome = loglib::ParseIntoTable(
-            mLoaded.table,
-            *parser,
-            std::move(source),
-            MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop)
+        Collect(
+            loglib::ParseIntoTable(
+                mLoaded.table,
+                *parser,
+                std::move(source),
+                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop)
+            )
         );
+    }
+
+    void ParseStream(
+        const loglib::FormatSpec &format,
+        loglib::BytesProducer &producer,
+        std::unique_ptr<loglib::StreamLineSource> source,
+        std::string readAhead
+    )
+    {
+        const auto parser = loglib::MakeParser(format);
+        Collect(
+            loglib::ParseIntoTable(
+                mLoaded.table,
+                *parser,
+                producer,
+                std::move(source),
+                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop),
+                std::move(readAhead)
+            )
+        );
+    }
+
+    void Collect(loglib::ParseOutcome outcome)
+    {
         for (loglib::ParseError &error : outcome.errors)
         {
             mLoaded.parseErrors.push_back(std::move(error));

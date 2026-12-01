@@ -87,14 +87,13 @@ std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string
     std::ifstream in(input->file->GetFilePath(), std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     input->streamed = std::make_unique<loglib::LogTable>();
-    auto source = std::make_unique<loglib::StreamLineSource>(
-        std::filesystem::path("memory_stream"), std::make_unique<InMemoryBytesProducer>(std::move(bytes))
-    );
+    auto producer = std::make_unique<InMemoryBytesProducer>(std::move(bytes));
+    auto source = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("memory_stream"));
     loglib::StreamLineSource *parseSource = source.get();
     input->streamed->BeginStreaming(std::move(source));
     StreamSink sink;
     sink.table = input->streamed.get();
-    loglib::JsonParser{}.Parse(*parseSource, sink);
+    loglib::JsonParser{}.Parse(*producer, *parseSource, sink);
     if (input->streamed->RowCount() != rows)
     {
         throw std::runtime_error("the generated stream did not load");

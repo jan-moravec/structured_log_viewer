@@ -152,7 +152,7 @@ double RunOnce(const Payload &payload, Transport transport)
     LogTable table{ColumnLayout(configuration->columns)};
     table.SetDisplayTimeZone(TestTimeZone());
     table.SetDefaultSourceTimeZone(TestTimeZone());
-    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("network"), std::move(producer));
+    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("network"));
     StreamLineSource &source = *owned;
     table.BeginStreaming(std::move(owned));
 
@@ -163,7 +163,7 @@ double RunOnce(const Payload &payload, Transport transport)
     options.stopToken = stop.GetToken();
     options.columns = configuration->columns;
     options.defaultSourceTimeZone = table.DefaultSourceTimeZone();
-    std::thread parser([&] { LogfmtParser{}.Parse(source, sink, options); });
+    std::thread parser([&] { LogfmtParser{}.Parse(*producer, source, sink, options); });
 
     // The client connects before the timer starts.
     std::unique_ptr<test_common::TcpLogClient> tcpClient;

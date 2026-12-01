@@ -452,11 +452,12 @@ TEST_CASE(
                                 "\t\tmain.go:42 +0x0\n"
                                 "level=info msg=\"after trace\"\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const LogfmtParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -505,11 +506,12 @@ TEST_CASE(
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "\ttab-indented continuation\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const LogfmtParser parser(false);
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -531,11 +533,12 @@ TEST_CASE(
     const std::string payload = "\torphan indented at start\n"
                                 "level=info msg=\"first real record\"\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const LogfmtParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -565,11 +568,12 @@ TEST_CASE(
                                 "\torphan 5\n"
                                 "level=info msg=\"first real record\"\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const LogfmtParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -595,11 +599,12 @@ TEST_CASE(
                                 "\torphan 2\n"
                                 "\torphan 3\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const LogfmtParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -623,11 +628,12 @@ TEST_CASE("LogfmtParser streaming: final pending record commits on EOF", "[logfm
                                 "\tone continuation line\n"
                                 "\tanother one\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const LogfmtParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);

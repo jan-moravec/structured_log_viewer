@@ -78,26 +78,25 @@ TEST_CASE("TcpServerProducer: drops an oversized line and resumes after it", "[t
     CHECK(producer.DroppedByteCount() > 0);
 }
 
-TEST_CASE("TcpServerProducer: dropped bytes are visible through StreamLineSource", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: a full queue drops the oldest lines and counts them", "[tcp_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
     opts.maxQueueBytes = 256;
     auto producer = std::make_unique<TcpServerProducer>(opts);
     const uint16_t port = producer->BoundPort();
-    loglib::StreamLineSource source("tcp", std::move(producer));
-    CHECK(source.DroppedByteCount() == 0);
+    CHECK(producer->DroppedByteCount() == 0);
 
     // Nobody reads, so a later chunk finds earlier bytes in the full queue and drops them. Chunks can arrive together,
     // so keep sending until a drop shows.
     test_common::TcpLogClient client("127.0.0.1", port);
     const std::string line = "a log line that is long enough to overflow the tiny queue\n";
-    for (int i = 0; i < 5000 && source.DroppedByteCount() == 0; ++i)
+    for (int i = 0; i < 5000 && producer->DroppedByteCount() == 0; ++i)
     {
         client.SendRaw(line);
     }
 
-    CHECK(test_common::WaitUntil([&] { return source.DroppedByteCount() > 0; }));
+    CHECK(test_common::WaitUntil([&] { return producer->DroppedByteCount() > 0; }));
 }
 
 TEST_CASE("TcpServerProducer: per-session carry preserves line boundaries with two clients", "[tcp_producer][network]")

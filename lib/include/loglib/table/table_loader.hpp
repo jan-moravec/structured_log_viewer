@@ -37,6 +37,8 @@
 namespace loglib
 {
 
+class BytesProducer;
+
 /** @brief The number of parse errors a TableSink keeps. Later errors are counted and not stored. */
 inline constexpr std::size_t MAX_STORED_PARSE_ERRORS = 1000;
 
@@ -130,9 +132,18 @@ ParseOutcome ParseIntoTable(
     LogTable &table, const LogParser &parser, std::unique_ptr<FileLineSource> source, ParserOptions options
 );
 
-/** @brief Like the file overload, for a stream. The parse ends with the stream or when the stop token fires. */
+/**
+ * @brief Like the file overload, for a stream read from producer. The readAhead bytes, already taken from the producer
+ * by format detection, are parsed first. The parse ends with the stream or when the stop token fires. The caller owns
+ * the producer and keeps it alive until this returns.
+ */
 ParseOutcome ParseIntoTable(
-    LogTable &table, const LogParser &parser, std::unique_ptr<StreamLineSource> source, ParserOptions options
+    LogTable &table,
+    const LogParser &parser,
+    BytesProducer &producer,
+    std::unique_ptr<StreamLineSource> source,
+    ParserOptions options,
+    std::string readAhead = {}
 );
 
 /**

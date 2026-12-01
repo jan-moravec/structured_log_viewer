@@ -4451,10 +4451,18 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
             // Line numbers restart in every file, so a static session names the file the errors came from. A live
             // session's errors are not tied to one source.
             QString source;
-            if (const loglib::FileLineSource *file = model->Table().Data().BackFileSource();
-                file != nullptr && origin->SessionMode() == SessionMode::Static)
+            if (origin->SessionMode() == SessionMode::Static)
             {
-                source = logapp::FsPathToQString(file->Path());
+                // The file loaded last is the one whose errors these are.
+                const auto &sources = model->Table().Data().Sources();
+                for (auto it = sources.rbegin(); it != sources.rend(); ++it)
+                {
+                    if (dynamic_cast<const loglib::FileLineSource *>(it->get()) != nullptr)
+                    {
+                        source = logapp::FsPathToQString((*it)->Path());
+                        break;
+                    }
+                }
             }
             ShowParsedErrors(title, thisFileErrors, origin, source);
         }
@@ -6361,11 +6369,16 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
 
-    // Wrap the producer in a `StreamLineSource` so each `LogLine` can
-    // resolve its bytes via `LineSource::RawLine` later.
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath, std::move(source));
+    // The `StreamLineSource` keeps each line so a `LogLine` can resolve
+    // its bytes later; the model keeps the producer the worker reads.
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
     auto parserFactory = [spec = FormatSpecOf(currentSource)] { return MakeParser(spec); };
-    mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+    mModel->BeginStreaming(
+        std::shared_ptr<loglib::BytesProducer>(std::move(source)),
+        std::move(streamSource),
+        std::move(options),
+        std::move(parserFactory)
+    );
 }
 
 void MainWindow::ContinueLiveTailAfterPrefix()
@@ -6492,16 +6505,21 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
 
     loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone);
 
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath, std::move(producer));
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
+    std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
     auto parserFactory = [spec = FormatSpecOf(currentSource)] { return MakeParser(spec); };
     // The rescue path may have no initialized stream to append to.
     if (model->IsStreamingActive() || model->rowCount() > 0)
     {
-        model->AppendStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+        model->AppendStreaming(
+            std::move(sharedProducer), std::move(streamSource), std::move(options), std::move(parserFactory)
+        );
     }
     else
     {
-        model->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+        model->BeginStreaming(
+            std::move(sharedProducer), std::move(streamSource), std::move(options), std::move(parserFactory)
+        );
     }
     // Apply the captured cap after either streaming path is armed.
     if (retention > 0)
@@ -6647,12 +6665,16 @@ void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProduc
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
 
-    auto streamSource =
-        std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName), std::move(producer));
-    // Give the peeked bytes back to the source so the stream is delivered in full (peek + subsequent bytes).
-    streamSource->UnreadBytes(std::move(peek));
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
     auto parserFactory = [detected] { return loglib::MakeParser(detected); };
-    mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+    // The peeked bytes go first, so the stream is parsed in full (peek + subsequent bytes).
+    mModel->BeginStreaming(
+        std::shared_ptr<loglib::BytesProducer>(std::move(producer)),
+        std::move(streamSource),
+        std::move(options),
+        std::move(parserFactory),
+        std::move(peek)
+    );
 
     // Explain the Recent Sessions exclusion.
     statusBar()->showMessage(
@@ -6821,8 +6843,8 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
 
     // Network streams have no real filesystem path; the producer's
     // display string serves as the LineSource's opaque identity.
-    auto streamSource =
-        std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName), std::move(producer));
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
+    std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
     // Auto-detect peeks and replays initial bytes; manual formats
     // keep their pinned parser factory.
     if (autoDetect)
@@ -6835,12 +6857,16 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
                 catalog
             );
         };
-        mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+        mModel->BeginStreaming(
+            std::move(sharedProducer), std::move(streamSource), std::move(options), std::move(parserFactory)
+        );
         return;
     }
     const auto &currentSource = mSession->CurrentSource();
     auto parserFactory = [spec = FormatSpecOf(currentSource)] { return MakeParser(spec); };
-    mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+    mModel->BeginStreaming(
+        std::move(sharedProducer), std::move(streamSource), std::move(options), std::move(parserFactory)
+    );
 }
 
 void MainWindow::TogglePauseStream(bool paused)
@@ -7268,8 +7294,7 @@ std::size_t MainWindow::NetworkDroppedBytes(const LogSession *session)
     {
         return 0;
     }
-    const loglib::StreamLineSource *stream = session->Model()->Table().Data().BackStreamSource();
-    return stream != nullptr ? stream->DroppedByteCount() : 0;
+    return session->Model()->DroppedByteCount();
 }
 
 void MainWindow::UpdateStreamingStatus()

@@ -219,7 +219,7 @@ std::vector<double> RunLatencyOnce()
 
     auto tailProducer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/LINE_COUNT * 2, sourceOptions);
     TailingBytesProducer *producerPtr = tailProducer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path, std::move(tailProducer));
+    auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     LatencyMeasuringSink sink;
@@ -228,7 +228,7 @@ std::vector<double> RunLatencyOnce()
     options.stopToken = stopSource.GetToken();
 
     JsonParser parser;
-    std::thread worker([&] { parser.Parse(*streamPtr, sink, std::move(options)); });
+    std::thread worker([&] { parser.Parse(*tailProducer, *streamPtr, sink, std::move(options)); });
 
     // Open the file with the C stdio API so we can fflush per line; the C++ std::ofstream flush is buffered by the
     // streambuf even after flush() calls in some implementations. fflush(fp) issues the _write syscall

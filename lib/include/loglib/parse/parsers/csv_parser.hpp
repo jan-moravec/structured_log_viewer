@@ -21,6 +21,7 @@ namespace loglib
 {
 
 class FileLineSource;
+class BytesProducer;
 class StreamLineSource;
 
 /**
@@ -57,7 +58,13 @@ public:
      * @brief Parses a live stream. The first non-blank line is the header and produces no row. The lines after it
      * become rows.
      */
-    void Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(
+        BytesProducer &producer,
+        StreamLineSource &source,
+        LogParseSink &sink,
+        ParserOptions options = {},
+        std::string readAhead = {}
+    ) const override;
 };
 
 } // namespace loglib

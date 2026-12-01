@@ -22,6 +22,7 @@ namespace loglib
 {
 
 class FileLineSource;
+class BytesProducer;
 class StreamLineSource;
 
 /**
@@ -59,7 +60,13 @@ public:
     void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
 
     /** @brief Parses a live stream with the pattern given to the constructor. */
-    void Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(
+        BytesProducer &producer,
+        StreamLineSource &source,
+        LogParseSink &sink,
+        ParserOptions options = {},
+        std::string readAhead = {}
+    ) const override;
 
 private:
     std::string mPattern;

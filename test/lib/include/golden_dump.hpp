@@ -269,9 +269,10 @@ private:
     size_t chunkBytes
 )
 {
-    loglib::StreamLineSource source("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, chunkBytes));
+    InMemoryBytesProducer producer(bytes, chunkBytes);
+    loglib::StreamLineSource source("memory.log");
     DumpSink sink;
-    parser.Parse(source, sink, DumpOptions(timeKeys, 0, 0));
+    parser.Parse(producer, source, sink, DumpOptions(timeKeys, 0, 0));
     return sink.Text();
 }
 

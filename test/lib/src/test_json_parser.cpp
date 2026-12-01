@@ -251,8 +251,8 @@ TEST_CASE("Parse file with empty JSON object", "[json_parser]")
     CHECK(result.data.Lines()[0].IndexedValues().empty());
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-    CHECK(result.data.FrontFileSource()->RawLine(0) == "{}");
+    CHECK(result.FileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->RawLine(0) == "{}");
 }
 
 TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
@@ -264,11 +264,11 @@ TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->Path() == "memory.log");
     for (size_t i = 0; i < result.data.Lines().size(); i++)
     {
         CHECK(result.data.Lines()[i].IndexedValues().empty());
-        CHECK(result.data.FrontFileSource()->RawLine(i) == "{}");
+        CHECK(result.FileSource()->RawLine(i) == "{}");
     }
 }
 
@@ -295,8 +295,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":null})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":null})");
     }
 
     SECTION("String")
@@ -320,8 +320,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":"value"})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":"value"})");
     }
 
     SECTION("Unsigned integer")
@@ -342,8 +342,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":10000000000000000000})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":10000000000000000000})");
     }
 
     SECTION("Integer")
@@ -361,8 +361,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":-12})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":-12})");
     }
 
     SECTION("Double")
@@ -383,8 +383,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":3.14})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":3.14})");
     }
 
     SECTION("Boolean")
@@ -402,8 +402,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":true})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":true})");
     }
 }
 
@@ -442,9 +442,9 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
     CHECK(sortedKeys1[4] == "string");
     CHECK(sortedKeys1[5] == "uinteger");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
     CHECK(
-        result.data.FrontFileSource()->RawLine(0) ==
+        result.FileSource()->RawLine(0) ==
         R"({"boolean":true,"double":3.14,"integer":-12,"null":null,"string":"value","uinteger":10000000000000000000})"
     );
 }
@@ -502,7 +502,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(sortedKeys2[5] == "6");
 
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
 }
 
 TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
@@ -529,9 +529,9 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
     CHECK(sortedKeys[0] == "key1");
     CHECK(sortedKeys[1] == "key2");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == testFile.GetFilePath());
-    CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key1":"value1"})");
-    CHECK(result.data.FrontFileSource()->RawLine(1) == R"({"key2":"value2"})");
+    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
+    CHECK(result.FileSource()->RawLine(1) == R"({"key2":"value2"})");
 }
 
 TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]")
@@ -558,7 +558,7 @@ TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]"
     );
 
     REQUIRE(result.data.Sources().size() == 1);
-    const loglib::FileLineSource &file = *result.data.FrontFileSource();
+    const loglib::FileLineSource &file = *result.FileSource();
     REQUIRE(file.LineCount() == 2);
     CHECK(file.RawLine(0) == R"({"key1":"value1"})");
     CHECK(file.RawLine(1) == R"({"key2":"value2"})");
@@ -594,11 +594,11 @@ TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_p
     CHECK(sortedKeys[0] == "key1");
     CHECK(sortedKeys[1] == "key2");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-    CHECK(result.data.FrontFileSource()->LineCount() == 3);
-    CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key1":"value1"})");
-    CHECK(result.data.FrontFileSource()->RawLine(1) == "invalid json");
-    CHECK(result.data.FrontFileSource()->RawLine(2) == R"({"key2":"value2"})");
+    CHECK(result.FileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->LineCount() == 3);
+    CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
+    CHECK(result.FileSource()->RawLine(1) == "invalid json");
+    CHECK(result.FileSource()->RawLine(2) == R"({"key2":"value2"})");
 }
 
 TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[json_parser]")
@@ -629,12 +629,12 @@ TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[
     );
     REQUIRE(result.data.Sources().size() == 1);
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-    CHECK(result.data.FrontFileSource()->LineCount() == 4);
-    CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key1":"value1"})");
-    CHECK(result.data.FrontFileSource()->RawLine(1) == "invalid json 1");
-    CHECK(result.data.FrontFileSource()->RawLine(2) == R"({"key2":"value2"})");
-    CHECK(result.data.FrontFileSource()->RawLine(3) == "invalid json 2");
+    CHECK(result.FileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->LineCount() == 4);
+    CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
+    CHECK(result.FileSource()->RawLine(1) == "invalid json 1");
+    CHECK(result.FileSource()->RawLine(2) == R"({"key2":"value2"})");
+    CHECK(result.FileSource()->RawLine(3) == "invalid json 2");
 }
 
 TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
@@ -1068,7 +1068,7 @@ TEST_CASE(
     // The FileLineSource-side offset table should record one entry per consumed line including
     // every blank line; otherwise RawLine(absoluteLineNumber) would skew when the GUI later
     // double-clicks a row to open the source line.
-    const FileLineSource &file = *result.data.FrontFileSource();
+    const FileLineSource &file = *result.FileSource();
     CHECK(file.LineCount() == 110);
 
     // Spot-check that a specific empty-line index round-trips to an empty string and that
@@ -1259,11 +1259,12 @@ TEST_CASE(
                                 R"({"k":"three","n":3})"
                                 "\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const JsonParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -1318,11 +1319,12 @@ TEST_CASE(
                                 R"({"k":"second"})"
                                 "\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
     const JsonParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 

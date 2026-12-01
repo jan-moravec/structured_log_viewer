@@ -172,17 +172,21 @@ public:
     /// defaults to `JsonParser` for back-compat with unported callers.
     using LogParserFactory = std::function<std::unique_ptr<loglib::LogParser>()>;
 
-    /// Live-tail entry point. Takes ownership of @p source, arms the
-    /// sink, and spawns a parser worker from @p parserFactory (empty
-    /// = `JsonParser`). Teardown order: producer Stop → parser stop
-    /// token → worker join → sink drain. Both stop signals are
+    /// Live-tail entry point. Takes ownership of @p source, keeps
+    /// @p producer for the session, arms the sink, and spawns a parser
+    /// worker from @p parserFactory (empty = `JsonParser`) that reads
+    /// @p producer, starting with @p readAhead (bytes format detection
+    /// already took from it). Teardown order: producer Stop → parser
+    /// stop token → worker join → sink drain. Both stop signals are
     /// required — the parser token alone cannot unblock a worker
     /// parked on I/O. `options.stopToken` is overwritten with the
     /// sink's token before the worker captures it.
     loglib::StopToken BeginStreaming(
+        std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
         loglib::ParserOptions options,
-        LogParserFactory parserFactory = {}
+        LogParserFactory parserFactory = {},
+        std::string readAhead = {}
     );
 
     /// Append a live-tail source without resetting existing rows or
@@ -190,10 +194,17 @@ public:
     /// leaves the retention cap unchanged. Applying a cap afterward
     /// may evict rows from an unbounded historical prefix.
     loglib::StopToken AppendStreaming(
+        std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
         loglib::ParserOptions options,
-        LogParserFactory parserFactory = {}
+        LogParserFactory parserFactory = {},
+        std::string readAhead = {}
     );
+
+    /// Bytes the live producer dropped so far, kept after the stream
+    /// stops until `Reset()`. Zero for files and producers that never
+    /// drop.
+    [[nodiscard]] std::size_t DroppedByteCount() const noexcept;
 
     /// Test-only: install @p source and arm the sink without spawning a
     /// worker. Pair with `EndStreaming(...)` or `Reset()`.
@@ -445,6 +456,11 @@ private:
 
     /// Future for the active parse worker.
     QFutureWatcher<void> *mStreamingWatcher = nullptr;
+
+    /// Producer of the live session. The worker reads through it while
+    /// the GUI thread may stop it, so both hold a reference. Kept after
+    /// a stop so its counters stay readable; dropped by `Reset()`.
+    std::shared_ptr<loglib::BytesProducer> mProducer;
 
     /// Producer of the active session, or nullptr.
     [[nodiscard]] loglib::BytesProducer *ActiveProducer() noexcept;

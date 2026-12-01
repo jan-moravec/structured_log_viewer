@@ -617,10 +617,12 @@ static_assert(internal::LineDecoder<JsonLineDecoder>, "JsonLineDecoder must sati
 
 } // namespace
 
-void JsonParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void JsonParser::Parse(
+    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+) const
 {
     JsonLineDecoder decoder;
-    internal::RunStreamingParseLoop(source, decoder, sink, options);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
 void JsonParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const

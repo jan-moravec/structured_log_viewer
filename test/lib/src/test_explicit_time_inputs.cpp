@@ -293,27 +293,16 @@ TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only",
     CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
 }
 
-TEST_CASE("StreamLineSource hands unread bytes back in front of the producer's bytes", "[explicit_time_inputs]")
+TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes", "[explicit_time_inputs]")
 {
-    StreamLineSource source(
-        std::filesystem::path("unread.log"), std::make_unique<InMemoryBytesProducer>("{\"n\":3}\n")
-    );
-
-    SECTION("TakeUnreadBytes returns them in order and empties them")
-    {
-        source.UnreadBytes("second");
-        source.UnreadBytes("first-");
-        CHECK(source.TakeUnreadBytes() == "first-second");
-        CHECK(source.TakeUnreadBytes().empty());
-    }
+    InMemoryBytesProducer producer("{\"n\":3}\n");
+    StreamLineSource source(std::filesystem::path("unread.log"));
+    const std::string readAhead = "{\"n\":1}\n{\"n\":2}\n";
 
     SECTION("A parse processes them before the producer's bytes")
     {
-        source.UnreadBytes("{\"n\":2}\n");
-        source.UnreadBytes("{\"n\":1}\n");
-
         CollectingSink sink;
-        JsonParser{}.Parse(source, sink, ParserOptions{});
+        JsonParser{}.Parse(producer, source, sink, ParserOptions{}, readAhead);
         REQUIRE(sink.finished);
         REQUIRE(sink.Errors().empty());
 
@@ -326,16 +315,13 @@ TEST_CASE("StreamLineSource hands unread bytes back in front of the producer's b
             REQUIRE(number != nullptr);
             CHECK(*number == static_cast<std::int64_t>(i + 1));
         }
-        CHECK(source.TakeUnreadBytes().empty());
     }
 
-    SECTION("AutoDetectParser keeps the bytes the caller gave back")
+    SECTION("AutoDetectParser keeps the read-ahead it was given")
     {
-        source.UnreadBytes("{\"n\":2}\n");
-        source.UnreadBytes("{\"n\":1}\n");
-
         CollectingSink sink;
-        AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0}).Parse(source, sink, ParserOptions{});
+        AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0})
+            .Parse(producer, source, sink, ParserOptions{}, readAhead);
         REQUIRE(sink.finished);
 
         const auto lines = sink.Lines();
@@ -355,9 +341,10 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
                                 "\ttab-indented continuation\n";
 
     const auto rowCount = [&payload](const LogParser &parser) {
-        StreamLineSource source(std::filesystem::path("logfmt.log"), std::make_unique<InMemoryBytesProducer>(payload));
+        InMemoryBytesProducer producer(payload);
+        StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
-        parser.Parse(source, sink, ParserOptions{});
+        parser.Parse(producer, source, sink, ParserOptions{});
         REQUIRE(sink.finished);
         return sink.Lines().size();
     };
@@ -399,9 +386,10 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
 
     const RegexParser parser{restored.format.regex};
-    StreamLineSource source(std::filesystem::path("regex.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
     REQUIRE(sink.finished);
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);
@@ -551,13 +539,10 @@ struct NewYearStream
         }
     }
 
-    [[nodiscard]] std::unique_ptr<StreamLineSource> MakeSource() const
+    /** @brief Each read returns one batch worth of lines, so the loop flushes between them. */
+    [[nodiscard]] std::unique_ptr<InMemoryBytesProducer> MakeProducer() const
     {
-        // Each read returns one batch worth of lines, so the loop flushes between them.
-        return std::make_unique<StreamLineSource>(
-            std::filesystem::path("new_year.log"),
-            std::make_unique<InMemoryBytesProducer>(firstBatch + secondBatch, firstBatch.size())
-        );
+        return std::make_unique<InMemoryBytesProducer>(firstBatch + secondBatch, firstBatch.size());
     }
 
     /** @brief Moves the clock past midnight once the first batch has reached the sink. */
@@ -612,7 +597,8 @@ TEST_CASE(
 )
 {
     NewYearStream stream;
-    auto source = stream.MakeSource();
+    const auto producer = stream.MakeProducer();
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("new_year.log"));
 
     struct MovingSink : CollectingSink
     {
@@ -631,7 +617,7 @@ TEST_CASE(
     ParserOptions options;
     options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
     options.clock = [&stream] { return stream.now; };
-    JsonParser{}.Parse(*source, sink, options);
+    JsonParser{}.Parse(*producer, *source, sink, options);
 
     REQUIRE(sink.batches.size() >= 2);
     const auto lines = sink.Lines();
@@ -651,7 +637,8 @@ TEST_CASE(
 )
 {
     NewYearStream stream;
-    auto source = stream.MakeSource();
+    const auto producer = stream.MakeProducer();
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("new_year.log"));
 
     LogConfiguration configuration;
     configuration.columns.push_back({
@@ -667,7 +654,7 @@ TEST_CASE(
     table.BeginStreaming(std::move(source));
 
     TableFeedingSink sink(table, stream);
-    JsonParser{}.Parse(*sourcePtr, sink, ParserOptions{});
+    JsonParser{}.Parse(*producer, *sourcePtr, sink, ParserOptions{});
 
     REQUIRE(sink.batches >= 2);
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);

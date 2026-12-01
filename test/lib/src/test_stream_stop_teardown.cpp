@@ -144,7 +144,7 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
 
     auto producer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/100, TestOptions());
     TailingBytesProducer *producerPtr = producer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path, std::move(producer));
+    auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     CountingSink sink;
@@ -155,7 +155,7 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
     // Drive the parser worker on a dedicated thread (mirrors
     // `LogModel::BeginStreaming`'s `QtConcurrent::run` without Qt).
     JsonParser parser;
-    std::thread worker([&] { parser.Parse(*streamPtr, sink, std::move(options)); });
+    std::thread worker([&] { parser.Parse(*producer, *streamPtr, sink, std::move(options)); });
 
     // Let the worker drain pre-fill and park in WaitForBytes so we measure the typical idle path (Stop is correct
     // either way). Two passes of the producer mean its pre-fill is queued and the parser has had them to read.
@@ -201,7 +201,7 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
 
     auto producer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/2000, TestOptions());
     TailingBytesProducer *producerPtr = producer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path, std::move(producer));
+    auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     CountingSink sink;
@@ -210,7 +210,7 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
     options.stopToken = stopSource.GetToken();
 
     JsonParser parser;
-    std::thread worker([&] { parser.Parse(*streamPtr, sink, std::move(options)); });
+    std::thread worker([&] { parser.Parse(*producer, *streamPtr, sink, std::move(options)); });
 
     // Stop ASAP so we hit the worker mid-decode. Waiting for OnStarted means we do not measure setup time.
     REQUIRE(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }));

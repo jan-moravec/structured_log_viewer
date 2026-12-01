@@ -473,14 +473,7 @@ void LogTable::MoveColumn(size_t srcIndex, size_t destIndex)
 
 void LogTable::ReserveLineOffsets(size_t count)
 {
-    if (count == 0)
-    {
-        return;
-    }
-    if (FileLineSource *fileSource = mData.FrontFileSource(); fileSource != nullptr)
-    {
-        fileSource->ReserveLineOffsets(count);
-    }
+    mData.ReserveLineOffsets(count);
 }
 
 std::string LogTable::GetHeader(size_t column) const
@@ -620,18 +613,30 @@ size_t LogTable::RowCount() const
     return mData.Lines().size();
 }
 
-BytesProducer *LogTable::LiveProducer() noexcept
-{
-    if (StreamLineSource *streamSource = mData.BackStreamSource(); streamSource != nullptr)
-    {
-        return streamSource->Producer();
-    }
-    return nullptr;
-}
-
 const LogData &LogTable::Data() const noexcept
 {
     return mData;
+}
+
+LogTable::StreamReadScope::~StreamReadScope()
+{
+    while (!mBatches.empty())
+    {
+        mBatches.pop_back();
+    }
+}
+
+LogTable::StreamReadScope LogTable::LockStreamsForReading() const
+{
+    StreamReadScope scope;
+    for (const auto &source : mData.Sources())
+    {
+        if (const auto *stream = dynamic_cast<const StreamLineSource *>(source.get()); stream != nullptr)
+        {
+            scope.mBatches.push_back(std::make_unique<StreamLineSource::ReadBatch>(stream));
+        }
+    }
+    return scope;
 }
 
 void LogTable::EvictPrefixRows(size_t count)

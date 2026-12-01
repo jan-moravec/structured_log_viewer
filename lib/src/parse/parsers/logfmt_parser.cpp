@@ -481,10 +481,12 @@ LogfmtParser::LogfmtParser(bool multiline) noexcept
 {
 }
 
-void LogfmtParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void LogfmtParser::Parse(
+    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+) const
 {
     LogfmtLineDecoder decoder(mMultiline);
-    internal::RunStreamingParseLoop(source, decoder, sink, options);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
 void LogfmtParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const

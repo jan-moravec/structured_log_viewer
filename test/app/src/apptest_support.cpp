@@ -539,7 +539,7 @@ int ColumnByHeader(const LogModel &model, const QString &header)
 
 loglib::StreamLineSource &BeginSyntheticStreamSession(LogModel &model)
 {
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("synthetic"), nullptr);
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("synthetic"));
     loglib::StreamLineSource *streamPtr = streamSource.get();
     static_cast<void>(model.BeginStreamingForSyncTest(std::move(streamSource)));
     return *streamPtr;

@@ -18,6 +18,7 @@ namespace loglib
 
 class FileLineSource;
 class LogParseSink;
+class BytesProducer;
 class StreamLineSource;
 
 /**
@@ -38,10 +39,17 @@ public:
     virtual void Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options = {}) const = 0;
 
     /**
-     * @brief Parses a live stream until it ends or options.stopToken fires. Rows refer to source, and their line ids
-     * are the ones AppendLine assigned, starting at 1.
+     * @brief Parses a live stream from producer until it ends or options.stopToken fires. The readAhead bytes, which an
+     * earlier stage such as format detection already took from the producer, are parsed first. Rows refer to source,
+     * and their line ids are the ones AppendLine assigned, starting at 1. The caller owns the producer.
      */
-    virtual void Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options = {}) const = 0;
+    virtual void Parse(
+        BytesProducer &producer,
+        StreamLineSource &source,
+        LogParseSink &sink,
+        ParserOptions options = {},
+        std::string readAhead = {}
+    ) const = 0;
 };
 
 } // namespace loglib

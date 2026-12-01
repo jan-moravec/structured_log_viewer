@@ -222,7 +222,7 @@ void RunLookupBenchmark(benchmark::State &state, std::span<const LogLine> lines,
 // Rows that came from a StreamLineSource. Their strings sit in the source, behind its lock, and not in a mapped file.
 struct StreamRows
 {
-    StreamLineSource source{std::filesystem::path("bench_stream_rows"), nullptr};
+    StreamLineSource source{std::filesystem::path("bench_stream_rows")};
     std::vector<LogLine> lines;
     std::array<KeyId, 5> keyIds{};
 };

@@ -109,6 +109,7 @@ public:
     // The rows point into the source, so it lives as long as the sink and is declared first. The batches are destroyed
     // before it.
     std::unique_ptr<FileLineSource> fileSource;
+    std::unique_ptr<BytesProducer> streamProducer;
     std::unique_ptr<StreamLineSource> streamSource;
     std::vector<RowBatch> batches;
     int started = 0;
@@ -145,9 +146,9 @@ void ParseAsStream(
     const ParserOptions &options = {}
 )
 {
-    sink.streamSource =
-        std::make_unique<StreamLineSource>("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, chunkSize));
-    parser.Parse(*sink.streamSource, sink, options);
+    sink.streamProducer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
+    sink.streamSource = std::make_unique<StreamLineSource>("memory.log");
+    parser.Parse(*sink.streamProducer, *sink.streamSource, sink, options);
 }
 
 } // namespace
@@ -887,13 +888,13 @@ struct TableText
 
 [[nodiscard]] TableText TableFromStream(const LogParser &parser, const std::string &bytes, std::size_t chunkSize)
 {
-    auto source =
-        std::make_unique<StreamLineSource>("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, chunkSize));
+    auto producer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
+    auto source = std::make_unique<StreamLineSource>("memory.log");
     StreamLineSource *sourcePtr = source.get();
     LogTable table;
     table.BeginStreaming(std::move(source));
     AppendingSink sink(table);
-    parser.Parse(*sourcePtr, sink, ParserOptions{});
+    parser.Parse(*producer, *sourcePtr, sink, ParserOptions{});
     static_cast<void>(table.FinalizeAutoDetection());
     return DescribeTable(table);
 }
@@ -1438,11 +1439,10 @@ private:
 
 template <class Exception> void RunStreamWithThrowingDecoder(CountingSink &sink, Exception exception)
 {
-    StreamLineSource source(
-        "memory.log", std::make_unique<InMemoryBytesProducer>("one\ntwo\nthree\nboom\nfive\nsix\n", 4)
-    );
+    InMemoryBytesProducer producer("one\ntwo\nthree\nboom\nfive\nsix\n", 4);
+    StreamLineSource source("memory.log");
     ThrowingLineDecoder<Exception> decoder(std::move(exception));
-    internal::RunStreamingParseLoop(source, decoder, sink, ParserOptions{});
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, ParserOptions{});
 }
 
 void CheckFinishedWithFailureError(const CountingSink &sink, const std::string &what)
@@ -1573,12 +1573,13 @@ TEST_CASE("A failed parse still delivers the record that was open", "[batch_cont
     }
     SECTION("the streaming driver")
     {
-        StreamLineSource source(
-            "memory.log", std::make_unique<InMemoryBytesProducer>("head\n  more\nboom\nlater\n", 4)
-        );
+        InMemoryBytesProducer producer("head\n  more\nboom\nlater\n", 4);
+        StreamLineSource source("memory.log");
         OpenRecordDecoder decoder;
         CountingSink sink;
-        CHECK_THROWS_WITH(internal::RunStreamingParseLoop(source, decoder, sink, ParserOptions{}), "producer failed");
+        CHECK_THROWS_WITH(
+            internal::RunStreamingParseLoop(producer, source, decoder, sink, ParserOptions{}), "producer failed"
+        );
         CheckFinishedWithFailureError(sink, "producer failed");
         CHECK(CountRows(sink) == 1);
     }
@@ -1614,10 +1615,11 @@ TEST_CASE("A sink that threw is not called again", "[batch_contract][failure]")
         {
             bytes += "line " + std::to_string(i) + "\n";
         }
-        StreamLineSource source("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, 4096));
+        InMemoryBytesProducer producer(bytes, 4096);
+        StreamLineSource source("memory.log");
         ThrowingLineDecoder<std::runtime_error> decoder(std::runtime_error("unused"));
         // 250 rows make a batch, so the second batch throws on the sink's second call.
-        CHECK_THROWS_AS(internal::RunStreamingParseLoop(source, decoder, sink, ParserOptions{}), BrokenPipe);
+        CHECK_THROWS_AS(internal::RunStreamingParseLoop(producer, source, decoder, sink, ParserOptions{}), BrokenPipe);
         CHECK(sink.batchCalls == 2);
         CHECK(sink.finishedCalls == 0);
     }
@@ -1648,9 +1650,10 @@ TEST_CASE("A sink that threw is not called again", "[batch_contract][failure]")
     SECTION("from OnFinished")
     {
         CountingSink sink(CountingSink::ThrowFrom::OnFinished);
-        StreamLineSource source("memory.log", std::make_unique<InMemoryBytesProducer>("one\ntwo\n", 4));
+        InMemoryBytesProducer producer("one\ntwo\n", 4);
+        StreamLineSource source("memory.log");
         ThrowingLineDecoder<std::runtime_error> decoder(std::runtime_error("unused"));
-        CHECK_THROWS_AS(internal::RunStreamingParseLoop(source, decoder, sink, ParserOptions{}), BrokenPipe);
+        CHECK_THROWS_AS(internal::RunStreamingParseLoop(producer, source, decoder, sink, ParserOptions{}), BrokenPipe);
         CHECK(sink.finishedCalls == 1);
         CHECK(sink.batchCalls >= 1);
     }
@@ -1758,10 +1761,12 @@ TEST_CASE("A producer that throws while streaming still finishes the sink once",
     {
         CAPTURE(chunk);
         RecordingSink sink;
-        sink.streamSource =
-            std::make_unique<StreamLineSource>("memory.log", std::make_unique<ThrowingProducer>(bytes, failAt, chunk));
+        sink.streamProducer = std::make_unique<ThrowingProducer>(bytes, failAt, chunk);
+        sink.streamSource = std::make_unique<StreamLineSource>("memory.log");
 
-        CHECK_THROWS_AS(JsonParser{}.Parse(*sink.streamSource, sink, ParserOptions{}), std::runtime_error);
+        CHECK_THROWS_AS(
+            JsonParser{}.Parse(*sink.streamProducer, *sink.streamSource, sink, ParserOptions{}), std::runtime_error
+        );
         CHECK(sink.started == 1);
         CHECK(sink.finished == 1);
         // Every complete line read before the failure reached the sink, and nothing after it.

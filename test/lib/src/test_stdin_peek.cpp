@@ -170,7 +170,7 @@ TEST_CASE("StdinPeek stops at the timeout when the producer is silent", "[StdinP
 
 TEST_CASE("StdinPeek bytes and a file head give the same detection for the same content", "[StdinPeek]")
 {
-    // The stdin path drives its format decision through the peek -> DetectFormat -> UnreadBytes handshake. File-backed
+    // The stdin path drives its format decision through the peek -> DetectFormat -> read-ahead handshake. File-backed
     // opens run DetectFormat on the head of the file. Assert both reach the same verdict for identical bytes.
     struct Sample
     {

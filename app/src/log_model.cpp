@@ -189,6 +189,8 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
         beginResetModel();
 
         mLogTable.Reset();
+        // The worker has joined, so nothing reads through the producer any more.
+        mProducer.reset();
         mErrorCount = 0;
         mStreamingErrors.clear();
         mLastReportedShutdownDropCount = 0;
@@ -232,6 +234,8 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
 void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
 {
     beginResetModel();
+    // A new session starts without the previous producer; a live stream sets its own after this.
+    mProducer.reset();
 
     // FileLineSource fast path: pre-reserve per-line offsets to keep
     // per-batch inserts amortised O(1). No-op for stream sources.
@@ -281,9 +285,13 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
 
 loglib::BytesProducer *LogModel::ActiveProducer() noexcept
 {
-    // An appended live tail follows static sources, so the table gives the back stream. Teardown must stop its
-    // producer before resetting the table or an I/O-blocked worker may not unblock.
-    return mLogTable.LiveProducer();
+    // Teardown must stop the producer before resetting the table or an I/O-blocked worker may not unblock.
+    return mProducer.get();
+}
+
+std::size_t LogModel::DroppedByteCount() const noexcept
+{
+    return mProducer ? mProducer->DroppedByteCount() : 0;
 }
 
 namespace
@@ -388,7 +396,11 @@ loglib::StopToken LogModel::AppendStreaming(
 }
 
 loglib::StopToken LogModel::AppendStreaming(
-    std::unique_ptr<loglib::StreamLineSource> source, loglib::ParserOptions options, LogParserFactory parserFactory
+    std::shared_ptr<loglib::BytesProducer> producer,
+    std::unique_ptr<loglib::StreamLineSource> source,
+    loglib::ParserOptions options,
+    LogParserFactory parserFactory,
+    std::string readAhead
 )
 {
     Q_ASSERT(source);
@@ -404,6 +416,7 @@ loglib::StopToken LogModel::AppendStreaming(
 
     // Preserve the static prefix while appending the tail.
     mLogTable.AppendStreaming(std::move(source));
+    mProducer = std::move(producer);
 
     PrewarmCanonicalLocatorCache();
 
@@ -415,7 +428,7 @@ loglib::StopToken LogModel::AppendStreaming(
     // Producer callbacks run off-thread. Queue them to the model's
     // thread and use `QPointer` to tolerate destruction in transit.
     const QPointer<LogModel> self(this);
-    if (loglib::BytesProducer *producer = streamSourcePtr->Producer(); producer != nullptr)
+    if (loglib::BytesProducer *producer = mProducer.get(); producer != nullptr)
     {
         producer->SetRotationCallback([self]() {
             if (!self)
@@ -453,12 +466,21 @@ loglib::StopToken LogModel::AppendStreaming(
 
     const QFuture<void> future = QtConcurrent::run([sinkForWorker,
                                                     streamSourcePtr,
+                                                    producerForWorker = mProducer,
                                                     capturedOptions = std::move(options),
-                                                    capturedFactory = std::move(parserFactory)]() mutable {
+                                                    capturedFactory = std::move(parserFactory),
+                                                    capturedReadAhead = std::move(readAhead)]() mutable {
         RunParserWorkerWithBoundary(sinkForWorker, [&] {
             const std::unique_ptr<loglib::LogParser> parser = capturedFactory();
             Q_ASSERT(parser);
-            parser->Parse(*streamSourcePtr, *sinkForWorker, std::move(capturedOptions));
+            Q_ASSERT(producerForWorker);
+            parser->Parse(
+                *producerForWorker,
+                *streamSourcePtr,
+                *sinkForWorker,
+                std::move(capturedOptions),
+                std::move(capturedReadAhead)
+            );
         });
     });
 
@@ -467,7 +489,11 @@ loglib::StopToken LogModel::AppendStreaming(
 }
 
 loglib::StopToken LogModel::BeginStreaming(
-    std::unique_ptr<loglib::StreamLineSource> source, loglib::ParserOptions options, LogParserFactory parserFactory
+    std::shared_ptr<loglib::BytesProducer> producer,
+    std::unique_ptr<loglib::StreamLineSource> source,
+    loglib::ParserOptions options,
+    LogParserFactory parserFactory,
+    std::string readAhead
 )
 {
     Q_ASSERT(source);
@@ -482,6 +508,7 @@ loglib::StopToken LogModel::BeginStreaming(
     QtStreamingLogSink *sinkForWorker = mSink;
     loglib::StreamLineSource *streamSourcePtr = source.get();
     BeginStreamingShared(std::move(source));
+    mProducer = std::move(producer);
 
     // Arm the sink + apply retention BEFORE wiring producer callbacks
     // so a synchronous status replay lands on a fully-initialised model.
@@ -502,7 +529,7 @@ loglib::StopToken LogModel::BeginStreaming(
     // the producer thread; re-emit queued so the GUI sees them on the
     // model's thread. `QPointer` handles destruction mid-hop.
     const QPointer<LogModel> self(this);
-    if (loglib::BytesProducer *producer = streamSourcePtr->Producer(); producer != nullptr)
+    if (loglib::BytesProducer *producer = mProducer.get(); producer != nullptr)
     {
         producer->SetRotationCallback([self]() {
             if (!self)
@@ -540,12 +567,21 @@ loglib::StopToken LogModel::BeginStreaming(
 
     const QFuture<void> future = QtConcurrent::run([sinkForWorker,
                                                     streamSourcePtr,
+                                                    producerForWorker = mProducer,
                                                     capturedOptions = std::move(options),
-                                                    capturedFactory = std::move(parserFactory)]() mutable {
+                                                    capturedFactory = std::move(parserFactory),
+                                                    capturedReadAhead = std::move(readAhead)]() mutable {
         RunParserWorkerWithBoundary(sinkForWorker, [&] {
             const std::unique_ptr<loglib::LogParser> parser = capturedFactory();
             Q_ASSERT(parser);
-            parser->Parse(*streamSourcePtr, *sinkForWorker, std::move(capturedOptions));
+            Q_ASSERT(producerForWorker);
+            parser->Parse(
+                *producerForWorker,
+                *streamSourcePtr,
+                *sinkForWorker,
+                std::move(capturedOptions),
+                std::move(capturedReadAhead)
+            );
         });
     });
 

@@ -1000,7 +1000,8 @@ ExitCode RunTail(
                 );
             });
     }
-    auto source = std::make_unique<loglib::StreamLineSource>(live->displayName, std::move(live->producer));
+    // The producer stays here for the whole parse; the table keeps only the lines.
+    auto source = std::make_unique<loglib::StreamLineSource>(live->displayName);
     loglib::StreamLineSource *rawSource = source.get();
     table.SetDisplayTimeZone(runtime.timeZone);
     table.SetDefaultSourceTimeZone(runtime.timeZone);
@@ -1017,12 +1018,12 @@ ExitCode RunTail(
     watcher.Attach(producer);
 
     loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
-    parser.value()->Parse(*rawSource, sink, std::move(parserOptions));
+    parser.value()->Parse(*live->producer, *rawSource, sink, std::move(parserOptions));
     sink.Finish();
 
-    // A source never slows its writer, so it drops the oldest data when the parser falls behind, and it drops lines
-    // longer than its limit. Say so.
-    if (const std::size_t dropped = rawSource->DroppedByteCount(); dropped > 0)
+    // A network listener never slows its senders, so it drops the oldest data when the parser falls behind, and a
+    // listener or a followed file drops lines longer than its limit. Say so.
+    if (const std::size_t dropped = live->producer->DroppedByteCount(); dropped > 0)
     {
         console.Warn(std::format("dropped {} bytes because the reader fell behind or a line was too long", dropped));
     }

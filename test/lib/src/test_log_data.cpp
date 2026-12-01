@@ -35,8 +35,7 @@ TEST_CASE(
 
     REQUIRE(data.Sources().size() == 1);
     REQUIRE(data.Sources()[0]->Path() == testLogFile.GetFilePath());
-    REQUIRE(data.FrontFileSource() != nullptr);
-    REQUIRE(data.FrontFileSource()->Path() == testLogFile.GetFilePath());
+    REQUIRE(data.Sources()[0].get() == sourcePtr);
 
     REQUIRE(data.Lines().size() == 2);
     CHECK(std::get<std::string>(test_common::ValueByName(data.Lines()[0], data.Keys(), "key1")) == "value1");

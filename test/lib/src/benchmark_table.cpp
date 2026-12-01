@@ -246,7 +246,7 @@ SharedMixed MakeSharedStreamMessages(const Tier &tier)
         const ColumnLayout manager(configuration.columns);
         result->table = std::make_unique<LogTable>(manager);
         LogTable &table = *result->table;
-        auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("stream messages"), nullptr);
+        auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("stream messages"));
         StreamLineSource &source = *owned;
         table.BeginStreaming(std::move(owned));
         const KeyId messageKey = table.Keys().GetOrInsert(std::string_view("message"));
@@ -558,7 +558,7 @@ void RegisterRetention(const Tier &tier)
         [rows = tier.rows, keep](NoInput & /*input*/, benchmark::State &state, bool first) {
             // Returns the time of the table calls in seconds, or a negative number when the surviving rows are wrong.
             const auto streamOnce = [&] {
-                auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("retention"), nullptr);
+                auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("retention"));
                 StreamLineSource &source = *owned;
                 LogTable table;
                 table.BeginStreaming(std::move(owned));

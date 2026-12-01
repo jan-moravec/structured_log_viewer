@@ -23,6 +23,7 @@ namespace loglib
 
 class FileLineSource;
 class LogParseSink;
+class BytesProducer;
 class StreamLineSource;
 
 /**
@@ -30,7 +31,7 @@ class StreamLineSource;
  * hands the stream to the matching parser.
  *
  * It reads a few bytes from the producer, runs the same detection as for static files, and passes the bytes it read to
- * the chosen parser through StreamLineSource::UnreadBytes, so none are lost. Use it for network streams and other live
+ * the chosen parser as its read-ahead, so none are lost. Use it for network streams and other live
  * input of unknown format.
  *
  * For a file source it detects from the head of the file and delegates. Static file opens detect the format
@@ -69,12 +70,18 @@ public:
     /**
      * @brief Detects the format of a stream and lets the matching parser handle it.
      *
-     * The unread bytes of the source and up to peekBytes bytes from the producer form the sample, and the matching
+     * The readAhead bytes and up to peekBytes bytes from the producer form the sample, and the matching
      * parser starts with all of it. Reading follows the producer's WaitForBytes and stops when options.stopToken
      * fires. It waits for the first byte without a time limit. If stop or the end of the stream leaves no bytes, the
      * JSON parser runs, so the sink still gets its usual calls.
      */
-    void Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options = {}) const override;
+    void Parse(
+        BytesProducer &producer,
+        StreamLineSource &source,
+        LogParseSink &sink,
+        ParserOptions options = {},
+        std::string readAhead = {}
+    ) const override;
 
 private:
     std::size_t mPeekBytes;

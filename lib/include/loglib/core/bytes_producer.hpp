@@ -2,9 +2,9 @@
  * @brief Interface for sources of raw bytes that arrive over time.
  *
  * A BytesProducer hands out bytes as they appear, for example from a tailed file, a network socket or standard input.
- * StreamLineSource reads from one and splits the bytes into lines. The concrete producers live in the ingest module.
- * The header also defines the status values a producer reports, the default longest line a producer buffers and the
- * default limit of its queue.
+ * The streaming parse reads from one, cuts the bytes into lines and stores them in a StreamLineSource. The caller owns
+ * the producer and passes it to the parse. The concrete producers live in the ingest module. The header also defines
+ * the status values a producer reports, the default longest line a producer buffers and the default limit of its queue.
  *
  * This is part of the core module.
  */
@@ -47,7 +47,7 @@ enum class SourceStatus
 };
 
 /**
- * @brief Supplies bytes to the streaming pipeline through StreamLineSource.
+ * @brief Supplies bytes to the streaming parse.
  *
  * Implementations are TailingBytesProducer, TcpServerProducer, UdpServerProducer and StdinBytesProducer. The parser
  * drives and the producer supplies bytes; a producer knows nothing about LogParseSink or ParserOptions. Static files do

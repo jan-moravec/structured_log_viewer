@@ -249,7 +249,7 @@ RowBitset MaterializeLeafBitset(const RowPredicate &predicate, const LogTable &t
     tbb::parallel_for(
         tbb::blocked_range<size_t>(0, rowCount),
         [&predicate, &table, &workerBitsets](const tbb::blocked_range<size_t> &range) {
-            const StreamLineSource::ReadBatch readBatch(table.Data().BackStreamSource());
+            const LogTable::StreamReadScope readScope = table.LockStreamsForReading();
             auto &local = workerBitsets.local();
             for (size_t row = range.begin(); row != range.end(); ++row)
             {
@@ -458,7 +458,7 @@ std::vector<size_t> FilterAcceptedRows(const LogTable &table, const CompiledFilt
     tbb::parallel_for(
         tbb::blocked_range<size_t>(0, rowCount),
         [&table, &expression, &workers](const tbb::blocked_range<size_t> &range) {
-            const StreamLineSource::ReadBatch readBatch(table.Data().BackStreamSource());
+            const LogTable::StreamReadScope readScope = table.LockStreamsForReading();
             WorkerRows &local = workers.local();
             const size_t offset = local.rows.size();
             for (size_t row = range.begin(); row != range.end(); ++row)

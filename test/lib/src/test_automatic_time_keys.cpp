@@ -234,9 +234,10 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     LogTable table;
     table.SetDefaultSourceTimeZone(TestTimeZone());
     table.SetDisplayTimeZone(TestTimeZone());
-    auto source =
-        std::make_unique<StreamLineSource>("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, 4096));
-    const ParseOutcome outcome = ParseIntoTable(table, JsonParser{}, std::move(source), ParserOptionsFor(table));
+    auto producer = std::make_unique<InMemoryBytesProducer>(bytes, 4096);
+    auto source = std::make_unique<StreamLineSource>("memory.log");
+    const ParseOutcome outcome =
+        ParseIntoTable(table, JsonParser{}, *producer, std::move(source), ParserOptionsFor(table));
     FinishLoading(table);
 
     REQUIRE(outcome.errors.empty());

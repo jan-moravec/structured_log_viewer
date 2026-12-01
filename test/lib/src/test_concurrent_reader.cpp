@@ -110,7 +110,8 @@ TEST_CASE(
                  std::to_string(i) + "\"}\n";
     }
 
-    auto source = std::make_unique<StreamLineSource>("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, 512));
+    auto producer = std::make_unique<InMemoryBytesProducer>(bytes, 512);
+    auto source = std::make_unique<StreamLineSource>("memory.log");
     StreamLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -122,7 +123,7 @@ TEST_CASE(
     std::thread pipeline([&] {
         try
         {
-            JsonParser{}.Parse(*sourcePtr, sink, ParserOptions{});
+            JsonParser{}.Parse(*producer, *sourcePtr, sink, ParserOptions{});
         }
         catch (...)
         {

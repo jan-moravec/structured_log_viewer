@@ -198,13 +198,13 @@ private slots:
 
         const std::filesystem::path filePath(fixture.Path().toStdString());
         auto source = std::make_unique<loglib::TailingBytesProducer>(filePath, /*retentionLines=*/1000, sourceOptions);
-        auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath, std::move(source));
+        auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
 
         const loglib::ParserOptions options;
         // Don't pass a configuration; the auto-promote heuristics aren't the
         // focus of this test. The model's `BeginStreaming(StreamLineSource)`
         // overrides `options.stopToken` with the sink's freshly-armed token.
-        const loglib::StopToken stopToken = model.BeginStreaming(std::move(streamSource), options);
+        const loglib::StopToken stopToken = model.BeginStreaming(std::move(source), std::move(streamSource), options);
         Q_UNUSED(stopToken);
 
         QVERIFY(model.IsStreamingActive());
@@ -292,10 +292,9 @@ private slots:
         QVERIFY(lineCountSpy.isValid());
         model.SetRetentionCap(1000);
 
-        auto streamSource =
-            std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display), std::move(producer));
+        auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display));
         const loglib::ParserOptions options;
-        Q_UNUSED(model.BeginStreaming(std::move(streamSource), options));
+        Q_UNUSED(model.BeginStreaming(std::move(producer), std::move(streamSource), options));
 
         QVERIFY(model.IsStreamingActive());
 
@@ -334,10 +333,9 @@ private slots:
         QVERIFY(lineCountSpy.isValid());
         model.SetRetentionCap(1000);
 
-        auto streamSource =
-            std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display), std::move(producer));
+        auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display));
         const loglib::ParserOptions options;
-        Q_UNUSED(model.BeginStreaming(std::move(streamSource), options));
+        Q_UNUSED(model.BeginStreaming(std::move(producer), std::move(streamSource), options));
 
         QVERIFY(model.IsStreamingActive());
 

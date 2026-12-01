@@ -263,19 +263,19 @@ TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[js
 TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser][malformed][stream]")
 {
     // The first line caches each key's type, so later lines cover both decode paths.
-    StreamLineSource source(
-        "<test>",
-        std::make_unique<InMemoryBytesProducer>("{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
-                                                "{\"b\":truex}\n"
-                                                "{\"s\":\"bad\\q\"}\n"
-                                                "{\"fresh\":truex}\n"
-                                                "{\"other\":\"bad\\q\"}\n"
-                                                "{\"num\":1e999}\n"
-                                                "{\"null\":nul}\n"
-                                                "{\"b\":false,\"s\":\"fine\",\"n\":2}\n")
+    InMemoryBytesProducer producer(
+        "{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
+        "{\"b\":truex}\n"
+        "{\"s\":\"bad\\q\"}\n"
+        "{\"fresh\":truex}\n"
+        "{\"other\":\"bad\\q\"}\n"
+        "{\"num\":1e999}\n"
+        "{\"null\":nul}\n"
+        "{\"b\":false,\"s\":\"fine\",\"n\":2}\n"
     );
+    StreamLineSource source("<test>");
     CollectingSink sink;
-    JsonParser{}.Parse(source, sink, ParserOptions{});
+    JsonParser{}.Parse(producer, source, sink, ParserOptions{});
 
     CHECK(sink.lines.size() == 2);
     REQUIRE(sink.errors.size() == 6);
@@ -321,9 +321,10 @@ TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom]")
     CHECK(result.data.Keys().Find("ts") != INVALID_KEY_ID);
     CHECK(result.data.Keys().Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 
-    StreamLineSource source("<test>", std::make_unique<InMemoryBytesProducer>("\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n"));
+    InMemoryBytesProducer producer("\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
+    StreamLineSource source("<test>");
     CollectingSink sink;
-    LogfmtParser{}.Parse(source, sink, ParserOptions{});
+    LogfmtParser{}.Parse(producer, source, sink, ParserOptions{});
     CHECK(sink.lines.size() == 2);
     CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 }
@@ -401,7 +402,7 @@ TEST_CASE("Evicting rows trims each source by its own line ids", "[log_table][re
     fileBatch.lines.push_back(makeLine(fileRef, 5001, "file-b"));
     AppendFixtureBatch(table, std::move(fileBatch));
 
-    auto streamSource = std::make_unique<StreamLineSource>("<stream>", nullptr);
+    auto streamSource = std::make_unique<StreamLineSource>("<stream>");
     StreamLineSource &streamRef = *streamSource;
     table.AppendStreaming(std::move(streamSource));
     RowBatch streamBatch;
@@ -466,11 +467,12 @@ TEST_CASE("An outlier timestamp widens histogram buckets instead of allocating",
 TEST_CASE("The stream loop drops an oversized line and resumes after it", "[stream][limits]")
 {
     std::string bytes = "a=1\n" + std::string(100000, 'x') + "\na=2\n";
-    StreamLineSource source("<test>", std::make_unique<InMemoryBytesProducer>(std::move(bytes)));
+    InMemoryBytesProducer producer(std::move(bytes));
+    StreamLineSource source("<test>");
     CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
-    LogfmtParser{}.Parse(source, sink, options);
+    LogfmtParser{}.Parse(producer, source, sink, options);
 
     CHECK(sink.lines.size() == 2);
     REQUIRE(sink.errors.size() == 1);
@@ -486,11 +488,12 @@ TEST_CASE("The stream loop bounds a record's continuation bytes", "[stream][limi
         bytes += "  continuation line\n";
     }
     bytes += "a=second\n";
-    StreamLineSource source("<test>", std::make_unique<InMemoryBytesProducer>(std::move(bytes)));
+    InMemoryBytesProducer producer(std::move(bytes));
+    StreamLineSource source("<test>");
     CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
-    LogfmtParser{}.Parse(source, sink, options);
+    LogfmtParser{}.Parse(producer, source, sink, options);
 
     CHECK(sink.lines.size() == 2);
     CHECK(source.RawLine(1).size() <= 2 * options.maxLineBytes);
@@ -706,10 +709,10 @@ TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicod
 TEST_CASE("Evicting a prefix that spans two sources keeps the bytes of the rows that remain", "[log_table][retention]")
 {
     LogTable table;
-    auto firstSource = std::make_unique<StreamLineSource>("<first>", nullptr);
+    auto firstSource = std::make_unique<StreamLineSource>("<first>");
     StreamLineSource &first = *firstSource;
     table.BeginStreaming(std::move(firstSource));
-    auto secondSource = std::make_unique<StreamLineSource>("<second>", nullptr);
+    auto secondSource = std::make_unique<StreamLineSource>("<second>");
     StreamLineSource &second = *secondSource;
     table.AppendStreaming(std::move(secondSource));
 

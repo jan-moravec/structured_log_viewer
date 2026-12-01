@@ -1,7 +1,5 @@
 #include "loglib/core/stream_line_source.hpp"
 
-#include "loglib/core/bytes_producer.hpp"
-
 #include <algorithm>
 #include <mutex>
 #include <shared_mutex>
@@ -12,8 +10,8 @@
 namespace loglib
 {
 
-StreamLineSource::StreamLineSource(std::filesystem::path displayName, std::unique_ptr<BytesProducer> producer)
-    : LineSource(false), mDisplayName(std::move(displayName)), mProducer(std::move(producer))
+StreamLineSource::StreamLineSource(std::filesystem::path displayName)
+    : LineSource(false), mDisplayName(std::move(displayName))
 {
 }
 
@@ -124,21 +122,6 @@ size_t StreamLineSource::FirstAvailableLineId() const noexcept
     return mFirstAvailableLineId;
 }
 
-BytesProducer *StreamLineSource::Producer() noexcept
-{
-    return mProducer.get();
-}
-
-const BytesProducer *StreamLineSource::Producer() const noexcept
-{
-    return mProducer.get();
-}
-
-size_t StreamLineSource::DroppedByteCount() const noexcept
-{
-    return mProducer ? mProducer->DroppedByteCount() : 0;
-}
-
 size_t StreamLineSource::AppendLine(std::string rawLine, std::string ownedBytes)
 {
     const std::unique_lock guard(mLock);
@@ -146,19 +129,6 @@ size_t StreamLineSource::AppendLine(std::string rawLine, std::string ownedBytes)
     mLines.push_back(std::move(rawLine));
     mLineOwnedBytes.push_back(std::move(ownedBytes));
     return lineId;
-}
-
-void StreamLineSource::UnreadBytes(std::string bytes)
-{
-    const std::unique_lock guard(mLock);
-    bytes.append(mUnreadBytes);
-    mUnreadBytes = std::move(bytes);
-}
-
-std::string StreamLineSource::TakeUnreadBytes()
-{
-    const std::unique_lock guard(mLock);
-    return std::exchange(mUnreadBytes, std::string{});
 }
 
 size_t StreamLineSource::Size() const noexcept
@@ -188,21 +158,36 @@ size_t StreamLineSource::OwnedMemoryBytes() const noexcept
 namespace
 {
 
-/** @brief The source whose ReadBatch the calling thread holds, or null. */
+/**
+ * @brief The innermost ReadBatch the calling thread holds, or null. Each batch links to the one made before it, so a
+ * thread can hold the read locks of several sources at once.
+ */
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-thread_local const StreamLineSource *tReadBatchSource = nullptr;
+thread_local const StreamLineSource::ReadBatch *tInnermostReadBatch = nullptr;
 
 } // namespace
 
+bool StreamLineSource::ReadBatch::Holds(const StreamLineSource *source) noexcept
+{
+    for (const ReadBatch *batch = tInnermostReadBatch; batch != nullptr; batch = batch->mPrevious)
+    {
+        if (batch->mSource == source)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 StreamLineSource::ReadBatch::ReadBatch(const StreamLineSource *source)
 {
-    if (source == nullptr || tReadBatchSource == source)
+    if (source == nullptr || Holds(source))
     {
         return;
     }
     source->mLock.lock_shared();
     mSource = source;
-    mPrevious = std::exchange(tReadBatchSource, source);
+    mPrevious = std::exchange(tInnermostReadBatch, this);
 }
 
 StreamLineSource::ReadBatch::~ReadBatch()
@@ -211,13 +196,13 @@ StreamLineSource::ReadBatch::~ReadBatch()
     {
         return;
     }
-    tReadBatchSource = mPrevious;
+    tInnermostReadBatch = mPrevious;
     mSource->mLock.unlock_shared();
 }
 
 std::shared_lock<std::shared_mutex> StreamLineSource::LockForRead() const
 {
-    if (tReadBatchSource == this)
+    if (ReadBatch::Holds(this))
     {
         return {};
     }

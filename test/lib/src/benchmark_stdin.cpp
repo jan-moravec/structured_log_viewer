@@ -114,7 +114,7 @@ double RunOnce(const Payload &payload)
     LogTable table{ColumnLayout(configuration->columns)};
     table.SetDisplayTimeZone(TestTimeZone());
     table.SetDefaultSourceTimeZone(TestTimeZone());
-    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("stdin"), std::move(producer));
+    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("stdin"));
     StreamLineSource &source = *owned;
     table.BeginStreaming(std::move(owned));
 
@@ -125,7 +125,7 @@ double RunOnce(const Payload &payload)
     options.stopToken = stop.GetToken();
     options.columns = configuration->columns;
     options.defaultSourceTimeZone = table.DefaultSourceTimeZone();
-    std::thread parser([&] { LogfmtParser{}.Parse(source, sink, options); });
+    std::thread parser([&] { LogfmtParser{}.Parse(*producer, source, sink, options); });
 
     const auto start = std::chrono::steady_clock::now();
     const auto deadline = start + RUN_TIMEOUT;

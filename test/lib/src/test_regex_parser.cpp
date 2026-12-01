@@ -418,10 +418,11 @@ TEST_CASE(
                                 "warn world\n"
                                 "error boom\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -483,11 +484,10 @@ std::vector<loglib::ParseError> FlattenSinkErrors(const CollectingStreamSink &si
 std::vector<loglib::ParseError> RunStreamingParseCollectingErrors(std::string_view pattern, std::string_view payload)
 {
     const RegexParser parser({.pattern = std::string{pattern}});
-    StreamLineSource source(
-        std::filesystem::path("regex_stream_error.log"), std::make_unique<InMemoryBytesProducer>(std::string{payload})
-    );
+    InMemoryBytesProducer producer(std::string{payload});
+    StreamLineSource source(std::filesystem::path("regex_stream_error.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
     REQUIRE(sink.finished);
     return FlattenSinkErrors(sink);
 }
@@ -504,11 +504,10 @@ TEST_CASE("RegexParser streaming with empty pattern surfaces error [regex][strea
     // line. The streaming overload reports this error through
     // `EmitErrorAndFinish` with the streaming flush thresholds.
     const RegexParser parser{RegexSettings{}};
-    StreamLineSource source(
-        std::filesystem::path("regex_stream_empty_pattern.log"), std::make_unique<InMemoryBytesProducer>("one\ntwo\n")
-    );
+    InMemoryBytesProducer producer("one\ntwo\n");
+    StreamLineSource source(std::filesystem::path("regex_stream_empty_pattern.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -567,9 +566,10 @@ TEST_CASE(
                                 "\tat com.example.Baz.qux(Baz.java:7)\n"
                                 "info recovered\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -631,9 +631,10 @@ TEST_CASE(
                                 "\n"
                                 "info recovered\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -688,9 +689,10 @@ TEST_CASE(
                                 "  File \"a.py\", line 7\n"
                                 "[INFO] recovered\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -737,9 +739,10 @@ TEST_CASE(
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
                                 "info recovered\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -1136,11 +1139,10 @@ TEST_CASE(
                                 "During handling of the above exception, another exception occurred:\n"
                                 "2026-01-02 INFO recovered\n";
 
-    StreamLineSource source(
-        std::filesystem::path("anchor_stream.log"), std::make_unique<InMemoryBytesProducer>(payload)
-    );
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("anchor_stream.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK(FlattenSinkErrors(sink).empty());
@@ -1247,11 +1249,10 @@ TEST_CASE(
     const RegexParser parser{bad.regex};
 
     const std::string payload = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
-    StreamLineSource source(
-        std::filesystem::path("anchor_bad_stream.log"), std::make_unique<InMemoryBytesProducer>(payload)
-    );
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("anchor_bad_stream.log"));
     CollectingStreamSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    parser.Parse(producer, source, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -1323,11 +1324,10 @@ TEST_CASE(
         };
 
         const RegexParser parser{extra.regex};
-        StreamLineSource source(
-            std::filesystem::path("anchor_ignored.log"), std::make_unique<InMemoryBytesProducer>(payload)
-        );
+        InMemoryBytesProducer producer(payload);
+        StreamLineSource source(std::filesystem::path("anchor_ignored.log"));
         CollectingStreamSink sink;
-        parser.Parse(source, sink, ParserOptions{});
+        parser.Parse(producer, source, sink, ParserOptions{});
         REQUIRE(sink.finished);
         CHECK(FlattenSinkErrors(sink).empty());
 

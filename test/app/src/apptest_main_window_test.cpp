@@ -358,10 +358,11 @@ private slots:
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        auto source =
-            std::make_unique<loglib::StreamLineSource>("<throwing>", std::make_unique<ThrowingBytesProducer>());
+        auto source = std::make_unique<loglib::StreamLineSource>("<throwing>");
         const loglib::ParserOptions options;
-        model.BeginStreaming(std::move(source), options, [] { return std::make_unique<loglib::JsonParser>(); });
+        model.BeginStreaming(std::make_shared<ThrowingBytesProducer>(), std::move(source), options, [] {
+            return std::make_unique<loglib::JsonParser>();
+        });
 
         QVERIFY(finishedSpy.wait(60000));
         // Absence: give a second, wrongly sent OnFinished the chance to arrive. Nothing marks the end of that
@@ -384,10 +385,11 @@ private slots:
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        auto source =
-            std::make_unique<loglib::StreamLineSource>("<throwing>", std::make_unique<ThrowingBytesProducer>());
+        auto source = std::make_unique<loglib::StreamLineSource>("<throwing>");
         const loglib::ParserOptions options;
-        model.BeginStreaming(std::move(source), options, ThrowingParserFactory);
+        model.BeginStreaming(
+            std::make_shared<ThrowingBytesProducer>(), std::move(source), options, ThrowingParserFactory
+        );
 
         QVERIFY(finishedSpy.wait(60000));
         // Absence: give a second, wrongly sent OnFinished the chance to arrive.

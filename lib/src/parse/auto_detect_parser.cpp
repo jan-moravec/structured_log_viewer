@@ -131,36 +131,27 @@ void AutoDetectParser::Parse(FileLineSource &source, LogParseSink &sink, ParserO
     resolved->Parse(source, sink, std::move(options));
 }
 
-void AutoDetectParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void AutoDetectParser::Parse(
+    BytesProducer &producer, StreamLineSource &source, LogParseSink &sink, ParserOptions options, std::string readAhead
+) const
 {
-    BytesProducer *producer = source.Producer();
-    if (producer == nullptr)
-    {
-        // No producer -- fall through to Json's streaming loop so
-        // the sink still honours its OnStarted / terminal-batch
-        // contract (see RunStreamingParseLoop).
-        JsonParser().Parse(source, sink, std::move(options));
-        return;
-    }
-
-    // Bytes the caller gave back to the source come first, then the peek, so the detector sees the head bytes that the
+    // The read-ahead the caller already took comes first, then the peek, so the detector sees the head bytes that the
     // parser will see.
-    std::string combined = source.TakeUnreadBytes();
-    combined.append(DrainPeek(*producer, mPeekBytes, mPeekTimeout, options.stopToken, mCatalog));
+    std::string combined = std::move(readAhead);
+    combined.append(DrainPeek(producer, mPeekBytes, mPeekTimeout, options.stopToken, mCatalog));
 
     if (combined.empty())
     {
         // Stop, timeout, or EOF may leave no bytes to detect.
         // Delegate to JSON so the normal sink lifecycle still runs.
-        JsonParser().Parse(source, sink, std::move(options));
+        JsonParser().Parse(producer, source, sink, std::move(options));
         return;
     }
 
     FormatSpec detected = DetectFormat(combined, mCatalog).value_or(FormatSpec{});
     detected.logfmtMultiline = mLogfmtMultiline;
     const std::unique_ptr<LogParser> resolved = MakeParser(detected);
-    source.UnreadBytes(std::move(combined));
-    resolved->Parse(source, sink, std::move(options));
+    resolved->Parse(producer, source, sink, std::move(options), std::move(combined));
 }
 
 } // namespace loglib

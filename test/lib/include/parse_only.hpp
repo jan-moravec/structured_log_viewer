@@ -30,6 +30,12 @@ struct ParseResult
 {
     LogData data;
     std::vector<ParseError> errors;
+
+    /** @brief The file the rows came from, or null when the parse had no file source. */
+    [[nodiscard]] const FileLineSource *FileSource() const noexcept
+    {
+        return data.Sources().empty() ? nullptr : dynamic_cast<const FileLineSource *>(data.Sources().front().get());
+    }
 };
 
 namespace internal
