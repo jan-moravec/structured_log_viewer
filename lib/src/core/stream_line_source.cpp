@@ -100,11 +100,6 @@ uint64_t StreamLineSource::AppendOwnedBytes(size_t lineId, std::string_view byte
     return offset;
 }
 
-bool StreamLineSource::SupportsEviction() const noexcept
-{
-    return true;
-}
-
 void StreamLineSource::EvictBefore(size_t firstSurvivingLineId)
 {
     const std::unique_lock guard(mLock);

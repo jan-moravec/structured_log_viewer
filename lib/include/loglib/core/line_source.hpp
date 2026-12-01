@@ -28,7 +28,7 @@ namespace loglib
 
 class EnumDictionaryRegistry;
 
-/** @brief Default number of streamed lines kept before EvictBefore drops older lines. */
+/** @brief Default number of streamed lines kept before StreamLineSource::EvictBefore drops older lines. */
 inline constexpr size_t DEFAULT_RETENTION_LINES = 10'000;
 
 /** @brief Minimum number of streamed lines a retention cap may keep. */
@@ -95,12 +95,6 @@ public:
      */
     [[nodiscard]] virtual std::span<const char> StableBytes() const noexcept = 0;
 
-    /** @brief True when parsers can use MmapSlice cells with this source. */
-    [[nodiscard]] bool BytesAreStable() const noexcept
-    {
-        return !StableBytes().empty();
-    }
-
     /**
      * @brief True when the bytes of a MmapSlice cell stay valid after its row is evicted. A file mapping lives as long
      * as the source, but a stream source drops the raw line of a row together with the row, so a reader that keeps a
@@ -117,15 +111,6 @@ public:
      * arena for every line.
      */
     virtual uint64_t AppendOwnedBytes(size_t lineId, std::string_view bytes) = 0;
-
-    /** @brief True when EvictBefore removes lines. A file source cannot evict. */
-    [[nodiscard]] virtual bool SupportsEviction() const noexcept = 0;
-
-    /** @brief Drops every line with an id below firstSurvivingLineId. No live row may still refer to those lines. */
-    virtual void EvictBefore(size_t firstSurvivingLineId) = 0;
-
-    /** @brief The lowest line id that can still be resolved. */
-    [[nodiscard]] virtual size_t FirstAvailableLineId() const noexcept = 0;
 
     /**
      * @brief The registry that turns enumeration cells into text, or null for a source that belongs to no LogData. The

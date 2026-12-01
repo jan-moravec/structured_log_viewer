@@ -227,21 +227,6 @@ uint64_t FileLineSource::AppendOwnedBytes(size_t /*lineId*/, std::string_view by
     return AppendOwnedBytes(bytes);
 }
 
-bool FileLineSource::SupportsEviction() const noexcept
-{
-    return false;
-}
-
-void FileLineSource::EvictBefore(size_t /*firstSurvivingLineId*/)
-{
-    // A file source never evicts.
-}
-
-size_t FileLineSource::FirstAvailableLineId() const noexcept
-{
-    return 0;
-}
-
 size_t FileLineSource::LineCount() const
 {
     return mLineOffsets.size() - 1;

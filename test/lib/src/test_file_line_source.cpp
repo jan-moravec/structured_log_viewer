@@ -85,7 +85,7 @@ TEST_CASE("FileLineSource: an empty file maps no bytes", "[FileLineSource]")
     const FileLineSource source(testLogFile.GetFilePath());
     CHECK(source.Path() == testLogFile.GetFilePath());
     CHECK(source.StableBytes().empty());
-    CHECK_FALSE(source.BytesAreStable());
+    CHECK(source.StableBytes().empty());
     CHECK(source.LineCount() == 0);
 }
 
@@ -140,8 +140,7 @@ TEST_CASE("FileLineSource: ResolveMmapBytes indexes into the mapped bytes", "[Fi
     const FileLineSource source(testLogFile.GetFilePath());
     REQUIRE(source.StableBytes().size() == content.size());
 
-    CHECK(source.BytesAreStable());
-    CHECK_FALSE(source.SupportsEviction());
+    CHECK_FALSE(source.StableBytes().empty());
 
     CHECK(source.ResolveMmapBytes(0, 6, /*lineId=*/0) == "abcdef");
     CHECK(source.ResolveMmapBytes(7, 6, /*lineId=*/1) == "ghijkl");
@@ -184,20 +183,6 @@ TEST_CASE("FileLineSource: TryExtendOwnedString extends only the newest string",
     CHECK_FALSE(source.TryExtendOwnedString(first, 5, "!"));
     CHECK(source.TryExtendOwnedString(second, 6, "!"));
     CHECK(source.ResolveOwnedBytes(second, 7, /*lineId=*/0) == "second!");
-}
-
-TEST_CASE("FileLineSource: eviction is a no-op for a file source", "[FileLineSource]")
-{
-    const MemoryLogFile testLogFile;
-    testLogFile.Write("a\nb\nc\n");
-
-    const auto source = testLogFile.CreateFileLineSource();
-
-    CHECK(source->FirstAvailableLineId() == 0);
-    source->EvictBefore(2);
-    CHECK(source->FirstAvailableLineId() == 0);
-    CHECK(source->RawLine(0) == "a");
-    CHECK(source->RawLine(2) == "c");
 }
 
 // Regression: AttachLifetimeAnchor used to overwrite the previous anchor, dropping it before the mapping was released
@@ -254,8 +239,7 @@ TEST_CASE("FileLineSource::FromBytes serves the given bytes", "[FileLineSource][
     const auto source = FileLineSource::FromBytes(content, "memory.log");
 
     CHECK(source->Path() == std::filesystem::path("memory.log"));
-    CHECK(source->BytesAreStable());
-    CHECK_FALSE(source->SupportsEviction());
+    CHECK_FALSE(source->StableBytes().empty());
     REQUIRE(source->StableBytes().size() == content.size());
     CHECK(std::string_view(source->StableBytes().data(), source->StableBytes().size()) == content);
 
@@ -277,7 +261,7 @@ TEST_CASE("FileLineSource::FromBytes with no bytes behaves like an empty file", 
 
     CHECK(source->Path() == std::filesystem::path("empty.log"));
     CHECK(source->StableBytes().empty());
-    CHECK_FALSE(source->BytesAreStable());
+    CHECK(source->StableBytes().empty());
     CHECK(source->LineCount() == 0);
     CHECK(source->ResolveMmapBytes(0, 1, /*lineId=*/0).empty());
 }

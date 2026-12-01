@@ -31,8 +31,7 @@ TEST_CASE("StreamLineSource: capability flags", "[StreamLineSource]")
 {
     StreamLineSource source(std::filesystem::path("stream.log"), nullptr);
 
-    CHECK_FALSE(source.BytesAreStable());
-    CHECK(source.SupportsEviction());
+    CHECK(source.StableBytes().empty());
     CHECK(source.Path() == std::filesystem::path("stream.log"));
     CHECK(source.FirstAvailableLineId() == 1);
     CHECK(source.Size() == 0);

@@ -168,17 +168,6 @@ public:
     {
         return 0;
     }
-    [[nodiscard]] bool SupportsEviction() const noexcept override
-    {
-        return false;
-    }
-    void EvictBefore(std::size_t /*lineId*/) override
-    {
-    }
-    [[nodiscard]] std::size_t FirstAvailableLineId() const noexcept override
-    {
-        return 1;
-    }
 
 private:
     std::filesystem::path mPath;

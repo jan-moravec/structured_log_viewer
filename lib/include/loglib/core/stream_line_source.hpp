@@ -81,10 +81,11 @@ public:
 
     uint64_t AppendOwnedBytes(size_t lineId, std::string_view bytes) override;
 
-    [[nodiscard]] bool SupportsEviction() const noexcept override;
+    /** @brief Drops every line with an id below firstSurvivingLineId. No live row may still refer to those lines. */
+    void EvictBefore(size_t firstSurvivingLineId);
 
-    void EvictBefore(size_t firstSurvivingLineId) override;
-    [[nodiscard]] size_t FirstAvailableLineId() const noexcept override;
+    /** @brief The lowest line id that can still be resolved. */
+    [[nodiscard]] size_t FirstAvailableLineId() const noexcept;
 
     /** @brief The producer, which stays owned by the source. Null if the source was built without one. */
     [[nodiscard]] BytesProducer *Producer() noexcept;

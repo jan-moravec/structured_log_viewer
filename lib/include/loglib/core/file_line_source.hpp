@@ -115,11 +115,6 @@ public:
     /** @brief Same as the overload without a line id. A file source ignores the id. */
     uint64_t AppendOwnedBytes(size_t lineId, std::string_view bytes) override;
 
-    [[nodiscard]] bool SupportsEviction() const noexcept override;
-
-    void EvictBefore(size_t firstSurvivingLineId) override;
-    [[nodiscard]] size_t FirstAvailableLineId() const noexcept override;
-
     /** @brief The number of physical lines whose offsets are stored. */
     [[nodiscard]] size_t LineCount() const;
 

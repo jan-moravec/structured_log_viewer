@@ -139,7 +139,7 @@ void LogTable::OnConfigurationReloaded()
 void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
 {
     mEnum->BeginStreaming();
-    mLiveSource = source && source->SupportsEviction();
+    mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
     if (!mReferenceTimeFixed)
     {
         mReferenceTime = ReadClock();
@@ -649,7 +649,7 @@ void LogTable::EvictPrefixRows(size_t count)
     for (size_t row = 0; row < evicted; ++row)
     {
         LineSource *source = lines[row].Source();
-        if (source == nullptr || !source->SupportsEviction())
+        if (source == nullptr)
         {
             continue;
         }
@@ -665,9 +665,13 @@ void LogTable::EvictPrefixRows(size_t count)
     }
 
     mData.EvictPrefix(evicted);
+    // Only streams keep lines in memory and evict them. A file keeps its mapping for as long as it lives.
     for (const auto &[source, lineId] : lastEvicted)
     {
-        source->EvictBefore(lineId + 1);
+        if (auto *stream = dynamic_cast<StreamLineSource *>(source); stream != nullptr)
+        {
+            stream->EvictBefore(lineId + 1);
+        }
     }
 }
 
