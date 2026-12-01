@@ -15,6 +15,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -37,17 +38,10 @@ public:
     void Stop() noexcept;
     [[nodiscard]] uint16_t BoundPort() const noexcept;
     [[nodiscard]] size_t DatagramCount() const noexcept;
-    [[nodiscard]] size_t DroppedByteCount() const noexcept;
 
 private:
     /** @brief Starts the next receive, whose handler starts the one after it. Runs on the I/O worker thread. */
     void StartReceive();
-
-    /**
-     * @brief Appends one datagram to the byte queue and adds a newline if it has none. When the queue would pass
-     * Options::maxQueueBytes, the oldest lines are dropped and counted.
-     */
-    void AppendDatagramLocked(const char *data, size_t size);
 
     UdpServerProducer::Options mOptions;
 
@@ -62,7 +56,6 @@ private:
     asio::ip::udp::endpoint mPeerEndpoint;
 
     std::atomic<size_t> mDatagramCount{0};
-    std::atomic<size_t> mDroppedByteCount{0};
 
     uint16_t mBoundPort = 0;
 
@@ -70,7 +63,10 @@ private:
 };
 
 UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
-    : mOptions(std::move(options)), mSocket(mIoContext), mRecvBuffer(mOptions.maxDatagramBytes + 1)
+    : QueuedProducerState(QueueFullPolicy::DropOldestLines, options.maxQueueBytes),
+      mOptions(std::move(options)),
+      mSocket(mIoContext),
+      mRecvBuffer(mOptions.maxDatagramBytes + 1)
 {
     asio::error_code ec;
     const asio::ip::address bindAddr = asio::ip::make_address(mOptions.bindAddress, ec);
@@ -160,7 +156,7 @@ void UdpServerProducerImpl::Stop() noexcept
         // hard-stop as the safety net so the producer always terminates.
         mIoContext.stop();
     }
-    mCv.notify_all();
+    WakeWaiters();
 }
 
 uint16_t UdpServerProducerImpl::BoundPort() const noexcept
@@ -171,11 +167,6 @@ uint16_t UdpServerProducerImpl::BoundPort() const noexcept
 size_t UdpServerProducerImpl::DatagramCount() const noexcept
 {
     return mDatagramCount.load(std::memory_order_acquire);
-}
-
-size_t UdpServerProducerImpl::DroppedByteCount() const noexcept
-{
-    return mDroppedByteCount.load(std::memory_order_acquire);
 }
 
 void UdpServerProducerImpl::StartReceive()
@@ -217,45 +208,15 @@ void UdpServerProducerImpl::StartReceive()
             }
             if (bytes > 0)
             {
-                {
-                    const std::scoped_lock lock(mMutex);
-                    AppendDatagramLocked(mRecvBuffer.data(), bytes);
-                }
+                // A datagram is one or more whole lines, so a missing final newline is added. When the queue is
+                // full, the oldest lines are dropped and counted.
+                AppendFromWorker(std::string_view(mRecvBuffer.data(), bytes), /*terminateLine=*/true);
                 mDatagramCount.fetch_add(1, std::memory_order_acq_rel);
                 MarkRunning();
-                mCv.notify_all();
             }
             StartReceive();
         }
     );
-}
-
-void UdpServerProducerImpl::AppendDatagramLocked(const char *data, size_t size)
-{
-    if (size == 0)
-    {
-        return;
-    }
-    // Normalise the trailing newline first so the line-aware
-    // back-pressure path inside LineBytesQueue::Append always sees
-    // a complete-line payload (the framing contract the parser
-    // expects). The synthetic newline goes through a stack buffer
-    // when the datagram is large enough to need it; for the common
-    // pre-terminated case we hand the original pointer through.
-    if (data[size - 1] == '\n')
-    {
-        mReadyBuffer.Append(data, size, mOptions.maxQueueBytes, mDroppedByteCount);
-    }
-    else
-    {
-        // One pass: append the datagram and the synthetic newline as
-        // separate ops -- both share the same back-pressure cap, so
-        // the second call will drop additional history if needed
-        // without ever creating a torn line.
-        mReadyBuffer.Append(data, size, mOptions.maxQueueBytes, mDroppedByteCount);
-        const char nl = '\n';
-        mReadyBuffer.Append(&nl, 1, mOptions.maxQueueBytes, mDroppedByteCount);
-    }
 }
 
 } // namespace loglib::internal

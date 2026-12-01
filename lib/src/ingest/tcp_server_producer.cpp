@@ -30,10 +30,8 @@
 namespace loglib::internal
 {
 
-// Bytes-queue and line-aware back-pressure are shared with
-// UdpServerProducer via LineBytesQueue
-// (loglib/ingest/internal/line_bytes_queue.hpp); sessions push complete-line
-// payloads through mImpl->mReadyBuffer.Append(...).
+// The byte queue and its full-queue rule are shared with the other producers through QueuedProducerState. Sessions
+// push complete lines through OnSessionLines, which drops the oldest lines when the queue is full.
 
 class TcpServerProducerImpl;
 
@@ -105,9 +103,9 @@ public:
     [[nodiscard]] size_t ActiveClientCount() const noexcept;
     [[nodiscard]] size_t TotalClientsAccepted() const noexcept;
     [[nodiscard]] size_t TotalClientsRejected() const noexcept;
-    [[nodiscard]] size_t DroppedByteCount() const noexcept;
 
-    /** Called by a session's read handler. Pushes complete lines into the shared queue and waits when it is full. */
+    /** Called by a session's read handler. Pushes complete lines into the shared queue, dropping the oldest lines when
+     * it is full. */
     void OnSessionLines(std::string_view completeLines);
 
     /** Counts the bytes of a line that a session dropped for exceeding maxLineBytes. */
@@ -155,7 +153,6 @@ private:
 
     std::atomic<size_t> mTotalAccepted{0};
     std::atomic<size_t> mTotalRejected{0};
-    std::atomic<size_t> mDroppedByteCount{0};
 
     uint16_t mBoundPort = 0;
 
@@ -353,7 +350,9 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
 #endif // LOGLIB_HAS_TLS
 
 TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
-    : mOptions(std::move(options)), mAcceptor(mIoContext)
+    : QueuedProducerState(QueueFullPolicy::DropOldestLines, options.maxQueueBytes),
+      mOptions(std::move(options)),
+      mAcceptor(mIoContext)
 {
     if (mOptions.tls.has_value())
     {
@@ -474,7 +473,7 @@ void TcpServerProducerImpl::Stop() noexcept
         // terminates rather than wedging the worker thread.
         mIoContext.stop();
     }
-    mCv.notify_all();
+    WakeWaiters();
 }
 
 uint16_t TcpServerProducerImpl::BoundPort() const noexcept
@@ -498,23 +497,14 @@ size_t TcpServerProducerImpl::TotalClientsRejected() const noexcept
     return mTotalRejected.load(std::memory_order_acquire);
 }
 
-size_t TcpServerProducerImpl::DroppedByteCount() const noexcept
-{
-    return mDroppedByteCount.load(std::memory_order_acquire);
-}
-
 void TcpServerProducerImpl::OnSessionLines(std::string_view completeLines)
 {
     if (completeLines.empty())
     {
         return;
     }
-    {
-        const std::scoped_lock lock(mMutex);
-        mReadyBuffer.Append(completeLines, mOptions.maxQueueBytes, mDroppedByteCount);
-    }
+    AppendFromWorker(completeLines);
     MarkRunning();
-    mCv.notify_all();
 }
 
 void TcpServerProducerImpl::OnOversizedLineBytes(size_t bytes) noexcept

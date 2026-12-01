@@ -51,6 +51,7 @@ add_executable(
     "src/test_key_index.cpp"
     "src/test_filter_compile.cpp"
     "src/test_line_bytes_queue.cpp"
+    "src/test_queued_producer_state.cpp"
     "src/test_column_layout.cpp"
     "src/test_log_configuration.cpp"
     "src/test_row_compare.cpp"

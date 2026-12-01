@@ -34,25 +34,23 @@ struct StdinBytesProducerTestAccess;
  *
  * - A worker thread reads from a duplicate of the standard input handle, so the original handle stays untouched. Stop
  *   closes the duplicate, which wakes a read that is blocked.
- * - Each read takes up to readChunkBytes. The bytes go into a LineBytesQueue, the same queue the network producers use,
- *   and Read takes them from there.
+ * - Each read takes up to readChunkBytes. The bytes go into the same kind of queue the network producers use, and Read
+ * takes them from there.
+ * - When maxQueueBytes are queued, the worker waits until the reader takes some. The writer of the pipe then blocks, as
+ * a pipe does when its reader is slow, and no byte is lost.
  * - WaitForBytes sleeps until the worker adds bytes or reaches the end of input.
- * - Stop closes the duplicate, joins the worker and marks the producer closed. It is safe to call twice and from any
- *   thread.
+ * - IsClosed is true once the worker has stopped, at the end of input or after Stop, and every queued byte has been
+ * read.
+ * - Stop wakes the worker, joins it and closes the duplicate. Bytes still queued can be read afterwards. It is safe to
+ * call twice and from any thread.
  * - Format detection happens before the producer is used. The caller peeks with StdinPeek and hands those bytes to the
  *   parser through StreamLineSource::UnreadBytes, so the producer only delivers the bytes that come after the peek.
  */
 class StdinBytesProducer final : public BytesProducer
 {
 public:
-    /**
-     * @brief The default size of one read, 64 KiB. TailingBytesProducer uses the same size, so their throughput can be
-     * compared.
-     */
+    /** @brief The default size of one read, 64 KiB, the same as the default read size of TailingBytesProducer. */
     static constexpr std::size_t DEFAULT_READ_CHUNK_BYTES = 64UZ * 1024UZ;
-
-    /** @brief The default soft limit for the byte queue, 64 MiB. TcpServerProducer uses the same limit. */
-    static constexpr std::size_t DEFAULT_QUEUE_CAP_BYTES = 64UZ * 1024UZ * 1024UZ;
 
     /** @brief Settings, mostly for tests. */
     struct Options
@@ -61,12 +59,13 @@ public:
         std::size_t readChunkBytes = DEFAULT_READ_CHUNK_BYTES;
 
         /**
-         * @brief Soft limit for the byte queue. Zero turns it off.
+         * @brief How many unread bytes the queue holds before the worker waits for the reader. Zero turns the limit
+         * off.
          *
-         * When the parser cannot keep up, the oldest bytes are dropped up to the next newline, as in
-         * TcpServerProducer.
+         * A single read larger than the limit is still queued once the queue is empty, so the worker cannot wait
+         * forever.
          */
-        std::size_t queueCapBytes = DEFAULT_QUEUE_CAP_BYTES;
+        std::size_t maxQueueBytes = DEFAULT_MAX_QUEUE_BYTES;
 
         /** @brief The name DisplayName returns. Tests change it to tell several producers apart. */
         std::string displayName = "<stdin>";
@@ -98,7 +97,7 @@ public:
 
     [[nodiscard]] std::string DisplayName() const override;
 
-    /** @brief How many bytes were dropped because the queue was full. */
+    /** @brief Always zero: standard input waits for the reader instead of dropping bytes, and it has no line limit. */
     [[nodiscard]] std::size_t DroppedByteCount() const noexcept override;
 
 private:
