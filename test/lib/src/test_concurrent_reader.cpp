@@ -4,9 +4,9 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -123,7 +123,7 @@ TEST_CASE(
     std::thread pipeline([&] {
         try
         {
-            JsonParser{}.Parse(*producer, *sourcePtr, sink, ParserOptions{});
+            ParseStream(*producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
         }
         catch (...)
         {

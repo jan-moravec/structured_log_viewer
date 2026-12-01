@@ -1,7 +1,7 @@
 // Round-trip coverage for the per-template `test_common::LogFormat`
 // synthesizers. Each `TEST_CASE` drives 1000 random `LogRecord`s
 // through one synthesizer, then parses the resulting file with the
-// matching shipped `loglib::RegexTemplate` via `RegexParser`. The
+// matching shipped `loglib::RegexTemplate` via the regex format. The
 // assertion is tight: every line must produce exactly one row and
 // zero parse errors.
 //
@@ -20,7 +20,7 @@
 
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_value.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_format.hpp>
@@ -43,7 +43,7 @@ namespace
 {
 
 /// Serialize @p records through @p format into @p filePath, run
-/// `RegexParser(pattern)` over the file, and CHECK every line
+/// `RegexSpec(pattern)` over the file, and CHECK every line
 /// parsed cleanly. Kept as a helper so the per-template `TEST_CASE`s
 /// stay one-liners and any future assertion change (column spot-
 /// check, timing budget, ...) lands in one place. Returns the parse
@@ -61,7 +61,7 @@ ParseResult RoundTripThroughTemplate(
     const RegexTemplate *tmpl = FindTemplateByName(templateName);
     REQUIRE(tmpl != nullptr);
 
-    const RegexParser parser{tmpl->regex};
+    const loglib::FormatSpec parser = RegexSpec(tmpl->regex);
     ParseResult result = ParseFile(parser, fixture.GetFilePath());
 
     // A single parse error surfaces the offending line number, so

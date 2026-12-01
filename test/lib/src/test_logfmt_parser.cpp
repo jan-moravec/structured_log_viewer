@@ -6,10 +6,9 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
@@ -74,7 +73,7 @@ TEST_CASE("Validate file with no key=value pair [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Parse single bare key/value pair [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("key=value\n"));
     CHECK(result.errors.empty());
@@ -87,7 +86,7 @@ TEST_CASE("Parse single bare key/value pair [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Parse typed bare values [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("i=-12 u=10000000000000000000 d=3.14 b=true f=false n=\n"));
     REQUIRE(result.errors.empty());
@@ -105,7 +104,7 @@ TEST_CASE("Parse typed bare values [logfmt]", "[logfmt_parser]")
 TEST_CASE("Quoted values stay strings [logfmt]", "[logfmt_parser]")
 {
     // `pid="42"` must stay the string "42", not promote to int.
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("pid=\"42\" msg=\"hello world\"\n"));
     REQUIRE(result.errors.empty());
@@ -118,7 +117,7 @@ TEST_CASE("Quoted values stay strings [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Quoted value with C-style escapes [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("msg=\"a \\\"quoted\\\" word\\nnew line\\ttab\\\\back\"\n"));
     REQUIRE(result.errors.empty());
@@ -131,7 +130,7 @@ TEST_CASE("Quoted value with C-style escapes [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Unterminated quoted value reports a parse error [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("key=\"unterminated\n"));
     CHECK(result.errors.size() == 1);
@@ -140,7 +139,7 @@ TEST_CASE("Unterminated quoted value reports a parse error [logfmt]", "[logfmt_p
 
 TEST_CASE("Bare key with no '=' is treated as null [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("flag level=info\n"));
     REQUIRE(result.errors.empty());
@@ -153,7 +152,7 @@ TEST_CASE("Bare key with no '=' is treated as null [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Repeated keys: last write wins [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("key=first key=second key=third\n"));
     REQUIRE(result.errors.empty());
@@ -166,7 +165,7 @@ TEST_CASE("Repeated keys: last write wins [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Multiple lines parse independently [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(
         parser,
@@ -196,7 +195,7 @@ TEST_CASE("Multiple lines parse independently [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Blank lines are skipped [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("\n\nkey=value\n\n"));
     CHECK(result.errors.empty());
@@ -209,7 +208,7 @@ TEST_CASE("Blank lines are skipped [logfmt]", "[logfmt_parser]")
 
 TEST_CASE("Last line lacks trailing newline [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("a=1\nb=2"));
     CHECK(result.errors.empty());
@@ -223,7 +222,7 @@ TEST_CASE("Plain text is parsed permissively as null-valued bare keys [logfmt]",
     // kr/logfmt treats each whitespace-separated word as a
     // (key, null) pair, so plain prose is "valid" logfmt with N
     // null-valued bare keys. We mirror that.
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("level=info\nplain text line\nlevel=error\n"));
     CHECK(result.errors.empty());
@@ -244,7 +243,7 @@ TEST_CASE("Line of only '=' / '\"' surfaces as parse error [logfmt]", "[logfmt_p
 {
     // No emitable key/value pairs: the scanner should report the
     // line instead of silently producing an empty record.
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("level=info\n====\nlevel=error\n"));
     REQUIRE(result.errors.size() == 1);
@@ -255,7 +254,7 @@ TEST_CASE("Line of only '=' / '\"' surfaces as parse error [logfmt]", "[logfmt_p
 
 TEST_CASE("Parses bare and quoted values [logfmt]", "[logfmt_parser]")
 {
-    const loglib::LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("level=info msg=\"hello world\" code=42 ratio=3.14\n"));
     REQUIRE(result.errors.empty());
@@ -292,7 +291,7 @@ TEST_CASE("Parse file via FactoryParser auto-detect [logfmt]", "[logfmt_parser]"
 // stays in sync — otherwise every `[logfmt_parser]` benchmark fixture
 // would silently disagree with the parser.
 TEST_CASE(
-    "test_common::Logfmt() writes round-trip through LogfmtParser (all value families) [logfmt]",
+    "test_common::Logfmt() writes round-trip through LogfmtSpec(all value families) [logfmt]",
     "[logfmt_parser][round_trip]"
 )
 {
@@ -319,7 +318,7 @@ TEST_CASE(
     const test_common::LogFormat format = test_common::Logfmt();
     const std::string serialized = format.writeLine(record);
 
-    const LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
     const ParseResult result = ParseSource(parser, MemorySource(serialized + "\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
@@ -366,7 +365,7 @@ TEST_CASE(
     // keep two copies of the generated vector alive.
     const MemoryStructuredLog fixture(std::move(records), test_common::Logfmt());
 
-    const LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
     // The record keeps its timestamp as text, so the column is configured as text.
     ParserOptions options;
     options.columns.push_back(Column{.header = "timestamp", .keys = {"timestamp"}, .type = ColumnType::String});
@@ -439,8 +438,7 @@ std::vector<loglib::LogLine *> FlattenLines(std::vector<loglib::RowBatch> &batch
 } // namespace
 
 TEST_CASE(
-    "LogfmtParser streaming: indented lines fold into the prior record's last field",
-    "[logfmt_parser][stream_line_source]"
+    "Logfmt stream: indented lines fold into the prior record's last field", "[logfmt_parser][stream_line_source]"
 )
 {
     using namespace loglib;
@@ -456,8 +454,8 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const LogfmtParser parser;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    const loglib::FormatSpec parser = LogfmtSpec();
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -497,8 +495,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogfmtParser streaming: multilineLogfmt=false restores permissive-prose behaviour",
-    "[logfmt_parser][stream_line_source]"
+    "Logfmt stream: multilineLogfmt=false restores permissive-prose behaviour", "[logfmt_parser][stream_line_source]"
 )
 {
     using namespace loglib;
@@ -510,8 +507,8 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const LogfmtParser parser(false);
-    parser.Parse(producer, source, sink, ParserOptions{});
+    const loglib::FormatSpec parser = LogfmtSpec(false);
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -524,7 +521,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogfmtParser streaming: orphan continuation before any Emit surfaces a per-line error",
+    "Logfmt stream: orphan continuation before any Emit surfaces a per-line error",
     "[logfmt_parser][stream_line_source]"
 )
 {
@@ -537,8 +534,8 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const LogfmtParser parser;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    const loglib::FormatSpec parser = LogfmtSpec();
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -555,8 +552,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogfmtParser streaming: consecutive orphan continuations fold into one summary error",
-    "[logfmt_parser][stream_line_source]"
+    "Logfmt stream: consecutive orphan continuations fold into one summary error", "[logfmt_parser][stream_line_source]"
 )
 {
     using namespace loglib;
@@ -572,8 +568,8 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const LogfmtParser parser;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    const loglib::FormatSpec parser = LogfmtSpec();
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -589,9 +585,7 @@ TEST_CASE(
     CHECK(loglib::FormatParseError(errors[0]).contains("5 orphaned continuation lines"));
 }
 
-TEST_CASE(
-    "LogfmtParser streaming: orphan run open at EOF still emits its summary", "[logfmt_parser][stream_line_source]"
-)
+TEST_CASE("Logfmt stream: orphan run open at EOF still emits its summary", "[logfmt_parser][stream_line_source]")
 {
     using namespace loglib;
 
@@ -603,8 +597,8 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const LogfmtParser parser;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    const loglib::FormatSpec parser = LogfmtSpec();
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -620,7 +614,7 @@ TEST_CASE(
     CHECK(loglib::FormatParseError(errors[0]).contains("3 orphaned continuation lines"));
 }
 
-TEST_CASE("LogfmtParser streaming: final pending record commits on EOF", "[logfmt_parser][stream_line_source]")
+TEST_CASE("Logfmt stream: final pending record commits on EOF", "[logfmt_parser][stream_line_source]")
 {
     using namespace loglib;
 
@@ -632,8 +626,8 @@ TEST_CASE("LogfmtParser streaming: final pending record commits on EOF", "[logfm
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const LogfmtParser parser;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    const loglib::FormatSpec parser = LogfmtSpec();
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     auto lines = FlattenLines(sink.batches);
@@ -647,9 +641,7 @@ TEST_CASE("LogfmtParser streaming: final pending record commits on EOF", "[logfm
     CHECK(*msg == "trailing\n\tone continuation line\n\tanother one");
 }
 
-TEST_CASE(
-    "LogfmtParser file: indented continuations fold via ParseFile", "[logfmt_parser][file_line_source][multiline]"
-)
+TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_parser][file_line_source][multiline]")
 {
     using namespace loglib;
 
@@ -661,7 +653,7 @@ TEST_CASE(
         "level=info msg=\"recovered\"\n"
     );
 
-    const LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
     const auto result = ParseSource(parser, file.OpenSource());
     for (const auto &e : result.errors)
     {
@@ -686,7 +678,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogfmtParser file: cross-batch continuation splices tail record via ParseFile",
+    "Logfmt file: cross-batch continuation splices tail record via ParseFile",
     "[logfmt_parser][file_line_source][multiline]"
 )
 {
@@ -708,7 +700,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    LogfmtParser{}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, LogfmtSpec(), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -747,7 +739,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogfmtParser file: blank line inside cross-batch leading continuations stays in the record's span",
+    "Logfmt file: blank line inside cross-batch leading continuations stays in the record's span",
     "[logfmt_parser][file_line_source][multiline][cross_batch]"
 )
 {
@@ -768,7 +760,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    LogfmtParser{}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, LogfmtSpec(), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -801,7 +793,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogfmtParser file: multilineLogfmt=false parses indented lines as bare keys",
+    "Logfmt file: multilineLogfmt=false parses indented lines as bare keys",
     "[logfmt_parser][file_line_source][multiline]"
 )
 {
@@ -813,13 +805,13 @@ TEST_CASE(
         "\ttab-indented continuation\n"
     );
 
-    const LogfmtParser parser(false);
+    const loglib::FormatSpec parser = LogfmtSpec(false);
     ParserOptions options;
 
     auto fileSource = file.OpenSource();
     FileLineSource *sourcePtr = fileSource.get();
     internal::BufferingSink sink(std::move(fileSource));
-    parser.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, parser, sink, options);
 
     auto data = sink.TakeData();
     REQUIRE(data.Lines().size() == 2);

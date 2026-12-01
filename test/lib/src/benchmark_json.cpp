@@ -15,9 +15,8 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_generator.hpp>
@@ -49,11 +48,11 @@ namespace bench
 namespace
 {
 
-// JsonParser::Parse adapter for RegisterStreaming. A free function rather than a ParserStreamFn global
+// ParseStream adapter for RegisterStreaming. A free function rather than a ParserStreamFn global
 // to avoid bugprone-throwing-static-initialization (the std::function ctor is not noexcept).
 void JsonStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
-    JsonParser{}.Parse(source, sink, options);
+    ParseFile(source, JsonSpec(), sink, options);
 }
 
 constexpr std::size_t SMALL_FILE_RECORDS = 10'000;
@@ -95,7 +94,7 @@ std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileN
     input->file = std::make_unique<TestStructuredLogFile>(
         GenerateRandomLogRecords(records), test_common::JsonLines(), test_common::RecordSchema{}, fileName
     );
-    input->result = ParseFile(JsonParser{}, input->file->GetFilePath());
+    input->result = ParseFile(JsonSpec(), input->file->GetFilePath());
     if (!input->result.errors.empty() || input->result.data.Lines().size() != input->file->RecordCount())
     {
         throw std::runtime_error("the JSON fixture did not parse");
@@ -425,7 +424,7 @@ void RegisterEnumBenchmark()
             ParserOptions opts;
             opts.columns = fixture.configuration->columns;
             opts.defaultSourceTimeZone = run.table->DefaultSourceTimeZone();
-            JsonParser{}.Parse(*parseSource, sink, opts);
+            ParseFile(*parseSource, JsonSpec(), sink, opts);
         }
 
         const loglib::LogTable &table = *run.table;
@@ -479,7 +478,7 @@ void RegisterSyncBenchmark()
     });
     RegisterSmall("Parse 10'000 JSON log entries (sync)", [input](benchmark::State &state) {
         const SyncInput &fixture = input->Get();
-        const JsonParser parser;
+        const loglib::FormatSpec parser = JsonSpec();
         std::size_t lines = 0;
         std::size_t errors = 0;
         for (const auto _ : state)
@@ -523,14 +522,14 @@ void RegisterCancellationBenchmark()
             return input;
         },
         [](CancellationInput &input, benchmark::State &state, bool first) {
-            const JsonParser parser;
+            const loglib::FormatSpec parser = JsonSpec();
             // Returns the gap in seconds, or a negative number when the parse was not cancelled.
             const auto cancelOnce = [&] {
                 FileLineSource source(input.file->GetFilePath());
                 LatencySink sink;
                 ParserOptions opts;
                 opts.stopToken = sink.stop.GetToken();
-                parser.Parse(source, sink, opts);
+                ParseFile(source, parser, sink, opts);
                 if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
                 {
                     return -1.0;

@@ -1,18 +1,16 @@
-#include "loglib/parse/auto_detect_parser.hpp"
+#include "loglib/parse/parse.hpp"
 
 #include "loglib/core/bytes_producer.hpp"
 #include "loglib/core/file_line_source.hpp"
-#include "loglib/core/log_line.hpp"
+#include "loglib/core/stop_token.hpp"
 #include "loglib/core/stream_line_source.hpp"
 #include "loglib/parse/format_detection.hpp"
-#include "loglib/parse/log_parser.hpp"
-#include "loglib/parse/parser_options.hpp"
-#include "loglib/parse/parsers/json_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
+#include "loglib/parse/parse_sink.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -115,43 +113,82 @@ std::string DrainPeek(
 
 } // namespace
 
-AutoDetectParser::AutoDetectParser(
-    std::size_t peekBytes, std::chrono::milliseconds peekTimeout, bool logfmtMultiline, RegexTemplateCatalog catalog
-)
-    : mPeekBytes(peekBytes), mPeekTimeout(peekTimeout), mLogfmtMultiline(logfmtMultiline), mCatalog(std::move(catalog))
+void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink, ParserOptions options)
 {
-}
-
-void AutoDetectParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions options) const
-{
-    // Static files are detected from their head bytes, which are read once.
-    FormatSpec detected = DetectFormat(ReadProbeHead(source.Path()), mCatalog).value_or(FormatSpec{});
-    detected.logfmtMultiline = mLogfmtMultiline;
-    const std::unique_ptr<LogParser> resolved = MakeParser(detected);
-    resolved->Parse(source, sink, std::move(options));
-}
-
-void AutoDetectParser::Parse(
-    BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
-) const
-{
-    // The read-ahead the caller already took comes first, then the peek, so the detector sees the head bytes that the
-    // parser will see.
-    std::string combined = std::move(readAhead);
-    combined.append(DrainPeek(producer, mPeekBytes, mPeekTimeout, options.stopToken, mCatalog));
-
-    if (combined.empty())
+    switch (format.format)
     {
-        // Stop, timeout, or EOF may leave no bytes to detect.
-        // Delegate to JSON so the normal sink lifecycle still runs.
-        JsonParser().Parse(producer, source, sink, std::move(options));
+    case LogFormat::Json:
+        internal::ParseJsonFile(source, sink, std::move(options));
+        return;
+    case LogFormat::Logfmt:
+        internal::ParseLogfmtFile(source, sink, std::move(options), format.logfmtMultiline);
+        return;
+    case LogFormat::Csv:
+        internal::ParseCsvFile(source, sink, std::move(options));
+        return;
+    case LogFormat::Regex:
+        internal::ParseRegexFile(source, sink, std::move(options), format.regex);
         return;
     }
+    internal::ParseJsonFile(source, sink, std::move(options));
+}
 
-    FormatSpec detected = DetectFormat(combined, mCatalog).value_or(FormatSpec{});
-    detected.logfmtMultiline = mLogfmtMultiline;
-    const std::unique_ptr<LogParser> resolved = MakeParser(detected);
-    resolved->Parse(producer, source, sink, std::move(options), std::move(combined));
+void ParseStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    const FormatSpec &format,
+    ParseSink &sink,
+    ParserOptions options,
+    std::string readAhead
+)
+{
+    switch (format.format)
+    {
+    case LogFormat::Json:
+        internal::ParseJsonStream(producer, source, sink, std::move(options), std::move(readAhead));
+        return;
+    case LogFormat::Logfmt:
+        internal::ParseLogfmtStream(
+            producer, source, sink, std::move(options), std::move(readAhead), format.logfmtMultiline
+        );
+        return;
+    case LogFormat::Csv:
+        internal::ParseCsvStream(producer, source, sink, std::move(options), std::move(readAhead));
+        return;
+    case LogFormat::Regex:
+        internal::ParseRegexStream(producer, source, sink, std::move(options), std::move(readAhead), format.regex);
+        return;
+    }
+    internal::ParseJsonStream(producer, source, sink, std::move(options), std::move(readAhead));
+}
+
+FormatSpec DetectAndParseStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    ParserOptions options,
+    const StreamDetection &detection,
+    std::string readAhead
+)
+{
+    // The read-ahead the caller already took comes first, then the peek, so the detector sees the head bytes that the
+    // parse will see.
+    std::string sample = std::move(readAhead);
+    sample.append(
+        DrainPeek(producer, detection.peekBytes, detection.peekTimeout, options.stopToken, detection.templates)
+    );
+
+    // Stop, timeout or the end of the stream may leave no bytes to detect. JSON then runs, so the sink still gets its
+    // usual calls.
+    FormatSpec detected =
+        sample.empty() ? FormatSpec{} : DetectFormat(sample, detection.templates).value_or(FormatSpec{});
+    detected.logfmtMultiline = detection.logfmtMultiline;
+    if (detection.onDetected)
+    {
+        detection.onDetected(detected);
+    }
+    ParseStream(producer, source, detected, sink, std::move(options), std::move(sample));
+    return detected;
 }
 
 } // namespace loglib

@@ -4,7 +4,8 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_line_debug.hpp>
@@ -41,7 +42,7 @@ std::string SlugifyName(std::string_view name)
     return slug;
 }
 
-/// Drive @p pattern through `RegexParser` over a synthetic file
+/// Drive @p pattern through the regex format over a synthetic file
 /// of @p lines. Wraps the static pipeline plus the
 /// `ParseFile`-style sink so we can assert on row /
 /// error counts directly. Returns the `ParseResult`.
@@ -56,7 +57,7 @@ ParseResult ParseLinesWith(std::string_view pattern, std::span<const std::string
     const MemoryLogFile file{std::string(filePath)};
     file.Write(content);
 
-    const RegexParser parser({.pattern = std::string(pattern)});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = std::string(pattern)});
     return ParseSource(parser, file.OpenSource());
 }
 
@@ -103,7 +104,7 @@ TEST_CASE("Built-in regex templates compile and parse their sample lines [regex_
 
         // ParseFile needs at least two non-blank lines or the
         // regex auto-detect probe declines. Drive the
-        // pinned-pattern RegexParser directly so single-sample
+        // pinned-pattern the regex format directly so single-sample
         // templates still parse.
         const ParseResult result = ParseLinesWith(
             t.regex.pattern,
@@ -493,7 +494,7 @@ TEST_CASE(
         }
     }
     REQUIRE_FALSE(javaPattern.empty());
-    const RegexParser parser({.pattern = javaPattern});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = javaPattern});
 
     const MemoryLogFile file{"regex_templates_java_colon_fused.log"};
     file.Write(
@@ -531,7 +532,7 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     // keep the column from resolving to canonical log levels.
     const RegexTemplate *tmpl = FindTemplateByName("Apache error log");
     REQUIRE(tmpl != nullptr);
-    const RegexParser parser{tmpl->regex};
+    const loglib::FormatSpec parser = RegexSpec(tmpl->regex);
 
     const MemoryLogFile file{"regex_templates_apache_error_module_level.log"};
     file.Write(
@@ -570,7 +571,7 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         CAPTURE(name);
         const RegexTemplate *tmpl = FindTemplateByName(name);
         REQUIRE(tmpl != nullptr);
-        const RegexParser parser{tmpl->regex};
+        const loglib::FormatSpec parser = RegexSpec(tmpl->regex);
 
         const MemoryLogFile file{"regex_templates_apache_dash_bytes.log"};
         const std::string tail = name.contains("Combined") ? R"( "-" "curl/8.5.0")" : "";
@@ -645,7 +646,7 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
     const MemoryLogFile file{"regex_templates_multiline_" + SlugifyName(tc.templateName) + ".log"};
     file.Write(content);
 
-    const RegexParser parser{t.regex};
+    const loglib::FormatSpec parser = RegexSpec(t.regex);
     const ParseResult result = ParseSource(parser, file.OpenSource());
 
     for (const auto &e : result.errors)

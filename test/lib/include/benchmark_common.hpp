@@ -398,7 +398,7 @@ inline std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguratio
 /**
  * Parser-agnostic streaming entry point: matches the static
  * Parse overload shared by every parser, so benchmarks can plug
- * in JsonParser::Parse, LogfmtParser::Parse, etc.
+ * in the parse functions of each format.
  */
 using ParserStreamFn =
     std::function<void(loglib::FileLineSource &, loglib::ParseSink &, const loglib::ParserOptions &)>;

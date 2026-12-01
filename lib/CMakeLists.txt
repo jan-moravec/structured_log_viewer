@@ -18,7 +18,6 @@ embed_regex_templates(
 add_library(
     loglib
     STATIC
-    src/parse/auto_detect_parser.cpp
     src/parse/batch_coalescer.cpp
     src/parse/record_assembler.cpp
     src/core/bytes_producer.cpp
@@ -82,10 +81,11 @@ add_library(
     src/output/session_bundle_writer.cpp
     src/output/session_bundle_reader.cpp
     src/config/format_spec.cpp
-    src/parse/parsers/csv_parser.cpp
-    src/parse/parsers/json_parser.cpp
-    src/parse/parsers/logfmt_parser.cpp
-    src/parse/parsers/regex_parser.cpp
+    src/parse/formats/csv_format.cpp
+    src/parse/formats/json_format.cpp
+    src/parse/formats/logfmt_format.cpp
+    src/parse/formats/regex_format.cpp
+    src/parse/parse.cpp
     src/parse/regex_pattern_checks.cpp
     src/parse/regex_template_catalog.cpp
     src/parse/regex_templates.cpp
@@ -106,7 +106,6 @@ add_library(
 set(LOGLIB_PUBLIC_HEADERS
     include/loglib/config/anchor_entry.hpp
     include/loglib/core/ascii_case.hpp
-    include/loglib/parse/auto_detect_parser.hpp
     include/loglib/core/bytes_producer.hpp
     include/loglib/query/column_projection.hpp
     include/loglib/config/column_layout.hpp
@@ -133,18 +132,15 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/core/log_level.hpp
     include/loglib/core/log_line.hpp
     include/loglib/core/row_batch.hpp
-    include/loglib/parse/parse_sink.hpp
-    include/loglib/parse/log_parser.hpp
     include/loglib/query/log_string_matcher.hpp
     include/loglib/output/file_loading.hpp
     include/loglib/table/log_table.hpp
     include/loglib/table/table_loader.hpp
     include/loglib/core/log_value.hpp
+    include/loglib/parse/parse.hpp
+    include/loglib/parse/parse_sink.hpp
     include/loglib/parse/parser_options.hpp
-    include/loglib/parse/parsers/csv_parser.hpp
-    include/loglib/parse/parsers/json_parser.hpp
-    include/loglib/parse/parsers/logfmt_parser.hpp
-    include/loglib/parse/parsers/regex_parser.hpp
+    include/loglib/parse/regex_pattern_checks.hpp
     include/loglib/query/query_format.hpp
     include/loglib/query/query_parser.hpp
     include/loglib/parse/regex_templates.hpp
@@ -226,7 +222,7 @@ target_link_libraries(
     # no efsw type appears in any public loglib header, so it stays PRIVATE.
     # asio is used by Tcp/UdpServerProducer; no Asio type leaks through the public
     # loglib headers (pimpl), so it stays PRIVATE.
-    # PCRE2 backs the regex-template parser (RegexParser) and
+    # PCRE2 backs the regex format and
     # `MakeStringMatcher`. Includes stay in `regex_parser.cpp` and
     # `log_string_matcher.cpp`; no `pcre2_*` type appears in any public
     # loglib header. PRIVATE link.

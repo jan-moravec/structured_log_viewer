@@ -5,9 +5,8 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
@@ -33,12 +32,14 @@
 #include <utility>
 #include <vector>
 
-using loglib::AutoDetectParser;
 using loglib::BytesProducer;
+using loglib::DetectAndParseStream;
 using loglib::KeyIndex;
+using loglib::LogFormat;
 using loglib::ParserOptions;
 using loglib::ParseSink;
 using loglib::RowBatch;
+using loglib::StreamDetection;
 using loglib::StreamLineSource;
 using test_common::TempDir;
 using namespace std::chrono_literals;
@@ -80,10 +81,10 @@ private:
     KeyIndex mKeys;
 };
 
-/// Runs `Parse` on a worker and waits up to @p deadline for
-/// completion before joining it.
-void RunStreaming(
-    const loglib::LogParser &parser,
+/// Runs `DetectAndParseStream` on a worker, waits up to @p deadline for
+/// completion before joining it, and returns the format it chose.
+loglib::FormatSpec RunStreaming(
+    const StreamDetection &detection,
     loglib::BytesProducer &producer,
     StreamLineSource &source,
     CollectingSink &sink,
@@ -92,17 +93,21 @@ void RunStreaming(
     std::string readAhead = {}
 )
 {
-    std::thread worker([&] { parser.Parse(producer, source, sink, std::move(options), std::move(readAhead)); });
+    loglib::FormatSpec detected;
+    std::thread worker([&] {
+        detected = DetectAndParseStream(producer, source, sink, std::move(options), detection, std::move(readAhead));
+    });
     static_cast<void>(test_common::WaitUntil([&] { return sink.finished.load(std::memory_order_acquire); }, deadline));
     if (worker.joinable())
     {
         worker.join();
     }
+    return detected;
 }
 
 } // namespace
 
-TEST_CASE("AutoDetectParser routes JSON bytes to a JSON parse", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream routes JSON bytes to a JSON parse", "[detect_and_parse_stream]")
 {
     const std::string bytes = R"({"level":"info","message":"first"}
 {"level":"warn","message":"second"}
@@ -114,14 +119,16 @@ TEST_CASE("AutoDetectParser routes JSON bytes to a JSON parse", "[AutoDetectPars
 
     CollectingSink sink;
     ParserOptions options;
-    RunStreaming(AutoDetectParser(), *producer, source, sink, std::move(options), std::chrono::seconds(2));
+    const loglib::FormatSpec detected =
+        RunStreaming(StreamDetection{}, *producer, source, sink, std::move(options), std::chrono::seconds(2));
+    CHECK(detected.format == LogFormat::Json);
 
     CHECK(sink.finished.load());
     CHECK_FALSE(sink.finishedCancelled.load());
     CHECK(sink.rowCount.load() == 3);
 }
 
-TEST_CASE("AutoDetectParser routes logfmt bytes to a logfmt parse", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream routes logfmt bytes to a logfmt parse", "[detect_and_parse_stream]")
 {
     const std::string bytes = "level=info message=first\nlevel=warn message=second\n";
 
@@ -129,13 +136,15 @@ TEST_CASE("AutoDetectParser routes logfmt bytes to a logfmt parse", "[AutoDetect
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
-    RunStreaming(AutoDetectParser(), *producer, source, sink, {}, std::chrono::seconds(2));
+    const loglib::FormatSpec detected =
+        RunStreaming(StreamDetection{}, *producer, source, sink, {}, std::chrono::seconds(2));
+    CHECK(detected.format == LogFormat::Logfmt);
 
     CHECK(sink.finished.load());
     CHECK(sink.rowCount.load() == 2);
 }
 
-TEST_CASE("AutoDetectParser routes CSV bytes to a CSV parse", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream routes CSV bytes to a CSV parse", "[detect_and_parse_stream]")
 {
     // First line is the header, next two are data rows.
     const std::string bytes = "level,message\ninfo,first\nwarn,second\n";
@@ -144,28 +153,32 @@ TEST_CASE("AutoDetectParser routes CSV bytes to a CSV parse", "[AutoDetectParser
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
-    RunStreaming(AutoDetectParser(), *producer, source, sink, {}, std::chrono::seconds(2));
+    const loglib::FormatSpec detected =
+        RunStreaming(StreamDetection{}, *producer, source, sink, {}, std::chrono::seconds(2));
+    CHECK(detected.format == LogFormat::Csv);
 
     CHECK(sink.finished.load());
     CHECK(sink.rowCount.load() == 2);
 }
 
-TEST_CASE("AutoDetectParser handles an empty producer via JsonParser fallback", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream handles an empty producer with the JSON fallback", "[detect_and_parse_stream]")
 {
-    // Empty producer -> empty peek -> fall back to JsonParser
+    // Empty producer -> empty peek -> fall back to JSON
     // for a clean "OnFinished(false)" cycle with zero rows.
     auto producer = std::make_unique<InMemoryBytesProducer>(std::string{}, 64);
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
-    RunStreaming(AutoDetectParser(), *producer, source, sink, {}, std::chrono::seconds(2));
+    const loglib::FormatSpec detected =
+        RunStreaming(StreamDetection{}, *producer, source, sink, {}, std::chrono::seconds(2));
+    CHECK(detected.format == LogFormat::Json);
 
     CHECK(sink.finished.load());
     CHECK_FALSE(sink.finishedCancelled.load());
     CHECK(sink.rowCount.load() == 0);
 }
 
-TEST_CASE("AutoDetectParser uses the catalog it is given", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream uses the catalog it is given", "[detect_and_parse_stream]")
 {
     // The pattern is not a built-in template, so only the catalog passed to the parser can make the bytes a regex.
     loglib::RegexTemplate custom;
@@ -177,19 +190,19 @@ TEST_CASE("AutoDetectParser uses the catalog it is given", "[AutoDetectParser]")
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
-    const AutoDetectParser parser(
-        loglib::PROBE_BYTES_BUDGET,
-        std::chrono::milliseconds(0),
-        true,
-        loglib::RegexTemplateCatalog::Builtin().WithExtras({custom})
-    );
-    RunStreaming(parser, *producer, source, sink, {}, std::chrono::seconds(2));
+    const StreamDetection detection{
+        .templates = loglib::RegexTemplateCatalog::Builtin().WithExtras({custom}),
+        .peekTimeout = std::chrono::milliseconds(0),
+    };
+    const loglib::FormatSpec detected = RunStreaming(detection, *producer, source, sink, {}, std::chrono::seconds(2));
+    CHECK(detected.format == LogFormat::Regex);
+    CHECK(detected.regex.pattern == custom.regex.pattern);
 
     CHECK(sink.finished.load());
     CHECK(sink.rowCount.load() == 2);
 }
 
-TEST_CASE("AutoDetectParser routes regex-template bytes to a regex parse", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream routes regex-template bytes to a regex parse", "[detect_and_parse_stream]")
 {
     // Standard syslog-like lines recognised by the built-in catalog.
     const std::string bytes = "2025-08-07T09:00:00Z INFO svc: first message\n"
@@ -199,7 +212,9 @@ TEST_CASE("AutoDetectParser routes regex-template bytes to a regex parse", "[Aut
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
-    RunStreaming(AutoDetectParser(), *producer, source, sink, {}, std::chrono::seconds(2));
+    const loglib::FormatSpec detected =
+        RunStreaming(StreamDetection{}, *producer, source, sink, {}, std::chrono::seconds(2));
+    CHECK(detected.format == LogFormat::Regex);
 
     CHECK(sink.finished.load());
     CHECK_FALSE(sink.finishedCancelled.load());
@@ -305,7 +320,7 @@ private:
 
 } // namespace
 
-TEST_CASE("AutoDetectParser composes with bytes the caller gave back to the source", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream composes with bytes the caller gave back to the source", "[detect_and_parse_stream]")
 {
     // The adapter puts the source's unread bytes in front of its peek, so the
     // resolved parser sees the full in-order stream.
@@ -323,14 +338,14 @@ TEST_CASE("AutoDetectParser composes with bytes the caller gave back to the sour
 
     CollectingSink sink;
     const ParserOptions options;
-    RunStreaming(AutoDetectParser(), *producer, source, sink, options, std::chrono::seconds(2), carryBytes);
+    RunStreaming(StreamDetection{}, *producer, source, sink, options, std::chrono::seconds(2), carryBytes);
 
     CHECK(sink.finished.load());
     CHECK_FALSE(sink.finishedCancelled.load());
     CHECK(sink.rowCount.load() == 2);
 }
 
-TEST_CASE("AutoDetectParser short-circuits the peek once detection commits", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits", "[detect_and_parse_stream]")
 {
     // The first chunk identifies JSON; the second is delayed 30 s.
     // Detection must commit within 2 s, before the 30 s peek deadline.
@@ -350,9 +365,9 @@ TEST_CASE("AutoDetectParser short-circuits the peek once detection commits", "[A
     ParserOptions options;
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
-    const AutoDetectParser parser(loglib::PROBE_BYTES_BUDGET, std::chrono::milliseconds(30000));
+    const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(30000)};
     const auto startedAt = std::chrono::steady_clock::now();
-    std::thread worker([&] { parser.Parse(*producer, source, sink, std::move(options)); });
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
 
     static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
     CHECK(sink.started.load());
@@ -366,12 +381,12 @@ TEST_CASE("AutoDetectParser short-circuits the peek once detection commits", "[A
     CHECK(sink.finished.load());
 }
 
-TEST_CASE("AutoDetectParser deadline caps the peek on an unrecognised producer", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised producer", "[detect_and_parse_stream]")
 {
     // First chunk is nothing but whitespace/gibberish that no
     // probe claims. Second chunk (delayed) contains a JSON line
     // but arrives after the peek deadline. The adapter must fall
-    // through to the fallback parser (`JsonParser`) instead of
+    // through to the JSON fallback instead of
     // blocking the peek loop for as long as `mPeekTimeout`
     // allows plus the full 5 s gap.
     std::vector<std::string> chunks;
@@ -391,8 +406,8 @@ TEST_CASE("AutoDetectParser deadline caps the peek on an unrecognised producer",
     // Explicit 200 ms peek deadline -- shorter than the default
     // to keep the test snappy while still comfortably longer
     // than the chunk-arrival latency of the first release.
-    const AutoDetectParser parser(loglib::PROBE_BYTES_BUDGET, std::chrono::milliseconds(200));
-    std::thread worker([&] { parser.Parse(*producer, source, sink, std::move(options)); });
+    const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(200)};
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
 
     static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
     CHECK(sink.started.load());
@@ -419,7 +434,7 @@ constexpr std::size_t IDLE_WAIT_CALLS = 2;
 
 } // namespace
 
-TEST_CASE("AutoDetectParser waits for a delayed sender before detecting", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream waits for a delayed sender before detecting", "[detect_and_parse_stream]")
 {
     // The peek timer starts at the first byte, so an idle source for longer than the timeout must not make the parser
     // fall back to JSON. The producer stays open and has no bytes until the test appends them.
@@ -433,8 +448,8 @@ TEST_CASE("AutoDetectParser waits for a delayed sender before detecting", "[Auto
     ParserOptions options;
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
-    const AutoDetectParser parser(loglib::PROBE_BYTES_BUDGET, SHORT_PEEK_TIMEOUT);
-    std::thread worker([&] { parser.Parse(*producer, source, sink, std::move(options)); });
+    const StreamDetection detection{.peekTimeout = SHORT_PEEK_TIMEOUT};
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
 
     REQUIRE(test_common::WaitUntil([&] { return raw->WaitCalls() >= IDLE_WAIT_CALLS; }));
     CHECK_FALSE(sink.started.load());
@@ -451,7 +466,7 @@ TEST_CASE("AutoDetectParser waits for a delayed sender before detecting", "[Auto
     CHECK(sink.errorCount.load() == 0);
 }
 
-TEST_CASE("AutoDetectParser stop ends an idle peek", "[AutoDetectParser]")
+TEST_CASE("DetectAndParseStream stop ends an idle peek", "[detect_and_parse_stream]")
 {
     auto producer = std::make_unique<InMemoryBytesProducer>(
         std::string{}, std::string::npos, InMemoryBytesProducer::Ending::OnStop
@@ -463,8 +478,8 @@ TEST_CASE("AutoDetectParser stop ends an idle peek", "[AutoDetectParser]")
     ParserOptions options;
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
-    const AutoDetectParser parser;
-    std::thread worker([&] { parser.Parse(*producer, source, sink, std::move(options)); });
+    const StreamDetection detection;
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
 
     // The worker is in the peek once it has called WaitForBytes.
     REQUIRE(test_common::WaitUntil([&] { return raw->WaitCalls() >= 1; }));

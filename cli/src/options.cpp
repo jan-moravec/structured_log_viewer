@@ -7,7 +7,7 @@
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/version.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/support/user_paths.hpp>
 
 #include <CLI/CLI.hpp>

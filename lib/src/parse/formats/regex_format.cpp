@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/regex_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
 
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/compact_log_value.hpp"
@@ -12,7 +12,7 @@
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/regex_templates.hpp"
 
 #include <fmt/format.h>
@@ -323,22 +323,16 @@ void EmitErrorAndFinish(ParseSink &sink, std::string_view message, bool streamin
 
 } // namespace
 
-// ---------------------------------------------------------------------
-// RegexParser public surface.
-// ---------------------------------------------------------------------
-
-RegexParser::RegexParser(RegexSettings settings)
-    : mPattern(std::move(settings.pattern)),
-      mContinuationMode(settings.continuation),
-      mHeaderAnchor(std::move(settings.headerAnchor))
+void internal::ParseRegexStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    ParserOptions options,
+    std::string readAhead,
+    const RegexSettings &settings
+)
 {
-}
-
-void RegexParser::Parse(
-    BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
-) const
-{
-    const std::string &pattern = mPattern;
+    const std::string &pattern = settings.pattern;
     if (pattern.empty())
     {
         EmitErrorAndFinish(sink, "Regex parser requires a non-empty pattern.", /*streaming=*/true);
@@ -364,8 +358,8 @@ void RegexParser::Parse(
 
     const std::vector<KeyId> columnKeys = InternSchemaKeys(compiled.Schema(), sink.Keys());
 
-    const ContinuationMode mode = mContinuationMode;
-    const std::string &headerAnchorSource = mHeaderAnchor;
+    const ContinuationMode mode = settings.continuation;
+    const std::string &headerAnchorSource = settings.headerAnchor;
 
     // A configured anchor must compile; null means reuse the main pattern.
     CompiledPattern headerAnchor;
@@ -386,10 +380,12 @@ void RegexParser::Parse(
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead), columnKeys);
 }
 
-void RegexParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions options) const
+void internal::ParseRegexFile(
+    FileLineSource &source, ParseSink &sink, ParserOptions options, const RegexSettings &settings
+)
 {
     // An empty pattern fails with the same error as the streaming overload.
-    const std::string &pattern = mPattern;
+    const std::string &pattern = settings.pattern;
 
     if (pattern.empty())
     {
@@ -420,8 +416,8 @@ void RegexParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions o
 
     const std::vector<KeyId> columnKeys = InternSchemaKeys(compiled.Schema(), sink.Keys());
 
-    const ContinuationMode staticContinuationMode = mContinuationMode;
-    const std::string &headerAnchorSource = mHeaderAnchor;
+    const ContinuationMode staticContinuationMode = settings.continuation;
+    const std::string &headerAnchorSource = settings.headerAnchor;
 
     // The synchronous pipeline guarantees this stack-owned pattern
     // outlives every decoding worker.

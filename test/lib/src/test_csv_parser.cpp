@@ -7,10 +7,9 @@
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_data.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_format.hpp>
@@ -129,7 +128,7 @@ TEST_CASE("Static parse builds LogTable columns from the CSV header [csv]", "[cs
 
     TableSink sink;
     sink.table = &table;
-    loglib::CsvParser{}.Parse(*sourceRaw, sink, loglib::ParserOptions{});
+    ParseFile(*sourceRaw, CsvSpec(), sink, loglib::ParserOptions{});
 
     CHECK(table.RowCount() == 2);
     CHECK(table.ColumnCount() == 2);
@@ -137,7 +136,7 @@ TEST_CASE("Static parse builds LogTable columns from the CSV header [csv]", "[cs
 
 TEST_CASE("Parse minimal CSV [csv]", "[csv_parser]")
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("level,message\ninfo,hello\nerror,boom\n"));
     CHECK(result.errors.empty());
@@ -163,7 +162,7 @@ TEST_CASE("Parse minimal CSV [csv]", "[csv_parser]")
 TEST_CASE("Parse typed bare cells [csv]", "[csv_parser]")
 {
     // Mirrors logfmt: bool / int / uint / double classify; quoted cells stay strings.
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(
         parser,
@@ -192,7 +191,7 @@ TEST_CASE("Quoted cell with embedded comma / quote / newline [csv]", "[csv_parse
 {
     // `""` decodes to a literal `"`; embedded `,` passes through.
     // Embedded newlines (multi-line cells) are unsupported in v1.
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(
         parser,
@@ -216,7 +215,7 @@ TEST_CASE("Quoted cell with embedded comma / quote / newline [csv]", "[csv_parse
 
 TEST_CASE("Unterminated quoted cell surfaces as error [csv]", "[csv_parser]")
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(
         parser,
@@ -235,7 +234,7 @@ TEST_CASE("Unterminated quoted cell surfaces as error [csv]", "[csv_parser]")
 
 TEST_CASE("Ragged row with extra cells surfaces as error [csv]", "[csv_parser]")
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(
         parser,
@@ -255,7 +254,7 @@ TEST_CASE("Empty cells are omitted, missing trailing cells materialise as monost
 {
     // `a,,c` omits the middle key; `a,b` omits the missing trailing
     // key; both lookups yield monostate.
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(
         parser,
@@ -283,7 +282,7 @@ TEST_CASE("Empty cells are omitted, missing trailing cells materialise as monost
 
 TEST_CASE("UTF-8 BOM on the header is stripped [csv]", "[csv_parser]")
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     const TestLogFile file;
     file.Write("\xEF\xBB\xBFlevel,message\ninfo,hello\n");
     REQUIRE(loglib::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
@@ -299,7 +298,7 @@ TEST_CASE("UTF-8 BOM on the header is stripped [csv]", "[csv_parser]")
 
 TEST_CASE("CRLF line endings work [csv]", "[csv_parser]")
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("a,b\r\n1,2\r\n3,4\r\n"));
     REQUIRE(result.errors.empty());
@@ -310,7 +309,7 @@ TEST_CASE("CRLF line endings work [csv]", "[csv_parser]")
 
 TEST_CASE("Last data line lacks trailing newline [csv]", "[csv_parser]")
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("a,b\n1,2\n3,4"));
     CHECK(result.errors.empty());
@@ -323,7 +322,7 @@ TEST_CASE("LineSource::RawLine alignment skips the header [csv]", "[csv_parser]"
 {
     // `(Source, LineId)` must resolve to the data row's on-disk
     // bytes even though the header was swallowed; header is line 0.
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
 
     auto result = loglib::ParseSource(parser, MemorySource("a,b,c\n10,20,30\n40,50,60\n"));
     REQUIRE(result.errors.empty());
@@ -351,9 +350,9 @@ TEST_CASE("Parse file via FactoryParser auto-detect [csv]", "[csv_parser]")
     );
 }
 
-// Pins the CSV writer in `test_common` to what `CsvParser` reads back.
+// Pins the CSV writer in `test_common` to what the CSV format reads back.
 TEST_CASE(
-    "test_common::Csv() writes round-trip through CsvParser (all value families) [csv]", "[csv_parser][round_trip]"
+    "test_common::Csv() writes round-trip through the CSV format (all value families) [csv]", "[csv_parser][round_trip]"
 )
 {
     using namespace loglib;
@@ -380,7 +379,7 @@ TEST_CASE(
     const TestLogFile file;
     file.Write(headerLine + "\n" + dataLine + "\n");
 
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     REQUIRE(loglib::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
     const ParseResult result = ParseFile(parser, file.GetFilePath());
     REQUIRE(result.errors.empty());
@@ -426,7 +425,7 @@ TEST_CASE("test_common::Csv() round-trips the generator's record shape end-to-en
 
     const MemoryStructuredLog fixture(std::move(records), test_common::Csv(schema), schema);
 
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     // The record keeps its timestamp as text, so the column is configured as text.
     ParserOptions options;
     options.columns.push_back(Column{.header = "timestamp", .keys = {"timestamp"}, .type = ColumnType::String});
@@ -486,7 +485,7 @@ TEST_CASE("Static parse skips the header even when leading blanks push it past b
     ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 16; // forces the header into a later batch
-    CsvParser{}.Parse(*sourceRaw, sink, options);
+    ParseFile(*sourceRaw, CsvSpec(), sink, options);
 
     CHECK(table.RowCount() == 2);
     CHECK(table.ColumnCount() == 2);
@@ -504,7 +503,7 @@ TEST_CASE("Malformed CSV header surfaces a single error and zero data rows [csv]
     // so we drive the parser directly.
     file.Write("\"name,value\ninfo,hello\nerror,boom\n");
 
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     CHECK_FALSE(loglib::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
 
     const ParseResult result = ParseFile(parser, file.GetFilePath());
@@ -520,7 +519,7 @@ TEST_CASE("Malformed CSV header after blank lines reports the right line number 
     // surface as `Error on line 3: ...`.
     using namespace loglib;
 
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     const ParseResult result = ParseSource(parser, MemorySource("\n\n\"name,value\ninfo,hello\n"));
     CHECK(result.data.Lines().empty());
     REQUIRE(result.errors.size() == 1);
@@ -538,7 +537,7 @@ TEST_CASE("Duplicate CSV column names are silently renamed [csv]", "[csv_parser]
     const TestLogFile file("duplicate_headers.csv");
     file.Write("id,name,id\n1,foo,2\n3,bar,4\n");
 
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     REQUIRE(loglib::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
 
     const ParseResult result = ParseFile(parser, file.GetFilePath());
@@ -562,7 +561,7 @@ TEST_CASE("Duplicate CSV column names skip already-taken suffixes [csv]", "[csv_
     // must skip to `id_3`. Pins the suffix-probe loop.
     using namespace loglib;
 
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     const ParseResult result = ParseSource(parser, MemorySource("id,id_2,id\n1,2,3\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);

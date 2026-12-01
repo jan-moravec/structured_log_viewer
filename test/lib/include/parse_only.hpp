@@ -11,11 +11,13 @@
  */
 #pragma once
 
+#include "common.hpp"
+
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_data.hpp"
-#include "loglib/parse/log_parser.hpp"
 #include "loglib/parse/parse_sink.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -78,7 +80,7 @@ private:
  *
  * Throws std::runtime_error if the file does not exist or is empty.
  */
-[[nodiscard]] ParseResult ParseFile(const LogParser &parser, const std::filesystem::path &file);
+[[nodiscard]] ParseResult ParseFile(const loglib::FormatSpec &parser, const std::filesystem::path &file);
 
 /**
  * @brief Parses a source with the given parser and returns everything it found.
@@ -87,7 +89,7 @@ private:
  * of a file. With the default options, the values of keys that are named like times become timestamps.
  */
 [[nodiscard]] ParseResult ParseSource(
-    const LogParser &parser, std::unique_ptr<FileLineSource> source, ParserOptions options = {}
+    const loglib::FormatSpec &parser, std::unique_ptr<FileLineSource> source, ParserOptions options = {}
 );
 
 /**

@@ -7,10 +7,10 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_line_debug.hpp>
@@ -83,11 +83,11 @@ TEST_CASE("Detection does not claim JSON files as regex [regex]", "[regex_parser
     CHECK(format->format == loglib::LogFormat::Json);
 }
 
-TEST_CASE("RegexParser with an empty pattern surfaces one error [regex]", "[regex_parser]")
+TEST_CASE("Regex format: with an empty pattern surfaces one error [regex]", "[regex_parser]")
 {
-    // A RegexParser with an empty pattern fails closed.
+    // A regex parse with an empty pattern fails closed.
     // Parsing must not crash; it surfaces one error and ends cleanly.
-    const RegexParser parser{RegexSettings{}};
+    const loglib::FormatSpec parser = RegexSpec(RegexSettings{});
 
     auto result = ParseSource(
         parser,
@@ -101,9 +101,9 @@ TEST_CASE("RegexParser with an empty pattern surfaces one error [regex]", "[rege
     CHECK(result.data.Lines().empty());
 }
 
-TEST_CASE("RegexParser unparsable pattern surfaces error [regex]", "[regex_parser]")
+TEST_CASE("Regex format: unparsable pattern surfaces error [regex]", "[regex_parser]")
 {
-    const RegexParser parser({.pattern = R"((?<a)"}); // dangling group
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"((?<a)"}); // dangling group
 
     auto result = ParseSource(parser, MemorySource("anything\nat all\n"));
     REQUIRE(result.errors.size() == 1);
@@ -111,11 +111,11 @@ TEST_CASE("RegexParser unparsable pattern surfaces error [regex]", "[regex_parse
     CHECK(result.data.Lines().empty());
 }
 
-TEST_CASE("RegexParser pattern without named groups surfaces error [regex]", "[regex_parser]")
+TEST_CASE("Regex format: pattern without named groups surfaces error [regex]", "[regex_parser]")
 {
     // Anonymous groups don't map to columns; refuse rather than
     // producing schemaless rows.
-    const RegexParser parser({.pattern = R"(^(\w+)\s+(.*)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(\w+)\s+(.*)$)"});
 
     auto result = ParseSource(parser, MemorySource("a b\nc d\n"));
     REQUIRE(result.errors.size() == 1);
@@ -123,10 +123,10 @@ TEST_CASE("RegexParser pattern without named groups surfaces error [regex]", "[r
     CHECK(result.data.Lines().empty());
 }
 
-TEST_CASE("RegexParser parses well-formed lines [regex]", "[regex_parser]")
+TEST_CASE("Regex format: parses well-formed lines [regex]", "[regex_parser]")
 {
     // Simple `LEVEL message` shape; named groups map to columns.
-    const RegexParser parser({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
     auto result = ParseSource(parser, MemorySource("info hello\nerror boom\n"));
     CHECK(result.errors.empty());
@@ -149,11 +149,12 @@ TEST_CASE("RegexParser parses well-formed lines [regex]", "[regex_parser]")
     );
 }
 
-TEST_CASE("RegexParser types numeric captures [regex]", "[regex_parser]")
+TEST_CASE("Regex format: types numeric captures [regex]", "[regex_parser]")
 {
     // `ClassifyBareScalar` promotes numeric / bool captures the
     // same way it does for CSV / logfmt bare cells.
-    const RegexParser parser({.pattern = R"(^(?<level>\w+)\s+(?<code>\d+)\s+(?<ratio>\S+)\s+(?<ok>\S+)$)"});
+    const loglib::FormatSpec parser =
+        RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<code>\d+)\s+(?<ratio>\S+)\s+(?<ok>\S+)$)"});
 
     auto result = ParseSource(
         parser,
@@ -176,10 +177,10 @@ TEST_CASE("RegexParser types numeric captures [regex]", "[regex_parser]")
     CHECK(std::get<bool>(test_common::ValueByName(row1, result.data.Keys(), "ok")) == false);
 }
 
-TEST_CASE("RegexParser non-matching lines surface as errors [regex]", "[regex_parser]")
+TEST_CASE("Regex format: non-matching lines surface as errors [regex]", "[regex_parser]")
 {
     // Non-match is per-line; the rest of the file still parses.
-    const RegexParser parser({.pattern = R"(^(?<level>\w+):(?<message>.+)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+):(?<message>.+)$)"});
 
     auto result = ParseSource(
         parser,
@@ -195,11 +196,11 @@ TEST_CASE("RegexParser non-matching lines surface as errors [regex]", "[regex_pa
     CHECK(loglib::FormatParseError(result.errors[0]).contains("did not match"));
 }
 
-TEST_CASE("RegexParser reports invalid UTF-8 for a pattern that turns on UTF mode [regex]", "[regex_parser]")
+TEST_CASE("Regex format: reports invalid UTF-8 for a pattern that turns on UTF mode [regex]", "[regex_parser]")
 {
     // A leading (*UTF) makes the pattern a UTF pattern. A line that is not valid UTF-8 must give an error for that line
     // and not be read as if it were valid.
-    const RegexParser parser({.pattern = R"((*UTF)^(?<level>\w+):(?<message>.+)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"((*UTF)^(?<level>\w+):(?<message>.+)$)"});
 
     auto result = ParseSource(
         parser,
@@ -215,13 +216,14 @@ TEST_CASE("RegexParser reports invalid UTF-8 for a pattern that turns on UTF mod
     CHECK(loglib::FormatParseError(result.errors[0]).contains("UTF-8"));
 }
 
-TEST_CASE("RegexParser optional unmatched groups -> monostate [regex]", "[regex_parser]")
+TEST_CASE("Regex format: optional unmatched groups -> monostate [regex]", "[regex_parser]")
 {
     // `pid` is optional: absent on line 1, present on line 2.
     // Captures that didn't participate in the match drop to
     // monostate (not the empty string), matching CSV's "missing
     // trailing cell" behaviour.
-    const RegexParser parser({.pattern = R"(^(?<program>\w+)(?:\[(?<pid>\d+)\])?:\s+(?<message>.*)$)"});
+    const loglib::FormatSpec parser =
+        RegexSpec({.pattern = R"(^(?<program>\w+)(?:\[(?<pid>\d+)\])?:\s+(?<message>.*)$)"});
 
     auto result = ParseSource(
         parser,
@@ -243,7 +245,7 @@ TEST_CASE("RegexParser optional unmatched groups -> monostate [regex]", "[regex_
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "pid")) == 17U);
 }
 
-TEST_CASE("RegexParser auto-detect through ParseFile picks the matched template [regex]", "[regex_parser]")
+TEST_CASE("Regex format: auto-detect through ParseFile picks the matched template [regex]", "[regex_parser]")
 {
     // End-to-end: `loglib::ParseFile(path)` runs the full auto-
     // detect loop, including the Regex special case. Two syslog-
@@ -279,7 +281,7 @@ TEST_CASE("RegexParser auto-detect through ParseFile picks the matched template 
     );
 }
 
-TEST_CASE("RegexParser does not steal JSON / CSV files [regex]", "[regex_parser]")
+TEST_CASE("Regex format: does not steal JSON / CSV files [regex]", "[regex_parser]")
 {
     // Regression: auto-detect order is JSON to logfmt to CSV to
     // Regex. A two-line JSON file must come out as JSON — Regex
@@ -303,9 +305,9 @@ TEST_CASE("RegexParser does not steal JSON / CSV files [regex]", "[regex_parser]
     );
 }
 
-TEST_CASE("RegexParser captures named groups as values [regex]", "[regex_parser]")
+TEST_CASE("Regex format: captures named groups as values [regex]", "[regex_parser]")
 {
-    const RegexParser parser({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
     auto result = ParseSource(parser, MemorySource("info hello world\n"));
     REQUIRE(result.errors.empty());
@@ -318,7 +320,7 @@ TEST_CASE("RegexParser captures named groups as values [regex]", "[regex_parser]
     );
 }
 
-TEST_CASE("RegexParser auto-detect and parse handle a UTF-8 BOM [regex]", "[regex_parser]")
+TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM [regex]", "[regex_parser]")
 {
     // Some editors (Notepad, older PowerShell) prepend a UTF-8 BOM
     // to log files. Without the BOM strip the `^date` anchor in
@@ -346,7 +348,7 @@ TEST_CASE("RegexParser auto-detect and parse handle a UTF-8 BOM [regex]", "[rege
     );
 }
 
-TEST_CASE("RegexParser surfaces columns in pattern-source order [regex]", "[regex_parser]")
+TEST_CASE("Regex format: surfaces columns in pattern-source order [regex]", "[regex_parser]")
 {
     // PCRE2's name table returns groups alphabetically, but
     // `LogTable`'s column order follows `KeyIndex` allocation
@@ -354,7 +356,7 @@ TEST_CASE("RegexParser surfaces columns in pattern-source order [regex]", "[rege
     // pattern-source index. A pattern with `message` declared
     // before `level` must intern `message` first, not the
     // alphabetical permutation.
-    const RegexParser parser({.pattern = R"(^(?<message>[^|]*)\|(?<level>\w+)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<message>[^|]*)\|(?<level>\w+)$)"});
 
     auto result = ParseSource(parser, MemorySource("hello world|info\n"));
     REQUIRE(result.errors.empty());
@@ -407,12 +409,12 @@ struct CollectingStreamSink final : loglib::ParseSink
 // creates the columns. Without that, streaming regex sessions would ingest
 // rows with no visible columns.
 TEST_CASE(
-    "RegexParser streaming surfaces named-group columns via newKeys [regex][stream_line_source]", "[regex_parser]"
+    "Regex format: streaming surfaces named-group columns via newKeys [regex][stream_line_source]", "[regex_parser]"
 )
 {
     using namespace loglib;
 
-    const RegexParser parser({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
     const std::string payload = "info hello\n"
                                 "warn world\n"
@@ -422,7 +424,7 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -474,7 +476,7 @@ std::vector<loglib::ParseError> FlattenSinkErrors(const CollectingStreamSink &si
     return all;
 }
 
-/// Drive `RegexParser::Parse(StreamLineSource, ...)`
+/// Drive `ParseStream` with a regex spec
 /// with @p pattern and a two-line payload, then return the
 /// collected errors. Wraps the boilerplate the three streaming
 /// error tests need so each test case reads as a single assertion
@@ -483,18 +485,18 @@ std::vector<loglib::ParseError> FlattenSinkErrors(const CollectingStreamSink &si
 /// makes it obvious in stack traces which test tripped.
 std::vector<loglib::ParseError> RunStreamingParseCollectingErrors(std::string_view pattern, std::string_view payload)
 {
-    const RegexParser parser({.pattern = std::string{pattern}});
+    const loglib::FormatSpec parser = RegexSpec({.pattern = std::string{pattern}});
     InMemoryBytesProducer producer(std::string{payload});
     StreamLineSource source(std::filesystem::path("regex_stream_error.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
     REQUIRE(sink.finished);
     return FlattenSinkErrors(sink);
 }
 
 } // namespace
 
-TEST_CASE("RegexParser streaming with empty pattern surfaces error [regex][stream_line_source]", "[regex_parser]")
+TEST_CASE("Regex format: streaming with empty pattern surfaces error [regex][stream_line_source]", "[regex_parser]")
 {
     // Streaming counterpart of the static-path "default-constructed
     // parse without pattern surfaces error" case. The default ctor
@@ -503,11 +505,11 @@ TEST_CASE("RegexParser streaming with empty pattern surfaces error [regex][strea
     // empty and the parser must fail closed before decoding any
     // line. The streaming overload reports this error through
     // `EmitErrorAndFinish` with the streaming flush thresholds.
-    const RegexParser parser{RegexSettings{}};
+    const loglib::FormatSpec parser = RegexSpec(RegexSettings{});
     InMemoryBytesProducer producer("one\ntwo\n");
     StreamLineSource source(std::filesystem::path("regex_stream_empty_pattern.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -516,7 +518,9 @@ TEST_CASE("RegexParser streaming with empty pattern surfaces error [regex][strea
     CHECK(loglib::FormatParseError(errors[0]).contains("non-empty pattern"));
 }
 
-TEST_CASE("RegexParser streaming with unparsable pattern surfaces error [regex][stream_line_source]", "[regex_parser]")
+TEST_CASE(
+    "Regex format: streaming with unparsable pattern surfaces error [regex][stream_line_source]", "[regex_parser]"
+)
 {
     // Dangling group `(?<a` fails PCRE2 compile; the compile error
     // must be forwarded through the streaming sink verbatim
@@ -529,7 +533,7 @@ TEST_CASE("RegexParser streaming with unparsable pattern surfaces error [regex][
 }
 
 TEST_CASE(
-    "RegexParser streaming with anonymous groups only surfaces error [regex][stream_line_source]", "[regex_parser]"
+    "Regex format: streaming with anonymous groups only surfaces error [regex][stream_line_source]", "[regex_parser]"
 )
 {
     // Anonymous groups don't map to columns. Same guarantee the
@@ -543,7 +547,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser streaming: indented continuation folds into the last named group",
+    "Regex format: streaming: indented continuation folds into the last named group",
     "[regex_parser][stream_line_source][multiline]"
 )
 {
@@ -559,7 +563,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{extra.regex};
+    const loglib::FormatSpec parser = RegexSpec(extra.regex);
 
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -569,7 +573,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -607,7 +611,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser streaming: blank line between header and continuation stays in RawLine, not in field",
+    "Regex format: streaming: blank line between header and continuation stays in RawLine, not in field",
     "[regex_parser][stream_line_source][multiline]"
 )
 {
@@ -623,7 +627,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{extra.regex};
+    const loglib::FormatSpec parser = RegexSpec(extra.regex);
 
     const std::string payload = "error boom\n"
                                 "\n"
@@ -634,7 +638,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -665,7 +669,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser streaming: UntilNextHeader folds non-matching lines into the last named group",
+    "Regex format: streaming: UntilNextHeader folds non-matching lines into the last named group",
     "[regex_parser][stream_line_source][multiline]"
 )
 {
@@ -681,7 +685,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{extra.regex};
+    const loglib::FormatSpec parser = RegexSpec(extra.regex);
 
     const std::string payload = "[ERROR] boom\n"
                                 "Traceback (most recent call last):\n"
@@ -692,7 +696,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -717,7 +721,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser streaming: template without continuationMode keeps shipped single-line behaviour",
+    "Regex format: streaming: template without continuationMode keeps shipped single-line behaviour",
     "[regex_parser][stream_line_source][multiline]"
 )
 {
@@ -733,7 +737,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{extra.regex};
+    const loglib::FormatSpec parser = RegexSpec(extra.regex);
 
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -742,7 +746,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -761,7 +765,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser file: indented continuations fold into the last named group via ParseFile",
+    "Regex format: file: indented continuations fold into the last named group via ParseFile",
     "[regex_parser][file_line_source][multiline]"
 )
 {
@@ -777,7 +781,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{extra.regex};
+    const loglib::FormatSpec parser = RegexSpec(extra.regex);
 
     auto result = ParseSource(
         parser,
@@ -814,7 +818,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser file: cross-batch continuation splices tail record via ParseFile",
+    "Regex format: file: cross-batch continuation splices tail record via ParseFile",
     "[regex_parser][file_line_source][multiline]"
 )
 {
@@ -846,7 +850,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    RegexParser{extra.regex}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, RegexSpec(extra.regex), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -886,7 +890,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser file: blank line inside cross-batch leading continuations stays in the record's span",
+    "Regex format: file: blank line inside cross-batch leading continuations stays in the record's span",
     "[regex_parser][file_line_source][multiline][cross_batch]"
 )
 {
@@ -917,7 +921,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    RegexParser{extra.regex}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, RegexSpec(extra.regex), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -950,7 +954,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser file: leading blanks followed by a fresh header are not attached to the held tail",
+    "Regex format: file: leading blanks followed by a fresh header are not attached to the held tail",
     "[regex_parser][file_line_source][multiline][cross_batch]"
 )
 {
@@ -980,7 +984,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    RegexParser{extra.regex}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, RegexSpec(extra.regex), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -1058,7 +1062,7 @@ TEST_CASE("PatternMatchesLine returns false on compile failure [regex]", "[regex
 TEST_CASE("PatternMatchesLine returns true only on a full anchored match [regex]", "[regex_parser]")
 {
     // Anchored full-match semantics mirror the auto-detect probe
-    // (`MatchesFullyForProbe`): "matches" means "a `RegexParser`
+    // (`MatchesFullyForProbe`): "matches" means "a regex parse
     // would emit a row for this line", never "the pattern appears
     // somewhere in the line". Regression guard for
     // `PCRE2_ANCHORED | PCRE2_ENDANCHORED` staying paired across
@@ -1080,13 +1084,14 @@ TEST_CASE("Detection finds nothing in a missing file [regex]", "[regex_parser]")
     CHECK_FALSE(DetectTemplate(missing).has_value());
 }
 
-TEST_CASE("RegexParser leaves optional groups that did not match empty [regex]", "[regex_parser]")
+TEST_CASE("Regex format: leaves optional groups that did not match empty [regex]", "[regex_parser]")
 {
     // Optional groups that didn't participate in the match land
     // as monostate. The syslog-style optional `[pid]` group is
     // the natural fixture: line 1 leaves `pid` absent, line 2
     // fills it.
-    const RegexParser parser({.pattern = R"(^(?<program>\w+)(?:\[(?<pid>\d+)\])?:\s+(?<message>.*)$)"});
+    const loglib::FormatSpec parser =
+        RegexSpec({.pattern = R"(^(?<program>\w+)(?:\[(?<pid>\d+)\])?:\s+(?<message>.*)$)"});
 
     auto result = ParseSource(
         parser,
@@ -1116,7 +1121,7 @@ TEST_CASE("RegexParser leaves optional groups that did not match empty [regex]",
 }
 
 TEST_CASE(
-    "RegexParser: headerAnchor overrides the header probe (streaming)", "[regex_parser][multiline][header_anchor]"
+    "the regex format: headerAnchor overrides the header probe (streaming)", "[regex_parser][multiline][header_anchor]"
 )
 {
     using namespace loglib;
@@ -1131,7 +1136,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{anchored.regex};
+    const loglib::FormatSpec parser = RegexSpec(anchored.regex);
 
     const std::string payload = "2026-01-01 ERROR boom\n"
                                 "Traceback (most recent call last):\n"
@@ -1142,7 +1147,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_stream.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK(FlattenSinkErrors(sink).empty());
@@ -1174,7 +1179,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser: headerAnchor overrides the header probe (static, cross-batch)",
+    "the regex format: headerAnchor overrides the header probe (static, cross-batch)",
     "[regex_parser][multiline][header_anchor]"
 )
 {
@@ -1207,7 +1212,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    RegexParser{anchored.regex}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, RegexSpec(anchored.regex), sink, options);
 
     LogData data = sink.TakeData();
     const std::vector<loglib::ParseError> errors = sink.TakeErrors();
@@ -1231,7 +1236,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "RegexParser: bad headerAnchor surfaces a compile error (streaming)", "[regex_parser][multiline][header_anchor]"
+    "the regex format: bad headerAnchor surfaces a compile error (streaming)",
+    "[regex_parser][multiline][header_anchor]"
 )
 {
     using namespace loglib;
@@ -1246,13 +1252,13 @@ TEST_CASE(
         .description = "",
     };
 
-    const RegexParser parser{bad.regex};
+    const loglib::FormatSpec parser = RegexSpec(bad.regex);
 
     const std::string payload = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_bad_stream.log"));
     CollectingStreamSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -1270,7 +1276,9 @@ TEST_CASE(
     CHECK(lines.empty());
 }
 
-TEST_CASE("RegexParser: bad headerAnchor surfaces a compile error (static)", "[regex_parser][multiline][header_anchor]")
+TEST_CASE(
+    "the regex format: bad headerAnchor surfaces a compile error (static)", "[regex_parser][multiline][header_anchor]"
+)
 {
     using namespace loglib;
 
@@ -1291,7 +1299,7 @@ TEST_CASE("RegexParser: bad headerAnchor surfaces a compile error (static)", "[r
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    RegexParser{bad.regex}.Parse(*sourcePtr, sink, ParserOptions{});
+    ParseFile(*sourcePtr, RegexSpec(bad.regex), sink, ParserOptions{});
 
     LogData data = sink.TakeData();
     const std::vector<loglib::ParseError> errors = sink.TakeErrors();
@@ -1301,7 +1309,7 @@ TEST_CASE("RegexParser: bad headerAnchor surfaces a compile error (static)", "[r
 }
 
 TEST_CASE(
-    "RegexParser: headerAnchor ignored when continuationMode != UntilNextHeader",
+    "the regex format: headerAnchor ignored when continuationMode != UntilNextHeader",
     "[regex_parser][multiline][header_anchor]"
 )
 {
@@ -1323,11 +1331,11 @@ TEST_CASE(
             .description = "",
         };
 
-        const RegexParser parser{extra.regex};
+        const loglib::FormatSpec parser = RegexSpec(extra.regex);
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("anchor_ignored.log"));
         CollectingStreamSink sink;
-        parser.Parse(producer, source, sink, ParserOptions{});
+        ParseStream(producer, source, parser, sink, ParserOptions{});
         REQUIRE(sink.finished);
         CHECK(FlattenSinkErrors(sink).empty());
 
@@ -1371,13 +1379,13 @@ TEST_CASE("ValidateHeaderAnchor accepts patterns without named groups [regex]", 
     CHECK(err.empty());
 }
 
-TEST_CASE("RegexParser handles empty file cleanly [regex]", "[regex_parser]")
+TEST_CASE("Regex format: handles empty file cleanly [regex]", "[regex_parser]")
 {
     // An empty regex file must be refused by `ParseFile(path)`
     // (its `file_size(file) == 0` guard fires before the parser
     // runs). Exercised here so the guard stays wired for the
     // regex path — a future refactor that let empty files reach
-    // `RegexParser::Parse` would crash on the mmap
+    // the regex format::Parse` would crash on the mmap
     // sizing rather than surface a clean error.
     const TestLogFile file("regex_empty.log");
     file.Write("");

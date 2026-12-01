@@ -1,6 +1,7 @@
 #include "loglib/table/table_loader.hpp"
 
 #include "loglib/config/log_configuration.hpp"
+#include "loglib/parse/parse.hpp"
 
 #include <algorithm>
 #include <format>
@@ -116,7 +117,7 @@ ParserOptions ParserOptionsFor(const LogTable &table, StopToken stop)
 }
 
 ParseOutcome ParseIntoTable(
-    LogTable &table, const LogParser &parser, std::unique_ptr<FileLineSource> source, ParserOptions options
+    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, ParserOptions options
 )
 {
     FileLineSource &sourceRef = *source;
@@ -128,15 +129,15 @@ ParseOutcome ParseIntoTable(
         options.referenceTime = table.ReferenceTime();
     }
     TableSink sink(table);
-    parser.Parse(sourceRef, sink, std::move(options));
+    ParseFile(sourceRef, format, sink, std::move(options));
     return OutcomeOf(sink);
 }
 
 ParseOutcome ParseIntoTable(
     LogTable &table,
-    const LogParser &parser,
     BytesProducer &producer,
     std::unique_ptr<StreamLineSource> source,
+    const FormatSpec &format,
     ParserOptions options,
     std::string readAhead
 )
@@ -144,7 +145,7 @@ ParseOutcome ParseIntoTable(
     StreamLineSource &sourceRef = *source;
     AttachSource(table, std::move(source));
     TableSink sink(table);
-    parser.Parse(producer, sourceRef, sink, std::move(options), std::move(readAhead));
+    ParseStream(producer, sourceRef, format, sink, std::move(options), std::move(readAhead));
     return OutcomeOf(sink);
 }
 

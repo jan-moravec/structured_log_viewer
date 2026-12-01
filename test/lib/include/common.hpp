@@ -1,5 +1,6 @@
 #pragma once
 
+#include <loglib/config/format_spec.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -195,6 +196,27 @@ private:
 /// The offsets a parser records for text: one past each line feed, and for a last line without a line feed, the text
 /// size plus one.
 [[nodiscard]] std::vector<std::uint64_t> LineEndOffsets(std::string_view text);
+
+/// The format specs tests parse with most.
+[[nodiscard]] inline loglib::FormatSpec JsonSpec()
+{
+    return loglib::FormatSpec{.format = loglib::LogFormat::Json};
+}
+
+[[nodiscard]] inline loglib::FormatSpec LogfmtSpec(bool multiline = true)
+{
+    return loglib::FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = multiline};
+}
+
+[[nodiscard]] inline loglib::FormatSpec CsvSpec()
+{
+    return loglib::FormatSpec{.format = loglib::LogFormat::Csv};
+}
+
+[[nodiscard]] inline loglib::FormatSpec RegexSpec(loglib::RegexSettings settings)
+{
+    return loglib::FormatSpec{.format = loglib::LogFormat::Regex, .regex = std::move(settings)};
+}
 
 /// A file source over text held in memory, for tests that would otherwise write a temporary file only to parse it. It
 /// has no line offsets yet, so a parse fills them in, just as it does for a mapped file.

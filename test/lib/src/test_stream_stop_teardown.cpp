@@ -1,5 +1,6 @@
+#include "common.hpp"
 // Stop-teardown coverage for `TailingBytesProducer` +
-// `JsonParser::Parse`. Stop must reach the parser worker quickly, both for an
+// `loglib::ParseFile`. Stop must reach the parser worker quickly, both for an
 // idle source and for a worker mid-decode of a 100 KiB buffered batch.
 //
 // These tests drive the full source -> parser -> sink chain so any
@@ -10,9 +11,9 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/internal/tailing_bytes_producer_test_access.hpp>
 #include <loglib/ingest/tailing_bytes_producer.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 
 #include <memory>
 
@@ -30,7 +31,6 @@
 #include <thread>
 #include <utility>
 
-using loglib::JsonParser;
 using loglib::KeyIndex;
 using loglib::ParserOptions;
 using loglib::ParseSink;
@@ -154,8 +154,8 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
 
     // Drive the parser worker on a dedicated thread (mirrors
     // `LogModel::BeginStreaming`'s `QtConcurrent::run` without Qt).
-    JsonParser parser;
-    std::thread worker([&] { parser.Parse(*producer, *streamPtr, sink, std::move(options)); });
+    const loglib::FormatSpec parser = JsonSpec();
+    std::thread worker([&] { ParseStream(*producer, *streamPtr, parser, sink, std::move(options)); });
 
     // Let the worker drain pre-fill and park in WaitForBytes so we measure the typical idle path (Stop is correct
     // either way). Two passes of the producer mean its pre-fill is queued and the parser has had them to read.
@@ -209,8 +209,8 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
     ParserOptions options;
     options.stopToken = stopSource.GetToken();
 
-    JsonParser parser;
-    std::thread worker([&] { parser.Parse(*producer, *streamPtr, sink, std::move(options)); });
+    const loglib::FormatSpec parser = JsonSpec();
+    std::thread worker([&] { ParseStream(*producer, *streamPtr, parser, sink, std::move(options)); });
 
     // Stop ASAP so we hit the worker mid-decode. Waiting for OnStarted means we do not measure setup time.
     REQUIRE(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }));

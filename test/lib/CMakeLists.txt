@@ -24,7 +24,7 @@ target_link_libraries(
 add_executable(
     tests
     "src/test_append_report.cpp"
-    "src/test_auto_detect_parser.cpp"
+    "src/test_detect_and_parse_stream.cpp"
     "src/test_batch_contract.cpp"
     "src/test_cell_formatting.cpp"
     "src/test_column_projection.cpp"

@@ -9,8 +9,8 @@
 #include <loglib/config/highlight_rule.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 
@@ -446,8 +446,8 @@ private:
         options.stopToken = stopToken;
         options.threads = 1;
         loglib::ParseSink &sink = *model->Sink();
-        const loglib::JsonParser parser;
-        parser.Parse(*parseSource, sink, options);
+        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*parseSource, parser, sink, options);
         if (finishedSpy.count() == 0 && !finishedSpy.wait(60000))
         {
             return false;

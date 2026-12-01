@@ -15,9 +15,9 @@
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
 #include <QApplication>
@@ -399,17 +399,13 @@ loglib::StopToken LogModel::AppendStreaming(
     std::shared_ptr<loglib::BytesProducer> producer,
     std::unique_ptr<loglib::StreamLineSource> source,
     loglib::ParserOptions options,
-    LogParserFactory parserFactory,
-    std::string readAhead
+    std::optional<loglib::FormatSpec> format,
+    std::string readAhead,
+    loglib::StreamDetection detection
 )
 {
     Q_ASSERT(source);
     Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
-
-    if (!parserFactory)
-    {
-        parserFactory = []() -> std::unique_ptr<loglib::LogParser> { return std::make_unique<loglib::JsonParser>(); };
-    }
 
     QtStreamingLogSink *sinkForWorker = mSink;
     loglib::StreamLineSource *streamSourcePtr = source.get();
@@ -464,23 +460,52 @@ loglib::StopToken LogModel::AppendStreaming(
         });
     }
 
+    if (!format.has_value())
+    {
+        // Detection reports from the worker thread; queue it to the model's thread.
+        detection.onDetected = [self](const loglib::FormatSpec &detected) {
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self, detected]() {
+                    if (self)
+                    {
+                        emit self->streamFormatDetected(detected);
+                    }
+                },
+                Qt::QueuedConnection
+            );
+        };
+    }
+
     const QFuture<void> future = QtConcurrent::run([sinkForWorker,
                                                     streamSourcePtr,
                                                     producerForWorker = mProducer,
                                                     capturedOptions = std::move(options),
-                                                    capturedFactory = std::move(parserFactory),
-                                                    capturedReadAhead = std::move(readAhead)]() mutable {
+                                                    capturedFormat = std::move(format),
+                                                    capturedReadAhead = std::move(readAhead),
+                                                    capturedDetection = std::move(detection)]() mutable {
         RunParserWorkerWithBoundary(sinkForWorker, [&] {
-            const std::unique_ptr<loglib::LogParser> parser = capturedFactory();
-            Q_ASSERT(parser);
             Q_ASSERT(producerForWorker);
-            parser->Parse(
+            if (capturedFormat.has_value())
+            {
+                loglib::ParseStream(
+                    *producerForWorker,
+                    *streamSourcePtr,
+                    *capturedFormat,
+                    *sinkForWorker,
+                    std::move(capturedOptions),
+                    std::move(capturedReadAhead)
+                );
+                return;
+            }
+            static_cast<void>(loglib::DetectAndParseStream(
                 *producerForWorker,
                 *streamSourcePtr,
                 *sinkForWorker,
                 std::move(capturedOptions),
+                capturedDetection,
                 std::move(capturedReadAhead)
-            );
+            ));
         });
     });
 
@@ -492,18 +517,13 @@ loglib::StopToken LogModel::BeginStreaming(
     std::shared_ptr<loglib::BytesProducer> producer,
     std::unique_ptr<loglib::StreamLineSource> source,
     loglib::ParserOptions options,
-    LogParserFactory parserFactory,
-    std::string readAhead
+    std::optional<loglib::FormatSpec> format,
+    std::string readAhead,
+    loglib::StreamDetection detection
 )
 {
     Q_ASSERT(source);
     Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
-
-    // Empty factory = legacy contract: spawn a `JsonParser`.
-    if (!parserFactory)
-    {
-        parserFactory = []() -> std::unique_ptr<loglib::LogParser> { return std::make_unique<loglib::JsonParser>(); };
-    }
 
     QtStreamingLogSink *sinkForWorker = mSink;
     loglib::StreamLineSource *streamSourcePtr = source.get();
@@ -565,23 +585,52 @@ loglib::StopToken LogModel::BeginStreaming(
         });
     }
 
+    if (!format.has_value())
+    {
+        // Detection reports from the worker thread; queue it to the model's thread.
+        detection.onDetected = [self](const loglib::FormatSpec &detected) {
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self, detected]() {
+                    if (self)
+                    {
+                        emit self->streamFormatDetected(detected);
+                    }
+                },
+                Qt::QueuedConnection
+            );
+        };
+    }
+
     const QFuture<void> future = QtConcurrent::run([sinkForWorker,
                                                     streamSourcePtr,
                                                     producerForWorker = mProducer,
                                                     capturedOptions = std::move(options),
-                                                    capturedFactory = std::move(parserFactory),
-                                                    capturedReadAhead = std::move(readAhead)]() mutable {
+                                                    capturedFormat = std::move(format),
+                                                    capturedReadAhead = std::move(readAhead),
+                                                    capturedDetection = std::move(detection)]() mutable {
         RunParserWorkerWithBoundary(sinkForWorker, [&] {
-            const std::unique_ptr<loglib::LogParser> parser = capturedFactory();
-            Q_ASSERT(parser);
             Q_ASSERT(producerForWorker);
-            parser->Parse(
+            if (capturedFormat.has_value())
+            {
+                loglib::ParseStream(
+                    *producerForWorker,
+                    *streamSourcePtr,
+                    *capturedFormat,
+                    *sinkForWorker,
+                    std::move(capturedOptions),
+                    std::move(capturedReadAhead)
+                );
+                return;
+            }
+            static_cast<void>(loglib::DetectAndParseStream(
                 *producerForWorker,
                 *streamSourcePtr,
                 *sinkForWorker,
                 std::move(capturedOptions),
+                capturedDetection,
                 std::move(capturedReadAhead)
-            );
+            ));
         });
     });
 

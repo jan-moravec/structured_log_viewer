@@ -16,10 +16,8 @@
 #include <loglib/ingest/tailing_bytes_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
@@ -100,7 +98,7 @@ std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std:
     CoalescingFileSink sink(source);
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
-    LogfmtParser{}.Parse(source, sink, options);
+    ParseFile(source, LogfmtSpec(), sink, options);
 
     std::vector<std::string> raw;
     raw.reserve(sink.lines.size());
@@ -111,7 +109,7 @@ std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std:
     return raw;
 }
 
-ParseResult ParseText(const LogParser &parser, std::string_view text)
+ParseResult ParseText(const loglib::FormatSpec &parser, std::string_view text)
 {
     return ParseSource(parser, MemorySource(std::string(text), "input.log"));
 }
@@ -246,7 +244,7 @@ TEST_CASE("Raw lines stay aligned when batches contain no records", "[parser_pip
 TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[json_parser][malformed]")
 {
     const ParseResult result = ParseText(
-        JsonParser{},
+        JsonSpec(),
         "{\"a\":1,\"b\":2}\n"
         "{\"a\":1,\"b\":truex}\n"
         "{\"a\":1,,\"b\":2}\n"
@@ -275,7 +273,7 @@ TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser]
     );
     StreamLineSource source("<test>");
     CollectingSink sink;
-    JsonParser{}.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, JsonSpec(), sink, ParserOptions{});
 
     CHECK(sink.lines.size() == 2);
     REQUIRE(sink.errors.size() == 6);
@@ -285,7 +283,7 @@ TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser]
 
 TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed]")
 {
-    const ParseResult result = ParseText(JsonParser{}, "{\"id\":123456789012345678901234567890}\n");
+    const ParseResult result = ParseText(JsonSpec(), "{\"id\":123456789012345678901234567890}\n");
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     const LogValue value = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
@@ -297,7 +295,7 @@ TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed
 TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars]")
 {
     const ParseResult result = ParseText(
-        LogfmtParser{}, "zip=007 big=18446744073709551616 neg=-007 small=-99999999999999999999 plus=+5 n=42 f=1.5 z=0\n"
+        LogfmtSpec(), "zip=007 big=18446744073709551616 neg=-007 small=-99999999999999999999 plus=+5 n=42 f=1.5 z=0\n"
     );
     REQUIRE(result.data.Lines().size() == 1);
     const LogLine &line = result.data.Lines()[0];
@@ -317,14 +315,14 @@ TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_p
 
 TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom]")
 {
-    const ParseResult result = ParseText(LogfmtParser{}, "\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
+    const ParseResult result = ParseText(LogfmtSpec(), "\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
     CHECK(result.data.Keys().Find("ts") != INVALID_KEY_ID);
     CHECK(result.data.Keys().Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 
     InMemoryBytesProducer producer("\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
     StreamLineSource source("<test>");
     CollectingSink sink;
-    LogfmtParser{}.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, LogfmtSpec(), sink, ParserOptions{});
     CHECK(sink.lines.size() == 2);
     CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 }
@@ -346,7 +344,7 @@ TEST_CASE("ParseQuery rejects excessive nesting instead of overflowing the stack
 
 TEST_CASE("A level selection with no matching rows matches nothing", "[filter_compile][level]")
 {
-    ParseResult result = ParseText(JsonParser{}, "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n{\"level\":\"info\"}\n");
+    ParseResult result = ParseText(JsonSpec(), "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n{\"level\":\"info\"}\n");
     const LogTable table = TableOf(std::move(result.data));
     const auto &columns = table.Layout().Columns();
     REQUIRE(columns.at(0).type == ColumnType::Level);
@@ -472,7 +470,7 @@ TEST_CASE("The stream loop drops an oversized line and resumes after it", "[stre
     CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
-    LogfmtParser{}.Parse(producer, source, sink, options);
+    ParseStream(producer, source, LogfmtSpec(), sink, options);
 
     CHECK(sink.lines.size() == 2);
     REQUIRE(sink.errors.size() == 1);
@@ -493,7 +491,7 @@ TEST_CASE("The stream loop bounds a record's continuation bytes", "[stream][limi
     CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
-    LogfmtParser{}.Parse(producer, source, sink, options);
+    ParseStream(producer, source, LogfmtSpec(), sink, options);
 
     CHECK(sink.lines.size() == 2);
     CHECK(source.RawLine(1).size() <= 2 * options.maxLineBytes);

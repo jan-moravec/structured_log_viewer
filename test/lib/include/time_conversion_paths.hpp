@@ -15,7 +15,7 @@
 #include <loglib/config/column_layout.hpp>
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/row_batch.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
@@ -119,7 +119,7 @@ struct PathLoad
  */
 [[nodiscard]] inline PathLoad LoadFileViaPath(
     TimePath path,
-    const loglib::LogParser &parser,
+    const loglib::FormatSpec &parser,
     std::unique_ptr<loglib::FileLineSource> source,
     unsigned threads,
     std::size_t batchBytes,
@@ -148,14 +148,14 @@ struct PathLoad
         table.BeginStreaming(std::move(source));
         options.referenceTime = table.ReferenceTime();
         NoFeedbackSink sink(table);
-        parser.Parse(sourceRef, sink, std::move(options));
+        ParseFile(sourceRef, parser, sink, std::move(options));
         load.errors = sink.Inner().TakeErrors();
         load.errorCount = sink.Inner().ErrorCount();
         load.linesConsumed = sink.Inner().LinesConsumed();
     }
     else
     {
-        loglib::ParseOutcome outcome = loglib::ParseIntoTable(table, parser, std::move(source), std::move(options));
+        loglib::ParseOutcome outcome = loglib::ParseIntoTable(table, std::move(source), parser, std::move(options));
         load.errors = std::move(outcome.errors);
         load.errorCount = outcome.errorCount;
         load.linesConsumed = outcome.linesConsumed;

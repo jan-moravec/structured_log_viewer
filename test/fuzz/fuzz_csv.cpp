@@ -2,14 +2,14 @@
 
 #include "fuzz_common.hpp"
 
-#include "loglib/parse/parsers/csv_parser.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <cstddef>
 #include <cstdint>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
-    const loglib::CsvParser parser;
+    const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Csv};
     loglib::fuzz::ParseBytes(parser, data, size);
     return 0;
 }

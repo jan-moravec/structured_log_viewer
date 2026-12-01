@@ -4,10 +4,7 @@
 #include "common.hpp"
 #include "time_conversion_paths.hpp"
 
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/parse.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -174,7 +171,7 @@ enum class TimeText
 struct InputCase
 {
     const char *name;
-    const LogParser *parser;
+    const loglib::FormatSpec *parser;
     std::string bytes;
     std::vector<std::string> timeKeys;
 };
@@ -276,7 +273,7 @@ void RequireEveryPathAgrees(const InputCase &input)
 
 TEST_CASE("Every time conversion path gives the same table for JSON", "[time_conversion_paths][json]")
 {
-    const JsonParser parser;
+    const loglib::FormatSpec parser = JsonSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "json time key", .parser = &parser, .bytes = JsonInput("timestamp", kind), .timeKeys = {"timestamp"}}
@@ -287,7 +284,7 @@ TEST_CASE(
     "Every time conversion path gives the same table for a JSON key that is not a time", "[time_conversion_paths][json]"
 )
 {
-    const JsonParser parser;
+    const loglib::FormatSpec parser = JsonSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "json other key", .parser = &parser, .bytes = JsonInput("when", kind), .timeKeys = {}}
@@ -296,7 +293,7 @@ TEST_CASE(
 
 TEST_CASE("Every time conversion path gives the same table for logfmt", "[time_conversion_paths][logfmt]")
 {
-    const LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "logfmt time key", .parser = &parser, .bytes = LogfmtInput("ts", kind), .timeKeys = {"ts"}}
@@ -308,7 +305,7 @@ TEST_CASE(
     "[time_conversion_paths][logfmt]"
 )
 {
-    const LogfmtParser parser;
+    const loglib::FormatSpec parser = LogfmtSpec();
     RequireEveryPathAgrees(
         {.name = "logfmt other key", .parser = &parser, .bytes = LogfmtInput("seen", TimeText::Offset), .timeKeys = {}}
     );
@@ -316,7 +313,7 @@ TEST_CASE(
 
 TEST_CASE("Every time conversion path gives the same table for CSV", "[time_conversion_paths][csv]")
 {
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "csv time key", .parser = &parser, .bytes = CsvInput("time", kind), .timeKeys = {"time"}}
@@ -328,7 +325,7 @@ TEST_CASE(
     "[time_conversion_paths][csv]"
 )
 {
-    const CsvParser parser;
+    const loglib::FormatSpec parser = CsvSpec();
     RequireEveryPathAgrees(
         {.name = "csv other key", .parser = &parser, .bytes = CsvInput("seen", TimeText::Offset), .timeKeys = {}}
     );
@@ -338,7 +335,7 @@ TEST_CASE("Every time conversion path gives the same table for the syslog templa
 {
     const RegexTemplate *tmpl = FindTemplateByName("Syslog (RFC3164)");
     REQUIRE(tmpl != nullptr);
-    const RegexParser parser{tmpl->regex};
+    const loglib::FormatSpec parser = RegexSpec(tmpl->regex);
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "syslog", .parser = &parser, .bytes = SyslogInput(kind), .timeKeys = {"timestamp"}}

@@ -11,9 +11,9 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/internal/stdin_bytes_producer_test_access.hpp>
 #include <loglib/ingest/stdin_bytes_producer.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -125,7 +125,7 @@ double RunOnce(const Payload &payload)
     options.stopToken = stop.GetToken();
     options.columns = configuration->columns;
     options.defaultSourceTimeZone = table.DefaultSourceTimeZone();
-    std::thread parser([&] { LogfmtParser{}.Parse(*producer, source, sink, options); });
+    std::thread parser([&] { ParseStream(*producer, source, LogfmtSpec(), sink, options); });
 
     const auto start = std::chrono::steady_clock::now();
     const auto deadline = start + RUN_TIMEOUT;

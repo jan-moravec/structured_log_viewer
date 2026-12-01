@@ -15,9 +15,9 @@
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/row_batch.hpp"
 #include "loglib/parse/format_detection.hpp"
-#include "loglib/parse/log_parser.hpp"
 #include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -116,7 +116,7 @@ private:
  *
  * One worker thread and a tiny batch size keep a run reproducible while still crossing batch boundaries.
  */
-inline void ParseBytes(const LogParser &parser, const std::uint8_t *data, std::size_t size)
+inline void ParseBytes(const loglib::FormatSpec &parser, const std::uint8_t *data, std::size_t size)
 {
     const std::string_view text = AsText(data, size);
     (void)loglib::DetectFormat(text);
@@ -126,7 +126,7 @@ inline void ParseBytes(const LogParser &parser, const std::uint8_t *data, std::s
     ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 64;
-    parser.Parse(*source, sink, std::move(options));
+    loglib::ParseFile(*source, parser, sink, std::move(options));
 
     // A volatile store keeps the optimizer from removing the reads behind the checksum.
     static volatile std::size_t observed = 0;

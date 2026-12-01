@@ -12,8 +12,8 @@
 #include <loglib/ingest/stdin_peek.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
 #include <loglib/table/table_loader.hpp>
@@ -378,12 +378,11 @@ private:
 
     void Parse(const loglib::FormatSpec &format, std::unique_ptr<loglib::FileLineSource> source)
     {
-        const auto parser = loglib::MakeParser(format);
         Collect(
             loglib::ParseIntoTable(
                 mLoaded.table,
-                *parser,
                 std::move(source),
+                format,
                 MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop)
             )
         );
@@ -396,13 +395,12 @@ private:
         std::string readAhead
     )
     {
-        const auto parser = loglib::MakeParser(format);
         Collect(
             loglib::ParseIntoTable(
                 mLoaded.table,
-                *parser,
                 producer,
                 std::move(source),
+                format,
                 MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop),
                 std::move(readAhead)
             )
@@ -541,19 +539,14 @@ loglib::RegexTemplateCatalog LoadUserTemplates(const GlobalOptions &global, cons
     return loglib::RegexTemplateCatalog::Builtin().WithExtras(std::move(loaded.templates));
 }
 
-std::expected<std::unique_ptr<loglib::LogParser>, Failure> MakeStreamParser(
+std::expected<std::optional<loglib::FormatSpec>, Failure> StreamFormat(
     const GlobalOptions &global, const InputOptions &input, const loglib::RegexTemplateCatalog &catalog
 )
 {
     const auto pinned = ToSourceFormat(input.format);
     if (!pinned)
     {
-        return std::make_unique<loglib::AutoDetectParser>(
-            loglib::PROBE_BYTES_BUDGET,
-            loglib::AutoDetectParser::DEFAULT_PEEK_TIMEOUT,
-            !input.noMultilineLogfmt,
-            catalog
-        );
+        return std::nullopt;
     }
     loglib::FormatSpec spec{.format = *pinned, .logfmtMultiline = !input.noMultilineLogfmt};
     if (*pinned == loglib::LogFormat::Regex)
@@ -565,7 +558,7 @@ std::expected<std::unique_ptr<loglib::LogParser>, Failure> MakeStreamParser(
         }
         spec.regex = std::move(*resolved);
     }
-    return loglib::MakeParser(spec);
+    return spec;
 }
 
 loglib::ParserOptions MakeParserOptions(

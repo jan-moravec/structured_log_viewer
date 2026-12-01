@@ -10,8 +10,7 @@
 #include "time_conversion_paths.hpp"
 
 #include <loglib/core/file_line_source.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
+#include <loglib/parse/parse.hpp>
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
@@ -271,9 +270,9 @@ void RegisterVariant(const Variant &variant)
         },
         [variant, logfmt](TimeInput &input, benchmark::State &state, bool first) {
             const std::vector<std::string> keys = TimeKeysOf(variant.shape);
-            const JsonParser json;
-            const LogfmtParser logfmtParser;
-            const LogParser &parser = logfmt ? static_cast<const LogParser &>(logfmtParser) : json;
+            const loglib::FormatSpec json = JsonSpec();
+            const loglib::FormatSpec logfmtParser = LogfmtSpec();
+            const loglib::FormatSpec &parser = logfmt ? static_cast<const loglib::FormatSpec &>(logfmtParser) : json;
             const auto load = [&] {
                 return LoadFileViaPath(
                     variant.path,

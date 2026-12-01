@@ -11,13 +11,10 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/table/internal/log_table_test_access.hpp>
 #include <loglib/table/log_table.hpp>
@@ -125,7 +122,7 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     auto source = std::make_unique<FileLineSource>(file.GetFilePath());
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
-    JsonParser{}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, JsonSpec(), sink, options);
     const LogData data = sink.TakeData();
     REQUIRE(data.Lines().size() >= 1);
     const LogValue value = test_common::ValueByName(data.Lines()[0], data.Keys(), "ts");
@@ -248,7 +245,7 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
         options.referenceTime = reference;
-        JsonParser{}.Parse(*sourcePtr, sink, options);
+        ParseFile(*sourcePtr, JsonSpec(), sink, options);
         const LogData data = sink.TakeData();
         std::vector<std::int64_t> micros;
         for (const LogLine &line : data.Lines())
@@ -302,7 +299,7 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
     SECTION("A parse processes them before the producer's bytes")
     {
         CollectingSink sink;
-        JsonParser{}.Parse(producer, source, sink, ParserOptions{}, readAhead);
+        ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}, readAhead);
         REQUIRE(sink.finished);
         REQUIRE(sink.Errors().empty());
 
@@ -317,11 +314,17 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
         }
     }
 
-    SECTION("AutoDetectParser keeps the read-ahead it was given")
+    SECTION("DetectAndParseStream keeps the read-ahead it was given")
     {
         CollectingSink sink;
-        AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0})
-            .Parse(producer, source, sink, ParserOptions{}, readAhead);
+        static_cast<void>(DetectAndParseStream(
+            producer,
+            source,
+            sink,
+            ParserOptions{},
+            StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
+            readAhead
+        ));
         REQUIRE(sink.finished);
 
         const auto lines = sink.Lines();
@@ -340,21 +343,35 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "\ttab-indented continuation\n";
 
-    const auto rowCount = [&payload](const LogParser &parser) {
+    const auto rowCount = [&payload](const loglib::FormatSpec &parser) {
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
-        parser.Parse(producer, source, sink, ParserOptions{});
+        ParseStream(producer, source, parser, sink, ParserOptions{});
         REQUIRE(sink.finished);
         return sink.Lines().size();
     };
 
-    CHECK(rowCount(LogfmtParser{}) == 1);
-    CHECK(rowCount(LogfmtParser{true}) == 1);
-    CHECK(rowCount(LogfmtParser{false}) == 2);
-    CHECK(rowCount(*MakeParser(FormatSpec{.format = loglib::LogFormat::Logfmt})) == 1);
-    CHECK(rowCount(*MakeParser(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false})) == 2);
-    CHECK(rowCount(AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0}, false)) == 2);
+    CHECK(rowCount(LogfmtSpec()) == 1);
+    CHECK(rowCount(LogfmtSpec(true)) == 1);
+    CHECK(rowCount(LogfmtSpec(false)) == 2);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 1);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false}) == 2);
+
+    // Detection takes the switch from its settings.
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("logfmt.log"));
+    CollectingSink sink;
+    const FormatSpec detected = DetectAndParseStream(
+        producer,
+        source,
+        sink,
+        ParserOptions{},
+        StreamDetection{.peekTimeout = std::chrono::milliseconds{0}, .logfmtMultiline = false}
+    );
+    CHECK(detected.format == loglib::LogFormat::Logfmt);
+    CHECK_FALSE(detected.logfmtMultiline);
+    CHECK(sink.Lines().size() == 2);
 }
 
 TEST_CASE("A saved regex source restores its multi-line parse without the template", "[explicit_time_inputs]")
@@ -385,11 +402,11 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     CHECK(restored.format.regex.headerAnchor.empty());
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
 
-    const RegexParser parser{restored.format.regex};
+    const loglib::FormatSpec parser = RegexSpec(restored.format.regex);
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
-    parser.Parse(producer, source, sink, ParserOptions{});
+    ParseStream(producer, source, parser, sink, ParserOptions{});
     REQUIRE(sink.finished);
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);
@@ -617,7 +634,7 @@ TEST_CASE(
     ParserOptions options;
     options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
     options.clock = [&stream] { return stream.now; };
-    JsonParser{}.Parse(*producer, *source, sink, options);
+    ParseStream(*producer, *source, JsonSpec(), sink, options);
 
     REQUIRE(sink.batches.size() >= 2);
     const auto lines = sink.Lines();
@@ -654,7 +671,7 @@ TEST_CASE(
     table.BeginStreaming(std::move(source));
 
     TableFeedingSink sink(table, stream);
-    JsonParser{}.Parse(*producer, *sourcePtr, sink, ParserOptions{});
+    ParseStream(*producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
 
     REQUIRE(sink.batches >= 2);
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);

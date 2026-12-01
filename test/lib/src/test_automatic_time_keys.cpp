@@ -7,8 +7,8 @@
 
 #include <loglib/config/column.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/table/table_loader.hpp>
 
@@ -73,7 +73,7 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
         {Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}}
     );
     const ParseOutcome outcome =
-        ParseIntoTable(table, JsonParser{}, file.CreateFileLineSource(), ParserOptionsFor(table));
+        ParseIntoTable(table, file.CreateFileLineSource(), JsonSpec(), ParserOptionsFor(table));
     FinishLoading(table);
 
     REQUIRE(outcome.errors.empty());
@@ -110,7 +110,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
     for (const unsigned threads : {1U, 4U})
     {
         INFO("threads " << threads);
-        const JsonParser parser;
+        const loglib::FormatSpec parser = JsonSpec();
         std::vector<std::vector<KeyId>> claimed;
         {
             // Every batch of the parse is recorded to see what it claims.
@@ -150,7 +150,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             ParserOptions options = ParserOptionsFor(table);
             options.threads = threads;
             options.batchSizeBytes = 16 * 1024;
-            parser.Parse(sourceRef, sink, options);
+            ParseFile(sourceRef, parser, sink, options);
             FinishLoading(table);
 
             REQUIRE(table.RowCount() == ROWS);
@@ -201,7 +201,7 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     const TestLogFile file("automatic_time_keys_integers.jsonl");
     file.Write(bytes);
 
-    const JsonParser parser;
+    const loglib::FormatSpec parser = JsonSpec();
     const PathLoad load = LoadFileViaPath(TimePath::TableSink, parser, file.CreateFileLineSource(), 4, 16 * 1024, {});
     const LogTable &table = *load.table;
     REQUIRE(table.RowCount() == 3000);
@@ -237,7 +237,7 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     auto producer = std::make_unique<InMemoryBytesProducer>(bytes, 4096);
     auto source = std::make_unique<StreamLineSource>("memory.log");
     const ParseOutcome outcome =
-        ParseIntoTable(table, JsonParser{}, *producer, std::move(source), ParserOptionsFor(table));
+        ParseIntoTable(table, *producer, std::move(source), JsonSpec(), ParserOptionsFor(table));
     FinishLoading(table);
 
     REQUIRE(outcome.errors.empty());

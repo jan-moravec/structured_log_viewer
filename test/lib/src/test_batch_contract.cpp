@@ -13,13 +13,9 @@
 #include <loglib/parse/internal/line_decoder.hpp>
 #include <loglib/parse/internal/static_parser_pipeline.hpp>
 #include <loglib/parse/internal/streaming_parse_loop.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
@@ -122,7 +118,7 @@ private:
 
 /** Runs a parser over bytes as a file, with a given batch size, and keeps the sink for inspection. */
 void ParseAsFile(
-    const LogParser &parser,
+    const loglib::FormatSpec &parser,
     const std::string &fileName,
     const std::string &bytes,
     std::size_t batchSizeBytes,
@@ -134,12 +130,12 @@ void ParseAsFile(
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
     options.threads = threads;
-    parser.Parse(*sink.fileSource, sink, options);
+    ParseFile(*sink.fileSource, parser, sink, options);
 }
 
 /** Runs a parser over bytes as a stream, delivered in chunks, and keeps the sink for inspection. */
 void ParseAsStream(
-    const LogParser &parser,
+    const loglib::FormatSpec &parser,
     const std::string &bytes,
     std::size_t chunkSize,
     RecordingSink &sink,
@@ -148,20 +144,20 @@ void ParseAsStream(
 {
     sink.streamProducer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
     sink.streamSource = std::make_unique<StreamLineSource>("memory.log");
-    parser.Parse(*sink.streamProducer, *sink.streamSource, sink, options);
+    ParseStream(*sink.streamProducer, *sink.streamSource, parser, sink, options);
 }
 
 } // namespace
 
 TEST_CASE("The last batch of a parse holds the number of lines read", "[batch_contract][line_count]")
 {
-    const JsonParser json;
-    const LogfmtParser logfmt;
+    const loglib::FormatSpec json = JsonSpec();
+    const loglib::FormatSpec logfmt = LogfmtSpec();
 
     struct Case
     {
         const char *name;
-        const LogParser *parser;
+        const loglib::FormatSpec *parser;
         std::string bytes;
         std::size_t lines;
         std::size_t rows;
@@ -215,7 +211,7 @@ TEST_CASE(
     "[batch_contract][stream_slices]"
 )
 {
-    const JsonParser json;
+    const loglib::FormatSpec json = JsonSpec();
     const std::string bytes = "{\"msg\":\"plain text\",\"note\":\"two\\nlines\",\"n\":5}\n";
     RecordingSink sink;
     ParseAsStream(json, bytes, std::string::npos, sink);
@@ -247,7 +243,7 @@ TEST_CASE("A stream counts an oversized line that it drops", "[batch_contract][l
     ParserOptions options;
     options.maxLineBytes = 64;
     RecordingSink sink;
-    ParseAsStream(JsonParser{}, bytes, 16, sink, options);
+    ParseAsStream(JsonSpec(), bytes, 16, sink, options);
 
     CHECK(sink.LastLineNumber() == 3);
     CHECK(sink.RowCount() == 2);
@@ -265,9 +261,9 @@ TEST_CASE("The line number of every batch never goes backwards", "[batch_contrac
         bytes += "{\"a\":" + std::to_string(i) + "}\n";
     }
     RecordingSink fileSink;
-    ParseAsFile(JsonParser{}, "batch_contract_monotonic.jsonl", bytes, 4096, fileSink);
+    ParseAsFile(JsonSpec(), "batch_contract_monotonic.jsonl", bytes, 4096, fileSink);
     RecordingSink streamSink;
-    ParseAsStream(JsonParser{}, bytes, 1000, streamSink);
+    ParseAsStream(JsonSpec(), bytes, 1000, streamSink);
 
     for (const RecordingSink *sink : {&fileSink, &streamSink})
     {
@@ -361,7 +357,7 @@ constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"
         options.columns = table.Layout().Columns();
     }
     AppendingSink sink(table);
-    JsonParser{}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, JsonSpec(), sink, options);
 
     REQUIRE(table.RowCount() == 2);
     REQUIRE(table.ColumnCount() >= 1);
@@ -391,7 +387,7 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[batch_contra
     {
         RecordingSink sink;
         auto source = MemorySource(bytes, "batch_contract_time_keys.jsonl");
-        JsonParser{}.Parse(*source, sink, options);
+        ParseFile(*source, JsonSpec(), sink, options);
         REQUIRE_FALSE(sink.batches.empty());
         const KeyId ts = sink.Keys().Find("ts");
         const KeyId when = sink.Keys().Find("when");
@@ -407,7 +403,7 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[batch_contra
     SECTION("a stream")
     {
         RecordingSink sink;
-        ParseAsStream(JsonParser{}, bytes, 5, sink, options);
+        ParseAsStream(JsonSpec(), bytes, 5, sink, options);
         REQUIRE_FALSE(sink.batches.empty());
         std::vector<KeyId> expected = {sink.Keys().Find("ts"), sink.Keys().Find("when")};
         std::ranges::sort(expected);
@@ -419,14 +415,14 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[batch_contra
     SECTION("an empty input still carries the list")
     {
         RecordingSink sink;
-        ParseAsStream(JsonParser{}, "", 5, sink, options);
+        ParseAsStream(JsonSpec(), "", 5, sink, options);
         REQUIRE(sink.batches.size() == 1);
         CHECK(sink.batches[0].convertedTimeKeys.size() == 2);
     }
     SECTION("no columns give the keys that are named like times, from the first batch")
     {
         RecordingSink sink;
-        ParseAsStream(JsonParser{}, bytes, 5, sink);
+        ParseAsStream(JsonSpec(), bytes, 5, sink);
         REQUIRE_FALSE(sink.batches.empty());
         const std::vector<KeyId> expected = {sink.Keys().Find("ts")};
         for (const RowBatch &batch : sink.batches)
@@ -439,7 +435,7 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[batch_contra
         ParserOptions textOptions;
         textOptions.columns.push_back(Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String});
         RecordingSink sink;
-        ParseAsStream(JsonParser{}, bytes, 5, sink, textOptions);
+        ParseAsStream(JsonSpec(), bytes, 5, sink, textOptions);
         for (const RowBatch &batch : sink.batches)
         {
             CHECK(batch.convertedTimeKeys.empty());
@@ -603,7 +599,7 @@ void CheckSame(const Observed &actual, const Observed &expected)
 }
 
 /** Parses the bytes as a file for each batch size and as a stream for each chunk size, and compares them all. */
-void CheckStaticAndStreamAgree(const LogParser &parser, const std::string &bytes, const std::string &fileName)
+void CheckStaticAndStreamAgree(const loglib::FormatSpec &parser, const std::string &bytes, const std::string &fileName)
 {
     RecordingSink reference;
     ParseAsFile(parser, fileName, bytes, 4096, reference);
@@ -702,19 +698,19 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
 {
     SECTION("json")
     {
-        CheckStaticAndStreamAgree(JsonParser{}, JsonInput(), "batch_contract_eq.jsonl");
+        CheckStaticAndStreamAgree(JsonSpec(), JsonInput(), "batch_contract_eq.jsonl");
     }
     SECTION("logfmt with continuations")
     {
-        CheckStaticAndStreamAgree(LogfmtParser{}, LogfmtInput(), "batch_contract_eq.log");
+        CheckStaticAndStreamAgree(LogfmtSpec(), LogfmtInput(), "batch_contract_eq.log");
     }
     SECTION("csv")
     {
-        CheckStaticAndStreamAgree(CsvParser{}, CsvInput(), "batch_contract_eq.csv");
+        CheckStaticAndStreamAgree(CsvSpec(), CsvInput(), "batch_contract_eq.csv");
     }
     SECTION("multi-line regex")
     {
-        const RegexParser parser({
+        const loglib::FormatSpec parser = RegexSpec({
             .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
             .continuation = ContinuationMode::UntilNextHeader,
         });
@@ -734,18 +730,18 @@ TEST_CASE(
         CAPTURE(lead);
         SECTION("logfmt")
         {
-            CheckStaticAndStreamAgree(LogfmtParser{}, lead + LogfmtInput(), "batch_contract_orphan.log");
+            CheckStaticAndStreamAgree(LogfmtSpec(), lead + LogfmtInput(), "batch_contract_orphan.log");
         }
         SECTION("indented regex")
         {
-            const RegexParser parser(
+            const loglib::FormatSpec parser = RegexSpec(
                 {.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)", .continuation = ContinuationMode::Indented}
             );
             CheckStaticAndStreamAgree(parser, lead + RegexInput(), "batch_contract_orphan_indented.log");
         }
         SECTION("multi-line regex")
         {
-            const RegexParser parser({
+            const loglib::FormatSpec parser = RegexSpec({
                 .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
                 .continuation = ContinuationMode::UntilNextHeader,
             });
@@ -761,7 +757,7 @@ TEST_CASE(
     const std::string bytes = "1000 404\n    trace a\n    trace b\n1001 500\n1002 200\n    trace c\n";
     for (const ContinuationMode mode : {ContinuationMode::Indented, ContinuationMode::UntilNextHeader})
     {
-        const RegexParser parser({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)", .continuation = mode});
+        const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)", .continuation = mode});
         for (const bool asFile : {true, false})
         {
             CAPTURE(mode, asFile);
@@ -804,7 +800,7 @@ TEST_CASE(
                 bytes += sample + "\n";
             }
         }
-        const RegexParser parser(tmpl.regex);
+        const loglib::FormatSpec parser = RegexSpec(tmpl.regex);
 
         INFO("template " << slug);
         RecordingSink reference;
@@ -871,7 +867,7 @@ struct TableText
 }
 
 [[nodiscard]] TableText TableFromFile(
-    const LogParser &parser, const std::string &bytes, const std::string &fileName, std::size_t batchSizeBytes
+    const loglib::FormatSpec &parser, const std::string &bytes, const std::string &fileName, std::size_t batchSizeBytes
 )
 {
     auto source = MemorySource(bytes, fileName);
@@ -881,12 +877,14 @@ struct TableText
     AppendingSink sink(table);
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
-    parser.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, parser, sink, options);
     static_cast<void>(table.FinalizeAutoDetection());
     return DescribeTable(table);
 }
 
-[[nodiscard]] TableText TableFromStream(const LogParser &parser, const std::string &bytes, std::size_t chunkSize)
+[[nodiscard]] TableText TableFromStream(
+    const loglib::FormatSpec &parser, const std::string &bytes, std::size_t chunkSize
+)
 {
     auto producer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
     auto source = std::make_unique<StreamLineSource>("memory.log");
@@ -894,7 +892,7 @@ struct TableText
     LogTable table;
     table.BeginStreaming(std::move(source));
     AppendingSink sink(table);
-    parser.Parse(*producer, *sourcePtr, sink, ParserOptions{});
+    ParseStream(*producer, *sourcePtr, parser, sink, ParserOptions{});
     static_cast<void>(table.FinalizeAutoDetection());
     return DescribeTable(table);
 }
@@ -916,7 +914,7 @@ TEST_CASE(
                  std::to_string(i) + R"(,"msg":"unique message )" + std::to_string(i) + "\"}\n";
     }
 
-    const TableText expected = TableFromFile(JsonParser{}, bytes, "batch_contract_table.jsonl", 4096);
+    const TableText expected = TableFromFile(JsonSpec(), bytes, "batch_contract_table.jsonl", 4096);
     REQUIRE(expected.headers.size() == 4);
     REQUIRE(expected.cells.size() == 150 * 4);
     // The test is only worth something if the table did classify the columns.
@@ -931,12 +929,12 @@ TEST_CASE(
     for (const std::size_t batchSize : {std::size_t{64}, std::size_t{257}})
     {
         INFO("file, batch size " << batchSize);
-        checkSame(TableFromFile(JsonParser{}, bytes, "batch_contract_table.jsonl", batchSize));
+        checkSame(TableFromFile(JsonSpec(), bytes, "batch_contract_table.jsonl", batchSize));
     }
     for (const std::size_t chunk : {std::size_t{1}, std::size_t{257}, std::size_t{4096}})
     {
         INFO("stream, chunk size " << chunk);
-        checkSame(TableFromStream(JsonParser{}, bytes, chunk));
+        checkSame(TableFromStream(JsonSpec(), bytes, chunk));
     }
 }
 
@@ -946,16 +944,16 @@ TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contrac
     {
         const std::string bytes = "a,b,c\n1,2,\n3,4,\n";
         RecordingSink fileSink;
-        ParseAsFile(CsvParser{}, "batch_contract_declared.csv", bytes, 0, fileSink);
+        ParseAsFile(CsvSpec(), "batch_contract_declared.csv", bytes, 0, fileSink);
         RecordingSink streamSink;
-        ParseAsStream(CsvParser{}, bytes, 3, streamSink);
+        ParseAsStream(CsvSpec(), bytes, 3, streamSink);
         const std::vector<std::string> expected = {"a", "b", "c"};
         CHECK(NewKeysOf(fileSink) == expected);
         CHECK(NewKeysOf(streamSink) == expected);
     }
     SECTION("a regex group that never matches still appears")
     {
-        const RegexParser parser({.pattern = R"(^(?<a>\d+)(?: (?<b>x))?$)"});
+        const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<a>\d+)(?: (?<b>x))?$)"});
         const std::string bytes = "1\n2\n";
         RecordingSink fileSink;
         ParseAsFile(parser, "batch_contract_declared.log", bytes, 0, fileSink);
@@ -975,7 +973,7 @@ TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contrac
         for (const std::size_t batchSize : {std::size_t{8}, std::size_t{0}})
         {
             RecordingSink sink;
-            ParseAsFile(JsonParser{}, "batch_contract_order.jsonl", bytes, batchSize, sink, 4);
+            ParseAsFile(JsonSpec(), "batch_contract_order.jsonl", bytes, batchSize, sink, 4);
             const std::vector<std::string> expected = {"z", "a", "m", "b"};
             CHECK(NewKeysOf(sink) == expected);
         }
@@ -1008,7 +1006,7 @@ TEST_CASE("A JSON number's type follows the value's own text", "[batch_contract]
             for (const std::size_t batchSize : {std::size_t{8}, std::size_t{0}})
             {
                 RecordingSink sink;
-                ParseAsFile(JsonParser{}, "batch_contract_numbers.jsonl", bytes, batchSize, sink, threads);
+                ParseAsFile(JsonSpec(), "batch_contract_numbers.jsonl", bytes, batchSize, sink, threads);
                 INFO("threads " << threads << ", batch size " << batchSize);
                 CHECK(DescribeRows(sink) == expected);
             }
@@ -1017,7 +1015,7 @@ TEST_CASE("A JSON number's type follows the value's own text", "[batch_contract]
     SECTION("a stream")
     {
         RecordingSink sink;
-        ParseAsStream(JsonParser{}, bytes, 5, sink);
+        ParseAsStream(JsonSpec(), bytes, 5, sink);
         CHECK(DescribeRows(sink) == expected);
     }
 }
@@ -1079,10 +1077,10 @@ struct TableFacts
 };
 
 [[nodiscard]] TableFacts ParseIntoTable(
-    const LogParser &parser,
-    const std::string &bytes,
+    const loglib::FormatSpec &parser,
     const std::string &fileName,
     unsigned int threads,
+    const std::string &bytes,
     std::size_t batchSizeBytes
 )
 {
@@ -1095,7 +1093,7 @@ struct TableFacts
     options.threads = threads;
     options.batchSizeBytes = batchSizeBytes;
     AppendingSink sink(table);
-    parser.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, parser, sink, options);
 
     TableFacts facts;
     const std::size_t columns = table.ColumnCount();
@@ -1195,9 +1193,9 @@ constexpr int DETERMINISM_ROWS = 6800;
 }
 
 /** Parses with every thread count and batch size, five times each, and compares each result with a single thread. */
-void CheckDeterministic(const LogParser &parser, const std::string &bytes, const std::string &fileName)
+void CheckDeterministic(const loglib::FormatSpec &parser, const std::string &bytes, const std::string &fileName)
 {
-    const TableFacts expected = ParseIntoTable(parser, bytes, fileName, 1, 1024 * 1024);
+    const TableFacts expected = ParseIntoTable(parser, fileName, 1, bytes, 1024 * 1024);
     REQUIRE(expected.headers.size() >= 4);
     REQUIRE_FALSE(expected.jsonLines.empty());
 
@@ -1207,7 +1205,7 @@ void CheckDeterministic(const LogParser &parser, const std::string &bytes, const
         {
             for (int run = 0; run < 5; ++run)
             {
-                const TableFacts actual = ParseIntoTable(parser, bytes, fileName, threads, batchSize);
+                const TableFacts actual = ParseIntoTable(parser, fileName, threads, bytes, batchSize);
                 INFO("threads " << threads << ", batch size " << batchSize << ", run " << run);
                 CHECK(actual.headers == expected.headers);
                 CHECK(actual.cellTypes == expected.cellTypes);
@@ -1228,26 +1226,26 @@ TEST_CASE(
     {
         const std::string bytes = DeterminismInput();
         const TableFacts expected =
-            ParseIntoTable(JsonParser{}, bytes, "batch_contract_determinism.jsonl", 1, 1024 * 1024);
+            ParseIntoTable(JsonSpec(), "batch_contract_determinism.jsonl", 1, bytes, 1024 * 1024);
         REQUIRE(expected.headers.size() == 18);
         // The first row of the first block decides the order of the keys it holds, and a later key follows in input
         // order.
         CHECK(expected.headers[0] == "id");
         CHECK(expected.headers[1] == "num");
         CHECK(expected.headers[2] == "key_15");
-        CheckDeterministic(JsonParser{}, bytes, "batch_contract_determinism.jsonl");
+        CheckDeterministic(JsonSpec(), bytes, "batch_contract_determinism.jsonl");
     }
     SECTION("logfmt")
     {
-        CheckDeterministic(LogfmtParser{}, DeterminismLogfmtInput(), "batch_contract_determinism.log");
+        CheckDeterministic(LogfmtSpec(), DeterminismLogfmtInput(), "batch_contract_determinism.log");
     }
     SECTION("csv")
     {
-        CheckDeterministic(CsvParser{}, DeterminismCsvInput(), "batch_contract_determinism.csv");
+        CheckDeterministic(CsvSpec(), DeterminismCsvInput(), "batch_contract_determinism.csv");
     }
     SECTION("regex")
     {
-        const RegexParser parser({
+        const loglib::FormatSpec parser = RegexSpec({
             .pattern = R"(^(?<id>\d+) (?<num>\S+) (?<level>[A-Z]+) (?<msg>.*)$)",
             .continuation = ContinuationMode::UntilNextHeader,
         });
@@ -1721,11 +1719,11 @@ TEST_CASE(
     const std::string logfmtBytes = LogfmtInput();
     const std::string csvBytes = CsvInput();
     const std::string regexBytes = RegexInput();
-    const RegexParser regexParser(
+    const loglib::FormatSpec regexParser = RegexSpec(
         {.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)", .continuation = ContinuationMode::UntilNextHeader}
     );
 
-    const auto check = [](const LogParser &parser, const std::string &bytes, const std::string &fileName) {
+    const auto check = [](const loglib::FormatSpec &parser, const std::string &bytes, const std::string &fileName) {
         RecordingSink reference;
         ParseAsFile(parser, fileName, bytes, 4096, reference);
         const Observed expected = Observe(reference);
@@ -1737,9 +1735,9 @@ TEST_CASE(
             CheckSame(Observe(sink), expected);
         }
     };
-    check(JsonParser{}, jsonBytes, "short_reads.jsonl");
-    check(LogfmtParser{}, logfmtBytes, "short_reads.log");
-    check(CsvParser{}, csvBytes, "short_reads.csv");
+    check(JsonSpec(), jsonBytes, "short_reads.jsonl");
+    check(LogfmtSpec(), logfmtBytes, "short_reads.log");
+    check(CsvSpec(), csvBytes, "short_reads.csv");
     check(regexParser, regexBytes, "short_reads_regex.log");
 }
 
@@ -1765,7 +1763,7 @@ TEST_CASE("A producer that throws while streaming still finishes the sink once",
         sink.streamSource = std::make_unique<StreamLineSource>("memory.log");
 
         CHECK_THROWS_AS(
-            JsonParser{}.Parse(*sink.streamProducer, *sink.streamSource, sink, ParserOptions{}), std::runtime_error
+            ParseStream(*sink.streamProducer, *sink.streamSource, JsonSpec(), sink, ParserOptions{}), std::runtime_error
         );
         CHECK(sink.started == 1);
         CHECK(sink.finished == 1);

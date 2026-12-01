@@ -4,12 +4,8 @@
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
@@ -69,11 +65,11 @@ namespace
 }
 
 // Parses bytes into the table as a stream read in chunks of 4 KiB.
-ParseOutcome ParseStreamInto(LogTable &table, const LogParser &parser, const std::string &bytes)
+ParseOutcome ParseStreamInto(LogTable &table, const loglib::FormatSpec &parser, const std::string &bytes)
 {
     InMemoryBytesProducer producer(bytes, 4096);
     return ParseIntoTable(
-        table, parser, producer, std::make_unique<StreamLineSource>("memory.log"), ParserOptionsFor(table)
+        table, producer, std::make_unique<StreamLineSource>("memory.log"), parser, ParserOptionsFor(table)
     );
 }
 
@@ -105,9 +101,9 @@ TEST_CASE("ParseIntoTable loads one file into a typed table", "[table_loader]")
     const TestLogFile file("table_loader_one.jsonl");
     LogTable table;
 
-    const JsonParser parser;
+    const loglib::FormatSpec parser = JsonSpec();
     const ParseOutcome outcome =
-        ParseIntoTable(table, parser, FileSourceOf(file, JsonRows(5)), ParserOptionsFor(table));
+        ParseIntoTable(table, FileSourceOf(file, JsonRows(5)), parser, ParserOptionsFor(table));
     FinishLoading(table);
 
     CHECK(outcome.errors.empty());
@@ -127,11 +123,11 @@ TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
     const TestLogFile first("table_loader_first.jsonl");
     const TestLogFile second("table_loader_second.jsonl");
     LogTable table;
-    const JsonParser parser;
+    const loglib::FormatSpec parser = JsonSpec();
 
-    const ParseOutcome one = ParseIntoTable(table, parser, FileSourceOf(first, JsonRows(3)), ParserOptionsFor(table));
+    const ParseOutcome one = ParseIntoTable(table, FileSourceOf(first, JsonRows(3)), parser, ParserOptionsFor(table));
     const ParseOutcome two =
-        ParseIntoTable(table, parser, FileSourceOf(second, JsonRows(4, 3)), ParserOptionsFor(table));
+        ParseIntoTable(table, FileSourceOf(second, JsonRows(4, 3)), parser, ParserOptionsFor(table));
     FinishLoading(table);
 
     CHECK(one.linesConsumed == 3);
@@ -153,12 +149,12 @@ TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
 
 TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream", "[table_loader][lines]")
 {
-    const JsonParser json;
-    const LogfmtParser logfmt;
+    const loglib::FormatSpec json = JsonSpec();
+    const loglib::FormatSpec logfmt = LogfmtSpec();
 
     struct Case
     {
-        const LogParser *parser;
+        const loglib::FormatSpec *parser;
         std::string bytes;
         std::uint64_t lines;
         size_t errors;
@@ -177,7 +173,7 @@ TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream"
             const TestLogFile file("table_loader_lines.log");
             LogTable table;
             const ParseOutcome outcome =
-                ParseIntoTable(table, *testCase.parser, FileSourceOf(file, testCase.bytes), ParserOptionsFor(table));
+                ParseIntoTable(table, FileSourceOf(file, testCase.bytes), *testCase.parser, ParserOptionsFor(table));
             CHECK(outcome.linesConsumed == testCase.lines);
             CHECK(outcome.errors.size() == testCase.errors);
         }
@@ -198,7 +194,7 @@ TEST_CASE("ParseIntoTable keeps the rows that arrived when the stop token fires"
     const TestLogFile file("table_loader_cancel.jsonl");
     LogTable table;
     const ParseOutcome outcome = ParseIntoTable(
-        table, JsonParser{}, FileSourceOf(file, JsonRows(1000)), ParserOptionsFor(table, stopSource.GetToken())
+        table, FileSourceOf(file, JsonRows(1000)), JsonSpec(), ParserOptionsFor(table, stopSource.GetToken())
     );
 
     CHECK(outcome.cancelled);
@@ -244,7 +240,7 @@ TEST_CASE("ParseIntoTable passes on a failure and keeps the rows that arrived", 
     auto producer = std::make_unique<FailingProducer>();
     auto source = std::make_unique<StreamLineSource>("memory.log");
     CHECK_THROWS_AS(
-        ParseIntoTable(table, JsonParser{}, *producer, std::move(source), ParserOptionsFor(table)), std::runtime_error
+        ParseIntoTable(table, *producer, std::move(source), JsonSpec(), ParserOptionsFor(table)), std::runtime_error
     );
     CHECK(table.Data().Sources().size() == 1);
     // The record the parser still holds when it fails is dropped, so the table can hold fewer rows than were read.
@@ -332,7 +328,7 @@ TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps 
         StreamLineSource &sourceRef = *source;
         table.BeginStreaming(std::move(source));
         ThreadRecordingSink sink(table);
-        JsonParser{}.Parse(producer, sourceRef, sink, ParserOptionsFor(table));
+        ParseStream(producer, sourceRef, JsonSpec(), sink, ParserOptionsFor(table));
         CHECK(sink.AllOn(std::this_thread::get_id()));
         CHECK_FALSE(sink.Overlapped());
         CHECK(table.RowCount() == 500);
@@ -347,7 +343,7 @@ TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps 
         ThreadRecordingSink sink(table);
         ParserOptions options = ParserOptionsFor(table);
         options.batchSizeBytes = 16 * 1024;
-        JsonParser{}.Parse(sourceRef, sink, options);
+        ParseFile(sourceRef, JsonSpec(), sink, options);
         CHECK_FALSE(sink.Overlapped());
         CHECK(table.RowCount() == 20'000);
     }
@@ -405,7 +401,7 @@ TEST_CASE("A time key is converted by the parser in every batch", "[table_loader
     ParserOptions options = ParserOptionsFor(table);
     REQUIRE(options.columns.empty());
     options.batchSizeBytes = 16 * 1024;
-    JsonParser{}.Parse(sourceRef, sink, options);
+    ParseFile(sourceRef, JsonSpec(), sink, options);
     FinishLoading(table);
 
     REQUIRE(table.RowCount() == 20'000);
@@ -435,7 +431,7 @@ TEST_CASE("A time column without a year uses the table's reference time in every
     table.SetReferenceTime(std::chrono::sys_days{std::chrono::year{2020} / 6 / 15});
     ParserOptions options = ParserOptionsFor(table);
     options.batchSizeBytes = 16 * 1024;
-    const ParseOutcome outcome = ParseIntoTable(table, JsonParser{}, FileSourceOf(file, bytes), options);
+    const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), options);
     FinishLoading(table);
 
     REQUIRE(outcome.errors.empty());
@@ -478,8 +474,7 @@ TEST_CASE("A large batch of enumeration values is encoded the same as a small on
     }
     const TestLogFile file("table_loader_enum_large.jsonl");
     LogTable table;
-    const ParseOutcome outcome =
-        ParseIntoTable(table, JsonParser{}, FileSourceOf(file, bytes), ParserOptionsFor(table));
+    const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), ParserOptionsFor(table));
     FinishLoading(table);
 
     REQUIRE(outcome.errors.empty());
@@ -511,8 +506,7 @@ TEST_CASE("A sink keeps the first parse errors and counts the rest", "[table_loa
     }
     bytes += JsonRows(10, 10);
     LogTable table;
-    const ParseOutcome outcome =
-        ParseIntoTable(table, JsonParser{}, FileSourceOf(file, bytes), ParserOptionsFor(table));
+    const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), ParserOptionsFor(table));
 
     CHECK(table.RowCount() == 20);
     REQUIRE(outcome.errors.size() == MAX_STORED_PARSE_ERRORS + 1);
@@ -538,10 +532,10 @@ TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex 
 {
     // A row stores key ids only. The names come from the index of the table that owns the row, wherever the table
     // lives, so moving the table must not break the lookup.
-    const auto check = [](const LogParser &parser, std::string text) {
+    const auto check = [](const loglib::FormatSpec &parser, std::string text) {
         LogTable table;
         const ParseOutcome outcome =
-            ParseIntoTable(table, parser, MemorySource(std::move(text)), ParserOptionsFor(table));
+            ParseIntoTable(table, MemorySource(std::move(text)), parser, ParserOptionsFor(table));
         REQUIRE(outcome.errors.empty());
         REQUIRE(table.RowCount() == 2);
 
@@ -560,19 +554,19 @@ TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex 
 
     SECTION("JSON")
     {
-        check(JsonParser{}, "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n");
+        check(JsonSpec(), "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n");
     }
     SECTION("logfmt")
     {
-        check(LogfmtParser{}, "level=info\nlevel=warn\n");
+        check(LogfmtSpec(), "level=info\nlevel=warn\n");
     }
     SECTION("CSV")
     {
-        check(CsvParser{}, "level\ninfo\nwarn\n");
+        check(CsvSpec(), "level\ninfo\nwarn\n");
     }
     SECTION("regex")
     {
-        check(RegexParser({.pattern = R"(^(?<level>\w+)$)"}), "info\nwarn\n");
+        check(RegexSpec({.pattern = R"(^(?<level>\w+)$)"}), "info\nwarn\n");
     }
 }
 
@@ -628,11 +622,11 @@ TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader][
     SECTION("file source")
     {
         const TestLogFile file("table_loader_enum_move.jsonl");
-        ParseIntoTable(table, JsonParser{}, FileSourceOf(file, bytes), ParserOptionsFor(table));
+        ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), ParserOptionsFor(table));
     }
     SECTION("stream source")
     {
-        ParseStreamInto(table, JsonParser{}, bytes);
+        ParseStreamInto(table, JsonSpec(), bytes);
     }
     FinishLoading(table);
     CheckLevelCells(table, levels, ROWS);
@@ -653,13 +647,13 @@ TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[ta
 
     LogTable table;
     const TestLogFile first("table_loader_enum_reset_a.jsonl");
-    ParseIntoTable(table, JsonParser{}, FileSourceOf(first, LevelRows(firstLevels, ROWS)), ParserOptionsFor(table));
+    ParseIntoTable(table, FileSourceOf(first, LevelRows(firstLevels, ROWS)), JsonSpec(), ParserOptionsFor(table));
     FinishLoading(table);
     CheckLevelCells(table, firstLevels, ROWS);
 
     table.Reset();
     const TestLogFile second("table_loader_enum_reset_b.jsonl");
-    ParseIntoTable(table, JsonParser{}, FileSourceOf(second, LevelRows(secondLevels, ROWS)), ParserOptionsFor(table));
+    ParseIntoTable(table, FileSourceOf(second, LevelRows(secondLevels, ROWS)), JsonSpec(), ParserOptionsFor(table));
     FinishLoading(table);
     CheckLevelCells(table, secondLevels, ROWS);
 }
@@ -682,11 +676,11 @@ TEST_CASE("A filter reads every stream source of a table while lines are appende
     InMemoryBytesProducer firstProducer(rows(0), 4096);
     auto first = std::make_unique<StreamLineSource>("first.log");
     StreamLineSource *firstPtr = first.get();
-    ParseIntoTable(table, JsonParser{}, firstProducer, std::move(first), ParserOptionsFor(table));
+    ParseIntoTable(table, firstProducer, std::move(first), JsonSpec(), ParserOptionsFor(table));
     InMemoryBytesProducer secondProducer(rows(ROWS_PER_SOURCE), 4096);
     auto second = std::make_unique<StreamLineSource>("second.log");
     StreamLineSource *secondPtr = second.get();
-    ParseIntoTable(table, JsonParser{}, secondProducer, std::move(second), ParserOptionsFor(table));
+    ParseIntoTable(table, secondProducer, std::move(second), JsonSpec(), ParserOptionsFor(table));
     FinishLoading(table);
     REQUIRE(table.RowCount() == 2 * ROWS_PER_SOURCE);
     REQUIRE(table.Data().Sources().size() == 2);
@@ -724,14 +718,19 @@ TEST_CASE("Detection read-ahead is parsed first and exactly once", "[table_loade
     }
     InMemoryBytesProducer producer(rest, 3);
     LogTable table;
-    ParseIntoTable(
-        table,
-        AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0}),
+    auto source = std::make_unique<StreamLineSource>("memory.log");
+    StreamLineSource &sourceRef = *source;
+    table.BeginStreaming(std::move(source));
+    TableSink sink(table);
+    const FormatSpec detected = DetectAndParseStream(
         producer,
-        std::make_unique<StreamLineSource>("memory.log"),
+        sourceRef,
+        sink,
         ParserOptionsFor(table),
+        StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
         readAhead
     );
+    CHECK(detected.format == LogFormat::Logfmt);
 
     REQUIRE(table.RowCount() == LINES);
     for (int i = 0; i < LINES; ++i)

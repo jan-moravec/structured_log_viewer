@@ -23,7 +23,7 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/row_filter.hpp>
@@ -966,10 +966,10 @@ ExitCode RunTail(
         stream = file;
     }
 
-    auto parser = MakeStreamParser(global, options.input, catalog);
-    if (!parser)
+    const auto format = StreamFormat(global, options.input, catalog);
+    if (!format)
     {
-        return console.Report(parser.error());
+        return console.Report(format.error());
     }
 
     auto live = OpenLiveSource(options, console, spec);
@@ -1018,7 +1018,20 @@ ExitCode RunTail(
     watcher.Attach(producer);
 
     loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
-    parser.value()->Parse(*live->producer, *rawSource, sink, std::move(parserOptions));
+    if (format->has_value())
+    {
+        loglib::ParseStream(*live->producer, *rawSource, **format, sink, std::move(parserOptions));
+    }
+    else
+    {
+        static_cast<void>(loglib::DetectAndParseStream(
+            *live->producer,
+            *rawSource,
+            sink,
+            std::move(parserOptions),
+            loglib::StreamDetection{.templates = catalog, .logfmtMultiline = !options.input.noMultilineLogfmt}
+        ));
+    }
     sink.Finish();
 
     // A network listener never slows its senders, so it drops the oldest data when the parser falls behind, and a

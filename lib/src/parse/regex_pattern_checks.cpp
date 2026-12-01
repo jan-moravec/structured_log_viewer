@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/regex_parser.hpp"
+#include "loglib/parse/regex_pattern_checks.hpp"
 
 #include "loglib/core/internal/pcre2_support.hpp"
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
@@ -70,7 +70,7 @@ bool PatternMatchesLine(std::string_view pattern, std::string_view line)
     }
     // PCRE2_ANCHORED | PCRE2_ENDANCHORED mirrors the probe loop
     // (see MatchesWholeLine in regex_template_catalog.cpp): a partial mid-line
-    // match isn't what a RegexParser would emit for this line,
+    // match isn't what the regex format would emit for this line,
     // so it should fail the self-test too. The two callers
     // **must** stay in sync — loosen one, loosen the other, or
     // Validate would pass while the probe fails (or vice-versa).

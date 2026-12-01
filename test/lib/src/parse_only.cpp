@@ -1,10 +1,11 @@
+#include "common.hpp"
 
 #include "parse_only.hpp"
 
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/parser_options.hpp"
-#include "loglib/parse/parsers/json_parser.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <fmt/format.h>
 
@@ -113,7 +114,7 @@ std::vector<ParseError> BufferingSink::TakeErrors()
 // MSVC's <filesystem> casts a combined bitmask back to __std_fs_stats_flags (for example _Follow_symlinks | _File_size
 // = 9), and clang's analyzer flags the resulting value as out-of-range. False positive originating in stdlib.
 // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
-ParseResult ParseFile(const LogParser &parser, const std::filesystem::path &file)
+ParseResult ParseFile(const loglib::FormatSpec &parser, const std::filesystem::path &file)
 {
     if (!std::filesystem::exists(file))
     {
@@ -127,14 +128,16 @@ ParseResult ParseFile(const LogParser &parser, const std::filesystem::path &file
     return ParseSource(parser, std::make_unique<FileLineSource>(file));
 }
 
-ParseResult ParseSource(const LogParser &parser, std::unique_ptr<FileLineSource> fileSource, ParserOptions options)
+ParseResult ParseSource(
+    const loglib::FormatSpec &parser, std::unique_ptr<FileLineSource> fileSource, ParserOptions options
+)
 {
     // The sink owns the FileLineSource for the duration of the parse. TakeData moves it into the LogData, so the
     // back-pointers of the rows stay valid.
     FileLineSource *sourceRaw = fileSource.get();
     internal::BufferingSink sink(std::move(fileSource));
 
-    parser.Parse(*sourceRaw, sink, std::move(options));
+    ParseFile(*sourceRaw, parser, sink, std::move(options));
 
     LogData data = sink.TakeData();
     std::vector<ParseError> errors = sink.TakeErrors();
@@ -155,8 +158,7 @@ ParseResult ParseFile(const std::filesystem::path &file)
         throw std::runtime_error(fmt::format("Input file '{}' could not be parsed.", internal::PathToUtf8(file)));
     }
 
-    const std::unique_ptr<LogParser> parser = MakeParser(*detected);
-    return ParseFile(*parser, file);
+    return ParseFile(*detected, file);
 }
 // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
 

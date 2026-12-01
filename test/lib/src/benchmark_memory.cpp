@@ -1,3 +1,4 @@
+#include "common.hpp"
 // Memory-per-row benchmark. It loads generated rows and reports where the bytes of the loaded table sit, split by the
 // type that owns them, and the total per row. The figures are deterministic, so a change in the layout of a row shows
 // up as a change in a counter. The unit test in test_row_memory.cpp limits the total for JSON rows. See CONTRIBUTING.md
@@ -11,7 +12,7 @@
 #include "row_memory.hpp"
 
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_format.hpp>
@@ -93,7 +94,7 @@ std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string
     input->streamed->BeginStreaming(std::move(source));
     StreamSink sink;
     sink.table = input->streamed.get();
-    loglib::JsonParser{}.Parse(*producer, *parseSource, sink);
+    ParseStream(*producer, *parseSource, JsonSpec(), sink);
     if (input->streamed->RowCount() != rows)
     {
         throw std::runtime_error("the generated stream did not load");

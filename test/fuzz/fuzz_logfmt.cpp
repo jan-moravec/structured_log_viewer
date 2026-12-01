@@ -3,17 +3,19 @@
 
 #include "fuzz_common.hpp"
 
-#include "loglib/parse/parsers/logfmt_parser.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <cstddef>
 #include <cstdint>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
-    const loglib::LogfmtParser multiline(true);
+    const loglib::FormatSpec multiline =
+        loglib::FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = true};
     loglib::fuzz::ParseBytes(multiline, data, size);
 
-    const loglib::LogfmtParser singleLine(false);
+    const loglib::FormatSpec singleLine =
+        loglib::FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false};
     loglib::fuzz::ParseBytes(singleLine, data, size);
     return 0;
 }

@@ -13,9 +13,9 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/tailing_bytes_producer.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -36,7 +36,6 @@
 #include <utility>
 #include <vector>
 
-using loglib::JsonParser;
 using loglib::KeyIndex;
 using loglib::ParserOptions;
 using loglib::ParseSink;
@@ -227,8 +226,8 @@ std::vector<double> RunLatencyOnce()
     ParserOptions options;
     options.stopToken = stopSource.GetToken();
 
-    JsonParser parser;
-    std::thread worker([&] { parser.Parse(*tailProducer, *streamPtr, sink, std::move(options)); });
+    const loglib::FormatSpec parser = JsonSpec();
+    std::thread worker([&] { ParseStream(*tailProducer, *streamPtr, parser, sink, std::move(options)); });
 
     // Open the file with the C stdio API so we can fflush per line; the C++ std::ofstream flush is buffered by the
     // streambuf even after flush() calls in some implementations. fflush(fp) issues the _write syscall

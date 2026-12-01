@@ -7,8 +7,8 @@
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/output/session_bundle.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
 #include <test_common/wait.hpp>
 
@@ -106,8 +106,8 @@ int AppTestBase::StreamFixtureForColumnTests()
     options.stopToken = stopToken;
     options.defaultSourceTimeZone = TestTimeZone();
     options.threads = 1;
-    const loglib::JsonParser parser;
-    parser.Parse(*fileSourcePtr, *model->Sink(), options);
+    const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+    loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
     if (finishedSpy.count() == 0)
     {
         finishedSpy.wait(60000);
@@ -145,8 +145,8 @@ int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests()
     options.stopToken = stopToken;
     options.defaultSourceTimeZone = TestTimeZone();
     options.threads = 1;
-    const loglib::JsonParser parser;
-    parser.Parse(*fileSourcePtr, *model->Sink(), options);
+    const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+    loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
     if (finishedSpy.count() == 0)
     {
         finishedSpy.wait(60000);
@@ -381,8 +381,8 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
         options.defaultSourceTimeZone = TestTimeZone();
         options.threads = 1;
 
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *run.model->Sink(), options);
+        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, parser, *run.model->Sink(), options);
     }
 
     if (finishedSpy.count() == 0)
@@ -415,7 +415,9 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
         options.defaultSourceTimeZone = TestTimeZone();
         options.threads = 1;
 
-        loglib::LogfmtParser{}.Parse(*fileSourcePtr, *run.model->Sink(), options);
+        loglib::ParseFile(
+            *fileSourcePtr, loglib::FormatSpec{.format = loglib::LogFormat::Logfmt}, *run.model->Sink(), options
+        );
     }
 
     if (finishedSpy.count() == 0)
@@ -431,7 +433,7 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
     return run;
 }
 
-std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::LogParser &parser)
+std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &parser)
 {
     auto model = std::make_unique<LogModel>(nullptr, nullptr);
     model->SetTimeZone(TestTimeZone());
@@ -444,7 +446,7 @@ std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const
     loglib::ParserOptions options;
     options.stopToken = stopToken;
     options.defaultSourceTimeZone = TestTimeZone();
-    parser.Parse(*fileSourcePtr, *model->Sink(), options);
+    loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
 
     if (finishedSpy.count() == 0)
     {
@@ -511,11 +513,6 @@ EquivalenceFixtures MakeEquivalenceFixtures()
         fixtures.csv += std::format("{},{},{},{},{}\n", time, level, service, i, message);
     }
     return fixtures;
-}
-
-std::unique_ptr<loglib::LogParser> ThrowingParserFactory()
-{
-    throw std::runtime_error("factory failed");
 }
 
 bool WaitForLineCount(LogModel &model, qsizetype target, std::chrono::milliseconds deadline)

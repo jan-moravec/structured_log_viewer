@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/json_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
 
 #include "loglib/parse/format_detection.hpp"
 
@@ -10,7 +10,7 @@
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
 #include <date/date.h>
@@ -617,15 +617,15 @@ static_assert(internal::LineDecoder<JsonLineDecoder>, "JsonLineDecoder must sati
 
 } // namespace
 
-void JsonParser::Parse(
+void internal::ParseJsonStream(
     BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
-) const
+)
 {
     JsonLineDecoder decoder;
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void JsonParser::Parse(FileLineSource &source, ParseSink &sink, ParserOptions options) const
+void internal::ParseJsonFile(FileLineSource &source, ParseSink &sink, ParserOptions options)
 {
     internal::RunStaticParserPipeline<JsonLineDecoder>(source, sink, options, [] { return JsonLineDecoder{}; });
 }
