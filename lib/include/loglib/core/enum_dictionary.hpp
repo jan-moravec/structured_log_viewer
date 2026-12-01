@@ -2,8 +2,8 @@
  * @brief Dictionaries that replace repeated strings with small ids.
  *
  * Columns such as level hold few distinct values. An EnumDictionary interns each distinct string once and hands out an
- * id, and the row stores only that id. EnumDictionaryRegistry keeps one dictionary per column, and a LineSource points
- * at it so the ids can be turned back into text.
+ * id, and the row stores only that id. EnumDictionaryRegistry keeps one dictionary per column. LogData owns the
+ * registry and points each of its LineSources at it, so the ids of a row can be turned back into text.
  *
  * This is part of the core module.
  */

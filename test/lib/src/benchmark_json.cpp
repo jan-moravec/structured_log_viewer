@@ -87,8 +87,6 @@ struct ParsedInput
     ParseResult result;
     std::array<KeyId, 5> keyIds{};
     KeyId levelKey = INVALID_KEY_ID;
-    // Only the DictRef input fills this: the registry the rewritten level values refer to.
-    EnumDictionaryRegistry registry;
 };
 
 std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileName)
@@ -120,7 +118,7 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
 {
     auto input = ParseFixture(SMALL_FILE_RECORDS, "bench_json_dictref.jsonl");
     LogData &data = input->result.data;
-    EnumDictionary &dict = input->registry.GetOrInsert(input->levelKey);
+    EnumDictionary &dict = data.EnumDictionaries().GetOrInsert(input->levelKey);
     std::vector<std::pair<std::size_t, EnumValueId>> rowDictRefs;
     rowDictRefs.reserve(data.Lines().size());
     for (std::size_t i = 0; i < data.Lines().size(); ++i)
@@ -134,10 +132,6 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
                 rowDictRefs.emplace_back(i, vid);
             }
         }
-    }
-    for (auto &source : data.Sources())
-    {
-        source->SetEnumDictionaries(&input->registry);
     }
     for (auto &[rowIdx, vid] : rowDictRefs)
     {

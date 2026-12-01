@@ -577,3 +577,91 @@ TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex 
         check(RegexParser({.pattern = R"(^(?<level>\w+)$)"}), "info\nwarn\n");
     }
 }
+
+namespace
+{
+
+[[nodiscard]] std::string LevelRows(const std::vector<std::string> &levels, int count)
+{
+    std::string bytes;
+    for (int i = 0; i < count; ++i)
+    {
+        bytes +=
+            R"({"level":")" + levels[static_cast<size_t>(i) % levels.size()] + R"(","n":)" + std::to_string(i) + "}\n";
+    }
+    return bytes;
+}
+
+// Checks that the level cells are enumeration ids and that both the table and the rows turn them into the right text.
+void CheckLevelCells(const LogTable &table, const std::vector<std::string> &levels, size_t rows)
+{
+    REQUIRE(table.RowCount() == rows);
+    const KeyId levelKey = table.Keys().Find("level");
+    REQUIRE(levelKey != INVALID_KEY_ID);
+    size_t levelColumn = table.ColumnCount();
+    for (size_t column = 0; column < table.ColumnCount(); ++column)
+    {
+        if (table.GetHeader(column) == "level")
+        {
+            levelColumn = column;
+        }
+    }
+    REQUIRE(levelColumn < table.ColumnCount());
+    REQUIRE(table.Data().Lines()[0].IsDictRef(levelKey));
+    for (size_t row = 0; row < rows; ++row)
+    {
+        const std::string &expected = levels[row % levels.size()];
+        CHECK(AsStringView(table.GetValue(row, levelColumn)) == std::string_view{expected});
+        CHECK(AsStringView(table.Data().Lines()[row].GetValue(levelKey)) == std::string_view{expected});
+    }
+}
+
+} // namespace
+
+TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader][enum]")
+{
+    // The rows find their dictionaries through their source, so the dictionaries must stay where the sources point
+    // when the table moves.
+    const std::vector<std::string> levels = {"info", "warn", "error"};
+    constexpr int ROWS = 300;
+    const std::string bytes = LevelRows(levels, ROWS);
+
+    LogTable table;
+    SECTION("file source")
+    {
+        const TestLogFile file("table_loader_enum_move.jsonl");
+        ParseIntoTable(table, JsonParser{}, FileSourceOf(file, bytes), ParserOptionsFor(table));
+    }
+    SECTION("stream source")
+    {
+        ParseIntoTable(table, JsonParser{}, StreamSourceOf(bytes), ParserOptionsFor(table));
+    }
+    FinishLoading(table);
+    CheckLevelCells(table, levels, ROWS);
+
+    LogTable moved(std::move(table));
+    CheckLevelCells(moved, levels, ROWS);
+
+    LogTable assigned;
+    assigned = std::move(moved);
+    CheckLevelCells(assigned, levels, ROWS);
+}
+
+TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[table_loader][enum]")
+{
+    const std::vector<std::string> firstLevels = {"info", "warn"};
+    const std::vector<std::string> secondLevels = {"debug", "trace", "fatal"};
+    constexpr int ROWS = 200;
+
+    LogTable table;
+    const TestLogFile first("table_loader_enum_reset_a.jsonl");
+    ParseIntoTable(table, JsonParser{}, FileSourceOf(first, LevelRows(firstLevels, ROWS)), ParserOptionsFor(table));
+    FinishLoading(table);
+    CheckLevelCells(table, firstLevels, ROWS);
+
+    table.Reset();
+    const TestLogFile second("table_loader_enum_reset_b.jsonl");
+    ParseIntoTable(table, JsonParser{}, FileSourceOf(second, LevelRows(secondLevels, ROWS)), ParserOptionsFor(table));
+    FinishLoading(table);
+    CheckLevelCells(table, secondLevels, ROWS);
+}

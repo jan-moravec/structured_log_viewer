@@ -13,15 +13,26 @@
 namespace loglib
 {
 
-LogData::LogData() = default;
+LogData::LogData()
+    : mEnumDictionaries(std::make_unique<EnumDictionaryRegistry>())
+{
+}
 
 LogData::LogData(std::unique_ptr<LineSource> source, std::vector<LogLine> lines, KeyIndex keys)
-    : mLines(std::move(lines)), mKeys(std::move(keys))
+    : mEnumDictionaries(std::make_unique<EnumDictionaryRegistry>()), mLines(std::move(lines)), mKeys(std::move(keys))
 {
     if (source != nullptr)
     {
-        mSources.push_back(std::move(source));
+        AddSource(std::move(source));
     }
+}
+
+LineSource &LogData::AddSource(std::unique_ptr<LineSource> source)
+{
+    assert(source != nullptr);
+    source->SetEnumDictionaries(mEnumDictionaries.get());
+    mSources.push_back(std::move(source));
+    return *mSources.back();
 }
 
 const std::vector<std::unique_ptr<LineSource>> &LogData::Sources() const noexcept

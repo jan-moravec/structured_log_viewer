@@ -176,7 +176,6 @@ bool IsEnumPassEligible(const Column &column) noexcept
 
 void EnumInference::Clear()
 {
-    mDictionaries.Clear();
     mTrackers.clear();
     mColumnHealth.clear();
     mLevelRankCache.clear();
@@ -189,7 +188,6 @@ void EnumInference::Clear()
 
 void EnumInference::BeginStreaming()
 {
-    mDictionaries.Clear();
     mTrackers.clear();
     mColumnHealth.clear();
     mLevelRankCache.clear();
@@ -227,16 +225,6 @@ void EnumInference::SetValueMaxLen(uint32_t maxLen) noexcept
 uint32_t EnumInference::ValueMaxLen() const noexcept
 {
     return mValueMaxLen;
-}
-
-EnumDictionaryRegistry &EnumInference::Dictionaries() noexcept
-{
-    return mDictionaries;
-}
-
-const EnumDictionaryRegistry &EnumInference::Dictionaries() const noexcept
-{
-    return mDictionaries;
 }
 
 const std::vector<KeyId> &EnumInference::LastBatchDemotedKeys() const noexcept
@@ -319,12 +307,12 @@ void EnumInference::RefreshSnapshot(LogData &data, const ColumnLayout &layout)
             const KeyId id = data.Keys().GetOrInsert(key);
             if (!canonical.has_value())
             {
-                (void)mDictionaries.GetOrInsert(id, mValueCap);
+                (void)data.EnumDictionaries().GetOrInsert(id, mValueCap);
                 canonical = id;
             }
             else
             {
-                if (!mDictionaries.Alias(*canonical, id))
+                if (!data.EnumDictionaries().Alias(*canonical, id))
                 {
                     ReportAliasFailure(data.Keys(), *canonical, id, column.header);
                 }
@@ -398,7 +386,7 @@ void EnumInference::RunPassForAppendBatch(
             }
             EnumColumnHealth &health = mColumnHealth[resolvedKeys.front()];
 
-            const EnumDictionary *dictBefore = mDictionaries.Find(resolvedKeys.front());
+            const EnumDictionary *dictBefore = data.EnumDictionaries().Find(resolvedKeys.front());
             const size_t oldDictSize = (dictBefore != nullptr) ? dictBefore->Size() : 0;
 
             const bool encodeOk = EncodeColumnRange(data, resolvedKeys, oldLineCount, totalRows, health);
@@ -419,7 +407,7 @@ void EnumInference::RunPassForAppendBatch(
             }
             if (column.type == ColumnType::Enumeration && column.autoDetect)
             {
-                const EnumDictionary *dictAfter = mDictionaries.Find(resolvedKeys.front());
+                const EnumDictionary *dictAfter = data.EnumDictionaries().Find(resolvedKeys.front());
                 const size_t newDictSize = (dictAfter != nullptr) ? dictAfter->Size() : 0;
                 if (newDictSize > oldDictSize && std::ranges::any_of(column.keys, IsLogLevelKey))
                 {
@@ -668,7 +656,7 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
             // enumeration. Its dictionary then holds one value per present cell, which an enumeration should not.
             if (column.type == ColumnType::Enumeration)
             {
-                const EnumDictionary *dictionary = mDictionaries.Find(canonical);
+                const EnumDictionary *dictionary = data.EnumDictionaries().Find(canonical);
                 const size_t presentCells = health.totalSlots - health.longValueSlots - health.wrongTypeSlots;
                 if (dictionary != nullptr && presentCells >= 2 && dictionary->Size() == presentCells)
                 {

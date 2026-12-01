@@ -128,8 +128,9 @@ struct ColumnMove
  * @brief The rows of a log as a table with typed columns, for static files and live streams alike.
  *
  * A LogTable owns the LogData and the column configuration, and turns a row and column number into a value. It also
- * splices streamed batches in and evicts the oldest rows. Type inference, enumeration dictionaries and the level rank
- * cache live in EnumInference, which the table owns and drives. Column health is computed by ComputeColumnTypeHealth.
+ * splices streamed batches in and evicts the oldest rows. Type inference and the level rank cache live in
+ * EnumInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData. Column
+ * health is computed by ComputeColumnTypeHealth.
  *
  * Two time zones belong to the table, and both are UTC until set. The display zone formats timestamp cells. The default
  * source zone is how the table reads text that carries no offset when it converts a column itself. The table never
@@ -149,7 +150,10 @@ public:
     LogTable(const LogTable &) = delete;
     LogTable &operator=(const LogTable &) = delete;
 
-    /** @brief Moves the table and points every owned LineSource at the moved enumeration dictionaries. */
+    /**
+     * @brief Moves the table. Its sources and enumeration dictionaries stay at their addresses, so rows stay valid. A
+     * moved-from table must be assigned before it is used again.
+     */
     LogTable(LogTable &&) noexcept;
     LogTable &operator=(LogTable &&) noexcept;
     ~LogTable();
@@ -485,9 +489,6 @@ private:
 
     void RefreshColumnKeyIds();
     void RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKeys);
-
-    /** @brief Points every owned LineSource at the enumeration dictionaries. */
-    void RewireSourceRegistries();
 
     /**
      * @brief An Enumeration or Level column as it was before a batch: enough to tell afterwards what happened to it.

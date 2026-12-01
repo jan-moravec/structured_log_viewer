@@ -128,17 +128,12 @@ public:
     [[nodiscard]] virtual size_t FirstAvailableLineId() const noexcept = 0;
 
     /**
-     * @brief The registry that turns enumeration cells into text. LogTable sets it, and it must outlive every row that
-     * uses it. It is not synchronized, so set it from the thread that owns the table.
+     * @brief The registry that turns enumeration cells into text, or null for a source that belongs to no LogData. The
+     * LogData that owns the source sets it once, when the source is added, and owns the registry.
      */
     [[nodiscard]] const EnumDictionaryRegistry *EnumDictionaries() const noexcept
     {
         return mEnumDictionaries;
-    }
-
-    void SetEnumDictionaries(const EnumDictionaryRegistry *registry) noexcept
-    {
-        mEnumDictionaries = registry;
     }
 
 protected:
@@ -149,6 +144,13 @@ protected:
     }
 
 private:
+    friend class LogData;
+
+    void SetEnumDictionaries(const EnumDictionaryRegistry *registry) noexcept
+    {
+        mEnumDictionaries = registry;
+    }
+
     const EnumDictionaryRegistry *mEnumDictionaries = nullptr;
     bool mSlicesOutliveRows = true;
 };

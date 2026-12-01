@@ -114,43 +114,9 @@ LogTable::LogTable(ColumnLayout layout)
     mLayout.SetColumns(std::vector<Column>(mLayout.Columns()));
 }
 
-// NOLINTNEXTLINE(bugprone-exception-escape)
-LogTable::LogTable(LogTable &&other) noexcept
-    : mData(std::move(other.mData)),
-      mLayout(std::move(other.mLayout)),
-      mDisplayTimeZone(std::move(other.mDisplayTimeZone)),
-      mDefaultSourceTimeZone(std::move(other.mDefaultSourceTimeZone)),
-      mReferenceTime(other.mReferenceTime),
-      mReferenceTimeFixed(other.mReferenceTimeFixed),
-      mClock(std::move(other.mClock)),
-      mLiveSource(other.mLiveSource),
-      mColumnKeyIds(std::move(other.mColumnKeyIds)),
-      mTableConvertedTimeKeys(std::move(other.mTableConvertedTimeKeys)),
-      mEnum(std::make_unique<internal::EnumInference>(std::move(*other.mEnum)))
-{
-    RewireSourceRegistries();
-}
+LogTable::LogTable(LogTable &&other) noexcept = default;
 
-LogTable &LogTable::operator=(LogTable &&other) noexcept
-{
-    if (this == &other)
-    {
-        return *this;
-    }
-    mData = std::move(other.mData);
-    mLayout = std::move(other.mLayout);
-    mDisplayTimeZone = std::move(other.mDisplayTimeZone);
-    mDefaultSourceTimeZone = std::move(other.mDefaultSourceTimeZone);
-    mReferenceTime = other.mReferenceTime;
-    mReferenceTimeFixed = other.mReferenceTimeFixed;
-    mClock = std::move(other.mClock);
-    mLiveSource = other.mLiveSource;
-    mColumnKeyIds = std::move(other.mColumnKeyIds);
-    mTableConvertedTimeKeys = std::move(other.mTableConvertedTimeKeys);
-    *mEnum = std::move(*other.mEnum);
-    RewireSourceRegistries();
-    return *this;
-}
+LogTable &LogTable::operator=(LogTable &&other) noexcept = default;
 
 LogTable::~LogTable() = default;
 
@@ -189,7 +155,6 @@ void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
         mData = LogData{};
     }
 
-    RewireSourceRegistries();
     mTableConvertedTimeKeys.clear();
     mEnum->RefreshSnapshot(mData, mLayout);
     RefreshColumnKeyIds();
@@ -203,8 +168,7 @@ void LogTable::AppendStreaming(std::unique_ptr<LineSource> source)
         return;
     }
 
-    source->SetEnumDictionaries(&mEnum->Dictionaries());
-    mData.Sources().push_back(std::move(source));
+    mData.AddSource(std::move(source));
 }
 
 namespace
@@ -264,7 +228,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             {
                 continue;
             }
-            const EnumDictionary *dictionary = mEnum->Dictionaries().Find(key);
+            const EnumDictionary *dictionary = mData.EnumDictionaries().Find(key);
             if (dictionary == nullptr)
             {
                 continue;
@@ -411,7 +375,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
     std::vector<size_t> demotedColumns;
     for (const EnumColumnSnapshot &entry : enumSnapshot)
     {
-        const EnumDictionary *dictionary = anyDemotion ? mEnum->Dictionaries().Find(entry.key) : entry.dictionary;
+        const EnumDictionary *dictionary = anyDemotion ? mData.EnumDictionaries().Find(entry.key) : entry.dictionary;
         if (dictionary == nullptr)
         {
             EnumColumnEvent event{.column = entry.column, .change = EnumColumnChange::Demoted};
@@ -778,20 +742,9 @@ void LogTable::RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKey
     internal::RefreshColumnKeyIdsForKeys(mColumnKeyIds, mLayout, mData.Keys(), newKeys);
 }
 
-void LogTable::RewireSourceRegistries()
-{
-    for (auto &source : mData.Sources())
-    {
-        if (source != nullptr)
-        {
-            source->SetEnumDictionaries(&mEnum->Dictionaries());
-        }
-    }
-}
-
 const EnumDictionaryRegistry &LogTable::EnumDictionaries() const noexcept
 {
-    return mEnum->Dictionaries();
+    return mData.EnumDictionaries();
 }
 
 void LogTable::SetEnumValueCap(uint16_t cap) noexcept
@@ -852,7 +805,7 @@ LogTable::EnumColumnLookup LogTable::ResolveEnumColumn(size_t columnIndex) const
     {
         return {};
     }
-    return {.canonicalKey = canonicalKey, .dictionary = mEnum->Dictionaries().Find(canonicalKey)};
+    return {.canonicalKey = canonicalKey, .dictionary = mData.EnumDictionaries().Find(canonicalKey)};
 }
 
 LogTable::ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
@@ -1023,7 +976,7 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
         {
             break;
         }
-        if (mEnum->Dictionaries().Find(canonical) != nullptr)
+        if (mData.EnumDictionaries().Find(canonical) != nullptr)
         {
             const auto targetType = column.type;
             mLayout.SetColumnType(columnIndex, ColumnType::Enumeration);
