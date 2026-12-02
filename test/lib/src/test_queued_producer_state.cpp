@@ -79,9 +79,11 @@ TEST_CASE("QueuedProducerState waits for the reader instead of dropping", "[queu
     TestState state(QueueFullPolicy::WaitForReader, 8);
     CHECK(state.Append("1234567\n"));
 
+    // Catch2 assertions are not thread-safe, so the worker only records its result.
     std::atomic<bool> appended{false};
+    std::atomic<bool> accepted{false};
     std::thread worker([&] {
-        CHECK(state.Append("abc\n"));
+        accepted.store(state.Append("abc\n"), std::memory_order_relaxed);
         appended.store(true, std::memory_order_release);
     });
 
@@ -94,6 +96,7 @@ TEST_CASE("QueuedProducerState waits for the reader instead of dropping", "[queu
     CHECK(test_common::WaitUntil([&] { return appended.load(std::memory_order_acquire); }));
     worker.join();
 
+    CHECK(accepted.load(std::memory_order_relaxed));
     CHECK(Drain(state) == "abc\n");
     CHECK(state.DroppedByteCount() == 0);
 }
