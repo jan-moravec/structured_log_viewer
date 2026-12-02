@@ -7,7 +7,7 @@
  * are reported as exceptions: IoError for a file or temporary file that cannot be read or written, FormatError for
  * corrupt or truncated data, LimitError for the size cap and OperationCancelled for a stop.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

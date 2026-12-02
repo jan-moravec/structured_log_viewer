@@ -5,7 +5,7 @@
  * returns the files in the order they should be loaded. With rotation history off, inputs come back in caller order,
  * duplicates included.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

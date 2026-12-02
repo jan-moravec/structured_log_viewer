@@ -4,11 +4,11 @@
  * The worker thread of a tailing producer counts the rotations it has seen and the passes it has finished. Tests use
  * the counts to wait for the worker without sleeping. They are not part of the public API.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 
-#include "loglib/ingest/tailing_bytes_producer.hpp"
+#include "loglib/input/tailing_bytes_producer.hpp"
 
 #include <cstddef>
 

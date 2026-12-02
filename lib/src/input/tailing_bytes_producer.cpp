@@ -1,8 +1,8 @@
-#include "loglib/ingest/tailing_bytes_producer.hpp"
+#include "loglib/input/tailing_bytes_producer.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
-#include "loglib/ingest/internal/file_identity.hpp"
+#include "loglib/input/internal/file_identity.hpp"
 
 #include <efsw/efsw.hpp>
 

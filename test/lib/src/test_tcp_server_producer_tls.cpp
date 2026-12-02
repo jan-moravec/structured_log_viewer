@@ -1,4 +1,4 @@
-#include <loglib/ingest/tcp_server_producer.hpp>
+#include <loglib/input/tcp_server_producer.hpp>
 
 #include <test_common/network_log_client.hpp>
 

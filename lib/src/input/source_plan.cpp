@@ -1,7 +1,7 @@
-#include "loglib/ingest/source_plan.hpp"
+#include "loglib/input/source_plan.hpp"
 
 #include "loglib/core/path_key.hpp"
-#include "loglib/ingest/rotation_siblings.hpp"
+#include "loglib/input/rotation_siblings.hpp"
 
 #include <unordered_set>
 #include <utility>

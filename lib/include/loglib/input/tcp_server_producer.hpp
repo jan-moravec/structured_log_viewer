@@ -4,7 +4,7 @@
  * A TcpServerProducer accepts several clients at once and merges their lines into one stream, one complete line at a
  * time, so concurrent senders never interleave inside a line. TLS is available when the library is built with it.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

@@ -5,7 +5,7 @@
  * series for a given primary file, and decide whether a set of selected paths forms one series. Each file gets a
  * normalized key so duplicates can be detected.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

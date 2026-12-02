@@ -1,4 +1,4 @@
-#include "loglib/ingest/stdin_peek.hpp"
+#include "loglib/input/stdin_peek.hpp"
 
 #include <algorithm>
 #include <chrono>

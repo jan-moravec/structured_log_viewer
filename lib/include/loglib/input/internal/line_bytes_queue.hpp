@@ -6,7 +6,7 @@
  * reader never sees a torn line, and it counts the dropped bytes. A producer that waits for the reader instead passes
  * no limit. The queue is not thread-safe; callers lock around it.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

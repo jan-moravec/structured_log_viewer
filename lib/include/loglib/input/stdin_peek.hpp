@@ -4,7 +4,7 @@
  * IsStdinInteractive tells a terminal apart from a pipe or file, so callers can refuse a bare terminal. StdinPeek reads
  * a limited number of bytes within a time limit, which format detection then inspects.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

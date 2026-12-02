@@ -4,7 +4,7 @@
  * A UdpServerProducer receives datagrams and ends each one with a newline if needed, so every datagram becomes one or
  * more complete lines for the parser.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

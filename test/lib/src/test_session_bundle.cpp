@@ -7,7 +7,7 @@
 #include <loglib/core/internal/path_encoding.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/path_key.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
+#include <loglib/input/decompressing_byte_source.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>

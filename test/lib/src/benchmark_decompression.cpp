@@ -8,7 +8,7 @@
 #include "benchmark_registry.hpp"
 #include "common.hpp"
 
-#include <loglib/ingest/decompressing_byte_source.hpp>
+#include <loglib/input/decompressing_byte_source.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/parse/parse.hpp>
 

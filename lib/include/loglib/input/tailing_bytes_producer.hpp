@@ -5,7 +5,7 @@
  * It keeps following through the usual rotation styles: rename and create, copy and truncate, truncate in place, and
  * delete and recreate. Used for live-tail sessions.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

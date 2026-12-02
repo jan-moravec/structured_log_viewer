@@ -3,7 +3,7 @@
 
 #include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
+#include <loglib/input/decompressing_byte_source.hpp>
 #include <loglib/parse/parse.hpp>
 
 #include <test_common/temp_dir.hpp>

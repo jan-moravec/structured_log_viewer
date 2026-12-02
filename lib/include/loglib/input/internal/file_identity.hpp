@@ -4,7 +4,7 @@
  * FileIdentity captures the operating system's identity of a file, so the tailing producer can tell whether the path
  * now points at the same file or at a new one after a rotation.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

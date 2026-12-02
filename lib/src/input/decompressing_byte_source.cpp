@@ -1,4 +1,4 @@
-#include "loglib/ingest/decompressing_byte_source.hpp"
+#include "loglib/input/decompressing_byte_source.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"

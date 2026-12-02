@@ -16,11 +16,11 @@
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/stdin_bytes_producer.hpp>
-#include <loglib/ingest/stdin_peek.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/ingest/tcp_server_producer.hpp>
-#include <loglib/ingest/udp_server_producer.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
+#include <loglib/input/stdin_peek.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
+#include <loglib/input/tcp_server_producer.hpp>
+#include <loglib/input/udp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/parse/parse.hpp>

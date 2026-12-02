@@ -7,9 +7,9 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/source_plan.hpp>
-#include <loglib/ingest/stdin_bytes_producer.hpp>
-#include <loglib/ingest/stdin_peek.hpp>
+#include <loglib/input/source_plan.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
+#include <loglib/input/stdin_peek.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/format_detection.hpp>

@@ -5,7 +5,7 @@
  * thread so the caller never blocks, and end of input is final: there is nothing to rotate or recover. It is used when
  * the program is started with a pipe.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 

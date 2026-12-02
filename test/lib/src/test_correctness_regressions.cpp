@@ -11,9 +11,9 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
-#include <loglib/ingest/internal/tailing_bytes_producer_test_access.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
+#include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/internal/tailing_bytes_producer_test_access.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>

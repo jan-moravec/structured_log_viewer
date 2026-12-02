@@ -1,7 +1,7 @@
-#include "loglib/ingest/udp_server_producer.hpp"
+#include "loglib/input/udp_server_producer.hpp"
 
 #include "loglib/core/error.hpp"
-#include "loglib/ingest/internal/queued_producer_state.hpp"
+#include "loglib/input/internal/queued_producer_state.hpp"
 
 #include <asio.hpp>
 

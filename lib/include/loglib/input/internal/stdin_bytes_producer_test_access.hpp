@@ -4,11 +4,11 @@
  * The public constructors read the process's standard input. A test needs to feed the producer from a pipe it controls,
  * so this header gives it a way to hand the read end of a pipe to the producer. It is only for library tests.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 
-#include "loglib/ingest/stdin_bytes_producer.hpp"
+#include "loglib/input/stdin_bytes_producer.hpp"
 
 #include <memory>
 

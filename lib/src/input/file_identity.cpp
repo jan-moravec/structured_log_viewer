@@ -1,4 +1,4 @@
-#include "loglib/ingest/internal/file_identity.hpp"
+#include "loglib/input/internal/file_identity.hpp"
 
 #include <cstdint>
 #include <filesystem>

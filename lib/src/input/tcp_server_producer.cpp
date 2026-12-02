@@ -1,8 +1,8 @@
-#include "loglib/ingest/tcp_server_producer.hpp"
+#include "loglib/input/tcp_server_producer.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
 
-#include "loglib/ingest/internal/queued_producer_state.hpp"
+#include "loglib/input/internal/queued_producer_state.hpp"
 
 #include <asio.hpp>
 #ifdef LOGLIB_HAS_TLS

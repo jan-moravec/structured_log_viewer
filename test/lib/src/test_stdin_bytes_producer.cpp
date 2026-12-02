@@ -1,5 +1,5 @@
-#include <loglib/ingest/internal/stdin_bytes_producer_test_access.hpp>
-#include <loglib/ingest/stdin_bytes_producer.hpp>
+#include <loglib/input/internal/stdin_bytes_producer_test_access.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
 
 #include <test_common/pipe.hpp>
 #include <test_common/wait.hpp>

@@ -5,7 +5,7 @@
 #include "fuzz_common.hpp"
 
 #include "loglib/core/error.hpp"
-#include "loglib/ingest/decompressing_byte_source.hpp"
+#include "loglib/input/decompressing_byte_source.hpp"
 
 #include <cstddef>
 #include <cstdint>

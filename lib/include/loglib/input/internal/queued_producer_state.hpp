@@ -8,12 +8,12 @@
  * standard input waits for the reader, because a pipe blocks its writer and nothing has to be lost. A producer derives
  * from this class, appends through AppendFromWorker, and sets the stop and worker-exited flags.
  *
- * This is part of the ingest module.
+ * This is part of the input module.
  */
 #pragma once
 
 #include "loglib/core/bytes_producer.hpp"
-#include "loglib/ingest/internal/line_bytes_queue.hpp"
+#include "loglib/input/internal/line_bytes_queue.hpp"
 
 #include <atomic>
 #include <chrono>

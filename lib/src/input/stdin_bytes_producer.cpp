@@ -1,8 +1,8 @@
-#include "loglib/ingest/stdin_bytes_producer.hpp"
-#include "loglib/ingest/internal/stdin_bytes_producer_test_access.hpp"
+#include "loglib/input/stdin_bytes_producer.hpp"
+#include "loglib/input/internal/stdin_bytes_producer_test_access.hpp"
 
 #include "loglib/core/error.hpp"
-#include "loglib/ingest/internal/queued_producer_state.hpp"
+#include "loglib/input/internal/queued_producer_state.hpp"
 
 #include <algorithm>
 #include <atomic>
