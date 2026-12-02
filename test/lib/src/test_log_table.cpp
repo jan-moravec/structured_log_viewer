@@ -14,10 +14,10 @@
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <test_common/log_line_debug.hpp>
 

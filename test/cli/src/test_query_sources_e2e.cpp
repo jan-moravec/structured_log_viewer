@@ -1,7 +1,7 @@
 #include "slp_process.hpp"
 
 #include <loglib/config/log_configuration.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/table/log_table.hpp>
 

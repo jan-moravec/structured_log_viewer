@@ -1,3 +1,4 @@
+#include "loglib/config/session_bundle_format.hpp"
 #include "loglib/output/session_bundle.hpp"
 
 #include "loglib/core/error.hpp"
@@ -666,10 +667,8 @@ void WriteBundle(
         .locators = {{.path = bundlePath, .key = bundlePathKey}},
     };
 
-    const std::string configJson = SerializeConfiguration(embedded, SaveScope::Full, ConfigurationLayout::Compact);
     const std::string metadata =
-        R"({"__slv_bundle__":{"formatVersion":)" + std::to_string(SESSION_BUNDLE_FORMAT_VERSION) + R"(,"rowCount":)" +
-        std::to_string(static_cast<std::uint64_t>(lines.Size())) + R"(,"configuration":)" + configJson + "}}\n";
+        SerializeSessionBundleMetadata(static_cast<std::uint64_t>(lines.Size()), embedded) + "\n";
     if (metadata.size() > MAX_METADATA_BYTES)
     {
         throw LimitError("Session bundle metadata exceeds the 64 MiB limit");

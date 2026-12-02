@@ -9,7 +9,7 @@
 #include "common.hpp"
 
 #include <loglib/input/decompressing_byte_source.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse.hpp>
 
 #include <test_common/log_format.hpp>

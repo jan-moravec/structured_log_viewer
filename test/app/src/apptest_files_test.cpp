@@ -44,12 +44,11 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
-#include <loglib/output/file_loading.hpp>
-#include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>

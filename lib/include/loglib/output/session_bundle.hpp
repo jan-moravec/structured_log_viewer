@@ -1,10 +1,8 @@
 /**
- * @brief Reading and writing session bundle files.
+ * @brief Writes session bundle files.
  *
- * A session bundle is one zstd-compressed file with the extension slvbundle. Its first line holds metadata: the format
- * version, the row count and the configuration. Every following line is one row as normalized JSON. WriteSessionBundle
- * creates a bundle from a LogTable and a configuration. HasSessionBundleExtension says which paths are bundles,
- * ParseSessionBundleMetadata reads the metadata line, and OpenFileSource and LoadFile load the rows back.
+ * WriteSessionBundle creates a bundle from a LogTable and a configuration. The format itself, which the reader shares,
+ * is in config/session_bundle_format.hpp, and OpenFileSource and LoadFile in input/file_loading.hpp load the rows back.
  *
  * This is part of the output module.
  */
@@ -27,9 +25,6 @@ namespace loglib
 
 class LogTable;
 
-/** @brief The file extension of a session bundle. */
-constexpr const char *SESSION_BUNDLE_EXTENSION = ".slvbundle";
-
 /** @brief Settings for writing a bundle, which is one zstd frame. */
 struct SessionBundleWriteOptions
 {
@@ -47,14 +42,6 @@ struct SessionBundleWriteOptions
 
     /** @brief Reports progress in rows of the table. It is called by one thread at a time, in order. */
     RowProgressCallback progress;
-};
-
-/** @brief What the first line of a bundle holds: the format version, the number of rows and the configuration. */
-struct SessionBundleMetadata
-{
-    std::uint32_t formatVersion = 0;
-    std::uint64_t rowCount = 0;
-    LogConfiguration configuration;
 };
 
 /**
@@ -86,25 +73,5 @@ void WriteSessionBundle(
     const std::filesystem::path &destination,
     const SessionBundleWriteOptions &options = {}
 );
-
-/**
- * @brief Reads and checks the first line of a bundle. Throws FormatError if it is not valid, including a format
- * version this build does not read.
- */
-[[nodiscard]] SessionBundleMetadata ParseSessionBundleMetadata(std::string_view json);
-
-/**
- * @brief True if the path has the bundle extension, compared without regard to case.
- *
- * This is the one rule for what a bundle is. It does not open the file, so a file with this extension that is not a
- * valid bundle fails when it is opened, not here.
- */
-[[nodiscard]] bool HasSessionBundleExtension(const std::filesystem::path &path);
-
-/** @brief The format version this build writes and reads. Any other version is rejected. */
-constexpr std::uint32_t SESSION_BUNDLE_FORMAT_VERSION = 1;
-
-/** @brief The most rows a bundle may hold. The writer and the reader both enforce it. */
-constexpr std::uint64_t SESSION_BUNDLE_MAX_ROWS = 1'000'000'000ULL;
 
 } // namespace loglib

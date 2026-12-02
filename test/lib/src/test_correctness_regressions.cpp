@@ -4,6 +4,7 @@
 #include "table_from_data.hpp"
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -15,7 +16,6 @@
 #include <loglib/input/internal/tailing_bytes_producer_test_access.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
-#include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/filter_compile.hpp>

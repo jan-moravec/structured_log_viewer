@@ -8,6 +8,7 @@
 #include "text_util.hpp"
 
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/query/column_projection.hpp>
 #include <loglib/query/filter_compile.hpp>

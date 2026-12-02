@@ -25,7 +25,7 @@
 #include <loglib/core/internal/memory_stats.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 

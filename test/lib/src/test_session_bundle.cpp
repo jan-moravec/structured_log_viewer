@@ -3,17 +3,18 @@
 #include "parse_only.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/internal/path_encoding.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/path_key.hpp>
 #include <loglib/input/decompressing_byte_source.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>

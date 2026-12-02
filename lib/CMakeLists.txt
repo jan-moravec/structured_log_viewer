@@ -64,7 +64,7 @@ add_library(
     src/time/timestamp_parsing.cpp
     src/time/time_input.cpp
     src/table/log_table.cpp
-    src/table/table_loader.cpp
+    src/input/table_loader.cpp
     src/output/normalized_json_row.cpp
     src/query/query_parser.cpp
     src/query/query_format.cpp
@@ -77,9 +77,9 @@ add_library(
     src/core/worker_threads.cpp
     src/core/version.cpp
     src/query/row_ordering.cpp
-    src/output/file_loading.cpp
+    src/input/file_loading.cpp
     src/output/session_bundle_writer.cpp
-    src/output/session_bundle_reader.cpp
+    src/config/session_bundle_format.cpp
     src/config/format_spec.cpp
     src/parse/formats/csv_format.cpp
     src/parse/formats/json_format.cpp
@@ -133,9 +133,10 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/core/log_line.hpp
     include/loglib/core/row_batch.hpp
     include/loglib/query/log_string_matcher.hpp
-    include/loglib/output/file_loading.hpp
+    include/loglib/input/file_loading.hpp
+    include/loglib/config/session_bundle_format.hpp
     include/loglib/table/log_table.hpp
-    include/loglib/table/table_loader.hpp
+    include/loglib/input/table_loader.hpp
     include/loglib/core/log_value.hpp
     include/loglib/parse/parse.hpp
     include/loglib/parse/parse_sink.hpp

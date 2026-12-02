@@ -1,10 +1,10 @@
-#include "loglib/output/file_loading.hpp"
+#include "loglib/input/file_loading.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
+#include "loglib/input/table_loader.hpp"
 #include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/regex_templates.hpp"
-#include "loglib/table/table_loader.hpp"
 
 #include <fmt/format.h>
 

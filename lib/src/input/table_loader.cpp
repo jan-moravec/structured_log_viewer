@@ -1,4 +1,4 @@
-#include "loglib/table/table_loader.hpp"
+#include "loglib/input/table_loader.hpp"
 
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/parse/parse.hpp"

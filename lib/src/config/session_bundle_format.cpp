@@ -1,4 +1,4 @@
-#include "loglib/output/session_bundle.hpp"
+#include "loglib/config/session_bundle_format.hpp"
 
 #include "loglib/config/internal/log_configuration_glaze_meta.hpp"
 #include "loglib/core/error.hpp"
@@ -91,6 +91,13 @@ SessionBundleMetadata ParseSessionBundleMetadata(std::string_view json)
         .rowCount = envelope.bundle->rowCount,
         .configuration = internal::MakeConfiguration(std::move(envelope.bundle->configuration)),
     };
+}
+
+std::string SerializeSessionBundleMetadata(std::uint64_t rowCount, const LogConfiguration &configuration)
+{
+    return R"({"__slv_bundle__":{"formatVersion":)" + std::to_string(SESSION_BUNDLE_FORMAT_VERSION) +
+           R"(,"rowCount":)" + std::to_string(rowCount) + R"(,"configuration":)" +
+           SerializeConfiguration(configuration, SaveScope::Full, ConfigurationLayout::Compact) + "}}";
 }
 
 bool HasSessionBundleExtension(const std::filesystem::path &path)

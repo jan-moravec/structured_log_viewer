@@ -5,18 +5,18 @@
 #include "text_util.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/input/source_plan.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
 #include <loglib/input/stdin_peek.hpp>
-#include <loglib/output/file_loading.hpp>
-#include <loglib/output/session_bundle.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <algorithm>
 #include <chrono>

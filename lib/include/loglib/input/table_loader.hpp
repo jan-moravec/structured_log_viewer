@@ -13,9 +13,9 @@
  * to on a pool thread, not on the caller's. For a StreamLineSource the streaming loop and the sink run on the calling
  * thread. Do not keep thread-affine state in a sink.
  *
- * To open a path, including compressed files and session bundles, see output/file_loading.hpp.
+ * To open a path, including compressed files and session bundles, see input/file_loading.hpp.
  *
- * This is part of the table module.
+ * This is part of the input module, which gets logs into the program.
  */
 #pragma once
 

@@ -18,6 +18,7 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
 #include <loglib/input/stdin_peek.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -28,7 +29,6 @@
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <algorithm>
 #include <atomic>

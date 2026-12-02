@@ -4,9 +4,9 @@
 #include "text_util.hpp"
 #include "version.hpp"
 
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/version.hpp>
-#include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/support/user_paths.hpp>
 

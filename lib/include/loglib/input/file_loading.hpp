@@ -12,15 +12,16 @@
  * Both functions follow the error model in CONTRIBUTING.md and throw only IoError, FormatError, LimitError or
  * OperationCancelled. They are synchronous and may run on any thread.
  *
- * This is part of the output module. The table side of loading is in table/table_loader.hpp.
+ * This is part of the input module, which gets logs into the program. The table side of loading is in
+ * input/table_loader.hpp.
  */
 #pragma once
 
 #include "loglib/config/log_configuration.hpp"
+#include "loglib/config/session_bundle_format.hpp"
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/stop_token.hpp"
 #include "loglib/input/decompressing_byte_source.hpp"
-#include "loglib/output/session_bundle.hpp"
 #include "loglib/parse/regex_templates.hpp"
 #include "loglib/table/log_table.hpp"
 #include "loglib/time/time_zone_context.hpp"
