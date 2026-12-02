@@ -466,6 +466,19 @@ private:
     /// a stop so its counters stay readable; dropped by `Reset()`.
     std::shared_ptr<loglib::BytesProducer> mProducer;
 
+    /// Wires the callbacks of `mProducer` to the model's signals and runs
+    /// the parse of @p source on a worker: `ParseStream` with @p format,
+    /// or `DetectAndParseStream` with @p detection when @p format is
+    /// empty, which then emits `streamFormatDetected`. The sink must be
+    /// armed and `options.stopToken` set before the call.
+    void StartLiveWorker(
+        loglib::StreamLineSource &source,
+        loglib::ParserOptions options,
+        std::optional<loglib::FormatSpec> format,
+        std::string readAhead,
+        loglib::StreamDetection detection
+    );
+
     /// Producer of the active session, or nullptr.
     [[nodiscard]] loglib::BytesProducer *ActiveProducer() noexcept;
 

@@ -299,8 +299,8 @@ namespace
 
 /// Run @p workerBody and make sure the sink is finished once, however the worker exits. The library finishes the sink
 /// itself when a parse throws, so this only steps in when the exception came from code before the parse, such as the
-/// parser factory: it sends one terminal error batch and `OnFinished(false)`, so the GUI watchdog always observes a
-/// `finished()`.
+/// detection peek of a stream: it sends one terminal error batch and `OnFinished(false)`, so the GUI watchdog always
+/// observes a `finished()`.
 template <class Body> void RunParserWorkerWithBoundary(QtStreamingLogSink *sink, Body &&workerBody)
 {
     const auto finishWithError = [sink](std::string message) {
@@ -395,34 +395,20 @@ loglib::StopToken LogModel::AppendStreaming(
     return stopToken;
 }
 
-loglib::StopToken LogModel::AppendStreaming(
-    std::shared_ptr<loglib::BytesProducer> producer,
-    std::unique_ptr<loglib::StreamLineSource> source,
+void LogModel::StartLiveWorker(
+    loglib::StreamLineSource &source,
     loglib::ParserOptions options,
     std::optional<loglib::FormatSpec> format,
     std::string readAhead,
     loglib::StreamDetection detection
 )
 {
-    Q_ASSERT(source);
-    Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
-
     QtStreamingLogSink *sinkForWorker = mSink;
-    loglib::StreamLineSource *streamSourcePtr = source.get();
+    loglib::StreamLineSource *sourcePtr = &source;
 
-    // Preserve the static prefix while appending the tail.
-    mLogTable.AppendStreaming(std::move(source));
-    mProducer = std::move(producer);
-
-    PrewarmCanonicalLocatorCache();
-
-    // Arm a new generation without resetting rows or counters.
-    const loglib::StopToken stopToken = mSink->Arm();
-    options.stopToken = stopToken;
-    mStreamingActive = true;
-
-    // Producer callbacks run off-thread. Queue them to the model's
-    // thread and use `QPointer` to tolerate destruction in transit.
+    // Producer callbacks fire on the producer thread; re-emit them queued so
+    // the GUI sees them on the model's thread. `QPointer` handles
+    // destruction mid-hop.
     const QPointer<LogModel> self(this);
     if (loglib::BytesProducer *producer = mProducer.get(); producer != nullptr)
     {
@@ -478,7 +464,7 @@ loglib::StopToken LogModel::AppendStreaming(
     }
 
     const QFuture<void> future = QtConcurrent::run([sinkForWorker,
-                                                    streamSourcePtr,
+                                                    sourcePtr,
                                                     producerForWorker = mProducer,
                                                     capturedOptions = std::move(options),
                                                     capturedFormat = std::move(format),
@@ -490,7 +476,7 @@ loglib::StopToken LogModel::AppendStreaming(
             {
                 loglib::ParseStream(
                     *producerForWorker,
-                    *streamSourcePtr,
+                    *sourcePtr,
                     *capturedFormat,
                     *sinkForWorker,
                     std::move(capturedOptions),
@@ -500,7 +486,7 @@ loglib::StopToken LogModel::AppendStreaming(
             }
             static_cast<void>(loglib::DetectAndParseStream(
                 *producerForWorker,
-                *streamSourcePtr,
+                *sourcePtr,
                 *sinkForWorker,
                 std::move(capturedOptions),
                 capturedDetection,
@@ -510,6 +496,36 @@ loglib::StopToken LogModel::AppendStreaming(
     });
 
     mStreamingWatcher->setFuture(future);
+}
+
+loglib::StopToken LogModel::AppendStreaming(
+    std::shared_ptr<loglib::BytesProducer> producer,
+    std::unique_ptr<loglib::StreamLineSource> source,
+    loglib::ParserOptions options,
+    std::optional<loglib::FormatSpec> format,
+    std::string readAhead,
+    loglib::StreamDetection detection
+)
+{
+    Q_ASSERT(source);
+    Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
+
+    loglib::StreamLineSource *streamSourcePtr = source.get();
+
+    // Preserve the static prefix while appending the tail.
+    mLogTable.AppendStreaming(std::move(source));
+    mProducer = std::move(producer);
+
+    PrewarmCanonicalLocatorCache();
+
+    // Arm a new generation without resetting rows or counters.
+    const loglib::StopToken stopToken = mSink->Arm();
+    options.stopToken = stopToken;
+    mStreamingActive = true;
+
+    StartLiveWorker(
+        *streamSourcePtr, std::move(options), std::move(format), std::move(readAhead), std::move(detection)
+    );
     return stopToken;
 }
 
@@ -525,7 +541,6 @@ loglib::StopToken LogModel::BeginStreaming(
     Q_ASSERT(source);
     Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
 
-    QtStreamingLogSink *sinkForWorker = mSink;
     loglib::StreamLineSource *streamSourcePtr = source.get();
     BeginStreamingShared(std::move(source));
     mProducer = std::move(producer);
@@ -545,96 +560,9 @@ loglib::StopToken LogModel::BeginStreaming(
     mRetentionCap = cap;
     mSink->SetRetentionCap(mRetentionCap);
 
-    // Subscribe to producer rotation/status hooks. Callbacks fire from
-    // the producer thread; re-emit queued so the GUI sees them on the
-    // model's thread. `QPointer` handles destruction mid-hop.
-    const QPointer<LogModel> self(this);
-    if (loglib::BytesProducer *producer = mProducer.get(); producer != nullptr)
-    {
-        producer->SetRotationCallback([self]() {
-            if (!self)
-            {
-                return;
-            }
-            QMetaObject::invokeMethod(
-                self.data(),
-                [self]() {
-                    if (self)
-                    {
-                        emit self->rotationDetected();
-                    }
-                },
-                Qt::QueuedConnection
-            );
-        });
-        producer->SetStatusCallback([self](loglib::SourceStatus status) {
-            if (!self)
-            {
-                return;
-            }
-            QMetaObject::invokeMethod(
-                self.data(),
-                [self, status]() {
-                    if (self)
-                    {
-                        emit self->sourceStatusChanged(status);
-                    }
-                },
-                Qt::QueuedConnection
-            );
-        });
-    }
-
-    if (!format.has_value())
-    {
-        // Detection reports from the worker thread; queue it to the model's thread.
-        detection.onDetected = [self](const loglib::FormatSpec &detected) {
-            QMetaObject::invokeMethod(
-                self.data(),
-                [self, detected]() {
-                    if (self)
-                    {
-                        emit self->streamFormatDetected(detected);
-                    }
-                },
-                Qt::QueuedConnection
-            );
-        };
-    }
-
-    const QFuture<void> future = QtConcurrent::run([sinkForWorker,
-                                                    streamSourcePtr,
-                                                    producerForWorker = mProducer,
-                                                    capturedOptions = std::move(options),
-                                                    capturedFormat = std::move(format),
-                                                    capturedReadAhead = std::move(readAhead),
-                                                    capturedDetection = std::move(detection)]() mutable {
-        RunParserWorkerWithBoundary(sinkForWorker, [&] {
-            Q_ASSERT(producerForWorker);
-            if (capturedFormat.has_value())
-            {
-                loglib::ParseStream(
-                    *producerForWorker,
-                    *streamSourcePtr,
-                    *capturedFormat,
-                    *sinkForWorker,
-                    std::move(capturedOptions),
-                    std::move(capturedReadAhead)
-                );
-                return;
-            }
-            static_cast<void>(loglib::DetectAndParseStream(
-                *producerForWorker,
-                *streamSourcePtr,
-                *sinkForWorker,
-                std::move(capturedOptions),
-                capturedDetection,
-                std::move(capturedReadAhead)
-            ));
-        });
-    });
-
-    mStreamingWatcher->setFuture(future);
+    StartLiveWorker(
+        *streamSourcePtr, std::move(options), std::move(format), std::move(readAhead), std::move(detection)
+    );
     return stopToken;
 }
 
