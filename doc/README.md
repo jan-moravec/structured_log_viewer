@@ -332,7 +332,7 @@ The first time you open a file (in either mode), Structured Log Viewer builds th
   > }
   > ```
   >
-  > **Note:** auto-promotion only happens for columns that are **not** explicitly typed by a loaded [configuration](#configurations). Save a column as `any` to lock it as text.
+  > **Note:** auto-promotion only happens for columns that are **not** explicitly typed by a loaded [configuration](#configurations). Save a column as `any` to accept values of any kind without warnings; it sorts and filters as text.
   >
   > **Note:** the canonical side must be `Trace`, `Debug`, `Info`, `Warn`, `Error`, or `Fatal`. Anything else (including `Unknown` or typos like `NotARealLevel`) is silently ignored and matching aliases fall through to the built-in table. To suppress an alias entirely, drop it from the data or pin the column type to `enumeration` instead of `level`.
 

@@ -34,7 +34,7 @@ const std::vector<TypeChoice> &TypeChoices()
 {
     static const std::vector<TypeChoice> TYPE_CHOICES = {
         {.label = QStringLiteral("Auto-detect"), .type = loglib::ColumnType::Any, .autoDetect = true},
-        {.label = QStringLiteral("Any (treat as string)"), .type = loglib::ColumnType::Any, .autoDetect = false},
+        {.label = QStringLiteral("Any value (no type check)"), .type = loglib::ColumnType::Any, .autoDetect = false},
         {.label = QStringLiteral("String"), .type = loglib::ColumnType::String, .autoDetect = false},
         {.label = QStringLiteral("Boolean"), .type = loglib::ColumnType::Boolean, .autoDetect = false},
         {.label = QStringLiteral("Integer"), .type = loglib::ColumnType::Integer, .autoDetect = false},

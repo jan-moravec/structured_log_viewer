@@ -429,9 +429,10 @@ QString FilterValidationReasonString(FilterValidationReason reason)
 
 // Validate saved leaves before load or editing; nullopt means valid.
 std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
-    const loglib::FilterCondition &filter, const std::vector<loglib::Column> &columns
+    const loglib::FilterCondition &filter, const loglib::LogTable &table
 )
 {
+    const std::vector<loglib::Column> &columns = table.Layout().Columns();
     using LeafType = loglib::FilterCondition::Type;
     using ColumnType = loglib::ColumnType;
 
@@ -458,7 +459,7 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     const bool isEnumLikeColumn = column.type == ColumnType::Enumeration || column.type == ColumnType::Level;
     // A saved configuration holds the type of a column only when the user chose it. A column still waiting for the
     // detector has no type yet, so a filter that needs one is kept, and it takes effect when the type is known.
-    const bool awaitsDetection = column.type == ColumnType::Any && column.autoDetect;
+    const bool awaitsDetection = table.IsAwaitingDetection(*resolvedColumn);
     const bool typesMatch = (awaitsDetection && filter.type != LeafType::Time) ||
                             (filter.type == LeafType::Time && column.type == ColumnType::Time) ||
                             (filter.type == LeafType::Enumeration && isEnumLikeColumn) ||
@@ -10250,7 +10251,7 @@ void MainWindow::RebuildFiltersFromConfiguration(LogSession *session)
     std::vector<FilterValidationFailure> dropped;
     for (const auto &saved : loadedFilters)
     {
-        if (auto failure = ValidateFilterAgainstColumns(saved, columns))
+        if (auto failure = ValidateFilterAgainstColumns(saved, model->Table()))
         {
             dropped.push_back(std::move(*failure));
             continue;
@@ -10587,8 +10588,7 @@ void MainWindow::AddFilter(
     std::optional<loglib::FilterCondition> resolvedFilter = filter;
     if (resolvedFilter.has_value())
     {
-        const auto &columns = mModel->Layout().Columns();
-        if (auto failure = ValidateFilterAgainstColumns(*resolvedFilter, columns))
+        if (auto failure = ValidateFilterAgainstColumns(*resolvedFilter, mModel->Table()))
         {
             switch (failure->reason)
             {
@@ -10868,8 +10868,8 @@ void MainWindow::ApplyAdvancedFilterResult(loglib::FilterExpression result)
     // (e.g. `level:error` as String vs. an Enumeration column) --
     // those need to stay Advanced so the next load doesn't drop
     // them as a column-type mismatch.
-    const auto isSimpleRepresentable = [&columns](const loglib::FilterCondition &rule) {
-        return !ValidateFilterAgainstColumns(rule, columns).has_value();
+    const auto isSimpleRepresentable = [this](const loglib::FilterCondition &rule) {
+        return !ValidateFilterAgainstColumns(rule, mModel->Table()).has_value();
     };
 
     // The query parser records exactly one key on each leaf (the

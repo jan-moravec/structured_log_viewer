@@ -1114,6 +1114,72 @@ private slots:
         model->EndStreaming(false);
     }
 
+    // A column that mixes booleans and numbers is decided as Any. A saved numeric filter on it does not wait for a
+    // type that will never come.
+    void TestSavedNumericFilterDroppedOnMixedColumn()
+    {
+        QStringList lines;
+        lines.reserve(300);
+        for (int i = 0; i < 300; ++i)
+        {
+            lines.append(i % 2 == 0 ? QStringLiteral(R"({"flag": true})") : QStringLiteral(R"({"flag": 1})"));
+        }
+        const TempJsonFile fixture(lines);
+
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
+        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
+        QVERIFY(finishedSpy.isValid());
+
+        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
+        loglib::FileLineSource *fileSourcePtr = fileSource.get();
+        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
+
+        loglib::ParserOptions options;
+        options.stopToken = stopToken;
+        options.threads = 1;
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
+        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
+
+        const int flagCol = ColumnByHeader(*model, QStringLiteral("flag"));
+        QVERIFY2(flagCol >= 0, "flag column must exist");
+        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Any);
+        QVERIFY(!model->Table().IsAwaitingDetection(static_cast<size_t>(flagCol)));
+
+        loglib::FilterCondition savedFilter;
+        savedFilter.type = loglib::FilterCondition::Type::Number;
+        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
+        savedFilter.filterMinValue = 0.0;
+
+        mWindow->statusBar()->clearMessage();
+        QVERIFY(
+            QMetaObject::invokeMethod(
+                mWindow,
+                "AddFilter",
+                Qt::DirectConnection,
+                Q_ARG(QString, QStringLiteral("saved-number")),
+                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
+            )
+        );
+        QCoreApplication::processEvents();
+
+        const QString message = mWindow->statusBar()->currentMessage();
+        QVERIFY2(
+            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
+            qPrintable(QStringLiteral("expected a type mismatch; got '%1'").arg(message))
+        );
+        QVERIFY(mWindow->Filters().empty());
+
+        for (QWidget *widget : QApplication::topLevelWidgets())
+        {
+            if (auto *editor = qobject_cast<FilterEditor *>(widget))
+            {
+                editor->close();
+            }
+        }
+    }
+
     // A saved string filter against a now-enum column must be dropped at
     // `AddFilter` time, not silently retained as a type-mismatched rule.
     void TestSavedStringFilterDroppedOnNowEnumColumn()
