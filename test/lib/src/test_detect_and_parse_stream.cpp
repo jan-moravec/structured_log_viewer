@@ -88,14 +88,14 @@ loglib::FormatSpec RunStreaming(
     loglib::BytesProducer &producer,
     StreamLineSource &source,
     CollectingSink &sink,
-    ParserOptions options,
+    const ParserOptions &options,
     std::chrono::milliseconds deadline,
     std::string readAhead = {}
 )
 {
     loglib::FormatSpec detected;
     std::thread worker([&] {
-        detected = DetectAndParseStream(producer, source, sink, std::move(options), detection, std::move(readAhead));
+        detected = DetectAndParseStream(producer, source, sink, options, detection, std::move(readAhead));
     });
     static_cast<void>(test_common::WaitUntil([&] { return sink.finished.load(std::memory_order_acquire); }, deadline));
     if (worker.joinable())
@@ -367,7 +367,7 @@ TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits",
     options.stopToken = stopSource.GetToken();
     const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(30000)};
     const auto startedAt = std::chrono::steady_clock::now();
-    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
     static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
     CHECK(sink.started.load());
@@ -407,7 +407,7 @@ TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised produc
     // to keep the test snappy while still comfortably longer
     // than the chunk-arrival latency of the first release.
     const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(200)};
-    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
     static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
     CHECK(sink.started.load());
@@ -449,7 +449,7 @@ TEST_CASE("DetectAndParseStream waits for a delayed sender before detecting", "[
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
     const StreamDetection detection{.peekTimeout = SHORT_PEEK_TIMEOUT};
-    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
     REQUIRE(test_common::WaitUntil([&] { return raw->WaitCalls() >= IDLE_WAIT_CALLS; }));
     CHECK_FALSE(sink.started.load());
@@ -479,7 +479,7 @@ TEST_CASE("DetectAndParseStream stop ends an idle peek", "[detect_and_parse_stre
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
     const StreamDetection detection;
-    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, std::move(options), detection); });
+    std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
     // The worker is in the peek once it has called WaitForBytes.
     REQUIRE(test_common::WaitUntil([&] { return raw->WaitCalls() >= 1; }));

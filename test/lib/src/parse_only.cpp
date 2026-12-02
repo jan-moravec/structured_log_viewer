@@ -127,7 +127,7 @@ ParseResult ParseFile(const loglib::FormatSpec &format, const std::filesystem::p
 }
 
 ParseResult ParseSource(
-    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> fileSource, ParserOptions options
+    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> fileSource, const ParserOptions &options
 )
 {
     // The sink owns the FileLineSource for the duration of the parse. TakeData moves it into the LogData, so the
@@ -135,7 +135,7 @@ ParseResult ParseSource(
     FileLineSource *sourceRaw = fileSource.get();
     internal::BufferingSink sink(std::move(fileSource));
 
-    ParseFile(*sourceRaw, format, sink, std::move(options));
+    ParseFile(*sourceRaw, format, sink, options);
 
     LogData data = sink.TakeData();
     std::vector<ParseError> errors = sink.TakeErrors();

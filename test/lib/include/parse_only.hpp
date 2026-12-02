@@ -89,7 +89,7 @@ private:
  * of a file. With the default options, the values of keys that are named like times become timestamps.
  */
 [[nodiscard]] ParseResult ParseSource(
-    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> source, ParserOptions options = {}
+    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> source, const ParserOptions &options = {}
 );
 
 /**

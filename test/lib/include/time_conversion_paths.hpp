@@ -148,7 +148,7 @@ struct PathLoad
         table.BeginStreaming(std::move(source));
         options.referenceTime = table.ReferenceTime();
         NoFeedbackSink sink(table);
-        ParseFile(sourceRef, format, sink, std::move(options));
+        ParseFile(sourceRef, format, sink, options);
         load.errors = sink.Inner().TakeErrors();
         load.errorCount = sink.Inner().ErrorCount();
         load.linesConsumed = sink.Inner().LinesConsumed();

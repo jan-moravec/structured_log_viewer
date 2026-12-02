@@ -126,7 +126,7 @@ inline void ParseBytes(const loglib::FormatSpec &format, const std::uint8_t *dat
     ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 64;
-    loglib::ParseFile(*source, format, sink, std::move(options));
+    loglib::ParseFile(*source, format, sink, options);
 
     // A volatile store keeps the optimizer from removing the reads behind the checksum.
     static volatile std::size_t observed = 0;
