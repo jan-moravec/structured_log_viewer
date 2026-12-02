@@ -258,7 +258,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][s
     {
         std::FILE *file = OpenBinaryWrite(path);
         {
-            loglib::exports::StreamSink sink(file);
+            loglib::StreamSink sink(file);
             sink.Write(payload);
             sink.Finish();
             REQUIRE(sink.Finished());
@@ -276,7 +276,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][s
     {
         std::FILE *file = OpenBinaryWrite(abandoned);
         {
-            loglib::exports::StreamSink sink(file);
+            loglib::StreamSink sink(file);
             sink.Write(payload);
         }
         REQUIRE(std::fclose(file) == 0);
@@ -297,7 +297,7 @@ TEST_CASE("StreamSink closed read end throws BrokenPipe", "[exports][stream_sink
     {
         WritePipe pipe;
         pipe.CloseRead();
-        loglib::exports::StreamSink sink(pipe.File());
+        loglib::StreamSink sink(pipe.File());
         sink.Write(std::string_view("hi"));
         REQUIRE_FALSE(sink.Finished());
         RequireBrokenPipe([&] { sink.Finish(); });
@@ -308,7 +308,7 @@ TEST_CASE("StreamSink closed read end throws BrokenPipe", "[exports][stream_sink
         WritePipe pipe;
         REQUIRE(std::setvbuf(pipe.File(), nullptr, _IONBF, 0) == 0);
         pipe.CloseRead();
-        loglib::exports::StreamSink sink(pipe.File());
+        loglib::StreamSink sink(pipe.File());
         RequireBrokenPipe([&] { sink.Write(std::string_view("hi")); });
     }
 }

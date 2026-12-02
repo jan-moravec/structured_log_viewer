@@ -5,7 +5,8 @@
 #include "fuzz_common.hpp"
 
 #include "loglib/core/error.hpp"
-#include "loglib/ingest/decompressing_byte_source.hpp"
+#include "loglib/input/decompressed_file.hpp"
+#include "loglib/input/file_loading.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -56,16 +57,11 @@ fs::path UniqueInputPath()
     return fs::temp_directory_path() / NAME;
 }
 
-void Decompress(const fs::path &path, bool discardFirstLine)
+template <typename Read> void ExpectDocumentedFailures(Read read)
 {
     try
     {
-        loglib::DecompressingByteSource::Options options;
-        options.maxDecompressedBytes = MAX_OUTPUT_BYTES;
-        options.discardFirstLine = discardFirstLine;
-        const loglib::DecompressingByteSource source(path, {}, {}, options);
-        (void)source.DecompressedSize();
-        (void)source.DiscardedFirstLine();
+        read();
     }
     catch (const loglib::Error &) // NOLINT(bugprone-empty-catch)
     {
@@ -78,13 +74,20 @@ void Decompress(const fs::path &path, bool discardFirstLine)
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
     const TempFile input(UniqueInputPath());
+    // The same bytes under the bundle extension go through the session bundle reader.
+    const TempFile bundle(fs::path(UniqueInputPath()).replace_extension(".slvbundle"));
+    for (const fs::path &path : {input.Path(), bundle.Path()})
     {
-        std::ofstream stream(input.Path(), std::ios::binary | std::ios::trunc);
+        std::ofstream stream(path, std::ios::binary | std::ios::trunc);
         stream.write(reinterpret_cast<const char *>(data), static_cast<std::streamsize>(size));
     }
 
-    (void)loglib::DecompressingByteSource::SniffCodec(input.Path());
-    Decompress(input.Path(), false);
-    Decompress(input.Path(), true);
+    (void)loglib::DecompressedFile::SniffCodec(input.Path());
+    ExpectDocumentedFailures([&input] {
+        (void)loglib::DecompressedFile::Open(input.Path(), {.maxDecompressedBytes = MAX_OUTPUT_BYTES});
+    });
+    ExpectDocumentedFailures([&bundle] {
+        (void)loglib::OpenFileSource(bundle.Path(), {.maxDecompressedBytes = MAX_OUTPUT_BYTES});
+    });
     return 0;
 }

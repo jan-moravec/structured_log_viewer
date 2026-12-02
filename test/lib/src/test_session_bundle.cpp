@@ -3,17 +3,18 @@
 #include "parse_only.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/internal/path_encoding.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/path_key.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/decompressed_file.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
@@ -171,11 +172,9 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
     return table;
 }
 
-[[nodiscard]] loglib::DecompressingByteSource DecodeBundle(const std::filesystem::path &path)
+[[nodiscard]] loglib::OpenedFile DecodeBundle(const std::filesystem::path &path)
 {
-    loglib::DecompressingByteSource::Options options;
-    options.discardFirstLine = true;
-    return {path, {}, {}, options};
+    return loglib::OpenFileSource(path);
 }
 
 [[nodiscard]] std::string CompressZstd(std::string_view input)
@@ -215,7 +214,12 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
 
     REQUIRE(loglib::HasSessionBundleExtension(bundle.Path()));
     auto decoded = DecodeBundle(bundle.Path());
-    const std::string &firstLine = decoded.DiscardedFirstLine();
+    std::string firstLine;
+    {
+        const loglib::DecompressedFile whole = loglib::DecompressedFile::Open(bundle.Path(), {});
+        std::ifstream stream(whole.EffectivePath(), std::ios::binary);
+        REQUIRE(std::getline(stream, firstLine));
+    }
     CHECK(firstLine.starts_with(R"({"__slv_bundle__":{"formatVersion":1,"rowCount":1,"configuration":)"));
     CHECK(firstLine.ends_with("}}"));
 
@@ -223,7 +227,7 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
     CHECK(metadata.formatVersion == 1);
     CHECK(metadata.rowCount == 1);
 
-    const std::string jsonl = Read(decoded.EffectivePath());
+    const std::string jsonl = Read(decoded.effectivePath);
     CHECK(jsonl.contains(R"("signed":-7)"));
     CHECK(jsonl.contains(R"("unsigned":18446744073709551615)"));
     CHECK(jsonl.contains(R"("whole":2.0)"));
@@ -231,7 +235,7 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
     CHECK(jsonl.contains(R"("ok":true)"));
     CHECK(jsonl.contains(R"("msg":"quote: \" slash: \\ newline:\n")"));
 
-    const loglib::ParseResult restored = loglib::ParseFile(decoded.EffectivePath());
+    const loglib::ParseResult restored = loglib::ParseFile(decoded.effectivePath);
     REQUIRE(restored.errors.empty());
     REQUIRE(restored.data.Lines().size() == 1);
     const loglib::LogLine &row = restored.data.Lines().front();
@@ -330,8 +334,7 @@ TEST_CASE("session bundle metadata preserves investigation configuration and fla
 
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
     auto decoded = DecodeBundle(bundle.Path());
-    const loglib::LogConfiguration restored =
-        loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration;
+    const loglib::LogConfiguration restored = decoded.bundle.value().configuration;
 
     REQUIRE(restored.columns.size() == 2);
     CHECK(restored.columns[0].header == "Count renamed");
@@ -384,8 +387,7 @@ TEST_CASE("session bundle rewrites Stdin source kind to File", "[SessionBundle]"
 
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
     const auto decoded = DecodeBundle(bundle.Path());
-    const loglib::LogConfiguration restored =
-        loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration;
+    const loglib::LogConfiguration restored = decoded.bundle.value().configuration;
 
     REQUIRE(restored.source.has_value());
     CHECK(restored.source->kind == loglib::SourceDescriptor::Kind::File);
@@ -423,7 +425,7 @@ TEST_CASE("session bundle anchors are densely remapped and detached anchors are 
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
 
     auto decoded = DecodeBundle(bundle.Path());
-    const auto anchors = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration.view.anchors;
+    const auto anchors = decoded.bundle.value().configuration.view.anchors;
     REQUIRE(anchors.size() == 2);
     CHECK(anchors[0].pathKey == loglib::MakePathKey(bundle.Path()));
     CHECK(anchors[0].lineId == 1);
@@ -458,7 +460,7 @@ TEST_CASE("session bundle matches anchors to sources by path key whatever the sp
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
 
     auto decoded = DecodeBundle(bundle.Path());
-    const auto anchors = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration.view.anchors;
+    const auto anchors = decoded.bundle.value().configuration.view.anchors;
     REQUIRE(anchors.size() == 2);
     // Anchors flatten to the path key of the bundle, which is the key of its embedded source.
     const std::string bundleKey = loglib::MakePathKey(bundle.Path());
@@ -490,7 +492,7 @@ TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multi
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
 
     auto decoded = DecodeBundle(bundle.Path());
-    const auto anchors = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration.view.anchors;
+    const auto anchors = decoded.bundle.value().configuration.view.anchors;
     CHECK(anchors.empty());
 }
 
@@ -517,7 +519,7 @@ TEST_CASE("session bundle drops anchors with an empty path key", "[SessionBundle
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
 
     auto decoded = DecodeBundle(bundle.Path());
-    const auto anchors = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration.view.anchors;
+    const auto anchors = decoded.bundle.value().configuration.view.anchors;
     CHECK(anchors.empty());
 }
 
@@ -550,10 +552,7 @@ TEST_CASE("session bundle round-trips non-ASCII destination paths", "[SessionBun
         REQUIRE(std::filesystem::exists(bundlePath));
         CHECK(loglib::HasSessionBundleExtension(bundlePath));
 
-        loglib::DecompressingByteSource::Options options;
-        options.discardFirstLine = true;
-        const loglib::DecompressingByteSource decoded(bundlePath, {}, {}, options);
-        const auto metadata = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine());
+        const auto metadata = DecodeBundle(bundlePath).bundle.value();
         CHECK(metadata.rowCount == 1);
     }
     catch (...)
@@ -641,7 +640,7 @@ TEST_CASE("successful session bundle write atomically replaces destination", "[S
     CHECK(loglib::HasSessionBundleExtension(bundle.Path()));
     CHECK_FALSE(bundle.HasStagingFiles());
     auto decoded = DecodeBundle(bundle.Path());
-    CHECK(loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).rowCount == 1);
+    CHECK(decoded.bundle.value().rowCount == 1);
 }
 
 TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destination directory", "[SessionBundle]")
@@ -726,11 +725,11 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[SessionBun
     loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path());
 
     auto decoded = DecodeBundle(bundle.Path());
-    const std::string jsonl = Read(decoded.EffectivePath());
+    const std::string jsonl = Read(decoded.effectivePath);
     // Confirm the normalized on-disk UTC form.
     CHECK(jsonl.contains(R"("ts":"2025-04-25T12:34:56.123456Z")"));
 
-    const loglib::LogTable reloaded = ParseTable(decoded.EffectivePath());
+    const loglib::LogTable reloaded = ParseTable(decoded.effectivePath);
     REQUIRE(reloaded.Data().Lines().size() == 2);
     CHECK(
         std::get<loglib::TimeStamp>(
@@ -770,8 +769,7 @@ TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded
 
     loglib::WriteSessionBundle(table, configuration, bundle.Path());
     auto decoded = DecodeBundle(bundle.Path());
-    const loglib::LogConfiguration restored =
-        loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).configuration;
+    const loglib::LogConfiguration restored = decoded.bundle.value().configuration;
 
     const auto tsColumn = std::ranges::find_if(restored.columns, [](const loglib::Column &column) {
         return column.keys.size() == 1 && column.keys.front() == "ts";
@@ -784,23 +782,42 @@ TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded
     CHECK(std::ranges::find(tsColumn->parseFormats, std::string("%d/%m/%Y %H:%M:%S")) != tsColumn->parseFormats.end());
 }
 
-TEST_CASE("bundle metadata extraction enforces first-line cap and newline", "[SessionBundle]")
+TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format error", "[SessionBundle]")
 {
-    const TempPath oversized(".slvbundle");
-    const TempPath unterminated(".slvbundle");
-    Write(oversized.Path(), CompressZstd("0123456789\n{}\n"));
-    Write(
-        unterminated.Path(), CompressZstd(R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{}}})")
+    const TempPath bundle(".slvbundle");
+    constexpr std::size_t LIMIT = std::size_t{64} << 20U;
+    Write(bundle.Path(), CompressZstd(std::string(LIMIT + 1, 'x') + "\n"));
+    CHECK_THROWS_MATCHES(
+        loglib::OpenFileSource(bundle.Path()),
+        loglib::FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring(std::to_string(LIMIT) + "-byte limit"))
     );
+}
 
-    loglib::DecompressingByteSource::Options capped;
-    capped.discardFirstLine = true;
-    capped.maxDiscardedFirstLineBytes = 8;
-    CHECK_THROWS_AS(loglib::DecompressingByteSource(oversized.Path(), {}, {}, capped), loglib::LimitError);
+TEST_CASE("a bundle without a complete metadata line is a format error", "[SessionBundle]")
+{
+    const TempPath bundle(".slvbundle");
+    Write(bundle.Path(), CompressZstd(R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{}}})"));
+    CHECK_THROWS_AS(loglib::OpenFileSource(bundle.Path()), loglib::FormatError);
+}
 
-    loglib::DecompressingByteSource::Options normal;
-    normal.discardFirstLine = true;
-    CHECK_THROWS_AS(loglib::DecompressingByteSource(unterminated.Path(), {}, {}, normal), loglib::FormatError);
+TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with the same rows", "[SessionBundle]")
+{
+    const TempPath source(".jsonl");
+    const TempPath bundle(".slvbundle");
+    Write(source.Path(), "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n");
+
+    const loglib::LoadResult plain = loglib::LoadFile(source.Path());
+    loglib::WriteSessionBundle(
+        plain.table, loglib::LogConfiguration{.columns = plain.table.Layout().Columns()}, bundle.Path()
+    );
+    const loglib::LoadResult loaded = loglib::LoadFile(bundle.Path());
+
+    REQUIRE(loaded.table.RowCount() == plain.table.RowCount());
+    for (std::size_t row = 0; row < plain.table.RowCount(); ++row)
+    {
+        CHECK(loaded.table.Data().Lines()[row].LineId() == plain.table.Data().Lines()[row].LineId());
+    }
 }
 
 TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that order", "[SessionBundle][row_list]")
@@ -823,8 +840,8 @@ TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that 
         loglib::WriteSessionBundle(table, configuration, rows, bundle.Path());
 
         const auto decoded = DecodeBundle(bundle.Path());
-        CHECK(loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).rowCount == 3);
-        CHECK(Read(decoded.EffectivePath()) == "{\"n\":3}\n{\"n\":1}\n{\"n\":4}\n");
+        CHECK(decoded.bundle.value().rowCount == 3);
+        CHECK(Read(decoded.effectivePath) == "{\"n\":3}\n{\"n\":1}\n{\"n\":4}\n");
         CHECK(table.RowCount() == 5);
     }
     SECTION("an empty list writes no rows")
@@ -833,8 +850,8 @@ TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that 
         loglib::WriteSessionBundle(table, configuration, std::span<const std::size_t>{}, bundle.Path());
 
         const auto decoded = DecodeBundle(bundle.Path());
-        CHECK(loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).rowCount == 0);
-        CHECK(Read(decoded.EffectivePath()).empty());
+        CHECK(decoded.bundle.value().rowCount == 0);
+        CHECK(Read(decoded.effectivePath).empty());
     }
     SECTION("no list writes every row")
     {
@@ -842,6 +859,6 @@ TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that 
         loglib::WriteSessionBundle(table, configuration, bundle.Path());
 
         const auto decoded = DecodeBundle(bundle.Path());
-        CHECK(loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine()).rowCount == 5);
+        CHECK(decoded.bundle.value().rowCount == 5);
     }
 }

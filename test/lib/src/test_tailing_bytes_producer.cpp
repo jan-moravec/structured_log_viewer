@@ -1,6 +1,6 @@
 #include <loglib/core/error.hpp>
-#include <loglib/ingest/internal/tailing_bytes_producer_test_access.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
+#include <loglib/input/internal/tailing_bytes_producer_test_access.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
 
 #include <test_common/wait.hpp>
 

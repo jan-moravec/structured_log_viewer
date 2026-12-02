@@ -8,10 +8,10 @@
 #include "common.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_line.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
@@ -187,15 +187,12 @@ SessionBundleWriteOptions WriteOptions(int workers = -1)
 // Decodes a bundle and parses its rows; true when the metadata and the parse agree with @p recordCount.
 bool DecodeAndParse(const std::filesystem::path &bundle, std::size_t recordCount)
 {
-    DecompressingByteSource::Options options;
-    options.discardFirstLine = true;
-    const DecompressingByteSource decoded(bundle, {}, {}, options);
-    const SessionBundleMetadata metadata = ParseSessionBundleMetadata(decoded.DiscardedFirstLine());
-    if (metadata.rowCount != recordCount)
+    const OpenedFile decoded = OpenFileSource(bundle);
+    if (decoded.bundle.value().rowCount != recordCount)
     {
         return false;
     }
-    const ParseResult parsed = ParseFile(decoded.EffectivePath());
+    const ParseResult parsed = ParseFile(decoded.effectivePath);
     return parsed.errors.empty() && parsed.data.Lines().size() == recordCount;
 }
 
@@ -303,11 +300,9 @@ void RegisterSessionBundleBenchmarks()
                 bundlePath.Path(),
                 WriteOptions()
             );
-            DecompressingByteSource::Options options;
-            options.discardFirstLine = true;
-            const DecompressingByteSource decoded(bundlePath.Path(), {}, {}, options);
+            const OpenedFile decoded = OpenFileSource(bundlePath.Path());
             input->textPath = std::make_unique<TempBundlePath>(".jsonl");
-            std::filesystem::copy_file(decoded.EffectivePath(), input->textPath->Path());
+            std::filesystem::copy_file(decoded.effectivePath, input->textPath->Path());
             return input;
         },
         [](BundleTextInput &input, benchmark::State &state, bool first) {

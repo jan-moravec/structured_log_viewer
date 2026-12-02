@@ -6,7 +6,7 @@
  * passes the finished chunks to the sink in the order of the rows. The output is the same as writing the rows one after
  * the other.
  *
- * This is part of the output module. It is used by the row exporters and the session bundle writer.
+ * This is part of the output module. It is used by ExportRows and the session bundle writer.
  */
 #pragma once
 

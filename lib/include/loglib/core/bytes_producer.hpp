@@ -3,7 +3,7 @@
  *
  * A BytesProducer hands out bytes as they appear, for example from a tailed file, a network socket or standard input.
  * The streaming parse reads from one, cuts the bytes into lines and stores them in a StreamLineSource. The caller owns
- * the producer and passes it to the parse. The concrete producers live in the ingest module. The header also defines
+ * the producer and passes it to the parse. The concrete producers live in the input module. The header also defines
  * the status values a producer reports, the default longest line a producer buffers and the default limit of its queue.
  *
  * This is part of the core module.

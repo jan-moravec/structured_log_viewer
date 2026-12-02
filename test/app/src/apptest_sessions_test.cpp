@@ -33,6 +33,7 @@
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -43,13 +44,12 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
-#include <loglib/ingest/rotation_siblings.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/ingest/tcp_server_producer.hpp>
-#include <loglib/ingest/udp_server_producer.hpp>
-#include <loglib/output/file_loading.hpp>
-#include <loglib/output/session_bundle.hpp>
+#include <loglib/input/decompressed_file.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/rotation_siblings.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
+#include <loglib/input/tcp_server_producer.hpp>
+#include <loglib/input/udp_server_producer.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
@@ -2587,11 +2587,8 @@ private slots:
         QVERIFY(loglib::HasSessionBundleExtension(destPath));
 
         // Parse metadata to catch truncated output.
-        loglib::DecompressingByteSource::Options options;
-        options.discardFirstLine = true;
-        const loglib::DecompressingByteSource decoded(destPath, {}, {}, options);
-        const loglib::SessionBundleMetadata metadata = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine());
-        QCOMPARE(metadata.rowCount, static_cast<std::uint64_t>(ROW_COUNT));
+        const loglib::OpenedFile decoded = loglib::OpenFileSource(destPath);
+        QCOMPARE(decoded.bundle.value().rowCount, static_cast<std::uint64_t>(ROW_COUNT));
     }
 
     // CLI variant: `app cfg.json log.json` applies the cfg first

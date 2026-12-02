@@ -7,7 +7,7 @@
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>

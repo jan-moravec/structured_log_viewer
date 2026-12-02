@@ -22,14 +22,17 @@ add_library(
     src/parse/record_assembler.cpp
     src/core/bytes_producer.cpp
     src/core/compact_log_value.cpp
-    src/ingest/decompressing_byte_source.cpp
+    src/input/decompress.cpp
+    src/input/decompressed_file.cpp
+    src/input/temp_file.cpp
+    src/input/session_bundle_reader.cpp
     src/core/enum_dictionary.cpp
     src/table/enum_encoding.cpp
     src/table/enum_inference.cpp
     src/table/enum_levels.cpp
     src/output/exports/export_sink.cpp
     src/output/exports/row_exporter.cpp
-    src/ingest/file_identity.cpp
+    src/input/file_identity.cpp
     src/core/file_line_source.cpp
     src/parse/format_detection.cpp
     src/query/time_histogram.cpp
@@ -38,9 +41,9 @@ add_library(
     src/parse/static_parser_pipeline.cpp
     src/core/stream_line_source.cpp
     src/parse/streaming_parse_loop.cpp
-    src/ingest/tailing_bytes_producer.cpp
-    src/ingest/tcp_server_producer.cpp
-    src/ingest/udp_server_producer.cpp
+    src/input/tailing_bytes_producer.cpp
+    src/input/tcp_server_producer.cpp
+    src/input/udp_server_producer.cpp
     src/time/timestamp_promotion.cpp
     src/parse/parse_runtime.cpp
     src/config/column_layout.cpp
@@ -64,12 +67,12 @@ add_library(
     src/time/timestamp_parsing.cpp
     src/time/time_input.cpp
     src/table/log_table.cpp
-    src/table/table_loader.cpp
+    src/input/table_loader.cpp
     src/output/normalized_json_row.cpp
     src/query/query_parser.cpp
     src/query/query_format.cpp
-    src/ingest/rotation_siblings.cpp
-    src/ingest/source_plan.cpp
+    src/input/rotation_siblings.cpp
+    src/input/source_plan.cpp
     src/core/stable_byte_arena.cpp
     src/support/tzdata_search.cpp
     src/support/user_paths.cpp
@@ -77,9 +80,9 @@ add_library(
     src/core/worker_threads.cpp
     src/core/version.cpp
     src/query/row_ordering.cpp
-    src/output/file_loading.cpp
+    src/input/file_loading.cpp
     src/output/session_bundle_writer.cpp
-    src/output/session_bundle_reader.cpp
+    src/config/session_bundle_format.cpp
     src/config/format_spec.cpp
     src/parse/formats/csv_format.cpp
     src/parse/formats/json_format.cpp
@@ -89,8 +92,8 @@ add_library(
     src/parse/regex_pattern_checks.cpp
     src/parse/regex_template_catalog.cpp
     src/parse/regex_templates.cpp
-    src/ingest/stdin_bytes_producer.cpp
-    src/ingest/stdin_peek.cpp
+    src/input/stdin_bytes_producer.cpp
+    src/input/stdin_peek.cpp
     ${REGEX_TEMPLATES_EMBEDDED_SRC}
     src/clang_tidy_stubs/regex_template_glaze_meta.cpp
     src/support/theme.cpp
@@ -112,7 +115,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/config/column.hpp
     include/loglib/table/column_type_health.hpp
     include/loglib/core/compact_log_value.hpp
-    include/loglib/ingest/decompressing_byte_source.hpp
+    include/loglib/input/decompressed_file.hpp
     include/loglib/core/enum_dictionary.hpp
     include/loglib/core/error.hpp
     include/loglib/output/exports/export_sink.hpp
@@ -133,9 +136,10 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/core/log_line.hpp
     include/loglib/core/row_batch.hpp
     include/loglib/query/log_string_matcher.hpp
-    include/loglib/output/file_loading.hpp
+    include/loglib/input/file_loading.hpp
+    include/loglib/config/session_bundle_format.hpp
     include/loglib/table/log_table.hpp
-    include/loglib/table/table_loader.hpp
+    include/loglib/input/table_loader.hpp
     include/loglib/core/log_value.hpp
     include/loglib/parse/parse.hpp
     include/loglib/parse/parse_sink.hpp
@@ -144,22 +148,22 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/query/query_format.hpp
     include/loglib/query/query_parser.hpp
     include/loglib/parse/regex_templates.hpp
-    include/loglib/ingest/rotation_siblings.hpp
+    include/loglib/input/rotation_siblings.hpp
     include/loglib/query/row_ordering.hpp
     include/loglib/output/session_bundle.hpp
     include/loglib/config/session_view.hpp
     include/loglib/config/source_descriptor.hpp
-    include/loglib/ingest/source_plan.hpp
-    include/loglib/ingest/stdin_bytes_producer.hpp
-    include/loglib/ingest/stdin_peek.hpp
+    include/loglib/input/source_plan.hpp
+    include/loglib/input/stdin_bytes_producer.hpp
+    include/loglib/input/stdin_peek.hpp
     include/loglib/core/stop_token.hpp
     include/loglib/core/stream_line_source.hpp
-    include/loglib/ingest/tailing_bytes_producer.hpp
-    include/loglib/ingest/tcp_server_producer.hpp
+    include/loglib/input/tailing_bytes_producer.hpp
+    include/loglib/input/tcp_server_producer.hpp
     include/loglib/support/theme.hpp
     include/loglib/time/time_zone_context.hpp
     include/loglib/core/transparent_string_hash.hpp
-    include/loglib/ingest/udp_server_producer.hpp
+    include/loglib/input/udp_server_producer.hpp
     include/loglib/support/tzdata_search.hpp
     include/loglib/support/user_paths.hpp
     include/loglib/core/path_key.hpp
@@ -228,9 +232,9 @@ target_link_libraries(
     # loglib header. PRIVATE link.
     # utf8proc decodes UTF-8 and classifies whitespace for `MakeStringMatcher`;
     # it is included only by `log_string_matcher.cpp`. PRIVATE link.
-    # zlib / bzip2 / liblzma / zstd back `loglib::internal::DecompressingByteSource`
+    # zlib / bzip2 / liblzma / zstd back `loglib::DecompressedFile`
     # for transparent decompression of the four canonical codecs. All codec
-    # includes are confined to `lib/src/ingest/decompressing_byte_source.cpp`;
+    # includes are confined to `lib/src/input/decompress.cpp`;
     # no codec type appears in any public loglib header. PRIVATE link.
     PRIVATE
         $<BUILD_INTERFACE:project_warnings>

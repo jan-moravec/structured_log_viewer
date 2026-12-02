@@ -5,18 +5,18 @@
 #include "text_util.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/source_plan.hpp>
-#include <loglib/ingest/stdin_bytes_producer.hpp>
-#include <loglib/ingest/stdin_peek.hpp>
-#include <loglib/output/file_loading.hpp>
-#include <loglib/output/session_bundle.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/source_plan.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
+#include <loglib/input/stdin_peek.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -174,9 +174,9 @@ public:
         {
             return std::nullopt;
         }
-        loglib::SourcePlanOptions planOptions;
+        loglib::FilePlanOptions planOptions;
         planOptions.rotationHistory = !mGlobal->noRotationHistory;
-        const auto plan = loglib::ResolveSourcePlan(paths, planOptions);
+        const auto plan = loglib::PlanFiles(paths, planOptions);
         if (mConsole->Verbose() > 0)
         {
             for (const auto &entry : plan)

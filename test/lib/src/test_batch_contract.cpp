@@ -1024,7 +1024,7 @@ namespace
 {
 
 /** Collects what an export writes. */
-class StringExportSink final : public exports::ExportSink
+class StringExportSink final : public ExportSink
 {
 public:
     void Write(std::string_view bytes) override
@@ -1113,15 +1113,16 @@ struct TableFacts
     std::iota(rows.begin(), rows.end(), std::size_t{0});
     std::vector<std::size_t> allColumns(columns);
     std::iota(allColumns.begin(), allColumns.end(), std::size_t{0});
-    const exports::RowSource rowSource{
+    ExportRequest rowSource{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = allColumns,
+        .rows = rows,
+        .columns = allColumns,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
     StringExportSink exportSink;
-    exports::MakeExporter(exports::ExportFormat::JsonLines)->Run(rowSource, exportSink, StopToken{});
+    rowSource.format = ExportFormat::JsonLines;
+    loglib::ExportRows(rowSource, exportSink, StopToken{});
     facts.jsonLines = std::move(exportSink.text);
     return facts;
 }

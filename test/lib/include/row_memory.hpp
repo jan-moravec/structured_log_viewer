@@ -9,7 +9,7 @@
 
 #include "common.hpp"
 
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 
 #include <cstddef>
 #include <memory>

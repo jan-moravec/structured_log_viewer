@@ -5,10 +5,9 @@
 #include "platform.hpp"
 
 #include <loglib/core/worker_threads.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/output/session_bundle.hpp>
 #include <loglib/support/tzdata_search.hpp>
 
 #include <cstdio>

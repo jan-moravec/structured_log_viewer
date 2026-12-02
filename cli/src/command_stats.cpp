@@ -249,7 +249,7 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
             line.push_back(',');
         }
         first = false;
-        loglib::exports::AppendCsvField(line, field);
+        loglib::AppendCsvField(line, field);
     }
     line.push_back('\n');
     return line;

@@ -1,4 +1,4 @@
-#include <loglib/ingest/internal/queued_producer_state.hpp>
+#include <loglib/input/internal/queued_producer_state.hpp>
 
 #include <test_common/wait.hpp>
 

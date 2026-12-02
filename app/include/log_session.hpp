@@ -6,7 +6,7 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_view.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 
 #include <QAtomicInteger>
 #include <QElapsedTimer>

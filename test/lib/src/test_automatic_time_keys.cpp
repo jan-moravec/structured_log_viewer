@@ -7,10 +7,10 @@
 
 #include <loglib/config/column.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <catch2/catch_all.hpp>
 

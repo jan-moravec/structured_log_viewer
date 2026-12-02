@@ -1,9 +1,9 @@
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/decompressed_file.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/table/log_table.hpp>
 
@@ -134,8 +134,8 @@ TEST_CASE("A compressed copy opens through a non-ASCII path", "[paths][unicode]"
     WriteBytes(paths.ascii, Compress(CONTENT));
     WriteBytes(paths.unicode, Compress(CONTENT));
 
-    const DecompressingByteSource plain(paths.ascii);
-    const DecompressingByteSource unicode(paths.unicode);
+    const DecompressedFile plain = DecompressedFile::Open(paths.ascii, {});
+    const DecompressedFile unicode = DecompressedFile::Open(paths.unicode, {});
     CHECK(ReadBytes(unicode.EffectivePath()) == CONTENT);
     CHECK(ReadBytes(unicode.EffectivePath()) == ReadBytes(plain.EffectivePath()));
 

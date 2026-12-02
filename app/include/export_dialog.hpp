@@ -29,7 +29,7 @@ class ExportDialog : public QDialog
 public:
     struct Config
     {
-        loglib::exports::ExportFormat format = loglib::exports::ExportFormat::JsonLines;
+        loglib::ExportFormat format = loglib::ExportFormat::JsonLines;
         QString destination;
         /// Export selection only. Ignored (and toggle disabled)
         /// when no rows are selected.
@@ -64,7 +64,7 @@ public:
     /**
      * @brief Returns the translated dropdown / toast label for @p format.
      */
-    [[nodiscard]] static QString FormatLabel(loglib::exports::ExportFormat format);
+    [[nodiscard]] static QString FormatLabel(loglib::ExportFormat format);
 
 private slots:
     void OnFormatChanged();

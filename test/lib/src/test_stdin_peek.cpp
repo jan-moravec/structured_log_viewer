@@ -1,6 +1,6 @@
 #include "common.hpp"
 #include <loglib/config/log_configuration.hpp>
-#include <loglib/ingest/stdin_peek.hpp>
+#include <loglib/input/stdin_peek.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 
