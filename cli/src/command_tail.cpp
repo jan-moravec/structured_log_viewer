@@ -1017,10 +1017,10 @@ ExitCode RunTail(
     StopWatcher watcher(runtime.stop, stop, options.duration);
     watcher.Attach(producer);
 
-    loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
+    const loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
     if (format->has_value())
     {
-        loglib::ParseStream(*live->producer, *rawSource, **format, sink, std::move(parserOptions));
+        loglib::ParseStream(*live->producer, *rawSource, **format, sink, parserOptions);
     }
     else
     {
@@ -1028,7 +1028,7 @@ ExitCode RunTail(
             *live->producer,
             *rawSource,
             sink,
-            std::move(parserOptions),
+            parserOptions,
             loglib::StreamDetection{.templates = catalog, .logfmtMultiline = !options.input.noMultilineLogfmt}
         ));
     }

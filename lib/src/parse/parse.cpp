@@ -113,24 +113,24 @@ std::string DrainPeek(
 
 } // namespace
 
-void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink, ParserOptions options)
+void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink, const ParserOptions &options)
 {
     switch (format.format)
     {
     case LogFormat::Json:
-        internal::ParseJsonFile(source, sink, std::move(options));
+        internal::ParseJsonFile(source, sink, options);
         return;
     case LogFormat::Logfmt:
-        internal::ParseLogfmtFile(source, sink, std::move(options), format.logfmtMultiline);
+        internal::ParseLogfmtFile(source, sink, options, format.logfmtMultiline);
         return;
     case LogFormat::Csv:
-        internal::ParseCsvFile(source, sink, std::move(options));
+        internal::ParseCsvFile(source, sink, options);
         return;
     case LogFormat::Regex:
-        internal::ParseRegexFile(source, sink, std::move(options), format.regex);
+        internal::ParseRegexFile(source, sink, options, format.regex);
         return;
     }
-    internal::ParseJsonFile(source, sink, std::move(options));
+    internal::ParseJsonFile(source, sink, options);
 }
 
 void ParseStream(
@@ -138,35 +138,33 @@ void ParseStream(
     StreamLineSource &source,
     const FormatSpec &format,
     ParseSink &sink,
-    ParserOptions options,
+    const ParserOptions &options,
     std::string readAhead
 )
 {
     switch (format.format)
     {
     case LogFormat::Json:
-        internal::ParseJsonStream(producer, source, sink, std::move(options), std::move(readAhead));
+        internal::ParseJsonStream(producer, source, sink, options, std::move(readAhead));
         return;
     case LogFormat::Logfmt:
-        internal::ParseLogfmtStream(
-            producer, source, sink, std::move(options), std::move(readAhead), format.logfmtMultiline
-        );
+        internal::ParseLogfmtStream(producer, source, sink, options, std::move(readAhead), format.logfmtMultiline);
         return;
     case LogFormat::Csv:
-        internal::ParseCsvStream(producer, source, sink, std::move(options), std::move(readAhead));
+        internal::ParseCsvStream(producer, source, sink, options, std::move(readAhead));
         return;
     case LogFormat::Regex:
-        internal::ParseRegexStream(producer, source, sink, std::move(options), std::move(readAhead), format.regex);
+        internal::ParseRegexStream(producer, source, sink, options, std::move(readAhead), format.regex);
         return;
     }
-    internal::ParseJsonStream(producer, source, sink, std::move(options), std::move(readAhead));
+    internal::ParseJsonStream(producer, source, sink, options, std::move(readAhead));
 }
 
 FormatSpec DetectAndParseStream(
     BytesProducer &producer,
     StreamLineSource &source,
     ParseSink &sink,
-    ParserOptions options,
+    const ParserOptions &options,
     const StreamDetection &detection,
     std::string readAhead
 )
@@ -187,7 +185,7 @@ FormatSpec DetectAndParseStream(
     {
         detection.onDetected(detected);
     }
-    ParseStream(producer, source, detected, sink, std::move(options), std::move(sample));
+    ParseStream(producer, source, detected, sink, options, std::move(sample));
     return detected;
 }
 

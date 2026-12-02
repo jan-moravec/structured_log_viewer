@@ -479,7 +479,7 @@ void LogModel::StartLiveWorker(
                     *sourcePtr,
                     *capturedFormat,
                     *sinkForWorker,
-                    std::move(capturedOptions),
+                    capturedOptions,
                     std::move(capturedReadAhead)
                 );
                 return;
@@ -488,7 +488,7 @@ void LogModel::StartLiveWorker(
                 *producerForWorker,
                 *sourcePtr,
                 *sinkForWorker,
-                std::move(capturedOptions),
+                capturedOptions,
                 capturedDetection,
                 std::move(capturedReadAhead)
             ));

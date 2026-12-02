@@ -142,7 +142,7 @@ ParseOutcome ParseIntoTable(
     BytesProducer &producer,
     std::unique_ptr<StreamLineSource> source,
     const FormatSpec &format,
-    ParserOptions options,
+    const ParserOptions &options,
     std::string readAhead = {}
 );
 

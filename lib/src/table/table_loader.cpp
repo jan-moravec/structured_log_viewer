@@ -129,7 +129,7 @@ ParseOutcome ParseIntoTable(
         options.referenceTime = table.ReferenceTime();
     }
     TableSink sink(table);
-    ParseFile(sourceRef, format, sink, std::move(options));
+    ParseFile(sourceRef, format, sink, options);
     return OutcomeOf(sink);
 }
 
@@ -138,14 +138,14 @@ ParseOutcome ParseIntoTable(
     BytesProducer &producer,
     std::unique_ptr<StreamLineSource> source,
     const FormatSpec &format,
-    ParserOptions options,
+    const ParserOptions &options,
     std::string readAhead
 )
 {
     StreamLineSource &sourceRef = *source;
     AttachSource(table, std::move(source));
     TableSink sink(table);
-    ParseStream(producer, sourceRef, format, sink, std::move(options), std::move(readAhead));
+    ParseStream(producer, sourceRef, format, sink, options, std::move(readAhead));
     return OutcomeOf(sink);
 }
 

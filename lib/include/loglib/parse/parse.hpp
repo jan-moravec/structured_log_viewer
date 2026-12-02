@@ -44,7 +44,7 @@ inline constexpr std::chrono::milliseconds DEFAULT_PEEK_TIMEOUT{500};
  * Rows refer to source, and their line ids are zero-based line numbers of the file. A regex spec with an empty or
  * invalid pattern sends one error and finishes the sink.
  */
-void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink, ParserOptions options = {});
+void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink, const ParserOptions &options = {});
 
 /**
  * @brief Parses a live stream in the given format until it ends or options.stopToken fires.
@@ -58,7 +58,7 @@ void ParseStream(
     StreamLineSource &source,
     const FormatSpec &format,
     ParseSink &sink,
-    ParserOptions options = {},
+    const ParserOptions &options = {},
     std::string readAhead = {}
 );
 
@@ -97,7 +97,7 @@ FormatSpec DetectAndParseStream(
     BytesProducer &producer,
     StreamLineSource &source,
     ParseSink &sink,
-    ParserOptions options = {},
+    const ParserOptions &options = {},
     const StreamDetection &detection = {},
     std::string readAhead = {}
 );
