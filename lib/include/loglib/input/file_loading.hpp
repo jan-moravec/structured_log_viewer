@@ -21,7 +21,7 @@
 #include "loglib/config/session_bundle_format.hpp"
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/stop_token.hpp"
-#include "loglib/input/decompressing_byte_source.hpp"
+#include "loglib/input/decompressed_file.hpp"
 #include "loglib/parse/regex_templates.hpp"
 #include "loglib/table/log_table.hpp"
 #include "loglib/time/time_zone_context.hpp"
@@ -40,13 +40,13 @@ namespace loglib
 struct OpenFileOptions
 {
     /** @brief Called between input chunks while a compressed file is unpacked. May be empty. */
-    DecompressingByteSource::ProgressCallback progress;
+    DecompressedFile::ProgressCallback progress;
 
     /** @brief Cancels unpacking. OpenFileSource then throws OperationCancelled. */
     StopToken stopToken;
 
     /** @brief The most decompressed bytes allowed. Going past it throws LimitError. Zero turns the cap off. */
-    std::size_t maxDecompressedBytes = DecompressingByteSource::DEFAULT_MAX_DECOMPRESSED_BYTES;
+    std::size_t maxDecompressedBytes = DecompressedFile::DEFAULT_MAX_DECOMPRESSED_BYTES;
 };
 
 /** @brief A file that is ready to parse. */
@@ -65,7 +65,7 @@ struct OpenedFile
     std::optional<SessionBundleMetadata> bundle;
 
     /** @brief The compression format found in the file, or None for a plain file. */
-    DecompressingByteSource::Codec codec = DecompressingByteSource::Codec::None;
+    DecompressedFile::Codec codec = DecompressedFile::Codec::None;
 
     /** @brief The size of the file at the path in bytes. */
     std::size_t compressedSize = 0;

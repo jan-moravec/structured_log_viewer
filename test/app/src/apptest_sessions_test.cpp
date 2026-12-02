@@ -44,7 +44,7 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
@@ -2587,11 +2587,8 @@ private slots:
         QVERIFY(loglib::HasSessionBundleExtension(destPath));
 
         // Parse metadata to catch truncated output.
-        loglib::DecompressingByteSource::Options options;
-        options.discardFirstLine = true;
-        const loglib::DecompressingByteSource decoded(destPath, {}, {}, options);
-        const loglib::SessionBundleMetadata metadata = loglib::ParseSessionBundleMetadata(decoded.DiscardedFirstLine());
-        QCOMPARE(metadata.rowCount, static_cast<std::uint64_t>(ROW_COUNT));
+        const loglib::OpenedFile decoded = loglib::OpenFileSource(destPath);
+        QCOMPARE(decoded.bundle.value().rowCount, static_cast<std::uint64_t>(ROW_COUNT));
     }
 
     // CLI variant: `app cfg.json log.json` applies the cfg first

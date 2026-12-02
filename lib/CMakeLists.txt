@@ -22,7 +22,10 @@ add_library(
     src/parse/record_assembler.cpp
     src/core/bytes_producer.cpp
     src/core/compact_log_value.cpp
-    src/input/decompressing_byte_source.cpp
+    src/input/decompress.cpp
+    src/input/decompressed_file.cpp
+    src/input/temp_file.cpp
+    src/input/session_bundle_reader.cpp
     src/core/enum_dictionary.cpp
     src/table/enum_encoding.cpp
     src/table/enum_inference.cpp
@@ -112,7 +115,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/config/column.hpp
     include/loglib/table/column_type_health.hpp
     include/loglib/core/compact_log_value.hpp
-    include/loglib/input/decompressing_byte_source.hpp
+    include/loglib/input/decompressed_file.hpp
     include/loglib/core/enum_dictionary.hpp
     include/loglib/core/error.hpp
     include/loglib/output/exports/export_sink.hpp
@@ -229,9 +232,9 @@ target_link_libraries(
     # loglib header. PRIVATE link.
     # utf8proc decodes UTF-8 and classifies whitespace for `MakeStringMatcher`;
     # it is included only by `log_string_matcher.cpp`. PRIVATE link.
-    # zlib / bzip2 / liblzma / zstd back `loglib::internal::DecompressingByteSource`
+    # zlib / bzip2 / liblzma / zstd back `loglib::DecompressedFile`
     # for transparent decompression of the four canonical codecs. All codec
-    # includes are confined to `lib/src/input/decompressing_byte_source.cpp`;
+    # includes are confined to `lib/src/input/decompress.cpp`;
     # no codec type appears in any public loglib header. PRIVATE link.
     PRIVATE
         $<BUILD_INTERFACE:project_warnings>

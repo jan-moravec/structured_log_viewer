@@ -3,7 +3,7 @@
 
 #include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/parse/parse.hpp>
 
 #include <test_common/temp_dir.hpp>
@@ -34,7 +34,7 @@
 #include <type_traits>
 #include <vector>
 
-using loglib::DecompressingByteSource;
+using loglib::DecompressedFile;
 using loglib::OperationCancelled;
 using loglib::StopSource;
 
@@ -234,7 +234,7 @@ std::string ReadFileContents(const std::filesystem::path &path)
 
 } // namespace
 
-TEST_CASE("DecompressingByteSource: passthrough for uncompressed input", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[DecompressedFile]")
 {
     const TempBinaryFile fixture(".log");
     const std::string content = SampleContent(4 * 1024);
@@ -244,115 +244,83 @@ TEST_CASE("DecompressingByteSource: passthrough for uncompressed input", "[Decom
         out << content;
     }
 
-    DecompressingByteSource dbs(fixture.Path());
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
 
-    CHECK(dbs.DisplayPath() == fixture.Path());
-    CHECK(dbs.EffectivePath() == fixture.Path());
-    CHECK_FALSE(dbs.WasDecompressed());
-    CHECK(dbs.DetectedCodec() == DecompressingByteSource::Codec::None);
-    CHECK(dbs.CompressedSize() == content.size());
-    CHECK(dbs.DecompressedSize() == 0);
+    CHECK(file.DisplayPath() == fixture.Path());
+    CHECK(file.EffectivePath() == fixture.Path());
+    CHECK_FALSE(file.WasDecompressed());
+    CHECK(file.DetectedCodec() == DecompressedFile::Codec::None);
+    CHECK(file.CompressedSize() == content.size());
+    CHECK(file.DecompressedSize() == 0);
 }
 
-TEST_CASE("DecompressingByteSource: passthrough for empty file", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: passthrough for empty file", "[DecompressedFile]")
 {
     const TempBinaryFile fixture(".log");
     fixture.WriteBytes({});
 
-    DecompressingByteSource dbs(fixture.Path());
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
 
-    CHECK_FALSE(dbs.WasDecompressed());
-    CHECK(dbs.DetectedCodec() == DecompressingByteSource::Codec::None);
-    CHECK(dbs.EffectivePath() == fixture.Path());
-    CHECK(dbs.CompressedSize() == 0);
+    CHECK_FALSE(file.WasDecompressed());
+    CHECK(file.DetectedCodec() == DecompressedFile::Codec::None);
+    CHECK(file.EffectivePath() == fixture.Path());
+    CHECK(file.CompressedSize() == 0);
 }
 
-TEST_CASE("DecompressingByteSource: discardFirstLine rejects non-zstd inputs", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: zstd content keeps its first line", "[DecompressedFile]")
 {
-    // Only zstd supports removing session-bundle metadata.
-    const std::string content = SampleContent(4 * 1024);
-    DecompressingByteSource::Options options;
-    options.discardFirstLine = true;
+    const std::string content = "first line\nsecond line\n";
+    const TempBinaryFile fixture(".log.zst");
+    fixture.WriteBytes(CompressZstd(content));
 
-    SECTION("plain uncompressed input")
-    {
-        const TempBinaryFile fixture(".log");
-        {
-            std::ofstream out(fixture.Path(), std::ios::binary);
-            REQUIRE(out.is_open());
-            out << content;
-        }
-        CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), {}, {}, options), loglib::FormatError);
-    }
-    SECTION("empty input")
-    {
-        const TempBinaryFile fixture(".log");
-        fixture.WriteBytes({});
-        CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), {}, {}, options), loglib::FormatError);
-    }
-    SECTION("gzip input")
-    {
-        const TempBinaryFile fixture(".log.gz");
-        fixture.WriteBytes(CompressGzip(content));
-        CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), {}, {}, options), loglib::FormatError);
-    }
-    SECTION("bzip2 input")
-    {
-        const TempBinaryFile fixture(".log.bz2");
-        fixture.WriteBytes(CompressBzip2(content));
-        CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), {}, {}, options), loglib::FormatError);
-    }
-    SECTION("xz input")
-    {
-        const TempBinaryFile fixture(".log.xz");
-        fixture.WriteBytes(CompressXz(content));
-        CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), {}, {}, options), loglib::FormatError);
-    }
+    const DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+
+    CHECK(ReadFileContents(file.EffectivePath()) == content);
+    CHECK(file.DecompressedSize() == content.size());
 }
 
-TEST_CASE("DecompressingByteSource: round-trip each codec", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: round-trip each codec", "[DecompressedFile]")
 {
     const std::string content = SampleContent(256 * 1024); // 256 KiB
-    auto verifyRoundTrip = [&content](
-                               DecompressingByteSource::Codec expected,
-                               const std::vector<std::uint8_t> &compressed,
-                               const std::string &suffix
-                           ) {
-        const TempBinaryFile fixture(suffix);
-        fixture.WriteBytes(compressed);
+    auto verifyRoundTrip =
+        [&content](
+            DecompressedFile::Codec expected, const std::vector<std::uint8_t> &compressed, const std::string &suffix
+        ) {
+            const TempBinaryFile fixture(suffix);
+            fixture.WriteBytes(compressed);
 
-        DecompressingByteSource dbs(fixture.Path());
-        REQUIRE(dbs.WasDecompressed());
-        CHECK(dbs.DetectedCodec() == expected);
-        CHECK(dbs.DisplayPath() == fixture.Path());
-        CHECK(dbs.EffectivePath() != fixture.Path());
-        CHECK(std::filesystem::exists(dbs.EffectivePath()));
-        CHECK(dbs.CompressedSize() == compressed.size());
-        CHECK(dbs.DecompressedSize() == content.size());
+            DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+            REQUIRE(file.WasDecompressed());
+            CHECK(file.DetectedCodec() == expected);
+            CHECK(file.DisplayPath() == fixture.Path());
+            CHECK(file.EffectivePath() != fixture.Path());
+            CHECK(std::filesystem::exists(file.EffectivePath()));
+            CHECK(file.CompressedSize() == compressed.size());
+            CHECK(file.DecompressedSize() == content.size());
 
-        const std::string decoded = ReadFileContents(dbs.EffectivePath());
-        CHECK(decoded == content);
-    };
+            const std::string decoded = ReadFileContents(file.EffectivePath());
+            CHECK(decoded == content);
+        };
 
     SECTION("gzip")
     {
-        verifyRoundTrip(DecompressingByteSource::Codec::Gzip, CompressGzip(content), ".log.gz");
+        verifyRoundTrip(DecompressedFile::Codec::Gzip, CompressGzip(content), ".log.gz");
     }
     SECTION("bzip2")
     {
-        verifyRoundTrip(DecompressingByteSource::Codec::Bzip2, CompressBzip2(content), ".log.bz2");
+        verifyRoundTrip(DecompressedFile::Codec::Bzip2, CompressBzip2(content), ".log.bz2");
     }
     SECTION("xz")
     {
-        verifyRoundTrip(DecompressingByteSource::Codec::Xz, CompressXz(content), ".log.xz");
+        verifyRoundTrip(DecompressedFile::Codec::Xz, CompressXz(content), ".log.xz");
     }
     SECTION("zstd")
     {
-        verifyRoundTrip(DecompressingByteSource::Codec::Zstd, CompressZstd(content), ".log.zst");
+        verifyRoundTrip(DecompressedFile::Codec::Zstd, CompressZstd(content), ".log.zst");
     }
 }
 
-TEST_CASE("DecompressingByteSource: detects codec by content, not extension", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: detects codec by content, not extension", "[DecompressedFile]")
 {
     const std::string content = SampleContent(4 * 1024);
     const auto compressed = CompressGzip(content);
@@ -361,13 +329,13 @@ TEST_CASE("DecompressingByteSource: detects codec by content, not extension", "[
     const TempBinaryFile fixture(".log");
     fixture.WriteBytes(compressed);
 
-    DecompressingByteSource dbs(fixture.Path());
-    CHECK(dbs.DetectedCodec() == DecompressingByteSource::Codec::Gzip);
-    CHECK(dbs.WasDecompressed());
-    CHECK(ReadFileContents(dbs.EffectivePath()) == content);
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+    CHECK(file.DetectedCodec() == DecompressedFile::Codec::Gzip);
+    CHECK(file.WasDecompressed());
+    CHECK(ReadFileContents(file.EffectivePath()) == content);
 }
 
-TEST_CASE("DecompressingByteSource: multi-member gzip stream", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: multi-member gzip stream", "[DecompressedFile]")
 {
     const std::string first = "member-one\n";
     const std::string second = "member-two\n";
@@ -378,15 +346,15 @@ TEST_CASE("DecompressingByteSource: multi-member gzip stream", "[DecompressingBy
     const TempBinaryFile fixture(".log.gz");
     fixture.WriteBytes(a);
 
-    DecompressingByteSource dbs(fixture.Path());
-    CHECK(dbs.DetectedCodec() == DecompressingByteSource::Codec::Gzip);
-    CHECK(ReadFileContents(dbs.EffectivePath()) == first + second);
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+    CHECK(file.DetectedCodec() == DecompressedFile::Codec::Gzip);
+    CHECK(ReadFileContents(file.EffectivePath()) == first + second);
 }
 
 // Large multi-member streams so decoder chunking straddles member
 // boundaries. Exercises the concatenation reset AND the pending-
 // output drain paths that the tiny multi-member test can't reach.
-TEST_CASE("DecompressingByteSource: large multi-member gzip stream", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: large multi-member gzip stream", "[DecompressedFile]")
 {
     const std::string first = SampleContent(200 * 1024);
     const std::string second = SampleContent(150 * 1024);
@@ -401,13 +369,13 @@ TEST_CASE("DecompressingByteSource: large multi-member gzip stream", "[Decompres
     const TempBinaryFile fixture(".log.gz");
     fixture.WriteBytes(combined);
 
-    DecompressingByteSource dbs(fixture.Path());
-    CHECK(dbs.DetectedCodec() == DecompressingByteSource::Codec::Gzip);
-    CHECK(dbs.DecompressedSize() == first.size() + second.size() + third.size());
-    CHECK(ReadFileContents(dbs.EffectivePath()) == first + second + third);
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+    CHECK(file.DetectedCodec() == DecompressedFile::Codec::Gzip);
+    CHECK(file.DecompressedSize() == first.size() + second.size() + third.size());
+    CHECK(ReadFileContents(file.EffectivePath()) == first + second + third);
 }
 
-TEST_CASE("DecompressingByteSource: large multi-member bzip2 stream", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[DecompressedFile]")
 {
     const std::string first = SampleContent(200 * 1024);
     const std::string second = SampleContent(150 * 1024);
@@ -422,13 +390,13 @@ TEST_CASE("DecompressingByteSource: large multi-member bzip2 stream", "[Decompre
     const TempBinaryFile fixture(".log.bz2");
     fixture.WriteBytes(combined);
 
-    DecompressingByteSource dbs(fixture.Path());
-    CHECK(dbs.DetectedCodec() == DecompressingByteSource::Codec::Bzip2);
-    CHECK(dbs.DecompressedSize() == first.size() + second.size() + third.size());
-    CHECK(ReadFileContents(dbs.EffectivePath()) == first + second + third);
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+    CHECK(file.DetectedCodec() == DecompressedFile::Codec::Bzip2);
+    CHECK(file.DecompressedSize() == first.size() + second.size() + third.size());
+    CHECK(ReadFileContents(file.EffectivePath()) == first + second + third);
 }
 
-TEST_CASE("DecompressingByteSource: truncated codec input surfaces an error", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[DecompressedFile]")
 {
     const std::string content = SampleContent(64 * 1024);
 
@@ -445,8 +413,8 @@ TEST_CASE("DecompressingByteSource: truncated codec input surfaces an error", "[
             std::filesystem::path effectiveBefore;
             CHECK_THROWS_AS(
                 [&]() {
-                    DecompressingByteSource dbs(fixture.Path());
-                    effectiveBefore = dbs.EffectivePath();
+                    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+                    effectiveBefore = file.EffectivePath();
                 }(),
                 std::runtime_error
             );
@@ -474,7 +442,7 @@ TEST_CASE("DecompressingByteSource: truncated codec input surfaces an error", "[
     }
 }
 
-TEST_CASE("DecompressingByteSource: corrupted codec input surfaces an error", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[DecompressedFile]")
 {
     const std::string content = SampleContent(64 * 1024);
 
@@ -490,7 +458,7 @@ TEST_CASE("DecompressingByteSource: corrupted codec input surfaces an error", "[
         const TempBinaryFile fixture(suffix);
         fixture.WriteBytes(bytes);
 
-        CHECK_THROWS_AS(DecompressingByteSource(fixture.Path()), std::runtime_error);
+        CHECK_THROWS_AS(DecompressedFile::Open(fixture.Path(), {}), std::runtime_error);
     };
 
     SECTION("gzip")
@@ -511,7 +479,7 @@ TEST_CASE("DecompressingByteSource: corrupted codec input surfaces an error", "[
     }
 }
 
-TEST_CASE("DecompressingByteSource: destructor removes the temp file", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: destructor removes the temp file", "[DecompressedFile]")
 {
     const auto compressed = CompressGzip(SampleContent(16 * 1024));
     const TempBinaryFile fixture(".log.gz");
@@ -519,14 +487,14 @@ TEST_CASE("DecompressingByteSource: destructor removes the temp file", "[Decompr
 
     std::filesystem::path effective;
     {
-        DecompressingByteSource dbs(fixture.Path());
-        effective = dbs.EffectivePath();
+        DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+        effective = file.EffectivePath();
         REQUIRE(std::filesystem::exists(effective));
     }
     CHECK_FALSE(std::filesystem::exists(effective));
 }
 
-TEST_CASE("DecompressingByteSource: progress callback observations", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: progress callback observations", "[DecompressedFile]")
 {
     // ~4 MB gives >=60 chunks of 64 KiB, enough firings to see
     // monotonicity clearly.
@@ -538,19 +506,21 @@ TEST_CASE("DecompressingByteSource: progress callback observations", "[Decompres
     std::size_t lastBytesIn = 0;
     std::size_t observedTotal = 0;
 
-    DecompressingByteSource dbs(fixture.Path(), [&](const DecompressingByteSource::Progress &p) {
+    DecompressedFile::Options options;
+    options.progress = [&](const DecompressedFile::Progress &p) {
         ++callCount;
         CHECK(p.bytesIn >= lastBytesIn);
         lastBytesIn = p.bytesIn;
         observedTotal = p.totalBytesIn;
-    });
+    };
+    (void)DecompressedFile::Open(fixture.Path(), options);
 
     CHECK(callCount >= 1);
     CHECK(lastBytesIn == compressed.size());
     CHECK(observedTotal == compressed.size());
 }
 
-TEST_CASE("DecompressingByteSource: StopToken cancels mid-decompress", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: StopToken cancels mid-decompress", "[DecompressedFile]")
 {
     // Large enough that the cancel lands before natural completion.
     const auto compressed = CompressGzip(SampleContent(32 * 1024 * 1024));
@@ -563,9 +533,12 @@ TEST_CASE("DecompressingByteSource: StopToken cancels mid-decompress", "[Decompr
 
     // Fire the stop from the first progress tick to guarantee we cancel
     // mid-decompress, however fast the decompression runs.
-    const auto callback = [&stopSource](const DecompressingByteSource::Progress &) { stopSource.RequestStop(); };
+    const auto callback = [&stopSource](const DecompressedFile::Progress &) { stopSource.RequestStop(); };
 
-    CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), callback, stopSource.GetToken()), OperationCancelled);
+    CHECK_THROWS_AS(
+        DecompressedFile::Open(fixture.Path(), {.progress = callback, .stopToken = stopSource.GetToken()}),
+        OperationCancelled
+    );
 
     // Cleanup: any temp file created by the worker must be gone;
     // source file intact.
@@ -573,7 +546,7 @@ TEST_CASE("DecompressingByteSource: StopToken cancels mid-decompress", "[Decompr
     CHECK(std::filesystem::is_empty(std::filesystem::temp_directory_path()));
 }
 
-TEST_CASE("DecompressingByteSource: OperationCancelled is not a std::runtime_error", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: OperationCancelled is not a std::runtime_error", "[DecompressedFile]")
 {
     // Regression guard. `MainWindow::OnDecompressionFinished` relies
     // on `catch (OperationCancelled)` matching before
@@ -586,7 +559,7 @@ TEST_CASE("DecompressingByteSource: OperationCancelled is not a std::runtime_err
     SUCCEED();
 }
 
-TEST_CASE("DecompressingByteSource: zstd skippable-frame prefix detected", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[DecompressedFile]")
 {
     // RFC 8878 §3.1.2 skippable frame: 32-bit LE magic in
     // `[0x184D2A50, 0x184D2A5F]` + 32-bit LE size + payload. Zstd
@@ -619,15 +592,15 @@ TEST_CASE("DecompressingByteSource: zstd skippable-frame prefix detected", "[Dec
     const TempBinaryFile fixture(".log.zst");
     fixture.WriteBytes(withSkippable);
 
-    CHECK(DecompressingByteSource::SniffCodec(fixture.Path()) == DecompressingByteSource::Codec::Zstd);
+    CHECK(DecompressedFile::SniffCodec(fixture.Path()) == DecompressedFile::Codec::Zstd);
 
-    DecompressingByteSource dbs(fixture.Path());
-    REQUIRE(dbs.WasDecompressed());
-    REQUIRE(dbs.DetectedCodec() == DecompressingByteSource::Codec::Zstd);
-    CHECK(ReadFileContents(dbs.EffectivePath()) == payload);
+    DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+    REQUIRE(file.WasDecompressed());
+    REQUIRE(file.DetectedCodec() == DecompressedFile::Codec::Zstd);
+    CHECK(ReadFileContents(file.EffectivePath()) == payload);
 }
 
-TEST_CASE("DecompressingByteSource: max decompressed size cap trips", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: max decompressed size cap trips", "[DecompressedFile]")
 {
     // Cap below the payload size guarantees a trip on the first
     // output chunk.
@@ -638,19 +611,19 @@ TEST_CASE("DecompressingByteSource: max decompressed size cap trips", "[Decompre
 
     const IsolatedTempDirectory isolatedTemp;
 
-    DecompressingByteSource::Options options;
+    DecompressedFile::Options options;
     // 16 KiB cap << 256 KiB payload => trip on the first output chunk.
     options.maxDecompressedBytes = 16 * 1024;
 
-    CHECK_THROWS_AS(DecompressingByteSource(fixture.Path(), {}, {}, options), loglib::LimitError);
+    CHECK_THROWS_AS(DecompressedFile::Open(fixture.Path(), options), loglib::LimitError);
 
     // Partial temp cleaned up on unwind, same as the cancel path.
     CHECK(std::filesystem::is_empty(std::filesystem::temp_directory_path()));
 }
 
-TEST_CASE("DecompressingByteSource: max decompressed size cap of 0 is disabled", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[DecompressedFile]")
 {
-    // 0 disables the cap per the ctor Options doc. Regression guard
+    // 0 disables the cap per the Options documentation. Regression guard
     // against a `> 0` -> `>= 0` off-by-one that would reject
     // every decompress.
     const std::string payload = SampleContent(4 * 1024);
@@ -658,14 +631,14 @@ TEST_CASE("DecompressingByteSource: max decompressed size cap of 0 is disabled",
     const TempBinaryFile fixture(".log.gz");
     fixture.WriteBytes(compressed);
 
-    DecompressingByteSource::Options options;
+    DecompressedFile::Options options;
     options.maxDecompressedBytes = 0;
-    DecompressingByteSource dbs(fixture.Path(), {}, {}, options);
-    REQUIRE(dbs.WasDecompressed());
-    CHECK(ReadFileContents(dbs.EffectivePath()) == payload);
+    const DecompressedFile file = DecompressedFile::Open(fixture.Path(), options);
+    REQUIRE(file.WasDecompressed());
+    CHECK(ReadFileContents(file.EffectivePath()) == payload);
 }
 
-TEST_CASE("DecompressingByteSource: move-construct transfers temp-file ownership", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[DecompressedFile]")
 {
     // Regression guard: after move, the destination owns the temp
     // file and the source must NOT unlink it. Historical bug
@@ -678,12 +651,12 @@ TEST_CASE("DecompressingByteSource: move-construct transfers temp-file ownership
 
     std::filesystem::path effective;
     {
-        DecompressingByteSource src(fixture.Path());
+        DecompressedFile src = DecompressedFile::Open(fixture.Path(), {});
         REQUIRE(src.WasDecompressed());
         effective = src.EffectivePath();
         REQUIRE(std::filesystem::exists(effective));
 
-        DecompressingByteSource dst(std::move(src));
+        DecompressedFile dst(std::move(src));
         // dst owns the file; src's dtor (running at scope end)
         // must NOT unlink it.
         CHECK(dst.EffectivePath() == effective);
@@ -693,7 +666,7 @@ TEST_CASE("DecompressingByteSource: move-construct transfers temp-file ownership
     CHECK(!std::filesystem::exists(effective));
 }
 
-TEST_CASE("DecompressingByteSource: move-assign releases previous temp file", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: move-assign releases previous temp file", "[DecompressedFile]")
 {
     // Move-assignment must release the destination's existing
     // temp before adopting the source's, else it leaks.
@@ -705,12 +678,12 @@ TEST_CASE("DecompressingByteSource: move-assign releases previous temp file", "[
     std::filesystem::path srcEffective;
     std::filesystem::path dstOriginal;
     {
-        DecompressingByteSource src(fixture.Path());
+        DecompressedFile src = DecompressedFile::Open(fixture.Path(), {});
         REQUIRE(src.WasDecompressed());
         srcEffective = src.EffectivePath();
         REQUIRE(std::filesystem::exists(srcEffective));
 
-        DecompressingByteSource dst(fixture.Path());
+        DecompressedFile dst = DecompressedFile::Open(fixture.Path(), {});
         dstOriginal = dst.EffectivePath();
         REQUIRE(std::filesystem::exists(dstOriginal));
         REQUIRE(dstOriginal != srcEffective);
@@ -725,14 +698,14 @@ TEST_CASE("DecompressingByteSource: move-assign releases previous temp file", "[
 }
 
 TEST_CASE(
-    "DecompressingByteSource: FileLineSource::AttachLifetimeAnchor unlinks temp on FileLineSource destruction",
-    "[DecompressingByteSource][FileLineSource][anchor-lifetime]"
+    "DecompressedFile: FileLineSource::AttachLifetimeAnchor unlinks temp on FileLineSource destruction",
+    "[DecompressedFile][FileLineSource][anchor-lifetime]"
 )
 {
-    // Mirrors `MainWindow::ContinueOpenAfterPrepared`: wrap the DBS
+    // Mirrors `MainWindow::ContinueOpenAfterPrepared`: wrap the file
     // in a shared_ptr, attach as a `FileLineSource` lifetime anchor. The
     // anchor must be destroyed AFTER the mmap unmap or Windows
-    // silently leaks the temp file. Uses a real DBS + real FileLineSource.
+    // silently leaks the temp file. Uses a real DecompressedFile + real FileLineSource.
     const std::string payload = SampleContent(4 * 1024);
     const auto compressed = CompressGzip(payload);
     const TempBinaryFile fixture(".log.gz");
@@ -740,55 +713,53 @@ TEST_CASE(
 
     std::filesystem::path tempPath;
     {
-        auto dbs = std::make_shared<DecompressingByteSource>(fixture.Path());
-        REQUIRE(dbs->WasDecompressed());
-        tempPath = dbs->EffectivePath();
+        auto file = std::make_shared<DecompressedFile>(DecompressedFile::Open(fixture.Path(), {}));
+        REQUIRE(file->WasDecompressed());
+        tempPath = file->EffectivePath();
         REQUIRE(std::filesystem::exists(tempPath));
 
         auto logFile = std::make_unique<loglib::FileLineSource>(tempPath);
-        logFile->AttachLifetimeAnchor(std::move(dbs));
+        logFile->AttachLifetimeAnchor(std::move(file));
 
         // Alive FileLineSource -> temp file survives (mmap holds a handle).
         CHECK(std::filesystem::exists(tempPath));
     }
     // FileLineSource destroyed: mmap unmapped first (member order), then
-    // the anchor's dtor ran the DBS's ReleaseTempFile().
+    // the anchor's dtor ran its destructor.
     CHECK(!std::filesystem::exists(tempPath));
 }
 
-TEST_CASE(
-    "DecompressingByteSource::SniffCodec: empty and missing paths report Codec::None", "[DecompressingByteSource]"
-)
+TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::None", "[DecompressedFile]")
 {
     // `SniffCodec` gates the sync-vs-async decision in
     // `StreamNextPendingFile`. Must be noexcept on any input and
     // collapse any I/O failure to `Codec::None` so the downstream
     // `FileLineSource` ctor emits the canonical open error.
-    using Codec = DecompressingByteSource::Codec;
+    using Codec = DecompressedFile::Codec;
 
     // Empty file: cannot hold any codec's header.
     const TempBinaryFile empty(".log");
     empty.WriteBytes({});
-    CHECK(DecompressingByteSource::SniffCodec(empty.Path()) == Codec::None);
+    CHECK(DecompressedFile::SniffCodec(empty.Path()) == Codec::None);
 
     // Missing path: `file_size` sets `ec`; must not throw.
     const auto missing = std::filesystem::temp_directory_path() / "slv-test-does-not-exist-8f4b3c2d1e5a.tmp";
     std::error_code ignoreEc;
     std::filesystem::remove(missing, ignoreEc);
-    CHECK(DecompressingByteSource::SniffCodec(missing) == Codec::None);
+    CHECK(DecompressedFile::SniffCodec(missing) == Codec::None);
 
     // Directory: `file_size` on a directory is an error; must not throw.
-    CHECK(DecompressingByteSource::SniffCodec(std::filesystem::temp_directory_path()) == Codec::None);
+    CHECK(DecompressedFile::SniffCodec(std::filesystem::temp_directory_path()) == Codec::None);
 
     // 1-byte non-matching prefix.
     const TempBinaryFile tiny(".log");
     tiny.WriteBytes({0x7B}); // '{'
-    CHECK(DecompressingByteSource::SniffCodec(tiny.Path()) == Codec::None);
+    CHECK(DecompressedFile::SniffCodec(tiny.Path()) == Codec::None);
 }
 
-TEST_CASE("DecompressingByteSource: CodecName maps every enum value", "[DecompressingByteSource]")
+TEST_CASE("DecompressedFile: CodecName maps every enum value", "[DecompressedFile]")
 {
-    using Codec = DecompressingByteSource::Codec;
+    using Codec = DecompressedFile::Codec;
     CHECK(loglib::CodecName(Codec::None) == "none");
     CHECK(loglib::CodecName(Codec::Gzip) == "gzip");
     CHECK(loglib::CodecName(Codec::Bzip2) == "bzip2");
@@ -796,11 +767,11 @@ TEST_CASE("DecompressingByteSource: CodecName maps every enum value", "[Decompre
     CHECK(loglib::CodecName(Codec::Zstd) == "zstd");
 }
 
-// Integration: compressed input -> DecompressingByteSource ->
+// Integration: compressed input -> DecompressedFile ->
 // ParseFile with JSON. Row + error counts must match the
 // uncompressed reference. Mirrors MainWindow's sniff + decompress +
 // FileLineSource + parse flow.
-TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[DecompressingByteSource][ParseFile]")
+TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[DecompressedFile][ParseFile]")
 {
     constexpr std::size_t LINE_COUNT = 5000;
     std::string jsonl;
@@ -825,10 +796,10 @@ TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[Decompre
         const TempBinaryFile fixture(suffix);
         fixture.WriteBytes(compressed);
 
-        DecompressingByteSource dbs(fixture.Path());
-        REQUIRE(dbs.WasDecompressed());
+        DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
+        REQUIRE(file.WasDecompressed());
 
-        const auto result = loglib::ParseFile(format, dbs.EffectivePath());
+        const auto result = loglib::ParseFile(format, file.EffectivePath());
         CHECK(result.data.Lines().size() == reference.data.Lines().size());
         CHECK(result.errors.size() == reference.errors.size());
     };

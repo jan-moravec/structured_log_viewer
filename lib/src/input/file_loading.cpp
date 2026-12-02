@@ -2,6 +2,7 @@
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
+#include "loglib/input/internal/session_bundle_reader.hpp"
 #include "loglib/input/table_loader.hpp"
 #include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/regex_templates.hpp"
@@ -20,27 +21,26 @@ namespace loglib
 
 OpenedFile OpenFileSource(const std::filesystem::path &path, const OpenFileOptions &options)
 {
-    const bool isBundle = HasSessionBundleExtension(path);
-
-    DecompressingByteSource::Options decompressOptions;
-    decompressOptions.discardFirstLine = isBundle;
-    decompressOptions.maxDecompressedBytes = options.maxDecompressedBytes;
-    auto decompressor =
-        std::make_shared<DecompressingByteSource>(path, options.progress, options.stopToken, decompressOptions);
-
-    OpenedFile opened;
-    if (isBundle)
+    if (HasSessionBundleExtension(path))
     {
-        opened.bundle = ParseSessionBundleMetadata(decompressor->DiscardedFirstLine());
+        return internal::OpenSessionBundle(path, options);
     }
 
-    opened.effectivePath = decompressor->EffectivePath();
-    opened.codec = decompressor->DetectedCodec();
-    opened.compressedSize = decompressor->CompressedSize();
-    opened.decompressedSize = decompressor->DecompressedSize();
+    auto file = std::make_shared<DecompressedFile>(DecompressedFile::Open(
+        path,
+        {.maxDecompressedBytes = options.maxDecompressedBytes,
+         .progress = options.progress,
+         .stopToken = options.stopToken}
+    ));
+
+    OpenedFile opened;
+    opened.effectivePath = file->EffectivePath();
+    opened.codec = file->DetectedCodec();
+    opened.compressedSize = file->CompressedSize();
+    opened.decompressedSize = file->DecompressedSize();
     opened.source = std::make_unique<FileLineSource>(opened.effectivePath, path);
     // The file is unmapped first and the temporary copy is deleted after it.
-    opened.source->AttachLifetimeAnchor(std::move(decompressor));
+    opened.source->AttachLifetimeAnchor(std::move(file));
     return opened;
 }
 

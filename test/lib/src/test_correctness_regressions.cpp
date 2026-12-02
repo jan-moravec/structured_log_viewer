@@ -12,7 +12,7 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/internal/tailing_bytes_producer_test_access.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
@@ -684,7 +684,7 @@ TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicod
     }
 
     CHECK(FileLineSource(path).StableBytes().size() == 4);
-    CHECK(DecompressingByteSource(path).EffectivePath() == path);
+    CHECK(DecompressedFile::Open(path, {}).EffectivePath() == path);
     CHECK_NOTHROW(TailingBytesProducer(path, 10));
 
     const std::filesystem::path config = dir.Path() / std::filesystem::path(u8"設定.json");
@@ -701,7 +701,7 @@ TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicod
 
     // Error messages must not throw while being built.
     const std::filesystem::path missing = dir.Path() / std::filesystem::path(u8"無.log");
-    CHECK_THROWS_WITH(DecompressingByteSource(missing), Catch::Matchers::ContainsSubstring("does not exist"));
+    CHECK_THROWS_WITH(DecompressedFile::Open(missing, {}), Catch::Matchers::ContainsSubstring("does not exist"));
 }
 
 TEST_CASE("Evicting a prefix that spans two sources keeps the bytes of the rows that remain", "[log_table][retention]")

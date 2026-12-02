@@ -1,4 +1,4 @@
-#include "loglib/input/decompressing_byte_source.hpp"
+#include "loglib/input/internal/decompress.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
@@ -6,26 +6,16 @@
 #include <fmt/format.h>
 
 #include <array>
-#include <atomic>
-#include <cerrno>
-#include <chrono>
+#include <cassert>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <ios>
-#include <random>
 #include <span>
 #include <system_error>
 #include <utility>
 #include <vector>
-
-// POSIX-only headers for exclusive-create; MSVC lacks these.
-#ifndef _WIN32
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <unistd.h>
-#endif
 
 // Codec headers. Linked PRIVATE to loglib; keep their types confined
 // to this TU (do not surface them from the public header).
@@ -117,9 +107,9 @@ constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
     }
 }
 
-[[nodiscard]] DecompressingByteSource::Codec DetectCodec(std::span<const std::uint8_t> magic) noexcept
+[[nodiscard]] DecompressedFile::Codec DetectCodec(std::span<const std::uint8_t> magic) noexcept
 {
-    using Codec = DecompressingByteSource::Codec;
+    using Codec = DecompressedFile::Codec;
     if (StartsWith(magic, {GZIP_MAGIC.data(), GZIP_MAGIC.size()}))
     {
         return Codec::Gzip;
@@ -139,213 +129,53 @@ constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
     return Codec::None;
 }
 
-// Build a unique candidate path in the system temp directory.
-[[nodiscard]] std::filesystem::path MakeTempPath()
-{
-    std::error_code ec;
-    const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
-    if (ec)
-    {
-        throw IoError("temp_directory_path() failed", ec);
-    }
-
-    // Mix random_device with steady_clock -- random_device alone
-    // is deterministic on some platforms.
-    static std::atomic<std::uint32_t> counter{0};
-    std::random_device rd;
-    const std::uint64_t r1 = (static_cast<std::uint64_t>(rd()) << 32) | rd();
-    const std::uint64_t r2 = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    const std::uint32_t c = counter.fetch_add(1, std::memory_order_relaxed);
-
-    return base / fmt::format("slv-decompressed-{:016x}{:016x}{:08x}.tmp", r1, r2, c);
-}
-
-// RAII wrapper around std::FILE*.
-class FileHandle
+// Counts the decompressed bytes, enforces the cap and passes them on.
+class Output
 {
 public:
-    FileHandle() noexcept = default;
-    explicit FileHandle(std::FILE *h) noexcept
-        : mHandle(h)
+    Output(
+        const std::function<void(std::string_view)> &write,
+        const std::filesystem::path &sourcePath,
+        std::size_t maxDecompressedBytes
+    )
+        : mWrite(write), mSourcePath(sourcePath), mMaxBytes(maxDecompressedBytes)
     {
     }
-    FileHandle(const FileHandle &) = delete;
-    FileHandle &operator=(const FileHandle &) = delete;
 
-    FileHandle(FileHandle &&other) noexcept
-        : mHandle(other.mHandle)
+    void Append(const void *data, std::size_t bytes)
     {
-        other.mHandle = nullptr;
-    }
-    FileHandle &operator=(FileHandle &&other) noexcept
-    {
-        if (this != &other)
+        if (bytes == 0)
         {
-            Close();
-            mHandle = other.mHandle;
-            other.mHandle = nullptr;
+            return;
         }
-        return *this;
-    }
-    ~FileHandle()
-    {
-        Close();
-    }
-
-    [[nodiscard]] std::FILE *Get() const noexcept
-    {
-        return mHandle;
-    }
-    [[nodiscard]] bool IsOpen() const noexcept
-    {
-        return mHandle != nullptr;
-    }
-
-    void Close() noexcept
-    {
-        if (mHandle != nullptr)
+        mSize += bytes;
+        if (mMaxBytes != 0 && mSize > mMaxBytes)
         {
-            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cert-err33-c)
-            (void)std::fclose(mHandle);
-            mHandle = nullptr;
+            throw LimitError(
+                fmt::format(
+                    "Decompressed output for '{}' exceeded the {}-byte cap "
+                    "(would need at least {} bytes)",
+                    internal::PathToUtf8(mSourcePath),
+                    mMaxBytes,
+                    mSize
+                )
+            );
         }
+        mWrite(std::string_view(static_cast<const char *>(data), bytes));
     }
 
 private:
-    std::FILE *mHandle = nullptr;
+    const std::function<void(std::string_view)> &mWrite;
+    const std::filesystem::path &mSourcePath;
+    std::size_t mMaxBytes;
+    std::size_t mSize = 0;
 };
-
-// Collision error returned by exclusive temp-file creation.
-constexpr int TEMP_FILE_COLLISION_ERRNO = EEXIST;
-
-// Result of a single TryOpenExclusive attempt.
-struct OpenExclusiveResult
-{
-    FileHandle handle;
-    bool collided = false;
-    int savedErrno = 0;
-};
-
-[[nodiscard]] OpenExclusiveResult TryOpenExclusive(const std::filesystem::path &path) noexcept
-{
-#ifdef _WIN32
-    std::FILE *raw = nullptr;
-    const errno_t err = ::_wfopen_s(&raw, path.native().c_str(), L"wbxN");
-    if (err != 0 || raw == nullptr)
-    {
-        return OpenExclusiveResult{
-            .handle = FileHandle(), .collided = err == TEMP_FILE_COLLISION_ERRNO, .savedErrno = err
-        };
-    }
-    return OpenExclusiveResult{.handle = FileHandle(raw), .collided = false, .savedErrno = 0};
-#else
-    // O_CLOEXEC is POSIX.1-2008 and available on every supported
-    // platform; still guarded in case a minimal platform lacks it.
-    int flags = O_WRONLY | O_CREAT | O_EXCL;
-#ifdef O_CLOEXEC
-    flags |= O_CLOEXEC;
-#endif
-    // Use native path bytes and owner-only permissions.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,cppcoreguidelines-pro-type-cstyle-cast,hicpp-vararg)
-    const int fd = ::open(path.c_str(), flags, S_IRUSR | S_IWUSR);
-    if (fd < 0)
-    {
-        const int savedErrno = errno;
-        return OpenExclusiveResult{
-            .handle = FileHandle(), .collided = savedErrno == TEMP_FILE_COLLISION_ERRNO, .savedErrno = savedErrno
-        };
-    }
-    std::FILE *raw = ::fdopen(fd, "wb");
-    if (raw == nullptr)
-    {
-        const int savedErrno = errno;
-        // Clean up the descriptor and newly created file.
-        ::close(fd);
-        std::error_code ignoreEc;
-        std::filesystem::remove(path, ignoreEc);
-        return OpenExclusiveResult{.handle = FileHandle(), .collided = false, .savedErrno = savedErrno};
-    }
-    return OpenExclusiveResult{.handle = FileHandle(raw), .collided = false, .savedErrno = 0};
-#endif
-}
-
-// Create a unique temp file, retrying bounded name collisions.
-[[nodiscard]] FileHandle OpenExclusiveWithRetry(std::filesystem::path &outPath)
-{
-    constexpr int MAX_ATTEMPTS = 8;
-    int lastErrno = 0;
-    std::filesystem::path lastPath;
-    for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt)
-    {
-        std::filesystem::path candidate = MakeTempPath();
-        // Ownership moves on success; otherwise result closes it.
-        // NOLINTNEXTLINE(clang-analyzer-unix.Stream)
-        OpenExclusiveResult result = TryOpenExclusive(candidate);
-        if (result.handle.IsOpen())
-        {
-            outPath = std::move(candidate);
-            return std::move(result.handle);
-        }
-        lastErrno = result.savedErrno;
-        lastPath = std::move(candidate);
-        if (!result.collided)
-        {
-            break;
-        }
-    }
-    throw IoError(
-        fmt::format("Failed to create temp file '{}'", internal::PathToUtf8(lastPath)),
-        std::error_code(lastErrno, std::generic_category())
-    );
-}
-
-void WriteAll(FileHandle &out, const void *data, std::size_t bytes, const std::filesystem::path &tempPath)
-{
-    if (bytes == 0)
-    {
-        return;
-    }
-    const std::size_t wrote = std::fwrite(data, 1, bytes, out.Get());
-    if (wrote != bytes)
-    {
-        throw IoError(
-            fmt::format("Short write to temp file '{}' ({} of {} bytes)", internal::PathToUtf8(tempPath), wrote, bytes)
-        );
-    }
-}
-
-// Write output, update its size, and enforce the configured cap.
-void WriteOutput(
-    FileHandle &out,
-    const void *data,
-    std::size_t bytes,
-    const std::filesystem::path &tempPath,
-    const std::filesystem::path &sourcePath,
-    std::size_t &decompressedSize,
-    std::size_t maxDecompressedBytes
-)
-{
-    WriteAll(out, data, bytes, tempPath);
-    decompressedSize += bytes;
-    if (maxDecompressedBytes != 0 && decompressedSize > maxDecompressedBytes)
-    {
-        throw LimitError(
-            fmt::format(
-                "Decompressed output for '{}' exceeded the {}-byte cap "
-                "(would need at least {} bytes)",
-                internal::PathToUtf8(sourcePath),
-                maxDecompressedBytes,
-                decompressedSize
-            )
-        );
-    }
-}
 
 // Shared progress-fire + stop-token poll used by every codec.
 inline void ObservePoll(
     std::size_t bytesInSoFar,
     std::size_t totalBytesIn,
-    const DecompressingByteSource::ProgressCallback &progress,
+    const DecompressedFile::ProgressCallback &progress,
     const StopToken &stopToken
 )
 {
@@ -368,14 +198,11 @@ template <typename Codec>
 void DecodeConcatenatedMembers(
     Codec &codec,
     std::ifstream &in,
-    FileHandle &out,
+    Output &out,
     const std::filesystem::path &sourcePath,
-    const std::filesystem::path &tempPath,
     std::size_t totalBytesIn,
-    const DecompressingByteSource::ProgressCallback &progress,
-    const StopToken &stopToken,
-    std::size_t &decompressedSize,
-    std::size_t maxDecompressedBytes
+    const DecompressedFile::ProgressCallback &progress,
+    const StopToken &stopToken
 )
 {
     std::vector<char> inBuf(INPUT_BLOCK_SIZE);
@@ -419,7 +246,7 @@ void DecodeConcatenatedMembers(
             codec.SetOutput(outBuf.data(), outBuf.size());
             memberEnded = codec.Step(sourcePath, consumed);
             const std::size_t produced = outBuf.size() - codec.AvailOut();
-            WriteOutput(out, outBuf.data(), produced, tempPath, sourcePath, decompressedSize, maxDecompressedBytes);
+            out.Append(outBuf.data(), produced);
             if (codec.AvailOut() != 0 && codec.AvailIn() == 0)
             {
                 break;
@@ -607,38 +434,28 @@ private:
 
 void DecodeGzip(
     std::ifstream &in,
-    FileHandle &out,
+    Output &out,
     const std::filesystem::path &sourcePath,
-    const std::filesystem::path &tempPath,
     std::size_t totalBytesIn,
-    const DecompressingByteSource::ProgressCallback &progress,
-    const StopToken &stopToken,
-    std::size_t &decompressedSize,
-    std::size_t maxDecompressedBytes
+    const DecompressedFile::ProgressCallback &progress,
+    const StopToken &stopToken
 )
 {
     ZlibCodec codec(sourcePath);
-    DecodeConcatenatedMembers(
-        codec, in, out, sourcePath, tempPath, totalBytesIn, progress, stopToken, decompressedSize, maxDecompressedBytes
-    );
+    DecodeConcatenatedMembers(codec, in, out, sourcePath, totalBytesIn, progress, stopToken);
 }
 
 void DecodeBzip2(
     std::ifstream &in,
-    FileHandle &out,
+    Output &out,
     const std::filesystem::path &sourcePath,
-    const std::filesystem::path &tempPath,
     std::size_t totalBytesIn,
-    const DecompressingByteSource::ProgressCallback &progress,
-    const StopToken &stopToken,
-    std::size_t &decompressedSize,
-    std::size_t maxDecompressedBytes
+    const DecompressedFile::ProgressCallback &progress,
+    const StopToken &stopToken
 )
 {
     Bzip2Codec codec(sourcePath);
-    DecodeConcatenatedMembers(
-        codec, in, out, sourcePath, tempPath, totalBytesIn, progress, stopToken, decompressedSize, maxDecompressedBytes
-    );
+    DecodeConcatenatedMembers(codec, in, out, sourcePath, totalBytesIn, progress, stopToken);
 }
 
 // --- xz / lzma ---------------------------------------------------------
@@ -647,14 +464,11 @@ void DecodeBzip2(
 // back to one worker.
 void DecodeXz(
     std::ifstream &in,
-    FileHandle &out,
+    Output &out,
     const std::filesystem::path &sourcePath,
-    const std::filesystem::path &tempPath,
     std::size_t totalBytesIn,
-    const DecompressingByteSource::ProgressCallback &progress,
-    const StopToken &stopToken,
-    std::size_t &decompressedSize,
-    std::size_t maxDecompressedBytes
+    const DecompressedFile::ProgressCallback &progress,
+    const StopToken &stopToken
 )
 {
     lzma_stream strm = LZMA_STREAM_INIT;
@@ -759,7 +573,7 @@ void DecodeXz(
             );
         }
         const std::size_t produced = outBuf.size() - strm.avail_out;
-        WriteOutput(out, outBuf.data(), produced, tempPath, sourcePath, decompressedSize, maxDecompressedBytes);
+        out.Append(outBuf.data(), produced);
     }
 }
 
@@ -767,17 +581,11 @@ void DecodeXz(
 
 void DecodeZstd(
     std::ifstream &in,
-    FileHandle &out,
+    Output &out,
     const std::filesystem::path &sourcePath,
-    const std::filesystem::path &tempPath,
     std::size_t totalBytesIn,
-    const DecompressingByteSource::ProgressCallback &progress,
-    const StopToken &stopToken,
-    std::size_t &decompressedSize,
-    std::size_t maxDecompressedBytes,
-    bool discardFirstLine,
-    std::size_t maxDiscardedFirstLineBytes,
-    std::string &discardedFirstLine
+    const DecompressedFile::ProgressCallback &progress,
+    const StopToken &stopToken
 )
 {
     ZSTD_DCtx *dctx = ::ZSTD_createDCtx();
@@ -811,7 +619,6 @@ void DecodeZstd(
 
     std::size_t consumed = 0;
     std::size_t lastResult = 0;
-    bool firstLineComplete = !discardFirstLine;
 
     while (true)
     {
@@ -846,33 +653,7 @@ void DecodeZstd(
                     )
                 );
             }
-            std::string_view produced(static_cast<const char *>(output.dst), output.pos);
-            if (!firstLineComplete)
-            {
-                const std::size_t newline = produced.find('\n');
-                const std::size_t prefixSize = newline == std::string_view::npos ? produced.size() : newline;
-                if (discardedFirstLine.size() + prefixSize > maxDiscardedFirstLineBytes)
-                {
-                    throw LimitError(
-                        fmt::format(
-                            "First decompressed line in '{}' exceeds metadata limit", internal::PathToUtf8(sourcePath)
-                        )
-                    );
-                }
-                discardedFirstLine.append(produced.substr(0, prefixSize));
-                if (newline != std::string_view::npos)
-                {
-                    firstLineComplete = true;
-                    produced.remove_prefix(newline + 1);
-                }
-                else
-                {
-                    produced = {};
-                }
-            }
-            WriteOutput(
-                out, produced.data(), produced.size(), tempPath, sourcePath, decompressedSize, maxDecompressedBytes
-            );
+            out.Append(output.dst, output.pos);
             lastResult = result;
         }
 
@@ -891,277 +672,84 @@ void DecodeZstd(
             )
         );
     }
-    if (!firstLineComplete)
-    {
-        throw FormatError(
-            fmt::format("Compressed stream '{}' has no metadata line terminator", internal::PathToUtf8(sourcePath))
-        );
-    }
 }
 
 } // namespace
 
-DecompressingByteSource::DecompressingByteSource(
-    std::filesystem::path input, const ProgressCallback &progress, const StopToken &stopToken
-)
-    : DecompressingByteSource(std::move(input), progress, stopToken, Options{})
+namespace internal
 {
-}
 
-DecompressingByteSource::DecompressingByteSource(
-    std::filesystem::path input, const ProgressCallback &progress, const StopToken &stopToken, Options options
-)
-    : mDisplayPath(std::move(input)), mEffectivePath(mDisplayPath)
+InputInfo InspectInput(const std::filesystem::path &input)
 {
-    const std::size_t maxDecompressedBytes = options.maxDecompressedBytes;
     std::error_code ec;
     // MSVC's <filesystem> flag-cast trips clang-analyzer's enum-cast check.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    if (!std::filesystem::exists(mDisplayPath, ec) || ec)
+    if (!std::filesystem::exists(input, ec) || ec)
     {
-        throw IoError(fmt::format("File '{}' does not exist", internal::PathToUtf8(mDisplayPath)));
+        throw IoError(fmt::format("File '{}' does not exist", PathToUtf8(input)));
     }
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    const auto size = std::filesystem::file_size(mDisplayPath, ec);
+    const auto size = std::filesystem::file_size(input, ec);
     if (ec)
     {
-        throw IoError(fmt::format("Failed to stat '{}'", internal::PathToUtf8(mDisplayPath)), ec);
+        throw IoError(fmt::format("Failed to stat '{}'", PathToUtf8(input)), ec);
     }
-    mCompressedSize = static_cast<std::size_t>(size);
-
-    if (mCompressedSize == 0)
+    InputInfo info{.size = static_cast<std::size_t>(size)};
+    if (info.size != 0)
     {
-        // Empty file: passthrough. discardFirstLine has no line
-        // to consume, so fail loudly (likely a truncated bundle)
-        // instead of silently returning an empty first line.
-        if (options.discardFirstLine)
-        {
-            throw FormatError(
-                fmt::format("Cannot discard first line from empty file '{}'", internal::PathToUtf8(mDisplayPath))
-            );
-        }
-        return;
+        const std::vector<std::uint8_t> magic = ReadMagic(input, MAGIC_MAX_BYTES);
+        info.codec = DetectCodec({magic.data(), magic.size()});
     }
+    return info;
+}
 
-    const std::vector<std::uint8_t> magic = ReadMagic(mDisplayPath, MAGIC_MAX_BYTES);
-    mCodec = DetectCodec({magic.data(), magic.size()});
-    if (mCodec == Codec::None)
+void DecompressInto(
+    const std::filesystem::path &input,
+    DecompressedFile::Codec codec,
+    const std::function<void(std::string_view)> &write,
+    const DecompressLimits &limits,
+    const DecompressedFile::ProgressCallback &progress,
+    const StopToken &stopToken
+)
+{
+    using Codec = DecompressedFile::Codec;
+    std::error_code ec;
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    const auto totalBytesIn = static_cast<std::size_t>(std::filesystem::file_size(input, ec));
+    if (ec)
     {
-        // Uncompressed passthrough. Silently ignoring the discard
-        // would leave the metadata line embedded in the returned
-        // file, so a plain .jsonl opened through the bundle path
-        // would parse it as row 1.
-        if (options.discardFirstLine)
-        {
-            throw FormatError(
-                fmt::format(
-                    "discardFirstLine requires a compressed input; '{}' is not compressed",
-                    internal::PathToUtf8(mDisplayPath)
-                )
-            );
-        }
-        return;
+        throw IoError(fmt::format("Failed to stat '{}'", PathToUtf8(input)), ec);
     }
-    if (options.discardFirstLine && mCodec != Codec::Zstd)
+    std::ifstream in(input, std::ios::binary);
+    if (!in.is_open())
     {
-        // Only the zstd decode path plumbs discardFirstLine; fail
-        // loudly rather than silently leaving the metadata line in
-        // the decoded output.
-        throw FormatError(
-            fmt::format(
-                "discardFirstLine is only supported for zstd streams; '{}' uses {}",
-                internal::PathToUtf8(mDisplayPath),
-                CodecName(mCodec)
-            )
-        );
+        throw IoError(fmt::format("Failed to open '{}' for decompression", PathToUtf8(input)));
     }
 
-    // Decode to an owned temp file and remove it on failure.
-    std::ifstream inStream(mDisplayPath, std::ios::binary);
-    if (!inStream.is_open())
+    Output out(write, input, limits.maxDecompressedBytes);
+    switch (codec)
     {
-        throw IoError(fmt::format("Failed to open '{}' for decompression", internal::PathToUtf8(mDisplayPath)));
-    }
-
-    try
-    {
-        std::filesystem::path tempPath;
-        FileHandle outHandle = OpenExclusiveWithRetry(tempPath);
-        // From here on we own a file on disk; the catch below
-        // unwinds via ReleaseTempFile().
-        mEffectivePath = tempPath;
-        mOwnsTempFile = true;
-
-        switch (mCodec)
-        {
-        case Codec::Gzip:
-            DecodeGzip(
-                inStream,
-                outHandle,
-                mDisplayPath,
-                tempPath,
-                mCompressedSize,
-                progress,
-                stopToken,
-                mDecompressedSize,
-                maxDecompressedBytes
-            );
-            break;
-        case Codec::Bzip2:
-            DecodeBzip2(
-                inStream,
-                outHandle,
-                mDisplayPath,
-                tempPath,
-                mCompressedSize,
-                progress,
-                stopToken,
-                mDecompressedSize,
-                maxDecompressedBytes
-            );
-            break;
-        case Codec::Xz:
-            DecodeXz(
-                inStream,
-                outHandle,
-                mDisplayPath,
-                tempPath,
-                mCompressedSize,
-                progress,
-                stopToken,
-                mDecompressedSize,
-                maxDecompressedBytes
-            );
-            break;
-        case Codec::Zstd:
-            DecodeZstd(
-                inStream,
-                outHandle,
-                mDisplayPath,
-                tempPath,
-                mCompressedSize,
-                progress,
-                stopToken,
-                mDecompressedSize,
-                maxDecompressedBytes,
-                options.discardFirstLine,
-                options.maxDiscardedFirstLineBytes,
-                mDiscardedFirstLine
-            );
-            break;
-        case Codec::None:
-            // Handled above; enumerated here for -Wswitch.
-            break;
-        }
-        // Explicit flush so partial-write failures surface here
-        // rather than at destructor time.
-        if (std::fflush(outHandle.Get()) != 0)
-        {
-            const int savedErrno = errno;
-            throw IoError(
-                fmt::format("Failed to flush temp file '{}'", internal::PathToUtf8(tempPath)),
-                std::error_code(savedErrno, std::generic_category())
-            );
-        }
-    }
-    catch (...)
-    {
-        ReleaseTempFile();
-        // Restore effective path so a caller inspecting it for
-        // diagnostics doesn't see the just-unlinked temp file.
-        mEffectivePath = mDisplayPath;
-        throw;
+    case Codec::Gzip:
+        DecodeGzip(in, out, input, totalBytesIn, progress, stopToken);
+        break;
+    case Codec::Bzip2:
+        DecodeBzip2(in, out, input, totalBytesIn, progress, stopToken);
+        break;
+    case Codec::Xz:
+        DecodeXz(in, out, input, totalBytesIn, progress, stopToken);
+        break;
+    case Codec::Zstd:
+        DecodeZstd(in, out, input, totalBytesIn, progress, stopToken);
+        break;
+    case Codec::None:
+        assert(false && "DecompressInto needs a compressed input");
+        break;
     }
 }
 
-DecompressingByteSource::~DecompressingByteSource()
-{
-    ReleaseTempFile();
-}
+} // namespace internal
 
-DecompressingByteSource::DecompressingByteSource(DecompressingByteSource &&other) noexcept
-    : mDisplayPath(std::move(other.mDisplayPath)),
-      mEffectivePath(std::move(other.mEffectivePath)),
-      mCodec(other.mCodec),
-      mCompressedSize(other.mCompressedSize),
-      mDecompressedSize(other.mDecompressedSize),
-      mOwnsTempFile(other.mOwnsTempFile),
-      mDiscardedFirstLine(std::move(other.mDiscardedFirstLine))
-{
-    other.mCodec = Codec::None;
-    other.mCompressedSize = 0;
-    other.mDecompressedSize = 0;
-    other.mOwnsTempFile = false;
-}
-
-DecompressingByteSource &DecompressingByteSource::operator=(DecompressingByteSource &&other) noexcept
-{
-    if (this != &other)
-    {
-        ReleaseTempFile();
-        mDisplayPath = std::move(other.mDisplayPath);
-        mEffectivePath = std::move(other.mEffectivePath);
-        mCodec = other.mCodec;
-        mCompressedSize = other.mCompressedSize;
-        mDecompressedSize = other.mDecompressedSize;
-        mOwnsTempFile = other.mOwnsTempFile;
-        mDiscardedFirstLine = std::move(other.mDiscardedFirstLine);
-        other.mCodec = Codec::None;
-        other.mCompressedSize = 0;
-        other.mDecompressedSize = 0;
-        other.mOwnsTempFile = false;
-    }
-    return *this;
-}
-
-void DecompressingByteSource::ReleaseTempFile() noexcept
-{
-    if (mOwnsTempFile && !mEffectivePath.empty())
-    {
-        std::error_code ec;
-        std::filesystem::remove(mEffectivePath, ec);
-        // Best-effort: a leaked temp is a footprint issue, not
-        // a correctness one.
-    }
-    mOwnsTempFile = false;
-}
-
-const std::filesystem::path &DecompressingByteSource::DisplayPath() const noexcept
-{
-    return mDisplayPath;
-}
-
-const std::filesystem::path &DecompressingByteSource::EffectivePath() const noexcept
-{
-    return mEffectivePath;
-}
-
-bool DecompressingByteSource::WasDecompressed() const noexcept
-{
-    return mCodec != Codec::None;
-}
-
-DecompressingByteSource::Codec DecompressingByteSource::DetectedCodec() const noexcept
-{
-    return mCodec;
-}
-
-std::size_t DecompressingByteSource::CompressedSize() const noexcept
-{
-    return mCompressedSize;
-}
-
-std::size_t DecompressingByteSource::DecompressedSize() const noexcept
-{
-    return mDecompressedSize;
-}
-
-const std::string &DecompressingByteSource::DiscardedFirstLine() const noexcept
-{
-    return mDiscardedFirstLine;
-}
-
-DecompressingByteSource::Codec DecompressingByteSource::SniffCodec(const std::filesystem::path &input) noexcept
+DecompressedFile::Codec DecompressedFile::SniffCodec(const std::filesystem::path &input) noexcept
 {
     std::error_code ec;
     // Empty / missing / directory / unreadable -> None. file_size
@@ -1181,9 +769,9 @@ DecompressingByteSource::Codec DecompressingByteSource::SniffCodec(const std::fi
     return DetectCodec({magic.data(), magic.size()});
 }
 
-std::string_view CodecName(DecompressingByteSource::Codec codec) noexcept
+std::string_view CodecName(DecompressedFile::Codec codec) noexcept
 {
-    using Codec = DecompressingByteSource::Codec;
+    using Codec = DecompressedFile::Codec;
     switch (codec)
     {
     case Codec::None:

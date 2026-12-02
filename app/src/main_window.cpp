@@ -38,7 +38,7 @@
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/source_plan.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
 #include <loglib/input/stdin_peek.hpp>
@@ -4822,7 +4822,7 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
     const bool isSessionBundle = loglib::HasSessionBundleExtension(input);
     auto future = QtConcurrent::run([input, sharedBytesIn, sharedTotal, stopToken, isSessionBundle]() {
         // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-        auto progressCb = [sharedBytesIn, sharedTotal](const loglib::DecompressingByteSource::Progress &p) {
+        auto progressCb = [sharedBytesIn, sharedTotal](const loglib::DecompressedFile::Progress &p) {
             // Relaxed: the GUI only needs a recent-enough snapshot.
             sharedBytesIn->storeRelaxed(static_cast<qint64>(p.bytesIn));
             sharedTotal->storeRelaxed(static_cast<qint64>(p.totalBytesIn));
@@ -5250,7 +5250,7 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
     // Success. Emit the "Decompressed X -> Y in Zs" toast before
     // the parse-status label overwrites it; the timeout gives a
     // 5 s window that survives a fast parse start.
-    if (opened && opened->codec != loglib::DecompressingByteSource::Codec::None)
+    if (opened && opened->codec != loglib::DecompressedFile::Codec::None)
     {
         const auto elapsed = std::chrono::steady_clock::now() - origin->DecompressionStartedAt();
         // Explicit size: the view is not guaranteed to be NUL-terminated.

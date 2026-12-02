@@ -1,4 +1,4 @@
-// Decompression benchmark for DecompressingByteSource. Measures end-to-end DecompressingByteSource + ParseFile
+// Decompression benchmark for DecompressedFile. Measures end-to-end DecompressedFile + ParseFile
 // on a JSONL fixture per codec against the uncompressed baseline. The figures are MB/s of the file that is read: the
 // compressed size for a codec, the plain size for the baseline. See CONTRIBUTING.md ## Benchmarking.
 
@@ -8,7 +8,7 @@
 #include "benchmark_registry.hpp"
 #include "common.hpp"
 
-#include <loglib/input/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse.hpp>
 
@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-using loglib::DecompressingByteSource;
+using loglib::DecompressedFile;
 using loglib::LoadFile;
 using loglib::LoadResult;
 using loglib::ParseFile;
@@ -379,12 +379,12 @@ void RegisterCodec(
         [](CodecFixture &fixture, benchmark::State &state, bool first) {
             const loglib::FormatSpec format = JsonSpec();
             const auto runOnce = [&] {
-                DecompressingByteSource dbs(fixture.compressed);
-                if (!dbs.WasDecompressed())
+                const DecompressedFile file = DecompressedFile::Open(fixture.compressed, {});
+                if (!file.WasDecompressed())
                 {
                     return std::size_t{0};
                 }
-                return ParseFile(format, dbs.EffectivePath()).data.Lines().size();
+                return ParseFile(format, file.EffectivePath()).data.Lines().size();
             };
             std::size_t lines = first ? runOnce() : BENCH_LINE_COUNT;
             for (const auto _ : state)
