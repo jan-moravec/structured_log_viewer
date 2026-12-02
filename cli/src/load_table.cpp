@@ -174,9 +174,9 @@ public:
         {
             return std::nullopt;
         }
-        loglib::SourcePlanOptions planOptions;
+        loglib::FilePlanOptions planOptions;
         planOptions.rotationHistory = !mGlobal->noRotationHistory;
-        const auto plan = loglib::ResolveSourcePlan(paths, planOptions);
+        const auto plan = loglib::PlanFiles(paths, planOptions);
         if (mConsole->Verbose() > 0)
         {
             for (const auto &entry : plan)

@@ -1,7 +1,7 @@
 /**
  * @brief Turns the paths a user selected into the list of files to open.
  *
- * ResolveSourcePlan expands each input into its rotation family when rotation history is on, lists every file once, and
+ * PlanFiles expands each input into its rotation family when rotation history is on, lists every file once, and
  * returns the files in the order they should be loaded. With rotation history off, inputs come back in caller order,
  * duplicates included.
  *
@@ -18,7 +18,7 @@ namespace loglib
 {
 
 /**
- * @brief Controls how ResolveSourcePlan expands paths and which files it leaves out.
+ * @brief Controls how PlanFiles expands paths and which files it leaves out.
  *
  * Turn rotationHistory off to open exactly the paths given. Then the paths come back in the order given, including
  * duplicates, and none is marked as added automatically.
@@ -28,7 +28,7 @@ namespace loglib
  * files still visible. When the user replaces the content, or opens something that does not show earlier rows, pass an
  * empty span, so a file the user just asked for is not hidden. The span must stay valid during the call.
  */
-struct SourcePlanOptions
+struct FilePlanOptions
 {
     bool rotationHistory = true;
     std::span<const std::string> skipPathKeys;
@@ -41,7 +41,7 @@ struct SourcePlanOptions
  * primary, an unrelated file and a companion the caller named are never auto-added. That way a caller can count the
  * files that were found without counting the ones the user chose.
  */
-struct ResolvedSource
+struct PlannedFile
 {
     std::filesystem::path path;
     std::string pathKey;
@@ -69,8 +69,8 @@ struct ResolvedSource
  *
  * @return The files in load order. Empty when paths is empty.
  */
-[[nodiscard]] std::vector<ResolvedSource> ResolveSourcePlan(
-    std::span<const std::filesystem::path> paths, const SourcePlanOptions &options
+[[nodiscard]] std::vector<PlannedFile> PlanFiles(
+    std::span<const std::filesystem::path> paths, const FilePlanOptions &options
 );
 
 } // namespace loglib

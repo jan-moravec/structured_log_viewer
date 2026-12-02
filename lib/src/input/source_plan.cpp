@@ -24,11 +24,9 @@ namespace
 
 } // namespace
 
-std::vector<ResolvedSource> ResolveSourcePlan(
-    std::span<const std::filesystem::path> paths, const SourcePlanOptions &options
-)
+std::vector<PlannedFile> PlanFiles(std::span<const std::filesystem::path> paths, const FilePlanOptions &options)
 {
-    std::vector<ResolvedSource> resolved;
+    std::vector<PlannedFile> resolved;
     if (paths.empty())
     {
         return resolved;
@@ -41,7 +39,7 @@ std::vector<ResolvedSource> ResolveSourcePlan(
         resolved.reserve(paths.size());
         for (const std::filesystem::path &path : paths)
         {
-            ResolvedSource entry;
+            PlannedFile entry;
             entry.pathKey = MakePathKey(path);
             if (IsSuppressed(suppressed, entry.pathKey))
             {
@@ -72,7 +70,7 @@ std::vector<ResolvedSource> ResolveSourcePlan(
             {
                 continue;
             }
-            ResolvedSource entry;
+            PlannedFile entry;
             entry.path = file.path;
             entry.pathKey = file.pathKey;
             entry.familyPrimary = series.primary;
@@ -88,7 +86,7 @@ std::vector<ResolvedSource> ResolveSourcePlan(
         {
             continue;
         }
-        ResolvedSource entry;
+        PlannedFile entry;
         entry.path = residual;
         entry.pathKey = std::move(key);
         resolved.push_back(std::move(entry));

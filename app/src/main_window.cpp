@@ -4118,15 +4118,15 @@ QStringList MainWindow::ExpandLogPathsWithRotationSiblings(
         return logPaths;
     }
 
-    loglib::SourcePlanOptions options;
+    loglib::FilePlanOptions options;
     options.rotationHistory = true;
     options.skipPathKeys = suppressKeys;
-    const std::vector<loglib::ResolvedSource> plan =
-        loglib::ResolveSourcePlan(std::span<const std::filesystem::path>(fsPaths), options);
+    const std::vector<loglib::PlannedFile> plan =
+        loglib::PlanFiles(std::span<const std::filesystem::path>(fsPaths), options);
 
     QStringList expanded;
     expanded.reserve(static_cast<qsizetype>(plan.size()) + nonExpandableInputs.size());
-    for (const loglib::ResolvedSource &entry : plan)
+    for (const loglib::PlannedFile &entry : plan)
     {
         // Preserve native Windows encoding when returning paths to Qt.
         expanded.append(logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.path)));

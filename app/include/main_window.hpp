@@ -2494,13 +2494,13 @@ private:
     };
 
     /**
-     * @brief Expand rotation families through `loglib::ResolveSourcePlan`.
+     * @brief Expand rotation families through `loglib::PlanFiles`.
      *
      * Session opt-out and loaded-locator dedup stay here: @p gating
      * decides whether the current source turns rotation off or supplies
-     * `SourcePlanOptions::skipPathKeys`. Empty paths and session bundles
+     * `FilePlanOptions::skipPathKeys`. Empty paths and session bundles
      * are not planned; they are appended after the plan. @p addedOut
-     * counts `ResolvedSource::autoAdded`. @p primaryOut receives the
+     * counts `PlannedFile::autoAdded`. @p primaryOut receives the
      * first auto-added entry's family primary, or stays empty.
      *
      * @param logPaths Log paths to open, in caller order.

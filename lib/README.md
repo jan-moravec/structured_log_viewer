@@ -139,7 +139,7 @@ The readers of all four saved formats reject keys they do not know, and the mess
 
 ## Worked example: `slp`
 
-[`cli/`](../cli) is a complete `loglib`-only host. It links no Qt target and builds with `-DSLV_BUILD_GUI=OFF`. It shows the whole composition: source resolution (`ResolveSourcePlan`), format detection, `ParseIntoTable` with a `FormatSpec`, `DetectAndParseStream` for `slp tail` without `--format`, filter compilation (`CompileFilter`), sorting (`RowOrdering`), export sinks, session bundles, and the live producers behind `slp tail`. See the [`slp` reference](../doc/cli.md).
+[`cli/`](../cli) is a complete `loglib`-only host. It links no Qt target and builds with `-DSLV_BUILD_GUI=OFF`. It shows the whole composition: source resolution (`PlanFiles`), format detection, `ParseIntoTable` with a `FormatSpec`, `DetectAndParseStream` for `slp tail` without `--format`, filter compilation (`CompileFilter`), sorting (`RowOrdering`), export sinks, session bundles, and the live producers behind `slp tail`. See the [`slp` reference](../doc/cli.md).
 
 ## API stability
 
