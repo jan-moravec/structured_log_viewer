@@ -109,9 +109,9 @@ std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std:
     return raw;
 }
 
-ParseResult ParseText(const loglib::FormatSpec &parser, std::string_view text)
+ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
 {
-    return ParseSource(parser, MemorySource(std::string(text), "input.log"));
+    return ParseSource(format, MemorySource(std::string(text), "input.log"));
 }
 
 LogTable TableOf(LogData data)

@@ -226,8 +226,8 @@ std::vector<double> RunLatencyOnce()
     ParserOptions options;
     options.stopToken = stopSource.GetToken();
 
-    const loglib::FormatSpec parser = JsonSpec();
-    std::thread worker([&] { ParseStream(*tailProducer, *streamPtr, parser, sink, std::move(options)); });
+    const loglib::FormatSpec format = JsonSpec();
+    std::thread worker([&] { ParseStream(*tailProducer, *streamPtr, format, sink, std::move(options)); });
 
     // Open the file with the C stdio API so we can fflush per line; the C++ std::ofstream flush is buffered by the
     // streambuf even after flush() calls in some implementations. fflush(fp) issues the _write syscall

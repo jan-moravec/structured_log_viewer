@@ -112,11 +112,11 @@ private:
 };
 
 /**
- * @brief Runs a parser over the bytes as an in-memory file and reads everything it produced.
+ * @brief Parses the bytes in the given format as an in-memory file and reads everything the parse produced.
  *
  * One worker thread and a tiny batch size keep a run reproducible while still crossing batch boundaries.
  */
-inline void ParseBytes(const loglib::FormatSpec &parser, const std::uint8_t *data, std::size_t size)
+inline void ParseBytes(const loglib::FormatSpec &format, const std::uint8_t *data, std::size_t size)
 {
     const std::string_view text = AsText(data, size);
     (void)loglib::DetectFormat(text);
@@ -126,7 +126,7 @@ inline void ParseBytes(const loglib::FormatSpec &parser, const std::uint8_t *dat
     ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 64;
-    loglib::ParseFile(*source, parser, sink, std::move(options));
+    loglib::ParseFile(*source, format, sink, std::move(options));
 
     // A volatile store keeps the optimizer from removing the reads behind the checksum.
     static volatile std::size_t observed = 0;

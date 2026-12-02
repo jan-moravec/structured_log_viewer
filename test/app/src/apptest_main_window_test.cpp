@@ -548,8 +548,8 @@ private slots:
         options.stopToken = stopToken;
         options.threads = 1;
 
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*parseSource, parser, *model.Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*parseSource, format, *model.Sink(), options);
 
         const bool finished = finishedSpy.count() > 0 || finishedSpy.wait(60000);
         QVERIFY2(finished, "streamingFinished must arrive within the timeout");
@@ -4997,8 +4997,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 3);
 
@@ -5078,8 +5078,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 2);
 
@@ -5127,8 +5127,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
 
         auto *dock = mWindow->findChild<RecordDetailDock *>();
@@ -5344,8 +5344,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
 
         QVERIFY(mWindow->findChildren<RecordDetailWindow *>().isEmpty());
@@ -5506,8 +5506,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 3);
 

@@ -2518,8 +2518,8 @@ private slots:
             loglib::ParserOptions options;
             options.stopToken = stopToken;
             options.threads = 1;
-            const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-            loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+            const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+            loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         }
         if (finishedSpy.count() == 0)
         {
@@ -3980,8 +3980,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
 
         const int valueCol = ColumnByHeader(*model, QStringLiteral("value"));

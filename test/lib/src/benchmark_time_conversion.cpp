@@ -271,12 +271,12 @@ void RegisterVariant(const Variant &variant)
         [variant, logfmt](TimeInput &input, benchmark::State &state, bool first) {
             const std::vector<std::string> keys = TimeKeysOf(variant.shape);
             const loglib::FormatSpec json = JsonSpec();
-            const loglib::FormatSpec logfmtParser = LogfmtSpec();
-            const loglib::FormatSpec &parser = logfmt ? static_cast<const loglib::FormatSpec &>(logfmtParser) : json;
+            const loglib::FormatSpec logfmtFormat = LogfmtSpec();
+            const loglib::FormatSpec &format = logfmt ? static_cast<const loglib::FormatSpec &>(logfmtFormat) : json;
             const auto load = [&] {
                 return LoadFileViaPath(
                     variant.path,
-                    parser,
+                    format,
                     std::make_unique<FileLineSource>(input.file->Path()),
                     variant.threads,
                     /*batchBytes=*/0,

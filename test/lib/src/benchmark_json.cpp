@@ -460,7 +460,7 @@ void RegisterEnumBenchmark()
     });
 }
 
-// Synchronous-Parse coverage for BufferingSink (the sink behind the loglib::ParseFile(parser, path) free helper,
+// Synchronous-Parse coverage for BufferingSink (the sink behind the ParseFile(format, path) test helper,
 // used by tests and any non-GUI caller that wants a one-shot LogData). Small fixture because the synchronous path is
 // not the GUI hot path -- the large and wide streams cover that.
 void RegisterSyncBenchmark()
@@ -478,12 +478,12 @@ void RegisterSyncBenchmark()
     });
     RegisterSmall("Parse 10'000 JSON log entries (sync)", [input](benchmark::State &state) {
         const SyncInput &fixture = input->Get();
-        const loglib::FormatSpec parser = JsonSpec();
+        const loglib::FormatSpec format = JsonSpec();
         std::size_t lines = 0;
         std::size_t errors = 0;
         for (const auto _ : state)
         {
-            ParseResult result = ParseFile(parser, fixture.file->GetFilePath());
+            ParseResult result = ParseFile(format, fixture.file->GetFilePath());
             lines = result.data.Lines().size();
             errors = result.errors.size();
             benchmark::DoNotOptimize(result);
@@ -522,14 +522,14 @@ void RegisterCancellationBenchmark()
             return input;
         },
         [](CancellationInput &input, benchmark::State &state, bool first) {
-            const loglib::FormatSpec parser = JsonSpec();
+            const loglib::FormatSpec format = JsonSpec();
             // Returns the gap in seconds, or a negative number when the parse was not cancelled.
             const auto cancelOnce = [&] {
                 FileLineSource source(input.file->GetFilePath());
                 LatencySink sink;
                 ParserOptions opts;
                 opts.stopToken = sink.stop.GetToken();
-                ParseFile(source, parser, sink, opts);
+                ParseFile(source, format, sink, opts);
                 if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
                 {
                     return -1.0;

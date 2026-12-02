@@ -816,8 +816,8 @@ TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[Decompre
     const TempBinaryFile plainFile(".jsonl");
     plainFile.WriteBytes(std::vector<std::uint8_t>(jsonl.begin(), jsonl.end()));
 
-    const loglib::FormatSpec parser = JsonSpec();
-    const auto reference = loglib::ParseFile(parser, plainFile.Path());
+    const loglib::FormatSpec format = JsonSpec();
+    const auto reference = loglib::ParseFile(format, plainFile.Path());
     REQUIRE(reference.data.Lines().size() == LINE_COUNT);
     REQUIRE(reference.errors.empty());
 
@@ -828,7 +828,7 @@ TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[Decompre
         DecompressingByteSource dbs(fixture.Path());
         REQUIRE(dbs.WasDecompressed());
 
-        const auto result = loglib::ParseFile(parser, dbs.EffectivePath());
+        const auto result = loglib::ParseFile(format, dbs.EffectivePath());
         CHECK(result.data.Lines().size() == reference.data.Lines().size());
         CHECK(result.errors.size() == reference.errors.size());
     };

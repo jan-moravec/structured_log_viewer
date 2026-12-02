@@ -159,12 +159,12 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
 [[nodiscard]] loglib::LogTable ParseTables(const std::vector<std::filesystem::path> &paths)
 {
     loglib::LogTable table;
-    const loglib::FormatSpec parser = JsonSpec();
+    const loglib::FormatSpec format = JsonSpec();
     for (const auto &path : paths)
     {
         loglib::OpenedFile opened = loglib::OpenFileSource(path);
         const loglib::ParseOutcome outcome =
-            loglib::ParseIntoTable(table, std::move(opened.source), parser, loglib::ParserOptionsFor(table));
+            loglib::ParseIntoTable(table, std::move(opened.source), format, loglib::ParserOptionsFor(table));
         REQUIRE(outcome.errors.empty());
     }
     loglib::FinishLoading(table);

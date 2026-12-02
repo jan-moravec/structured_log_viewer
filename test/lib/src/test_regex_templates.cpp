@@ -57,8 +57,8 @@ ParseResult ParseLinesWith(std::string_view pattern, std::span<const std::string
     const MemoryLogFile file{std::string(filePath)};
     file.Write(content);
 
-    const loglib::FormatSpec parser = RegexSpec({.pattern = std::string(pattern)});
-    return ParseSource(parser, file.OpenSource());
+    const loglib::FormatSpec format = RegexSpec({.pattern = std::string(pattern)});
+    return ParseSource(format, file.OpenSource());
 }
 
 /// The template that detection picks for the head of @p file, or nullopt.
@@ -494,7 +494,7 @@ TEST_CASE(
         }
     }
     REQUIRE_FALSE(javaPattern.empty());
-    const loglib::FormatSpec parser = RegexSpec({.pattern = javaPattern});
+    const loglib::FormatSpec format = RegexSpec({.pattern = javaPattern});
 
     const MemoryLogFile file{"regex_templates_java_colon_fused.log"};
     file.Write(
@@ -502,7 +502,7 @@ TEST_CASE(
         "2024-04-28 04:02:06.123 INFO  [main] com.example.App - Application starting\n"
     );
 
-    const ParseResult result = ParseSource(parser, file.OpenSource());
+    const ParseResult result = ParseSource(format, file.OpenSource());
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
@@ -532,7 +532,7 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     // keep the column from resolving to canonical log levels.
     const RegexTemplate *tmpl = FindTemplateByName("Apache error log");
     REQUIRE(tmpl != nullptr);
-    const loglib::FormatSpec parser = RegexSpec(tmpl->regex);
+    const loglib::FormatSpec format = RegexSpec(tmpl->regex);
 
     const MemoryLogFile file{"regex_templates_apache_error_module_level.log"};
     file.Write(
@@ -540,7 +540,7 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
         "[Wed Oct 11 14:32:52 2000] [error] [client 127.0.0.1] File does not exist: /var/www/html/foo\n"
     );
 
-    const ParseResult result = ParseSource(parser, file.OpenSource());
+    const ParseResult result = ParseSource(format, file.OpenSource());
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
@@ -571,7 +571,7 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         CAPTURE(name);
         const RegexTemplate *tmpl = FindTemplateByName(name);
         REQUIRE(tmpl != nullptr);
-        const loglib::FormatSpec parser = RegexSpec(tmpl->regex);
+        const loglib::FormatSpec format = RegexSpec(tmpl->regex);
 
         const MemoryLogFile file{"regex_templates_apache_dash_bytes.log"};
         const std::string tail = name.contains("Combined") ? R"( "-" "curl/8.5.0")" : "";
@@ -581,7 +581,7 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         content.append(tail).append("\n");
         file.Write(content);
 
-        const ParseResult result = ParseSource(parser, file.OpenSource());
+        const ParseResult result = ParseSource(format, file.OpenSource());
         REQUIRE(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 2);
         CHECK_FALSE(
@@ -646,8 +646,8 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
     const MemoryLogFile file{"regex_templates_multiline_" + SlugifyName(tc.templateName) + ".log"};
     file.Write(content);
 
-    const loglib::FormatSpec parser = RegexSpec(t.regex);
-    const ParseResult result = ParseSource(parser, file.OpenSource());
+    const loglib::FormatSpec format = RegexSpec(t.regex);
+    const ParseResult result = ParseSource(format, file.OpenSource());
 
     for (const auto &e : result.errors)
     {

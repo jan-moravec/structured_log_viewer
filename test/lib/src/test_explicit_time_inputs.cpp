@@ -343,11 +343,11 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "\ttab-indented continuation\n";
 
-    const auto rowCount = [&payload](const loglib::FormatSpec &parser) {
+    const auto rowCount = [&payload](const loglib::FormatSpec &format) {
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
-        ParseStream(producer, source, parser, sink, ParserOptions{});
+        ParseStream(producer, source, format, sink, ParserOptions{});
         REQUIRE(sink.finished);
         return sink.Lines().size();
     };
@@ -402,11 +402,11 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     CHECK(restored.format.regex.headerAnchor.empty());
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
 
-    const loglib::FormatSpec parser = RegexSpec(restored.format.regex);
+    const loglib::FormatSpec format = RegexSpec(restored.format.regex);
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
     REQUIRE(sink.finished);
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);

@@ -9,7 +9,7 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
-    const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Csv};
-    loglib::fuzz::ParseBytes(parser, data, size);
+    const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Csv};
+    loglib::fuzz::ParseBytes(format, data, size);
     return 0;
 }

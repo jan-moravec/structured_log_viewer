@@ -3,7 +3,7 @@
  *
  * Parser unit tests need to see what a parser produces: its rows, keys and errors, before a table decides column types.
  * Through a table a key named timestamp becomes a time column and its values change type, which would hide what the
- * parser did. ParseFile runs a parser over a file with default options and collects everything into a LogData.
+ * parser did. ParseFile parses a file in a given format with default options and collects everything into a LogData.
  * BufferingSink is the sink it uses, for tests that drive a parser themselves. Tests that need a table use LoadFile
  * instead.
  *
@@ -16,8 +16,8 @@
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_data.hpp"
+#include "loglib/parse/parse.hpp"
 #include "loglib/parse/parse_sink.hpp"
-#include <loglib/parse/parse.hpp>
 
 #include <filesystem>
 #include <memory>
@@ -76,26 +76,26 @@ private:
 } // namespace internal
 
 /**
- * @brief Parses a whole file with the given parser and returns everything it found.
+ * @brief Parses a whole file in the given format and returns everything it found.
  *
  * Throws std::runtime_error if the file does not exist or is empty.
  */
-[[nodiscard]] ParseResult ParseFile(const loglib::FormatSpec &parser, const std::filesystem::path &file);
+[[nodiscard]] ParseResult ParseFile(const loglib::FormatSpec &format, const std::filesystem::path &file);
 
 /**
- * @brief Parses a source with the given parser and returns everything it found.
+ * @brief Parses a source in the given format and returns everything it found.
  *
  * The result keeps the source alive, so its rows stay valid. Use it with MemorySource for tests that only need the text
  * of a file. With the default options, the values of keys that are named like times become timestamps.
  */
 [[nodiscard]] ParseResult ParseSource(
-    const loglib::FormatSpec &parser, std::unique_ptr<FileLineSource> source, ParserOptions options = {}
+    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> source, ParserOptions options = {}
 );
 
 /**
- * @brief Detects the format of a file as LoadFile does and parses it with the matching parser.
+ * @brief Detects the format of a file as LoadFile does and parses it in that format.
  *
- * Throws std::runtime_error if the file cannot be read, is empty, or no parser recognizes it.
+ * Throws std::runtime_error if the file cannot be read, is empty, or no format matches it.
  */
 [[nodiscard]] ParseResult ParseFile(const std::filesystem::path &file);
 

@@ -246,7 +246,7 @@ private:
 
 /** @brief Parses bytes through the file pipeline and returns the dump. */
 [[nodiscard]] inline std::string DumpFileParse(
-    const loglib::FormatSpec &parser,
+    const loglib::FormatSpec &format,
     const std::string &bytes,
     const std::vector<std::string> &timeKeys,
     unsigned threads,
@@ -257,13 +257,13 @@ private:
     file.Write(bytes);
     const std::unique_ptr<loglib::FileLineSource> source = std::make_unique<loglib::FileLineSource>(file.GetFilePath());
     DumpSink sink;
-    ParseFile(*source, parser, sink, DumpOptions(timeKeys, threads, batchBytes));
+    ParseFile(*source, format, sink, DumpOptions(timeKeys, threads, batchBytes));
     return sink.Text();
 }
 
 /** @brief Parses bytes through the live-stream loop, read in chunks of chunkBytes, and returns the dump. */
 [[nodiscard]] inline std::string DumpStreamParse(
-    const loglib::FormatSpec &parser,
+    const loglib::FormatSpec &format,
     const std::string &bytes,
     const std::vector<std::string> &timeKeys,
     size_t chunkBytes
@@ -272,7 +272,7 @@ private:
     InMemoryBytesProducer producer(bytes, chunkBytes);
     loglib::StreamLineSource source("memory.log");
     DumpSink sink;
-    ParseStream(producer, source, parser, sink, DumpOptions(timeKeys, 0, 0));
+    ParseStream(producer, source, format, sink, DumpOptions(timeKeys, 0, 0));
     return sink.Text();
 }
 

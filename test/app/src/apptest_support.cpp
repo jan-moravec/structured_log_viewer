@@ -106,8 +106,8 @@ int AppTestBase::StreamFixtureForColumnTests()
     options.stopToken = stopToken;
     options.defaultSourceTimeZone = TestTimeZone();
     options.threads = 1;
-    const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-    loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+    const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+    loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
     if (finishedSpy.count() == 0)
     {
         finishedSpy.wait(60000);
@@ -145,8 +145,8 @@ int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests()
     options.stopToken = stopToken;
     options.defaultSourceTimeZone = TestTimeZone();
     options.threads = 1;
-    const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-    loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+    const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+    loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
     if (finishedSpy.count() == 0)
     {
         finishedSpy.wait(60000);
@@ -381,8 +381,8 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
         options.defaultSourceTimeZone = TestTimeZone();
         options.threads = 1;
 
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *run.model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *run.model->Sink(), options);
     }
 
     if (finishedSpy.count() == 0)
@@ -433,7 +433,7 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
     return run;
 }
 
-std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &parser)
+std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &format)
 {
     auto model = std::make_unique<LogModel>(nullptr, nullptr);
     model->SetTimeZone(TestTimeZone());
@@ -446,7 +446,7 @@ std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const
     loglib::ParserOptions options;
     options.stopToken = stopToken;
     options.defaultSourceTimeZone = TestTimeZone();
-    loglib::ParseFile(*fileSourcePtr, parser, *model->Sink(), options);
+    loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
 
     if (finishedSpy.count() == 0)
     {

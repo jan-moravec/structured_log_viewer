@@ -1,11 +1,9 @@
-#include "common.hpp"
-
 #include "parse_only.hpp"
 
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/parse/format_detection.hpp"
+#include "loglib/parse/parse.hpp"
 #include "loglib/parse/parser_options.hpp"
-#include <loglib/parse/parse.hpp>
 
 #include <fmt/format.h>
 
@@ -114,7 +112,7 @@ std::vector<ParseError> BufferingSink::TakeErrors()
 // MSVC's <filesystem> casts a combined bitmask back to __std_fs_stats_flags (for example _Follow_symlinks | _File_size
 // = 9), and clang's analyzer flags the resulting value as out-of-range. False positive originating in stdlib.
 // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
-ParseResult ParseFile(const loglib::FormatSpec &parser, const std::filesystem::path &file)
+ParseResult ParseFile(const loglib::FormatSpec &format, const std::filesystem::path &file)
 {
     if (!std::filesystem::exists(file))
     {
@@ -125,11 +123,11 @@ ParseResult ParseFile(const loglib::FormatSpec &parser, const std::filesystem::p
         throw std::runtime_error(fmt::format("File '{}' is empty.", internal::PathToUtf8(file)));
     }
 
-    return ParseSource(parser, std::make_unique<FileLineSource>(file));
+    return ParseSource(format, std::make_unique<FileLineSource>(file));
 }
 
 ParseResult ParseSource(
-    const loglib::FormatSpec &parser, std::unique_ptr<FileLineSource> fileSource, ParserOptions options
+    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> fileSource, ParserOptions options
 )
 {
     // The sink owns the FileLineSource for the duration of the parse. TakeData moves it into the LogData, so the
@@ -137,7 +135,7 @@ ParseResult ParseSource(
     FileLineSource *sourceRaw = fileSource.get();
     internal::BufferingSink sink(std::move(fileSource));
 
-    ParseFile(*sourceRaw, parser, sink, std::move(options));
+    ParseFile(*sourceRaw, format, sink, std::move(options));
 
     LogData data = sink.TakeData();
     std::vector<ParseError> errors = sink.TakeErrors();

@@ -121,8 +121,8 @@ RunResult RunOnce(const std::filesystem::path &logPath, bool reversed)
     model->BeginStreaming(std::move(fileSource), [fileSourcePtr, sink = model->Sink()](loglib::StopToken token) {
         loglib::ParserOptions options;
         options.stopToken = std::move(token);
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, parser, *sink, options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *sink, options);
     });
 
     RunResult result;
@@ -619,8 +619,8 @@ private:
             std::move(fileSource), [fileSourcePtr, sink = chain.model->Sink()](loglib::StopToken token) {
                 loglib::ParserOptions options;
                 options.stopToken = std::move(token);
-                const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-                loglib::ParseFile(*fileSourcePtr, parser, *sink, options);
+                const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+                loglib::ParseFile(*fileSourcePtr, format, *sink, options);
             }
         );
         const bool finished = finishedSpy.wait(180'000);

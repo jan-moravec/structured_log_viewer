@@ -110,7 +110,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
     for (const unsigned threads : {1U, 4U})
     {
         INFO("threads " << threads);
-        const loglib::FormatSpec parser = JsonSpec();
+        const loglib::FormatSpec format = JsonSpec();
         std::vector<std::vector<KeyId>> claimed;
         {
             // Every batch of the parse is recorded to see what it claims.
@@ -150,7 +150,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             ParserOptions options = ParserOptionsFor(table);
             options.threads = threads;
             options.batchSizeBytes = 16 * 1024;
-            ParseFile(sourceRef, parser, sink, options);
+            ParseFile(sourceRef, format, sink, options);
             FinishLoading(table);
 
             REQUIRE(table.RowCount() == ROWS);
@@ -201,8 +201,8 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     const TestLogFile file("automatic_time_keys_integers.jsonl");
     file.Write(bytes);
 
-    const loglib::FormatSpec parser = JsonSpec();
-    const PathLoad load = LoadFileViaPath(TimePath::TableSink, parser, file.CreateFileLineSource(), 4, 16 * 1024, {});
+    const loglib::FormatSpec format = JsonSpec();
+    const PathLoad load = LoadFileViaPath(TimePath::TableSink, format, file.CreateFileLineSource(), 4, 16 * 1024, {});
     const LogTable &table = *load.table;
     REQUIRE(table.RowCount() == 3000);
     const size_t column = ColumnOf(table, "time");

@@ -446,8 +446,8 @@ private:
         options.stopToken = stopToken;
         options.threads = 1;
         loglib::ParseSink &sink = *model->Sink();
-        const loglib::FormatSpec parser = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*parseSource, parser, sink, options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*parseSource, format, sink, options);
         if (finishedSpy.count() == 0 && !finishedSpy.wait(60000))
         {
             return false;

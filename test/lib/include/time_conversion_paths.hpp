@@ -119,7 +119,7 @@ struct PathLoad
  */
 [[nodiscard]] inline PathLoad LoadFileViaPath(
     TimePath path,
-    const loglib::FormatSpec &parser,
+    const loglib::FormatSpec &format,
     std::unique_ptr<loglib::FileLineSource> source,
     unsigned threads,
     std::size_t batchBytes,
@@ -148,14 +148,14 @@ struct PathLoad
         table.BeginStreaming(std::move(source));
         options.referenceTime = table.ReferenceTime();
         NoFeedbackSink sink(table);
-        ParseFile(sourceRef, parser, sink, std::move(options));
+        ParseFile(sourceRef, format, sink, std::move(options));
         load.errors = sink.Inner().TakeErrors();
         load.errorCount = sink.Inner().ErrorCount();
         load.linesConsumed = sink.Inner().LinesConsumed();
     }
     else
     {
-        loglib::ParseOutcome outcome = loglib::ParseIntoTable(table, std::move(source), parser, std::move(options));
+        loglib::ParseOutcome outcome = loglib::ParseIntoTable(table, std::move(source), format, std::move(options));
         load.errors = std::move(outcome.errors);
         load.errorCount = outcome.errorCount;
         load.linesConsumed = outcome.linesConsumed;

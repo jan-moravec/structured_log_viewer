@@ -87,10 +87,10 @@ TEST_CASE("Regex format: with an empty pattern surfaces one error [regex]", "[re
 {
     // A regex parse with an empty pattern fails closed.
     // Parsing must not crash; it surfaces one error and ends cleanly.
-    const loglib::FormatSpec parser = RegexSpec(RegexSettings{});
+    const loglib::FormatSpec format = RegexSpec(RegexSettings{});
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "Apr 28 04:02:03 host-a systemd: System starting\n"
             "Apr 28 04:02:04 host-a systemd: another line\n"
@@ -103,9 +103,9 @@ TEST_CASE("Regex format: with an empty pattern surfaces one error [regex]", "[re
 
 TEST_CASE("Regex format: unparsable pattern surfaces error [regex]", "[regex_parser]")
 {
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"((?<a)"}); // dangling group
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"((?<a)"}); // dangling group
 
-    auto result = ParseSource(parser, MemorySource("anything\nat all\n"));
+    auto result = ParseSource(format, MemorySource("anything\nat all\n"));
     REQUIRE(result.errors.size() == 1);
     CHECK(loglib::FormatParseError(result.errors[0]).contains("Pattern compile failed"));
     CHECK(result.data.Lines().empty());
@@ -115,9 +115,9 @@ TEST_CASE("Regex format: pattern without named groups surfaces error [regex]", "
 {
     // Anonymous groups don't map to columns; refuse rather than
     // producing schemaless rows.
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(\w+)\s+(.*)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(\w+)\s+(.*)$)"});
 
-    auto result = ParseSource(parser, MemorySource("a b\nc d\n"));
+    auto result = ParseSource(format, MemorySource("a b\nc d\n"));
     REQUIRE(result.errors.size() == 1);
     CHECK(loglib::FormatParseError(result.errors[0]).contains("named capture groups"));
     CHECK(result.data.Lines().empty());
@@ -126,9 +126,9 @@ TEST_CASE("Regex format: pattern without named groups surfaces error [regex]", "
 TEST_CASE("Regex format: parses well-formed lines [regex]", "[regex_parser]")
 {
     // Simple `LEVEL message` shape; named groups map to columns.
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
-    auto result = ParseSource(parser, MemorySource("info hello\nerror boom\n"));
+    auto result = ParseSource(format, MemorySource("info hello\nerror boom\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
@@ -153,11 +153,11 @@ TEST_CASE("Regex format: types numeric captures [regex]", "[regex_parser]")
 {
     // `ClassifyBareScalar` promotes numeric / bool captures the
     // same way it does for CSV / logfmt bare cells.
-    const loglib::FormatSpec parser =
+    const loglib::FormatSpec format =
         RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<code>\d+)\s+(?<ratio>\S+)\s+(?<ok>\S+)$)"});
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "info 200 0.75 true\n"
             "warn 404 -1.5 false\n"
@@ -180,10 +180,10 @@ TEST_CASE("Regex format: types numeric captures [regex]", "[regex_parser]")
 TEST_CASE("Regex format: non-matching lines surface as errors [regex]", "[regex_parser]")
 {
     // Non-match is per-line; the rest of the file still parses.
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+):(?<message>.+)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+):(?<message>.+)$)"});
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "info:hello\n"
             "this line does not match\n"
@@ -200,10 +200,10 @@ TEST_CASE("Regex format: reports invalid UTF-8 for a pattern that turns on UTF m
 {
     // A leading (*UTF) makes the pattern a UTF pattern. A line that is not valid UTF-8 must give an error for that line
     // and not be read as if it were valid.
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"((*UTF)^(?<level>\w+):(?<message>.+)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"((*UTF)^(?<level>\w+):(?<message>.+)$)"});
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "info:na\xc3\xafve\n"
             "warn:bad \xc3\x28 byte\n"
@@ -222,11 +222,11 @@ TEST_CASE("Regex format: optional unmatched groups -> monostate [regex]", "[rege
     // Captures that didn't participate in the match drop to
     // monostate (not the empty string), matching CSV's "missing
     // trailing cell" behaviour.
-    const loglib::FormatSpec parser =
+    const loglib::FormatSpec format =
         RegexSpec({.pattern = R"(^(?<program>\w+)(?:\[(?<pid>\d+)\])?:\s+(?<message>.*)$)"});
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "systemd: System starting\n"
             "configd[17]: network changed\n"
@@ -307,9 +307,9 @@ TEST_CASE("Regex format: does not steal JSON / CSV files [regex]", "[regex_parse
 
 TEST_CASE("Regex format: captures named groups as values [regex]", "[regex_parser]")
 {
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
-    auto result = ParseSource(parser, MemorySource("info hello world\n"));
+    auto result = ParseSource(format, MemorySource("info hello world\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
@@ -356,9 +356,9 @@ TEST_CASE("Regex format: surfaces columns in pattern-source order [regex]", "[re
     // pattern-source index. A pattern with `message` declared
     // before `level` must intern `message` first, not the
     // alphabetical permutation.
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<message>[^|]*)\|(?<level>\w+)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<message>[^|]*)\|(?<level>\w+)$)"});
 
-    auto result = ParseSource(parser, MemorySource("hello world|info\n"));
+    auto result = ParseSource(format, MemorySource("hello world|info\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
@@ -414,7 +414,7 @@ TEST_CASE(
 {
     using namespace loglib;
 
-    const loglib::FormatSpec parser = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
+    const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
     const std::string payload = "info hello\n"
                                 "warn world\n"
@@ -424,7 +424,7 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -485,11 +485,11 @@ std::vector<loglib::ParseError> FlattenSinkErrors(const CollectingStreamSink &si
 /// makes it obvious in stack traces which test tripped.
 std::vector<loglib::ParseError> RunStreamingParseCollectingErrors(std::string_view pattern, std::string_view payload)
 {
-    const loglib::FormatSpec parser = RegexSpec({.pattern = std::string{pattern}});
+    const loglib::FormatSpec format = RegexSpec({.pattern = std::string{pattern}});
     InMemoryBytesProducer producer(std::string{payload});
     StreamLineSource source(std::filesystem::path("regex_stream_error.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
     REQUIRE(sink.finished);
     return FlattenSinkErrors(sink);
 }
@@ -505,11 +505,11 @@ TEST_CASE("Regex format: streaming with empty pattern surfaces error [regex][str
     // empty and the parser must fail closed before decoding any
     // line. The streaming overload reports this error through
     // `EmitErrorAndFinish` with the streaming flush thresholds.
-    const loglib::FormatSpec parser = RegexSpec(RegexSettings{});
+    const loglib::FormatSpec format = RegexSpec(RegexSettings{});
     InMemoryBytesProducer producer("one\ntwo\n");
     StreamLineSource source(std::filesystem::path("regex_stream_empty_pattern.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -563,7 +563,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex);
 
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -573,7 +573,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -627,7 +627,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex);
 
     const std::string payload = "error boom\n"
                                 "\n"
@@ -638,7 +638,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -685,7 +685,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex);
 
     const std::string payload = "[ERROR] boom\n"
                                 "Traceback (most recent call last):\n"
@@ -696,7 +696,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -737,7 +737,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex);
 
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -746,7 +746,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -781,10 +781,10 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex);
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "error boom\n"
             "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -1090,11 +1090,11 @@ TEST_CASE("Regex format: leaves optional groups that did not match empty [regex]
     // as monostate. The syslog-style optional `[pid]` group is
     // the natural fixture: line 1 leaves `pid` absent, line 2
     // fills it.
-    const loglib::FormatSpec parser =
+    const loglib::FormatSpec format =
         RegexSpec({.pattern = R"(^(?<program>\w+)(?:\[(?<pid>\d+)\])?:\s+(?<message>.*)$)"});
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "systemd: System starting\n"
             "configd[17]: network changed\n"
@@ -1136,7 +1136,7 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(anchored.regex);
+    const loglib::FormatSpec format = RegexSpec(anchored.regex);
 
     const std::string payload = "2026-01-01 ERROR boom\n"
                                 "Traceback (most recent call last):\n"
@@ -1147,7 +1147,7 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_stream.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK(FlattenSinkErrors(sink).empty());
@@ -1252,13 +1252,13 @@ TEST_CASE(
         .description = "",
     };
 
-    const loglib::FormatSpec parser = RegexSpec(bad.regex);
+    const loglib::FormatSpec format = RegexSpec(bad.regex);
 
     const std::string payload = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_bad_stream.log"));
     CollectingStreamSink sink;
-    ParseStream(producer, source, parser, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 
@@ -1331,11 +1331,11 @@ TEST_CASE(
             .description = "",
         };
 
-        const loglib::FormatSpec parser = RegexSpec(extra.regex);
+        const loglib::FormatSpec format = RegexSpec(extra.regex);
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("anchor_ignored.log"));
         CollectingStreamSink sink;
-        ParseStream(producer, source, parser, sink, ParserOptions{});
+        ParseStream(producer, source, format, sink, ParserOptions{});
         REQUIRE(sink.finished);
         CHECK(FlattenSinkErrors(sink).empty());
 

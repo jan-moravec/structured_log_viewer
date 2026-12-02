@@ -65,11 +65,11 @@ namespace
 }
 
 // Parses bytes into the table as a stream read in chunks of 4 KiB.
-ParseOutcome ParseStreamInto(LogTable &table, const loglib::FormatSpec &parser, const std::string &bytes)
+ParseOutcome ParseStreamInto(LogTable &table, const loglib::FormatSpec &format, const std::string &bytes)
 {
     InMemoryBytesProducer producer(bytes, 4096);
     return ParseIntoTable(
-        table, producer, std::make_unique<StreamLineSource>("memory.log"), parser, ParserOptionsFor(table)
+        table, producer, std::make_unique<StreamLineSource>("memory.log"), format, ParserOptionsFor(table)
     );
 }
 
@@ -101,9 +101,9 @@ TEST_CASE("ParseIntoTable loads one file into a typed table", "[table_loader]")
     const TestLogFile file("table_loader_one.jsonl");
     LogTable table;
 
-    const loglib::FormatSpec parser = JsonSpec();
+    const loglib::FormatSpec format = JsonSpec();
     const ParseOutcome outcome =
-        ParseIntoTable(table, FileSourceOf(file, JsonRows(5)), parser, ParserOptionsFor(table));
+        ParseIntoTable(table, FileSourceOf(file, JsonRows(5)), format, ParserOptionsFor(table));
     FinishLoading(table);
 
     CHECK(outcome.errors.empty());
@@ -123,11 +123,11 @@ TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
     const TestLogFile first("table_loader_first.jsonl");
     const TestLogFile second("table_loader_second.jsonl");
     LogTable table;
-    const loglib::FormatSpec parser = JsonSpec();
+    const loglib::FormatSpec format = JsonSpec();
 
-    const ParseOutcome one = ParseIntoTable(table, FileSourceOf(first, JsonRows(3)), parser, ParserOptionsFor(table));
+    const ParseOutcome one = ParseIntoTable(table, FileSourceOf(first, JsonRows(3)), format, ParserOptionsFor(table));
     const ParseOutcome two =
-        ParseIntoTable(table, FileSourceOf(second, JsonRows(4, 3)), parser, ParserOptionsFor(table));
+        ParseIntoTable(table, FileSourceOf(second, JsonRows(4, 3)), format, ParserOptionsFor(table));
     FinishLoading(table);
 
     CHECK(one.linesConsumed == 3);
@@ -154,16 +154,16 @@ TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream"
 
     struct Case
     {
-        const loglib::FormatSpec *parser;
+        const loglib::FormatSpec *format;
         std::string bytes;
         std::uint64_t lines;
         size_t errors;
     };
     const std::vector<Case> cases = {
-        {.parser = &json, .bytes = JsonRows(3), .lines = 3, .errors = 0},
-        {.parser = &json, .bytes = JsonRows(3) + "not json\n\n", .lines = 5, .errors = 1},
-        {.parser = &json, .bytes = "", .lines = 0, .errors = 0},
-        {.parser = &logfmt, .bytes = LogfmtWithContinuations(), .lines = 54, .errors = 0},
+        {.format = &json, .bytes = JsonRows(3), .lines = 3, .errors = 0},
+        {.format = &json, .bytes = JsonRows(3) + "not json\n\n", .lines = 5, .errors = 1},
+        {.format = &json, .bytes = "", .lines = 0, .errors = 0},
+        {.format = &logfmt, .bytes = LogfmtWithContinuations(), .lines = 54, .errors = 0},
     };
 
     for (const Case &testCase : cases)
@@ -173,13 +173,13 @@ TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream"
             const TestLogFile file("table_loader_lines.log");
             LogTable table;
             const ParseOutcome outcome =
-                ParseIntoTable(table, FileSourceOf(file, testCase.bytes), *testCase.parser, ParserOptionsFor(table));
+                ParseIntoTable(table, FileSourceOf(file, testCase.bytes), *testCase.format, ParserOptionsFor(table));
             CHECK(outcome.linesConsumed == testCase.lines);
             CHECK(outcome.errors.size() == testCase.errors);
         }
         {
             LogTable table;
-            const ParseOutcome outcome = ParseStreamInto(table, *testCase.parser, testCase.bytes);
+            const ParseOutcome outcome = ParseStreamInto(table, *testCase.format, testCase.bytes);
             CHECK(outcome.linesConsumed == testCase.lines);
             CHECK(outcome.errors.size() == testCase.errors);
         }
@@ -532,10 +532,10 @@ TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex 
 {
     // A row stores key ids only. The names come from the index of the table that owns the row, wherever the table
     // lives, so moving the table must not break the lookup.
-    const auto check = [](const loglib::FormatSpec &parser, std::string text) {
+    const auto check = [](const loglib::FormatSpec &format, std::string text) {
         LogTable table;
         const ParseOutcome outcome =
-            ParseIntoTable(table, MemorySource(std::move(text)), parser, ParserOptionsFor(table));
+            ParseIntoTable(table, MemorySource(std::move(text)), format, ParserOptionsFor(table));
         REQUIRE(outcome.errors.empty());
         REQUIRE(table.RowCount() == 2);
 
