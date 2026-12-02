@@ -42,7 +42,7 @@ namespace
     // is deterministic on some platforms.
     static std::atomic<std::uint32_t> counter{0};
     std::random_device rd;
-    const std::uint64_t r1 = (static_cast<std::uint64_t>(rd()) << 32) | rd();
+    const std::uint64_t r1 = (static_cast<std::uint64_t>(rd()) << 32U) | rd();
     const std::uint64_t r2 = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     const std::uint32_t c = counter.fetch_add(1, std::memory_order_relaxed);
 
@@ -135,10 +135,13 @@ struct OpenExclusiveResult
 #else
     // O_CLOEXEC is POSIX.1-2008 and available on every supported
     // platform; still guarded in case a minimal platform lacks it.
+    // The POSIX open flags are int by definition.
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     int flags = O_WRONLY | O_CREAT | O_EXCL;
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
 #endif
+    // NOLINTEND(bugprone-signed-bitwise)
     // Use native path bytes and owner-only permissions.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,cppcoreguidelines-pro-type-cstyle-cast,hicpp-vararg)
     const int fd = ::open(path.c_str(), flags, S_IRUSR | S_IWUSR);
@@ -146,7 +149,9 @@ struct OpenExclusiveResult
     {
         const int savedErrno = errno;
         return OpenExclusiveResult{
-            .handle = FileHandle(), .collided = savedErrno == TEMP_FILE_COLLISION_ERRNO, .savedErrno = savedErrno
+            .handle = FileHandle(),
+            .collided = savedErrno == TEMP_FILE_COLLISION_ERRNO,
+            .savedErrno = savedErrno,
         };
     }
     std::FILE *raw = ::fdopen(fd, "wb");

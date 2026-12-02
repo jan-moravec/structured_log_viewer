@@ -28,9 +28,11 @@ OpenedFile OpenFileSource(const std::filesystem::path &path, const OpenFileOptio
 
     auto file = std::make_shared<DecompressedFile>(DecompressedFile::Open(
         path,
-        {.maxDecompressedBytes = options.maxDecompressedBytes,
-         .progress = options.progress,
-         .stopToken = options.stopToken}
+        {
+            .maxDecompressedBytes = options.maxDecompressedBytes,
+            .progress = options.progress,
+            .stopToken = options.stopToken,
+        }
     ));
 
     OpenedFile opened;

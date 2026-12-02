@@ -138,7 +138,7 @@ public:
         const std::filesystem::path &sourcePath,
         std::size_t maxDecompressedBytes
     )
-        : mWrite(write), mSourcePath(sourcePath), mMaxBytes(maxDecompressedBytes)
+        : mWrite(&write), mSourcePath(&sourcePath), mMaxBytes(maxDecompressedBytes)
     {
     }
 
@@ -155,18 +155,18 @@ public:
                 fmt::format(
                     "Decompressed output for '{}' exceeded the {}-byte cap "
                     "(would need at least {} bytes)",
-                    internal::PathToUtf8(mSourcePath),
+                    internal::PathToUtf8(*mSourcePath),
                     mMaxBytes,
                     mSize
                 )
             );
         }
-        mWrite(std::string_view(static_cast<const char *>(data), bytes));
+        (*mWrite)(std::string_view(static_cast<const char *>(data), bytes));
     }
 
 private:
-    const std::function<void(std::string_view)> &mWrite;
-    const std::filesystem::path &mSourcePath;
+    const std::function<void(std::string_view)> *mWrite;
+    const std::filesystem::path *mSourcePath;
     std::size_t mMaxBytes;
     std::size_t mSize = 0;
 };

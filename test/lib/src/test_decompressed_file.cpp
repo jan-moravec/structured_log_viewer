@@ -282,7 +282,7 @@ TEST_CASE("DecompressedFile: zstd content keeps its first line", "[DecompressedF
 TEST_CASE("DecompressedFile: round-trip each codec", "[DecompressedFile]")
 {
     const std::string content = SampleContent(256 * 1024); // 256 KiB
-    auto verifyRoundTrip =
+    const auto verifyRoundTrip =
         [&content](
             DecompressedFile::Codec expected, const std::vector<std::uint8_t> &compressed, const std::string &suffix
         ) {
@@ -372,7 +372,10 @@ TEST_CASE("DecompressedFile: large multi-member gzip stream", "[DecompressedFile
     DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
     CHECK(file.DetectedCodec() == DecompressedFile::Codec::Gzip);
     CHECK(file.DecompressedSize() == first.size() + second.size() + third.size());
-    CHECK(ReadFileContents(file.EffectivePath()) == first + second + third);
+    std::string expected = first;
+    expected += second;
+    expected += third;
+    CHECK(ReadFileContents(file.EffectivePath()) == expected);
 }
 
 TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[DecompressedFile]")
@@ -393,7 +396,10 @@ TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[DecompressedFil
     DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
     CHECK(file.DetectedCodec() == DecompressedFile::Codec::Bzip2);
     CHECK(file.DecompressedSize() == first.size() + second.size() + third.size());
-    CHECK(ReadFileContents(file.EffectivePath()) == first + second + third);
+    std::string expected = first;
+    expected += second;
+    expected += third;
+    CHECK(ReadFileContents(file.EffectivePath()) == expected);
 }
 
 TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[DecompressedFile]")

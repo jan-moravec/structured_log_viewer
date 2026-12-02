@@ -484,7 +484,11 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
 
     {
         ExportRequest src{
-            .table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = false, .includeHeaderRow = true
+            .table = &table,
+            .rows = rows,
+            .columns = cols,
+            .includeAllFieldsForJson = false,
+            .includeHeaderRow = true,
         };
         MemorySink sink;
         src.format = ExportFormat::Csv;
@@ -493,7 +497,11 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
     }
     {
         ExportRequest src{
-            .table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = false, .includeHeaderRow = false
+            .table = &table,
+            .rows = rows,
+            .columns = cols,
+            .includeAllFieldsForJson = false,
+            .includeHeaderRow = false,
         };
         MemorySink sink;
         src.format = ExportFormat::Csv;
@@ -749,7 +757,11 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
     std::vector<std::size_t> rows = {0};
     std::vector<std::size_t> cols = {0};
     ExportRequest src{
-        .table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = false, .includeHeaderRow = true
+        .table = &table,
+        .rows = rows,
+        .columns = cols,
+        .includeAllFieldsForJson = false,
+        .includeHeaderRow = true,
     };
 
     MemorySink sink;

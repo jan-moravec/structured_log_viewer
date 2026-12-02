@@ -25,7 +25,7 @@ namespace
 /// past this many rows.
 constexpr std::size_t MARKDOWN_SOFT_WARNING_ROWS = 10000;
 
-using ExportFormat = loglib::ExportFormat;
+using loglib::ExportFormat;
 
 /// Per-format catalogue entry. Labels are translated here so the
 /// dialog, completion toast, and file-dialog filter share `tr()`.

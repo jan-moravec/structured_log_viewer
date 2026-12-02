@@ -5542,7 +5542,7 @@ void MainWindow::BeginAsyncExport(
     // callback publishes into the GUI atomic that the poll timer
     // reads on the next tick.
     // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-    auto future = QtConcurrent::run([sharedRequest, sink, stopToken, rowsWrittenAtomic]() {
+    const auto future = QtConcurrent::run([sharedRequest, sink, stopToken, rowsWrittenAtomic] {
         const auto progressCb = [rowsWrittenAtomic](std::uint64_t rowsWritten, std::uint64_t /*total*/) {
             rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(rowsWritten));
         };
