@@ -618,14 +618,18 @@ static_assert(internal::LineDecoder<JsonLineDecoder>, "JsonLineDecoder must sati
 } // namespace
 
 void internal::ParseJsonStream(
-    BytesProducer &producer, StreamLineSource &source, ParseSink &sink, ParserOptions options, std::string readAhead
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead
 )
 {
     JsonLineDecoder decoder;
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void internal::ParseJsonFile(FileLineSource &source, ParseSink &sink, ParserOptions options)
+void internal::ParseJsonFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     internal::RunStaticParserPipeline<JsonLineDecoder>(source, sink, options, [] { return JsonLineDecoder{}; });
 }

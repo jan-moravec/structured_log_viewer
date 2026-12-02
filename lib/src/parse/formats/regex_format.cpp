@@ -327,7 +327,7 @@ void internal::ParseRegexStream(
     BytesProducer &producer,
     StreamLineSource &source,
     ParseSink &sink,
-    ParserOptions options,
+    const ParserOptions &options,
     std::string readAhead,
     const RegexSettings &settings
 )
@@ -381,7 +381,7 @@ void internal::ParseRegexStream(
 }
 
 void internal::ParseRegexFile(
-    FileLineSource &source, ParseSink &sink, ParserOptions options, const RegexSettings &settings
+    FileLineSource &source, ParseSink &sink, const ParserOptions &options, const RegexSettings &settings
 )
 {
     // An empty pattern fails with the same error as the streaming overload.

@@ -218,7 +218,7 @@ std::vector<double> RunLatencyOnce()
 
     auto tailProducer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/LINE_COUNT * 2, sourceOptions);
     TailingBytesProducer *producerPtr = tailProducer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path);
+    const auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     LatencyMeasuringSink sink;

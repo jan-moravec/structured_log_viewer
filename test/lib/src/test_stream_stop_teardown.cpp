@@ -144,7 +144,7 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
 
     auto producer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/100, TestOptions());
     TailingBytesProducer *producerPtr = producer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path);
+    const auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     CountingSink sink;
@@ -201,7 +201,7 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
 
     auto producer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/2000, TestOptions());
     TailingBytesProducer *producerPtr = producer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path);
+    const auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     CountingSink sink;

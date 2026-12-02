@@ -480,7 +480,7 @@ void internal::ParseLogfmtStream(
     BytesProducer &producer,
     StreamLineSource &source,
     ParseSink &sink,
-    ParserOptions options,
+    const ParserOptions &options,
     std::string readAhead,
     bool multiline
 )
@@ -489,7 +489,7 @@ void internal::ParseLogfmtStream(
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void internal::ParseLogfmtFile(FileLineSource &source, ParseSink &sink, ParserOptions options, bool multiline)
+void internal::ParseLogfmtFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options, bool multiline)
 {
     internal::RunStaticParserPipeline<LogfmtLineDecoder>(source, sink, options, [multiline] {
         return LogfmtLineDecoder(multiline);

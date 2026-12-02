@@ -452,7 +452,7 @@ void LogModel::StartLiveWorker(
         detection.onDetected = [self](const loglib::FormatSpec &detected) {
             QMetaObject::invokeMethod(
                 self.data(),
-                [self, detected]() {
+                [self, detected] {
                     if (self)
                     {
                         emit self->streamFormatDetected(detected);
@@ -469,7 +469,7 @@ void LogModel::StartLiveWorker(
                                                     capturedOptions = std::move(options),
                                                     capturedFormat = std::move(format),
                                                     capturedReadAhead = std::move(readAhead),
-                                                    capturedDetection = std::move(detection)]() mutable {
+                                                    capturedDetection = std::move(detection)] mutable {
         RunParserWorkerWithBoundary(sinkForWorker, [&] {
             Q_ASSERT(producerForWorker);
             if (capturedFormat.has_value())

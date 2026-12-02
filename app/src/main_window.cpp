@@ -125,6 +125,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <system_error>
 #include <unordered_set>
@@ -4451,11 +4452,11 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
             {
                 // The file loaded last is the one whose errors these are.
                 const auto &sources = model->Table().Data().Sources();
-                for (auto it = sources.rbegin(); it != sources.rend(); ++it)
+                for (const auto &candidate : std::views::reverse(sources))
                 {
-                    if (dynamic_cast<const loglib::FileLineSource *>(it->get()) != nullptr)
+                    if (dynamic_cast<const loglib::FileLineSource *>(candidate.get()) != nullptr)
                     {
-                        source = logapp::FsPathToQString((*it)->Path());
+                        source = logapp::FsPathToQString(candidate->Path());
                         break;
                     }
                 }

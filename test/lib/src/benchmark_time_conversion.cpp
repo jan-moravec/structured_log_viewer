@@ -272,7 +272,7 @@ void RegisterVariant(const Variant &variant)
             const std::vector<std::string> keys = TimeKeysOf(variant.shape);
             const loglib::FormatSpec json = JsonSpec();
             const loglib::FormatSpec logfmtFormat = LogfmtSpec();
-            const loglib::FormatSpec &format = logfmt ? static_cast<const loglib::FormatSpec &>(logfmtFormat) : json;
+            const loglib::FormatSpec &format = logfmt ? logfmtFormat : json;
             const auto load = [&] {
                 return LoadFileViaPath(
                     variant.path,
