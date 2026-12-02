@@ -33,6 +33,7 @@ Thanks for your interest in contributing! This document is the developer referen
   - [Fixture inventory](#fixture-inventory)
   - [Running](#running)
   - [Comparing two builds](#comparing-two-builds)
+  - [Noise before a search](#noise-before-a-search)
   - [Acceptance bar](#acceptance-bar)
 - [Fuzzing](#fuzzing)
 - [Code style and pre-commit](#code-style-and-pre-commit)
@@ -834,6 +835,17 @@ python -I scripts/bench_compare.py --before before1.json before1.log before2.jso
 It reads the library figures from the JSON files (the median real time and, where reported, the median bytes and items per second, and every counter named with `bytes`) and the GUI figures from the `QDEBUG` lines of the logs. With several files per side it compares medians. Positive means better. Figures more than 3 % worse are marked `!!` and the exit code is 1. To settle a flagged figure in code a change does not touch, copy `loglib_benchmarks` from each build to its own name, run them alternately with `--benchmark_filter=<regex> --benchmark_out=<file>.json --benchmark_out_format=json`, and compare the two sets.
 
 CI uploads the JSON file and the verbose log of each platform as workflow artifacts on pushes to `main`, so a later change can be compared against them. CI does not gate on the figures, because shared runners are too noisy.
+
+### Noise before a search
+
+The 3 % bar is tighter than the noise of some figures on a developer machine. A figure flagged in code the change does not touch is usually one of the effects below, not a cost in the library. Rule them out before bisecting, because a bisection with full builds takes hours and can chase noise from commit to commit.
+
+- **Code placement.** Adding, removing or reordering code anywhere in the library moves where the hot functions land in the executable. That alone has shifted a single-threaded lookup such as `LogLine::GetValue(KeyId) - fast path` by about 5 %. A build with LTO places code differently from one without, so a slowdown found without LTO can vanish, or show up at a different commit, with LTO. Settle a flagged figure with builds that use the same optimization settings, and prefer the LTO build that ships.
+- **Hybrid processors.** On a CPU with performance and efficiency cores, a parallel benchmark such as `Regex filter, ...`, `FilterAcceptedRows ...` or `TextRowPredicate` runs faster or slower depending on where its threads land. One binary has shown a 30 % spread between runs of the regex filter, in a fast and a slow group. For an A/B run, pin the runs to the performance cores: the benchmark inherits the processor affinity of the shell that starts it. In PowerShell, `[System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]0xFFF` keeps it on logical processors 0 to 11; check which ones are performance cores on your machine first.
+- **Machine state.** Absolute figures drift between sessions with temperature, the power plan and background work, so a figure measured earlier in the day is not a baseline. Compare only binaries run in the same session, alternating which runs first, and take the median of at least eight rounds.
+- **A control build.** To tell placement from a real cost, also build a commit that changes only code the figure never runs, for example a commit in the network producers for a filter figure, and alternate it with the other two builds. When the control moves the figure as much as the change does, the difference is placement.
+
+Treat a figure as a real slowdown only when the change touches its path, the slowdown persists in alternating runs of LTO builds, and a control build does not move the figure as much. Otherwise quote the alternating figures in the PR as noise and stop there.
 
 ### Acceptance bar
 
