@@ -23,8 +23,8 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
@@ -383,7 +383,7 @@ void AppendField(std::string &line, std::string_view text)
  * appeared yet holds its rows back; the run fails with that flag's
  * message once the stream ends or too many rows are waiting.
  */
-class TailSink final : public loglib::LogParseSink
+class TailSink final : public loglib::ParseSink
 {
 public:
     TailSink(
@@ -966,10 +966,10 @@ ExitCode RunTail(
         stream = file;
     }
 
-    auto parser = MakeStreamParser(global, options.input, catalog);
-    if (!parser)
+    const auto format = StreamFormat(global, options.input, catalog);
+    if (!format)
     {
-        return console.Report(parser.error());
+        return console.Report(format.error());
     }
 
     auto live = OpenLiveSource(options, console, spec);
@@ -1000,7 +1000,8 @@ ExitCode RunTail(
                 );
             });
     }
-    auto source = std::make_unique<loglib::StreamLineSource>(live->displayName, std::move(live->producer));
+    // The producer stays here for the whole parse; the table keeps only the lines.
+    auto source = std::make_unique<loglib::StreamLineSource>(live->displayName);
     loglib::StreamLineSource *rawSource = source.get();
     table.SetDisplayTimeZone(runtime.timeZone);
     table.SetDefaultSourceTimeZone(runtime.timeZone);
@@ -1016,13 +1017,26 @@ ExitCode RunTail(
     StopWatcher watcher(runtime.stop, stop, options.duration);
     watcher.Attach(producer);
 
-    loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
-    parser.value()->Parse(*rawSource, sink, std::move(parserOptions));
+    const loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
+    if (format->has_value())
+    {
+        loglib::ParseStream(*live->producer, *rawSource, **format, sink, parserOptions);
+    }
+    else
+    {
+        static_cast<void>(loglib::DetectAndParseStream(
+            *live->producer,
+            *rawSource,
+            sink,
+            parserOptions,
+            loglib::StreamDetection{.templates = catalog, .logfmtMultiline = !options.input.noMultilineLogfmt}
+        ));
+    }
     sink.Finish();
 
-    // A source never slows its writer, so it drops the oldest data when the parser falls behind, and it drops lines
-    // longer than its limit. Say so.
-    if (const std::size_t dropped = rawSource->DroppedByteCount(); dropped > 0)
+    // A network listener never slows its senders, so it drops the oldest data when the parser falls behind, and a
+    // listener or a followed file drops lines longer than its limit. Say so.
+    if (const std::size_t dropped = live->producer->DroppedByteCount(); dropped > 0)
     {
         console.Warn(std::format("dropped {} bytes because the reader fell behind or a line was too long", dropped));
     }

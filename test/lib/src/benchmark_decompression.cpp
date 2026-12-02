@@ -10,7 +10,7 @@
 
 #include <loglib/ingest/decompressing_byte_source.hpp>
 #include <loglib/output/file_loading.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
 
 #include <test_common/log_format.hpp>
 
@@ -34,7 +34,6 @@
 #include <vector>
 
 using loglib::DecompressingByteSource;
-using loglib::JsonParser;
 using loglib::LoadFile;
 using loglib::LoadResult;
 using loglib::ParseFile;
@@ -378,14 +377,14 @@ void RegisterCodec(
             return fixture;
         },
         [](CodecFixture &fixture, benchmark::State &state, bool first) {
-            const JsonParser parser;
+            const loglib::FormatSpec format = JsonSpec();
             const auto runOnce = [&] {
                 DecompressingByteSource dbs(fixture.compressed);
                 if (!dbs.WasDecompressed())
                 {
                     return std::size_t{0};
                 }
-                return ParseFile(parser, dbs.EffectivePath()).data.Lines().size();
+                return ParseFile(format, dbs.EffectivePath()).data.Lines().size();
             };
             std::size_t lines = first ? runOnce() : BENCH_LINE_COUNT;
             for (const auto _ : state)
@@ -419,12 +418,12 @@ void RegisterDecompressionBenchmarks()
         [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
-            const JsonParser parser;
+            const loglib::FormatSpec format = JsonSpec();
             std::size_t lines =
-                first ? ParseFile(parser, fixture.file->GetFilePath()).data.Lines().size() : BENCH_LINE_COUNT;
+                first ? ParseFile(format, fixture.file->GetFilePath()).data.Lines().size() : BENCH_LINE_COUNT;
             for (const auto _ : state)
             {
-                lines = ParseFile(parser, fixture.file->GetFilePath()).data.Lines().size();
+                lines = ParseFile(format, fixture.file->GetFilePath()).data.Lines().size();
             }
             if (lines != BENCH_LINE_COUNT)
             {

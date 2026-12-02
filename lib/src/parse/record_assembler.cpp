@@ -68,9 +68,9 @@ ContinuationSpliceOutcome ExtendContinuationTarget(
             ownedArena.append(bytes.data(), bytes.size());
             return ContinuationSpliceOutcome::Ok;
         }
-        case CompactTag::MmapSlice:
+        case CompactTag::Slice:
         {
-            // Materialise the mmap slice before extending it.
+            // Copy the slice out before extending it.
             const uint64_t offset = v.payload;
             const uint32_t length = v.aux;
             if (mmapBytes.empty() || offset + length > mmapBytes.size())
@@ -114,7 +114,7 @@ ContinuationSpliceOutcome CheckContinuationTarget(std::span<const CompactLogValu
         {
         case CompactTag::OwnedString:
         case CompactTag::Monostate:
-        case CompactTag::MmapSlice:
+        case CompactTag::Slice:
             return ContinuationSpliceOutcome::Ok;
         case CompactTag::DictRef:
         case CompactTag::Int64:

@@ -50,11 +50,9 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/support/theme.hpp>

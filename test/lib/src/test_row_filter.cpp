@@ -9,7 +9,7 @@
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/log_value.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
 

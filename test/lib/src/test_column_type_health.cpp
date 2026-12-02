@@ -40,7 +40,7 @@ TEST_CASE("TagMatchesType accepts the comparators' native tags", "[column_type_h
     CHECK(TagMatchesType(CompactTag::OwnedString, ColumnType::Any));
     CHECK(TagMatchesType(CompactTag::Int64, ColumnType::Any));
 
-    CHECK(TagMatchesType(CompactTag::MmapSlice, ColumnType::String));
+    CHECK(TagMatchesType(CompactTag::Slice, ColumnType::String));
     CHECK(TagMatchesType(CompactTag::OwnedString, ColumnType::String));
     CHECK(TagMatchesType(CompactTag::DictRef, ColumnType::String));
     CHECK_FALSE(TagMatchesType(CompactTag::Int64, ColumnType::String));

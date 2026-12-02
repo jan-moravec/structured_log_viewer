@@ -29,10 +29,9 @@ namespace
 
 TEST_CASE("StreamLineSource: capability flags", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("stream.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("stream.log"));
 
-    CHECK_FALSE(source.BytesAreStable());
-    CHECK(source.SupportsEviction());
+    CHECK(source.StableBytes().empty());
     CHECK(source.Path() == std::filesystem::path("stream.log"));
     CHECK(source.FirstAvailableLineId() == 1);
     CHECK(source.Size() == 0);
@@ -40,7 +39,7 @@ TEST_CASE("StreamLineSource: capability flags", "[StreamLineSource]")
 
 TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
 
     const size_t a = source.AppendLine("line a", "");
     const size_t b = source.AppendLine("line b", "");
@@ -59,9 +58,9 @@ TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[Stream
     CHECK_THROWS_AS(source.RawLine(4), std::out_of_range);
 }
 
-TEST_CASE("StreamLineSource: ResolveOwnedBytes resolves per-line arenas", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
 
     // Per-line owned-bytes arena: the parser writes escape-decoded bytes
     // into a per-line scratch and stamps `OwnedString` payloads with
@@ -72,38 +71,38 @@ TEST_CASE("StreamLineSource: ResolveOwnedBytes resolves per-line arenas", "[Stre
     const size_t id1 = source.AppendLine("raw 1", lineOneArena);
     const size_t id2 = source.AppendLine("raw 2", lineTwoArena);
 
-    CHECK(source.ResolveOwnedBytes(0, 5, id1) == "alpha");
-    CHECK(source.ResolveOwnedBytes(5, 4, id1) == "beta");
-    CHECK(source.ResolveOwnedBytes(0, 5, id2) == "gamma");
-    CHECK(source.ResolveOwnedBytes(5, 5, id2) == "delta");
-    CHECK(source.ResolveOwnedBytes(10, 7, id2) == "epsilon");
+    CHECK(source.ResolveOwned(0, 5, id1) == "alpha");
+    CHECK(source.ResolveOwned(5, 4, id1) == "beta");
+    CHECK(source.ResolveOwned(0, 5, id2) == "gamma");
+    CHECK(source.ResolveOwned(5, 5, id2) == "delta");
+    CHECK(source.ResolveOwned(10, 7, id2) == "epsilon");
 
     // Resolving across line boundaries is not allowed: each id has its
     // own private arena.
-    CHECK(source.ResolveOwnedBytes(0, 5, /*lineId=*/0).empty());
-    CHECK(source.ResolveOwnedBytes(0, 5, /*lineId=*/3).empty());
+    CHECK(source.ResolveOwned(0, 5, /*lineId=*/0).empty());
+    CHECK(source.ResolveOwned(0, 5, /*lineId=*/3).empty());
 
     // Out-of-range payloads return an empty view, not a partial one.
-    CHECK(source.ResolveOwnedBytes(0, 1024, id1).empty());
-    CHECK(source.ResolveOwnedBytes(lineOneArena.size(), 1, id1).empty());
+    CHECK(source.ResolveOwned(0, 1024, id1).empty());
+    CHECK(source.ResolveOwned(lineOneArena.size(), 1, id1).empty());
 }
 
-TEST_CASE("StreamLineSource: ResolveMmapBytes resolves slices of the raw line", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
     const size_t id = source.AppendLine(R"({"msg":"hello"})", "");
 
-    CHECK(source.ResolveMmapBytes(8, 5, id) == "hello");
+    CHECK(source.ResolveSlice(8, 5, id) == "hello");
     CHECK_FALSE(source.SlicesOutliveRows());
 
     // A range past the end of the line, or a line that does not exist, gives an empty view and not a partial one.
-    CHECK(source.ResolveMmapBytes(8, 64, id).empty());
-    CHECK(source.ResolveMmapBytes(0, 1, id + 1).empty());
+    CHECK(source.ResolveSlice(8, 64, id).empty());
+    CHECK(source.ResolveSlice(0, 1, id + 1).empty());
 }
 
 TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
     const size_t id = source.AppendLine("raw", "payload");
 
     std::atomic<bool> appended{false};
@@ -114,8 +113,8 @@ TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk",
         const StreamLineSource::ReadBatch nested(&source);
         const StreamLineSource::ReadBatch none(nullptr);
 
-        CHECK(source.ResolveOwnedBytes(0, 7, id) == "payload");
-        CHECK(source.ResolveMmapBytes(0, 3, id) == "raw");
+        CHECK(source.ResolveOwned(0, 7, id) == "payload");
+        CHECK(source.ResolveSlice(0, 3, id) == "raw");
         CHECK(source.Size() == 1);
 
         writer = std::thread([&] {
@@ -133,7 +132,7 @@ TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk",
 
 TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
 
     source.AppendLine("a", "payloadA");
     source.AppendLine("b", "payloadB");
@@ -149,14 +148,14 @@ TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[StreamLineSource
     // Surviving lines still resolve correctly (raw text + owned arena).
     CHECK(source.RawLine(3) == "c");
     CHECK(source.RawLine(4) == "d");
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/3) == "payloadC");
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/4) == "payloadD");
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/3) == "payloadC");
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/4) == "payloadD");
 
     // Evicted ids no longer resolve.
     CHECK_THROWS_AS(source.RawLine(1), std::out_of_range);
     CHECK_THROWS_AS(source.RawLine(2), std::out_of_range);
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/1).empty());
-    CHECK(source.ResolveOwnedBytes(0, 8, /*lineId=*/2).empty());
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/1).empty());
+    CHECK(source.ResolveOwned(0, 8, /*lineId=*/2).empty());
 
     // New appends continue from where the counter left off.
     const size_t e = source.AppendLine("e", "");
@@ -167,7 +166,7 @@ TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[StreamLineSource
 
 TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no-op", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine("a", "");
     source.AppendLine("b", "");
 
@@ -182,7 +181,7 @@ TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no
 
 TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", "[StreamLineSource]")
 {
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine("a", "");
     source.AppendLine("b", "");
     source.AppendLine("c", "");
@@ -199,31 +198,6 @@ TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", 
     CHECK(source.RawLine(4) == "d");
 }
 
-TEST_CASE("StreamLineSource: Producer() returns the underlying BytesProducer", "[StreamLineSource]")
-{
-    auto producer = std::make_unique<InMemoryBytesProducer>("abc");
-    InMemoryBytesProducer *raw = producer.get();
-
-    StreamLineSource source(std::filesystem::path("s.log"), std::move(producer));
-
-    CHECK(source.Producer() == raw);
-
-    const auto &constSource = source;
-    CHECK(constSource.Producer() == raw);
-
-    // Round-trip a couple of producer methods through the source to
-    // confirm the wiring is live (real parser code would use this seam).
-    std::array<char, 8> buffer{};
-    CHECK(source.Producer()->Read(buffer) == 3);
-    CHECK(std::string_view(buffer.data(), 3) == "abc");
-}
-
-TEST_CASE("StreamLineSource: Producer() is null when constructed without one", "[StreamLineSource]")
-{
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
-    CHECK(source.Producer() == nullptr);
-}
-
 TEST_CASE("Retention bounds stay ordered", "[line_source]")
 {
     CHECK(loglib::MIN_RETENTION_LINES <= loglib::DEFAULT_RETENTION_LINES);
@@ -232,10 +206,10 @@ TEST_CASE("Retention bounds stay ordered", "[line_source]")
 
 TEST_CASE("StreamLineSource: OwnedMemoryBytes accounts for line text and per-line arenas", "[StreamLineSource]")
 {
-    StreamLineSource emptySource(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource emptySource(std::filesystem::path("s.log"));
     const size_t emptyBytes = loglib::internal::MemoryStats::StreamOwnedBytes(emptySource);
 
-    StreamLineSource source(std::filesystem::path("s.log"), nullptr);
+    StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine(std::string(1024, 'a'), std::string(2048, 'b'));
     source.AppendLine(std::string(512, 'c'), std::string(256, 'd'));
 

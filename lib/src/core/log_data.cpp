@@ -5,99 +5,41 @@
 
 #include <algorithm>
 #include <cassert>
-#include <iterator>
-#include <ranges>
 #include <utility>
 #include <vector>
 
 namespace loglib
 {
 
-LogData::LogData() = default;
+LogData::LogData()
+    : mEnumDictionaries(std::make_unique<EnumDictionaryRegistry>())
+{
+}
 
 LogData::LogData(std::unique_ptr<LineSource> source, std::vector<LogLine> lines, KeyIndex keys)
-    : mLines(std::move(lines)), mKeys(std::move(keys))
+    : mEnumDictionaries(std::make_unique<EnumDictionaryRegistry>()), mLines(std::move(lines)), mKeys(std::move(keys))
 {
     if (source != nullptr)
     {
-        mSources.push_back(std::move(source));
+        AddSource(std::move(source));
     }
+}
+
+LineSource &LogData::AddSource(std::unique_ptr<LineSource> source)
+{
+    assert(source != nullptr);
+    source->SetEnumDictionaries(mEnumDictionaries.get());
+    if (auto *file = dynamic_cast<FileLineSource *>(source.get()); file != nullptr)
+    {
+        mFileBeingFilled = file;
+    }
+    mSources.push_back(std::move(source));
+    return *mSources.back();
 }
 
 const std::vector<std::unique_ptr<LineSource>> &LogData::Sources() const noexcept
 {
     return mSources;
-}
-
-std::vector<std::unique_ptr<LineSource>> &LogData::Sources() noexcept
-{
-    return mSources;
-}
-
-FileLineSource *LogData::FrontFileSource() noexcept
-{
-    if (mSources.empty())
-    {
-        return nullptr;
-    }
-    return dynamic_cast<FileLineSource *>(mSources.front().get());
-}
-
-const FileLineSource *LogData::FrontFileSource() const noexcept
-{
-    if (mSources.empty())
-    {
-        return nullptr;
-    }
-    return dynamic_cast<const FileLineSource *>(mSources.front().get());
-}
-
-FileLineSource *LogData::BackFileSource() noexcept
-{
-    for (auto &source : std::views::reverse(mSources))
-    {
-        if (auto *fs = dynamic_cast<FileLineSource *>(source.get()); fs != nullptr)
-        {
-            return fs;
-        }
-    }
-    return nullptr;
-}
-
-const FileLineSource *LogData::BackFileSource() const noexcept
-{
-    for (const auto &source : std::views::reverse(mSources))
-    {
-        if (const auto *fs = dynamic_cast<const FileLineSource *>(source.get()); fs != nullptr)
-        {
-            return fs;
-        }
-    }
-    return nullptr;
-}
-
-StreamLineSource *LogData::BackStreamSource() noexcept
-{
-    for (auto &source : std::views::reverse(mSources))
-    {
-        if (auto *ss = dynamic_cast<StreamLineSource *>(source.get()); ss != nullptr)
-        {
-            return ss;
-        }
-    }
-    return nullptr;
-}
-
-const StreamLineSource *LogData::BackStreamSource() const noexcept
-{
-    for (const auto &source : std::views::reverse(mSources))
-    {
-        if (const auto *ss = dynamic_cast<const StreamLineSource *>(source.get()); ss != nullptr)
-        {
-            return ss;
-        }
-    }
-    return nullptr;
 }
 
 void LogData::EvictPrefix(size_t count)
@@ -144,8 +86,8 @@ void LogData::AppendBatch(
 
     if (!lineOffsets.empty() || !multiLineSpans.empty())
     {
-        // File batches belong to the most recently appended file source.
-        FileLineSource *fileSource = BackFileSource();
+        // File batches belong to the most recently added file source.
+        FileLineSource *fileSource = mFileBeingFilled;
         assert(fileSource != nullptr);
         if (fileSource != nullptr)
         {
@@ -159,6 +101,14 @@ void LogData::AppendBatch(
                 fileSource->RegisterMultiLineRecord(span.headerLineId, span.lastLineId);
             }
         }
+    }
+}
+
+void LogData::ReserveLineOffsets(size_t count)
+{
+    if (mFileBeingFilled != nullptr && count != 0)
+    {
+        mFileBeingFilled->ReserveLineOffsets(count);
     }
 }
 

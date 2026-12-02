@@ -141,7 +141,7 @@ TEST_CASE("EnumInference encodes a pinned Enumeration column as DictRef", "[enum
 
     const KeyId status = data.Keys().Find("status");
     REQUIRE(status != INVALID_KEY_ID);
-    const EnumDictionary *dict = inference.Dictionaries().Find(status);
+    const EnumDictionary *dict = data.EnumDictionaries().Find(status);
     REQUIRE(dict != nullptr);
     CHECK(dict->Size() == 2);
 

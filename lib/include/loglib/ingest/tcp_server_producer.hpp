@@ -106,7 +106,7 @@ public:
          * When the parser falls behind and the queue grows past it, the oldest bytes are dropped up to the next newline
          * and counted in DroppedByteCount. Zero turns the limit off.
          */
-        size_t maxQueueBytes = 16 * 1024 * 1024;
+        size_t maxQueueBytes = DEFAULT_MAX_QUEUE_BYTES;
 
         /**
          * @brief The longest line held for each client while waiting for its newline. A longer line is dropped up to

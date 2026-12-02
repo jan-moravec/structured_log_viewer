@@ -23,12 +23,12 @@ CompactLogValue CompactLogValue::MakeMonostate() noexcept
     return CompactLogValue{};
 }
 
-CompactLogValue CompactLogValue::MakeMmapSlice(uint64_t offset, uint32_t length) noexcept
+CompactLogValue CompactLogValue::MakeSlice(uint64_t offset, uint32_t length) noexcept
 {
     CompactLogValue v;
     v.payload = offset;
     v.aux = length;
-    v.tag = CompactTag::MmapSlice;
+    v.tag = CompactTag::Slice;
     return v;
 }
 
@@ -90,19 +90,19 @@ CompactLogValue CompactLogValue::MakeTimestamp(TimeStamp value) noexcept
     return v;
 }
 
-LogValue CompactLogValue::Materialise(const LineSource *source, size_t lineId, KeyId keyId) const
+LogValue CompactLogValue::ToLogValue(const LineSource *source, size_t lineId, KeyId keyId) const
 {
     switch (tag)
     {
     case CompactTag::Monostate:
         return LogValue{std::monostate{}};
-    case CompactTag::MmapSlice:
+    case CompactTag::Slice:
     {
         if (source == nullptr)
         {
             return LogValue{std::monostate{}};
         }
-        const std::string_view bytes = source->ResolveMmapBytes(payload, aux, lineId);
+        const std::string_view bytes = source->ResolveSlice(payload, aux, lineId);
         if (bytes.empty() && aux != 0)
         {
             return LogValue{std::monostate{}};
@@ -120,7 +120,7 @@ LogValue CompactLogValue::Materialise(const LineSource *source, size_t lineId, K
         {
             return LogValue{std::string{}};
         }
-        const std::string_view bytes = source->ResolveOwnedBytes(payload, aux, lineId);
+        const std::string_view bytes = source->ResolveOwned(payload, aux, lineId);
         // Copy into std::string so the caller owns the bytes (stream
         // arenas may be evicted later).
         return LogValue{std::string(bytes)};

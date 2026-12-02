@@ -203,7 +203,7 @@ bool NormalizedJsonRowWriter::AppendSlotValue(std::string &out, const LogLine &l
     {
     case CompactTag::Monostate:
         return false;
-    case CompactTag::MmapSlice:
+    case CompactTag::Slice:
     {
         const std::optional<std::string_view> bytes = line.PeekStringView(slot);
         if (!bytes.has_value())
@@ -218,7 +218,7 @@ bool NormalizedJsonRowWriter::AppendSlotValue(std::string &out, const LogLine &l
         return true;
     case CompactTag::DictRef:
     {
-        const LogValue value = slot.Materialise(line.Source(), line.LineId(), field.id);
+        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), field.id);
         const auto *text = std::get_if<std::string_view>(&value);
         if (text == nullptr)
         {

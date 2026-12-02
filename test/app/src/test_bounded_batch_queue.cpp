@@ -5,7 +5,7 @@
 
 #include "bounded_batch_queue.hpp"
 
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 
 #include <test_common/wait.hpp>
 

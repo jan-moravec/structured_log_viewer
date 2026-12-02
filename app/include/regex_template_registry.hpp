@@ -21,7 +21,7 @@
 /// `loglib::RegexTemplateCatalog` from the built-ins and the user
 /// files. The catalog is rebuilt whenever the templates are
 /// rescanned or saved. Callers pass `Catalog()` to format detection
-/// and to `loglib::AutoDetectParser`, so detection sees user
+/// and to `loglib::DetectAndParseStream`, so detection sees user
 /// templates.
 ///
 /// User files shadow built-ins by `name` (same convention as

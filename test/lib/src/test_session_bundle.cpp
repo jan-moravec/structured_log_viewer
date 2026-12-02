@@ -1,3 +1,4 @@
+#include "common.hpp"
 
 #include "parse_only.hpp"
 
@@ -9,7 +10,7 @@
 #include <loglib/ingest/decompressing_byte_source.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/table/table_loader.hpp>
@@ -158,12 +159,12 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
 [[nodiscard]] loglib::LogTable ParseTables(const std::vector<std::filesystem::path> &paths)
 {
     loglib::LogTable table;
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     for (const auto &path : paths)
     {
         loglib::OpenedFile opened = loglib::OpenFileSource(path);
         const loglib::ParseOutcome outcome =
-            loglib::ParseIntoTable(table, parser, std::move(opened.source), loglib::ParserOptionsFor(table));
+            loglib::ParseIntoTable(table, std::move(opened.source), format, loglib::ParserOptionsFor(table));
         REQUIRE(outcome.errors.empty());
     }
     loglib::FinishLoading(table);

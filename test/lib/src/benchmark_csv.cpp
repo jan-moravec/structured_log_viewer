@@ -7,9 +7,9 @@
 #include "common.hpp"
 
 #include <loglib/core/file_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
@@ -31,9 +31,9 @@ namespace
 
 // Free-function adapter (a bench::ParserStreamFn global would trip
 // bugprone-throwing-static-initialization from std::function's ctor).
-void CsvStream(FileLineSource &source, LogParseSink &sink, const ParserOptions &options)
+void CsvStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
-    CsvParser{}.Parse(source, sink, options);
+    ParseFile(source, CsvSpec(), sink, options);
 }
 
 // Derive the CSV schema by peeking one streamed record on a throwaway

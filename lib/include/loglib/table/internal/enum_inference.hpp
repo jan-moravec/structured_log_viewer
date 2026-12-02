@@ -4,7 +4,8 @@
  * While rows arrive, EnumInference watches each undecided column. A column with few distinct short values is promoted
  * to an enumeration, and its values are replaced by small ids in an EnumDictionary. A column that grows too many
  * distinct values is demoted again. It also detects level columns and caches the rank of each level for sorting.
- * LogTable owns one and drives it.
+ * LogTable owns one and drives it. The dictionaries themselves belong to the LogData, so a row can turn its ids back
+ * into text through its source.
  *
  * This is part of the table module.
  */
@@ -156,11 +157,11 @@ struct EnumColumnHealth
 [[nodiscard]] KeyId CanonicalKeyOf(const KeyIndex &keys, const Column &column);
 
 /**
- * @brief Decides which columns are enumerations and keeps the dictionaries and level cache that follow from it.
+ * @brief Decides which columns are enumerations and fills the dictionaries and level cache that follow from it.
  *
- * LogTable owns one. It owns the dictionaries, the candidate trackers, the health counts, the level rank cache and the
- * level columns waiting to move. It borrows the LogData and the layout for each pass and does not own any rows.
- * Its hot paths are plain member functions, with no per-row virtual calls.
+ * LogTable owns one. It owns the candidate trackers, the health counts, the level rank cache and the level columns
+ * waiting to move. It borrows the LogData, with its dictionary registry, and the layout for each pass, and does not own
+ * any rows. Its hot paths are plain member functions, with no per-row virtual calls.
  */
 class EnumInference
 {
@@ -170,16 +171,13 @@ public:
     EnumInference(const EnumInference &) = delete;
     EnumInference &operator=(const EnumInference &) = delete;
 
-    /**
-     * @brief Moves the state. Line sources keep pointing at the old dictionaries, so the owner must point them at the
-     * new ones afterwards.
-     */
     EnumInference(EnumInference &&) noexcept = default;
     EnumInference &operator=(EnumInference &&) noexcept = default;
 
     ~EnumInference() = default;
 
-    /** @brief Drops the dictionaries, trackers, health counts, level cache and the batch records. */
+    /** @brief Drops the trackers, health counts, level cache and the batch records. The dictionaries go with the
+     * LogData. */
     void Clear();
 
     /**
@@ -195,9 +193,6 @@ public:
     [[nodiscard]] uint16_t ValueCap() const noexcept;
     void SetValueMaxLen(uint32_t maxLen) noexcept;
     [[nodiscard]] uint32_t ValueMaxLen() const noexcept;
-
-    [[nodiscard]] EnumDictionaryRegistry &Dictionaries() noexcept;
-    [[nodiscard]] const EnumDictionaryRegistry &Dictionaries() const noexcept;
 
     /**
      * @brief Columns demoted from enumeration since the last ClearLastBatchDemotedKeys, including ones promoted and
@@ -313,7 +308,6 @@ private:
     /** @brief Asserts in debug builds and records an error: alias could not join the dictionary of canonical. */
     void ReportAliasFailure(const KeyIndex &keys, KeyId canonical, KeyId alias, const std::string &header);
 
-    EnumDictionaryRegistry mDictionaries;
     uint16_t mValueCap = DEFAULT_ENUM_VALUE_CAP;
     uint32_t mValueMaxLen = MAX_ENUM_CANDIDATE_LEN;
     std::unordered_map<KeyId, EnumCandidateTracker> mTrackers;

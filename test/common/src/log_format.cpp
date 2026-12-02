@@ -154,7 +154,7 @@ namespace
 {
 
 // Keeps `test_common` loglib-free; `[csv_parser][round_trip]` tests check
-// that `CsvParser` reads these cells back.
+// that the CSV format reads these cells back.
 bool CsvCellIsBareSafe(std::string_view value) noexcept
 {
     return std::ranges::all_of(value, [](char c) { return c != ',' && c != '"' && c != '\r' && c != '\n'; });
@@ -193,7 +193,7 @@ void AppendCsvValue(std::string &out, const LogRecord &value)
 {
     if (value.is_null())
     {
-        // Empty cell -> `CsvParser` omits it from the row.
+        // Empty cell -> the CSV format omits it from the row.
         return;
     }
     if (value.is_string())
@@ -267,7 +267,7 @@ LogFormat Csv(RecordSchema schema)
                 if (capturedSchema.empty())
                 {
                     // Headerless: walk the record's lex order. Rejected
-                    // by `CsvParser::IsValid`; real fixtures pass a schema.
+                    // by the CSV format; real fixtures pass a schema.
                     if (!record.is_object())
                     {
                         return CompactJson(record);

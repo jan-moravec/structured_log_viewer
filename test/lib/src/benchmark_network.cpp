@@ -16,9 +16,9 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/tcp_server_producer.hpp>
 #include <loglib/ingest/udp_server_producer.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -152,7 +152,7 @@ double RunOnce(const Payload &payload, Transport transport)
     LogTable table{ColumnLayout(configuration->columns)};
     table.SetDisplayTimeZone(TestTimeZone());
     table.SetDefaultSourceTimeZone(TestTimeZone());
-    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("network"), std::move(producer));
+    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("network"));
     StreamLineSource &source = *owned;
     table.BeginStreaming(std::move(owned));
 
@@ -163,7 +163,7 @@ double RunOnce(const Payload &payload, Transport transport)
     options.stopToken = stop.GetToken();
     options.columns = configuration->columns;
     options.defaultSourceTimeZone = table.DefaultSourceTimeZone();
-    std::thread parser([&] { LogfmtParser{}.Parse(source, sink, options); });
+    std::thread parser([&] { ParseStream(*producer, source, LogfmtSpec(), sink, options); });
 
     // The client connects before the timer starts.
     std::unique_ptr<test_common::TcpLogClient> tcpClient;

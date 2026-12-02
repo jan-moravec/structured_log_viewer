@@ -49,7 +49,7 @@ void EnumInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, siz
     {
         return;
     }
-    const EnumDictionary *dict = mDictionaries.Find(canonical);
+    const EnumDictionary *dict = data.EnumDictionaries().Find(canonical);
     if (dict == nullptr || dict->Size() == 0)
     {
         return;
@@ -100,7 +100,7 @@ void EnumInference::RefreshLevelRankCache(const LogData &data, const ColumnLayou
     {
         return;
     }
-    const EnumDictionary *dict = mDictionaries.Find(canonical);
+    const EnumDictionary *dict = data.EnumDictionaries().Find(canonical);
     if (dict == nullptr)
     {
         mLevelRankCache[canonical] = {};

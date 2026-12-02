@@ -15,9 +15,9 @@
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/row_batch.hpp"
 #include "loglib/parse/format_detection.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +43,7 @@ namespace loglib::fuzz
  * A row stores its strings as offsets into the source, and building a string view from them reads nothing. The sink
  * therefore folds each byte into a checksum, and ParseBytes stores the checksum where the optimizer cannot drop it.
  */
-class ReadingSink final : public LogParseSink
+class ReadingSink final : public ParseSink
 {
 public:
     KeyIndex &Keys() override
@@ -112,11 +112,11 @@ private:
 };
 
 /**
- * @brief Runs a parser over the bytes as an in-memory file and reads everything it produced.
+ * @brief Parses the bytes in the given format as an in-memory file and reads everything the parse produced.
  *
  * One worker thread and a tiny batch size keep a run reproducible while still crossing batch boundaries.
  */
-inline void ParseBytes(const LogParser &parser, const std::uint8_t *data, std::size_t size)
+inline void ParseBytes(const loglib::FormatSpec &format, const std::uint8_t *data, std::size_t size)
 {
     const std::string_view text = AsText(data, size);
     (void)loglib::DetectFormat(text);
@@ -126,7 +126,7 @@ inline void ParseBytes(const LogParser &parser, const std::uint8_t *data, std::s
     ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 64;
-    parser.Parse(*source, sink, std::move(options));
+    loglib::ParseFile(*source, format, sink, options);
 
     // A volatile store keeps the optimizer from removing the reads behind the checksum.
     static volatile std::size_t observed = 0;

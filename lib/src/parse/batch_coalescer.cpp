@@ -27,7 +27,7 @@ ParseError MakeOrphanedContinuationError(size_t firstLine, size_t lastLine)
 }
 
 BatchCoalescer::BatchCoalescer(
-    LogParseSink &sink, KeyIndex &keys, size_t flushLines, std::chrono::milliseconds flushInterval
+    ParseSink &sink, KeyIndex &keys, size_t flushLines, std::chrono::milliseconds flushInterval
 ) noexcept
     : mSink(sink),
       mKeys(keys),

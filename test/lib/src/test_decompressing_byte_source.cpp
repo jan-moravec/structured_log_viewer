@@ -4,7 +4,7 @@
 #include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/ingest/decompressing_byte_source.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -797,7 +797,7 @@ TEST_CASE("DecompressingByteSource: CodecName maps every enum value", "[Decompre
 }
 
 // Integration: compressed input -> DecompressingByteSource ->
-// ParseFile(JsonParser). Row + error counts must match the
+// ParseFile with JSON. Row + error counts must match the
 // uncompressed reference. Mirrors MainWindow's sniff + decompress +
 // FileLineSource + parse flow.
 TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[DecompressingByteSource][ParseFile]")
@@ -816,8 +816,8 @@ TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[Decompre
     const TempBinaryFile plainFile(".jsonl");
     plainFile.WriteBytes(std::vector<std::uint8_t>(jsonl.begin(), jsonl.end()));
 
-    const loglib::JsonParser parser;
-    const auto reference = loglib::ParseFile(parser, plainFile.Path());
+    const loglib::FormatSpec format = JsonSpec();
+    const auto reference = loglib::ParseFile(format, plainFile.Path());
     REQUIRE(reference.data.Lines().size() == LINE_COUNT);
     REQUIRE(reference.errors.empty());
 
@@ -828,7 +828,7 @@ TEST_CASE("DecompressingByteSource: row-count parity with ParseFile", "[Decompre
         DecompressingByteSource dbs(fixture.Path());
         REQUIRE(dbs.WasDecompressed());
 
-        const auto result = loglib::ParseFile(parser, dbs.EffectivePath());
+        const auto result = loglib::ParseFile(format, dbs.EffectivePath());
         CHECK(result.data.Lines().size() == reference.data.Lines().size());
         CHECK(result.errors.size() == reference.errors.size());
     };

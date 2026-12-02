@@ -4,9 +4,9 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -33,7 +33,7 @@ namespace
  * A sink with no Qt in it. It runs on the pipeline thread and passes each batch to another thread through a queue,
  * which is how a viewer receives rows.
  */
-class HandOffSink final : public LogParseSink
+class HandOffSink final : public ParseSink
 {
 public:
     explicit HandOffSink(KeyIndex &keys)
@@ -110,7 +110,8 @@ TEST_CASE(
                  std::to_string(i) + "\"}\n";
     }
 
-    auto source = std::make_unique<StreamLineSource>("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, 512));
+    auto producer = std::make_unique<InMemoryBytesProducer>(bytes, 512);
+    auto source = std::make_unique<StreamLineSource>("memory.log");
     StreamLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -122,7 +123,7 @@ TEST_CASE(
     std::thread pipeline([&] {
         try
         {
-            JsonParser{}.Parse(*sourcePtr, sink, ParserOptions{});
+            ParseStream(*producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
         }
         catch (...)
         {

@@ -10,7 +10,7 @@
 #pragma once
 
 #include "loglib/core/key_index.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
+#include "loglib/parse/parse_sink.hpp"
 
 #include <fmt/format.h>
 
@@ -44,7 +44,7 @@ class BatchCoalescer
 {
 public:
     BatchCoalescer(
-        LogParseSink &sink, KeyIndex &keys, size_t flushLines, std::chrono::milliseconds flushInterval
+        ParseSink &sink, KeyIndex &keys, size_t flushLines, std::chrono::milliseconds flushInterval
     ) noexcept;
 
     BatchCoalescer(const BatchCoalescer &) = delete;
@@ -123,7 +123,7 @@ public:
 private:
     /** Sends a batch to the sink and remembers whether the sink threw. */
     void SendBatch(RowBatch batch);
-    LogParseSink &mSink;
+    ParseSink &mSink;
     KeyIndex &mKeys;
     RowBatch mPending;
     bool mPrimed = false;

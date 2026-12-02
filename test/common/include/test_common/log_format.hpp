@@ -31,7 +31,7 @@ struct LogFormat
 };
 
 // JSON Lines: one compact JSON object per line. Lossless round-trip
-// through `loglib::JsonParser`.
+// through the JSON format.
 LogFormat JsonLines();
 
 // logfmt (Heroku / `kr/logfmt` flavour): whitespace-separated `key=value`
@@ -51,7 +51,7 @@ LogFormat Logfmt();
 //
 // Lossy: nested arrays/objects emit as a quoted compact-JSON cell.
 // Bools / numbers emit bare. Null and missing keys render as the
-// empty cell (which `CsvParser` then omits from the row).
+// empty cell (which the CSV format then omits from the row).
 //
 // An empty @p schema produces a headerless CSV-shaped stream walked
 // in the record's lex order; real fixtures should pass a schema.

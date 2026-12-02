@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/json_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
 
 #include "loglib/parse/format_detection.hpp"
 
@@ -10,7 +10,7 @@
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
 #include <date/date.h>
@@ -114,7 +114,7 @@ void InsertSorted(std::vector<loglib::CompactLogValue> &out, KeyId id, loglib::C
 }
 
 /**
- * Turns a string into a compact value. Text that lies inside the mapped file becomes a MmapSlice value with no copy.
+ * Turns a string into a compact value. Text that lies inside the mapped file becomes a Slice value with no copy.
  * Other text is appended to ownedArena and becomes an OwnedString value.
  */
 loglib::CompactLogValue MakeStringCompact(
@@ -124,7 +124,7 @@ loglib::CompactLogValue MakeStringCompact(
     if (sv.data() >= fileBegin && sv.data() + sv.size() <= fileBegin + fileSize)
     {
         const auto offset = static_cast<uint64_t>(sv.data() - fileBegin);
-        return loglib::CompactLogValue::MakeMmapSlice(offset, static_cast<uint32_t>(sv.size()));
+        return loglib::CompactLogValue::MakeSlice(offset, static_cast<uint32_t>(sv.size()));
     }
     const uint64_t offset = ownedArena.size();
     ownedArena.append(sv.data(), sv.size());
@@ -617,13 +617,19 @@ static_assert(internal::LineDecoder<JsonLineDecoder>, "JsonLineDecoder must sati
 
 } // namespace
 
-void JsonParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void internal::ParseJsonStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead
+)
 {
     JsonLineDecoder decoder;
-    internal::RunStreamingParseLoop(source, decoder, sink, options);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void JsonParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
+void internal::ParseJsonFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     internal::RunStaticParserPipeline<JsonLineDecoder>(source, sink, options, [] { return JsonLineDecoder{}; });
 }

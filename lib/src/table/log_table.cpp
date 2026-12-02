@@ -114,43 +114,9 @@ LogTable::LogTable(ColumnLayout layout)
     mLayout.SetColumns(std::vector<Column>(mLayout.Columns()));
 }
 
-// NOLINTNEXTLINE(bugprone-exception-escape)
-LogTable::LogTable(LogTable &&other) noexcept
-    : mData(std::move(other.mData)),
-      mLayout(std::move(other.mLayout)),
-      mDisplayTimeZone(std::move(other.mDisplayTimeZone)),
-      mDefaultSourceTimeZone(std::move(other.mDefaultSourceTimeZone)),
-      mReferenceTime(other.mReferenceTime),
-      mReferenceTimeFixed(other.mReferenceTimeFixed),
-      mClock(std::move(other.mClock)),
-      mLiveSource(other.mLiveSource),
-      mColumnKeyIds(std::move(other.mColumnKeyIds)),
-      mTableConvertedTimeKeys(std::move(other.mTableConvertedTimeKeys)),
-      mEnum(std::make_unique<internal::EnumInference>(std::move(*other.mEnum)))
-{
-    RewireSourceRegistries();
-}
+LogTable::LogTable(LogTable &&other) noexcept = default;
 
-LogTable &LogTable::operator=(LogTable &&other) noexcept
-{
-    if (this == &other)
-    {
-        return *this;
-    }
-    mData = std::move(other.mData);
-    mLayout = std::move(other.mLayout);
-    mDisplayTimeZone = std::move(other.mDisplayTimeZone);
-    mDefaultSourceTimeZone = std::move(other.mDefaultSourceTimeZone);
-    mReferenceTime = other.mReferenceTime;
-    mReferenceTimeFixed = other.mReferenceTimeFixed;
-    mClock = std::move(other.mClock);
-    mLiveSource = other.mLiveSource;
-    mColumnKeyIds = std::move(other.mColumnKeyIds);
-    mTableConvertedTimeKeys = std::move(other.mTableConvertedTimeKeys);
-    *mEnum = std::move(*other.mEnum);
-    RewireSourceRegistries();
-    return *this;
-}
+LogTable &LogTable::operator=(LogTable &&other) noexcept = default;
 
 LogTable::~LogTable() = default;
 
@@ -173,7 +139,7 @@ void LogTable::OnConfigurationReloaded()
 void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
 {
     mEnum->BeginStreaming();
-    mLiveSource = source && source->SupportsEviction();
+    mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
     if (!mReferenceTimeFixed)
     {
         mReferenceTime = ReadClock();
@@ -189,7 +155,6 @@ void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
         mData = LogData{};
     }
 
-    RewireSourceRegistries();
     mTableConvertedTimeKeys.clear();
     mEnum->RefreshSnapshot(mData, mLayout);
     RefreshColumnKeyIds();
@@ -203,8 +168,7 @@ void LogTable::AppendStreaming(std::unique_ptr<LineSource> source)
         return;
     }
 
-    source->SetEnumDictionaries(&mEnum->Dictionaries());
-    mData.Sources().push_back(std::move(source));
+    mData.AddSource(std::move(source));
 }
 
 namespace
@@ -264,7 +228,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             {
                 continue;
             }
-            const EnumDictionary *dictionary = mEnum->Dictionaries().Find(key);
+            const EnumDictionary *dictionary = mData.EnumDictionaries().Find(key);
             if (dictionary == nullptr)
             {
                 continue;
@@ -411,7 +375,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
     std::vector<size_t> demotedColumns;
     for (const EnumColumnSnapshot &entry : enumSnapshot)
     {
-        const EnumDictionary *dictionary = anyDemotion ? mEnum->Dictionaries().Find(entry.key) : entry.dictionary;
+        const EnumDictionary *dictionary = anyDemotion ? mData.EnumDictionaries().Find(entry.key) : entry.dictionary;
         if (dictionary == nullptr)
         {
             EnumColumnEvent event{.column = entry.column, .change = EnumColumnChange::Demoted};
@@ -509,14 +473,7 @@ void LogTable::MoveColumn(size_t srcIndex, size_t destIndex)
 
 void LogTable::ReserveLineOffsets(size_t count)
 {
-    if (count == 0)
-    {
-        return;
-    }
-    if (FileLineSource *fileSource = mData.FrontFileSource(); fileSource != nullptr)
-    {
-        fileSource->ReserveLineOffsets(count);
-    }
+    mData.ReserveLineOffsets(count);
 }
 
 std::string LogTable::GetHeader(size_t column) const
@@ -615,10 +572,10 @@ std::string_view LogTable::GetValueOrFormatted(size_t row, size_t column, std::s
         {
             continue;
         }
-        if (slot->tag == CompactTag::MmapSlice || slot->tag == CompactTag::OwnedString)
+        if (slot->tag == CompactTag::Slice || slot->tag == CompactTag::OwnedString)
         {
             const std::optional<std::string_view> bytes = line.PeekStringView(*slot);
-            if (slot->tag == CompactTag::MmapSlice)
+            if (slot->tag == CompactTag::Slice)
             {
                 if (!bytes.has_value())
                 {
@@ -635,7 +592,7 @@ std::string_view LogTable::GetValueOrFormatted(size_t row, size_t column, std::s
             buffer.assign(*bytes);
             return buffer;
         }
-        const LogValue value = slot->Materialise(line.Source(), line.LineId(), id);
+        const LogValue value = slot->ToLogValue(line.Source(), line.LineId(), id);
         if (std::holds_alternative<std::monostate>(value))
         {
             continue;
@@ -656,18 +613,30 @@ size_t LogTable::RowCount() const
     return mData.Lines().size();
 }
 
-BytesProducer *LogTable::LiveProducer() noexcept
-{
-    if (StreamLineSource *streamSource = mData.BackStreamSource(); streamSource != nullptr)
-    {
-        return streamSource->Producer();
-    }
-    return nullptr;
-}
-
 const LogData &LogTable::Data() const noexcept
 {
     return mData;
+}
+
+LogTable::StreamReadScope::~StreamReadScope()
+{
+    while (!mBatches.empty())
+    {
+        mBatches.pop_back();
+    }
+}
+
+LogTable::StreamReadScope LogTable::LockStreamsForReading() const
+{
+    StreamReadScope scope;
+    for (const auto &source : mData.Sources())
+    {
+        if (const auto *stream = dynamic_cast<const StreamLineSource *>(source.get()); stream != nullptr)
+        {
+            scope.mBatches.push_back(std::make_unique<StreamLineSource::ReadBatch>(stream));
+        }
+    }
+    return scope;
 }
 
 void LogTable::EvictPrefixRows(size_t count)
@@ -685,7 +654,7 @@ void LogTable::EvictPrefixRows(size_t count)
     for (size_t row = 0; row < evicted; ++row)
     {
         LineSource *source = lines[row].Source();
-        if (source == nullptr || !source->SupportsEviction())
+        if (source == nullptr)
         {
             continue;
         }
@@ -701,9 +670,13 @@ void LogTable::EvictPrefixRows(size_t count)
     }
 
     mData.EvictPrefix(evicted);
+    // Only streams keep lines in memory and evict them. A file keeps its mapping for as long as it lives.
     for (const auto &[source, lineId] : lastEvicted)
     {
-        source->EvictBefore(lineId + 1);
+        if (auto *stream = dynamic_cast<StreamLineSource *>(source); stream != nullptr)
+        {
+            stream->EvictBefore(lineId + 1);
+        }
     }
 }
 
@@ -778,20 +751,9 @@ void LogTable::RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKey
     internal::RefreshColumnKeyIdsForKeys(mColumnKeyIds, mLayout, mData.Keys(), newKeys);
 }
 
-void LogTable::RewireSourceRegistries()
-{
-    for (auto &source : mData.Sources())
-    {
-        if (source != nullptr)
-        {
-            source->SetEnumDictionaries(&mEnum->Dictionaries());
-        }
-    }
-}
-
 const EnumDictionaryRegistry &LogTable::EnumDictionaries() const noexcept
 {
-    return mEnum->Dictionaries();
+    return mData.EnumDictionaries();
 }
 
 void LogTable::SetEnumValueCap(uint16_t cap) noexcept
@@ -852,7 +814,7 @@ LogTable::EnumColumnLookup LogTable::ResolveEnumColumn(size_t columnIndex) const
     {
         return {};
     }
-    return {.canonicalKey = canonicalKey, .dictionary = mEnum->Dictionaries().Find(canonicalKey)};
+    return {.canonicalKey = canonicalKey, .dictionary = mData.EnumDictionaries().Find(canonicalKey)};
 }
 
 LogTable::ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
@@ -1023,7 +985,7 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
         {
             break;
         }
-        if (mEnum->Dictionaries().Find(canonical) != nullptr)
+        if (mData.EnumDictionaries().Find(canonical) != nullptr)
         {
             const auto targetType = column.type;
             mLayout.SetColumnType(columnIndex, ColumnType::Enumeration);

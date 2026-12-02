@@ -13,7 +13,7 @@
 #include <loglib/ingest/decompressing_byte_source.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_format.hpp>

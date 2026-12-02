@@ -15,9 +15,8 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_generator.hpp>
@@ -49,11 +48,11 @@ namespace bench
 namespace
 {
 
-// JsonParser::Parse adapter for RegisterStreaming. A free function rather than a ParserStreamFn global
+// ParseStream adapter for RegisterStreaming. A free function rather than a ParserStreamFn global
 // to avoid bugprone-throwing-static-initialization (the std::function ctor is not noexcept).
-void JsonStream(FileLineSource &source, LogParseSink &sink, const ParserOptions &options)
+void JsonStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
-    JsonParser{}.Parse(source, sink, options);
+    ParseFile(source, JsonSpec(), sink, options);
 }
 
 constexpr std::size_t SMALL_FILE_RECORDS = 10'000;
@@ -87,8 +86,6 @@ struct ParsedInput
     ParseResult result;
     std::array<KeyId, 5> keyIds{};
     KeyId levelKey = INVALID_KEY_ID;
-    // Only the DictRef input fills this: the registry the rewritten level values refer to.
-    EnumDictionaryRegistry registry;
 };
 
 std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileName)
@@ -97,7 +94,7 @@ std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileN
     input->file = std::make_unique<TestStructuredLogFile>(
         GenerateRandomLogRecords(records), test_common::JsonLines(), test_common::RecordSchema{}, fileName
     );
-    input->result = ParseFile(JsonParser{}, input->file->GetFilePath());
+    input->result = ParseFile(JsonSpec(), input->file->GetFilePath());
     if (!input->result.errors.empty() || input->result.data.Lines().size() != input->file->RecordCount())
     {
         throw std::runtime_error("the JSON fixture did not parse");
@@ -120,7 +117,7 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
 {
     auto input = ParseFixture(SMALL_FILE_RECORDS, "bench_json_dictref.jsonl");
     LogData &data = input->result.data;
-    EnumDictionary &dict = input->registry.GetOrInsert(input->levelKey);
+    EnumDictionary &dict = data.EnumDictionaries().GetOrInsert(input->levelKey);
     std::vector<std::pair<std::size_t, EnumValueId>> rowDictRefs;
     rowDictRefs.reserve(data.Lines().size());
     for (std::size_t i = 0; i < data.Lines().size(); ++i)
@@ -135,10 +132,6 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
             }
         }
     }
-    for (auto &source : data.Sources())
-    {
-        source->SetEnumDictionaries(&input->registry);
-    }
     for (auto &[rowIdx, vid] : rowDictRefs)
     {
         *data.Lines()[rowIdx].FindCompactMutable(input->levelKey) =
@@ -148,7 +141,7 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
 }
 
 // Asks for a stop after the first batch and records when the parse reports it was cancelled.
-struct LatencySink : LogParseSink
+struct LatencySink : ParseSink
 {
     KeyIndex keys;
     loglib::StopSource stop;
@@ -228,7 +221,7 @@ void RunLookupBenchmark(benchmark::State &state, std::span<const LogLine> lines,
 // Rows that came from a StreamLineSource. Their strings sit in the source, behind its lock, and not in a mapped file.
 struct StreamRows
 {
-    StreamLineSource source{std::filesystem::path("bench_stream_rows"), nullptr};
+    StreamLineSource source{std::filesystem::path("bench_stream_rows")};
     std::vector<LogLine> lines;
     std::array<KeyId, 5> keyIds{};
 };
@@ -342,21 +335,21 @@ void RegisterAllocationBenchmark()
     RegisterSmall("Allocation footprint and string_view fast-path fraction", [input](benchmark::State &state) {
         const LogData &data = input->Get().result.data;
         std::size_t totalValues = 0;
-        std::size_t mmapSliceValues = 0;
+        std::size_t sliceValues = 0;
         std::size_t ownedStringValues = 0;
         std::size_t dictRefValues = 0;
         for (const auto _ : state)
         {
-            totalValues = mmapSliceValues = ownedStringValues = dictRefValues = 0;
+            totalValues = sliceValues = ownedStringValues = dictRefValues = 0;
             for (const LogLine &line : data.Lines())
             {
                 for (std::size_t i = 0; i < data.Keys().Size(); ++i)
                 {
                     const auto id = static_cast<KeyId>(i);
                     const CompactLogValue *compact = line.FindCompact(id);
-                    if (compact != nullptr && compact->tag == CompactTag::MmapSlice)
+                    if (compact != nullptr && compact->tag == CompactTag::Slice)
                     {
-                        ++mmapSliceValues;
+                        ++sliceValues;
                         ++totalValues;
                     }
                     else if (compact != nullptr && compact->tag == CompactTag::OwnedString)
@@ -377,19 +370,19 @@ void RegisterAllocationBenchmark()
             }
             benchmark::DoNotOptimize(totalValues);
         }
-        if (mmapSliceValues == 0)
+        if (sliceValues == 0)
         {
             Fail(state, "no value took the string_view fast path");
             return;
         }
-        const std::size_t totalStringValues = mmapSliceValues + ownedStringValues + dictRefValues;
+        const std::size_t totalStringValues = sliceValues + ownedStringValues + dictRefValues;
         state.counters["lines"] = static_cast<double>(data.Lines().size());
         state.counters["values"] = static_cast<double>(totalValues);
-        state.counters["MmapSlice"] = static_cast<double>(mmapSliceValues);
+        state.counters["Slice"] = static_cast<double>(sliceValues);
         state.counters["OwnedString"] = static_cast<double>(ownedStringValues);
         state.counters["DictRef"] = static_cast<double>(dictRefValues);
         state.counters["fast_path_fraction_pct"] =
-            100.0 * static_cast<double>(mmapSliceValues) / static_cast<double>(totalStringValues);
+            100.0 * static_cast<double>(sliceValues) / static_cast<double>(totalStringValues);
         // One vector heap allocation per line (the compact-pair vector), plus zero per owned string: those are
         // coalesced in the FileLineSource arena after the stream.
         state.counters["allocation_upper_bound"] = static_cast<double>(data.Lines().size());
@@ -431,7 +424,7 @@ void RegisterEnumBenchmark()
             ParserOptions opts;
             opts.columns = fixture.configuration->columns;
             opts.defaultSourceTimeZone = run.table->DefaultSourceTimeZone();
-            JsonParser{}.Parse(*parseSource, sink, opts);
+            ParseFile(*parseSource, JsonSpec(), sink, opts);
         }
 
         const loglib::LogTable &table = *run.table;
@@ -467,7 +460,7 @@ void RegisterEnumBenchmark()
     });
 }
 
-// Synchronous-Parse coverage for BufferingSink (the sink behind the loglib::ParseFile(parser, path) free helper,
+// Synchronous-Parse coverage for BufferingSink (the sink behind the ParseFile(format, path) test helper,
 // used by tests and any non-GUI caller that wants a one-shot LogData). Small fixture because the synchronous path is
 // not the GUI hot path -- the large and wide streams cover that.
 void RegisterSyncBenchmark()
@@ -485,12 +478,12 @@ void RegisterSyncBenchmark()
     });
     RegisterSmall("Parse 10'000 JSON log entries (sync)", [input](benchmark::State &state) {
         const SyncInput &fixture = input->Get();
-        const JsonParser parser;
+        const loglib::FormatSpec format = JsonSpec();
         std::size_t lines = 0;
         std::size_t errors = 0;
         for (const auto _ : state)
         {
-            ParseResult result = ParseFile(parser, fixture.file->GetFilePath());
+            ParseResult result = ParseFile(format, fixture.file->GetFilePath());
             lines = result.data.Lines().size();
             errors = result.errors.size();
             benchmark::DoNotOptimize(result);
@@ -529,14 +522,14 @@ void RegisterCancellationBenchmark()
             return input;
         },
         [](CancellationInput &input, benchmark::State &state, bool first) {
-            const JsonParser parser;
+            const loglib::FormatSpec format = JsonSpec();
             // Returns the gap in seconds, or a negative number when the parse was not cancelled.
             const auto cancelOnce = [&] {
                 FileLineSource source(input.file->GetFilePath());
                 LatencySink sink;
                 ParserOptions opts;
                 opts.stopToken = sink.stop.GetToken();
-                parser.Parse(source, sink, opts);
+                ParseFile(source, format, sink, opts);
                 if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
                 {
                     return -1.0;

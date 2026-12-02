@@ -47,12 +47,9 @@
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/query/column_projection.hpp>
 #include <loglib/query/filter_compile.hpp>
@@ -128,6 +125,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <system_error>
 #include <unordered_set>
@@ -555,7 +553,6 @@ QString FormatTzdataNotFoundMessage(const std::vector<std::filesystem::path> &se
 // Shared format detection keeps file, stdin, and network opens
 // consistent.
 using loglib::FormatSpec;
-using loglib::MakeParser;
 
 /// The templates detection tries: the registry's when there is one, otherwise the built-in ones.
 const loglib::RegexTemplateCatalog &CatalogOf(const RegexTemplateRegistry *registry)
@@ -4451,10 +4448,18 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
             // Line numbers restart in every file, so a static session names the file the errors came from. A live
             // session's errors are not tied to one source.
             QString source;
-            if (const loglib::FileLineSource *file = model->Table().Data().BackFileSource();
-                file != nullptr && origin->SessionMode() == SessionMode::Static)
+            if (origin->SessionMode() == SessionMode::Static)
             {
-                source = logapp::FsPathToQString(file->Path());
+                // The file loaded last is the one whose errors these are.
+                const auto &sources = model->Table().Data().Sources();
+                for (const auto &candidate : std::views::reverse(sources))
+                {
+                    if (dynamic_cast<const loglib::FileLineSource *>(candidate.get()) != nullptr)
+                    {
+                        source = logapp::FsPathToQString(candidate->Path());
+                        break;
+                    }
+                }
             }
             ShowParsedErrors(title, thisFileErrors, origin, source);
         }
@@ -4728,15 +4733,12 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
     // decompressed) path so the sniff sees the actual bytes.
     // `origin->MutableCurrentSource()` still stores the first file's session-level format.
     const FormatSpec detectedPerFile = DetectFileFormat(effectivePath, CatalogOf(mRegexTemplateRegistry));
-    std::shared_ptr<loglib::LogParser> parser = MakeParser(detectedPerFile);
 
-    // False positive: `parseCallable` is moved into the model and invoked.
-    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-    auto parseCallable = [sink, fileSourcePtr, options = std::move(options), parser = std::move(parser)](
+    auto parseCallable = [sink, fileSourcePtr, options = std::move(options), format = detectedPerFile](
                              const loglib::StopToken &stopToken
                          ) mutable {
         options.stopToken = stopToken;
-        parser->Parse(*fileSourcePtr, *sink, options);
+        loglib::ParseFile(*fileSourcePtr, format, *sink, options);
     };
 
     if (isFirstFileInSession)
@@ -6361,11 +6363,15 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
 
-    // Wrap the producer in a `StreamLineSource` so each `LogLine` can
-    // resolve its bytes via `LineSource::RawLine` later.
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath, std::move(source));
-    auto parserFactory = [spec = FormatSpecOf(currentSource)] { return MakeParser(spec); };
-    mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+    // The `StreamLineSource` keeps each line so a `LogLine` can resolve
+    // its bytes later; the model keeps the producer the worker reads.
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
+    mModel->BeginStreaming(
+        std::shared_ptr<loglib::BytesProducer>(std::move(source)),
+        std::move(streamSource),
+        std::move(options),
+        FormatSpecOf(currentSource)
+    );
 }
 
 void MainWindow::ContinueLiveTailAfterPrefix()
@@ -6492,16 +6498,17 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
 
     loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone);
 
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath, std::move(producer));
-    auto parserFactory = [spec = FormatSpecOf(currentSource)] { return MakeParser(spec); };
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
+    std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
+    const FormatSpec format = FormatSpecOf(currentSource);
     // The rescue path may have no initialized stream to append to.
     if (model->IsStreamingActive() || model->rowCount() > 0)
     {
-        model->AppendStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+        model->AppendStreaming(std::move(sharedProducer), std::move(streamSource), std::move(options), format);
     }
     else
     {
-        model->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+        model->BeginStreaming(std::move(sharedProducer), std::move(streamSource), std::move(options), format);
     }
     // Apply the captured cap after either streaming path is armed.
     if (retention > 0)
@@ -6647,12 +6654,15 @@ void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProduc
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
 
-    auto streamSource =
-        std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName), std::move(producer));
-    // Give the peeked bytes back to the source so the stream is delivered in full (peek + subsequent bytes).
-    streamSource->UnreadBytes(std::move(peek));
-    auto parserFactory = [detected] { return loglib::MakeParser(detected); };
-    mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
+    // The peeked bytes go first, so the stream is parsed in full (peek + subsequent bytes).
+    mModel->BeginStreaming(
+        std::shared_ptr<loglib::BytesProducer>(std::move(producer)),
+        std::move(streamSource),
+        std::move(options),
+        detected,
+        std::move(peek)
+    );
 
     // Explain the Recent Sessions exclusion.
     statusBar()->showMessage(
@@ -6777,7 +6787,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     // Both arrays populated so the parallel-array invariant holds.
     //
     // AutoDetect is session-only. Keep `Json` in the source metadata
-    // until `AutoDetectParser` resolves the stream.
+    // until detection resolves the stream.
     const bool autoDetect = cfg.format == NetworkStreamDialog::Format::AutoDetect;
     const loglib::LogFormat dialogFormat = [&] {
         switch (cfg.format)
@@ -6821,26 +6831,37 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
 
     // Network streams have no real filesystem path; the producer's
     // display string serves as the LineSource's opaque identity.
-    auto streamSource =
-        std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName), std::move(producer));
-    // Auto-detect peeks and replays initial bytes; manual formats
-    // keep their pinned parser factory.
+    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
+    std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
+    // Auto-detect peeks and replays initial bytes, and the session saves the
+    // format it finds; manual formats keep their pinned spec.
     if (autoDetect)
     {
-        auto parserFactory = [catalog = CatalogOf(mRegexTemplateRegistry)] -> std::unique_ptr<loglib::LogParser> {
-            return std::make_unique<loglib::AutoDetectParser>(
-                loglib::PROBE_BYTES_BUDGET,
-                loglib::AutoDetectParser::DEFAULT_PEEK_TIMEOUT,
-                /*logfmtMultiline=*/true,
-                catalog
-            );
-        };
-        mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+        connect(
+            mModel,
+            &LogModel::streamFormatDetected,
+            mSession,
+            [session = QPointer<LogSession>(mSession)](const loglib::FormatSpec &detected) {
+                if (session && session->CurrentSource().has_value())
+                {
+                    session->MutableCurrentSource()->format = detected;
+                }
+            },
+            Qt::SingleShotConnection
+        );
+        mModel->BeginStreaming(
+            std::move(sharedProducer),
+            std::move(streamSource),
+            std::move(options),
+            std::nullopt,
+            std::string{},
+            loglib::StreamDetection{.templates = CatalogOf(mRegexTemplateRegistry)}
+        );
         return;
     }
-    const auto &currentSource = mSession->CurrentSource();
-    auto parserFactory = [spec = FormatSpecOf(currentSource)] { return MakeParser(spec); };
-    mModel->BeginStreaming(std::move(streamSource), std::move(options), std::move(parserFactory));
+    mModel->BeginStreaming(
+        std::move(sharedProducer), std::move(streamSource), std::move(options), FormatSpecOf(mSession->CurrentSource())
+    );
 }
 
 void MainWindow::TogglePauseStream(bool paused)
@@ -7268,8 +7289,7 @@ std::size_t MainWindow::NetworkDroppedBytes(const LogSession *session)
     {
         return 0;
     }
-    const loglib::StreamLineSource *stream = session->Model()->Table().Data().BackStreamSource();
-    return stream != nullptr ? stream->DroppedByteCount() : 0;
+    return session->Model()->DroppedByteCount();
 }
 
 void MainWindow::UpdateStreamingStatus()

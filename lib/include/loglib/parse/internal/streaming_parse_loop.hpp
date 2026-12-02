@@ -18,7 +18,7 @@
 #include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/parse_runtime.hpp"
 #include "loglib/parse/internal/record_assembler.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
@@ -61,7 +61,7 @@ constexpr size_t STREAMING_READ_BUFFER_SIZE = 64 * 1024;
  * @brief Turns the string values that appear in the stored raw line into slices of it.
  *
  * A stream row keeps its raw line, so a value that is a substring of that line need not be stored a second time. Each
- * such OwnedString field becomes a MmapSlice field that the stream source resolves against the raw line. Values that
+ * such OwnedString field becomes a Slice field that the stream source resolves against the raw line. Values that
  * are not in the line, such as decoded escapes or text added from continuation lines, stay owned, and ownedArena is
  * rebuilt to hold only those.
  */
@@ -75,13 +75,15 @@ void SliceValuesOfRawLine(std::vector<CompactLogValue> &values, std::string &own
  */
 template <LineDecoder Decoder>
 void RunStreamingParseLoopBody(
+    BytesProducer &producer,
     StreamLineSource &source,
     Decoder &decoder,
-    LogParseSink &sink,
+    ParseSink &sink,
     const ParserOptions &options,
     BatchCoalescer &coalescer,
     size_t &nextLineNumber,
-    std::span<const KeyId> declaredKeys
+    std::span<const KeyId> declaredKeys,
+    std::string readAhead
 )
 {
     KeyIndex &keys = sink.Keys();
@@ -96,15 +98,6 @@ void RunStreamingParseLoopBody(
     const std::span<const TimeColumnSpec> timeColumnsSpan(timeColumns);
     coalescer.SetConvertedTimeKeys(ConvertedTimeKeys(timeColumnsSpan));
 
-    BytesProducer *producer = source.Producer();
-    if (producer == nullptr)
-    {
-        // No producer (e.g. unit tests driving AppendLine directly).
-        // Honour the sink contract with one empty terminal batch.
-        coalescer.Finish(0, false);
-        return;
-    }
-
     const StopToken stopToken = options.stopToken;
 
     WorkerScratch promoteScratch;
@@ -113,9 +106,9 @@ void RunStreamingParseLoopBody(
     // How many automatic time keys the coalescer was told about.
     size_t announcedTimeKeys = 0;
 
-    // Bytes that an earlier stage, such as format detection, read from the producer and gave back to the source. They
-    // come before anything the producer delivers now.
-    std::string carry = source.TakeUnreadBytes();
+    // Bytes that an earlier stage, such as format detection, read from the producer already. They come before anything
+    // the producer delivers now.
+    std::string carry = std::move(readAhead);
     std::vector<char> readBuffer(STREAMING_READ_BUFFER_SIZE);
     // Bytes of carry already searched for a newline.
     size_t carrySearched = 0;
@@ -396,14 +389,14 @@ void RunStreamingParseLoopBody(
                 break;
             }
 
-            const size_t read = producer->Read(std::span<char>(readBuffer.data(), readBuffer.size()));
+            const size_t read = producer.Read(std::span<char>(readBuffer.data(), readBuffer.size()));
             if (read != 0)
             {
                 carry.append(readBuffer.data(), read);
             }
             else
             {
-                if (producer->IsClosed())
+                if (producer.IsClosed())
                 {
                     reachedEof = true;
                 }
@@ -420,7 +413,7 @@ void RunStreamingParseLoopBody(
                     }
                     announceSeenKeys();
                     coalescer.TryFlush(false, nextLineNumber - 1);
-                    producer->WaitForBytes(STREAMING_BATCH_FLUSH_INTERVAL);
+                    producer.WaitForBytes(STREAMING_BATCH_FLUSH_INTERVAL);
                     continue;
                 }
             }
@@ -465,9 +458,10 @@ void RunStreamingParseLoopBody(
 /**
  * @brief Parses a live stream line by line for any format.
  *
- * The loop reads lines from source.Producer() and hands each non-blank line to the decoder, which must satisfy
- * LineDecoder. It stores the raw text and the decoded strings in the source and puts the rows into batches,
- * which are sent on after STREAMING_BATCH_FLUSH_LINES lines or STREAMING_BATCH_FLUSH_INTERVAL.
+ * The loop parses readAhead first, the bytes an earlier stage such as format detection already took from the producer,
+ * and then reads from the producer. It hands each non-blank line to the decoder, which must satisfy LineDecoder. It
+ * stores the raw text and the decoded strings in the source and puts the rows into batches, which are sent on after
+ * STREAMING_BATCH_FLUSH_LINES lines or STREAMING_BATCH_FLUSH_INTERVAL.
  *
  * It runs on one thread, because a stream delivers thousands of lines per second and a thread pool would not pay off.
  * The source is changed on the parser thread and read by other threads at the same time, and the mutex and deque
@@ -486,10 +480,12 @@ void RunStreamingParseLoopBody(
  */
 template <LineDecoder Decoder>
 void RunStreamingParseLoop(
+    BytesProducer &producer,
     StreamLineSource &source,
     Decoder &decoder,
-    LogParseSink &sink,
+    ParseSink &sink,
     const ParserOptions &options,
+    std::string readAhead = {},
     std::span<const KeyId> declaredKeys = {}
 )
 {
@@ -501,7 +497,9 @@ void RunStreamingParseLoop(
 
     try
     {
-        RunStreamingParseLoopBody(source, decoder, sink, options, coalescer, nextLineNumber, declaredKeys);
+        RunStreamingParseLoopBody(
+            producer, source, decoder, sink, options, coalescer, nextLineNumber, declaredKeys, std::move(readAhead)
+        );
     }
     catch (...)
     {

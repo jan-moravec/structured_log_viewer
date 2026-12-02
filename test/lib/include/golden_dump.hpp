@@ -21,8 +21,8 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
 #include <chrono>
@@ -86,7 +86,7 @@ struct ParseDump
     {
     case loglib::CompactTag::Monostate:
         return "null";
-    case loglib::CompactTag::MmapSlice:
+    case loglib::CompactTag::Slice:
         return "slice";
     case loglib::CompactTag::OwnedString:
         return "owned";
@@ -141,7 +141,7 @@ struct ParseDump
 }
 
 /** @brief A sink that keeps what every batch holds, in order, as text. */
-class DumpSink final : public loglib::LogParseSink
+class DumpSink final : public loglib::ParseSink
 {
 public:
     loglib::KeyIndex &Keys() override
@@ -246,7 +246,7 @@ private:
 
 /** @brief Parses bytes through the file pipeline and returns the dump. */
 [[nodiscard]] inline std::string DumpFileParse(
-    const loglib::LogParser &parser,
+    const loglib::FormatSpec &format,
     const std::string &bytes,
     const std::vector<std::string> &timeKeys,
     unsigned threads,
@@ -257,21 +257,22 @@ private:
     file.Write(bytes);
     const std::unique_ptr<loglib::FileLineSource> source = std::make_unique<loglib::FileLineSource>(file.GetFilePath());
     DumpSink sink;
-    parser.Parse(*source, sink, DumpOptions(timeKeys, threads, batchBytes));
+    ParseFile(*source, format, sink, DumpOptions(timeKeys, threads, batchBytes));
     return sink.Text();
 }
 
 /** @brief Parses bytes through the live-stream loop, read in chunks of chunkBytes, and returns the dump. */
 [[nodiscard]] inline std::string DumpStreamParse(
-    const loglib::LogParser &parser,
+    const loglib::FormatSpec &format,
     const std::string &bytes,
     const std::vector<std::string> &timeKeys,
     size_t chunkBytes
 )
 {
-    loglib::StreamLineSource source("memory.log", std::make_unique<InMemoryBytesProducer>(bytes, chunkBytes));
+    InMemoryBytesProducer producer(bytes, chunkBytes);
+    loglib::StreamLineSource source("memory.log");
     DumpSink sink;
-    parser.Parse(source, sink, DumpOptions(timeKeys, 0, 0));
+    ParseStream(producer, source, format, sink, DumpOptions(timeKeys, 0, 0));
     return sink.Text();
 }
 

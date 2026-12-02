@@ -50,11 +50,9 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/support/theme.hpp>
@@ -198,13 +196,13 @@ private slots:
 
         const std::filesystem::path filePath(fixture.Path().toStdString());
         auto source = std::make_unique<loglib::TailingBytesProducer>(filePath, /*retentionLines=*/1000, sourceOptions);
-        auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath, std::move(source));
+        auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
 
         const loglib::ParserOptions options;
         // Don't pass a configuration; the auto-promote heuristics aren't the
         // focus of this test. The model's `BeginStreaming(StreamLineSource)`
         // overrides `options.stopToken` with the sink's freshly-armed token.
-        const loglib::StopToken stopToken = model.BeginStreaming(std::move(streamSource), options);
+        const loglib::StopToken stopToken = model.BeginStreaming(std::move(source), std::move(streamSource), options);
         Q_UNUSED(stopToken);
 
         QVERIFY(model.IsStreamingActive());
@@ -292,10 +290,9 @@ private slots:
         QVERIFY(lineCountSpy.isValid());
         model.SetRetentionCap(1000);
 
-        auto streamSource =
-            std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display), std::move(producer));
+        auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display));
         const loglib::ParserOptions options;
-        Q_UNUSED(model.BeginStreaming(std::move(streamSource), options));
+        Q_UNUSED(model.BeginStreaming(std::move(producer), std::move(streamSource), options));
 
         QVERIFY(model.IsStreamingActive());
 
@@ -334,10 +331,9 @@ private slots:
         QVERIFY(lineCountSpy.isValid());
         model.SetRetentionCap(1000);
 
-        auto streamSource =
-            std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display), std::move(producer));
+        auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(display));
         const loglib::ParserOptions options;
-        Q_UNUSED(model.BeginStreaming(std::move(streamSource), options));
+        Q_UNUSED(model.BeginStreaming(std::move(producer), std::move(streamSource), options));
 
         QVERIFY(model.IsStreamingActive());
 
@@ -1706,7 +1702,7 @@ private slots:
     // Regression: a multi-file open must sniff each queued file
     // independently, not reuse the first file's format for the rest.
     // Before the fix, a JSON Lines + logfmt queue tried to parse the
-    // logfmt file with `JsonParser`, turning every line into a parse
+    // logfmt file with the JSON format, turning every line into a parse
     // error. Detection is content-based, so the extension is irrelevant.
     void TestMultiFileOpenSniffsFormatPerFile()
     {
@@ -2565,8 +2561,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
 
         const int flagCol = ColumnByHeader(*model, QStringLiteral("flag"));

@@ -17,9 +17,9 @@
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 #include <loglib/query/time_histogram.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -159,7 +159,7 @@ void StreamJsonPathInto(LogModel &model, const QString &path)
     loglib::ParserOptions options;
     options.stopToken = stopToken;
     options.threads = 1;
-    loglib::JsonParser{}.Parse(*parseSource, *model.Sink(), options);
+    loglib::ParseFile(*parseSource, loglib::FormatSpec{.format = loglib::LogFormat::Json}, *model.Sink(), options);
 
     const bool finished = finishedSpy.count() > 0 || finishedSpy.wait(60000);
     QVERIFY2(finished, "streamingFinished must arrive within the timeout");

@@ -13,9 +13,9 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -36,10 +36,9 @@
 #include <utility>
 #include <vector>
 
-using loglib::JsonParser;
 using loglib::KeyIndex;
-using loglib::LogParseSink;
 using loglib::ParserOptions;
+using loglib::ParseSink;
 using loglib::RowBatch;
 using loglib::StopSource;
 using loglib::StreamLineSource;
@@ -91,7 +90,7 @@ private:
  * key (the parser stamps it on the emitted LogLine via
  * StreamLineSource::AppendLine).
  */
-struct LatencyMeasuringSink final : LogParseSink
+struct LatencyMeasuringSink final : ParseSink
 {
     KeyIndex keys;
     std::mutex mu;
@@ -219,7 +218,7 @@ std::vector<double> RunLatencyOnce()
 
     auto tailProducer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/LINE_COUNT * 2, sourceOptions);
     TailingBytesProducer *producerPtr = tailProducer.get();
-    auto streamSource = std::make_unique<StreamLineSource>(path, std::move(tailProducer));
+    const auto streamSource = std::make_unique<StreamLineSource>(path);
     StreamLineSource *streamPtr = streamSource.get();
 
     LatencyMeasuringSink sink;
@@ -227,8 +226,8 @@ std::vector<double> RunLatencyOnce()
     ParserOptions options;
     options.stopToken = stopSource.GetToken();
 
-    JsonParser parser;
-    std::thread worker([&] { parser.Parse(*streamPtr, sink, std::move(options)); });
+    const loglib::FormatSpec format = JsonSpec();
+    std::thread worker([&] { ParseStream(*tailProducer, *streamPtr, format, sink, options); });
 
     // Open the file with the C stdio API so we can fflush per line; the C++ std::ofstream flush is buffered by the
     // streambuf even after flush() calls in some implementations. fflush(fp) issues the _write syscall

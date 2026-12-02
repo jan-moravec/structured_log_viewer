@@ -1,9 +1,10 @@
 /**
  * @brief Byte queue that drops whole lines under back-pressure.
  *
- * The TCP and UDP producers buffer bytes in this queue between the network thread and the parser thread. When the queue
- * grows past its limit it discards the oldest bytes up to the next newline, so the reader never sees a torn line, and
- * it counts the dropped bytes. The queue is not thread-safe; callers lock around it.
+ * The producers built on QueuedProducerState buffer bytes in this queue between their worker thread and the parser
+ * thread. Given a limit, the queue discards the oldest bytes up to the next newline when it would grow past it, so the
+ * reader never sees a torn line, and it counts the dropped bytes. A producer that waits for the reader instead passes
+ * no limit. The queue is not thread-safe; callers lock around it.
  *
  * This is part of the ingest module.
  */

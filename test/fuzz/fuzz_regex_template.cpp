@@ -3,7 +3,7 @@
 
 #include "fuzz_common.hpp"
 
-#include "loglib/parse/parsers/regex_parser.hpp"
+#include "loglib/parse/regex_pattern_checks.hpp"
 #include "loglib/parse/regex_templates.hpp"
 
 #include <cstddef>

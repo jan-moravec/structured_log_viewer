@@ -1,8 +1,12 @@
+#include "common.hpp"
+#include "parse_only.hpp"
+
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
+#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -14,7 +18,6 @@
 
 using loglib::DetectFormat;
 using loglib::FormatSpec;
-using loglib::MakeParser;
 using loglib::ReadProbeHead;
 using loglib::RegexTemplate;
 using loglib::RegexTemplateCatalog;
@@ -212,13 +215,28 @@ TEST_CASE("SampleFitsFormat checks the pinned pattern and not the catalog", "[Fo
     }
 }
 
-TEST_CASE("MakeParser returns a usable parser for every format", "[FormatDetection]")
+TEST_CASE("ParseFile parses each format with its own decoder", "[FormatDetection]")
 {
-    for (const loglib::LogFormat format :
-         {loglib::LogFormat::Json, loglib::LogFormat::Logfmt, loglib::LogFormat::Csv, loglib::LogFormat::Regex})
+    // Each input is valid only in its own format, so a row with both values shows that the spec chose the decoder.
+    struct Case
     {
-        CAPTURE(static_cast<int>(format));
-        CHECK(MakeParser(FormatSpec{.format = format}) != nullptr);
+        FormatSpec format;
+        std::string text;
+    };
+    const Case cases[] = {
+        {.format = JsonSpec(), .text = "{\"a\":1,\"b\":\"x\"}\n"},
+        {.format = LogfmtSpec(), .text = "a=1 b=x\n"},
+        {.format = CsvSpec(), .text = "a,b\n1,x\n"},
+        {.format = RegexSpec({.pattern = R"(^(?<a>\d+) (?<b>\w+)$)"}), .text = "1 x\n"},
+    };
+    for (const Case &c : cases)
+    {
+        CAPTURE(static_cast<int>(c.format.format));
+        const loglib::ParseResult result = loglib::ParseSource(c.format, MemorySource(c.text));
+        CHECK(result.errors.empty());
+        REQUIRE(result.data.Lines().size() == 1);
+        const loglib::LogValue b = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b");
+        CHECK(loglib::AsStringView(b) == std::string_view{"x"});
     }
 }
 

@@ -28,7 +28,7 @@ namespace loglib
 
 class EnumDictionaryRegistry;
 
-/** @brief Default number of streamed lines kept before EvictBefore drops older lines. */
+/** @brief Default number of streamed lines kept before StreamLineSource::EvictBefore drops older lines. */
 inline constexpr size_t DEFAULT_RETENTION_LINES = 10'000;
 
 /** @brief Minimum number of streamed lines a retention cap may keep. */
@@ -77,32 +77,26 @@ public:
     }
 
     /**
-     * @brief Returns the bytes of a MmapSlice cell. A file source resolves it against its mapping and a stream source
-     * against the raw line of the row.
+     * @brief Returns the bytes of a Slice cell, a slice of the source's bytes: the mapped file, or the raw line of a
+     * stream row.
      */
-    [[nodiscard]] virtual std::string_view ResolveMmapBytes(
+    [[nodiscard]] virtual std::string_view ResolveSlice(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept = 0;
 
     /** @brief Returns the bytes of an OwnedString cell. Empty if the range is not stored. */
-    [[nodiscard]] virtual std::string_view ResolveOwnedBytes(
+    [[nodiscard]] virtual std::string_view ResolveOwned(
         uint64_t offset, uint32_t length, size_t lineId
     ) const noexcept = 0;
 
     /**
-     * @brief The bytes a parser may point MmapSlice cells into. A file source returns its mapping, a stream source
+     * @brief The bytes a parser may point Slice cells into. A file source returns its mapping, a stream source
      * nothing.
      */
     [[nodiscard]] virtual std::span<const char> StableBytes() const noexcept = 0;
 
-    /** @brief True when parsers can use MmapSlice cells with this source. */
-    [[nodiscard]] bool BytesAreStable() const noexcept
-    {
-        return !StableBytes().empty();
-    }
-
     /**
-     * @brief True when the bytes of a MmapSlice cell stay valid after its row is evicted. A file mapping lives as long
+     * @brief True when the bytes of a Slice cell stay valid after its row is evicted. A file mapping lives as long
      * as the source, but a stream source drops the raw line of a row together with the row, so a reader that keeps a
      * value must copy it.
      */
@@ -118,37 +112,30 @@ public:
      */
     virtual uint64_t AppendOwnedBytes(size_t lineId, std::string_view bytes) = 0;
 
-    /** @brief True when EvictBefore removes lines. A file source cannot evict. */
-    [[nodiscard]] virtual bool SupportsEviction() const noexcept = 0;
-
-    /** @brief Drops every line with an id below firstSurvivingLineId. No live row may still refer to those lines. */
-    virtual void EvictBefore(size_t firstSurvivingLineId) = 0;
-
-    /** @brief The lowest line id that can still be resolved. */
-    [[nodiscard]] virtual size_t FirstAvailableLineId() const noexcept = 0;
-
     /**
-     * @brief The registry that turns enumeration cells into text. LogTable sets it, and it must outlive every row that
-     * uses it. It is not synchronized, so set it from the thread that owns the table.
+     * @brief The registry that turns enumeration cells into text, or null for a source that belongs to no LogData. The
+     * LogData that owns the source sets it once, when the source is added, and owns the registry.
      */
     [[nodiscard]] const EnumDictionaryRegistry *EnumDictionaries() const noexcept
     {
         return mEnumDictionaries;
     }
 
-    void SetEnumDictionaries(const EnumDictionaryRegistry *registry) noexcept
-    {
-        mEnumDictionaries = registry;
-    }
-
 protected:
-    /** @brief For a source whose MmapSlice bytes are dropped with their row. */
+    /** @brief For a source whose Slice bytes are dropped with their row. */
     explicit LineSource(bool slicesOutliveRows) noexcept
         : mSlicesOutliveRows(slicesOutliveRows)
     {
     }
 
 private:
+    friend class LogData;
+
+    void SetEnumDictionaries(const EnumDictionaryRegistry *registry) noexcept
+    {
+        mEnumDictionaries = registry;
+    }
+
     const EnumDictionaryRegistry *mEnumDictionaries = nullptr;
     bool mSlicesOutliveRows = true;
 };

@@ -26,7 +26,7 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/output/file_loading.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
 #include <loglib/table/log_table.hpp>
@@ -350,7 +350,7 @@ inline std::size_t SamplePeakWorkingSetBytes()
  * Sink mirroring LogModel::OnBatch: forwards every batch to
  * LogTable::AppendBatch (the GUI-thread back-fill loop).
  */
-struct StreamSink : loglib::LogParseSink
+struct StreamSink : loglib::ParseSink
 {
     loglib::LogTable *table = nullptr;
     std::chrono::steady_clock::duration appendTotal{};
@@ -398,10 +398,10 @@ inline std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguratio
 /**
  * Parser-agnostic streaming entry point: matches the static
  * Parse overload shared by every parser, so benchmarks can plug
- * in JsonParser::Parse, LogfmtParser::Parse, etc.
+ * in the parse functions of each format.
  */
 using ParserStreamFn =
-    std::function<void(loglib::FileLineSource &, loglib::LogParseSink &, const loglib::ParserOptions &)>;
+    std::function<void(loglib::FileLineSource &, loglib::ParseSink &, const loglib::ParserOptions &)>;
 
 /**
  * Results of one end-to-end streaming run. The timed window covers

@@ -24,7 +24,7 @@ target_link_libraries(
 add_executable(
     tests
     "src/test_append_report.cpp"
-    "src/test_auto_detect_parser.cpp"
+    "src/test_detect_and_parse_stream.cpp"
     "src/test_batch_contract.cpp"
     "src/test_cell_formatting.cpp"
     "src/test_column_projection.cpp"
@@ -51,6 +51,7 @@ add_executable(
     "src/test_key_index.cpp"
     "src/test_filter_compile.cpp"
     "src/test_line_bytes_queue.cpp"
+    "src/test_queued_producer_state.cpp"
     "src/test_column_layout.cpp"
     "src/test_log_configuration.cpp"
     "src/test_row_compare.cpp"
@@ -159,6 +160,7 @@ add_executable(
     "src/benchmark_network.cpp"
     "src/benchmark_regex.cpp"
     "src/benchmark_session_bundle.cpp"
+    "src/benchmark_stdin.cpp"
     "src/benchmark_stream.cpp"
     "src/benchmark_table.cpp"
     "src/benchmark_time_conversion.cpp"

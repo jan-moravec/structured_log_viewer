@@ -25,8 +25,8 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/output/file_loading.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 
 #include <QAction>
 #include <QByteArray>
@@ -286,7 +286,7 @@ struct StreamingRun
 };
 
 // Drives one fixture through `LogModel::BeginStreaming` +
-// `JsonParser::Parse` + `QtStreamingLogSink`, mirroring
+// `loglib::ParseFile` + `QtStreamingLogSink`, mirroring
 // `MainWindow::OpenJsonStreaming` but on the calling thread. Pinned to
 // `threads=1` so per-batch newKeys / cell ordering is deterministic.
 StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme = nullptr);
@@ -297,7 +297,7 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme 
 
 // Loads a file into a LogModel the way the GUI does for a static file, on the calling thread with the default
 // number of parser threads. Returns the model, which owns the table.
-std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::LogParser &parser);
+std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &format);
 
 // A fixture larger than one parse batch, so the comparison also covers keys and columns that arrive in later batches.
 QString WriteEquivalenceFixture(const QTemporaryDir &directory, const QString &name, const std::string &content);
@@ -339,9 +339,6 @@ public:
         return "throwing";
     }
 };
-
-// A parser that cannot be built: the factory throws before any parse starts.
-std::unique_ptr<loglib::LogParser> ThrowingParserFactory();
 
 // RAII helper for the live-tail smoke test: a temp directory that lives
 // for the lifetime of the test, plus an `Append` helper that opens, writes,

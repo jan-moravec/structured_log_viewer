@@ -16,10 +16,8 @@
 #include <loglib/ingest/tailing_bytes_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
-#include <loglib/parse/log_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
@@ -59,7 +57,7 @@ namespace
 {
 
 /// Applies each batch to the file the way a consumer does, one flush at a time.
-class CoalescingFileSink : public LogParseSink
+class CoalescingFileSink : public ParseSink
 {
 public:
     explicit CoalescingFileSink(FileLineSource &file)
@@ -100,7 +98,7 @@ std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std:
     CoalescingFileSink sink(source);
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
-    LogfmtParser{}.Parse(source, sink, options);
+    ParseFile(source, LogfmtSpec(), sink, options);
 
     std::vector<std::string> raw;
     raw.reserve(sink.lines.size());
@@ -111,9 +109,9 @@ std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std:
     return raw;
 }
 
-ParseResult ParseText(const LogParser &parser, std::string_view text)
+ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
 {
-    return ParseSource(parser, MemorySource(std::string(text), "input.log"));
+    return ParseSource(format, MemorySource(std::string(text), "input.log"));
 }
 
 LogTable TableOf(LogData data)
@@ -121,7 +119,7 @@ LogTable TableOf(LogData data)
     return test_common_lib::TableFromData(std::move(data), ColumnLayout{});
 }
 
-class CollectingSink : public LogParseSink
+class CollectingSink : public ParseSink
 {
 public:
     KeyIndex &Keys() override
@@ -246,7 +244,7 @@ TEST_CASE("Raw lines stay aligned when batches contain no records", "[parser_pip
 TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[json_parser][malformed]")
 {
     const ParseResult result = ParseText(
-        JsonParser{},
+        JsonSpec(),
         "{\"a\":1,\"b\":2}\n"
         "{\"a\":1,\"b\":truex}\n"
         "{\"a\":1,,\"b\":2}\n"
@@ -263,19 +261,19 @@ TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[js
 TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser][malformed][stream]")
 {
     // The first line caches each key's type, so later lines cover both decode paths.
-    StreamLineSource source(
-        "<test>",
-        std::make_unique<InMemoryBytesProducer>("{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
-                                                "{\"b\":truex}\n"
-                                                "{\"s\":\"bad\\q\"}\n"
-                                                "{\"fresh\":truex}\n"
-                                                "{\"other\":\"bad\\q\"}\n"
-                                                "{\"num\":1e999}\n"
-                                                "{\"null\":nul}\n"
-                                                "{\"b\":false,\"s\":\"fine\",\"n\":2}\n")
+    InMemoryBytesProducer producer(
+        "{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
+        "{\"b\":truex}\n"
+        "{\"s\":\"bad\\q\"}\n"
+        "{\"fresh\":truex}\n"
+        "{\"other\":\"bad\\q\"}\n"
+        "{\"num\":1e999}\n"
+        "{\"null\":nul}\n"
+        "{\"b\":false,\"s\":\"fine\",\"n\":2}\n"
     );
+    StreamLineSource source("<test>");
     CollectingSink sink;
-    JsonParser{}.Parse(source, sink, ParserOptions{});
+    ParseStream(producer, source, JsonSpec(), sink, ParserOptions{});
 
     CHECK(sink.lines.size() == 2);
     REQUIRE(sink.errors.size() == 6);
@@ -285,7 +283,7 @@ TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser]
 
 TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed]")
 {
-    const ParseResult result = ParseText(JsonParser{}, "{\"id\":123456789012345678901234567890}\n");
+    const ParseResult result = ParseText(JsonSpec(), "{\"id\":123456789012345678901234567890}\n");
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     const LogValue value = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
@@ -297,7 +295,7 @@ TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed
 TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars]")
 {
     const ParseResult result = ParseText(
-        LogfmtParser{}, "zip=007 big=18446744073709551616 neg=-007 small=-99999999999999999999 plus=+5 n=42 f=1.5 z=0\n"
+        LogfmtSpec(), "zip=007 big=18446744073709551616 neg=-007 small=-99999999999999999999 plus=+5 n=42 f=1.5 z=0\n"
     );
     REQUIRE(result.data.Lines().size() == 1);
     const LogLine &line = result.data.Lines()[0];
@@ -317,13 +315,14 @@ TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_p
 
 TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom]")
 {
-    const ParseResult result = ParseText(LogfmtParser{}, "\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
+    const ParseResult result = ParseText(LogfmtSpec(), "\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
     CHECK(result.data.Keys().Find("ts") != INVALID_KEY_ID);
     CHECK(result.data.Keys().Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 
-    StreamLineSource source("<test>", std::make_unique<InMemoryBytesProducer>("\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n"));
+    InMemoryBytesProducer producer("\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
+    StreamLineSource source("<test>");
     CollectingSink sink;
-    LogfmtParser{}.Parse(source, sink, ParserOptions{});
+    ParseStream(producer, source, LogfmtSpec(), sink, ParserOptions{});
     CHECK(sink.lines.size() == 2);
     CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 }
@@ -345,7 +344,7 @@ TEST_CASE("ParseQuery rejects excessive nesting instead of overflowing the stack
 
 TEST_CASE("A level selection with no matching rows matches nothing", "[filter_compile][level]")
 {
-    ParseResult result = ParseText(JsonParser{}, "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n{\"level\":\"info\"}\n");
+    ParseResult result = ParseText(JsonSpec(), "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n{\"level\":\"info\"}\n");
     const LogTable table = TableOf(std::move(result.data));
     const auto &columns = table.Layout().Columns();
     REQUIRE(columns.at(0).type == ColumnType::Level);
@@ -401,7 +400,7 @@ TEST_CASE("Evicting rows trims each source by its own line ids", "[log_table][re
     fileBatch.lines.push_back(makeLine(fileRef, 5001, "file-b"));
     AppendFixtureBatch(table, std::move(fileBatch));
 
-    auto streamSource = std::make_unique<StreamLineSource>("<stream>", nullptr);
+    auto streamSource = std::make_unique<StreamLineSource>("<stream>");
     StreamLineSource &streamRef = *streamSource;
     table.AppendStreaming(std::move(streamSource));
     RowBatch streamBatch;
@@ -466,11 +465,12 @@ TEST_CASE("An outlier timestamp widens histogram buckets instead of allocating",
 TEST_CASE("The stream loop drops an oversized line and resumes after it", "[stream][limits]")
 {
     std::string bytes = "a=1\n" + std::string(100000, 'x') + "\na=2\n";
-    StreamLineSource source("<test>", std::make_unique<InMemoryBytesProducer>(std::move(bytes)));
+    InMemoryBytesProducer producer(std::move(bytes));
+    StreamLineSource source("<test>");
     CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
-    LogfmtParser{}.Parse(source, sink, options);
+    ParseStream(producer, source, LogfmtSpec(), sink, options);
 
     CHECK(sink.lines.size() == 2);
     REQUIRE(sink.errors.size() == 1);
@@ -486,11 +486,12 @@ TEST_CASE("The stream loop bounds a record's continuation bytes", "[stream][limi
         bytes += "  continuation line\n";
     }
     bytes += "a=second\n";
-    StreamLineSource source("<test>", std::make_unique<InMemoryBytesProducer>(std::move(bytes)));
+    InMemoryBytesProducer producer(std::move(bytes));
+    StreamLineSource source("<test>");
     CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
-    LogfmtParser{}.Parse(source, sink, options);
+    ParseStream(producer, source, LogfmtSpec(), sink, options);
 
     CHECK(sink.lines.size() == 2);
     CHECK(source.RawLine(1).size() <= 2 * options.maxLineBytes);
@@ -561,7 +562,7 @@ TEST_CASE(
     options.disableNativeWatcher = true;
     options.pollInterval = 5ms;
     options.readChunkBytes = 1024;
-    options.maxQueuedBytes = 4096;
+    options.maxQueueBytes = 4096;
     TailingBytesProducer producer(path, 10, options);
 
     // Pre-fill keeps only the last lines, so append after it has run.
@@ -594,7 +595,7 @@ TEST_CASE(
     options.disableNativeWatcher = true;
     options.pollInterval = 5ms;
     options.readChunkBytes = 1024;
-    options.maxQueuedBytes = 4096;
+    options.maxQueueBytes = 4096;
     TailingBytesProducer producer(path, 10, options);
 
     std::string collected;
@@ -706,10 +707,10 @@ TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicod
 TEST_CASE("Evicting a prefix that spans two sources keeps the bytes of the rows that remain", "[log_table][retention]")
 {
     LogTable table;
-    auto firstSource = std::make_unique<StreamLineSource>("<first>", nullptr);
+    auto firstSource = std::make_unique<StreamLineSource>("<first>");
     StreamLineSource &first = *firstSource;
     table.BeginStreaming(std::move(firstSource));
-    auto secondSource = std::make_unique<StreamLineSource>("<second>", nullptr);
+    auto secondSource = std::make_unique<StreamLineSource>("<second>");
     StreamLineSource &second = *secondSource;
     table.AppendStreaming(std::move(secondSource));
 
