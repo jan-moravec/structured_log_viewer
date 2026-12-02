@@ -223,7 +223,7 @@ target_link_libraries(
     # asio is used by Tcp/UdpServerProducer; no Asio type leaks through the public
     # loglib headers (pimpl), so it stays PRIVATE.
     # PCRE2 backs the regex format and
-    # `MakeStringMatcher`. Includes stay in `regex_parser.cpp` and
+    # `MakeStringMatcher`. Includes stay in `regex_format.cpp` and
     # `log_string_matcher.cpp`; no `pcre2_*` type appears in any public
     # loglib header. PRIVATE link.
     # utf8proc decodes UTF-8 and classifies whitespace for `MakeStringMatcher`;
