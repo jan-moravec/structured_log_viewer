@@ -26,7 +26,7 @@ TEST_CASE("Exporters throw IoError for a destination they cannot open", "[errors
 {
     const test_common::TempDir dir("documented_exceptions_export");
     const auto missingFolder = dir.Path() / "missing" / "out.json";
-    CHECK_THROWS_AS(exports::FileSink(missingFolder), IoError);
+    CHECK_THROWS_AS(FileSink(missingFolder), IoError);
 }
 
 TEST_CASE(

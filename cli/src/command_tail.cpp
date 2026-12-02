@@ -612,17 +612,16 @@ private:
     /** @brief Writes @p rows as one flushed chunk. A closed pipe throws `BrokenPipe`. */
     void WriteRows(const std::vector<std::size_t> &rows, const EffectiveSession &session)
     {
-        loglib::exports::StreamSink sink(mOutput);
+        loglib::StreamSink sink(mOutput);
         if (mRendering == Rendering::Jsonl)
         {
-            loglib::exports::ExportPlan plan;
-            plan.format = loglib::exports::ExportFormat::JsonLines;
-            plan.sourceRows = rows;
-            plan.visibleColumns = session.visibleColumns;
-            plan.includeAllFieldsForJson = !mOptions->view.columns.has_value();
-            plan.table = mTable;
-            const auto exporter = loglib::exports::MakeExporter(plan.format);
-            exporter->Run(plan.View(), sink, loglib::StopToken{});
+            loglib::ExportRequest request;
+            request.format = loglib::ExportFormat::JsonLines;
+            request.rows = rows;
+            request.columns = session.visibleColumns;
+            request.includeAllFieldsForJson = !mOptions->view.columns.has_value();
+            request.table = mTable;
+            loglib::ExportRows(request, sink);
         }
         else
         {

@@ -31,10 +31,10 @@
 #include <vector>
 
 using namespace loglib;
-using loglib::exports::ExportFormat;
-using loglib::exports::ExportSink;
-using loglib::exports::MakeExporter;
-using loglib::exports::RowSource;
+using loglib::ExportFormat;
+using loglib::ExportRequest;
+using loglib::ExportRows;
+using loglib::ExportSink;
 
 namespace bench
 {
@@ -128,19 +128,19 @@ void RegisterExport(
         [table] { return std::make_unique<ExportInput>(ExportInput{.table = table}); },
         [format, headerLines, shuffled, rows = tier.rows](ExportInput &input, benchmark::State &state, bool first) {
             const ExportTable &fixture = input.table->Get();
-            const RowSource source{
+            ExportRequest request{
+                .format = format,
                 .table = &fixture.Table(),
-                .sourceRows = shuffled ? fixture.shuffledRows : fixture.rows,
-                .visibleColumns = fixture.columns,
+                .rows = shuffled ? fixture.shuffledRows : fixture.rows,
+                .columns = fixture.columns,
                 .includeAllFieldsForJson = true,
                 .includeHeaderRow = true,
             };
-            const auto exporter = MakeExporter(format);
             std::size_t bytes = 0;
             std::size_t lines = 0;
             const auto exportOnce = [&] {
                 CountingSink sink;
-                exporter->Run(source, sink, StopToken{});
+                ExportRows(request, sink);
                 bytes = sink.Bytes();
                 lines = sink.Lines();
             };
@@ -251,7 +251,7 @@ void RegisterExportBenchmarks()
     RegisterExport(EXPORT_TIER, full, "JSON Lines", ExportFormat::JsonLines);
     RegisterExport(EXPORT_TIER, full, "CSV", ExportFormat::Csv);
     RegisterExport(EXPORT_TIER, full, "Markdown", ExportFormat::Markdown);
-    RegisterExport(EXPORT_TIER, full, "Snapshot", ExportFormat::Snapshot);
+    RegisterExport(EXPORT_TIER, full, "Snapshot", ExportFormat::RawLines);
     RegisterExport(EXPORT_TIER, full, "JSON Lines (shuffled rows)", ExportFormat::JsonLines, true);
     RegisterBundleWrite(EXPORT_TIER, full);
 

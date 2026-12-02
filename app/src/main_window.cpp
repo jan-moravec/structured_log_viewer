@@ -5454,36 +5454,34 @@ void MainWindow::ExportFilteredRows()
         visibleColumns = loglib::ColumnProjection(columnLayout).Indices();
     }
 
-    auto plan = std::make_unique<loglib::exports::ExportPlan>();
-    plan->format = config.format;
-    plan->sourceRows.reserve(qtSourceRows.size());
+    auto request = std::make_unique<loglib::ExportRequest>();
+    request->format = config.format;
+    request->rows.reserve(qtSourceRows.size());
     for (const int row : qtSourceRows)
     {
         if (row >= 0)
         {
-            plan->sourceRows.push_back(static_cast<std::size_t>(row));
+            request->rows.push_back(static_cast<std::size_t>(row));
         }
     }
-    plan->visibleColumns = std::move(visibleColumns);
-    plan->includeAllFieldsForJson = true; // v1: JSON always includes every field.
-    plan->includeHeaderRow = config.includeHeaderRow;
-    plan->table = &mModel->Table();
-    // Preserve non-ASCII filenames on Windows -- see `qstring_path.hpp`.
-    plan->destination = logapp::QStringToFsPath(config.destination);
+    request->columns = std::move(visibleColumns);
+    request->includeAllFieldsForJson = true; // v1: JSON always includes every field.
+    request->includeHeaderRow = config.includeHeaderRow;
+    request->table = &mModel->Table();
 
     const QString formatLabel = ExportDialog::FormatLabel(config.format);
-    BeginAsyncExport(std::move(plan), config.destination, formatLabel);
+    BeginAsyncExport(std::move(request), config.destination, formatLabel);
 }
 
 void MainWindow::BeginAsyncExport(
-    std::unique_ptr<loglib::exports::ExportPlan> plan, const QString &destination, const QString &formatLabel
+    std::unique_ptr<loglib::ExportRequest> request, const QString &destination, const QString &formatLabel
 )
 {
     // Fresh per-run stop source so a leftover cancel from a prior
     // export cannot bleed into this one.
     mSession->MutableExportStopSource() = loglib::StopSource{};
     mSession->MutableExportRowsWritten().storeRelaxed(0);
-    mSession->MutableExportRowsTotal().storeRelaxed(static_cast<qint64>(plan->sourceRows.size()));
+    mSession->MutableExportRowsTotal().storeRelaxed(static_cast<qint64>(request->rows.size()));
 
     mSession->SetExportDestinationPath(destination);
     mSession->SetExportFormatLabel(formatLabel);
@@ -5502,18 +5500,19 @@ void MainWindow::BeginAsyncExport(
         // `%L1` for locale-grouped digits; `qulonglong` avoids
         // narrowing where `size_t` is 32-bit.
         mExportProgressDialog->setLabelText(tr("Exporting %L1 rows to %2\nPreparing\u2026")
-                                                .arg(static_cast<qulonglong>(plan->sourceRows.size()))
+                                                .arg(static_cast<qulonglong>(request->rows.size()))
                                                 .arg(QFileInfo(destination).fileName()));
     }
 
-    // Share the plan + sink so the worker capture cannot race the
+    // Share the request and sink so the worker capture cannot race the
     // finished-slot re-reading its members. Build the sink up-front
     // so open failures surface synchronously.
-    const std::shared_ptr<loglib::exports::ExportPlan> sharedPlan(std::move(plan));
-    std::shared_ptr<loglib::exports::FileSink> sink;
+    const std::shared_ptr<const loglib::ExportRequest> sharedRequest(std::move(request));
+    std::shared_ptr<loglib::FileSink> sink;
     try
     {
-        sink = std::make_shared<loglib::exports::FileSink>(sharedPlan->destination);
+        // Preserve non-ASCII filenames on Windows -- see `qstring_path.hpp`.
+        sink = std::make_shared<loglib::FileSink>(logapp::QStringToFsPath(destination));
     }
     catch (const std::exception &e)
     {
@@ -5537,28 +5536,23 @@ void MainWindow::BeginAsyncExport(
     const auto stopToken = mSession->ExportStopSource().GetToken();
     auto *rowsWrittenAtomic = &mSession->MutableExportRowsWritten();
 
-    // Worker: drive the exporter into the sink synchronously.
+    // Worker: drive the export into the sink synchronously.
     // Throws propagate out of `QtConcurrent::run` and land on
     // `waitForFinished()` in the finished slot; the progress
     // callback publishes into the GUI atomic that the poll timer
     // reads on the next tick.
     // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-    auto future = QtConcurrent::run([sharedPlan, sink, stopToken, rowsWrittenAtomic]() {
-        auto exporter = loglib::exports::MakeExporter(sharedPlan->format);
-        if (exporter == nullptr)
-        {
-            throw std::runtime_error("Unsupported export format");
-        }
+    auto future = QtConcurrent::run([sharedRequest, sink, stopToken, rowsWrittenAtomic]() {
         const auto progressCb = [rowsWrittenAtomic](std::uint64_t rowsWritten, std::uint64_t /*total*/) {
             rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(rowsWritten));
         };
-        exporter->Run(sharedPlan->View(), *sink, stopToken, progressCb);
-        // `RowExporter::Run` never calls `Finish`, so a mid-run
-        // throw unwinds through `~FileSink` and unlinks the temp
-        // file. Success path is exactly one `Finish` after `Run`
-        // returns cleanly.
+        loglib::ExportRows(*sharedRequest, *sink, stopToken, progressCb);
+        // `ExportRows` never calls `Finish`, so a mid-run throw
+        // unwinds through `~FileSink` and unlinks the temp file.
+        // Success path is exactly one `Finish` after it returns
+        // cleanly.
         sink->Finish();
-        rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(sharedPlan->sourceRows.size()));
+        rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(sharedRequest->rows.size()));
     });
 
     auto *watcher = mSession->EnsureExportWatcher();

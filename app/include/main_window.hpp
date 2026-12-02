@@ -98,10 +98,10 @@ class RegexTemplatesEditor;
 class HighlightRuleSet;
 class HighlightRulesEditor;
 
-namespace loglib::exports
+namespace loglib
 {
-struct ExportPlan;
-} // namespace loglib::exports
+struct ExportRequest;
+} // namespace loglib
 
 class MainWindow : public QMainWindow
 {
@@ -3749,19 +3749,19 @@ private:
     /**
      * @brief Kick off the async export worker. Models on
      * `BeginAsyncDecompression`.
-     * @param plan The `plan` value.
+     * @param request The rows to export.
      * @param destination The `destination` value.
      * @param formatLabel The `formatLabel` value.
      */
     void BeginAsyncExport(
-        std::unique_ptr<loglib::exports::ExportPlan> plan, const QString &destination, const QString &formatLabel
+        std::unique_ptr<loglib::ExportRequest> request, const QString &destination, const QString &formatLabel
     );
 
     /**
      * @brief Kick off the async bundle-write worker. Mirrors
      * `BeginAsyncExport`: same in-flight guard and progress/cancel
      * plumbing, but the payload is `WriteSessionBundle` rather
-     * than `RowExporter::Run`.
+     * than `ExportRows`.
      * @param destination The `destination` value.
      * @param compressionLevel The `compressionLevel` value.
      * @param totalWorkers The `totalWorkers` value.

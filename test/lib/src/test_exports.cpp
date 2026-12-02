@@ -38,13 +38,13 @@
 #include <utility>
 #include <vector>
 
-using loglib::exports::ExportFormat;
-using loglib::exports::RowSource;
+using loglib::ExportFormat;
+using loglib::ExportRequest;
 
 namespace
 {
 
-class MemorySink : public loglib::exports::ExportSink
+class MemorySink : public loglib::ExportSink
 {
 public:
     void Write(std::string_view bytes) override
@@ -69,7 +69,7 @@ private:
     bool mFinished = false;
 };
 
-class ThrowOnNthWriteSink : public loglib::exports::ExportSink
+class ThrowOnNthWriteSink : public loglib::ExportSink
 {
 public:
     explicit ThrowOnNthWriteSink(std::size_t failOnWrite) noexcept
@@ -332,18 +332,17 @@ TEST_CASE("exports: JSON Lines emits typed values per row", "[exports][row_expor
 
     std::vector<std::size_t> rows = {0, 1};
     std::vector<std::size_t> cols = {0, 1, 2, 3, 4, 5};
-    const RowSource source{
+    ExportRequest source{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::JsonLines);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(source, sink, loglib::StopToken{});
+    source.format = ExportFormat::JsonLines;
+    loglib::ExportRows(source, sink, loglib::StopToken{});
 
     const auto lines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(lines.size() == 2);
@@ -366,17 +365,16 @@ TEST_CASE("exports: JSON Lines writes fields in column order", "[exports][row_ex
     const auto exportFirstRow = [&table] {
         std::vector<std::size_t> rows = {0};
         std::vector<std::size_t> cols = {0, 1, 2, 3, 4, 5};
-        const RowSource source{
+        ExportRequest source{
             .table = &table,
-            .sourceRows = rows,
-            .visibleColumns = cols,
+            .rows = rows,
+            .columns = cols,
             .includeAllFieldsForJson = true,
             .includeHeaderRow = false,
         };
         MemorySink sink;
-        auto exporter = loglib::exports::MakeExporter(ExportFormat::JsonLines);
-        REQUIRE(exporter != nullptr);
-        exporter->Run(source, sink, loglib::StopToken{});
+        source.format = ExportFormat::JsonLines;
+        loglib::ExportRows(source, sink, loglib::StopToken{});
         const auto lines = SplitNonEmptyLines(sink.Bytes());
         REQUIRE(lines.size() == 1);
         // The keys of the fields, in the order they were written.
@@ -428,18 +426,17 @@ TEST_CASE("exports: JSON Lines round-trips synthetic rows", "[exports][row_expor
     std::vector<std::size_t> rows(ROW_COUNT);
     std::iota(rows.begin(), rows.end(), 0);
     std::vector<std::size_t> cols;
-    const RowSource source{
+    ExportRequest source{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::JsonLines);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(source, sink, loglib::StopToken{});
+    source.format = ExportFormat::JsonLines;
+    loglib::ExportRows(source, sink, loglib::StopToken{});
 
     const auto &full = sink.Bytes();
     const auto lineCount = static_cast<std::size_t>(std::count(full.begin(), full.end(), '\n'));
@@ -463,17 +460,16 @@ TEST_CASE("exports: CSV quoting follows RFC 4180", "[exports][row_exporter]")
 
     std::vector<std::size_t> rows = {0};
     std::vector<std::size_t> cols = {1, 2};
-    const RowSource source{
+    ExportRequest source{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::Csv);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(source, sink, loglib::StopToken{});
+    source.format = ExportFormat::Csv;
+    loglib::ExportRows(source, sink, loglib::StopToken{});
 
     REQUIRE(sink.Bytes().contains("info,\"hello, \"\"world\"\""));
 }
@@ -487,29 +483,21 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
     std::vector<std::size_t> cols = {1, 3};
 
     {
-        const RowSource src{
-            .table = &table,
-            .sourceRows = rows,
-            .visibleColumns = cols,
-            .includeAllFieldsForJson = false,
-            .includeHeaderRow = true
+        ExportRequest src{
+            .table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = false, .includeHeaderRow = true
         };
         MemorySink sink;
-        auto exporter = loglib::exports::MakeExporter(ExportFormat::Csv);
-        exporter->Run(src, sink, loglib::StopToken{});
+        src.format = ExportFormat::Csv;
+        loglib::ExportRows(src, sink, loglib::StopToken{});
         REQUIRE(sink.Bytes().starts_with("Level,Count\n"));
     }
     {
-        const RowSource src{
-            .table = &table,
-            .sourceRows = rows,
-            .visibleColumns = cols,
-            .includeAllFieldsForJson = false,
-            .includeHeaderRow = false
+        ExportRequest src{
+            .table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = false, .includeHeaderRow = false
         };
         MemorySink sink;
-        auto exporter = loglib::exports::MakeExporter(ExportFormat::Csv);
-        exporter->Run(src, sink, loglib::StopToken{});
+        src.format = ExportFormat::Csv;
+        loglib::ExportRows(src, sink, loglib::StopToken{});
         REQUIRE_FALSE(sink.Bytes().starts_with("Level,"));
     }
 }
@@ -550,18 +538,17 @@ TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[expo
 
     std::vector<std::size_t> rows = {0, 1, 2, 3};
     std::vector<std::size_t> cols = {0};
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = false,
         .includeHeaderRow = false,
     };
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::Csv);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(src, sink, loglib::StopToken{});
+    src.format = ExportFormat::Csv;
+    loglib::ExportRows(src, sink, loglib::StopToken{});
 
     const auto outLines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(outLines.size() == 4);
@@ -602,18 +589,17 @@ TEST_CASE("exports: JSON Lines keeps a trailing .0 on whole-valued doubles", "[e
 
     std::vector<std::size_t> rows = {0, 1, 2, 3};
     std::vector<std::size_t> cols;
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::JsonLines);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(src, sink, loglib::StopToken{});
+    src.format = ExportFormat::JsonLines;
+    loglib::ExportRows(src, sink, loglib::StopToken{});
 
     const auto outLines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(outLines.size() == 4);
@@ -713,18 +699,17 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
     std::vector<std::size_t> rows(texts.size());
     std::iota(rows.begin(), rows.end(), std::size_t{0});
     std::vector<std::size_t> cols;
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::JsonLines);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(src, sink, loglib::StopToken{});
+    src.format = ExportFormat::JsonLines;
+    loglib::ExportRows(src, sink, loglib::StopToken{});
 
     const auto outLines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(outLines.size() == texts.size());
@@ -763,17 +748,13 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
 
     std::vector<std::size_t> rows = {0};
     std::vector<std::size_t> cols = {0};
-    const RowSource src{
-        .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
-        .includeAllFieldsForJson = false,
-        .includeHeaderRow = true
+    ExportRequest src{
+        .table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = false, .includeHeaderRow = true
     };
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::Markdown);
-    exporter->Run(src, sink, loglib::StopToken{});
+    src.format = ExportFormat::Markdown;
+    loglib::ExportRows(src, sink, loglib::StopToken{});
 
     const auto &out = sink.Bytes();
     REQUIRE(out.contains("a \\| b newline"));
@@ -781,23 +762,23 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
     REQUIRE(out.starts_with("| Msg |\n| --- |"));
 }
 
-TEST_CASE("exports: Snapshot echoes raw source bytes", "[exports][row_exporter]")
+TEST_CASE("exports: RawLines echoes raw source bytes", "[exports][row_exporter]")
 {
     std::vector<std::string> raws = {"line one", "line two"};
     const auto table = BuildFixtureTable(std::move(raws), 2);
 
     std::vector<std::size_t> rows = {0, 1};
     std::vector<std::size_t> cols;
-    const RowSource src{.table = &table, .sourceRows = rows, .visibleColumns = cols};
+    ExportRequest src{.table = &table, .rows = rows, .columns = cols};
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::Snapshot);
-    exporter->Run(src, sink, loglib::StopToken{});
+    src.format = ExportFormat::RawLines;
+    loglib::ExportRows(src, sink, loglib::StopToken{});
 
     REQUIRE(sink.Bytes() == "line one\nline two\n");
 }
 
-TEST_CASE("exports: Snapshot skips unavailable source rows", "[exports][row_exporter]")
+TEST_CASE("exports: RawLines skips unavailable source rows", "[exports][row_exporter]")
 {
     std::unordered_map<std::size_t, ThrowingLineSource::ThrowMode> throwSpec = {
         {2, ThrowingLineSource::ThrowMode::RuntimeError},
@@ -826,11 +807,11 @@ TEST_CASE("exports: Snapshot skips unavailable source rows", "[exports][row_expo
 
     std::vector<std::size_t> rows = {0, 1, 2, 3};
     std::vector<std::size_t> cols;
-    const RowSource src{.table = &table, .sourceRows = rows, .visibleColumns = cols};
+    ExportRequest src{.table = &table, .rows = rows, .columns = cols};
 
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(ExportFormat::Snapshot);
-    exporter->Run(src, sink, loglib::StopToken{});
+    src.format = ExportFormat::RawLines;
+    loglib::ExportRows(src, sink, loglib::StopToken{});
 
     REQUIRE(sink.Bytes() == "line 1\nline 4\n");
 }
@@ -842,10 +823,10 @@ TEST_CASE("exports: sink write failures propagate from every format", "[exports]
 
     std::vector<std::size_t> rows = {0, 1};
     std::vector<std::size_t> cols = {1, 2, 3, 4, 5};
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = false,
         .includeHeaderRow = true,
     };
@@ -853,23 +834,22 @@ TEST_CASE("exports: sink write failures propagate from every format", "[exports]
     const std::array<ExportFormat, 4> formats = {
         ExportFormat::JsonLines,
         ExportFormat::Csv,
-        ExportFormat::Snapshot,
+        ExportFormat::RawLines,
         ExportFormat::Markdown,
     };
     for (const ExportFormat format : formats)
     {
         // Rows are written in blocks, so a small export reaches the sink in a single call.
         ThrowOnNthWriteSink sink(/*failOnWrite=*/0);
-        auto exporter = loglib::exports::MakeExporter(format);
-        REQUIRE(exporter != nullptr);
+        src.format = format;
         bool threw = false;
         try
         {
-            exporter->Run(src, sink, loglib::StopToken{});
+            loglib::ExportRows(src, sink, loglib::StopToken{});
         }
         catch (const loglib::OperationCancelled &)
         {
-            FAIL("format " << loglib::exports::ExtensionFor(format) << " wrongly surfaced OperationCancelled");
+            FAIL("format " << loglib::FileExtension(format) << " wrongly surfaced OperationCancelled");
         }
         catch (const std::runtime_error &)
         {
@@ -894,10 +874,10 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
     std::vector<std::size_t> rows(ROW_COUNT);
     std::iota(rows.begin(), rows.end(), 0);
     std::vector<std::size_t> cols;
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
@@ -910,12 +890,12 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
     stopSource.RequestStop();
 
     {
-        loglib::exports::FileSink sink(destination);
-        auto exporter = loglib::exports::MakeExporter(ExportFormat::JsonLines);
+        loglib::FileSink sink(destination);
+        src.format = ExportFormat::JsonLines;
         bool threw = false;
         try
         {
-            exporter->Run(src, sink, stopSource.GetToken());
+            loglib::ExportRows(src, sink, stopSource.GetToken());
         }
         catch (const loglib::OperationCancelled &)
         {
@@ -949,21 +929,22 @@ TEST_CASE(
     const std::vector<std::size_t> cols = {0, 1, 2, 3, 4, 5};
 
     const auto exportRows = [&](ExportFormat format, std::span<const std::size_t> sourceRows) {
-        const RowSource src{
+        ExportRequest src{
             .table = &table,
-            .sourceRows = sourceRows,
-            .visibleColumns = cols,
+            .rows = std::vector<std::size_t>(sourceRows.begin(), sourceRows.end()),
+            .columns = cols,
             .includeAllFieldsForJson = true,
             .includeHeaderRow = false,
         };
         MemorySink sink;
-        loglib::exports::MakeExporter(format)->Run(src, sink, loglib::StopToken{});
+        src.format = format;
+        loglib::ExportRows(src, sink, loglib::StopToken{});
         return sink.Bytes();
     };
 
     for (const ExportFormat format : {ExportFormat::JsonLines, ExportFormat::Csv, ExportFormat::Markdown})
     {
-        INFO("format " << loglib::exports::ExtensionFor(format));
+        INFO("format " << loglib::FileExtension(format));
         std::string expected;
         for (std::size_t start = 0; start < rows.size(); start += PIECE_ROWS)
         {
@@ -974,19 +955,18 @@ TEST_CASE(
 
         // The long export is cut into chunks that several threads write.
         std::vector<std::pair<std::uint64_t, std::uint64_t>> reports;
-        const RowSource src{
+        ExportRequest src{
             .table = &table,
-            .sourceRows = rows,
-            .visibleColumns = cols,
+            .rows = rows,
+            .columns = cols,
             .includeAllFieldsForJson = true,
             .includeHeaderRow = false,
         };
         MemorySink sink;
-        loglib::exports::MakeExporter(format)->Run(
-            src, sink, loglib::StopToken{}, [&](std::uint64_t done, std::uint64_t total) {
-                reports.emplace_back(done, total);
-            }
-        );
+        src.format = format;
+        loglib::ExportRows(src, sink, loglib::StopToken{}, [&](std::uint64_t done, std::uint64_t total) {
+            reports.emplace_back(done, total);
+        });
         CHECK(sink.Bytes() == expected);
 
         REQUIRE_FALSE(reports.empty());
@@ -1009,16 +989,17 @@ TEST_CASE(
     std::vector<std::size_t> rows(ROW_COUNT);
     std::iota(rows.begin(), rows.end(), std::size_t{0});
     const std::vector<std::size_t> cols = {1, 3};
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = false,
         .includeHeaderRow = false,
     };
 
     MemorySink full;
-    loglib::exports::MakeExporter(ExportFormat::Csv)->Run(src, full, loglib::StopToken{});
+    src.format = ExportFormat::Csv;
+    loglib::ExportRows(src, full, loglib::StopToken{});
 
     // Two threads allow only a few chunks under way at once, so most chunks are still to be cut when the stop comes.
     loglib::StopSource stopSource;
@@ -1028,10 +1009,10 @@ TEST_CASE(
     arena.execute([&] {
         try
         {
-            loglib::exports::MakeExporter(ExportFormat::Csv)
-                ->Run(src, partial, stopSource.GetToken(), [&](std::uint64_t, std::uint64_t) {
-                    stopSource.RequestStop();
-                });
+            src.format = ExportFormat::Csv;
+            loglib::ExportRows(src, partial, stopSource.GetToken(), [&](std::uint64_t, std::uint64_t) {
+                stopSource.RequestStop();
+            });
         }
         catch (const loglib::OperationCancelled &)
         {
@@ -1051,7 +1032,7 @@ TEST_CASE("exports: FileSink atomically renames the temp file on Finish", "[expo
     const std::filesystem::path tempPath = destination.string() + ".tmp";
 
     {
-        loglib::exports::FileSink sink(destination);
+        loglib::FileSink sink(destination);
         REQUIRE(std::filesystem::exists(tempPath));
         REQUIRE_FALSE(std::filesystem::exists(destination));
         sink.Write(std::string_view("hello world\n"));
@@ -1063,19 +1044,28 @@ TEST_CASE("exports: FileSink atomically renames the temp file on Finish", "[expo
     REQUIRE(ReadFile(destination) == std::string("hello world\n"));
 }
 
-TEST_CASE("exports: ExtensionFor covers every format", "[exports]")
+TEST_CASE("exports: ExportRows rejects a format value outside the enum", "[exports]")
 {
-    REQUIRE(std::string_view(loglib::exports::ExtensionFor(ExportFormat::JsonLines)) == "jsonl");
-    REQUIRE(std::string_view(loglib::exports::ExtensionFor(ExportFormat::Csv)) == "csv");
-    REQUIRE(std::string_view(loglib::exports::ExtensionFor(ExportFormat::Snapshot)) == "log");
-    REQUIRE(std::string_view(loglib::exports::ExtensionFor(ExportFormat::Markdown)) == "md");
+    const loglib::LogTable table;
+    const loglib::ExportRequest request{.format = static_cast<ExportFormat>(99), .table = &table};
+    MemorySink sink;
+    CHECK_THROWS_AS(loglib::ExportRows(request, sink), std::invalid_argument);
+    CHECK(sink.Bytes().empty());
+}
+
+TEST_CASE("exports: FileExtension covers every format", "[exports]")
+{
+    REQUIRE(std::string_view(loglib::FileExtension(ExportFormat::JsonLines)) == "jsonl");
+    REQUIRE(std::string_view(loglib::FileExtension(ExportFormat::Csv)) == "csv");
+    REQUIRE(std::string_view(loglib::FileExtension(ExportFormat::RawLines)) == "log");
+    REQUIRE(std::string_view(loglib::FileExtension(ExportFormat::Markdown)) == "md");
 }
 
 namespace
 {
 
 /** Accepts bytes until a limit and then fails, as a disk does when it fills up part way through a write. */
-class FailAfterBytesSink : public loglib::exports::ExportSink
+class FailAfterBytesSink : public loglib::ExportSink
 {
 public:
     explicit FailAfterBytesSink(std::size_t limit) noexcept
@@ -1109,7 +1099,7 @@ private:
     bool mFinished = false;
 };
 
-class CountingBytesSink : public loglib::exports::ExportSink
+class CountingBytesSink : public loglib::ExportSink
 {
 public:
     void Write(std::string_view bytes) override
@@ -1135,37 +1125,33 @@ TEST_CASE(
 
     std::vector<std::size_t> rows = {0, 1, 2};
     std::vector<std::size_t> cols = {1, 2, 3, 4, 5};
-    const RowSource src{
+    ExportRequest src{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = false,
         .includeHeaderRow = true,
     };
 
     for (const ExportFormat format :
-         {ExportFormat::JsonLines, ExportFormat::Csv, ExportFormat::Snapshot, ExportFormat::Markdown})
+         {ExportFormat::JsonLines, ExportFormat::Csv, ExportFormat::RawLines, ExportFormat::Markdown})
     {
-        auto exporter = loglib::exports::MakeExporter(format);
-        REQUIRE(exporter != nullptr);
+        src.format = format;
 
         CountingBytesSink counting;
-        exporter->Run(src, counting, loglib::StopToken{});
+        loglib::ExportRows(src, counting, loglib::StopToken{});
         REQUIRE(counting.total > 4);
 
         for (const std::size_t limit : {std::size_t{0}, std::size_t{1}, counting.total / 2, counting.total - 1})
         {
-            INFO(
-                "format " << loglib::exports::ExtensionFor(format) << ", fails after " << limit << " of "
-                          << counting.total
-            );
+            INFO("format " << loglib::FileExtension(format) << ", fails after " << limit << " of " << counting.total);
             FailAfterBytesSink sink(limit);
-            CHECK_THROWS_AS(exporter->Run(src, sink, loglib::StopToken{}), std::runtime_error);
+            CHECK_THROWS_AS(loglib::ExportRows(src, sink, loglib::StopToken{}), std::runtime_error);
             CHECK_FALSE(sink.Finished());
         }
 
         // A limit of the full size lets the export finish.
         FailAfterBytesSink roomy(counting.total);
-        CHECK_NOTHROW(exporter->Run(src, roomy, loglib::StopToken{}));
+        CHECK_NOTHROW(loglib::ExportRows(src, roomy, loglib::StopToken{}));
     }
 }

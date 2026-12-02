@@ -693,7 +693,7 @@ TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicod
 
     const std::filesystem::path exported = dir.Path() / std::filesystem::path(u8"出力.log");
     {
-        exports::FileSink sink(exported);
+        FileSink sink(exported);
         sink.Write("x");
         CHECK_NOTHROW(sink.Finish());
     }

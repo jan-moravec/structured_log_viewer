@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-namespace loglib::exports
+namespace loglib
 {
 
 /**
@@ -151,4 +151,4 @@ private:
     bool mFinished = false;
 };
 
-} // namespace loglib::exports
+} // namespace loglib

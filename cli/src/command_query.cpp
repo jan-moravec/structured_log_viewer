@@ -32,20 +32,20 @@ namespace slp
 namespace
 {
 
-[[nodiscard]] loglib::exports::ExportFormat ToExportFormat(QueryFormat format) noexcept
+[[nodiscard]] loglib::ExportFormat ToExportFormat(QueryFormat format) noexcept
 {
     switch (format)
     {
     case QueryFormat::Jsonl:
-        return loglib::exports::ExportFormat::JsonLines;
+        return loglib::ExportFormat::JsonLines;
     case QueryFormat::Csv:
-        return loglib::exports::ExportFormat::Csv;
+        return loglib::ExportFormat::Csv;
     case QueryFormat::Markdown:
-        return loglib::exports::ExportFormat::Markdown;
+        return loglib::ExportFormat::Markdown;
     case QueryFormat::Snapshot:
-        return loglib::exports::ExportFormat::Snapshot;
+        return loglib::ExportFormat::RawLines;
     }
-    return loglib::exports::ExportFormat::JsonLines;
+    return loglib::ExportFormat::JsonLines;
 }
 
 /** @brief The part of the rows that a query shows, as positions from begin up to end. */
@@ -99,20 +99,14 @@ void SortRows(
     rows = std::move(sorted);
 }
 
-/** @brief Exports @p plan to the output option's file or to stdout. A failed write is an output failure. */
+/** @brief Exports @p request to the output option's file or to stdout. A failed write is an output failure. */
 [[nodiscard]] std::optional<Failure> WriteRows(
     const QueryOptions &options,
     const Console &console,
     const RuntimeContext &runtime,
-    loglib::exports::ExportPlan &plan
+    const loglib::ExportRequest &request
 )
 {
-    const auto exporter = loglib::exports::MakeExporter(plan.format);
-    if (!exporter)
-    {
-        return console.Fail(ExitCode::Usage, "unsupported export format.");
-    }
-
     const bool toStdout = options.output == "-" || options.output.empty();
     if (!toStdout)
     {
@@ -129,14 +123,14 @@ void SortRows(
         if (toStdout)
         {
             // A closed pipe gives BrokenPipe, which main treats as success.
-            loglib::exports::StreamSink sink(console.Out());
-            exporter->Run(plan.View(), sink, runtime.stop);
+            loglib::StreamSink sink(console.Out());
+            loglib::ExportRows(request, sink, runtime.stop);
             sink.Finish();
         }
         else
         {
-            loglib::exports::FileSink sink(options.output);
-            exporter->Run(plan.View(), sink, runtime.stop);
+            loglib::FileSink sink(options.output);
+            loglib::ExportRows(request, sink, runtime.stop);
             sink.Finish();
         }
     }
@@ -215,16 +209,16 @@ ExitCode RunQuery(
             console.Warn("'--no-header' has no effect for this output format");
         }
 
-        loglib::exports::ExportPlan plan;
-        plan.format = ToExportFormat(options.outputFormat);
-        plan.sourceRows = std::move(rows);
-        plan.visibleColumns = session->visibleColumns;
-        plan.includeAllFieldsForJson = !options.jsonVisibleOnly;
-        plan.includeHeaderRow = !options.noHeader;
-        plan.table = &table;
+        loglib::ExportRequest request;
+        request.format = ToExportFormat(options.outputFormat);
+        request.rows = std::move(rows);
+        request.columns = session->visibleColumns;
+        request.includeAllFieldsForJson = !options.jsonVisibleOnly;
+        request.includeHeaderRow = !options.noHeader;
+        request.table = &table;
         const auto exportStarted = std::chrono::steady_clock::now();
-        const std::size_t exportRows = plan.sourceRows.size();
-        if (auto failure = WriteRows(options, console, runtime, plan))
+        const std::size_t exportRows = request.rows.size();
+        if (auto failure = WriteRows(options, console, runtime, request))
         {
             return console.Report(*failure);
         }
