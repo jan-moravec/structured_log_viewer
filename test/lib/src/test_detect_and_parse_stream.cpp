@@ -118,9 +118,9 @@ TEST_CASE("DetectAndParseStream routes JSON bytes to a JSON parse", "[detect_and
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
-    ParserOptions options;
+    const ParserOptions options;
     const loglib::FormatSpec detected =
-        RunStreaming(StreamDetection{}, *producer, source, sink, std::move(options), std::chrono::seconds(2));
+        RunStreaming(StreamDetection{}, *producer, source, sink, options, std::chrono::seconds(2));
     CHECK(detected.format == LogFormat::Json);
 
     CHECK(sink.finished.load());
