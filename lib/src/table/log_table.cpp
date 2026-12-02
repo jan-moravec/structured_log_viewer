@@ -132,6 +132,7 @@ void LogTable::Reset()
 
 void LogTable::OnConfigurationReloaded()
 {
+    mEnum->ForgetAllDecisions();
     RefreshColumnKeyIds();
     mEnum->RefreshSnapshot(mData, mLayout);
 }
@@ -827,6 +828,17 @@ LogTable::ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex)
     return loglib::ComputeColumnTypeHealth(mData.Lines(), mData.Keys(), columns[columnIndex]);
 }
 
+bool LogTable::IsAwaitingDetection(size_t columnIndex) const noexcept
+{
+    const auto &columns = mLayout.Columns();
+    if (columnIndex >= columns.size())
+    {
+        return false;
+    }
+    const Column &column = columns[columnIndex];
+    return column.type == ColumnType::Any && column.autoDetect && !mEnum->IsDecided(mData.Keys(), column);
+}
+
 ColumnType LogTable::RescanColumnForAutoDetection(size_t columnIndex)
 {
     return mEnum->RescanColumn(mData, mLayout, mColumnKeyIds, columnIndex);
@@ -897,6 +909,7 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
 
     {
         const auto col = snapshot();
+        mEnum->ForgetDecision(mData.Keys(), col);
         if (!col.keys.empty())
         {
             const KeyId canonical = mData.Keys().Find(col.keys.front());

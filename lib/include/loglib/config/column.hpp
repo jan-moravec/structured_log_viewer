@@ -27,9 +27,9 @@ namespace loglib
  * Automatic detection looks at a column only if its type is Any and its autoDetect flag is set. In a saved file the
  * keys are written in lowerCamelCase, and a type is written only for a column whose autoDetect flag is off.
  *
- * - Any: the starting type of a new column, and the type of columns the detector could not classify. With autoDetect
- *   off, it means the user wants the column treated as text. It sorts and filters as a string.
- * - String: a column the detector found to hold strings.
+ * - Any: no check on the kind of value. With autoDetect on, the column is either not decided yet or decided to hold a
+ * mix of booleans and numbers. With autoDetect off, the user wants any value accepted. It sorts and filters as text.
+ * - String: text is expected. Values of other kinds are reported by the column health check.
  * - Boolean: true and false, with false sorting first.
  * - Integer: only integers were seen.
  * - Floating: only floating-point numbers were seen.
@@ -98,9 +98,9 @@ struct Column
     std::vector<std::pair<std::string, std::string>> levelMapping;
 
     /**
-     * @brief True when the detector owns the column: it classifies Any columns and demotes enumerations that overflow.
-     * False when the user fixed the type, and then it never changes by itself. The default is true. A file written
-     * without a type for a column loads it with this flag on.
+     * @brief True when the detector owns the column: it classifies new Any columns and demotes enumerations that
+     * overflow. False when the user fixed the type, and then it never changes by itself. The default is true. A file
+     * written without a type for a column loads it with this flag on.
      */
     bool autoDetect = true;
 };

@@ -3524,3 +3524,132 @@ TEST_CASE(
     // `ColumnCount` is the closest observable proxy.
     CHECK(table.ColumnCount() == 1);
 }
+
+namespace
+{
+
+// Rows [first, first + count) of a column "flag". With alternate, every other row holds true and the rest hold 1.
+// Without it, every row holds 1.
+RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t count, bool alternate, bool declareKey)
+{
+    RowBatch batch;
+    batch.firstLineNumber = first;
+    if (declareKey)
+    {
+        batch.newKeys.emplace_back("flag");
+    }
+    batch.lines.reserve(count);
+    for (size_t row = first; row < first + count; ++row)
+    {
+        const CompactLogValue value =
+            alternate && row % 2 == 0 ? CompactLogValue::MakeBool(true) : CompactLogValue::MakeInt64(1);
+        batch.lines.emplace_back(std::vector<CompactLogValue>{value.WithKey(flagKey)}, source, row);
+    }
+    return batch;
+}
+
+} // namespace
+
+TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[log_table][auto_detect]")
+{
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+    StreamLineSource &sourceRef = *source;
+    LogTable table;
+    table.BeginStreaming(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+
+    for (size_t batch = 0; batch < 3; ++batch)
+    {
+        AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, (batch * 100) + 1, 100, true, batch == 0));
+    }
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+
+    for (size_t batch = 3; batch < 6; ++batch)
+    {
+        AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, (batch * 100) + 1, 100, false, false));
+    }
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+
+    FinalizeFixture(table);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+}
+
+TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[log_table][auto_detect]")
+{
+    const MemoryLogFile testFile("mixed_static.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.BeginStreaming(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+
+    RowBatch batch = MakeFlagBatch(sourceRef, flagKey, 1, 300, true, true);
+    for (LogLine &line : MakeFlagBatch(sourceRef, flagKey, 301, 300, false, false).lines)
+    {
+        batch.lines.push_back(std::move(line));
+    }
+    AppendFixtureBatch(table, std::move(batch));
+    FinalizeFixture(table);
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+}
+
+TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[log_table][auto_detect]")
+{
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+    StreamLineSource &sourceRef = *source;
+    LogTable table;
+    table.BeginStreaming(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // One row is too few to decide anything.
+    AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, 1, 1, true, true));
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.IsAwaitingDetection(0));
+    CHECK_FALSE(table.IsAwaitingDetection(1));
+
+    AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, 2, 99, true, false));
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // An Any column the user chose is not waiting either.
+    table.Layout().SetColumnTypePair(0, ColumnType::Any, false);
+    table.OnUserChangedColumnType(0, ColumnType::Any);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // Handing a column back to detection starts over. A rescan of one row finds nothing to decide.
+    table.EvictPrefixRows(99);
+    table.Layout().SetColumnTypePair(0, ColumnType::String, false);
+    table.OnUserChangedColumnType(0, ColumnType::Any);
+    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
+    table.OnUserChangedColumnType(0, ColumnType::String);
+    table.EvictPrefixRows(1);
+    CHECK(table.RescanColumnForAutoDetection(0) == ColumnType::Any);
+    CHECK(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::IsAwaitingDetection is false after a promotion to an enumeration", "[log_table][auto_detect]")
+{
+    const MemoryLogFile testFile("awaiting_enum.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *value : {"alpha", "beta", "alpha", "beta"})
+    {
+        lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(value)}}));
+    }
+    const LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")
+    );
+
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+}

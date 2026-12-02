@@ -4,8 +4,9 @@
  * While rows arrive, EnumInference watches each undecided column. A column with few distinct short values is promoted
  * to an enumeration, and its values are replaced by small ids in an EnumDictionary. A column that grows too many
  * distinct values is demoted again. It also detects level columns and caches the rank of each level for sorting.
- * LogTable owns one and drives it. The dictionaries themselves belong to the LogData, so a row can turn its ids back
- * into text through its source.
+ * It remembers which columns it has already decided, so a column that stays Any because it mixes kinds of values is not
+ * examined again. LogTable owns one and drives it. The dictionaries themselves belong to the LogData, so a row can turn
+ * its ids back into text through its source.
  *
  * This is part of the table module.
  */
@@ -176,8 +177,8 @@ public:
 
     ~EnumInference() = default;
 
-    /** @brief Drops the trackers, health counts, level cache and the batch records. The dictionaries go with the
-     * LogData. */
+    /** @brief Drops the trackers, decisions, health counts, level cache and the batch records. The dictionaries go with
+     * the LogData. */
     void Clear();
 
     /**
@@ -225,6 +226,15 @@ public:
     [[nodiscard]] std::vector<KeyId> TakePendingLevelBubbleKeys() noexcept;
 
     void EraseTracker(KeyId canonical);
+
+    /** @brief True if detection has settled the type of the column, including a settled type of Any. */
+    [[nodiscard]] bool IsDecided(const KeyIndex &keys, const Column &column) const noexcept;
+
+    /** @brief Forgets what was decided about the column, so detection can start over on it. */
+    void ForgetDecision(const KeyIndex &keys, const Column &column);
+
+    /** @brief Forgets every decision, for a new set of columns. */
+    void ForgetAllDecisions() noexcept;
     [[nodiscard]] EnumColumnHealth &HealthFor(KeyId canonical);
     void EraseHealthAndLevelCache(KeyId canonical);
 
@@ -308,9 +318,15 @@ private:
     /** @brief Asserts in debug builds and records an error: alias could not join the dictionary of canonical. */
     void ReportAliasFailure(const KeyIndex &keys, KeyId canonical, KeyId alias, const std::string &header);
 
+    /** @brief Stores the type detection settled on for an undecided column and remembers that it did. */
+    void Decide(ColumnLayout &layout, size_t columnIndex, KeyId canonical, ColumnType type);
+
     uint16_t mValueCap = DEFAULT_ENUM_VALUE_CAP;
     uint32_t mValueMaxLen = MAX_ENUM_CANDIDATE_LEN;
     std::unordered_map<KeyId, EnumCandidateTracker> mTrackers;
+    /** @brief The canonical keys of the columns whose type detection is settled. Only matters while their type is Any.
+     */
+    std::unordered_set<KeyId> mDecidedKeys;
     std::unordered_map<KeyId, EnumColumnHealth> mColumnHealth;
     bool mIsStreaming = false;
     std::vector<KeyId> mLastBatchDemotedKeys;

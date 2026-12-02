@@ -392,6 +392,15 @@ public:
     /** @brief Finds the canonical key and the dictionary of a column. Any miss gives a default-constructed lookup. */
     [[nodiscard]] EnumColumnLookup ResolveEnumColumn(size_t columnIndex) const noexcept;
 
+    /**
+     * @brief True if the type of a column is still to be detected: it is Any with auto-detect on, and detection has not
+     * yet settled it.
+     *
+     * A column that detection left as Any because it mixes kinds of values is not waiting. An out-of-range column is
+     * not either.
+     */
+    [[nodiscard]] bool IsAwaitingDetection(size_t columnIndex) const noexcept;
+
     /** @brief What FinalizeAutoDetection changed. Handle it as described for AppendBatchResult. */
     struct FinalizeResult
     {
