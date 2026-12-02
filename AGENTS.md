@@ -132,6 +132,8 @@ The smoke tier runs a few benchmarks at a small size in seconds, to check that t
 ctest --preset release-benchmark-smoke
 ```
 
+A benchmark figure flagged in code the change does not touch is most likely code placement, scheduling on a hybrid CPU, or machine state. Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) §Noise before a search before bisecting or profiling it: alternate the binaries, compare LTO builds, pin parallel figures to the performance cores, and use a control build. Stop when the control build moves the figure as much as the change does.
+
 `CMakePresets.json` is the source of truth for preset names and behavior. Machine-specific overrides, usually a local Qt path, belong in the gitignored `CMakeUserPresets.json`; see `CONTRIBUTING.md` §Machine-specific overrides.
 
 ## Scripted PowerShell runs and interrupted builds

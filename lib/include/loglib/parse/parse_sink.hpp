@@ -2,7 +2,7 @@
  * @brief Receiver for the batches a parser produces.
  *
  * Parsers do not build a table themselves. They cut their output into RowBatch values and hand each one to a
- * LogParseSink, which can append it to a table, buffer it for a synchronous call, or discard it. The sink gets a start
+ * ParseSink, which can append it to a table, buffer it for a synchronous call, or discard it. The sink gets a start
  * call, any number of batches and a finish call that says whether parsing was cancelled.
  *
  * This is part of the parse module.
@@ -27,10 +27,10 @@ namespace loglib
  * The same interface serves a synchronous parse of a static file and live streaming, where a sink hands each batch to
  * a consumer on another thread.
  */
-class LogParseSink
+class ParseSink
 {
 public:
-    virtual ~LogParseSink() = default;
+    virtual ~ParseSink() = default;
 
     /**
      * @brief The key index the parser adds keys to. Parser threads use it at the same time, and it must stay the same

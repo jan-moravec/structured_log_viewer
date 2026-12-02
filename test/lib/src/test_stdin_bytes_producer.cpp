@@ -109,13 +109,16 @@ TEST_CASE("StdinBytesProducer marks closed after write-end EOF", "[StdinBytesPro
     pipe.Write("chunk\n");
     pipe.CloseWrite();
 
-    // Drain until the producer signals EOF; give the worker a
-    // generous budget on slow CI. Once IsClosed() flips, the
-    // Read call becomes a synchronous no-op.
+    // The producer is closed once the worker has reached the end of input and every queued byte has been read, so read
+    // while waiting. Give the worker a generous budget on slow CI.
+    std::array<char, 64> buffer{};
     const auto deadline = std::chrono::steady_clock::now() + 2000ms;
     while (!producer->IsClosed() && std::chrono::steady_clock::now() < deadline)
     {
-        producer->WaitForBytes(25ms);
+        if (producer->Read(std::span<char>(buffer)) == 0)
+        {
+            producer->WaitForBytes(25ms);
+        }
     }
     CHECK(producer->IsClosed());
 }
@@ -212,5 +215,78 @@ TEST_CASE("StdinBytesProducer Stop is safe under concurrent callers", "[StdinByt
 
     // Every peer's `Stop()` return has to imply the producer is
     // observably closed, regardless of which thread won the CAS.
+    CHECK(producer->IsClosed());
+}
+
+TEST_CASE("StdinBytesProducer waits for the reader when its queue is full and loses no byte", "[StdinBytesProducer]")
+{
+    // Far more than the queue limit plus the pipe buffer, so the writer can only finish once the reader drains.
+    constexpr std::size_t PAYLOAD_BYTES = 1024UZ * 1024UZ;
+    std::string payload;
+    payload.reserve(PAYLOAD_BYTES + 32);
+    for (std::size_t line = 0; payload.size() < PAYLOAD_BYTES; ++line)
+    {
+        payload += "line " + std::to_string(line) + '\n';
+    }
+
+    Pipe pipe;
+    StdinBytesProducer::Options options;
+    options.readChunkBytes = 4UZ * 1024UZ;
+    options.maxQueueBytes = 64UZ * 1024UZ;
+    auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), std::move(options));
+    REQUIRE(producer != nullptr);
+
+    std::atomic<bool> writerDone{false};
+    std::thread writer([&] {
+        pipe.Write(payload);
+        pipe.CloseWrite();
+        writerDone.store(true, std::memory_order_release);
+    });
+
+    // Nothing reads yet, so the queue fills and the worker stops taking bytes from the pipe. The writer must still be
+    // blocked after a while; a producer that dropped bytes would have let it finish.
+    test_common::SleepToProveAbsence(300ms);
+    CHECK_FALSE(writerDone.load(std::memory_order_acquire));
+
+    const std::string drained =
+        DrainUntil(*producer, 60000ms, [&](const std::string &bytes) { return bytes.size() >= payload.size(); });
+    writer.join();
+
+    CHECK(drained.size() == payload.size());
+    CHECK(drained == payload);
+    CHECK(producer->DroppedByteCount() == 0);
+    CHECK(test_common::WaitUntil([&] { return producer->IsClosed(); }));
+}
+
+TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the queue", "[StdinBytesProducer]")
+{
+    constexpr std::size_t MAX_QUEUE_BYTES = 2048;
+    Pipe pipe;
+    StdinBytesProducer::Options options;
+    options.readChunkBytes = 1024;
+    options.maxQueueBytes = MAX_QUEUE_BYTES;
+    auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), std::move(options));
+    REQUIRE(producer != nullptr);
+
+    // Two reads fill the queue and the third waits for room. The writes complete because the worker keeps reading
+    // until it waits, and the pipe holds the rest.
+    pipe.Write(std::string(4096, 'x'));
+    // Nothing marks the moment the worker starts to wait, so give it time to get there. The test also passes if it has
+    // not, but then it does not exercise the wait.
+    test_common::SleepToProveAbsence(200ms);
+
+    const auto start = std::chrono::steady_clock::now();
+    producer->Stop();
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK(elapsed < 5s);
+
+    // What was queued before the stop can still be read, and then the producer is closed.
+    std::array<char, 8192> buffer{};
+    std::size_t total = 0;
+    while (const std::size_t got = producer->Read(std::span<char>(buffer)))
+    {
+        total += got;
+    }
+    CHECK(total <= MAX_QUEUE_BYTES);
     CHECK(producer->IsClosed());
 }

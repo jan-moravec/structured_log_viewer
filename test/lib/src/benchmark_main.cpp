@@ -50,6 +50,7 @@ int main(int argc, char **argv)
     bench::RegisterNetworkBenchmarks();
     bench::RegisterRegexBenchmarks();
     bench::RegisterSessionBundleBenchmarks();
+    bench::RegisterStdinBenchmarks();
     bench::RegisterStreamBenchmarks();
     bench::RegisterTableBenchmarks();
     bench::RegisterTimeConversionBenchmarks();

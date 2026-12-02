@@ -1,0 +1,77 @@
+/**
+ * @brief The parse functions of each built-in format, which ParseFile and ParseStream dispatch to.
+ *
+ * Each format has one line decoder and two short functions that run it: one over a whole file through the static
+ * pipeline, and one over a live stream through the streaming loop. ParseFile and ParseStream in parse/parse.hpp pick
+ * the pair that matches the LogFormat of a FormatSpec with a switch, so a parse makes no virtual call. The set of
+ * formats is closed; a new built-in format adds its decoder, its two functions here and a LogFormat value.
+ *
+ * This is part of the parse module.
+ */
+#pragma once
+
+#include "loglib/config/format_spec.hpp"
+#include "loglib/parse/parser_options.hpp"
+
+#include <string>
+
+namespace loglib
+{
+
+class BytesProducer;
+class FileLineSource;
+class ParseSink;
+class StreamLineSource;
+
+namespace internal
+{
+
+void ParseJsonFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options);
+void ParseJsonStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead
+);
+
+/** @brief With multiline, a line that starts with a space or tab continues the last field of the previous record. */
+void ParseLogfmtFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options, bool multiline);
+void ParseLogfmtStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead,
+    bool multiline
+);
+
+/** @brief The first non-blank line is the header and names the columns; it produces no row. */
+void ParseCsvFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options);
+void ParseCsvStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead
+);
+
+/**
+ * @brief An empty or invalid pattern, a pattern without named groups or a header anchor that does not compile sends one
+ * error to the sink and finishes it.
+ */
+void ParseRegexFile(
+    FileLineSource &source, ParseSink &sink, const ParserOptions &options, const RegexSettings &settings
+);
+void ParseRegexStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead,
+    const RegexSettings &settings
+);
+
+} // namespace internal
+
+} // namespace loglib

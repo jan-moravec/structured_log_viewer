@@ -1,9 +1,9 @@
+#include "common.hpp"
 #include "parse_only.hpp"
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/worker_threads.hpp>
-#include <loglib/parse/log_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
+#include <loglib/parse/parse.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -38,7 +38,7 @@ std::size_t ParseLineCount(const std::filesystem::path &path)
     auto source = std::make_unique<FileLineSource>(path);
     FileLineSource &sourceRef = *source;
     internal::BufferingSink sink(std::move(source));
-    LogfmtParser{}.Parse(sourceRef, sink, ParserOptions{});
+    ParseFile(sourceRef, LogfmtSpec(), sink, ParserOptions{});
     return sink.TakeData().Lines().size();
 }
 

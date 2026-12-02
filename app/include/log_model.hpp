@@ -2,12 +2,13 @@
 
 #include "anchor_manager.hpp"
 
+#include <loglib/config/format_spec.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
 
@@ -167,22 +168,24 @@ public:
         std::unique_ptr<loglib::FileLineSource> source, std::function<void(loglib::StopToken)> parseCallable
     );
 
-    /// Builds the parser the live-tail worker drives. Called on the
-    /// worker thread before any bytes are read. An empty factory
-    /// defaults to `JsonParser` for back-compat with unported callers.
-    using LogParserFactory = std::function<std::unique_ptr<loglib::LogParser>()>;
-
-    /// Live-tail entry point. Takes ownership of @p source, arms the
-    /// sink, and spawns a parser worker from @p parserFactory (empty
-    /// = `JsonParser`). Teardown order: producer Stop → parser stop
-    /// token → worker join → sink drain. Both stop signals are
-    /// required — the parser token alone cannot unblock a worker
-    /// parked on I/O. `options.stopToken` is overwritten with the
-    /// sink's token before the worker captures it.
+    /// Live-tail entry point. Takes ownership of @p source, keeps
+    /// @p producer for the session, arms the sink, and spawns a parse
+    /// worker that reads @p producer in @p format, starting with
+    /// @p readAhead (bytes format detection already took from it). An
+    /// empty @p format detects the format from the first bytes with
+    /// @p detection and emits `streamFormatDetected` once it is known.
+    /// Teardown order: producer Stop → parser stop token → worker join
+    /// → sink drain. Both stop signals are required — the parser token
+    /// alone cannot unblock a worker parked on I/O. `options.stopToken`
+    /// is overwritten with the sink's token before the worker captures
+    /// it.
     loglib::StopToken BeginStreaming(
+        std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
         loglib::ParserOptions options,
-        LogParserFactory parserFactory = {}
+        std::optional<loglib::FormatSpec> format = loglib::FormatSpec{},
+        std::string readAhead = {},
+        loglib::StreamDetection detection = {}
     );
 
     /// Append a live-tail source without resetting existing rows or
@@ -190,10 +193,18 @@ public:
     /// leaves the retention cap unchanged. Applying a cap afterward
     /// may evict rows from an unbounded historical prefix.
     loglib::StopToken AppendStreaming(
+        std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
         loglib::ParserOptions options,
-        LogParserFactory parserFactory = {}
+        std::optional<loglib::FormatSpec> format = loglib::FormatSpec{},
+        std::string readAhead = {},
+        loglib::StreamDetection detection = {}
     );
+
+    /// Bytes the live producer dropped so far, kept after the stream
+    /// stops until `Reset()`. Zero for files and producers that never
+    /// drop.
+    [[nodiscard]] std::size_t DroppedByteCount() const noexcept;
 
     /// Test-only: install @p source and arm the sink without spawning a
     /// worker. Pair with `EndStreaming(...)` or `Reset()`.
@@ -387,6 +398,10 @@ signals:
     /// Rotation reported by the active producer; re-emitted on the GUI.
     void rotationDetected();
 
+    /// The format detection chose for a stream started without one.
+    /// Re-emitted on the GUI thread so the session can save it.
+    void streamFormatDetected(const loglib::FormatSpec &format);
+
     /// Producer status transition; re-emitted on the GUI.
     void sourceStatusChanged(loglib::SourceStatus status);
 
@@ -445,6 +460,24 @@ private:
 
     /// Future for the active parse worker.
     QFutureWatcher<void> *mStreamingWatcher = nullptr;
+
+    /// Producer of the live session. The worker reads through it while
+    /// the GUI thread may stop it, so both hold a reference. Kept after
+    /// a stop so its counters stay readable; dropped by `Reset()`.
+    std::shared_ptr<loglib::BytesProducer> mProducer;
+
+    /// Wires the callbacks of `mProducer` to the model's signals and runs
+    /// the parse of @p source on a worker: `ParseStream` with @p format,
+    /// or `DetectAndParseStream` with @p detection when @p format is
+    /// empty, which then emits `streamFormatDetected`. The sink must be
+    /// armed and `options.stopToken` set before the call.
+    void StartLiveWorker(
+        loglib::StreamLineSource &source,
+        loglib::ParserOptions options,
+        std::optional<loglib::FormatSpec> format,
+        std::string readAhead,
+        loglib::StreamDetection detection
+    );
 
     /// Producer of the active session, or nullptr.
     [[nodiscard]] loglib::BytesProducer *ActiveProducer() noexcept;

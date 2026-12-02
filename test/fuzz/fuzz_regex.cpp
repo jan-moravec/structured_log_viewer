@@ -4,8 +4,8 @@
 #include "fuzz_common.hpp"
 
 #include "loglib/config/source_descriptor.hpp"
-#include "loglib/parse/parsers/regex_parser.hpp"
 #include "loglib/parse/regex_templates.hpp"
+#include <loglib/parse/parse.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -39,9 +39,9 @@ const loglib::RegexTemplate &MultiLineTemplate()
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
     // Built once: compiling the pattern for every input would cost more than most parses.
-    static const loglib::RegexParser PARSER = [] {
+    static const loglib::FormatSpec PARSER = [] {
         const loglib::RegexTemplate &tmpl = MultiLineTemplate();
-        return loglib::RegexParser(tmpl.regex);
+        return loglib::FormatSpec{.format = loglib::LogFormat::Regex, .regex = tmpl.regex};
     }();
     loglib::fuzz::ParseBytes(PARSER, data, size);
     return 0;

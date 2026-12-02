@@ -27,7 +27,7 @@ void SliceValuesOfRawLine(std::vector<CompactLogValue> &values, std::string &own
         const size_t position = text.empty() ? std::string_view::npos : rawLine.find(text);
         if (position != std::string_view::npos)
         {
-            field = CompactLogValue::MakeMmapSlice(position, field.aux).WithKey(field.Key());
+            field = CompactLogValue::MakeSlice(position, field.aux).WithKey(field.Key());
             continue;
         }
         const uint64_t offset = kept.size();

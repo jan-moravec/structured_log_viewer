@@ -52,7 +52,7 @@ bool EnumInference::EncodeColumnRange(
     }
     EnumDictionary *dict = nullptr;
     {
-        EnumDictionary &ref = mDictionaries.GetOrInsert(aliasKeys.front(), mValueCap);
+        EnumDictionary &ref = data.EnumDictionaries().GetOrInsert(aliasKeys.front(), mValueCap);
         dict = &ref;
     }
     const auto lines = data.Lines();
@@ -272,12 +272,12 @@ void EnumInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, siz
             const KeyId id = data.Keys().GetOrInsert(key);
             if (!canonical.has_value())
             {
-                (void)mDictionaries.GetOrInsert(id, mValueCap);
+                (void)data.EnumDictionaries().GetOrInsert(id, mValueCap);
                 canonical = id;
             }
             else
             {
-                if (!mDictionaries.Alias(*canonical, id))
+                if (!data.EnumDictionaries().Alias(*canonical, id))
                 {
                     ReportAliasFailure(data.Keys(), *canonical, id, headerKey);
                 }
@@ -340,7 +340,7 @@ void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, si
 
     if (!keyIds.empty())
     {
-        const EnumDictionary *dict = mDictionaries.Find(keyIds.front());
+        const EnumDictionary *dict = data.EnumDictionaries().Find(keyIds.front());
         if (column.type == ColumnType::Level && dict != nullptr)
         {
             if (const auto ranksIt = mLevelRankCache.find(keyIds.front()); ranksIt != mLevelRankCache.end())
@@ -388,7 +388,7 @@ void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, si
                 }
             }
         }
-        mDictionaries.Erase(keyIds.front());
+        data.EnumDictionaries().Erase(keyIds.front());
     }
 
     layout.SetColumnType(columnIndex, ColumnType::String);

@@ -4,11 +4,11 @@
 #include "diagnostics.hpp"
 #include "options.hpp"
 
+#include <loglib/config/format_spec.hpp>
 #include <loglib/config/session_view.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parser.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/table/log_table.hpp>
@@ -73,14 +73,15 @@ struct LoadedTable
 [[nodiscard]] loglib::RegexTemplateCatalog LoadUserTemplates(const GlobalOptions &global, const Console &console);
 
 /**
- * @brief Builds the parser for a live byte stream.
+ * @brief The format of a live byte stream.
  *
- * A pinned `--format` selects that parser; otherwise the parser detects
- * the format from the first bytes the producer delivers.
+ * A pinned `--format` gives that format. Without one the result is empty,
+ * which means the format is detected from the first bytes the producer
+ * delivers.
  *
- * @return The parser, or a usage failure when the regex pattern cannot be resolved.
+ * @return The format or nothing, or a usage failure when the regex pattern cannot be resolved.
  */
-[[nodiscard]] std::expected<std::unique_ptr<loglib::LogParser>, Failure> MakeStreamParser(
+[[nodiscard]] std::expected<std::optional<loglib::FormatSpec>, Failure> StreamFormat(
     const GlobalOptions &global, const InputOptions &input, const loglib::RegexTemplateCatalog &catalog
 );
 

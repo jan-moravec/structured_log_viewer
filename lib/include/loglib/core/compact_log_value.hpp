@@ -39,9 +39,13 @@ namespace loglib
 enum class CompactTag : uint8_t
 {
     Monostate = 0,
-    /** @brief The payload is an offset for ResolveMmapBytes and aux is the length. */
-    MmapSlice,
-    /** @brief The payload is an offset for ResolveOwnedBytes and aux is the length. */
+    /**
+     * @brief A slice of the source's bytes: the mapped file, or the raw line of a stream row. The payload is an offset
+     * for ResolveSlice and aux is the length.
+     */
+    Slice,
+    /** @brief Decoded bytes the source stores for the row. The payload is an offset for ResolveOwned and aux is the
+     * length. */
     OwnedString,
     /** @brief The payload is an EnumValueId that the registry from LineSource::EnumDictionaries turns into text. */
     DictRef,
@@ -114,7 +118,7 @@ struct CompactLogValue
      * of its line source, an enumeration cell stores the id of its value, and the key id is set with WithKey.
      */
     static CompactLogValue MakeMonostate() noexcept;
-    static CompactLogValue MakeMmapSlice(uint64_t offset, uint32_t length) noexcept;
+    static CompactLogValue MakeSlice(uint64_t offset, uint32_t length) noexcept;
     static CompactLogValue MakeOwnedString(uint64_t offset, uint32_t length) noexcept;
     static CompactLogValue MakeDictRef(EnumValueId id) noexcept;
     static CompactLogValue MakeInt64(int64_t value) noexcept;
@@ -127,10 +131,10 @@ struct CompactLogValue
      * @brief Builds the LogValue this cell stands for.
      *
      * String and enumeration cells need the source and the line id to find their bytes. A DictRef cell also needs the
-     * key of its column; with INVALID_KEY_ID it gives std::monostate. With a null source, a MmapSlice cell gives
+     * key of its column; with INVALID_KEY_ID it gives std::monostate. With a null source, a Slice cell gives
      * std::monostate and an OwnedString cell gives an empty string.
      */
-    LogValue Materialise(const LineSource *source, size_t lineId, KeyId keyId = INVALID_KEY_ID) const;
+    LogValue ToLogValue(const LineSource *source, size_t lineId, KeyId keyId = INVALID_KEY_ID) const;
 };
 
 /** @brief Required size of CompactLogValue; growing it inflates every per-line allocation. */

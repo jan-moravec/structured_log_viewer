@@ -27,13 +27,15 @@ RowMemory MeasureRowMemory(const loglib::LogTable &table)
     {
         memory.ownedByRows += loglib::internal::MemoryStats::RowOwnedBytes(line);
     }
-    if (const loglib::FileLineSource *file = data.FrontFileSource(); file != nullptr)
+    // The measured tables hold one source: a file or a stream.
+    const loglib::LineSource *source = data.Sources().empty() ? nullptr : data.Sources().front().get();
+    if (const auto *file = dynamic_cast<const loglib::FileLineSource *>(source); file != nullptr)
     {
         memory.fieldArenas = loglib::internal::MemoryStats::FieldArenasBytes(*file);
         memory.lineOffsets = loglib::internal::MemoryStats::LineOffsetsBytes(*file);
         memory.arena = loglib::internal::MemoryStats::OwnedStringsBytes(*file);
     }
-    else if (const loglib::StreamLineSource *stream = data.BackStreamSource(); stream != nullptr)
+    else if (const auto *stream = dynamic_cast<const loglib::StreamLineSource *>(source); stream != nullptr)
     {
         // A stream keeps the text of each line and its decoded strings.
         memory.arena = loglib::internal::MemoryStats::StreamOwnedBytes(*stream);

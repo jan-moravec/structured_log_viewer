@@ -1,4 +1,4 @@
-// RegexParser benchmarks; mirror of the JSON, logfmt and CSV large streaming benchmarks via the shared
+// the regex format benchmarks; mirror of the JSON, logfmt and CSV large streaming benchmarks via the shared
 // benchmark_common.hpp. One large benchmark per shipped test_common::LogFormat synthesizer, so each streams lines
 // that the corresponding real RegexTemplate pattern parses.
 //
@@ -11,9 +11,9 @@
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_format.hpp>
@@ -65,8 +65,8 @@ StreamingFixture MakeTemplateFixture(
             test_common::RecordSchema{},
             fileName
         ),
-        .parser = [settings](FileLineSource &source, LogParseSink &sink, const ParserOptions &options) {
-            RegexParser{settings}.Parse(source, sink, options);
+        .parser = [settings](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
+            ParseFile(source, RegexSpec(settings), sink, options);
         },
     };
 }
@@ -217,8 +217,8 @@ StreamingFixture MakePythonTracebackFixture(
             fileName
         ),
         .parser = [guard, &extra](
-                      FileLineSource &source, LogParseSink &sink, const ParserOptions &options
-                  ) { RegexParser{extra.regex}.Parse(source, sink, options); },
+                      FileLineSource &source, ParseSink &sink, const ParserOptions &options
+                  ) { ParseFile(source, RegexSpec(extra.regex), sink, options); },
         .keepAlive = guard,
     };
 }
@@ -333,11 +333,15 @@ void RegisterRegexBenchmarks()
                 test_common::RecordSchema{},
                 "bench_regex_java_multiline.log"
             ),
-            .parser = [pattern,
-                       headerAnchor](FileLineSource &source, LogParseSink &sink, const ParserOptions &options) {
-                RegexParser{
-                    {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = headerAnchor}
-                }.Parse(source, sink, options);
+            .parser = [pattern, headerAnchor](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
+                ParseFile(
+                    source,
+                    RegexSpec(
+                        {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = headerAnchor}
+                    ),
+                    sink,
+                    options
+                );
             },
         };
     });

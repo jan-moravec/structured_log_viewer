@@ -12,10 +12,9 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/internal/parse_runtime.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
-#include <loglib/parse/log_parser.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
 
 #include <test_common/log_line_debug.hpp>
 
@@ -50,7 +49,7 @@ loglib::ParseResult ParseWithSink(
 {
     loglib::FileLineSource *sourcePtr = source.get();
     loglib::internal::BufferingSink sink(std::move(source));
-    loglib::JsonParser{}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, JsonSpec(), sink, options);
     loglib::LogData data = sink.TakeData();
     std::vector<loglib::ParseError> errors = sink.TakeErrors();
     return loglib::ParseResult{.data = std::move(data), .errors = std::move(errors)};
@@ -128,24 +127,24 @@ TEST_CASE("Validate file with JSON line", "[json_parser]")
 
 TEST_CASE("Parse non-existent file", "[json_parser]")
 {
-    const loglib::JsonParser parser;
-    CHECK_THROWS_AS(ParseFile(parser, "non_existent_file.json"), std::runtime_error);
+    const loglib::FormatSpec format = JsonSpec();
+    CHECK_THROWS_AS(ParseFile(format, "non_existent_file.json"), std::runtime_error);
 }
 
 TEST_CASE("Parse empty file", "[json_parser]")
 {
     // ParseFile refuses an empty file, so this test needs a real one.
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     const TestLogFile testFile;
-    CHECK_THROWS_AS(ParseFile(parser, testFile.GetFilePath()), std::runtime_error);
+    CHECK_THROWS_AS(ParseFile(format, testFile.GetFilePath()), std::runtime_error);
 }
 
 TEST_CASE("Parse file with empty lines", "[json_parser]")
 {
     // Blank lines are not errors, just content-free input. Parse should succeed with no data
     // and no errors so callers can distinguish this from parse failures.
-    const loglib::JsonParser parser;
-    auto result = ParseSource(parser, MemorySource("\n\n\n"));
+    const loglib::FormatSpec format = JsonSpec();
+    auto result = ParseSource(format, MemorySource("\n\n\n"));
     CHECK(result.data.Lines().empty());
     CHECK(result.errors.empty());
 }
@@ -154,17 +153,17 @@ TEST_CASE("Parse file with invalid line", "[json_parser]")
 {
     // A file containing only invalid lines produces an empty LogData but reports each failure
     // through `errors` so the caller can surface them.
-    const loglib::JsonParser parser;
-    auto result = ParseSource(parser, MemorySource("invalid json\n"));
+    const loglib::FormatSpec format = JsonSpec();
+    auto result = ParseSource(format, MemorySource("invalid json\n"));
     CHECK(result.data.Lines().empty());
     CHECK(result.errors.size() == 1);
 }
 
 TEST_CASE("Parse file with invalid and valid line", "[json_parser]")
 {
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             "invalid json\n"
             R"({"key": "value"})"
@@ -177,8 +176,8 @@ TEST_CASE("Parse file with invalid and valid line", "[json_parser]")
 
 TEST_CASE("Parse file with multiple invalid lines", "[json_parser]")
 {
-    const loglib::JsonParser parser;
-    auto result = ParseSource(parser, MemorySource("invalid json 1\ninvalid json 2\n"));
+    const loglib::FormatSpec format = JsonSpec();
+    auto result = ParseSource(format, MemorySource("invalid json 1\ninvalid json 2\n"));
     CHECK(result.data.Lines().empty());
     CHECK(result.errors.size() == 2);
 }
@@ -243,43 +242,43 @@ TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[
 
 TEST_CASE("Parse file with empty JSON object", "[json_parser]")
 {
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
 
-    auto result = ParseSource(parser, MemorySource("{}\n"));
+    auto result = ParseSource(format, MemorySource("{}\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(result.data.Lines()[0].IndexedValues().empty());
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-    CHECK(result.data.FrontFileSource()->RawLine(0) == "{}");
+    CHECK(result.FileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->RawLine(0) == "{}");
 }
 
 TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
 {
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
 
-    auto result = ParseSource(parser, MemorySource("{}\n{}\n"));
+    auto result = ParseSource(format, MemorySource("{}\n{}\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->Path() == "memory.log");
     for (size_t i = 0; i < result.data.Lines().size(); i++)
     {
         CHECK(result.data.Lines()[i].IndexedValues().empty());
-        CHECK(result.data.FrontFileSource()->RawLine(i) == "{}");
+        CHECK(result.FileSource()->RawLine(i) == "{}");
     }
 }
 
 TEST_CASE("Parse file with single JSON object containing single JSON element", "[json_parser]")
 {
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
 
     SECTION("Null")
     {
         auto result = ParseSource(
-            parser,
+            format,
             MemorySource(
                 R"({"key":null})"
                 "\n"
@@ -295,8 +294,8 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":null})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":null})");
     }
 
     SECTION("String")
@@ -305,7 +304,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         // use `AsStringView` so the test is agnostic to which alternative the parser
         // picks per the fast/slow path heuristic.
         auto result = ParseSource(
-            parser,
+            format,
             MemorySource(
                 R"({"key":"value"})"
                 "\n"
@@ -320,14 +319,14 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":"value"})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":"value"})");
     }
 
     SECTION("Unsigned integer")
     {
         auto result = ParseSource(
-            parser,
+            format,
             MemorySource(
                 R"({"key":10000000000000000000})"
                 "\n"
@@ -342,14 +341,14 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":10000000000000000000})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":10000000000000000000})");
     }
 
     SECTION("Integer")
     {
         auto result = ParseSource(
-            parser,
+            format,
             MemorySource(
                 R"({"key":-12})"
                 "\n"
@@ -361,14 +360,14 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":-12})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":-12})");
     }
 
     SECTION("Double")
     {
         auto result = ParseSource(
-            parser,
+            format,
             MemorySource(
                 R"({"key":3.14})"
                 "\n"
@@ -383,14 +382,14 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":3.14})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":3.14})");
     }
 
     SECTION("Boolean")
     {
         auto result = ParseSource(
-            parser,
+            format,
             MemorySource(
                 R"({"key":true})"
                 "\n"
@@ -402,14 +401,14 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
-        CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-        CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key":true})");
+        CHECK(result.FileSource()->Path() == "memory.log");
+        CHECK(result.FileSource()->RawLine(0) == R"({"key":true})");
     }
 }
 
 TEST_CASE("Parse file with single JSON object containing all possible JSON elements", "[json_parser]")
 {
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{
             {"null", nullptr},
@@ -422,7 +421,7 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
     };
     const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
 
-    auto result = ParseSource(parser, testFile.OpenSource());
+    auto result = ParseSource(format, testFile.OpenSource());
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == testFile.RecordCount());
 
@@ -442,9 +441,9 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
     CHECK(sortedKeys1[4] == "string");
     CHECK(sortedKeys1[5] == "uinteger");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
     CHECK(
-        result.data.FrontFileSource()->RawLine(0) ==
+        result.FileSource()->RawLine(0) ==
         R"({"boolean":true,"double":3.14,"integer":-12,"null":null,"string":"value","uinteger":10000000000000000000})"
     );
 }
@@ -452,7 +451,7 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
 TEST_CASE("Parse different key types on different lines", "[json_parser]")
 {
     // This test should validate caching
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{
             {"1", nullptr}, {"2", "value"}, {"3", LARGE_UINT}, {"4", -12}, {"5", 3.14}, {"6", true}
@@ -464,7 +463,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     };
     const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
 
-    auto result = ParseSource(parser, testFile.OpenSource());
+    auto result = ParseSource(format, testFile.OpenSource());
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == testFile.RecordCount());
 
@@ -502,18 +501,18 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(sortedKeys2[5] == "6");
 
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
 }
 
 TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
 {
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{{"key1", "value1"}}, glz::generic_sorted_u64{{"key2", "value2"}}
     };
     const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
 
-    auto result = ParseSource(parser, testFile.OpenSource());
+    auto result = ParseSource(format, testFile.OpenSource());
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == testFile.RecordCount());
     CHECK(
@@ -529,9 +528,9 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
     CHECK(sortedKeys[0] == "key1");
     CHECK(sortedKeys[1] == "key2");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == testFile.GetFilePath());
-    CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key1":"value1"})");
-    CHECK(result.data.FrontFileSource()->RawLine(1) == R"({"key2":"value2"})");
+    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
+    CHECK(result.FileSource()->RawLine(1) == R"({"key2":"value2"})");
 }
 
 TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]")
@@ -543,8 +542,8 @@ TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]"
     // the final line was silently lopped off when round-tripping through
     // `RawLine` -- here the final `}` would have gone missing.
 
-    const loglib::JsonParser parser;
-    auto result = ParseSource(parser, MemorySource("{\"key1\":\"value1\"}\n{\"key2\":\"value2\"}"));
+    const loglib::FormatSpec format = JsonSpec();
+    auto result = ParseSource(format, MemorySource("{\"key1\":\"value1\"}\n{\"key2\":\"value2\"}"));
 
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
@@ -558,7 +557,7 @@ TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]"
     );
 
     REQUIRE(result.data.Sources().size() == 1);
-    const loglib::FileLineSource &file = *result.data.FrontFileSource();
+    const loglib::FileLineSource &file = *result.FileSource();
     REQUIRE(file.LineCount() == 2);
     CHECK(file.RawLine(0) == R"({"key1":"value1"})");
     CHECK(file.RawLine(1) == R"({"key2":"value2"})");
@@ -567,10 +566,10 @@ TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]"
 TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_parser]")
 {
     // Invalid lines are reported as errors but do not abort the parse.
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             R"({"key1":"value1"})"
             "\n"
@@ -594,20 +593,20 @@ TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_p
     CHECK(sortedKeys[0] == "key1");
     CHECK(sortedKeys[1] == "key2");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-    CHECK(result.data.FrontFileSource()->LineCount() == 3);
-    CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key1":"value1"})");
-    CHECK(result.data.FrontFileSource()->RawLine(1) == "invalid json");
-    CHECK(result.data.FrontFileSource()->RawLine(2) == R"({"key2":"value2"})");
+    CHECK(result.FileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->LineCount() == 3);
+    CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
+    CHECK(result.FileSource()->RawLine(1) == "invalid json");
+    CHECK(result.FileSource()->RawLine(2) == R"({"key2":"value2"})");
 }
 
 TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[json_parser]")
 {
     // Invalid lines accumulate as errors; valid ones still land in the result.
-    const loglib::JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
 
     auto result = ParseSource(
-        parser,
+        format,
         MemorySource(
             R"({"key1":"value1"})"
             "\n"
@@ -629,12 +628,12 @@ TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[
     );
     REQUIRE(result.data.Sources().size() == 1);
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(result.data.FrontFileSource()->Path() == "memory.log");
-    CHECK(result.data.FrontFileSource()->LineCount() == 4);
-    CHECK(result.data.FrontFileSource()->RawLine(0) == R"({"key1":"value1"})");
-    CHECK(result.data.FrontFileSource()->RawLine(1) == "invalid json 1");
-    CHECK(result.data.FrontFileSource()->RawLine(2) == R"({"key2":"value2"})");
-    CHECK(result.data.FrontFileSource()->RawLine(3) == "invalid json 2");
+    CHECK(result.FileSource()->Path() == "memory.log");
+    CHECK(result.FileSource()->LineCount() == 4);
+    CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
+    CHECK(result.FileSource()->RawLine(1) == "invalid json 1");
+    CHECK(result.FileSource()->RawLine(2) == R"({"key2":"value2"})");
+    CHECK(result.FileSource()->RawLine(3) == "invalid json 2");
 }
 
 TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
@@ -912,7 +911,7 @@ TEST_CASE(
     ParserOptions opts;
     opts.columns = configuration->columns;
 
-    const JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     const ParseResult result = ParseWithSink(testFile.OpenSource(), opts);
 
     REQUIRE(result.errors.empty());
@@ -1037,8 +1036,8 @@ TEST_CASE(
         body.push_back('\n');
     }
 
-    const JsonParser parser;
-    const ParseResult result = ParseSource(parser, MemorySource(body));
+    const loglib::FormatSpec format = JsonSpec();
+    const ParseResult result = ParseSource(format, MemorySource(body));
 
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 10);
@@ -1068,7 +1067,7 @@ TEST_CASE(
     // The FileLineSource-side offset table should record one entry per consumed line including
     // every blank line; otherwise RawLine(absoluteLineNumber) would skew when the GUI later
     // double-clicks a row to open the source line.
-    const FileLineSource &file = *result.data.FrontFileSource();
+    const FileLineSource &file = *result.FileSource();
     CHECK(file.LineCount() == 110);
 
     // Spot-check that a specific empty-line index round-trips to an empty string and that
@@ -1087,9 +1086,9 @@ TEST_CASE("ExtractFieldKey round-trips quoted, escaped, and Unicode-escape keys"
     // cover every observable code path.
     using namespace loglib;
 
-    const JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
-        parser,
+        format,
         MemorySource(
             R"({"plain": "v-plain"})"
             "\n"
@@ -1130,9 +1129,9 @@ TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of E
     // memcpy+memset+iterate body, which must match the fast path bit-for-bit.
     using namespace loglib;
 
-    const JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
-        parser,
+        format,
         MemorySource(
             R"({"k":"a"})" // shortest
             "\n"
@@ -1181,9 +1180,9 @@ TEST_CASE(
     //     entire line, so the linear back-scan branch handles it. Both rows must
     //     yield the same "last write wins" outcome.
 
-    const JsonParser parser;
+    const loglib::FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
-        parser,
+        format,
         MemorySource(
             R"({"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8,"i":9,"dup":"first","j":11,"dup":"second"})"
             "\n"
@@ -1219,7 +1218,7 @@ namespace
 /// without depending on Qt. Owns the `KeyIndex` (parser interns keys
 /// here) and the move-collected `RowBatch`es so the test can
 /// inspect emitted `LogLine`s after `OnFinished`.
-struct CollectingStreamSink final : loglib::LogParseSink
+struct CollectingStreamSink final : loglib::ParseSink
 {
     loglib::KeyIndex keys;
     std::vector<loglib::RowBatch> batches;
@@ -1246,9 +1245,7 @@ struct CollectingStreamSink final : loglib::LogParseSink
 
 } // namespace
 
-TEST_CASE(
-    "JsonParser::Parse(StreamLineSource&) emits LogLines tagged with the source", "[json_parser][stream_line_source]"
-)
+TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_parser][stream_line_source]")
 {
     using namespace loglib;
 
@@ -1259,11 +1256,12 @@ TEST_CASE(
                                 R"({"k":"three","n":3})"
                                 "\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const JsonParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    const loglib::FormatSpec format = JsonSpec();
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
     CHECK_FALSE(sink.finishedCancelled);
@@ -1306,8 +1304,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "JsonParser::Parse(StreamLineSource&) reports per-line errors with absolute line numbers",
-    "[json_parser][stream_line_source]"
+    "ParseStream with JSON reports per-line errors with absolute line numbers", "[json_parser][stream_line_source]"
 )
 {
     using namespace loglib;
@@ -1318,11 +1315,12 @@ TEST_CASE(
                                 R"({"k":"second"})"
                                 "\n";
 
-    StreamLineSource source(std::filesystem::path("memory.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingStreamSink sink;
-    const JsonParser parser;
-    parser.Parse(source, sink, ParserOptions{});
+    const loglib::FormatSpec format = JsonSpec();
+    ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finished);
 

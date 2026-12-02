@@ -11,13 +11,10 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
-#include <loglib/parse/parsers/regex_parser.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/table/internal/log_table_test_access.hpp>
 #include <loglib/table/log_table.hpp>
@@ -60,7 +57,7 @@ std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute
     return total.count();
 }
 
-struct CollectingSink : LogParseSink
+struct CollectingSink : ParseSink
 {
     KeyIndex keys;
     std::vector<RowBatch> batches;
@@ -125,7 +122,7 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     auto source = std::make_unique<FileLineSource>(file.GetFilePath());
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
-    JsonParser{}.Parse(*sourcePtr, sink, options);
+    ParseFile(*sourcePtr, JsonSpec(), sink, options);
     const LogData data = sink.TakeData();
     REQUIRE(data.Lines().size() >= 1);
     const LogValue value = test_common::ValueByName(data.Lines()[0], data.Keys(), "ts");
@@ -248,7 +245,7 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
         options.referenceTime = reference;
-        JsonParser{}.Parse(*sourcePtr, sink, options);
+        ParseFile(*sourcePtr, JsonSpec(), sink, options);
         const LogData data = sink.TakeData();
         std::vector<std::int64_t> micros;
         for (const LogLine &line : data.Lines())
@@ -293,27 +290,16 @@ TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only",
     CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
 }
 
-TEST_CASE("StreamLineSource hands unread bytes back in front of the producer's bytes", "[explicit_time_inputs]")
+TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes", "[explicit_time_inputs]")
 {
-    StreamLineSource source(
-        std::filesystem::path("unread.log"), std::make_unique<InMemoryBytesProducer>("{\"n\":3}\n")
-    );
-
-    SECTION("TakeUnreadBytes returns them in order and empties them")
-    {
-        source.UnreadBytes("second");
-        source.UnreadBytes("first-");
-        CHECK(source.TakeUnreadBytes() == "first-second");
-        CHECK(source.TakeUnreadBytes().empty());
-    }
+    InMemoryBytesProducer producer("{\"n\":3}\n");
+    StreamLineSource source(std::filesystem::path("unread.log"));
+    const std::string readAhead = "{\"n\":1}\n{\"n\":2}\n";
 
     SECTION("A parse processes them before the producer's bytes")
     {
-        source.UnreadBytes("{\"n\":2}\n");
-        source.UnreadBytes("{\"n\":1}\n");
-
         CollectingSink sink;
-        JsonParser{}.Parse(source, sink, ParserOptions{});
+        ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}, readAhead);
         REQUIRE(sink.finished);
         REQUIRE(sink.Errors().empty());
 
@@ -326,16 +312,19 @@ TEST_CASE("StreamLineSource hands unread bytes back in front of the producer's b
             REQUIRE(number != nullptr);
             CHECK(*number == static_cast<std::int64_t>(i + 1));
         }
-        CHECK(source.TakeUnreadBytes().empty());
     }
 
-    SECTION("AutoDetectParser keeps the bytes the caller gave back")
+    SECTION("DetectAndParseStream keeps the read-ahead it was given")
     {
-        source.UnreadBytes("{\"n\":2}\n");
-        source.UnreadBytes("{\"n\":1}\n");
-
         CollectingSink sink;
-        AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0}).Parse(source, sink, ParserOptions{});
+        static_cast<void>(DetectAndParseStream(
+            producer,
+            source,
+            sink,
+            ParserOptions{},
+            StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
+            readAhead
+        ));
         REQUIRE(sink.finished);
 
         const auto lines = sink.Lines();
@@ -354,20 +343,35 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "\ttab-indented continuation\n";
 
-    const auto rowCount = [&payload](const LogParser &parser) {
-        StreamLineSource source(std::filesystem::path("logfmt.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    const auto rowCount = [&payload](const loglib::FormatSpec &format) {
+        InMemoryBytesProducer producer(payload);
+        StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
-        parser.Parse(source, sink, ParserOptions{});
+        ParseStream(producer, source, format, sink, ParserOptions{});
         REQUIRE(sink.finished);
         return sink.Lines().size();
     };
 
-    CHECK(rowCount(LogfmtParser{}) == 1);
-    CHECK(rowCount(LogfmtParser{true}) == 1);
-    CHECK(rowCount(LogfmtParser{false}) == 2);
-    CHECK(rowCount(*MakeParser(FormatSpec{.format = loglib::LogFormat::Logfmt})) == 1);
-    CHECK(rowCount(*MakeParser(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false})) == 2);
-    CHECK(rowCount(AutoDetectParser(PROBE_BYTES_BUDGET, std::chrono::milliseconds{0}, false)) == 2);
+    CHECK(rowCount(LogfmtSpec()) == 1);
+    CHECK(rowCount(LogfmtSpec(true)) == 1);
+    CHECK(rowCount(LogfmtSpec(false)) == 2);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 1);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false}) == 2);
+
+    // Detection takes the switch from its settings.
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("logfmt.log"));
+    CollectingSink sink;
+    const FormatSpec detected = DetectAndParseStream(
+        producer,
+        source,
+        sink,
+        ParserOptions{},
+        StreamDetection{.peekTimeout = std::chrono::milliseconds{0}, .logfmtMultiline = false}
+    );
+    CHECK(detected.format == loglib::LogFormat::Logfmt);
+    CHECK_FALSE(detected.logfmtMultiline);
+    CHECK(sink.Lines().size() == 2);
 }
 
 TEST_CASE("A saved regex source restores its multi-line parse without the template", "[explicit_time_inputs]")
@@ -398,10 +402,11 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     CHECK(restored.format.regex.headerAnchor.empty());
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
 
-    const RegexParser parser{restored.format.regex};
-    StreamLineSource source(std::filesystem::path("regex.log"), std::make_unique<InMemoryBytesProducer>(payload));
+    const loglib::FormatSpec format = RegexSpec(restored.format.regex);
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
-    parser.Parse(source, sink, ParserOptions{});
+    ParseStream(producer, source, format, sink, ParserOptions{});
     REQUIRE(sink.finished);
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);
@@ -535,7 +540,12 @@ std::chrono::system_clock::time_point UtcTime(int year, unsigned month, unsigned
     };
 }
 
-/** @brief A stream of two batches of syslog timestamps. The clock moves from 31 December to 1 January between them. */
+/**
+ * @brief A stream of two batches of syslog timestamps. The clock moves from 31 December to 1 January between them.
+ *
+ * The key is not a name that marks a time, so the parser converts it only when a column asks for it, and with the
+ * clock the test gives it rather than the real one.
+ */
 struct NewYearStream
 {
     std::string firstBatch;
@@ -546,18 +556,15 @@ struct NewYearStream
     {
         for (std::size_t i = 0; i < CLOCK_TEST_LINES_PER_BATCH; ++i)
         {
-            firstBatch += "{\"ts\":\"Dec 31 23:59:58\"}\n";
-            secondBatch += "{\"ts\":\"Jan  1 00:00:01\"}\n";
+            firstBatch += "{\"logged\":\"Dec 31 23:59:58\"}\n";
+            secondBatch += "{\"logged\":\"Jan  1 00:00:01\"}\n";
         }
     }
 
-    [[nodiscard]] std::unique_ptr<StreamLineSource> MakeSource() const
+    /** @brief Each read returns one batch worth of lines, so the loop flushes between them. */
+    [[nodiscard]] std::unique_ptr<InMemoryBytesProducer> MakeProducer() const
     {
-        // Each read returns one batch worth of lines, so the loop flushes between them.
-        return std::make_unique<StreamLineSource>(
-            std::filesystem::path("new_year.log"),
-            std::make_unique<InMemoryBytesProducer>(firstBatch + secondBatch, firstBatch.size())
-        );
+        return std::make_unique<InMemoryBytesProducer>(firstBatch + secondBatch, firstBatch.size());
     }
 
     /** @brief Moves the clock past midnight once the first batch has reached the sink. */
@@ -568,7 +575,7 @@ struct NewYearStream
 };
 
 /** @brief Forwards every batch to a table, and moves the stream's clock after the first one. */
-struct TableFeedingSink final : LogParseSink
+struct TableFeedingSink final : ParseSink
 {
     TableFeedingSink(LogTable &tableToFeed, NewYearStream &streamToMove)
         : table(&tableToFeed), stream(&streamToMove)
@@ -599,7 +606,7 @@ struct TableFeedingSink final : LogParseSink
 
 std::int64_t TimestampMicros(const LogData &data, std::size_t row)
 {
-    const LogValue value = test_common::ValueByName(data.Lines()[row], data.Keys(), "ts");
+    const LogValue value = test_common::ValueByName(data.Lines()[row], data.Keys(), "logged");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -612,7 +619,8 @@ TEST_CASE(
 )
 {
     NewYearStream stream;
-    auto source = stream.MakeSource();
+    const auto producer = stream.MakeProducer();
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("new_year.log"));
 
     struct MovingSink : CollectingSink
     {
@@ -629,15 +637,15 @@ TEST_CASE(
     } sink(stream);
 
     ParserOptions options;
-    options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
+    options.columns = {TimeColumn("logged", "%b %e %H:%M:%S")};
     options.clock = [&stream] { return stream.now; };
-    JsonParser{}.Parse(*source, sink, options);
+    ParseStream(*producer, *source, JsonSpec(), sink, options);
 
     REQUIRE(sink.batches.size() >= 2);
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     const auto micros = [&](std::size_t row) {
-        const LogValue value = test_common::ValueByName(*lines[row], sink.Keys(), "ts");
+        const LogValue value = test_common::ValueByName(*lines[row], sink.Keys(), "logged");
         const auto *stamp = std::get_if<TimeStamp>(&value);
         REQUIRE(stamp != nullptr);
         return stamp->time_since_epoch().count();
@@ -651,12 +659,13 @@ TEST_CASE(
 )
 {
     NewYearStream stream;
-    auto source = stream.MakeSource();
+    const auto producer = stream.MakeProducer();
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("new_year.log"));
 
     LogConfiguration configuration;
     configuration.columns.push_back({
-        .header = "ts",
-        .keys = {"ts"},
+        .header = "logged",
+        .keys = {"logged"},
         .printFormat = "%F %H:%M:%S",
         .type = ColumnType::Time,
         .parseFormats = {"%b %e %H:%M:%S"},
@@ -667,7 +676,7 @@ TEST_CASE(
     table.BeginStreaming(std::move(source));
 
     TableFeedingSink sink(table, stream);
-    JsonParser{}.Parse(*sourcePtr, sink, ParserOptions{});
+    ParseStream(*producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
 
     REQUIRE(sink.batches >= 2);
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);

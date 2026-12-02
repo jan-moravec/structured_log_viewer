@@ -89,7 +89,7 @@ function(bundle_third_party_licenses target_name)
         "asio:LICENSE_1_0.txt:Asio (BSL-1.0)"
         # PCRE2 ships its license as `LICENCE.md` (British spelling) at
         # the source root; it backs the regex-template log parser
-        # (`lib/src/parse/parsers/regex_parser.cpp`) and is statically
+        # (`lib/src/parse/formats/regex_format.cpp`) and is statically
         # linked whenever the parser is compiled in, so we always
         # attribute it.
         "pcre2:LICENCE.md:PCRE2 (BSD-3-Clause)"

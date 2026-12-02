@@ -85,7 +85,7 @@ TEST_CASE("FileLineSource: an empty file maps no bytes", "[FileLineSource]")
     const FileLineSource source(testLogFile.GetFilePath());
     CHECK(source.Path() == testLogFile.GetFilePath());
     CHECK(source.StableBytes().empty());
-    CHECK_FALSE(source.BytesAreStable());
+    CHECK(source.StableBytes().empty());
     CHECK(source.LineCount() == 0);
 }
 
@@ -131,7 +131,7 @@ TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[Fil
     CHECK(source->RawLine(2) == "Line 3");
 }
 
-TEST_CASE("FileLineSource: ResolveMmapBytes indexes into the mapped bytes", "[FileLineSource]")
+TEST_CASE("FileLineSource: ResolveSlice indexes into the mapped bytes", "[FileLineSource]")
 {
     const TestLogFile testLogFile;
     const std::string content = "abcdef\nghijkl\n";
@@ -140,19 +140,18 @@ TEST_CASE("FileLineSource: ResolveMmapBytes indexes into the mapped bytes", "[Fi
     const FileLineSource source(testLogFile.GetFilePath());
     REQUIRE(source.StableBytes().size() == content.size());
 
-    CHECK(source.BytesAreStable());
-    CHECK_FALSE(source.SupportsEviction());
+    CHECK_FALSE(source.StableBytes().empty());
 
-    CHECK(source.ResolveMmapBytes(0, 6, /*lineId=*/0) == "abcdef");
-    CHECK(source.ResolveMmapBytes(7, 6, /*lineId=*/1) == "ghijkl");
-    CHECK(source.ResolveMmapBytes(0, static_cast<uint32_t>(content.size()), /*lineId=*/0) == content);
+    CHECK(source.ResolveSlice(0, 6, /*lineId=*/0) == "abcdef");
+    CHECK(source.ResolveSlice(7, 6, /*lineId=*/1) == "ghijkl");
+    CHECK(source.ResolveSlice(0, static_cast<uint32_t>(content.size()), /*lineId=*/0) == content);
 
     // Out-of-range queries return an empty view (not UB).
-    CHECK(source.ResolveMmapBytes(0, 1024, /*lineId=*/0).empty());
-    CHECK(source.ResolveMmapBytes(content.size() + 1, 1, /*lineId=*/0).empty());
+    CHECK(source.ResolveSlice(0, 1024, /*lineId=*/0).empty());
+    CHECK(source.ResolveSlice(content.size() + 1, 1, /*lineId=*/0).empty());
 }
 
-TEST_CASE("FileLineSource: ResolveOwnedBytes indexes into the owned-string arena", "[FileLineSource]")
+TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[FileLineSource]")
 {
     const TestLogFile testLogFile;
     testLogFile.Write("x\n");
@@ -164,12 +163,12 @@ TEST_CASE("FileLineSource: ResolveOwnedBytes indexes into the owned-string arena
     REQUIRE(firstOffset == 0);
     REQUIRE(secondOffset == 5);
 
-    CHECK(source.ResolveOwnedBytes(firstOffset, 5, /*lineId=*/0) == "first");
-    CHECK(source.ResolveOwnedBytes(secondOffset, 6, /*lineId=*/0) == "second");
+    CHECK(source.ResolveOwned(firstOffset, 5, /*lineId=*/0) == "first");
+    CHECK(source.ResolveOwned(secondOffset, 6, /*lineId=*/0) == "second");
 
     // Out-of-range queries return an empty view.
-    CHECK(source.ResolveOwnedBytes(0, 1024, /*lineId=*/0).empty());
-    CHECK(source.ResolveOwnedBytes(1024, 1, /*lineId=*/0).empty());
+    CHECK(source.ResolveOwned(0, 1024, /*lineId=*/0).empty());
+    CHECK(source.ResolveOwned(1024, 1, /*lineId=*/0).empty());
 }
 
 TEST_CASE("FileLineSource: TryExtendOwnedString extends only the newest string", "[FileLineSource]")
@@ -183,21 +182,7 @@ TEST_CASE("FileLineSource: TryExtendOwnedString extends only the newest string",
 
     CHECK_FALSE(source.TryExtendOwnedString(first, 5, "!"));
     CHECK(source.TryExtendOwnedString(second, 6, "!"));
-    CHECK(source.ResolveOwnedBytes(second, 7, /*lineId=*/0) == "second!");
-}
-
-TEST_CASE("FileLineSource: eviction is a no-op for a file source", "[FileLineSource]")
-{
-    const MemoryLogFile testLogFile;
-    testLogFile.Write("a\nb\nc\n");
-
-    const auto source = testLogFile.CreateFileLineSource();
-
-    CHECK(source->FirstAvailableLineId() == 0);
-    source->EvictBefore(2);
-    CHECK(source->FirstAvailableLineId() == 0);
-    CHECK(source->RawLine(0) == "a");
-    CHECK(source->RawLine(2) == "c");
+    CHECK(source.ResolveOwned(second, 7, /*lineId=*/0) == "second!");
 }
 
 // Regression: AttachLifetimeAnchor used to overwrite the previous anchor, dropping it before the mapping was released
@@ -254,14 +239,13 @@ TEST_CASE("FileLineSource::FromBytes serves the given bytes", "[FileLineSource][
     const auto source = FileLineSource::FromBytes(content, "memory.log");
 
     CHECK(source->Path() == std::filesystem::path("memory.log"));
-    CHECK(source->BytesAreStable());
-    CHECK_FALSE(source->SupportsEviction());
+    CHECK_FALSE(source->StableBytes().empty());
     REQUIRE(source->StableBytes().size() == content.size());
     CHECK(std::string_view(source->StableBytes().data(), source->StableBytes().size()) == content);
 
-    CHECK(source->ResolveMmapBytes(0, 6, /*lineId=*/0) == "abcdef");
-    CHECK(source->ResolveMmapBytes(7, 6, /*lineId=*/1) == "ghijkl");
-    CHECK(source->ResolveMmapBytes(0, 1024, /*lineId=*/0).empty());
+    CHECK(source->ResolveSlice(0, 6, /*lineId=*/0) == "abcdef");
+    CHECK(source->ResolveSlice(7, 6, /*lineId=*/1) == "ghijkl");
+    CHECK(source->ResolveSlice(0, 1024, /*lineId=*/0).empty());
 
     // A fresh source has no line offsets; a parse or the caller adds them.
     CHECK(source->LineCount() == 0);
@@ -277,9 +261,9 @@ TEST_CASE("FileLineSource::FromBytes with no bytes behaves like an empty file", 
 
     CHECK(source->Path() == std::filesystem::path("empty.log"));
     CHECK(source->StableBytes().empty());
-    CHECK_FALSE(source->BytesAreStable());
+    CHECK(source->StableBytes().empty());
     CHECK(source->LineCount() == 0);
-    CHECK(source->ResolveMmapBytes(0, 1, /*lineId=*/0).empty());
+    CHECK(source->ResolveSlice(0, 1, /*lineId=*/0).empty());
 }
 
 TEST_CASE("FileLineSource::FromBytes reads a last line without a trailing newline", "[FileLineSource][FromBytes]")
@@ -313,9 +297,9 @@ TEST_CASE("FileLineSource::FromBytes keeps views valid while the arena grows", "
     const auto source = FileLineSource::FromBytes("short\n", "short.log");
 
     const char *const dataBefore = source->StableBytes().data();
-    const std::string_view mappedView = source->ResolveMmapBytes(0, 5, /*lineId=*/0);
+    const std::string_view mappedView = source->ResolveSlice(0, 5, /*lineId=*/0);
     const uint64_t firstOffset = source->AppendOwnedBytes("first");
-    const std::string_view ownedView = source->ResolveOwnedBytes(firstOffset, 5, /*lineId=*/0);
+    const std::string_view ownedView = source->ResolveOwned(firstOffset, 5, /*lineId=*/0);
     const char *const ownedData = ownedView.data();
 
     // Enough appends to force the arena to allocate many blocks.
@@ -329,5 +313,5 @@ TEST_CASE("FileLineSource::FromBytes keeps views valid while the arena grows", "
     CHECK(mappedView == "short");
     CHECK(ownedView.data() == ownedData);
     CHECK(ownedView == "first");
-    CHECK(source->ResolveOwnedBytes(firstOffset, 5, /*lineId=*/0) == "first");
+    CHECK(source->ResolveOwned(firstOffset, 5, /*lineId=*/0) == "first");
 }

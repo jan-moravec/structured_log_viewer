@@ -50,11 +50,9 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/support/theme.hpp>
@@ -649,11 +647,11 @@ private slots:
         // static head is evicted atomically; the counter must
         // reflect the actual eviction count. Build the live-tail
         // rows as
-        // `LogLine`s referencing a no-producer `StreamLineSource` we
+        // `LogLine`s referencing a `StreamLineSource` we
         // wire up directly (not via the model — the model is mid-static-
         // session here).
         const size_t overflowRows = 30;
-        loglib::StreamLineSource liveTailSource(std::filesystem::path("synthetic"), nullptr);
+        loglib::StreamLineSource liveTailSource(std::filesystem::path("synthetic"));
         {
             loglib::RowBatch batch;
             batch.firstLineNumber = staticBatchRows + 1;
@@ -2520,8 +2518,8 @@ private slots:
             loglib::ParserOptions options;
             options.stopToken = stopToken;
             options.threads = 1;
-            const loglib::JsonParser parser;
-            parser.Parse(*fileSourcePtr, *model->Sink(), options);
+            const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+            loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         }
         if (finishedSpy.count() == 0)
         {
@@ -3982,8 +3980,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
 
         const int valueCol = ColumnByHeader(*model, QStringLiteral("value"));

@@ -3,8 +3,10 @@
 
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/enum_dictionary.hpp>
+#include <loglib/core/file_line_source.hpp>
 #include <loglib/core/internal/memory_stats.hpp>
 #include <loglib/core/key_index.hpp>
+#include <loglib/core/log_data.hpp>
 #include <loglib/core/log_line.hpp>
 
 #include <test_common/log_line_debug.hpp>
@@ -12,6 +14,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <chrono>
+#include <memory>
 
 using namespace loglib;
 
@@ -331,9 +334,11 @@ TEST_CASE("LogLine GetValue and ValueByName agree under both string alternatives
 TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryRegistry", "[log_line][enum]")
 {
     const TestLogFile testFile;
-    auto source = testFile.CreateFileLineSource();
+    LogData data;
+    LineSource *source = &data.AddSource(testFile.CreateFileLineSource());
+    REQUIRE(source->EnumDictionaries() == &data.EnumDictionaries());
 
-    EnumDictionaryRegistry registry;
+    EnumDictionaryRegistry &registry = data.EnumDictionaries();
     KeyIndex keys;
     const KeyId levelKey = keys.GetOrInsert("level");
 
@@ -342,8 +347,6 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     const EnumValueId warnId = dict.Insert("warn");
     REQUIRE(infoId != INVALID_ENUM_VALUE_ID);
     REQUIRE(warnId != INVALID_ENUM_VALUE_ID);
-
-    source->SetEnumDictionaries(&registry);
 
     const KeyId messageKey = keys.GetOrInsert("message");
     LogLine line = test_common::MakeLine({}, keys, *source, 1);
@@ -359,26 +362,25 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
 
     CHECK(std::get<std::string>(line.GetValue(messageKey)) == "hello");
 
-    source->SetEnumDictionaries(nullptr);
-    CHECK(std::holds_alternative<std::monostate>(line.GetValue(levelKey)));
-
-    source->SetEnumDictionaries(&registry);
-    // SetEnumDictionaries(&registry) above restores the dict; the slot is a known DictRef.
-    CHECK(*AsStringView(line.GetValue(levelKey)) == "warn");
+    // A source that belongs to no LogData has no registry, so the same cell resolves to nothing.
+    const std::unique_ptr<FileLineSource> loose = testFile.CreateFileLineSource();
+    REQUIRE(loose->EnumDictionaries() == nullptr);
+    LogLine looseLine = test_common::MakeLine({}, keys, *loose, 1);
+    looseLine.SetValue(levelKey, LogValue{std::string("placeholder")});
+    *looseLine.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
+    CHECK(std::holds_alternative<std::monostate>(looseLine.GetValue(levelKey)));
 }
 
-TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from MmapSlice / OwnedString", "[log_line][enum][helpers]")
+TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
 {
     const TestLogFile testFile;
-    auto source = testFile.CreateFileLineSource();
+    LogData data;
+    LineSource *source = &data.AddSource(testFile.CreateFileLineSource());
 
-    EnumDictionaryRegistry registry;
     KeyIndex keys;
     const KeyId enumKey = keys.GetOrInsert("level");
     const KeyId stringKey = keys.GetOrInsert("msg");
-    const EnumValueId vid = registry.GetOrInsert(enumKey).Insert("info");
-
-    source->SetEnumDictionaries(&registry);
+    const EnumValueId vid = data.EnumDictionaries().GetOrInsert(enumKey).Insert("info");
 
     LogLine line = test_common::MakeLine({}, keys, *source, 1);
     line.SetValue(enumKey, LogValue{std::string("placeholder")});

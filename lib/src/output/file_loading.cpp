@@ -3,8 +3,6 @@
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/parse/format_detection.hpp"
-#include "loglib/parse/log_parser.hpp"
-#include "loglib/parse/parsers/json_parser.hpp"
 #include "loglib/parse/regex_templates.hpp"
 #include "loglib/table/table_loader.hpp"
 
@@ -50,7 +48,7 @@ namespace
 {
 
 // Content that detection does not recognize is reported instead of being pushed through the JSON parser.
-std::unique_ptr<LogParser> ParserForHead(
+FormatSpec FormatForHead(
     const std::string &head, const std::filesystem::path &file, const RegexTemplateCatalog &catalog
 )
 {
@@ -59,7 +57,7 @@ std::unique_ptr<LogParser> ParserForHead(
     {
         throw FormatError(fmt::format("Input file '{}' could not be parsed.", internal::PathToUtf8(file)));
     }
-    return MakeParser(*detected);
+    return *detected;
 }
 
 } // namespace
@@ -95,18 +93,12 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
     result.warnings = result.table.Layout().TakeWarnings();
 
     // The rows of a bundle are normalized JSON, however many there are.
-    std::unique_ptr<LogParser> parser;
-    if (opened.bundle)
-    {
-        parser = std::make_unique<JsonParser>();
-    }
-    else
-    {
-        parser = ParserForHead(ReadProbeHead(opened.effectivePath), file, options.regexTemplates);
-    }
+    const FormatSpec format = opened.bundle
+                                  ? FormatSpec{.format = LogFormat::Json}
+                                  : FormatForHead(ReadProbeHead(opened.effectivePath), file, options.regexTemplates);
 
     ParseOutcome outcome = ParseIntoTable(
-        result.table, *parser, std::move(opened.source), ParserOptionsFor(result.table, options.stopToken)
+        result.table, std::move(opened.source), format, ParserOptionsFor(result.table, options.stopToken)
     );
     if (outcome.cancelled)
     {

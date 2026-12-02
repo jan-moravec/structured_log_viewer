@@ -2,7 +2,7 @@
 #include "loglib/ingest/internal/stdin_bytes_producer_test_access.hpp"
 
 #include "loglib/core/error.hpp"
-#include "loglib/ingest/internal/line_bytes_queue.hpp"
+#include "loglib/ingest/internal/queued_producer_state.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -15,6 +15,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -179,12 +180,19 @@ void MakeSelfPipe(int fds[2])
 namespace internal
 {
 
-class StdinBytesProducerImpl
+/**
+ * @brief The worker and platform handling of StdinBytesProducer. The queue, the reader-side calls and the closed state
+ * come from QueuedProducerState, which waits for the reader when the queue is full, so a pipe never loses a byte.
+ */
+class StdinBytesProducerImpl : public QueuedProducerState
 {
 public:
     StdinBytesProducerImpl(NativeHandle handle, StdinBytesProducer::Options options)
-        : mHandle(handle), mOptions(std::move(options))
+        : QueuedProducerState(QueueFullPolicy::WaitForReader, options.maxQueueBytes),
+          mHandle(handle),
+          mReadChunkBytes(options.readChunkBytes)
     {
+        mDisplayName = std::move(options.displayName);
         if (!IsValidNative(mHandle))
         {
             throw IoError("StdinBytesProducer: invalid native handle");
@@ -213,18 +221,6 @@ public:
     StdinBytesProducerImpl &operator=(const StdinBytesProducerImpl &) = delete;
     StdinBytesProducerImpl(StdinBytesProducerImpl &&) = delete;
     StdinBytesProducerImpl &operator=(StdinBytesProducerImpl &&) = delete;
-
-    std::size_t Read(std::span<char> buffer)
-    {
-        const std::scoped_lock lock(mLock);
-        return mQueue.Read(buffer);
-    }
-
-    void WaitForBytes(std::chrono::milliseconds timeout)
-    {
-        std::unique_lock<std::mutex> lock(mLock);
-        mCv.wait_for(lock, timeout, [this] { return !mQueue.Empty() || mClosed.load(std::memory_order_acquire); });
-    }
 
     void Stop() noexcept
     {
@@ -255,8 +251,9 @@ public:
         }
 
         // Unblock the worker so it can observe mStopRequested
-        // and return. Publish mClosed first so any concurrent
-        // WaitForBytes observes it on the next wake.
+        // and return. A worker that waits for room in the queue
+        // is woken by WakeWaiters below; one blocked in a read is
+        // woken as follows.
         //
         // Windows: CloseHandle while another thread is inside
         // ReadFile on that handle is undefined behavior (the
@@ -275,13 +272,13 @@ public:
 #ifdef _WIN32
         NativeHandle handleSnapshot = INVALID_NATIVE;
 #endif
-        {
-            const std::scoped_lock lock(mLock);
 #ifdef _WIN32
+        {
+            const std::scoped_lock lock(mMutex);
             handleSnapshot = mHandle;
-#endif
-            mClosed.store(true, std::memory_order_release);
         }
+#endif
+        WakeWaiters();
 
 #ifdef _WIN32
         if (IsValidNative(handleSnapshot))
@@ -311,7 +308,6 @@ public:
             break;
         }
 #endif
-        mCv.notify_all();
 
 #ifdef _WIN32
         // Race guard: CancelIoEx above only cancels
@@ -357,7 +353,7 @@ public:
         // Safe to close now: the worker has exited so no in-flight
         // ReadFile / read remains on this handle.
         {
-            const std::scoped_lock lock(mLock);
+            const std::scoped_lock lock(mMutex);
             const NativeHandle h = mHandle;
             mHandle = INVALID_NATIVE;
             CloseNative(h);
@@ -386,30 +382,15 @@ public:
         mStopFinishedCv.notify_all();
     }
 
-    [[nodiscard]] bool IsClosed() const noexcept
-    {
-        return mClosed.load(std::memory_order_acquire);
-    }
-
-    [[nodiscard]] const std::string &DisplayName() const noexcept
-    {
-        return mOptions.displayName;
-    }
-
-    [[nodiscard]] std::size_t DroppedByteCount() const noexcept
-    {
-        return mDropped.load(std::memory_order_acquire);
-    }
-
 private:
     void WorkerMain()
     {
-        std::vector<char> chunk(mOptions.readChunkBytes);
+        std::vector<char> chunk(mReadChunkBytes);
         while (!mStopRequested.load(std::memory_order_acquire))
         {
             NativeHandle handle = INVALID_NATIVE;
             {
-                const std::scoped_lock lock(mLock);
+                const std::scoped_lock lock(mMutex);
                 handle = mHandle;
             }
             if (!IsValidNative(handle))
@@ -460,9 +441,11 @@ private:
             const long long got = ReadNative(handle, chunk.data(), chunk.size());
             if (got > 0)
             {
-                const std::scoped_lock lock(mLock);
-                mQueue.Append(chunk.data(), static_cast<std::size_t>(got), mOptions.queueCapBytes, mDropped);
-                mCv.notify_all();
+                // Waits while the queue is full. False means Stop was called while waiting.
+                if (!AppendFromWorker(std::string_view(chunk.data(), static_cast<std::size_t>(got))))
+                {
+                    break;
+                }
                 continue;
             }
             // got == 0 (EOF) or got == -1 (hard error). Both are
@@ -471,14 +454,13 @@ private:
         }
 
         {
-            const std::scoped_lock lock(mLock);
-            mClosed.store(true, std::memory_order_release);
+            const std::scoped_lock lock(mMutex);
+            mWorkerExited.store(true, std::memory_order_release);
         }
         mCv.notify_all();
     }
 
-    mutable std::mutex mLock;
-    std::condition_variable mCv;
+    /** @brief The input handle. mMutex guards it, so Stop can take it away from the worker. */
     NativeHandle mHandle = INVALID_NATIVE;
 #ifndef _WIN32
     // POSIX self-pipe used to wake the worker's poll without
@@ -487,11 +469,7 @@ private:
     int mWakeRead = -1;
     int mWakeWrite = -1;
 #endif
-    StdinBytesProducer::Options mOptions;
-    LineBytesQueue mQueue;
-    std::atomic<std::size_t> mDropped{0};
-    std::atomic<bool> mClosed{false};
-    std::atomic<bool> mStopRequested{false};
+    std::size_t mReadChunkBytes;
     // Signalled by the CAS-winning Stop() call after mWorker.join()
     // returns (and, on Windows, after the deferred CloseHandle).
     // CAS-losing peers park on mStopFinishedCv until then instead of

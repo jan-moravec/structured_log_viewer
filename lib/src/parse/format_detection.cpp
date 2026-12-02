@@ -2,11 +2,6 @@
 
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
 #include "loglib/parse/internal/regex_probe.hpp"
-#include "loglib/parse/log_parser.hpp"
-#include "loglib/parse/parsers/csv_parser.hpp"
-#include "loglib/parse/parsers/json_parser.hpp"
-#include "loglib/parse/parsers/logfmt_parser.hpp"
-#include "loglib/parse/parsers/regex_parser.hpp"
 
 #include <cstddef>
 #include <fstream>
@@ -95,22 +90,6 @@ bool SampleFitsFormat(std::string_view sample, const FormatSpec &spec)
     }
     }
     return false;
-}
-
-std::unique_ptr<LogParser> MakeParser(const FormatSpec &spec)
-{
-    switch (spec.format)
-    {
-    case LogFormat::Logfmt:
-        return std::make_unique<LogfmtParser>(spec.logfmtMultiline);
-    case LogFormat::Csv:
-        return std::make_unique<CsvParser>();
-    case LogFormat::Regex:
-        return std::make_unique<RegexParser>(spec.regex);
-    case LogFormat::Json:
-        return std::make_unique<JsonParser>();
-    }
-    return std::make_unique<JsonParser>();
 }
 
 } // namespace loglib

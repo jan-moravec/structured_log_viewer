@@ -2,7 +2,7 @@
  * @brief Loads parsed sources into a LogTable the way the applications do.
  *
  * A parser sends its output to a sink. TableSink is the sink that appends each batch to a LogTable, keeps the parse
- * errors and counts the lines read. ParseIntoTable adds a source to the table and runs a parser over it to the end.
+ * errors and counts the lines read. ParseIntoTable adds a source to the table and parses it in a FormatSpec to the end.
  * ParserOptionsFor gives the parser the table's columns and zone, so the parser converts timestamps on its own
  * threads. FinishLoading ends type detection after the last source. Together they are the one way to fill a table from
  * a parser without an application.
@@ -19,12 +19,12 @@
  */
 #pragma once
 
+#include "loglib/config/format_spec.hpp"
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/row_batch.hpp"
 #include "loglib/core/stop_token.hpp"
 #include "loglib/core/stream_line_source.hpp"
-#include "loglib/parse/log_parse_sink.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/table/log_table.hpp"
 
@@ -37,6 +37,8 @@
 namespace loglib
 {
 
+class BytesProducer;
+
 /** @brief The number of parse errors a TableSink keeps. Later errors are counted and not stored. */
 inline constexpr std::size_t MAX_STORED_PARSE_ERRORS = 1000;
 
@@ -46,7 +48,7 @@ inline constexpr std::size_t MAX_STORED_PARSE_ERRORS = 1000;
  * Use one sink for each parse. The errors of a batch are taken out of it before it is appended, so the table never
  * sees them. The table must outlive the sink and must not be used by anything else while the parse runs.
  */
-class TableSink final : public LogParseSink
+class TableSink final : public ParseSink
 {
 public:
     explicit TableSink(LogTable &table) noexcept;
@@ -119,7 +121,7 @@ struct ParseOutcome
 [[nodiscard]] ParserOptions ParserOptionsFor(const LogTable &table, StopToken stop = {});
 
 /**
- * @brief Adds a file source to the table and parses it to the end before returning.
+ * @brief Adds a file source to the table and parses it in the given format to the end before returning.
  *
  * The table decides whether the source is the first: a table without a source begins a new stream, and a table that has
  * sources appends. The table owns the source from here on. Errors in the data are returned in the outcome. Resource
@@ -127,12 +129,21 @@ struct ParseOutcome
  * rows that arrived.
  */
 ParseOutcome ParseIntoTable(
-    LogTable &table, const LogParser &parser, std::unique_ptr<FileLineSource> source, ParserOptions options
+    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, ParserOptions options
 );
 
-/** @brief Like the file overload, for a stream. The parse ends with the stream or when the stop token fires. */
+/**
+ * @brief Like the file overload, for a stream read from producer. The readAhead bytes, already taken from the producer
+ * by format detection, are parsed first. The parse ends with the stream or when the stop token fires. The caller owns
+ * the producer and keeps it alive until this returns.
+ */
 ParseOutcome ParseIntoTable(
-    LogTable &table, const LogParser &parser, std::unique_ptr<StreamLineSource> source, ParserOptions options
+    LogTable &table,
+    BytesProducer &producer,
+    std::unique_ptr<StreamLineSource> source,
+    const FormatSpec &format,
+    const ParserOptions &options,
+    std::string readAhead = {}
 );
 
 /**

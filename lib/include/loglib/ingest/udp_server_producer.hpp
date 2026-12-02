@@ -67,7 +67,7 @@ public:
          * bytes are dropped and counted in DroppedByteCount. Zero turns the limit off, and then the queue can grow
          * without end.
          */
-        size_t maxQueueBytes = 16 * 1024 * 1024;
+        size_t maxQueueBytes = DEFAULT_MAX_QUEUE_BYTES;
     };
     // NOLINTEND(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
 

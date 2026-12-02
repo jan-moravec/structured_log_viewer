@@ -2,6 +2,7 @@
 
 #include "table_from_data.hpp"
 
+#include "loglib/core/internal/log_data_test_access.hpp"
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_line.hpp"
 #include "loglib/core/row_batch.hpp"
@@ -21,8 +22,7 @@ void AppendData(loglib::LogTable &table, loglib::LogData data)
     using namespace loglib;
 
     // The rows keep their sources, which are heap objects, so moving the pointers keeps every address.
-    std::vector<std::unique_ptr<LineSource>> sources = std::move(data.Sources());
-    data.Sources().clear();
+    std::vector<std::unique_ptr<LineSource>> sources = internal::LogDataTestAccess::TakeSources(data);
     bool first = table.Data().Sources().empty();
     for (auto &source : sources)
     {

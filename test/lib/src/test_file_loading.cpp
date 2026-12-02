@@ -1,8 +1,9 @@
+#include "common.hpp"
 #include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/table/table_loader.hpp>
 
@@ -176,7 +177,7 @@ TEST_CASE("The unpacked copy stays until the table that holds its rows is destro
         unpacked = opened.effectivePath;
         LogTable table;
         const ParseOutcome outcome =
-            ParseIntoTable(table, JsonParser{}, std::move(opened.source), ParserOptionsFor(table));
+            ParseIntoTable(table, std::move(opened.source), JsonSpec(), ParserOptionsFor(table));
         CHECK(outcome.errors.empty());
         REQUIRE(table.RowCount() == 10);
         CHECK(std::filesystem::exists(unpacked));

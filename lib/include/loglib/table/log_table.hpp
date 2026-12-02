@@ -36,8 +36,6 @@
 namespace loglib
 {
 
-class BytesProducer;
-
 namespace internal
 {
 struct LogTableTestAccess;
@@ -128,8 +126,9 @@ struct ColumnMove
  * @brief The rows of a log as a table with typed columns, for static files and live streams alike.
  *
  * A LogTable owns the LogData and the column configuration, and turns a row and column number into a value. It also
- * splices streamed batches in and evicts the oldest rows. Type inference, enumeration dictionaries and the level rank
- * cache live in EnumInference, which the table owns and drives. Column health is computed by ComputeColumnTypeHealth.
+ * splices streamed batches in and evicts the oldest rows. Type inference and the level rank cache live in
+ * EnumInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData. Column
+ * health is computed by ComputeColumnTypeHealth.
  *
  * Two time zones belong to the table, and both are UTC until set. The display zone formats timestamp cells. The default
  * source zone is how the table reads text that carries no offset when it converts a column itself. The table never
@@ -149,7 +148,10 @@ public:
     LogTable(const LogTable &) = delete;
     LogTable &operator=(const LogTable &) = delete;
 
-    /** @brief Moves the table and points every owned LineSource at the moved enumeration dictionaries. */
+    /**
+     * @brief Moves the table. Its sources and enumeration dictionaries stay at their addresses, so rows stay valid. A
+     * moved-from table must be assigned before it is used again.
+     */
     LogTable(LogTable &&) noexcept;
     LogTable &operator=(LogTable &&) noexcept;
     ~LogTable();
@@ -234,14 +236,7 @@ public:
     /** @brief Resolves and applies each placement in order, following the columns each move shifts. No notification. */
     void ApplyPlacements(std::span<const ColumnPlacement> placements);
 
-    /**
-     * @brief The producer of the last live stream source, or null when the table has no stream.
-     *
-     * Use it to stop or watch the live source, for example before the table is reset. The table owns the producer.
-     */
-    [[nodiscard]] BytesProducer *LiveProducer() noexcept;
-
-    /** @brief Reserves room for count line offsets in the first source, if it is a file. Other sources ignore it. */
+    /** @brief Reserves room for count line offsets in the file source being filled. Without one it does nothing. */
     void ReserveLineOffsets(size_t count);
 
     [[nodiscard]] std::string GetHeader(size_t column) const;
@@ -279,6 +274,34 @@ public:
      * timestamp back-fill and the enumeration pass in step.
      */
     [[nodiscard]] const LogData &Data() const noexcept;
+
+    /**
+     * @brief Holds the read lock of every stream source of a table on the calling thread, so the reads in between take
+     * no lock of their own.
+     *
+     * A filter or an exporter takes one for each chunk of rows. Appends and evictions of every stream wait until it is
+     * destroyed, so keep it to one chunk. A table without streams gives an empty scope that holds nothing.
+     */
+    class StreamReadScope
+    {
+    public:
+        StreamReadScope(StreamReadScope &&) noexcept = default;
+        StreamReadScope &operator=(StreamReadScope &&) = delete;
+        StreamReadScope(const StreamReadScope &) = delete;
+        StreamReadScope &operator=(const StreamReadScope &) = delete;
+
+        /** @brief Releases the locks in the reverse order of taking them. */
+        ~StreamReadScope();
+
+    private:
+        friend class LogTable;
+        StreamReadScope() = default;
+
+        std::vector<std::unique_ptr<StreamLineSource::ReadBatch>> mBatches;
+    };
+
+    /** @brief Takes the read lock of every stream source of the table on the calling thread. See StreamReadScope. */
+    [[nodiscard]] StreamReadScope LockStreamsForReading() const;
 
     /**
      * @brief Drops the first count rows.
@@ -485,9 +508,6 @@ private:
 
     void RefreshColumnKeyIds();
     void RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKeys);
-
-    /** @brief Points every owned LineSource at the enumeration dictionaries. */
-    void RewireSourceRegistries();
 
     /**
      * @brief An Enumeration or Level column as it was before a batch: enough to tell afterwards what happened to it.

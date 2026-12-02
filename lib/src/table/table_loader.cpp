@@ -1,11 +1,11 @@
 #include "loglib/table/table_loader.hpp"
 
 #include "loglib/config/log_configuration.hpp"
+#include "loglib/parse/parse.hpp"
 
 #include <algorithm>
 #include <format>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 namespace loglib
@@ -27,22 +27,8 @@ template <typename Source> void AttachSource(LogTable &table, std::unique_ptr<So
     }
 }
 
-template <typename Source>
-ParseOutcome RunParse(LogTable &table, const LogParser &parser, std::unique_ptr<Source> source, ParserOptions options)
+ParseOutcome OutcomeOf(TableSink &sink)
 {
-    Source &sourceRef = *source;
-    AttachSource(table, std::move(source));
-    if constexpr (std::is_same_v<Source, FileLineSource>)
-    {
-        // A file parse converts with one reference time. Taking the table's, which attaching the source fixed, makes
-        // the rows the parser converts agree with the rows the table converts itself.
-        if (!options.referenceTime.has_value())
-        {
-            options.referenceTime = table.ReferenceTime();
-        }
-    }
-    TableSink sink(table);
-    parser.Parse(sourceRef, sink, std::move(options));
     return ParseOutcome{
         .errors = sink.TakeErrors(),
         .errorCount = sink.ErrorCount(),
@@ -131,17 +117,36 @@ ParserOptions ParserOptionsFor(const LogTable &table, StopToken stop)
 }
 
 ParseOutcome ParseIntoTable(
-    LogTable &table, const LogParser &parser, std::unique_ptr<FileLineSource> source, ParserOptions options
+    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, ParserOptions options
 )
 {
-    return RunParse(table, parser, std::move(source), std::move(options));
+    FileLineSource &sourceRef = *source;
+    AttachSource(table, std::move(source));
+    // A file parse converts with one reference time. Taking the table's, which attaching the source fixed, makes the
+    // rows the parser converts agree with the rows the table converts itself.
+    if (!options.referenceTime.has_value())
+    {
+        options.referenceTime = table.ReferenceTime();
+    }
+    TableSink sink(table);
+    ParseFile(sourceRef, format, sink, options);
+    return OutcomeOf(sink);
 }
 
 ParseOutcome ParseIntoTable(
-    LogTable &table, const LogParser &parser, std::unique_ptr<StreamLineSource> source, ParserOptions options
+    LogTable &table,
+    BytesProducer &producer,
+    std::unique_ptr<StreamLineSource> source,
+    const FormatSpec &format,
+    const ParserOptions &options,
+    std::string readAhead
 )
 {
-    return RunParse(table, parser, std::move(source), std::move(options));
+    StreamLineSource &sourceRef = *source;
+    AttachSource(table, std::move(source));
+    TableSink sink(table);
+    ParseStream(producer, sourceRef, format, sink, options, std::move(readAhead));
+    return OutcomeOf(sink);
 }
 
 void FinishLoading(LogTable &table)

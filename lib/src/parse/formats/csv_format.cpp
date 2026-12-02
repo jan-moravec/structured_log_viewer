@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/csv_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
 
 #include "loglib/parse/format_detection.hpp"
 
@@ -12,7 +12,7 @@
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 
 #include <fmt/format.h>
 
@@ -396,13 +396,19 @@ bool LooksLikeCsv(std::string_view sniffBuffer)
     return false;
 }
 
-void CsvParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void internal::ParseCsvStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead
+)
 {
     CsvLineDecoder decoder;
-    internal::RunStreamingParseLoop(source, decoder, sink, options);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void CsvParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
+void internal::ParseCsvFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     const std::span<const char> bytes = source.StableBytes();
 

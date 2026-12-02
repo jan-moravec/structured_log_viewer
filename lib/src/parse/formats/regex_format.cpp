@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/regex_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
 
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/compact_log_value.hpp"
@@ -12,7 +12,7 @@
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/regex_templates.hpp"
 
 #include <fmt/format.h>
@@ -76,7 +76,7 @@ std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
  * typed (status codes, byte counts, ...), matching CSV's
  * bare-cell typing.
  *
- * fileBegin/fileSize enable the zero-copy MmapSlice fast
+ * fileBegin/fileSize enable the zero-copy Slice fast
  * path for static parsing; streaming callers pass nullptr/0.
  * errorOut is populated on no-match / match-limit / other
  * errors and the function returns false; the caller decides
@@ -309,7 +309,7 @@ static_assert(internal::LineDecoder<RegexLineDecoder>, "RegexLineDecoder must sa
  * pipeline. Both presets behave identically for a single-batch
  * error pass, but the symmetry keeps call sites consistent.
  */
-void EmitErrorAndFinish(LogParseSink &sink, std::string_view message, bool streaming = false)
+void EmitErrorAndFinish(ParseSink &sink, std::string_view message, bool streaming = false)
 {
     sink.OnStarted();
     KeyIndex &keys = sink.Keys();
@@ -323,20 +323,16 @@ void EmitErrorAndFinish(LogParseSink &sink, std::string_view message, bool strea
 
 } // namespace
 
-// ---------------------------------------------------------------------
-// RegexParser public surface.
-// ---------------------------------------------------------------------
-
-RegexParser::RegexParser(RegexSettings settings)
-    : mPattern(std::move(settings.pattern)),
-      mContinuationMode(settings.continuation),
-      mHeaderAnchor(std::move(settings.headerAnchor))
+void internal::ParseRegexStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead,
+    const RegexSettings &settings
+)
 {
-}
-
-void RegexParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
-{
-    const std::string &pattern = mPattern;
+    const std::string &pattern = settings.pattern;
     if (pattern.empty())
     {
         EmitErrorAndFinish(sink, "Regex parser requires a non-empty pattern.", /*streaming=*/true);
@@ -362,8 +358,8 @@ void RegexParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOpti
 
     const std::vector<KeyId> columnKeys = InternSchemaKeys(compiled.Schema(), sink.Keys());
 
-    const ContinuationMode mode = mContinuationMode;
-    const std::string &headerAnchorSource = mHeaderAnchor;
+    const ContinuationMode mode = settings.continuation;
+    const std::string &headerAnchorSource = settings.headerAnchor;
 
     // A configured anchor must compile; null means reuse the main pattern.
     CompiledPattern headerAnchor;
@@ -381,13 +377,15 @@ void RegexParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOpti
 
     RegexLineDecoder decoder(compiled, columnKeys, mode, anchorPtr);
     // The named groups are interned up front, so the loop announces them as declared keys.
-    internal::RunStreamingParseLoop(source, decoder, sink, options, columnKeys);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead), columnKeys);
 }
 
-void RegexParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
+void internal::ParseRegexFile(
+    FileLineSource &source, ParseSink &sink, const ParserOptions &options, const RegexSettings &settings
+)
 {
     // An empty pattern fails with the same error as the streaming overload.
-    const std::string &pattern = mPattern;
+    const std::string &pattern = settings.pattern;
 
     if (pattern.empty())
     {
@@ -418,8 +416,8 @@ void RegexParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOption
 
     const std::vector<KeyId> columnKeys = InternSchemaKeys(compiled.Schema(), sink.Keys());
 
-    const ContinuationMode staticContinuationMode = mContinuationMode;
-    const std::string &headerAnchorSource = mHeaderAnchor;
+    const ContinuationMode staticContinuationMode = settings.continuation;
+    const std::string &headerAnchorSource = settings.headerAnchor;
 
     // The synchronous pipeline guarantees this stack-owned pattern
     // outlives every decoding worker.

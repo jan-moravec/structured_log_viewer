@@ -51,11 +51,9 @@
 #include <loglib/ingest/udp_server_producer.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/parsers/csv_parser.hpp>
-#include <loglib/parse/parsers/json_parser.hpp>
-#include <loglib/parse/parsers/logfmt_parser.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/support/theme.hpp>
@@ -358,10 +356,9 @@ private slots:
         QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
-        auto source =
-            std::make_unique<loglib::StreamLineSource>("<throwing>", std::make_unique<ThrowingBytesProducer>());
+        auto source = std::make_unique<loglib::StreamLineSource>("<throwing>");
         const loglib::ParserOptions options;
-        model.BeginStreaming(std::move(source), options, [] { return std::make_unique<loglib::JsonParser>(); });
+        model.BeginStreaming(std::make_shared<ThrowingBytesProducer>(), std::move(source), options);
 
         QVERIFY(finishedSpy.wait(60000));
         // Absence: give a second, wrongly sent OnFinished the chance to arrive. Nothing marks the end of that
@@ -374,31 +371,6 @@ private slots:
         QCOMPARE(
             QString::fromStdString(loglib::FormatParseError(errors.front())),
             QStringLiteral("Streaming parse failed: producer failed")
-        );
-    }
-
-    // The same for a failure before the parse starts, which only the worker boundary can report.
-    static void TestFailingParserFactoryFinishesSinkOnce()
-    {
-        LogModel model;
-        QSignalSpy finishedSpy(&model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto source =
-            std::make_unique<loglib::StreamLineSource>("<throwing>", std::make_unique<ThrowingBytesProducer>());
-        const loglib::ParserOptions options;
-        model.BeginStreaming(std::move(source), options, ThrowingParserFactory);
-
-        QVERIFY(finishedSpy.wait(60000));
-        // Absence: give a second, wrongly sent OnFinished the chance to arrive.
-        WaitToProveAbsence(std::chrono::milliseconds(100));
-        QCOMPARE(finishedSpy.count(), 1);
-
-        const auto &errors = model.StreamingErrors();
-        QCOMPARE(static_cast<int>(errors.size()), 1);
-        QCOMPARE(
-            QString::fromStdString(loglib::FormatParseError(errors.front())),
-            QStringLiteral("Streaming parse failed: factory failed")
         );
     }
 
@@ -576,8 +548,8 @@ private slots:
         options.stopToken = stopToken;
         options.threads = 1;
 
-        const loglib::JsonParser parser;
-        parser.Parse(*parseSource, *model.Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*parseSource, format, *model.Sink(), options);
 
         const bool finished = finishedSpy.count() > 0 || finishedSpy.wait(60000);
         QVERIFY2(finished, "streamingFinished must arrive within the timeout");
@@ -5025,8 +4997,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 3);
 
@@ -5106,8 +5078,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 2);
 
@@ -5155,8 +5127,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
 
         auto *dock = mWindow->findChild<RecordDetailDock *>();
@@ -5372,8 +5344,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
 
         QVERIFY(mWindow->findChildren<RecordDetailWindow *>().isEmpty());
@@ -5534,8 +5506,8 @@ private slots:
         loglib::ParserOptions options;
         options.stopToken = stopToken;
         options.threads = 1;
-        const loglib::JsonParser parser;
-        parser.Parse(*fileSourcePtr, *model->Sink(), options);
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
         QVERIFY(finishedSpy.count() > 0 || finishedSpy.wait(60000));
         QCOMPARE(model->rowCount(), 3);
 

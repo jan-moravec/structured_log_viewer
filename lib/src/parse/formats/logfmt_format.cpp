@@ -1,4 +1,4 @@
-#include "loglib/parse/parsers/logfmt_parser.hpp"
+#include "loglib/parse/internal/format_parsers.hpp"
 
 #include "loglib/parse/format_detection.hpp"
 
@@ -11,7 +11,7 @@
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
-#include "loglib/parse/log_parser.hpp"
+#include "loglib/parse/parse_sink.hpp"
 
 #include <fmt/format.h>
 
@@ -476,20 +476,22 @@ bool LooksLikeLogfmt(std::string_view sniffBuffer)
     return false;
 }
 
-LogfmtParser::LogfmtParser(bool multiline) noexcept
-    : mMultiline(multiline)
+void internal::ParseLogfmtStream(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead,
+    bool multiline
+)
 {
+    LogfmtLineDecoder decoder(multiline);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void LogfmtParser::Parse(StreamLineSource &source, LogParseSink &sink, ParserOptions options) const
+void internal::ParseLogfmtFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options, bool multiline)
 {
-    LogfmtLineDecoder decoder(mMultiline);
-    internal::RunStreamingParseLoop(source, decoder, sink, options);
-}
-
-void LogfmtParser::Parse(FileLineSource &source, LogParseSink &sink, ParserOptions options) const
-{
-    internal::RunStaticParserPipeline<LogfmtLineDecoder>(source, sink, options, [multiline = mMultiline] {
+    internal::RunStaticParserPipeline<LogfmtLineDecoder>(source, sink, options, [multiline] {
         return LogfmtLineDecoder(multiline);
     });
 }

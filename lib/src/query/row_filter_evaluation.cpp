@@ -106,7 +106,7 @@ constexpr size_t BITSET_MEMORY_CAP_BYTES = size_t{512} * 1024 * 1024;
         return false;
     }
     // Peak memory is one bitset per leaf, kept for the whole evaluation, plus one bitset per worker inside
-    // MaterialiseLeafBitset, freed between leaves.
+    // MaterializeLeafBitset, freed between leaves.
     const size_t bytesPerBitset = (rowCount / 8) + 1;
     // The workers are those of the task arena the evaluation runs in, at least one.
     const size_t workers = static_cast<size_t>(std::max(1, oneapi::tbb::this_task_arena::max_concurrency()));
@@ -243,13 +243,13 @@ private:
  * @brief Evaluates one leaf on every row in parallel and returns the rows it accepts as a bitset. Each worker fills its
  * own bitset, and the calling thread combines them at the end.
  */
-RowBitset MaterialiseLeafBitset(const RowPredicate &predicate, const LogTable &table, size_t rowCount)
+RowBitset MaterializeLeafBitset(const RowPredicate &predicate, const LogTable &table, size_t rowCount)
 {
     tbb::enumerable_thread_specific<RowBitset> workerBitsets{[rowCount] { return RowBitset(rowCount); }};
     tbb::parallel_for(
         tbb::blocked_range<size_t>(0, rowCount),
         [&predicate, &table, &workerBitsets](const tbb::blocked_range<size_t> &range) {
-            const StreamLineSource::ReadBatch readBatch(table.Data().BackStreamSource());
+            const LogTable::StreamReadScope readScope = table.LockStreamsForReading();
             auto &local = workerBitsets.local();
             for (size_t row = range.begin(); row != range.end(); ++row)
             {
@@ -431,7 +431,7 @@ std::vector<size_t> FilterAcceptedRows(const LogTable &table, const CompiledFilt
         leafBitsets.reserve(orderedLeaves.size());
         for (const RowPredicate *predicate : orderedLeaves)
         {
-            leafBitsets.push_back(MaterialiseLeafBitset(*predicate, table, rowCount));
+            leafBitsets.push_back(MaterializeLeafBitset(*predicate, table, rowCount));
         }
 
         size_t leafCursor = 0;
@@ -458,7 +458,7 @@ std::vector<size_t> FilterAcceptedRows(const LogTable &table, const CompiledFilt
     tbb::parallel_for(
         tbb::blocked_range<size_t>(0, rowCount),
         [&table, &expression, &workers](const tbb::blocked_range<size_t> &range) {
-            const StreamLineSource::ReadBatch readBatch(table.Data().BackStreamSource());
+            const LogTable::StreamReadScope readScope = table.LockStreamsForReading();
             WorkerRows &local = workers.local();
             const size_t offset = local.rows.size();
             for (size_t row = range.begin(); row != range.end(); ++row)

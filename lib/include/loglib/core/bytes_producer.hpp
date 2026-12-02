@@ -2,8 +2,9 @@
  * @brief Interface for sources of raw bytes that arrive over time.
  *
  * A BytesProducer hands out bytes as they appear, for example from a tailed file, a network socket or standard input.
- * StreamLineSource reads from one and splits the bytes into lines. The concrete producers live in the ingest module.
- * The header also defines the status values a producer reports and the default longest line a producer buffers.
+ * The streaming parse reads from one, cuts the bytes into lines and stores them in a StreamLineSource. The caller owns
+ * the producer and passes it to the parse. The concrete producers live in the ingest module. The header also defines
+ * the status values a producer reports, the default longest line a producer buffers and the default limit of its queue.
  *
  * This is part of the core module.
  */
@@ -21,6 +22,17 @@ namespace loglib
 /** @brief Default for ParserOptions::maxLineBytes and the producers' line limits. */
 inline constexpr std::size_t DEFAULT_MAX_LINE_BYTES = std::size_t{64} * 1024 * 1024;
 
+/**
+ * @brief Default for the maxQueueBytes option of every producer: how many unread bytes a producer holds for a reader
+ * that falls behind.
+ *
+ * The limit keeps memory bounded when the parser is slower than the input. What happens when it is reached depends on
+ * the input. TailingBytesProducer pauses reading the file and StdinBytesProducer waits for the reader, so neither loses
+ * a byte, because a file stays on disk and a pipe blocks its writer. TcpServerProducer and UdpServerProducer drop the
+ * oldest whole lines and count them in DroppedByteCount, because a network sender must never be blocked.
+ */
+inline constexpr std::size_t DEFAULT_MAX_QUEUE_BYTES = std::size_t{64} * 1024 * 1024;
+
 /** @brief Coarse state a producer reports through SetStatusCallback, for a status display. */
 enum class SourceStatus
 {
@@ -35,10 +47,10 @@ enum class SourceStatus
 };
 
 /**
- * @brief Supplies bytes to the streaming pipeline through StreamLineSource.
+ * @brief Supplies bytes to the streaming parse.
  *
  * Implementations are TailingBytesProducer, TcpServerProducer, UdpServerProducer and StdinBytesProducer. The parser
- * drives and the producer supplies bytes; a producer knows nothing about LogParseSink or ParserOptions. Static files do
+ * drives and the producer supplies bytes; a producer knows nothing about ParseSink or ParserOptions. Static files do
  * not use this interface. They go through FileLineSource.
  */
 class BytesProducer
@@ -99,8 +111,8 @@ public:
     /**
      * @brief How many bytes the producer discarded so far because the reader fell behind or a line was too long.
      *
-     * A producer never blocks its sender, so it drops the oldest data when its queue is full. Callers show this count
-     * so the loss is not silent. Producers that never drop bytes return zero. Safe from any thread.
+     * A network producer never blocks its sender, so it drops the oldest data when its queue is full. Callers show this
+     * count so the loss is not silent. Producers that never drop bytes return zero. Safe from any thread.
      */
     [[nodiscard]] virtual size_t DroppedByteCount() const noexcept;
 };

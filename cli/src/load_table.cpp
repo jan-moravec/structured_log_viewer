@@ -12,8 +12,8 @@
 #include <loglib/ingest/stdin_peek.hpp>
 #include <loglib/output/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/auto_detect_parser.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
 #include <loglib/table/table_loader.hpp>
@@ -229,11 +229,11 @@ public:
             return LoadFail(ExitCode::Input, std::format("failed to attach to stdin: {}", ex.what()));
         }
 
-        auto lineSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path{"-"}, std::move(producer));
-        lineSource->UnreadBytes(std::move(peek));
+        auto lineSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path{"-"});
         try
         {
-            Parse(*format, std::move(lineSource));
+            // The peeked bytes are parsed first, then what the producer reads after them.
+            ParseStream(*format, *producer, std::move(lineSource), std::move(peek));
         }
         catch (const std::exception &ex)
         {
@@ -376,15 +376,39 @@ private:
         }
     }
 
-    template <typename Source> void Parse(const loglib::FormatSpec &format, std::unique_ptr<Source> source)
+    void Parse(const loglib::FormatSpec &format, std::unique_ptr<loglib::FileLineSource> source)
     {
-        const auto parser = loglib::MakeParser(format);
-        loglib::ParseOutcome outcome = loglib::ParseIntoTable(
-            mLoaded.table,
-            *parser,
-            std::move(source),
-            MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop)
+        Collect(
+            loglib::ParseIntoTable(
+                mLoaded.table,
+                std::move(source),
+                format,
+                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop)
+            )
         );
+    }
+
+    void ParseStream(
+        const loglib::FormatSpec &format,
+        loglib::BytesProducer &producer,
+        std::unique_ptr<loglib::StreamLineSource> source,
+        std::string readAhead
+    )
+    {
+        Collect(
+            loglib::ParseIntoTable(
+                mLoaded.table,
+                producer,
+                std::move(source),
+                format,
+                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop),
+                std::move(readAhead)
+            )
+        );
+    }
+
+    void Collect(loglib::ParseOutcome outcome)
+    {
         for (loglib::ParseError &error : outcome.errors)
         {
             mLoaded.parseErrors.push_back(std::move(error));
@@ -515,19 +539,14 @@ loglib::RegexTemplateCatalog LoadUserTemplates(const GlobalOptions &global, cons
     return loglib::RegexTemplateCatalog::Builtin().WithExtras(std::move(loaded.templates));
 }
 
-std::expected<std::unique_ptr<loglib::LogParser>, Failure> MakeStreamParser(
+std::expected<std::optional<loglib::FormatSpec>, Failure> StreamFormat(
     const GlobalOptions &global, const InputOptions &input, const loglib::RegexTemplateCatalog &catalog
 )
 {
     const auto pinned = ToSourceFormat(input.format);
     if (!pinned)
     {
-        return std::make_unique<loglib::AutoDetectParser>(
-            loglib::PROBE_BYTES_BUDGET,
-            loglib::AutoDetectParser::DEFAULT_PEEK_TIMEOUT,
-            !input.noMultilineLogfmt,
-            catalog
-        );
+        return std::nullopt;
     }
     loglib::FormatSpec spec{.format = *pinned, .logfmtMultiline = !input.noMultilineLogfmt};
     if (*pinned == loglib::LogFormat::Regex)
@@ -539,7 +558,7 @@ std::expected<std::unique_ptr<loglib::LogParser>, Failure> MakeStreamParser(
         }
         spec.regex = std::move(*resolved);
     }
-    return loglib::MakeParser(spec);
+    return spec;
 }
 
 loglib::ParserOptions MakeParserOptions(

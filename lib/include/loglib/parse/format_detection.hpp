@@ -2,16 +2,16 @@
  * @brief Decides which parser fits a file or a buffer of bytes.
  *
  * DetectFormat tries JSON, then logfmt, then the regex templates of a catalog, then CSV, and returns the first match as
- * a FormatSpec. For a regex match the spec holds the template's pattern and how it joins continuation lines. MakeParser
- * builds the parser for a FormatSpec. File, standard input and network detection all share these functions, so the same
- * bytes always give the same answer.
+ * a FormatSpec. For a regex match the spec holds the template's pattern and how it joins continuation lines. ParseFile
+ * and ParseStream in parse/parse.hpp parse with that spec, and DetectAndParseStream detects and parses a stream in one
+ * call. File, standard input and network detection all share these functions, so the same bytes always give the same
+ * answer.
  *
  * This is part of the parse module.
  */
 #pragma once
 
 #include "loglib/config/format_spec.hpp"
-#include "loglib/parse/log_parser.hpp"
 #include "loglib/parse/regex_templates.hpp"
 
 #include <cstddef>
@@ -70,14 +70,5 @@ inline constexpr std::size_t PROBE_BYTES_BUDGET = 16 * 1024;
  * pattern or one that does not compile does not fit. Use it to warn that a pinned format does not suit the input.
  */
 [[nodiscard]] bool SampleFitsFormat(std::string_view sample, const FormatSpec &spec);
-
-/**
- * @brief Creates the parser for a format and its settings.
- *
- * For the Regex format the parser uses the pattern, continuation mode and header anchor of the spec. An empty pattern
- * gives a parser that reports one error about the empty pattern through the sink. AutoDetectParser uses this to pick
- * its parser without depending on the application.
- */
-[[nodiscard]] std::unique_ptr<LogParser> MakeParser(const FormatSpec &spec);
 
 } // namespace loglib

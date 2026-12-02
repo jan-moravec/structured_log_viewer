@@ -10,7 +10,7 @@
 #include <loglib/parse/internal/record_assembler.hpp>
 #include <loglib/parse/internal/static_parser_pipeline.hpp>
 #include <loglib/parse/internal/streaming_parse_loop.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/time/internal/timestamp_promotion.hpp>
 
@@ -40,8 +40,8 @@ using loglib::FileLineSource;
 using loglib::KeyIndex;
 using loglib::LogConfiguration;
 using loglib::LogLine;
-using loglib::LogParseSink;
 using loglib::LogValue;
+using loglib::ParseSink;
 using loglib::RowBatch;
 
 namespace
@@ -149,7 +149,7 @@ private:
 class KeyValueLineParser
 {
 public:
-    static void Parse(FileLineSource &source, LogParseSink &sink, const loglib::ParserOptions &options)
+    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
     {
         loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
             return KeyValueLineDecoder(false);
@@ -160,7 +160,7 @@ public:
 class MultilineKeyValueLineParser
 {
 public:
-    static void Parse(FileLineSource &source, LogParseSink &sink, const loglib::ParserOptions &options)
+    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
     {
         loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
             return KeyValueLineDecoder(true);
@@ -205,7 +205,7 @@ private:
 
 /// Test sink: gathers every batch the harness emits so cases can assert on the
 /// aggregate parsed output, the new-keys diff, and the cancellation flag.
-class CollectingSink : public LogParseSink
+class CollectingSink : public ParseSink
 {
 public:
     KeyIndex &Keys() override

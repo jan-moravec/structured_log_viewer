@@ -33,7 +33,7 @@ namespace
 /** @brief A table with one column that holds one row for every value, shown with the given print format. */
 LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &printFormat)
 {
-    auto stream = std::make_unique<StreamLineSource>(std::filesystem::path("values.jsonl"), nullptr);
+    auto stream = std::make_unique<StreamLineSource>(std::filesystem::path("values.jsonl"));
     for (std::size_t i = 0; i < values.size(); ++i)
     {
         stream->AppendLine("{}", {});

@@ -14,7 +14,7 @@
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/parse/log_parse_sink.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/table/table_loader.hpp>
@@ -972,7 +972,7 @@ RowBatch MakeStreamBatch(
 //      rows are LineIds 1001 .. 2000.
 TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", "[log_table][retention]")
 {
-    auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"), nullptr);
+    auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &streamSourceRef = *streamSource;
     LogTable table;
     table.BeginStreaming(std::move(streamSource));
@@ -1014,7 +1014,7 @@ TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", 
 
 TEST_CASE("LogTable::EvictPrefixRows handles a giant single-batch overflow", "[log_table][retention]")
 {
-    auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"), nullptr);
+    auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &streamSourceRef = *streamSource;
     LogTable table;
     table.BeginStreaming(std::move(streamSource));
@@ -1049,7 +1049,7 @@ TEST_CASE(
 )
 {
     LogTable table;
-    auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("synthetic"), nullptr);
+    auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("synthetic"));
     StreamLineSource &streamSourceRef = *streamSource;
     table.BeginStreaming(std::move(streamSource));
 
@@ -1082,7 +1082,7 @@ TEST_CASE(
 // by the GUI's sequential file-queue open flow. It must (i) install the
 // new source without resetting `mData`, (ii) reuse the existing
 // `KeyIndex` so columns line up across files, and (iii) make per-batch
-// line offsets land in the *new* source via `LogData::BackFileSource()`.
+// line offsets land in the *new* source, the file source added last.
 TEST_CASE(
     "LogTable::AppendStreaming -- multi-file accumulation preserves rows and routes offsets to the back source",
     "[log_table][append_streaming]"
@@ -1117,8 +1117,7 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 1);
     REQUIRE(table.Data().Sources().size() == 1);
-    REQUIRE(table.Data().FrontFileSource() == sourceAPtr);
-    REQUIRE(table.Data().BackFileSource() == sourceAPtr);
+    REQUIRE(table.Data().Sources().front().get() == sourceAPtr);
 
     const size_t fileAOffsetCountBefore = sourceAPtr->LineCount();
 
@@ -1131,8 +1130,8 @@ TEST_CASE(
 
     CHECK(table.RowCount() == 1);
     REQUIRE(table.Data().Sources().size() == 2);
-    CHECK(table.Data().FrontFileSource() == sourceAPtr);
-    CHECK(table.Data().BackFileSource() == sourceBPtr);
+    CHECK(table.Data().Sources().front().get() == sourceAPtr);
+    CHECK(table.Data().Sources().back().get() == sourceBPtr);
 
     // KeyIndex survived -- the same KeyIds reused below.
     CHECK(keys.Find(std::string("key1")) == k1);

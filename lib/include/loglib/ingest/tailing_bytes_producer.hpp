@@ -48,9 +48,6 @@ struct TailingBytesProducerTestAccess;
 class TailingBytesProducer final : public BytesProducer
 {
 public:
-    /** @brief The default for Options::maxQueuedBytes, 64 MiB. */
-    static constexpr size_t DEFAULT_MAX_QUEUED_BYTES = size_t{64} * 1024 * 1024;
-
     /** @brief Settings. Tests on slow machines shorten the intervals and turn the native watcher off. */
     // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
     struct Options
@@ -94,7 +91,7 @@ public:
          * @brief Reading pauses while this many unread bytes are queued, and resumes when the consumer catches up.
          * Nothing is dropped.
          */
-        size_t maxQueuedBytes = DEFAULT_MAX_QUEUED_BYTES;
+        size_t maxQueueBytes = DEFAULT_MAX_QUEUE_BYTES;
     };
     // NOLINTEND(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
 
