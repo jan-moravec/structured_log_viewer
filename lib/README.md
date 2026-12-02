@@ -31,50 +31,51 @@ On Windows, keep `tbb12.dll` from `<prefix>/bin` on `PATH` or next to the execut
 
 ## Module map
 
-The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only the modules below it in this picture. The support module is the exception to the picture: it holds Qt-free helpers that the desktop program and `slp` both need, they are not about logs, and no other module uses them. They live in loglib so that both programs link one library, which is cheaper than a second target, install component and package for three small files.
+The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only modules below it in this picture, and the list in `scripts/check-loglib-internal-includes.py` says exactly which. The support module is the exception to the picture: it holds Qt-free helpers that the desktop program and `slp` both need, they are not about logs, and no other module uses them. They live in loglib so that both programs link one library, which is cheaper than a second target, install component and package for three small files.
 
 ```text
-                     support      output
-                                  /    \
-                              query     \
-                                |        \
-                              table       \
-                                |          \
-                              parse       input
-                             /  |  \       /
-                       config  time  \    /
-                                 \    \  /
-                                   core
+     support      input            output
+        |         /   \           /      \
+        |     parse    \         /      query
+        |      |  \     \       /        /
+        |      |   \     '--- table -----'
+        |      |    \         /   \
+        |      |     '--- config  time
+        |       \             \   /
+        '------------------- core
 ```
 
 | Module  | Its one job                                  | Main headers                                                                                                                                                                                 |
 | ------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | core    | What a log row is, and where its bytes live  | `log_line`, `log_value`, `compact_log_value`, `key_index`, `enum_dictionary`, `line_source`, `file_line_source`, `stream_line_source`, `bytes_producer`, `row_batch`, `log_data`, `path_key` |
-| config  | What the user configured, as saveable values | `log_configuration`, `column`, `filter_expression`, `highlight_rule`, `source_descriptor`, `session_view`, `anchor_entry`                                                                    |
+| config  | What the user configured, as saveable values | `log_configuration`, `column`, `filter_expression`, `highlight_rule`, `source_descriptor`, `session_view`, `anchor_entry`, `session_bundle_format`                                           |
 | time    | Reading timestamps and converting time zones | `time_zone_context`, `time_input`                                                                                                                                                            |
-| input   | Getting bytes from the outside world         | `tailing_bytes_producer`, `tcp_server_producer`, `udp_server_producer`, `stdin_bytes_producer`, `decompressing_byte_source`, `rotation_siblings`, `source_plan`                              |
+| input   | Getting logs into the program                | `file_loading`, `table_loader`, `decompressed_file`, `source_plan`, `rotation_siblings`, `tailing_bytes_producer`, `tcp_server_producer`, `udp_server_producer`, `stdin_bytes_producer`      |
 | parse   | Turning bytes into rows                      | `parse`, `format_detection`, `regex_templates`, `regex_pattern_checks`, `parse_sink`                                                                                                         |
-| table   | Holding rows and working out column types    | `log_table`, `table_loader`, `enum_inference`, `column_type_health`                                                                                                                          |
+| table   | Holding rows and working out column types    | `log_table`, `enum_inference`, `column_type_health`                                                                                                                                          |
 | query   | Finding, ordering and summarizing rows       | `row_filter`, `filter_compile`, `query_parser`, `query_format`, `log_string_matcher`, `row_ordering`, `time_histogram`                                                                       |
-| output  | Writing and reading whole files of rows      | `exports/*`, `session_bundle`, `file_loading`                                                                                                                                                |
+| output  | Writing rows to files and streams            | `exports/*`, `session_bundle`                                                                                                                                                                |
 | support | Helpers both programs share, not about logs  | `theme`, `user_paths`, `tzdata_search`                                                                                                                                                       |
 
 Rules that `scripts/check-loglib-internal-includes.py` enforces in pre-commit and CI:
 
-- A file includes only its own module and the modules it may depend on. `output` also reads bundles back through `input`.
+- A file includes only its own module and the modules it may depend on. `input` may use `core`, `config`, `time`, `parse` and `table`; `output` may use `core`, `config`, `time`, `table` and `query`; `table` does not use `parse`.
+
+The input module gets logs into the program. Its producers and file helpers need only `core`; opening and loading files builds on `parse` and `table`. If a lower module ever needs a producer, the producers move to a module of their own.
+
 - Headers in `internal/` folders are for `lib/src` and `test/lib` only. The application and the command line tool must not include them.
 - Public headers do not include Qt or implementation libraries such as simdjson, glaze, fmt, PCRE2 or TBB.
 
 ## Walkthrough: from a line to an exported row
 
-1. **Choose the files.** `input/source_plan.hpp` turns the selected paths into the files to open, adding rotated siblings if wanted. `input/decompressing_byte_source.hpp` unpacks compressed files first. `input/file_loading.hpp` does this and the next step for a path in OpenFileSource, and LoadFile goes all the way to a table.
+1. **Choose the files.** `input/source_plan.hpp` turns the selected paths into the files to open, adding rotated siblings if wanted. `input/decompressed_file.hpp` unpacks compressed files first. `input/file_loading.hpp` does this and the next step for a path in OpenFileSource, and LoadFile goes all the way to a table.
 1. **Map the bytes.** `core/file_line_source.hpp` memory-maps the file, or holds bytes given from memory, and serves them. For a live source, `input/tailing_bytes_producer.hpp` or another producer delivers bytes and `core/stream_line_source.hpp` keeps the lines. The caller owns the producer and hands it to the parse next to the source, together with any bytes format detection already read from it.
 1. **Pick the format.** `DetectFormat` in `parse/format_detection.hpp` sniffs the first bytes and tries the regex templates of a `RegexTemplateCatalog` that you pass in; the resulting `FormatSpec` is the format value the parse takes. The set of formats is closed: users add formats as regex templates, and a new built-in format means a new line decoder, detection rule and `LogFormat` value in the library. The built-in catalog is an immutable value, and `WithExtras` adds your own templates without changing it.
 1. **Parse.** `parse/parse.hpp` has the entry points: `ParseFile` for a `FileLineSource`, `ParseStream` for a live stream read from a `BytesProducer`, and `DetectAndParseStream`, which detects the format from the first bytes of a stream and returns the spec it chose. A `switch` on the `LogFormat` picks the format's functions in `parse/internal/format_parsers.hpp`, so a parse makes no virtual call. For a file, `parse/internal/static_parser_pipeline.hpp` cuts the bytes into batches and `parse/internal/batch_decode.hpp` decodes them on worker threads. For a live stream, `parse/internal/streaming_parse_loop.hpp` does the same on one thread. Both call the one line decoder of the format (`parse/internal/line_decoder.hpp`), and both hold a record that spans several lines in a `parse/internal/record_assembler.hpp`. Each line becomes a `core/log_line.hpp` made of `core/compact_log_value.hpp` fields, with keys interned by `core/key_index.hpp`. Time text is converted on the way with `time/timestamp_parsing.hpp`, in the keys of the configured Time columns and in keys whose name marks a time (`IsTimeKeyName` in `config/column.hpp`). The parser does not touch the table. It writes rows, copied text and keys to three different places, described in [Data flow and threads](#data-flow-and-threads).
 1. **Deliver.** `parse/internal/batch_coalescer.hpp` groups lines into `core/row_batch.hpp` batches and hands them to a `parse/parse_sink.hpp`.
 1. **Fill the table.** The sink passes each batch to `table/log_table.hpp`, which appends it. `input/table_loader.hpp` has the sink that `slp` and LoadFile use (TableSink) and ParseIntoTable, which adds a source to a table and parses it. `table/internal/enum_inference.hpp` (internal) turns columns with few distinct values into enumerations, and LogTable fixes time columns after the fact when a column becomes a time column.
 1. **Filter and sort.** Rules from `config/filter_expression.hpp`, or text parsed by `query/query_parser.hpp`, are compiled by `query/filter_compile.hpp` and run by `query/row_filter.hpp`. `query/row_ordering.hpp` orders the rows, and builds the ranks it needs itself.
-1. **Write out.** `query/column_projection.hpp` picks the visible columns, `output/exports/row_exporter.hpp` writes the rows to an `output/exports/export_sink.hpp`, and `output/session_bundle.hpp` saves a whole session.
+1. **Write out.** `query/column_projection.hpp` picks the visible columns, `ExportRows` in `output/exports/row_exporter.hpp` writes the rows of an `ExportRequest` to a sink from `output/exports/export_sink.hpp`, and `output/session_bundle.hpp` saves a whole session.
 
 ## Data flow and threads
 
@@ -90,7 +91,7 @@ The line offsets of a file travel in the batch and are added to the FileLineSour
 
 - **Static file.** The caller of ParseFile runs a TBB pipeline and waits in it. One stage cuts the file into batches in order, many workers decode batches in parallel, and a last in-order stage shifts line ids to their file positions, copies text into the arena, joins continuation lines, coalesces batches and calls the sink. TBB runs that last stage on whichever thread of its pool is free, one call at a time and in file order, so a sink must not assume that OnBatch runs on the calling thread. OnStarted and OnFinished, and the batch that holds the final record of the file, are sent from the calling thread after the pipeline has drained.
 - **Live stream.** The thread that calls ParseStream or DetectAndParseStream does all the work: it reads bytes from the producer the caller passed in, decodes lines, stores them in the source and calls the sink. One thread, so the sink is called on that thread. Another thread may call Stop on the producer, so the caller keeps the producer alive until Parse returns.
-- **Readers of a live stream.** Other threads read stream rows while the parse appends lines. A filter or an exporter holds `LogTable::LockStreamsForReading` for each chunk of rows, which takes the read lock of every stream source of the table at once.
+- **Readers of a live stream.** Other threads read stream rows while the parse appends lines. A filter or an export holds `LogTable::LockStreamsForReading` for each chunk of rows, which takes the read lock of every stream source of the table at once.
 - **Consumer.** The sink is the consumer, or hands each batch to one. A GUI sink queues batches and appends them on the GUI thread. LogTable is not thread-safe, so only one thread may append to it and read it at a time.
 
 ### What a line id means
@@ -121,17 +122,17 @@ A TBB pipeline for a static file runs in its own task arena with the thread coun
 
 The rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), section Error handling. Parsing user data never throws: a bad line becomes a parse error in the result. Validating user input, such as a query text, returns `std::expected`. A failed resource throws a subclass of `loglib::Error` from `core/error.hpp`: `IoError` for a file, pipe or socket operation, `FormatError` for a saved file whose content is invalid, and `LimitError` for a size limit or a full capacity. `IoError::Code()` returns the system error code when the failure has one, for example when a socket cannot be bound or a tailed file cannot be opened. `OperationCancelled` and `BrokenPipe` are not `Error` subclasses, so a handler for `Error` does not swallow a cancel or a closed pipe. A programming error, such as writing to a finished export sink, is an assertion.
 
-| Module  | What it throws                                                                                                                                                                                                                                                        |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| core    | `IoError` when a file cannot be opened or mapped. `LimitError` when a log has too many distinct keys or too much owned text. `OperationCancelled` from `stop_token`. `StreamLineSource` throws `std::out_of_range` for a line that was evicted or does not exist yet. |
-| config  | `IoError` when a configuration cannot be read or written, `FormatError` when its content is invalid.                                                                                                                                                                  |
-| time    | `IoError` when the tzdata folder does not exist, `FormatError` when a zone is not available.                                                                                                                                                                          |
-| input   | `IoError`, `FormatError` and `LimitError` while unpacking compressed files. `IoError` for standard input, TLS files, a socket that cannot be bound and a tailed file that cannot be opened.                                                                           |
-| parse   | `FormatError` for a regex template whose JSON is invalid. Parsing log lines does not throw.                                                                                                                                                                           |
-| table   | Nothing of its own. Parse errors are collected in the result.                                                                                                                                                                                                         |
-| query   | Nothing. `ParseQuery` returns `std::expected`.                                                                                                                                                                                                                        |
-| output  | `IoError`, `FormatError` and `LimitError` for files and bundles, `IoError` and `BrokenPipe` from export sinks, `OperationCancelled` from exports.                                                                                                                     |
-| support | `FormatError` for a theme whose JSON is invalid.                                                                                                                                                                                                                      |
+| Module  | What it throws                                                                                                                                                                                                                                                                               |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| core    | `IoError` when a file cannot be opened or mapped. `LimitError` when a log has too many distinct keys or too much owned text. `OperationCancelled` from `stop_token`. `StreamLineSource` throws `std::out_of_range` for a line that was evicted or does not exist yet.                        |
+| config  | `IoError` when a configuration cannot be read or written, `FormatError` when its content is invalid.                                                                                                                                                                                         |
+| time    | `IoError` when the tzdata folder does not exist, `FormatError` when a zone is not available.                                                                                                                                                                                                 |
+| input   | `IoError`, `FormatError` and `LimitError` while opening files, including compressed files and session bundles. `IoError` for standard input, TLS files, a socket that cannot be bound and a tailed file that cannot be opened. `OperationCancelled` when a load or decompression is stopped. |
+| parse   | `FormatError` for a regex template whose JSON is invalid. Parsing log lines does not throw.                                                                                                                                                                                                  |
+| table   | Nothing of its own. Parse errors are collected in the result.                                                                                                                                                                                                                                |
+| query   | Nothing. `ParseQuery` returns `std::expected`.                                                                                                                                                                                                                                               |
+| output  | `IoError` and `LimitError` while writing files and bundles, `IoError` and `BrokenPipe` from export sinks, `OperationCancelled` from exports and bundle writes, `std::invalid_argument` for an export format outside the enumeration.                                                         |
+| support | `FormatError` for a theme whose JSON is invalid.                                                                                                                                                                                                                                             |
 
 ## Saved files
 
