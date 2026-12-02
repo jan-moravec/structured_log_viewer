@@ -28,7 +28,7 @@
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/ingest/decompressing_byte_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/support/theme.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -98,10 +98,10 @@ class RegexTemplatesEditor;
 class HighlightRuleSet;
 class HighlightRulesEditor;
 
-namespace loglib::exports
+namespace loglib
 {
-struct ExportPlan;
-} // namespace loglib::exports
+struct ExportRequest;
+} // namespace loglib
 
 class MainWindow : public QMainWindow
 {
@@ -2494,13 +2494,13 @@ private:
     };
 
     /**
-     * @brief Expand rotation families through `loglib::ResolveSourcePlan`.
+     * @brief Expand rotation families through `loglib::PlanFiles`.
      *
      * Session opt-out and loaded-locator dedup stay here: @p gating
      * decides whether the current source turns rotation off or supplies
-     * `SourcePlanOptions::skipPathKeys`. Empty paths and session bundles
+     * `FilePlanOptions::skipPathKeys`. Empty paths and session bundles
      * are not planned; they are appended after the plan. @p addedOut
-     * counts `ResolvedSource::autoAdded`. @p primaryOut receives the
+     * counts `PlannedFile::autoAdded`. @p primaryOut receives the
      * first auto-added entry's family primary, or stays empty.
      *
      * @param logPaths Log paths to open, in caller order.
@@ -3749,19 +3749,19 @@ private:
     /**
      * @brief Kick off the async export worker. Models on
      * `BeginAsyncDecompression`.
-     * @param plan The `plan` value.
+     * @param request The rows to export.
      * @param destination The `destination` value.
      * @param formatLabel The `formatLabel` value.
      */
     void BeginAsyncExport(
-        std::unique_ptr<loglib::exports::ExportPlan> plan, const QString &destination, const QString &formatLabel
+        std::unique_ptr<loglib::ExportRequest> request, const QString &destination, const QString &formatLabel
     );
 
     /**
      * @brief Kick off the async bundle-write worker. Mirrors
      * `BeginAsyncExport`: same in-flight guard and progress/cancel
      * plumbing, but the payload is `WriteSessionBundle` rather
-     * than `RowExporter::Run`.
+     * than `ExportRows`.
      * @param destination The `destination` value.
      * @param compressionLevel The `compressionLevel` value.
      * @param totalWorkers The `totalWorkers` value.

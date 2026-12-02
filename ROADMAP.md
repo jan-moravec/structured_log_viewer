@@ -82,7 +82,7 @@ Each of the ten items below either closes a competitor-gap reviewers and first-t
 
 ### 1. ~~Transparent decompression of `.gz` / `.bz2` / `.xz` / `.zst`~~
 
-> **Shipped.** Static `File → Open…`, drag & drop, CLI arguments, and session restore all transparently decompress `.gz`, `.bz2`, `.xz`, and `.zst` (magic-byte detection, extension-agnostic). Backing bits: `loglib::DecompressingByteSource` (streams to a RAII temp file under `std::filesystem::temp_directory_path()`), a `QtConcurrent::run` worker orchestrated from `MainWindow::StreamNextPendingFile`, and a modal-per-window `QProgressDialog` with **Cancel** wired to a `loglib::StopSource`. Session locators always store the *original* compressed path — the temp path is a per-open implementation detail. See [`doc/README.md § Compressed inputs`](doc/README.md#compressed-inputs) for the user-facing surface.
+> **Shipped.** Static `File → Open…`, drag & drop, CLI arguments, and session restore all transparently decompress `.gz`, `.bz2`, `.xz`, and `.zst` (magic-byte detection, extension-agnostic). Backing bits: `loglib::DecompressedFile` (streams to a RAII temp file under `std::filesystem::temp_directory_path()`), a `QtConcurrent::run` worker orchestrated from `MainWindow::StreamNextPendingFile`, and a modal-per-window `QProgressDialog` with **Cancel** wired to a `loglib::StopSource`. Session locators always store the *original* compressed path — the temp path is a per-open implementation detail. See [`doc/README.md § Compressed inputs`](doc/README.md#compressed-inputs) for the user-facing surface.
 
 **Why.** Logrotate-style deployments compress every retained segment (`app.log.1.gz`, `app.log.1.zst`, ...). Today the app cannot open them at all. lnav, Klogg, LogViewPlus, OtrosLogViewer all do this transparently. This is the single biggest "first impression" gap.
 
@@ -90,11 +90,11 @@ Each of the ten items below either closes a competitor-gap reviewers and first-t
 
 **Non-goals (v1).** `.zip` / `.tar.gz` multi-member archives (extract first), encrypted archives, live-tail of a compressed file (the producer would need to re-decompress on every truncate; defer to a v1.x ticket if there's demand).
 
-**Approach.** `DecompressingByteSource` sniffs codec magic before `loglib::DetectFormat` runs. It streams decoded bytes to a temp file so the static mmap + TBB pipeline sees a normal file. Dependencies prefer system `zlib` / `libbz2` / `liblzma` / `libzstd`, with FetchContent fallbacks.
+**Approach.** `DecompressedFile` sniffs codec magic before `loglib::DetectFormat` runs. It streams decoded bytes to a temp file so the static mmap + TBB pipeline sees a normal file. Dependencies prefer system `zlib` / `libbz2` / `liblzma` / `libzstd`, with FetchContent fallbacks.
 
 **Acceptance bar.** Open one ~500 MiB JSONL file compressed with each of the four codecs in `< 2 ×` the time of the uncompressed equivalent. Existing parser benchmarks unchanged (the decompression path is upstream of them). Unit tests for each codec with truncated / corrupt input must surface a parse error rather than crash.
 
-**Touches.** `loglib`: `decompressing_byte_source.hpp` + `.cpp`. `app`: `MainWindow::StreamNextPendingFile` and async decompression helpers. Docs: [`doc/README.md`](doc/README.md) supported-extensions section.
+**Touches.** `loglib`: `decompressed_file.hpp` + `.cpp`. `app`: `MainWindow::StreamNextPendingFile` and async decompression helpers. Docs: [`doc/README.md`](doc/README.md) supported-extensions section.
 
 ### 2. ~~Histogram / activity-rate strip~~
 
@@ -304,7 +304,7 @@ Landed as **File → Export Session Bundle…** (`Ctrl+Shift+E`). A v1 bundle is
 
 **Scope and deliberate flattening.** All original sources become one normalized JSONL source. Original paths, source boundaries, raw formatting, parser settings, and line IDs are discarded. Anchors are remapped to dense flattened row IDs and rebased to the bundle locator. This makes the file portable and inspectable with standard `zstd -d` / `unzstd` plus ordinary text or `jq` tools, while repeated JSON keys compress efficiently.
 
-**Open path.** `DecompressingByteSource` streams the frame to a TEMP JSONL file, removes and retains the metadata line, and hands the remaining records to the normal `LogFile` / `FileLineSource` / `JsonParser` path. The bundle then behaves as a regular compressed static file (`Source::Kind::File`): append/replace, autosave, restore, and Recent Sessions all use the normal machinery. Embedded configuration is a default only for a fresh lone open; explicit configuration, append state, restored autosave, and later edits take precedence.
+**Open path.** The bundle reader streams the frame to a TEMP JSONL file, takes off the metadata line, and hands the remaining records to the normal `LogFile` / `FileLineSource` / `JsonParser` path. The bundle then behaves as a regular compressed static file (`Source::Kind::File`): append/replace, autosave, restore, and Recent Sessions all use the normal machinery. Embedded configuration is a default only for a fresh lone open; explicit configuration, append state, restored autosave, and later edits take precedence.
 
 **Non-goals (v1 of this item).** Streaming continuation ("keep the tail growing after the bundle is opened"), diffing two bundles, GUI-side integrity signatures. Bundles are static snapshots.
 
@@ -312,7 +312,7 @@ Landed as **File → Export Session Bundle…** (`Ctrl+Shift+E`). A v1 bundle is
 
 **Acceptance bar.** Export 1 M retained rows + 20 anchors + 5 highlight rules + a non-trivial filter, reopen through the normal static path, and recover the flattened rows and configured view with anchors attached to their remapped rows.
 
-**Touches.** `loglib`: `session_bundle.hpp`, writer/metadata reader, shared normalized-row serializer, and decompression first-line support. `app`: export action plus bundle detection/config-default handling inside the existing static compressed-file queue.
+**Touches.** `loglib`: `session_bundle.hpp`, writer/metadata reader, shared normalized-row serializer, and a bundle reader. `app`: export action plus bundle detection/config-default handling inside the existing static compressed-file queue.
 
 ### ~~31. Sibling `slp` CLI~~
 

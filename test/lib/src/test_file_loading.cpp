@@ -1,11 +1,12 @@
 #include "common.hpp"
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -156,12 +157,12 @@ TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_l
     const auto plainPath = dir.Write("info.jsonl", rows);
 
     const OpenedFile gzip = OpenFileSource(gzipPath);
-    CHECK(gzip.codec == DecompressingByteSource::Codec::Gzip);
+    CHECK(gzip.codec == DecompressedFile::Codec::Gzip);
     CHECK(gzip.compressedSize == std::filesystem::file_size(gzipPath));
     CHECK(gzip.decompressedSize == rows.size());
 
     const OpenedFile plain = OpenFileSource(plainPath);
-    CHECK(plain.codec == DecompressingByteSource::Codec::None);
+    CHECK(plain.codec == DecompressedFile::Codec::None);
     CHECK(plain.compressedSize == rows.size());
     CHECK(plain.decompressedSize == 0);
 }
@@ -274,6 +275,10 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
         const auto path = dir.Write("renamed.slvbundle", Zstd(content));
         CHECK_THROWS_AS(OpenFileSource(path), FormatError);
         CHECK_THROWS_AS(LoadFile(path), FormatError);
+    }
+    SECTION("gzip content with the bundle extension is a format error")
+    {
+        CHECK_THROWS_AS(OpenFileSource(dir.Write("gzip.slvbundle", Gzip(content))), FormatError);
     }
     SECTION("a plain log with the bundle extension is a format error")
     {

@@ -4,7 +4,7 @@
  * A parse takes its format as a FormatSpec value: the LogFormat and the settings that apply to it. ParseFile reads a
  * whole FileLineSource through the parallel static pipeline, ParseStream reads a live stream from a BytesProducer on
  * the calling thread, and DetectAndParseStream works out the format from the first bytes of a stream before it parses.
- * All three send their rows to a ParseSink; ParseIntoTable in table/table_loader.hpp wraps them for the common case of
+ * All three send their rows to a ParseSink; ParseIntoTable in input/table_loader.hpp wraps them for the common case of
  * filling a LogTable, and DetectFormat in parse/format_detection.hpp picks the spec of a file.
  *
  * The set of formats is closed by design. Users add formats as regex templates. A new built-in format means a new line

@@ -38,10 +38,8 @@
 #   -misc-non-private-member-variables-in-classes
 #   (and its `cppcoreguidelines-non-private-member-variables-in-classes`
 #    alias):
-#        POD-like plan / snapshot structs (e.g. `loglib::exports::ExportPlan`,
-#        `loglib::exports::RowSource`) intentionally expose their data
-#        members to callers and still carry a convenience helper
-#        (`View()`, ...). The check's actual target is "leaky class
+#        POD-like plan / snapshot structs (e.g. `loglib::ExportRequest`)
+#        intentionally expose their data members to callers. The check's actual target is "leaky class
 #        with mixed visibility", which does not apply when *all*
 #        members are public. Matches the semantics already in
 #        `test/.clang-tidy` (Catch2 / QtTest fixtures follow the same
@@ -70,5 +68,5 @@ CheckOptions:
   # `misc-non-private-member-variables-in-classes` check above --
   # future toolchains that flip the check back on via a different
   # alias still bypass it for the `struct { ... }; helper();`
-  # aggregate pattern used by `ExportPlan` / `RowSource`.
+  # aggregate pattern used by `ExportRequest`.
   - { key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic, value: true }

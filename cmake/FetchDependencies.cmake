@@ -401,7 +401,7 @@ else()
     find_package(asio REQUIRED)
 endif()
 
-# Compression codecs backing `DecompressingByteSource`. Statically
+# Compression codecs backing `DecompressedFile`. Statically
 # linked (`BUILD_SHARED_LIBS OFF`) so no runtime DLLs are staged.
 # All four are PRIVATE deps of `loglib` -- their types don't cross
 # the public header.

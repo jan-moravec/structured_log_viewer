@@ -12,7 +12,7 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>

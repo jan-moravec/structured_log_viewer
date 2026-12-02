@@ -37,7 +37,7 @@ struct RuntimeContext
 /**
  * @brief Runs `slp query` over local file sources.
  *
- * Local paths expand through `ResolveSourcePlan` (unless
+ * Local paths expand through `PlanFiles` (unless
  * `--no-rotation-history`). Stdin and `.slvbundle` are supported.
  * Network sources remain `slp tail` only.
  */

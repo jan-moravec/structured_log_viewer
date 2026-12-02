@@ -1,8 +1,8 @@
 #include <loglib/core/error.hpp>
-#include <loglib/ingest/internal/stdin_bytes_producer_test_access.hpp>
-#include <loglib/ingest/stdin_bytes_producer.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/ingest/tcp_server_producer.hpp>
+#include <loglib/input/internal/stdin_bytes_producer_test_access.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
+#include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/theme.hpp>
@@ -26,7 +26,7 @@ TEST_CASE("Exporters throw IoError for a destination they cannot open", "[errors
 {
     const test_common::TempDir dir("documented_exceptions_export");
     const auto missingFolder = dir.Path() / "missing" / "out.json";
-    CHECK_THROWS_AS(exports::FileSink(missingFolder), IoError);
+    CHECK_THROWS_AS(FileSink(missingFolder), IoError);
 }
 
 TEST_CASE(

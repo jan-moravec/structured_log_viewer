@@ -1,5 +1,5 @@
 #include <loglib/core/error.hpp>
-#include <loglib/ingest/udp_server_producer.hpp>
+#include <loglib/input/udp_server_producer.hpp>
 
 #include <test_common/network_log_client.hpp>
 #include <test_common/wait.hpp>

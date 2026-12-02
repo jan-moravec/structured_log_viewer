@@ -29,7 +29,7 @@ ExitCode Console::Print(std::string_view text) const
     }
     try
     {
-        loglib::exports::StreamSink sink(mOut);
+        loglib::StreamSink sink(mOut);
         sink.Write(text);
         sink.Finish();
     }

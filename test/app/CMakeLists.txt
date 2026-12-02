@@ -262,7 +262,7 @@ add_test(
 
 # GUI Export Filtered Rows vs `slp query` byte parity (tasks-slp-cli 7.17).
 # Loads the shared CLI fixture through LogModel's streaming sink, builds the
-# same ExportPlan the GUI would, and compares bytes with a real `slp` run.
+# same ExportRequest the GUI would, and compares bytes with a real `slp` run.
 if(SLV_BUILD_CLI)
     qt_add_executable(apptest_cli_export_parity src/test_cli_export_parity.cpp)
     target_link_libraries(apptest_cli_export_parity PRIVATE Qt6::Test Qt6::Widgets logapp)

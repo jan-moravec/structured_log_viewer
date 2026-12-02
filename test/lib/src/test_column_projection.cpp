@@ -31,9 +31,9 @@ using loglib::Column;
 using loglib::ColumnLayout;
 using loglib::ColumnProjection;
 using loglib::ColumnType;
+using loglib::ExportFormat;
+using loglib::ExportRequest;
 using loglib::LogConfiguration;
-using loglib::exports::ExportFormat;
-using loglib::exports::RowSource;
 
 namespace
 {
@@ -50,7 +50,7 @@ Column MakeColumn(std::string header, std::string key, bool visible = true)
     };
 }
 
-class MemorySink : public loglib::exports::ExportSink
+class MemorySink : public loglib::ExportSink
 {
 public:
     void Write(std::string_view bytes) override
@@ -100,17 +100,16 @@ std::string ExportFormatBytes(
 {
     std::vector<std::size_t> rows = {0};
     std::vector<std::size_t> cols(columns.begin(), columns.end());
-    const RowSource source{
+    ExportRequest source{
         .table = &table,
-        .sourceRows = rows,
-        .visibleColumns = cols,
+        .rows = rows,
+        .columns = cols,
         .includeAllFieldsForJson = includeAllJson,
         .includeHeaderRow = true,
     };
     MemorySink sink;
-    auto exporter = loglib::exports::MakeExporter(format);
-    REQUIRE(exporter != nullptr);
-    exporter->Run(source, sink, loglib::StopToken{});
+    source.format = format;
+    loglib::ExportRows(source, sink, loglib::StopToken{});
     return sink.Bytes();
 }
 

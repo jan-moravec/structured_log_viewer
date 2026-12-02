@@ -1,6 +1,6 @@
 #include <loglib/core/path_key.hpp>
-#include <loglib/ingest/rotation_siblings.hpp>
-#include <loglib/ingest/source_plan.hpp>
+#include <loglib/input/rotation_siblings.hpp>
+#include <loglib/input/source_plan.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -11,10 +11,10 @@
 #include <string>
 #include <vector>
 
+using loglib::FilePlanOptions;
 using loglib::MakePathKey;
-using loglib::ResolvedSource;
-using loglib::ResolveSourcePlan;
-using loglib::SourcePlanOptions;
+using loglib::PlanFiles;
+using loglib::PlannedFile;
 using test_common::TempDir;
 
 namespace
@@ -26,11 +26,11 @@ std::string Basename(const std::filesystem::path &path)
     return {reinterpret_cast<const char *>(u8.data()), u8.size()};
 }
 
-std::vector<std::string> Basenames(const std::vector<ResolvedSource> &plan)
+std::vector<std::string> Basenames(const std::vector<PlannedFile> &plan)
 {
     std::vector<std::string> names;
     names.reserve(plan.size());
-    for (const ResolvedSource &entry : plan)
+    for (const PlannedFile &entry : plan)
     {
         names.push_back(Basename(entry.path));
     }
@@ -39,13 +39,13 @@ std::vector<std::string> Basenames(const std::vector<ResolvedSource> &plan)
 
 } // namespace
 
-TEST_CASE("ResolveSourcePlan keeps a single file with no siblings", "[source_plan]")
+TEST_CASE("PlanFiles keeps a single file with no siblings", "[source_plan]")
 {
     const TempDir dir("source_plan_solo");
     (void)dir.Write("solo.log", "only");
     const std::filesystem::path input[] = {dir.Path() / "solo.log"};
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 1);
     CHECK(Basenames(plan) == std::vector<std::string>{"solo.log"});
@@ -53,7 +53,7 @@ TEST_CASE("ResolveSourcePlan keeps a single file with no siblings", "[source_pla
     CHECK(plan.front().familyPrimary.empty());
 }
 
-TEST_CASE("ResolveSourcePlan expands a numbered family oldest-first", "[source_plan]")
+TEST_CASE("PlanFiles expands a numbered family oldest-first", "[source_plan]")
 {
     const TempDir dir("source_plan_numbered");
     (void)dir.Write("app.log", "primary");
@@ -61,7 +61,7 @@ TEST_CASE("ResolveSourcePlan expands a numbered family oldest-first", "[source_p
     (void)dir.Write("app.log.2", "older rotated");
     const std::filesystem::path input[] = {dir.Path() / "app.log"};
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 3);
     CHECK(Basenames(plan) == std::vector<std::string>{"app.log.2", "app.log.1", "app.log"});
@@ -72,7 +72,7 @@ TEST_CASE("ResolveSourcePlan expands a numbered family oldest-first", "[source_p
     CHECK(Basename(plan[2].familyPrimary) == "app.log");
 }
 
-TEST_CASE("ResolveSourcePlan expands a dated family oldest-first", "[source_plan]")
+TEST_CASE("PlanFiles expands a dated family oldest-first", "[source_plan]")
 {
     const TempDir dir("source_plan_dated");
     (void)dir.Write("app.log", "primary");
@@ -80,7 +80,7 @@ TEST_CASE("ResolveSourcePlan expands a dated family oldest-first", "[source_plan
     (void)dir.Write("app.log.2025-04-27", "earlier");
     const std::filesystem::path input[] = {dir.Path() / "app.log"};
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 3);
     CHECK(Basenames(plan) == std::vector<std::string>{"app.log.2025-04-27", "app.log-2025-04-28", "app.log"});
@@ -89,7 +89,7 @@ TEST_CASE("ResolveSourcePlan expands a dated family oldest-first", "[source_plan
     CHECK_FALSE(plan[2].autoAdded);
 }
 
-TEST_CASE("ResolveSourcePlan concatenates mixed families then residuals", "[source_plan]")
+TEST_CASE("PlanFiles concatenates mixed families then residuals", "[source_plan]")
 {
     const TempDir dir("source_plan_mixed");
     (void)dir.Write("app.log", "app");
@@ -103,7 +103,7 @@ TEST_CASE("ResolveSourcePlan concatenates mixed families then residuals", "[sour
         dir.Path() / "app.log",
     };
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 5);
     CHECK(Basenames(plan) == std::vector<std::string>{"svc.log.1", "svc.log", "app.log.1", "app.log", "notes.txt"});
@@ -115,7 +115,7 @@ TEST_CASE("ResolveSourcePlan concatenates mixed families then residuals", "[sour
     CHECK(plan[4].familyPrimary.empty());
 }
 
-TEST_CASE("ResolveSourcePlan with rotation disabled returns the inputs unchanged", "[source_plan]")
+TEST_CASE("PlanFiles with rotation disabled returns the inputs unchanged", "[source_plan]")
 {
     const TempDir dir("source_plan_disabled");
     (void)dir.Write("app.log", "primary");
@@ -123,9 +123,9 @@ TEST_CASE("ResolveSourcePlan with rotation disabled returns the inputs unchanged
     const std::filesystem::path app = dir.Path() / "app.log";
     const std::filesystem::path input[] = {app, app};
 
-    SourcePlanOptions options;
+    FilePlanOptions options;
     options.rotationHistory = false;
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, options);
+    const std::vector<PlannedFile> plan = PlanFiles(input, options);
 
     REQUIRE(plan.size() == 2);
     CHECK(plan[0].path == app);
@@ -135,7 +135,7 @@ TEST_CASE("ResolveSourcePlan with rotation disabled returns the inputs unchanged
     CHECK(plan[0].familyPrimary.empty());
 }
 
-TEST_CASE("ResolveSourcePlan deduplicates a repeated path when rotation is on", "[source_plan]")
+TEST_CASE("PlanFiles deduplicates a repeated path when rotation is on", "[source_plan]")
 {
     const TempDir dir("source_plan_duplicate");
     (void)dir.Write("app.log", "primary");
@@ -143,7 +143,7 @@ TEST_CASE("ResolveSourcePlan deduplicates a repeated path when rotation is on", 
     const std::filesystem::path app = dir.Path() / "app.log";
     const std::filesystem::path input[] = {app, app};
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 2);
     CHECK(Basenames(plan) == std::vector<std::string>{"app.log.1", "app.log"});
@@ -151,7 +151,7 @@ TEST_CASE("ResolveSourcePlan deduplicates a repeated path when rotation is on", 
     CHECK_FALSE(plan[1].autoAdded);
 }
 
-TEST_CASE("ResolveSourcePlan emits one family when two inputs share it", "[source_plan]")
+TEST_CASE("PlanFiles emits one family when two inputs share it", "[source_plan]")
 {
     const TempDir dir("source_plan_overlap");
     (void)dir.Write("app.log", "primary");
@@ -164,7 +164,7 @@ TEST_CASE("ResolveSourcePlan emits one family when two inputs share it", "[sourc
         dir.Path() / "app.log",
     };
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 4);
     CHECK(Basenames(plan) == std::vector<std::string>{"app.log.2", "app.log.1", "app.log", "other.log"});
@@ -174,13 +174,13 @@ TEST_CASE("ResolveSourcePlan emits one family when two inputs share it", "[sourc
     CHECK_FALSE(plan[3].autoAdded);
 }
 
-TEST_CASE("ResolveSourcePlan keeps a nonexistent path as one residual", "[source_plan]")
+TEST_CASE("PlanFiles keeps a nonexistent path as one residual", "[source_plan]")
 {
     const TempDir dir("source_plan_missing");
     const std::filesystem::path missing = dir.Path() / "missing.log";
     const std::filesystem::path input[] = {missing};
 
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, {});
+    const std::vector<PlannedFile> plan = PlanFiles(input, {});
 
     REQUIRE(plan.size() == 1);
     CHECK(plan.front().path == missing);
@@ -189,7 +189,7 @@ TEST_CASE("ResolveSourcePlan keeps a nonexistent path as one residual", "[source
     CHECK(plan.front().pathKey == MakePathKey(missing));
 }
 
-TEST_CASE("ResolveSourcePlan skipPathKeys drops already loaded paths", "[source_plan]")
+TEST_CASE("PlanFiles skipPathKeys drops already loaded paths", "[source_plan]")
 {
     const TempDir dir("source_plan_suppress");
     (void)dir.Write("app.log", "primary");
@@ -198,9 +198,9 @@ TEST_CASE("ResolveSourcePlan skipPathKeys drops already loaded paths", "[source_
     const std::string loaded[] = {MakePathKey(primary)};
     const std::filesystem::path input[] = {primary};
 
-    SourcePlanOptions options;
+    FilePlanOptions options;
     options.skipPathKeys = loaded;
-    const std::vector<ResolvedSource> plan = ResolveSourcePlan(input, options);
+    const std::vector<PlannedFile> plan = PlanFiles(input, options);
 
     REQUIRE(plan.size() == 1);
     CHECK(Basename(plan.front().path) == "app.log.1");

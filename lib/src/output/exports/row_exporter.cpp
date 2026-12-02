@@ -14,12 +14,13 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
 
-namespace loglib::exports
+namespace loglib
 {
 
 namespace
@@ -38,14 +39,14 @@ void PollStop(const loglib::StopToken &token)
 }
 
 /**
- * Writes the text of every source row that still exists to the sink, in row order. The rows are cut into chunks, and
+ * Writes the text of every requested row that still exists to the sink, in row order. The rows are cut into chunks, and
  * each thread turns a chunk into text with its own Worker, made by makeWorker. writeRow(worker, sourceRow, text)
  * appends one row to text. Rows past the end of the table, for example after a live-tail eviction, are skipped.
  * Cancellation is checked before each chunk and progress is reported after each one, in order and one call at a time.
  */
 template <typename Worker, typename MakeWorker, typename WriteRow>
-void ExportRows(
-    const RowSource &source,
+void WriteRows(
+    const ExportRequest &request,
     size_t lineCount,
     ExportSink &sink,
     const loglib::StopToken &stopToken,
@@ -54,17 +55,17 @@ void ExportRows(
     WriteRow writeRow
 )
 {
-    const size_t total = source.sourceRows.size();
+    const size_t total = request.rows.size();
     loglib::internal::WriteInOrderedChunks<Worker>(
         total,
         STOP_POLL_INTERVAL_ROWS,
         makeWorker,
         [&] { PollStop(stopToken); },
         [&](Worker &worker, size_t first, size_t count, std::string &text) {
-            const loglib::LogTable::StreamReadScope readScope = source.table->LockStreamsForReading();
+            const loglib::LogTable::StreamReadScope readScope = request.table->LockStreamsForReading();
             for (size_t slot = first; slot < first + count; ++slot)
             {
-                const size_t sourceRow = source.sourceRows[slot];
+                const size_t sourceRow = request.rows[slot];
                 if (sourceRow < lineCount)
                 {
                     writeRow(worker, sourceRow, text);
@@ -93,36 +94,24 @@ void ExportRows(
 // JSON Lines
 // -----------------------------------------------------------------
 
-class JsonLinesExporter final : public RowExporter
-{
-public:
-    void Run(
-        const RowSource &source,
-        ExportSink &sink,
-        const loglib::StopToken &stopToken,
-        const RowProgressCallback &progress
-    ) override;
-};
-
-void JsonLinesExporter::Run(
-    const RowSource &source, ExportSink &sink, const loglib::StopToken &stopToken, const RowProgressCallback &progress
+void WriteJsonLines(
+    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
 )
 {
-    assert(source.table != nullptr);
-    const auto &table = *source.table;
+    assert(request.table != nullptr);
+    const auto &table = *request.table;
     const auto &data = table.Data();
     const auto &lines = data.Lines();
 
-    ExportRows<loglib::internal::NormalizedJsonRowWriter>(
-        source,
+    WriteRows<loglib::internal::NormalizedJsonRowWriter>(
+        request,
         lines.size(),
         sink,
         stopToken,
         progress,
         [&] {
-            return source.includeAllFieldsForJson
-                       ? loglib::internal::NormalizedJsonRowWriter(table)
-                       : loglib::internal::NormalizedJsonRowWriter(table, source.visibleColumns);
+            return request.includeAllFieldsForJson ? loglib::internal::NormalizedJsonRowWriter(table)
+                                                   : loglib::internal::NormalizedJsonRowWriter(table, request.columns);
         },
         [&](loglib::internal::NormalizedJsonRowWriter &writer, size_t sourceRow, std::string &text) {
             writer.Append(lines[sourceRow], text);
@@ -134,17 +123,6 @@ void JsonLinesExporter::Run(
 // -----------------------------------------------------------------
 // CSV (RFC 4180)
 // -----------------------------------------------------------------
-
-class CsvExporter final : public RowExporter
-{
-public:
-    void Run(
-        const RowSource &source,
-        ExportSink &sink,
-        const loglib::StopToken &stopToken,
-        const RowProgressCallback &progress
-    ) override;
-};
 
 /** True if the cell starts with a character that a spreadsheet reads as a formula or a data exchange command. */
 [[nodiscard]] bool IsFormulaTrigger(std::string_view cell) noexcept
@@ -185,20 +163,20 @@ void AppendCsvField(std::string &out, std::string_view cell)
 namespace
 {
 
-void CsvExporter::Run(
-    const RowSource &source, ExportSink &sink, const loglib::StopToken &stopToken, const RowProgressCallback &progress
+void WriteCsv(
+    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
 )
 {
-    assert(source.table != nullptr);
-    const auto &table = *source.table;
+    assert(request.table != nullptr);
+    const auto &table = *request.table;
     const auto &columns = table.Layout().Columns();
     const auto &lines = table.Data().Lines();
 
-    if (source.includeHeaderRow)
+    if (request.includeHeaderRow)
     {
         std::string scratch;
         bool first = true;
-        for (const size_t col : source.visibleColumns)
+        for (const size_t col : request.columns)
         {
             if (!first)
             {
@@ -215,8 +193,8 @@ void CsvExporter::Run(
         sink.Write(scratch);
     }
 
-    ExportRows<std::string>(
-        source,
+    WriteRows<std::string>(
+        request,
         lines.size(),
         sink,
         stopToken,
@@ -224,7 +202,7 @@ void CsvExporter::Run(
         [] { return std::string{}; },
         [&](std::string &cellBuffer, size_t sourceRow, std::string &text) {
             bool first = true;
-            for (const size_t col : source.visibleColumns)
+            for (const size_t col : request.columns)
             {
                 if (!first)
                 {
@@ -241,29 +219,18 @@ void CsvExporter::Run(
 }
 
 // -----------------------------------------------------------------
-// Source snapshot (raw bytes per row)
+// Raw lines
 // -----------------------------------------------------------------
 
-class SnapshotExporter final : public RowExporter
-{
-public:
-    void Run(
-        const RowSource &source,
-        ExportSink &sink,
-        const loglib::StopToken &stopToken,
-        const RowProgressCallback &progress
-    ) override;
-};
-
-void SnapshotExporter::Run(
-    const RowSource &source, ExportSink &sink, const loglib::StopToken &stopToken, const RowProgressCallback &progress
+void WriteRawLines(
+    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
 )
 {
-    assert(source.table != nullptr);
-    const auto &lines = source.table->Data().Lines();
+    assert(request.table != nullptr);
+    const auto &lines = request.table->Data().Lines();
 
-    ExportRows<std::monostate>(
-        source,
+    WriteRows<std::monostate>(
+        request,
         lines.size(),
         sink,
         stopToken,
@@ -296,22 +263,8 @@ void SnapshotExporter::Run(
 // Markdown table
 // -----------------------------------------------------------------
 
-class MarkdownExporter final : public RowExporter
-{
-public:
-    void Run(
-        const RowSource &source,
-        ExportSink &sink,
-        const loglib::StopToken &stopToken,
-        const RowProgressCallback &progress
-    ) override;
-
-private:
-    /** Escapes pipes and backslashes and turns line breaks and tabs into spaces, for a one-line table cell. */
-    static void AppendMarkdownCell(std::string &out, std::string_view cell);
-};
-
-void MarkdownExporter::AppendMarkdownCell(std::string &out, std::string_view cell)
+/** Escapes pipes and backslashes and turns line breaks and tabs into spaces, for a one-line table cell. */
+void AppendMarkdownCell(std::string &out, std::string_view cell)
 {
     // Text without a special character goes out in one call per run.
     std::size_t runStart = 0;
@@ -340,21 +293,21 @@ void MarkdownExporter::AppendMarkdownCell(std::string &out, std::string_view cel
     out.append(cell.data() + runStart, cell.size() - runStart);
 }
 
-void MarkdownExporter::Run(
-    const RowSource &source, ExportSink &sink, const loglib::StopToken &stopToken, const RowProgressCallback &progress
+void WriteMarkdown(
+    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
 )
 {
-    assert(source.table != nullptr);
-    const auto &table = *source.table;
+    assert(request.table != nullptr);
+    const auto &table = *request.table;
     const auto &columns = table.Layout().Columns();
     const auto &lines = table.Data().Lines();
 
-    if (source.includeHeaderRow && !source.visibleColumns.empty())
+    if (request.includeHeaderRow && !request.columns.empty())
     {
         std::string scratch;
         // Header row.
         scratch.push_back('|');
-        for (const size_t col : source.visibleColumns)
+        for (const size_t col : request.columns)
         {
             scratch.push_back(' ');
             if (col < columns.size())
@@ -366,7 +319,7 @@ void MarkdownExporter::Run(
         scratch.push_back('\n');
         // Separator row.
         scratch.push_back('|');
-        for (size_t i = 0; i < source.visibleColumns.size(); ++i)
+        for (size_t i = 0; i < request.columns.size(); ++i)
         {
             scratch.append(" --- |");
         }
@@ -374,8 +327,8 @@ void MarkdownExporter::Run(
         sink.Write(scratch);
     }
 
-    ExportRows<std::string>(
-        source,
+    WriteRows<std::string>(
+        request,
         lines.size(),
         sink,
         stopToken,
@@ -383,7 +336,7 @@ void MarkdownExporter::Run(
         [] { return std::string{}; },
         [&](std::string &cellBuffer, size_t sourceRow, std::string &text) {
             text.push_back('|');
-            for (const size_t col : source.visibleColumns)
+            for (const size_t col : request.columns)
             {
                 text.push_back(' ');
                 cellBuffer.clear();
@@ -399,7 +352,7 @@ void MarkdownExporter::Run(
 } // namespace
 
 // Compiler warnings catch missing enum cases; assert handles bad values.
-const char *ExtensionFor(ExportFormat format) noexcept
+std::string_view FileExtension(ExportFormat format) noexcept
 {
     switch (format)
     {
@@ -407,7 +360,7 @@ const char *ExtensionFor(ExportFormat format) noexcept
         return "jsonl";
     case ExportFormat::Csv:
         return "csv";
-    case ExportFormat::Snapshot:
+    case ExportFormat::RawLines:
         return "log";
     case ExportFormat::Markdown:
         return "md";
@@ -416,21 +369,26 @@ const char *ExtensionFor(ExportFormat format) noexcept
     return "jsonl";
 }
 
-std::unique_ptr<RowExporter> MakeExporter(ExportFormat format)
+void ExportRows(
+    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
+)
 {
-    switch (format)
+    switch (request.format)
     {
     case ExportFormat::JsonLines:
-        return std::make_unique<JsonLinesExporter>();
+        WriteJsonLines(request, sink, stopToken, progress);
+        return;
     case ExportFormat::Csv:
-        return std::make_unique<CsvExporter>();
-    case ExportFormat::Snapshot:
-        return std::make_unique<SnapshotExporter>();
+        WriteCsv(request, sink, stopToken, progress);
+        return;
+    case ExportFormat::RawLines:
+        WriteRawLines(request, sink, stopToken, progress);
+        return;
     case ExportFormat::Markdown:
-        return std::make_unique<MarkdownExporter>();
+        WriteMarkdown(request, sink, stopToken, progress);
+        return;
     }
-    assert(false && "unknown ExportFormat");
-    return nullptr;
+    throw std::invalid_argument("ExportRows: unknown export format");
 }
 
-} // namespace loglib::exports
+} // namespace loglib

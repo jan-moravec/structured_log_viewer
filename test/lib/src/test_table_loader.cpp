@@ -4,13 +4,13 @@
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
 #include <test_common/log_line_debug.hpp>

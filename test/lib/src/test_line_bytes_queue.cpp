@@ -1,4 +1,4 @@
-#include <loglib/ingest/internal/line_bytes_queue.hpp>
+#include <loglib/input/internal/line_bytes_queue.hpp>
 
 #include <catch2/catch_all.hpp>
 

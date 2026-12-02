@@ -16,11 +16,12 @@
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/ingest/stdin_bytes_producer.hpp>
-#include <loglib/ingest/stdin_peek.hpp>
-#include <loglib/ingest/tailing_bytes_producer.hpp>
-#include <loglib/ingest/tcp_server_producer.hpp>
-#include <loglib/ingest/udp_server_producer.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
+#include <loglib/input/stdin_peek.hpp>
+#include <loglib/input/table_loader.hpp>
+#include <loglib/input/tailing_bytes_producer.hpp>
+#include <loglib/input/tcp_server_producer.hpp>
+#include <loglib/input/udp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/parse/parse.hpp>
@@ -28,7 +29,6 @@
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib/table/table_loader.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -612,17 +612,16 @@ private:
     /** @brief Writes @p rows as one flushed chunk. A closed pipe throws `BrokenPipe`. */
     void WriteRows(const std::vector<std::size_t> &rows, const EffectiveSession &session)
     {
-        loglib::exports::StreamSink sink(mOutput);
+        loglib::StreamSink sink(mOutput);
         if (mRendering == Rendering::Jsonl)
         {
-            loglib::exports::ExportPlan plan;
-            plan.format = loglib::exports::ExportFormat::JsonLines;
-            plan.sourceRows = rows;
-            plan.visibleColumns = session.visibleColumns;
-            plan.includeAllFieldsForJson = !mOptions->view.columns.has_value();
-            plan.table = mTable;
-            const auto exporter = loglib::exports::MakeExporter(plan.format);
-            exporter->Run(plan.View(), sink, loglib::StopToken{});
+            loglib::ExportRequest request;
+            request.format = loglib::ExportFormat::JsonLines;
+            request.rows = rows;
+            request.columns = session.visibleColumns;
+            request.includeAllFieldsForJson = !mOptions->view.columns.has_value();
+            request.table = mTable;
+            loglib::ExportRows(request, sink);
         }
         else
         {

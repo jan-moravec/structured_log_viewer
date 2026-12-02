@@ -24,7 +24,7 @@
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/stream_line_source.hpp>
-#include <loglib/output/file_loading.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 
@@ -221,7 +221,7 @@ QString WriteBundleFixture(
 // Gzip-compress @p bytes into a self-contained gzip stream
 // (windowBits = 15 + 16). In-TU helper for the transparent-
 // decompression regression suite; the codec-level round-trip lives
-// in `test_decompressing_byte_source.cpp`.
+// in `test_decompressed_file.cpp`.
 //
 // Uses `qFatal` (not `QVERIFY2`, which expands to `return;` and is
 // ill-formed in a value-returning function). A zlib init failure at

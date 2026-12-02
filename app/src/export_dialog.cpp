@@ -25,11 +25,11 @@ namespace
 /// past this many rows.
 constexpr std::size_t MARKDOWN_SOFT_WARNING_ROWS = 10000;
 
-using ExportFormat = loglib::exports::ExportFormat;
+using loglib::ExportFormat;
 
 /// Per-format catalogue entry. Labels are translated here so the
 /// dialog, completion toast, and file-dialog filter share `tr()`.
-/// Extensions come from `loglib::exports::ExtensionFor`.
+/// Extensions come from `loglib::FileExtension`.
 struct FormatEntry
 {
     ExportFormat format = ExportFormat::JsonLines;
@@ -43,7 +43,7 @@ std::array<FormatEntry, 4> BuildFormatEntries()
     constexpr std::array<ExportFormat, 4> ORDER = {
         ExportFormat::JsonLines,
         ExportFormat::Csv,
-        ExportFormat::Snapshot,
+        ExportFormat::RawLines,
         ExportFormat::Markdown,
     };
     std::array<FormatEntry, 4> entries;
@@ -51,7 +51,8 @@ std::array<FormatEntry, 4> BuildFormatEntries()
     {
         const auto fmt = ORDER[i];
         const QString label = ExportDialog::FormatLabel(fmt);
-        const QString ext = QString::fromLatin1(loglib::exports::ExtensionFor(fmt));
+        const std::string_view extension = loglib::FileExtension(fmt);
+        const QString ext = QString::fromLatin1(extension.data(), static_cast<qsizetype>(extension.size()));
         entries[i] = FormatEntry{
             .format = fmt,
             .label = label,
@@ -96,17 +97,17 @@ bool StripKnownExtension(QString &path)
 
 } // namespace
 
-QString ExportDialog::FormatLabel(loglib::exports::ExportFormat format)
+QString ExportDialog::FormatLabel(loglib::ExportFormat format)
 {
     switch (format)
     {
-    case loglib::exports::ExportFormat::JsonLines:
+    case loglib::ExportFormat::JsonLines:
         return tr("JSON Lines");
-    case loglib::exports::ExportFormat::Csv:
+    case loglib::ExportFormat::Csv:
         return tr("CSV");
-    case loglib::exports::ExportFormat::Snapshot:
+    case loglib::ExportFormat::RawLines:
         return tr("Source snapshot");
-    case loglib::exports::ExportFormat::Markdown:
+    case loglib::ExportFormat::Markdown:
         return tr("Markdown table");
     }
     return tr("JSON Lines");

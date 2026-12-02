@@ -18,7 +18,7 @@
 #include <windows.h>
 #endif
 
-namespace loglib::exports
+namespace loglib
 {
 
 namespace
@@ -262,4 +262,4 @@ void StreamSink::Finish()
     mFinished = true;
 }
 
-} // namespace loglib::exports
+} // namespace loglib

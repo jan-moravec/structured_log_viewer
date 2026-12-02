@@ -404,7 +404,7 @@ All original sources are deliberately flattened into that single JSONL source. O
 - Export is unavailable while a static or compressed file is still loading.
 - A deferred progress dialog reports rows written and supports cancellation. The writer uses a unique sibling staging file, enables the zstd frame checksum, flushes it to disk, and then atomically replaces the destination. Cancellation or failure removes the staging file without changing the destination.
 
-Open a bundle by drag-and-drop or by selecting **All Files (\*.\*)** in **File → Open…**. `DecompressingByteSource` writes a temporary JSONL file while retaining and removing the metadata line; the normal `FileLineSource` / `ParseFile` (JSON) flow parses the remaining rows. The temporary file is deleted after its mapping closes, including on Windows.
+Open a bundle by drag-and-drop or by selecting **All Files (\*.\*)** in **File → Open…**. The bundle reader reads the metadata line and writes the rows to a temporary JSONL file; the normal `FileLineSource` / `ParseFile` (JSON) flow parses the remaining rows. The temporary file is deleted after its mapping closes, including on Windows.
 
 After opening, a bundle is a normal static compressed file (`Source::Kind::File`) whose locator is the physical `.slvbundle` path. Append/replace, Recent Sessions, autosave, and restore behave exactly as for other static files. Embedded configuration applies only when one bundle is opened alone into a fresh session. Mixed opens, appends, explicit configurations, restored autosaves, and later edits keep their existing configuration.
 

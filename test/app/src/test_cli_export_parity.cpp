@@ -102,7 +102,7 @@ namespace
 
 [[nodiscard]] std::optional<std::string> ExportGuiBytes(
     LogModel &model,
-    loglib::exports::ExportFormat format,
+    loglib::ExportFormat format,
     const std::optional<std::string> &filter,
     const std::optional<std::string> &sort,
     const std::vector<std::size_t> &visibleColumns,
@@ -177,23 +177,16 @@ namespace
     }
     const std::filesystem::path destination = std::filesystem::path(temp.path().toStdString()) / "export.out";
 
-    loglib::exports::ExportPlan plan;
-    plan.format = format;
-    plan.sourceRows = std::move(rows);
-    plan.visibleColumns = visibleColumns;
-    plan.includeAllFieldsForJson = true;
-    plan.includeHeaderRow = includeHeader;
-    plan.table = &model.Table();
-    plan.destination = destination;
+    loglib::ExportRequest request;
+    request.format = format;
+    request.rows = std::move(rows);
+    request.columns = visibleColumns;
+    request.includeAllFieldsForJson = true;
+    request.includeHeaderRow = includeHeader;
+    request.table = &model.Table();
 
-    auto exporter = loglib::exports::MakeExporter(plan.format);
-    if (exporter == nullptr)
-    {
-        *error = QStringLiteral("exporter is null");
-        return std::nullopt;
-    }
-    loglib::exports::FileSink sink(destination);
-    exporter->Run(plan.View(), sink, {});
+    loglib::FileSink sink(destination);
+    loglib::ExportRows(request, sink);
     sink.Finish();
     return ReadFile(destination);
 }
@@ -273,9 +266,8 @@ private slots:
         QString error;
         QVERIFY2(StreamFixtureInto(model, &error), qPrintable(error));
 
-        const auto gui = ExportGuiBytes(
-            model, loglib::exports::ExportFormat::JsonLines, std::nullopt, std::nullopt, {}, true, &error
-        );
+        const auto gui =
+            ExportGuiBytes(model, loglib::ExportFormat::JsonLines, std::nullopt, std::nullopt, {}, true, &error);
         QVERIFY2(gui.has_value(), qPrintable(error));
         const auto cli = RunCliOnce(
             {QStringLiteral("query"),
@@ -304,7 +296,7 @@ private slots:
 
         const auto gui = ExportGuiBytes(
             model,
-            loglib::exports::ExportFormat::Csv,
+            loglib::ExportFormat::Csv,
             std::nullopt,
             std::nullopt,
             {static_cast<std::size_t>(level), static_cast<std::size_t>(msg)},
@@ -341,7 +333,7 @@ private slots:
 
         const auto gui = ExportGuiBytes(
             model,
-            loglib::exports::ExportFormat::Markdown,
+            loglib::ExportFormat::Markdown,
             std::string{"level:error"},
             std::nullopt,
             {static_cast<std::size_t>(level), static_cast<std::size_t>(msg)},

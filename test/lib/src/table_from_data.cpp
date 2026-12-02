@@ -6,7 +6,7 @@
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_line.hpp"
 #include "loglib/core/row_batch.hpp"
-#include "loglib/table/table_loader.hpp"
+#include "loglib/input/table_loader.hpp"
 
 #include <algorithm>
 #include <cassert>

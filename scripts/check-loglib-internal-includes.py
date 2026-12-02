@@ -31,11 +31,11 @@ MODULE_DEPENDENCIES: dict[str, frozenset[str]] = {
     "core": frozenset(),
     "config": frozenset({"core"}),
     "time": frozenset({"core"}),
-    "ingest": frozenset({"core"}),
+    "input": frozenset({"core", "config", "time", "parse", "table"}),
     "parse": frozenset({"core", "config", "time"}),
-    "table": frozenset({"core", "config", "time", "parse"}),
+    "table": frozenset({"core", "config", "time"}),
     "query": frozenset({"core", "config", "time", "table"}),
-    "output": frozenset({"core", "config", "time", "parse", "table", "query", "ingest"}),
+    "output": frozenset({"core", "config", "time", "table", "query"}),
     "support": frozenset({"core"}),
 }
 SOURCE_SUFFIXES = {".hpp", ".h", ".cpp", ".cc"}
