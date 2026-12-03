@@ -671,7 +671,7 @@ TEST_CASE(
     LogTable table(ColumnLayout(configuration.columns));
     table.SetTimeSettings({.clock = [&stream] { return stream.now; }});
     StreamLineSource *sourcePtr = source.get();
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     TableFeedingSink sink(table, stream);
     ParseStream(*producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
@@ -693,7 +693,7 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     LogTable stream;
     stream.SetTimeSettings({.clock = clock});
     reads = 0;
-    stream.BeginStreaming(std::make_unique<StreamLineSource>(std::filesystem::path("clock.log")));
+    stream.AddSource(std::make_unique<StreamLineSource>(std::filesystem::path("clock.log")));
     (void)stream.AppendBatch(RowBatch{});
     (void)stream.AppendBatch(RowBatch{});
     CHECK(reads == 3);
@@ -703,7 +703,7 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     LogTable fixed;
     fixed.SetTimeSettings({.clock = clock});
     reads = 0;
-    fixed.BeginStreaming(file.CreateFileLineSource());
+    fixed.AddSource(file.CreateFileLineSource());
     (void)fixed.AppendBatch(RowBatch{});
     (void)fixed.AppendBatch(RowBatch{});
     CHECK(reads == 1);

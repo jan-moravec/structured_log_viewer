@@ -14,19 +14,6 @@ namespace loglib
 namespace
 {
 
-// Starts a new stream for the first source of a table and appends the later ones.
-template <typename Source> void AttachSource(LogTable &table, std::unique_ptr<Source> source)
-{
-    if (table.Data().Sources().empty())
-    {
-        table.BeginStreaming(std::move(source));
-    }
-    else
-    {
-        table.AppendStreaming(std::move(source));
-    }
-}
-
 ParseOutcome OutcomeOf(TableSink &sink)
 {
     return ParseOutcome{
@@ -124,8 +111,8 @@ ParseOutcome ParseIntoTable(
 )
 {
     FileLineSource &sourceRef = *source;
-    AttachSource(table, std::move(source));
-    // A file parse converts with one reference time. Taking the table's, which attaching the source fixed, makes the
+    table.AddSource(std::move(source));
+    // A file parse converts with one reference time. Taking the table's, which adding the source fixed, makes the
     // rows the parser converts agree with the rows the table converts itself.
     if (!options.referenceTime.has_value())
     {
@@ -146,7 +133,7 @@ ParseOutcome ParseIntoTable(
 )
 {
     StreamLineSource &sourceRef = *source;
-    AttachSource(table, std::move(source));
+    table.AddSource(std::move(source));
     TableSink sink(table);
     ParseStream(producer, sourceRef, format, sink, options, std::move(readAhead));
     return OutcomeOf(sink);

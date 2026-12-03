@@ -279,7 +279,7 @@ private:
             }
             if (opened.bundle)
             {
-                // Seed the embedded session before the first BeginStreaming so
+                // Seed the embedded session before the first source so
                 // column pins and filter defaults apply.
                 if (mLoaded.table.Data().Sources().empty() && !mInput->config)
                 {

@@ -73,7 +73,7 @@ LogTable BuildSingleColumnTable(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -341,7 +341,7 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[log_comp
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -387,7 +387,7 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -433,7 +433,7 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -511,7 +511,7 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -607,7 +607,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -650,7 +650,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;

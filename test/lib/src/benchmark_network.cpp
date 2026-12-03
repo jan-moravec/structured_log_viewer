@@ -153,7 +153,7 @@ double RunOnce(const Payload &payload, Transport transport)
     table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
     auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("network"));
     StreamLineSource &source = *owned;
-    table.BeginStreaming(std::move(owned));
+    table.AddSource(std::move(owned));
 
     CountingSink sink;
     sink.table = &table;

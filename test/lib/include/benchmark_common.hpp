@@ -450,7 +450,7 @@ inline StreamingRunResult RunStreamingFlow(
         // structural bytes.
         auto sourceForTable = std::make_unique<loglib::FileLineSource>(logPath);
         loglib::FileLineSource *parseSource = sourceForTable.get();
-        table.BeginStreaming(std::move(sourceForTable));
+        table.AddSource(std::move(sourceForTable));
 
         StreamSink sink;
         sink.table = &table;

@@ -326,7 +326,7 @@ TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps 
         InMemoryBytesProducer producer(JsonRows(500), 4096);
         auto source = std::make_unique<StreamLineSource>("memory.log");
         StreamLineSource &sourceRef = *source;
-        table.BeginStreaming(std::move(source));
+        table.AddSource(std::move(source));
         ThreadRecordingSink sink(table);
         ParseStream(producer, sourceRef, JsonSpec(), sink, ParserOptionsFor(table));
         CHECK(sink.AllOn(std::this_thread::get_id()));
@@ -339,7 +339,7 @@ TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps 
         LogTable table;
         auto source = FileSourceOf(file, JsonRows(20'000));
         FileLineSource &sourceRef = *source;
-        table.BeginStreaming(std::move(source));
+        table.AddSource(std::move(source));
         ThreadRecordingSink sink(table);
         ParserOptions options = ParserOptionsFor(table);
         options.batchSizeBytes = 16 * 1024;
@@ -396,7 +396,7 @@ TEST_CASE("A time key is converted by the parser in every batch", "[table_loader
     LogTable table;
     auto source = FileSourceOf(file, JsonRows(20'000));
     FileLineSource &sourceRef = *source;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     ConvertedKeysSink sink(table);
     ParserOptions options = ParserOptionsFor(table);
     REQUIRE(options.columns.empty());
@@ -720,7 +720,7 @@ TEST_CASE("Detection read-ahead is parsed first and exactly once", "[table_loade
     LogTable table;
     auto source = std::make_unique<StreamLineSource>("memory.log");
     StreamLineSource &sourceRef = *source;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     TableSink sink(table);
     const FormatSpec detected = DetectAndParseStream(
         producer,

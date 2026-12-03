@@ -251,7 +251,11 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
     // Drop cache entries for the about-to-be-released sources.
     mCanonicalLocatorCache.clear();
 
-    mLogTable.BeginStreaming(std::move(source));
+    mLogTable.Reset();
+    if (source != nullptr)
+    {
+        mLogTable.AddSource(std::move(source));
+    }
     if (reserveCount.has_value())
     {
         mLogTable.ReserveLineOffsets(*reserveCount);
@@ -371,7 +375,7 @@ loglib::StopToken LogModel::AppendStreaming(
 
     // Reserve before splicing in to keep per-batch offset inserts O(1).
     const size_t reserveCount = source->StableBytes().size() / 100;
-    mLogTable.AppendStreaming(std::move(source));
+    mLogTable.AddSource(std::move(source));
     mLogTable.ReserveLineOffsets(reserveCount);
 
     // Cache the new source's locator (see `BeginStreamingShared`).
@@ -515,7 +519,7 @@ loglib::StopToken LogModel::AppendStreaming(
     loglib::StreamLineSource *streamSourcePtr = source.get();
 
     // Preserve the static prefix while appending the tail.
-    mLogTable.AppendStreaming(std::move(source));
+    mLogTable.AddSource(std::move(source));
     mProducer = std::move(producer);
 
     PrewarmCanonicalLocatorCache();

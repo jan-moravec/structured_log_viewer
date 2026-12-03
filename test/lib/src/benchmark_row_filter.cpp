@@ -97,7 +97,7 @@ LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std:
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     const std::vector<std::string> values = {"info", "warn", "error", "debug"};
     KeyIndex &keys = table.Keys();
@@ -158,7 +158,7 @@ LargeTable BuildLargeLevelTable(const TestLogFile &fixture, size_t rowCount)
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // All six canonical aliases so the LevelRankCache covers the
     // full Trace..Fatal range. The order is deliberately not the
@@ -213,7 +213,7 @@ LargeTable BuildLargeStringTable(const TestLogFile &fixture, size_t rowCount)
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // Pool: a handful of canned messages so the matcher sees both
     // hits and misses with a stable hit ratio. The benchmark needle

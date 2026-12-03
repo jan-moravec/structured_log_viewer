@@ -137,39 +137,30 @@ void LogTable::OnConfigurationReloaded()
     mEnum->RefreshSnapshot(mData, mLayout);
 }
 
-void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
-{
-    mEnum->BeginStreaming();
-    mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
-    if (!mTimeSettings.referenceTime.has_value())
-    {
-        mReferenceTime = ReadClock();
-    }
-
-    if (source)
-    {
-        std::vector<LogLine> noLines;
-        mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
-    }
-    else
-    {
-        mData = LogData{};
-    }
-
-    mTableConvertedTimeKeys.clear();
-    mEnum->RefreshSnapshot(mData, mLayout);
-    RefreshColumnKeyIds();
-}
-
-void LogTable::AppendStreaming(std::unique_ptr<LineSource> source)
+void LogTable::AddSource(std::unique_ptr<LineSource> source)
 {
     assert(source != nullptr);
     if (source == nullptr)
     {
         return;
     }
+    if (!mData.Sources().empty())
+    {
+        mData.AddSource(std::move(source));
+        return;
+    }
 
-    mData.AddSource(std::move(source));
+    mEnum->BeginStreaming();
+    mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
+    if (!mTimeSettings.referenceTime.has_value())
+    {
+        mReferenceTime = ReadClock();
+    }
+    std::vector<LogLine> noLines;
+    mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
+    mTableConvertedTimeKeys.clear();
+    mEnum->RefreshSnapshot(mData, mLayout);
+    RefreshColumnKeyIds();
 }
 
 namespace

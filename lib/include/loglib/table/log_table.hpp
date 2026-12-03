@@ -179,17 +179,13 @@ public:
     void Reset();
 
     /**
-     * @brief Prepares the table for a streaming parse that starts with source, which may be null.
+     * @brief Adds a source whose rows the following batches carry, for example the next file of a rotated series.
      *
-     * The configuration must not change until streaming finishes.
+     * The first source of a table prepares it: rows without a source are dropped, the enumeration state starts over and the "now" of time formats without a year is read. Later sources are appended and nothing is reset. Call Reset to start over. A null source is ignored.
+     *
+     * The kind of the first source says whether the table is live. A live table, one that starts with a StreamLineSource, reads the clock again for each batch. Every source gets the same early enumeration promotion. The configuration must not change while a parse runs.
      */
-    void BeginStreaming(std::unique_ptr<LineSource> source);
-
-    /**
-     * @brief Adds another source to a streaming parse in progress, for example the next file of a rotated series.
-     * Nothing is reset.
-     */
-    void AppendStreaming(std::unique_ptr<LineSource> source);
+    void AddSource(std::unique_ptr<LineSource> source);
 
     /**
      * @brief What one AppendBatch call changed beyond the new rows.

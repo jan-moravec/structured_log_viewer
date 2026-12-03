@@ -113,13 +113,11 @@ public:
         {
             mTable.SetEnumValueCap(enumCap);
         }
-        if (streaming)
+        mTable.AddSource(std::move(source));
+        if (!streaming)
         {
-            mTable.BeginStreaming(std::move(source));
-        }
-        else
-        {
-            mTable.AppendStreaming(std::move(source));
+            // Ending detection on the empty table leaves it with the thresholds of a finished load, which promote later.
+            (void)mTable.FinalizeAutoDetection();
         }
     }
 
@@ -196,7 +194,7 @@ TEST_CASE("Level rank cache is found when the first configured key appears after
     FileLineSource *sourcePtr = source.get();
 
     LogTable table(ColumnLayout(LevelConfiguration({"level", "severity"}).columns));
-    table.AppendStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // Only the alias "severity" appears; "level" is never interned.
     const std::vector<Fields> rows = {
@@ -538,7 +536,7 @@ TEST_CASE("AppendBatch returns the batch errors and the row and column counts", 
     auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
     FileLineSource *sourcePtr = source.get();
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     RowBatch batch = MakeBatch(table.Keys(), *sourcePtr, {{{"a", std::string("x")}, {"b", std::string("y")}}}, 1);
     batch.errors.push_back(ParseError{.firstLine = 5, .lastLine = 6, .message = "bad record"});
@@ -581,7 +579,7 @@ TEST_CASE(
     );
     LogTable table(ColumnLayout(std::move(configuration.columns)));
     table.SetEnumValueCap(4);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     const auto rowsOf = [](const std::vector<std::string> &values) {
         std::vector<Fields> rows;

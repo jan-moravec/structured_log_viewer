@@ -91,7 +91,7 @@ std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string
     auto producer = std::make_unique<InMemoryBytesProducer>(std::move(bytes));
     auto source = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("memory_stream"));
     loglib::StreamLineSource *parseSource = source.get();
-    input->streamed->BeginStreaming(std::move(source));
+    input->streamed->AddSource(std::move(source));
     StreamSink sink;
     sink.table = input->streamed.get();
     ParseStream(*producer, *parseSource, JsonSpec(), sink);

@@ -68,7 +68,7 @@ LogTable BuildEnumTable(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -112,7 +112,7 @@ LogTable BuildStringTable(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -149,7 +149,7 @@ LogTable BuildTimeTable(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -281,7 +281,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     KeyIndex &keys = table.Keys();
     auto source = fixture.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    table.AppendStreaming(std::move(source));
+    table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
     batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
@@ -337,7 +337,7 @@ TEST_CASE(
     KeyIndex &keys = table.Keys();
     auto source = fixture.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    table.AppendStreaming(std::move(source));
+    table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
     batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
@@ -430,7 +430,7 @@ TEST_CASE(
         KeyIndex &keys = table.Keys();
         auto source = fixture.OpenSource();
         FileLineSource *sourcePtr = source.get();
-        table.AppendStreaming(std::move(source));
+        table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
         batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
@@ -459,7 +459,7 @@ TEST_CASE(
         KeyIndex &keys = table.Keys();
         auto source = fixture.OpenSource();
         FileLineSource *sourcePtr = source.get();
-        table.AppendStreaming(std::move(source));
+        table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
         batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
@@ -561,7 +561,7 @@ LogTable BuildSingleColumnTable(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -773,7 +773,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -984,7 +984,7 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -1071,7 +1071,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;

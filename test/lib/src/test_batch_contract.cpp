@@ -349,7 +349,7 @@ constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"
 
     LogTable table;
     table.Layout().SetColumns(TimeConfiguration(key).columns);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     ParserOptions options;
     if (passTimeColumns)
@@ -873,7 +873,7 @@ struct TableText
     auto source = MemorySource(bytes, fileName);
     FileLineSource *sourcePtr = source.get();
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     AppendingSink sink(table);
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
@@ -890,7 +890,7 @@ struct TableText
     auto source = std::make_unique<StreamLineSource>("memory.log");
     StreamLineSource *sourcePtr = source.get();
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     AppendingSink sink(table);
     ParseStream(*producer, *sourcePtr, format, sink, ParserOptions{});
     static_cast<void>(table.FinalizeAutoDetection());
@@ -1088,7 +1088,7 @@ struct TableFacts
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     ParserOptions options;
     options.threads = threads;
     options.batchSizeBytes = batchSizeBytes;

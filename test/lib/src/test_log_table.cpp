@@ -257,7 +257,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     auto batchA = BuildRowBatch(keys, *sourcePtr, {{{"key1", std::string("v1a")}, {"key2", std::string("v2a")}}}, 0, 1);
@@ -289,7 +289,7 @@ TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", 
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(
@@ -324,7 +324,7 @@ TEST_CASE("LogTable::ApplyPlacements moves a new time column to the front", "[lo
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     table.ApplyPlacements(
@@ -355,7 +355,7 @@ TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log
     auto source = testFile.OpenSource();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     RowBatch errorOnly;
     errorOnly.firstLineNumber = 1;
@@ -396,7 +396,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -586,7 +586,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     // Batch 1: no timestamp column yet; rows carry only `msg`.
@@ -717,7 +717,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // The parser interns the time-column key through BuildTimeColumnSpecs and
     // lists it in convertedTimeKeys. The table does not intern it itself.
@@ -818,7 +818,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // Pre-populate every key in the KeyIndex once so each AppendBatch is a
     // pure steady-state batch (no `newKeys`, no auto-promotion).
@@ -889,10 +889,10 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // Pre-populate every key the columns reference except the brand-new one
-    // ("k0_new") so BeginStreaming's `RefreshColumnKeyIds` walks them all.
+    // ("k0_new") so AddSource's `RefreshColumnKeyIds` walks them all.
     KeyIndex &keys = table.Keys();
     static_cast<void>(keys.GetOrInsert("k0"));
     for (int i = 0; i < UNTOUCHED_KEY_COUNT; ++i)
@@ -975,7 +975,7 @@ TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", 
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &streamSourceRef = *streamSource;
     LogTable table;
-    table.BeginStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert(std::string("value"));
@@ -1017,7 +1017,7 @@ TEST_CASE("LogTable::EvictPrefixRows handles a giant single-batch overflow", "[l
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &streamSourceRef = *streamSource;
     LogTable table;
-    table.BeginStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert(std::string("value"));
@@ -1051,7 +1051,7 @@ TEST_CASE(
     LogTable table;
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("synthetic"));
     StreamLineSource &streamSourceRef = *streamSource;
-    table.BeginStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert(std::string("value"));
@@ -1078,13 +1078,13 @@ TEST_CASE(
     CHECK(table.RowCount() == 0);
 }
 
-// `AppendStreaming` is the multi-file streaming-append entry point used
+// `AddSource` is the multi-file streaming-append entry point used
 // by the GUI's sequential file-queue open flow. It must (i) install the
 // new source without resetting `mData`, (ii) reuse the existing
 // `KeyIndex` so columns line up across files, and (iii) make per-batch
 // line offsets land in the *new* source, the file source added last.
 TEST_CASE(
-    "LogTable::AppendStreaming -- multi-file accumulation preserves rows and routes offsets to the back source",
+    "LogTable::AddSource -- multi-file accumulation preserves rows and routes offsets to the back source",
     "[log_table][append_streaming]"
 )
 {
@@ -1097,11 +1097,11 @@ TEST_CASE(
     FileLineSource *sourceAPtr = sourceA.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(sourceA));
+    table.AddSource(std::move(sourceA));
     KeyIndex &keys = table.Keys();
 
     // First file's batch: one row, two new keys. We don't push any
-    // `localLineOffsets` here -- this test focuses on `AppendStreaming`'s
+    // `localLineOffsets` here -- this test focuses on `AddSource`'s
     // routing of the *next* batch's offsets, not on first-file accounting.
     RowBatch batchA;
     batchA.firstLineNumber = 1;
@@ -1126,7 +1126,7 @@ TEST_CASE(
     auto sourceB = fileB.OpenSource();
     FileLineSource *sourceBPtr = sourceB.get();
 
-    table.AppendStreaming(std::move(sourceB));
+    table.AddSource(std::move(sourceB));
 
     CHECK(table.RowCount() == 1);
     REQUIRE(table.Data().Sources().size() == 2);
@@ -1206,7 +1206,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const std::string columnName = "tier";
@@ -1264,7 +1264,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     // Each value is past the SSO threshold so the bytes live on the heap.
@@ -1326,7 +1326,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const auto appendResult7 =
@@ -1371,7 +1371,7 @@ TEST_CASE(
     // Small cap pins the boundary behaviour without bulk-filling.
     constexpr uint16_t TEST_CAP = 16;
     table.SetEnumValueCap(TEST_CAP);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -1442,7 +1442,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     // Plenty of rows + low cardinality would normally promote, but the
@@ -1485,7 +1485,7 @@ TEST_CASE(
     loglib::LogTable table(mgr);
     constexpr uint16_t TEST_CAP = 4;
     table.SetEnumValueCap(TEST_CAP);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -1539,7 +1539,7 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[log_table]
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 4, true));
@@ -1583,7 +1583,7 @@ TEST_CASE(
     LogTable table;
     constexpr uint16_t TEST_CAP = 8;
     table.SetEnumValueCap(TEST_CAP);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -1641,7 +1641,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -1726,7 +1726,7 @@ TEST_CASE("LogTable::GetEnumValueId returns the dict id for DictRef slots", "[lo
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -1774,7 +1774,7 @@ TEST_CASE("LogTable::GetEnumValueId returns nullopt for OwnedString slots", "[lo
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     // `announceNewKey=true` refreshes the column's KeyId cache after the
     // first batch (the column itself was loaded, not freshly added).
@@ -1802,7 +1802,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 1/320 = 0.3% long values: well below the 1% tolerance.
@@ -1849,7 +1849,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'x');
@@ -1897,7 +1897,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -1936,7 +1936,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -1978,7 +1978,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Pre-register both keys so `feature` lands as a candidate
@@ -2059,7 +2059,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Plenty of rows would normally promote the column; the
@@ -2099,7 +2099,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 6, true));
 
@@ -2152,7 +2152,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     // 8 rows comfortably exceeds scanCap (4) so the bail fires.
     AppendFixtureBatch(table, BuildNumericBatch<int64_t>(keys, *sourcePtr, "count", 42, 8, true));
@@ -2172,7 +2172,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildNumericBatch<double>(keys, *sourcePtr, "ratio", 1.5, 8, true));
 
@@ -2192,7 +2192,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -2227,7 +2227,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -2255,7 +2255,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -2477,7 +2477,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -2521,7 +2521,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -2568,7 +2568,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -2604,7 +2604,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -2632,7 +2632,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Batch 1: non-level column at index 0.
@@ -2675,7 +2675,7 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Batch 1: three non-level columns.
@@ -2732,7 +2732,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Pre-existing non-level column so the bubble engages
@@ -2802,7 +2802,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
@@ -2845,7 +2845,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
@@ -2889,7 +2889,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "tier", {"info", "warn", "error"}, 1, 6, true));
@@ -2912,7 +2912,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 5 distinct entries, only `info` is canonical: `4 * 4 = 16` > 1,
@@ -2950,7 +2950,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "lvl", {"NOTICE", "PANIC", "info"}, 1, 6, true));
@@ -2982,7 +2982,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 5 distinct values; only `"qux"` is non-canonical.
@@ -3019,7 +3019,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "l", {"i", "w", "e", "f"}, 1, 8, true));
@@ -3050,7 +3050,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // None of these resolve via `ParseLevelName` / built-in aliases.
@@ -3088,7 +3088,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 5 rows total: 3 int slots, 1 string slot, 1 absent (monostate).
@@ -3140,7 +3140,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
@@ -3178,7 +3178,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -3225,7 +3225,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Bootstrap a single-column session and pin it to Time so the
@@ -3277,7 +3277,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Promote `category` to Enumeration via the streaming detector.
@@ -3555,7 +3555,7 @@ TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[log_t
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &sourceRef = *source;
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     const KeyId flagKey = table.Keys().GetOrInsert("flag");
 
     for (size_t batch = 0; batch < 3; ++batch)
@@ -3583,7 +3583,7 @@ TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[
     auto source = testFile.OpenSource();
     FileLineSource &sourceRef = *source;
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     const KeyId flagKey = table.Keys().GetOrInsert("flag");
 
     RowBatch batch = MakeFlagBatch(sourceRef, flagKey, 1, 300, true, true);
@@ -3603,7 +3603,7 @@ TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &sourceRef = *source;
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     const KeyId flagKey = table.Keys().GetOrInsert("flag");
     CHECK_FALSE(table.IsAwaitingDetection(0));
 

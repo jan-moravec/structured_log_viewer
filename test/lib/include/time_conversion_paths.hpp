@@ -145,7 +145,7 @@ struct PathLoad
     if (path == TimePath::NoFeedback)
     {
         loglib::FileLineSource &sourceRef = *source;
-        table.BeginStreaming(std::move(source));
+        table.AddSource(std::move(source));
         options.referenceTime = table.CurrentReferenceTime();
         NoFeedbackSink sink(table);
         ParseFile(sourceRef, format, sink, options);

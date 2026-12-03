@@ -118,7 +118,7 @@ std::unique_ptr<MixedTable> BuildMixedTable(std::size_t rows, const char *fileNa
     table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
     auto source = std::make_unique<FileLineSource>(result->file->GetFilePath());
     FileLineSource &sourceRef = *source;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     std::vector<std::string> names = {"time", "message", "count", "ratio", "region"};
@@ -247,7 +247,7 @@ SharedMixed MakeSharedStreamMessages(const Tier &tier)
         LogTable &table = *result->table;
         auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("stream messages"));
         StreamLineSource &source = *owned;
-        table.BeginStreaming(std::move(owned));
+        table.AddSource(std::move(owned));
         const KeyId messageKey = table.Keys().GetOrInsert(std::string_view("message"));
 
         constexpr std::string_view PREFIX = R"({"message":")";
@@ -560,7 +560,7 @@ void RegisterRetention(const Tier &tier)
                 auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("retention"));
                 StreamLineSource &source = *owned;
                 LogTable table;
-                table.BeginStreaming(std::move(owned));
+                table.AddSource(std::move(owned));
                 const KeyId valueKey = table.Keys().GetOrInsert(std::string_view("value"));
                 std::chrono::steady_clock::duration timed{};
                 for (std::size_t firstLine = 1; firstLine <= rows; firstLine += BATCH)

@@ -123,8 +123,7 @@ struct ParseOutcome
 /**
  * @brief Adds a file source to the table and parses it in the given format to the end before returning.
  *
- * The table decides whether the source is the first: a table without a source begins a new stream, and a table that has
- * sources appends. The table owns the source from here on. Errors in the data are returned in the outcome. Resource
+ * The source is added with LogTable::AddSource, so a table that already holds sources appends to them. The table owns the source from here on. Errors in the data are returned in the outcome. Resource
  * failures and OperationCancelled propagate. A parse that throws has already finished its sink, and the table holds the
  * rows that arrived.
  */

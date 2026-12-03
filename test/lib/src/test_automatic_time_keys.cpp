@@ -144,7 +144,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
             auto source = file.CreateFileLineSource();
             FileLineSource &sourceRef = *source;
-            table.BeginStreaming(std::move(source));
+            table.AddSource(std::move(source));
             RecordingSink sink(table);
             ParserOptions options = ParserOptionsFor(table);
             options.threads = threads;

@@ -116,7 +116,7 @@ TEST_CASE(
 
     LogTable table;
     table.SetEnumValueCap(8);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     HandOffSink sink(table.Keys());
 
     std::exception_ptr parseFailure;

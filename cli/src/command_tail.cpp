@@ -1003,7 +1003,7 @@ ExitCode RunTail(
     auto source = std::make_unique<loglib::StreamLineSource>(live->displayName);
     loglib::StreamLineSource *rawSource = source.get();
     table.SetTimeSettings({.displayZone = runtime.timeZone, .defaultSourceZone = runtime.timeZone});
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     std::size_t retentionCap = loglib::DEFAULT_RETENTION_LINES;
     if (options.retention)

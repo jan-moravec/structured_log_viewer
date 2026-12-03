@@ -416,7 +416,7 @@ void RegisterEnumBenchmark()
 
             auto sourceForTable = std::make_unique<FileLineSource>(fixture.file->GetFilePath());
             FileLineSource *parseSource = sourceForTable.get();
-            run.table->BeginStreaming(std::move(sourceForTable));
+            run.table->AddSource(std::move(sourceForTable));
 
             StreamSink sink;
             sink.table = run.table.get();
@@ -561,7 +561,7 @@ void RegisterJsonBenchmarks()
 {
     RegisterSyncBenchmark();
 
-    // Large-file streaming benchmark (1'000'000 lines, ~170 MB). End-to-end GUI flow: LogTable::BeginStreaming plus
+    // Large-file streaming benchmark (1'000'000 lines, ~170 MB). End-to-end GUI flow: LogTable::AddSource plus
     // a sink that calls LogTable::AppendBatch per OnBatch, with a Type::Time column so the streaming parser
     // does real inline timestamp promotion. Pinned seed and timestamps keep the record bytes identical across runs
     // and to the logfmt benchmark.
