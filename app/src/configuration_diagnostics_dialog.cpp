@@ -284,7 +284,7 @@ void ConfigurationDiagnosticsDialog::Refresh()
     {
         const auto &column = columns[static_cast<size_t>(i)];
         const auto healthOpt = mModel->ColumnHealth(i);
-        const auto health = healthOpt.value_or(loglib::LogTable::ColumnTypeHealth{});
+        const auto health = healthOpt.value_or(loglib::ColumnTypeHealth{});
 
         const qulonglong total = health.totalSlots;
         const qulonglong present = health.presentSlots;

@@ -124,18 +124,22 @@ struct ColumnMove
 /**
  * @brief How a LogTable shows and reads times.
  *
- * Pass the same values to a parser, which ParserOptionsFor does, so the rows the parser converts and the rows the table converts agree. The table never reads the process-wide default zone, so two tables in one process can use different zones.
+ * Pass the same values to a parser, which ParserOptionsFor does, so the rows the parser converts and the rows the table
+ * converts agree. The table never reads the process-wide default zone, so two tables in one process can use different
+ * zones.
  */
 struct TableTimeSettings
 {
     /** @brief The zone in which timestamp cells are formatted. UTC unless set. */
     TimeZoneContext displayZone;
 
-    /** @brief The zone in which the table reads time text without an offset when it converts a column. UTC unless set. */
+    /** @brief The zone in which the table reads time text without an offset when it converts a column. UTC unless set.
+     */
     TimeZoneContext defaultSourceZone;
 
     /**
-     * @brief The "now" for time formats without a year. If empty, the table reads the clock: once for a file, and once per batch for a live stream, so a stream that runs across New Year gives the rows after it the new year.
+     * @brief The "now" for time formats without a year. If empty, the table reads the clock: once for a file, and once
+     * per batch for a live stream, so a stream that runs across New Year gives the rows after it the new year.
      */
     std::optional<std::chrono::system_clock::time_point> referenceTime;
 
@@ -181,9 +185,13 @@ public:
     /**
      * @brief Adds a source whose rows the following batches carry, for example the next file of a rotated series.
      *
-     * The first source of a table prepares it: rows without a source are dropped, the enumeration state starts over and the "now" of time formats without a year is read. Later sources are appended and nothing is reset. Call Reset to start over. A null source is ignored.
+     * The first source of a table prepares it: rows without a source are dropped, the enumeration state starts over and
+     * the "now" of time formats without a year is read. Later sources are appended and nothing is reset. Call Reset to
+     * start over. A null source is ignored.
      *
-     * The kind of the first source says whether the table is live. A live table, one that starts with a StreamLineSource, reads the clock again for each batch. Every source gets the same early enumeration promotion. The configuration must not change while a parse runs.
+     * The kind of the first source says whether the table is live. A live table, one that starts with a
+     * StreamLineSource, reads the clock again for each batch. Every source gets the same early enumeration promotion.
+     * The configuration must not change while a parse runs.
      */
     void AddSource(std::unique_ptr<LineSource> source);
 
@@ -278,7 +286,7 @@ public:
      * buffer, so keep buffer alive while using it. A missing cell gives an empty view. This does one lookup for both
      * cases, which keeps string filters cheap.
      */
-    [[nodiscard]] std::string_view GetValueOrFormatted(size_t row, size_t column, std::string &buffer) const;
+    [[nodiscard]] std::string_view TextAt(size_t row, size_t column, std::string &buffer) const;
 
     [[nodiscard]] size_t RowCount() const;
 
@@ -370,15 +378,15 @@ public:
      * Returns nullopt for other column types, for empty cells, and for values that do not map to a level. Sorting and
      * styling use this, so unmapped values stay unstyled.
      */
-    [[nodiscard]] std::optional<LogLevel> GetLevelForRow(size_t row, size_t columnIndex) const noexcept;
+    [[nodiscard]] std::optional<LogLevel> LevelAt(size_t row, size_t columnIndex) const noexcept;
 
     /**
-     * @brief Like GetLevelForRow, but a value that exists and does not map to a level gives LogLevel::Unknown.
+     * @brief Like LevelAt, but a value that exists and does not map to a level gives LogLevel::Unknown.
      *
      * Use it to draw a generic icon for such values. A value whose dictionary id the rank cache has not caught up
      * with yet, which can happen while streaming, also gives Unknown. Nullopt still means there is no value.
      */
-    [[nodiscard]] std::optional<LogLevel> GetDisplayLevelForRow(size_t row, size_t columnIndex) const noexcept;
+    [[nodiscard]] std::optional<LogLevel> LevelOrUnknownAt(size_t row, size_t columnIndex) const noexcept;
 
     /**
      * @brief Maps each enumeration value id of a Level column to its level.
@@ -442,28 +450,31 @@ public:
     [[nodiscard]] FinalizeResult FinishTypeDetection();
 
     /**
-     * @brief Applies a type the user chose for a column: stores it with the auto-detect flag in the layout and converts the rows.
+     * @brief Applies a type the user chose for a column: stores it with the auto-detect flag in the layout and converts
+     * the rows.
      *
      * A loaded file gets no further batch, so the rows are converted now.
      *
      * - Time: adds default formats if there are none, then converts every row.
-     * - Enumeration or Level: creates the dictionary, encodes every cell and refreshes the level cache. A column with auto-detect on that does not fit is demoted.
-     * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. Leaving Time clears the print and parse formats.
+     * - Enumeration or Level: creates the dictionary, encodes every cell and refreshes the level cache. A column with
+     * auto-detect on that does not fit is demoted.
+     * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. Leaving Time clears
+     * the print and parse formats.
      *
-     * Any with auto-detect on also runs detection over all rows. An out-of-range column is ignored and gives Any. The caller announces the change to a view.
+     * Any with auto-detect on also runs detection over all rows. An out-of-range column is ignored and gives Any. The
+     * caller announces the change to a view.
      *
      * @return The type of the column afterwards.
      */
     ColumnType SetColumnType(size_t columnIndex, ColumnType type, bool autoDetect);
 
     /**
-     * @brief Replaces the columns and refreshes what the table keeps per column. Rows are not converted, and detection starts over on the columns it owns.
+     * @brief Replaces the columns and refreshes what the table keeps per column. Rows are not converted, and detection
+     * starts over on the columns it owns.
      *
      * The table does not notify anyone, and the layout must not change while a parse runs.
      */
     void SetLayout(ColumnLayout layout);
-
-    using ColumnTypeHealth = loglib::ColumnTypeHealth;
 
     /** @brief Checks whether the data of a column fits its configured type. See ComputeColumnTypeHealth. */
     [[nodiscard]] ColumnTypeHealth ComputeColumnTypeHealth(size_t columnIndex) const;
@@ -474,16 +485,19 @@ public:
     [[nodiscard]] const TableTimeSettings &TimeSettings() const noexcept;
 
     /**
-     * @brief The "now" the table is converting with: the reference time of the settings, or the last reading of the clock. Give it to the parse of a file, so the parser and the table agree.
+     * @brief The "now" the table is converting with: the reference time of the settings, or the last reading of the
+     * clock. Give it to the parse of a file, so the parser and the table agree.
      */
     [[nodiscard]] std::chrono::system_clock::time_point CurrentReferenceTime() const noexcept;
 
     const ColumnLayout &Layout() const;
 
     /**
-     * @brief The layout, for edits that leave the rows as they are: header, visibility, print and parse formats, and reading its warnings.
+     * @brief The layout, for edits that leave the rows as they are: header, visibility, print and parse formats, and
+     * reading its warnings.
      *
-     * Change a type with SetColumnType and replace the columns with SetLayout. Do not change anything while a streaming parse runs.
+     * Change a type with SetColumnType and replace the columns with SetLayout. Do not change anything while a streaming
+     * parse runs.
      */
     ColumnLayout &Layout();
 
@@ -504,7 +518,8 @@ private:
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);
 
-    /** @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level cache, if it has any. */
+    /** @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level
+     * cache, if it has any. */
     void DropDictionary(size_t columnIndex);
 
     void RefreshColumnKeyIds();

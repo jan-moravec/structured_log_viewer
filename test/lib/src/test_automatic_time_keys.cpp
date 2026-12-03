@@ -69,9 +69,9 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
     file.Write(bytes);
 
     LogTable table;
-    table.SetLayout(loglib::ColumnLayout(
-        {Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}}
-    ));
+    table.SetLayout(
+        loglib::ColumnLayout({Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}})
+    );
     const ParseOutcome outcome =
         ParseIntoTable(table, file.CreateFileLineSource(), JsonSpec(), ParserOptionsFor(table));
     table.ApplyPlacements(table.FinishTypeDetection().placements);

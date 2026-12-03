@@ -116,7 +116,8 @@ public:
         mTable.AddSource(std::move(source));
         if (!streaming)
         {
-            // Ending detection on the empty table leaves it with the thresholds of a finished load, which promote later.
+            // Ending detection on the empty table leaves it with the thresholds of a finished load, which promote
+            // later.
             (void)mTable.FinishTypeDetection();
         }
     }
@@ -206,9 +207,9 @@ TEST_CASE("Level rank cache is found when the first configured key appears after
 
     REQUIRE(table.RowCount() == 3);
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Level);
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
     const std::vector<LogLevel> *ranks = table.LevelRankCache(0);
     REQUIRE(ranks != nullptr);
     CHECK(ranks->size() == 3);

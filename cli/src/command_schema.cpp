@@ -117,7 +117,7 @@ constexpr std::size_t MAX_ENUM_VALUES_LISTED = 64;
         ++described.nonNullCount;
         if (described.samples.size() < sampleLimit)
         {
-            described.samples.emplace_back(table.GetValueOrFormatted(row, columnIndex, buffer));
+            described.samples.emplace_back(table.TextAt(row, columnIndex, buffer));
         }
     }
 

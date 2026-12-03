@@ -859,7 +859,7 @@ Capture **before** (clean-tree baseline) and **after** (your branch tip) numbers
 - `Stream Mode write-to-row latency` — report the median and the 95th percentile. Stream-Mode PRs must also re-run the large and wide fixtures, the allocation and the cancellation figures, since the static-path machinery and the Stream-Mode seam share the same parser and `LogTable` plumbing.
 - `apptest_session_tabs_bench` — tab-switch p95 ≤ 100 ms on two 100,000-row tabs with 1,000 anchors each and visible shared docks (10 warm-up switches, 50 measured). Also stay within 20 % of the controlled-CI baseline once that number is recorded in the PR. The test prints hardware class on every run; do not disable it if a machine misses 100 ms.
 - Session bundle figures — compare write, read and round-trip before and after changes to bundle serialization, reading, or UI export/open paths.
-- Predicate, sort and filter figures — PRs touching `loglib::RowPredicate`, `RowOrdering`, `EnumSortRank`, `LogFilterModel::lessThan`, `GetLevelForRow`, `LevelRankCache` invalidation or `SortPermutationByColumn` quote the matching figures.
+- Predicate, sort and filter figures — PRs touching `loglib::RowPredicate`, `RowOrdering`, `EnumSortRank`, `LogFilterModel::lessThan`, `LevelAt`, `LevelRankCache` invalidation or `SortPermutationByColumn` quote the matching figures.
 
 ## Fuzzing
 

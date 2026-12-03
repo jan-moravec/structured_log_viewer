@@ -2556,7 +2556,7 @@ private slots:
         );
 
         // Sanity: rank cache survived the bubble.
-        QCOMPARE(model->Table().GetLevelForRow(0, static_cast<size_t>(levelCol)).value(), loglib::LogLevel::Info);
+        QCOMPARE(model->Table().LevelAt(0, static_cast<size_t>(levelCol)).value(), loglib::LogLevel::Info);
 
         model->EndStreaming(false);
     }
@@ -2605,7 +2605,7 @@ private slots:
         const int levelCol = ColumnByHeader(*run.model, QStringLiteral("level"));
         QCOMPARE(levelCol, static_cast<int>(loglib::CANONICAL_LEVEL_COLUMN_INDEX));
         // Sanity: rank cache survived both bubbles.
-        QCOMPARE(run.model->Table().GetLevelForRow(0, static_cast<size_t>(levelCol)).value(), loglib::LogLevel::Info);
+        QCOMPARE(run.model->Table().LevelAt(0, static_cast<size_t>(levelCol)).value(), loglib::LogLevel::Info);
     }
 
     // Records every `enumColumnsChanged`, `dataChanged` and `columnsMoved`

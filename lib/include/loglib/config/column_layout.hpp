@@ -79,8 +79,8 @@ public:
     void MoveColumn(size_t srcIndex, size_t destIndex);
 
     /**
-     * @brief Changes the type of a column. It converts no rows, so for a table with rows use LogTable::SetColumnType. Like the other column setters,
-     * it does nothing for an index out of range.
+     * @brief Changes the type of a column. It converts no rows, so for a table with rows use LogTable::SetColumnType.
+     * Like the other column setters, it does nothing for an index out of range.
      */
     void SetColumnType(size_t columnIndex, ColumnType type);
 

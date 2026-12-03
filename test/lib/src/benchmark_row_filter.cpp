@@ -474,8 +474,8 @@ void RegisterSortPermutation(const std::string &name, const SharedTable &table, 
             }
             else
             {
-                const auto lhs = logTable.GetLevelForRow(logRows[permutation[i - 1]], 0);
-                const auto rhs = logTable.GetLevelForRow(logRows[permutation[i]], 0);
+                const auto lhs = logTable.LevelAt(logRows[permutation[i - 1]], 0);
+                const auto rhs = logTable.LevelAt(logRows[permutation[i]], 0);
                 if (!lhs.has_value() || !rhs.has_value())
                 {
                     continue;
@@ -605,7 +605,7 @@ void RegisterRowFilterBenchmarks()
     RegisterSortPermutation("SortPermutationByColumn (parallel + pre-mat rank) over 1000000 rows", enumTable, true);
 
     // Level-column siblings of the enum benchmarks. They guard the pre-materialised uint8_t rank fast path in
-    // SortPermutationByColumn and the CompareLevel -> GetLevelForRow dispatch in CompareRows. The order checks
+    // SortPermutationByColumn and the CompareLevel -> LevelAt dispatch in CompareRows. The order checks
     // use LogLevel (canonical severity) rather than alphabetic rank.
     RegisterSortPermutation(
         "SortPermutationByColumn (parallel + pre-mat level rank) over 1000000 rows", levelTable, false
@@ -620,8 +620,8 @@ void RegisterRowFilterBenchmarks()
             return loglib::internal::CompareRows(table, a, b, 0, nullptr, scratch.value);
         },
         [](const TableInput &, const LogTable &table, std::size_t lhsRow, std::size_t rhsRow) {
-            const auto lhs = table.GetLevelForRow(lhsRow, 0);
-            const auto rhs = table.GetLevelForRow(rhsRow, 0);
+            const auto lhs = table.LevelAt(lhsRow, 0);
+            const auto rhs = table.LevelAt(rhsRow, 0);
             return !lhs.has_value() || !rhs.has_value() ||
                    static_cast<std::uint8_t>(*lhs) <= static_cast<std::uint8_t>(*rhs);
         }

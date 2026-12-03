@@ -528,7 +528,7 @@ std::string LogTable::GetFormattedValue(size_t row, size_t column) const
     return std::string{};
 }
 
-std::string_view LogTable::GetValueOrFormatted(size_t row, size_t column, std::string &buffer) const
+std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer) const
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
@@ -780,7 +780,7 @@ LogTable::EnumColumnLookup LogTable::ResolveEnumColumn(size_t columnIndex) const
     return {.canonicalKey = canonicalKey, .dictionary = mData.EnumDictionaries().Find(canonicalKey)};
 }
 
-LogTable::ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
+ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
 {
     const auto &columns = mLayout.Columns();
     if (columnIndex >= columns.size())
@@ -1055,9 +1055,9 @@ std::optional<size_t> LogTable::FindColumnIndexByKey(KeyId kid) const noexcept
     return std::nullopt;
 }
 
-std::optional<LogLevel> LogTable::GetLevelForRow(size_t row, size_t columnIndex) const noexcept
+std::optional<LogLevel> LogTable::LevelAt(size_t row, size_t columnIndex) const noexcept
 {
-    const auto level = GetDisplayLevelForRow(row, columnIndex);
+    const auto level = LevelOrUnknownAt(row, columnIndex);
     if (!level.has_value() || *level == LogLevel::Unknown)
     {
         return std::nullopt;
@@ -1065,7 +1065,7 @@ std::optional<LogLevel> LogTable::GetLevelForRow(size_t row, size_t columnIndex)
     return level;
 }
 
-std::optional<LogLevel> LogTable::GetDisplayLevelForRow(size_t row, size_t columnIndex) const noexcept
+std::optional<LogLevel> LogTable::LevelOrUnknownAt(size_t row, size_t columnIndex) const noexcept
 {
     const auto *ranks = mEnum->LevelRankCache(mData, mLayout, columnIndex);
     if (ranks == nullptr)

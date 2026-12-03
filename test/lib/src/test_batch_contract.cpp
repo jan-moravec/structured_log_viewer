@@ -852,7 +852,7 @@ struct TableText
         for (std::size_t column = 0; column < table.ColumnCount(); ++column)
         {
             const auto enumId = table.GetEnumValueId(row, column);
-            const auto level = table.GetLevelForRow(row, column);
+            const auto level = table.LevelAt(row, column);
             // A string is a view into the file or an owned string, depending on the source. Both are text.
             const std::size_t rawType = table.GetValue(row, column).index();
             const std::size_t valueType = rawType <= 1 ? 0 : rawType;

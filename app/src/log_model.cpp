@@ -881,9 +881,7 @@ QString FormatTypeName(loglib::ColumnType type, bool autoDetect)
 }
 
 QString BuildHeaderTooltip(
-    const loglib::Column &column,
-    std::optional<loglib::LogTable::ColumnTypeHealth> health,
-    const QStringList &filterTitles
+    const loglib::Column &column, std::optional<loglib::ColumnTypeHealth> health, const QStringList &filterTitles
 )
 {
     // Join with `<br/>` so missing sections don't produce blank lines.
@@ -1103,7 +1101,7 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
     RefreshColumnHealth();
 }
 
-std::optional<loglib::LogTable::ColumnTypeHealth> LogModel::ColumnHealth(int section) const
+std::optional<loglib::ColumnTypeHealth> LogModel::ColumnHealth(int section) const
 {
     if (section < 0 || static_cast<size_t>(section) >= mColumnHealth.size())
     {
@@ -1198,7 +1196,7 @@ void LogModel::RefreshHeaderIcons()
 
 void LogModel::RefreshColumnHealth()
 {
-    std::vector<loglib::LogTable::ColumnTypeHealth> next;
+    std::vector<loglib::ColumnTypeHealth> next;
     const size_t cols = mLogTable.ColumnCount();
     next.reserve(cols);
     for (size_t i = 0; i < cols; ++i)
@@ -1481,7 +1479,7 @@ std::optional<loglib::LogLevel> LogModel::LevelForRow(int row) const noexcept
     {
         return std::nullopt;
     }
-    return mLogTable.GetLevelForRow(static_cast<size_t>(row), static_cast<size_t>(levelCol));
+    return mLogTable.LevelAt(static_cast<size_t>(row), static_cast<size_t>(levelCol));
 }
 
 std::optional<loglib::LogLevel> LogModel::DisplayLevelForRow(int row) const noexcept
@@ -1491,7 +1489,7 @@ std::optional<loglib::LogLevel> LogModel::DisplayLevelForRow(int row) const noex
     {
         return std::nullopt;
     }
-    return mLogTable.GetDisplayLevelForRow(static_cast<size_t>(row), static_cast<size_t>(levelCol));
+    return mLogTable.LevelOrUnknownAt(static_cast<size_t>(row), static_cast<size_t>(levelCol));
 }
 
 int LogModel::FirstLevelColumnIndex() const noexcept

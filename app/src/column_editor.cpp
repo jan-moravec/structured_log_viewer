@@ -86,7 +86,7 @@ QString FormatKeys(const std::vector<std::string> &keys)
     return out.join(QStringLiteral(", "));
 }
 
-QString FormatHealthLine(const std::optional<loglib::LogTable::ColumnTypeHealth> &health)
+QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health)
 {
     if (!health.has_value())
     {

@@ -566,7 +566,7 @@ private:
             bool levelOk = true;
             if (mMinLevel)
             {
-                const auto level = loglib::ParseLevelName(mTable->GetValueOrFormatted(row, mLevelColumn, buffer));
+                const auto level = loglib::ParseLevelName(mTable->TextAt(row, mLevelColumn, buffer));
                 levelOk = level && *level != loglib::LogLevel::Unknown && *level >= *mMinLevel;
             }
             const bool match = mOptions->filter.invert ? (expressionMatch || !levelOk) : (expressionMatch && levelOk);

@@ -210,7 +210,7 @@ void WriteCsv(
                 }
                 first = false;
                 cellBuffer.clear();
-                const std::string_view formatted = table.GetValueOrFormatted(sourceRow, col, cellBuffer);
+                const std::string_view formatted = table.TextAt(sourceRow, col, cellBuffer);
                 AppendCsvField(text, formatted);
             }
             text.push_back('\n');
@@ -340,7 +340,7 @@ void WriteMarkdown(
             {
                 text.push_back(' ');
                 cellBuffer.clear();
-                const std::string_view formatted = table.GetValueOrFormatted(sourceRow, col, cellBuffer);
+                const std::string_view formatted = table.TextAt(sourceRow, col, cellBuffer);
                 AppendMarkdownCell(text, formatted);
                 text.append(" |");
             }

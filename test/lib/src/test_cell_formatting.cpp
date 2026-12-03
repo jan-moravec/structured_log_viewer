@@ -82,7 +82,7 @@ template <typename Number> void CheckAgainstFmt(const std::vector<Number> &numbe
         const std::string expected = fmt::format(fmt::runtime(printFormat), number);
         INFO("format " << printFormat << " row " << row);
         buffer = "left over";
-        CHECK(std::string(table.GetValueOrFormatted(row, 0, buffer)) == expected);
+        CHECK(std::string(table.TextAt(row, 0, buffer)) == expected);
         CHECK(table.GetFormattedValue(row, 0) == expected);
     }
 }

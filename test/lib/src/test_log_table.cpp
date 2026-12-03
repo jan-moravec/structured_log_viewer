@@ -2409,8 +2409,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate",
-    "[log_table][finalize][enum][small_file]"
+    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate", "[log_table][finalize][enum][small_file]"
 )
 {
     // The permissive rule needs `rowsObserved >= 2`; a 1-row file
@@ -2612,9 +2611,9 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // `BuildEnumBatch` cycles values, so row N % 3 picks the value.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
 }
 
 TEST_CASE(
@@ -2709,7 +2708,7 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     CHECK(table.Layout().Columns()[2].header == "col_b");
     CHECK(table.Layout().Columns()[3].header == "col_c");
     // Sanity: rank cache survives the bubble.
-    CHECK(table.GetLevelForRow(1, 1) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 1) == LogLevel::Info);
 }
 
 TEST_CASE(
@@ -2782,11 +2781,11 @@ TEST_CASE(
 
     // Row 1 (first appended level row) resolves to `info` on
     // both columns.
-    CHECK(table.GetLevelForRow(1, 1) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 2) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 1) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 2) == LogLevel::Info);
     // Row 0 (body-only batch) has no level/severity value.
-    CHECK_FALSE(table.GetLevelForRow(0, 1).has_value());
-    CHECK_FALSE(table.GetLevelForRow(0, 2).has_value());
+    CHECK_FALSE(table.LevelAt(0, 1).has_value());
+    CHECK_FALSE(table.LevelAt(0, 2).has_value());
 }
 
 TEST_CASE(
@@ -2896,7 +2895,7 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
-    CHECK_FALSE(table.GetLevelForRow(0, 0).has_value());
+    CHECK_FALSE(table.LevelAt(0, 0).has_value());
 }
 
 TEST_CASE(
@@ -2958,9 +2957,9 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // BuildEnumBatch cycles through values modulo size: row 0/3 = NOTICE, 1/4 = PANIC, 2/5 = info.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Fatal);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Fatal);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Info);
 
     // Raw strings preserved in the formatted-display path.
     CHECK(table.GetFormattedValue(0, 0) == "NOTICE");
@@ -2975,7 +2974,7 @@ TEST_CASE(
     // 4 canonical + 1 unrecognized entries: `1 * 4 <= 4` so the
     // tolerance holds and the column promotes to `Type::Level`. The
     // unrecognized entry stays in the dictionary (display fidelity);
-    // `GetLevelForRow` returns nullopt for its rows.
+    // `LevelAt` returns nullopt for its rows.
     const MemoryLogFile testFile("level_unmapped_value.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2993,11 +2992,11 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 10);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // BuildEnumBatch cycles values mod 5: row 0 = info, 1 = warn, 2 = error, 3 = fatal, 4 = qux.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
-    CHECK(table.GetLevelForRow(3, 0) == LogLevel::Fatal);
-    CHECK_FALSE(table.GetLevelForRow(4, 0).has_value());
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(3, 0) == LogLevel::Fatal);
+    CHECK_FALSE(table.LevelAt(4, 0).has_value());
     // Raw "qux" remains the visible value.
     CHECK(table.GetFormattedValue(4, 0) == "qux");
 }
@@ -3011,7 +3010,7 @@ TEST_CASE(
     //   - `l` is a level key (name match).
     //   - `i`/`w`/`e`/`f` are canonical level aliases (dict content).
     // The full pipeline (`PromoteColumnToEnum -> MaybePromoteToLevel
-    // -> RefreshLevelRankCache -> GetLevelForRow`) must round-trip
+    // -> RefreshLevelRankCache -> LevelAt`) must round-trip
     // the single-letter input to the canonical severity ordinal.
     const MemoryLogFile testFile("level_short_form.json");
     testFile.Write("");
@@ -3027,10 +3026,10 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 8);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // BuildEnumBatch cycles values mod 4: row 0 = i, 1 = w, 2 = e, 3 = f.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
-    CHECK(table.GetLevelForRow(3, 0) == LogLevel::Fatal);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(3, 0) == LogLevel::Fatal);
     // Raw single-letter bytes preserved verbatim.
     CHECK(table.GetFormattedValue(0, 0) == "i");
     CHECK(table.GetFormattedValue(3, 0) == "f");
@@ -3058,7 +3057,7 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
-    CHECK_FALSE(table.GetLevelForRow(0, 0).has_value());
+    CHECK_FALSE(table.LevelAt(0, 0).has_value());
 }
 
 TEST_CASE(
@@ -3297,7 +3296,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::SetColumnType to Any with auto-detect -- promotes a pinned-Integer column with enum data back to Enumeration",
+    "LogTable::SetColumnType to Any with auto-detect -- promotes a pinned-Integer column with enum data back to "
+    "Enumeration",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
@@ -3600,7 +3600,8 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    for (const char *value : {"2026-01-02T03:04:05", "2026-01-02T03:04:06", "2026-01-02T03:04:05", "2026-01-02T03:04:06"})
+    for (const char *value :
+         {"2026-01-02T03:04:05", "2026-01-02T03:04:06", "2026-01-02T03:04:05", "2026-01-02T03:04:06"})
     {
         lines.push_back(MakeLine(keys, *sourcePtr, {{"seen", std::string(value)}}));
     }

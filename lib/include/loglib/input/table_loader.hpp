@@ -4,8 +4,8 @@
  * A parser sends its output to a sink. TableSink is the sink that appends each batch to a LogTable, keeps the parse
  * errors and counts the lines read. ParseIntoTable adds a source to the table and parses it in a FormatSpec to the end.
  * ParserOptionsFor gives the parser the table's columns and time settings, so the parser converts timestamps on its own
- * threads. After the last source, apply the placements of LogTable::FinishTypeDetection with LogTable::ApplyPlacements. Together they are the one way to fill a table from
- * a parser without an application.
+ * threads. After the last source, apply the placements of LogTable::FinishTypeDetection with LogTable::ApplyPlacements.
+ * Together they are the one way to fill a table from a parser without an application.
  *
  * Threads: ParseIntoTable returns when the parse is done, and nothing else may touch the table until then. For a
  * FileLineSource the sink is called from the last serial stage of the parse pipeline. TBB runs that stage on any
@@ -123,9 +123,9 @@ struct ParseOutcome
 /**
  * @brief Adds a file source to the table and parses it in the given format to the end before returning.
  *
- * The source is added with LogTable::AddSource, so a table that already holds sources appends to them. The table owns the source from here on. Errors in the data are returned in the outcome. Resource
- * failures and OperationCancelled propagate. A parse that throws has already finished its sink, and the table holds the
- * rows that arrived.
+ * The source is added with LogTable::AddSource, so a table that already holds sources appends to them. The table owns
+ * the source from here on. Errors in the data are returned in the outcome. Resource failures and OperationCancelled
+ * propagate. A parse that throws has already finished its sink, and the table holds the rows that arrived.
  */
 ParseOutcome ParseIntoTable(
     LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, ParserOptions options

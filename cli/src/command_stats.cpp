@@ -273,7 +273,7 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
     {
         return loglib::LogLevel::Unknown;
     }
-    return table.GetLevelForRow(row, static_cast<std::size_t>(levelColumn)).value_or(loglib::LogLevel::Unknown);
+    return table.LevelAt(row, static_cast<std::size_t>(levelColumn)).value_or(loglib::LogLevel::Unknown);
 }
 
 // ---- --by level -------------------------------------------------------------
@@ -531,7 +531,7 @@ struct TimeHistogram
             continue;
         }
         ++presentRows;
-        ++counts[std::string(table.GetValueOrFormatted(row, columnIndex, buffer))];
+        ++counts[std::string(table.TextAt(row, columnIndex, buffer))];
     }
 
     std::vector<std::pair<std::string, std::uint64_t>> ranked(counts.begin(), counts.end());

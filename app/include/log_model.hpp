@@ -298,7 +298,7 @@ public:
     /// Most recent `ColumnTypeHealth` snapshot for @p section, or
     /// `nullopt` if out of range or no snapshot exists yet. Drives
     /// the header tooltip / warning icon and the status-bar summary.
-    [[nodiscard]] std::optional<loglib::LogTable::ColumnTypeHealth> ColumnHealth(int section) const;
+    [[nodiscard]] std::optional<loglib::ColumnTypeHealth> ColumnHealth(int section) const;
 
     /// Replace the per-column active-filter titles cache used by
     /// the funnel decoration and tooltip in `headerData`. Each
@@ -537,7 +537,7 @@ private:
 
     /// Per-column health cache, parallel to `Layout().Columns()`.
     /// Written only by `RefreshColumnHealth`; empty until first refresh.
-    std::vector<loglib::LogTable::ColumnTypeHealth> mColumnHealth;
+    std::vector<loglib::ColumnTypeHealth> mColumnHealth;
 
     /// Per-column active-filter titles, parallel to
     /// `Layout().Columns()`. Written only by
