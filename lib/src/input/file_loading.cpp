@@ -80,8 +80,9 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
 
     LoadResult result;
     result.bundle = opened.bundle;
-    result.table.SetDisplayTimeZone(options.displayTimeZone);
-    result.table.SetDefaultSourceTimeZone(options.defaultSourceTimeZone);
+    result.table.SetTimeSettings(
+        {.displayZone = options.displayTimeZone, .defaultSourceZone = options.defaultSourceTimeZone}
+    );
     if (options.configuration)
     {
         result.table.Layout().SetColumns(std::move(options.configuration->columns));

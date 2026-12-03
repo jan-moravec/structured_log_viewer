@@ -112,7 +112,10 @@ ParserOptions ParserOptionsFor(const LogTable &table, StopToken stop)
     ParserOptions options;
     options.stopToken = std::move(stop);
     options.columns = table.Layout().Columns();
-    options.defaultSourceTimeZone = table.DefaultSourceTimeZone();
+    const TableTimeSettings &time = table.TimeSettings();
+    options.defaultSourceTimeZone = time.defaultSourceZone;
+    options.referenceTime = time.referenceTime;
+    options.clock = time.clock;
     return options;
 }
 
@@ -126,7 +129,7 @@ ParseOutcome ParseIntoTable(
     // rows the parser converts agree with the rows the table converts itself.
     if (!options.referenceTime.has_value())
     {
-        options.referenceTime = table.ReferenceTime();
+        options.referenceTime = table.CurrentReferenceTime();
     }
     TableSink sink(table);
     ParseFile(sourceRef, format, sink, options);

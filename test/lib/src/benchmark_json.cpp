@@ -412,8 +412,7 @@ void RegisterEnumBenchmark()
         {
             run.table.reset();
             run.table = std::make_unique<loglib::LogTable>(ColumnLayout(fixture.configuration->columns));
-            run.table->SetDisplayTimeZone(TestTimeZone());
-            run.table->SetDefaultSourceTimeZone(TestTimeZone());
+            run.table->SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
 
             auto sourceForTable = std::make_unique<FileLineSource>(fixture.file->GetFilePath());
             FileLineSource *parseSource = sourceForTable.get();
@@ -423,7 +422,7 @@ void RegisterEnumBenchmark()
             sink.table = run.table.get();
             ParserOptions opts;
             opts.columns = fixture.configuration->columns;
-            opts.defaultSourceTimeZone = run.table->DefaultSourceTimeZone();
+            opts.defaultSourceTimeZone = run.table->TimeSettings().defaultSourceZone;
             ParseFile(*parseSource, JsonSpec(), sink, opts);
         }
 

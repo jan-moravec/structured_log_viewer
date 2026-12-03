@@ -3,7 +3,7 @@
  *
  * A parser sends its output to a sink. TableSink is the sink that appends each batch to a LogTable, keeps the parse
  * errors and counts the lines read. ParseIntoTable adds a source to the table and parses it in a FormatSpec to the end.
- * ParserOptionsFor gives the parser the table's columns and zone, so the parser converts timestamps on its own
+ * ParserOptionsFor gives the parser the table's columns and time settings, so the parser converts timestamps on its own
  * threads. FinishLoading ends type detection after the last source. Together they are the one way to fill a table from
  * a parser without an application.
  *
@@ -111,8 +111,8 @@ struct ParseOutcome
 };
 
 /**
- * @brief Parser options that match what the table expects: its columns, its default source zone and the given stop
- * token.
+ * @brief Parser options that match what the table expects: its columns, its default source zone, reference time and
+ * clock, and the given stop token.
  *
  * With them the parser converts the table's time columns, and the keys that the table makes time columns from their
  * name, while it parses. Without them the rows are still correct, but the table converts the columns itself, which is

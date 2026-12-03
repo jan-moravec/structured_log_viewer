@@ -16,7 +16,6 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_templates.hpp>
-#include <loglib/table/internal/log_table_test_access.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
 #include <loglib/time/time_zone_context.hpp>
@@ -169,8 +168,8 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
     const LogTable utcTable = makeTable();
     LogTable berlinTable = makeTable();
     LogTable newYorkTable = makeTable();
-    berlinTable.SetDisplayTimeZone(berlin);
-    newYorkTable.SetDisplayTimeZone(newYork);
+    berlinTable.SetTimeSettings({.displayZone = berlin});
+    newYorkTable.SetTimeSettings({.displayZone = newYork});
 
     CHECK(utcTable.GetFormattedValue(0, 0) == "2026-01-15 12:00:00.000");
     CHECK(berlinTable.GetFormattedValue(0, 0) == "2026-01-15 13:00:00.000");
@@ -178,33 +177,32 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
 
     SECTION("A move keeps both zones")
     {
-        berlinTable.SetDefaultSourceTimeZone(newYork);
+        berlinTable.SetTimeSettings({.displayZone = berlin, .defaultSourceZone = newYork});
         LogTable moved(std::move(berlinTable));
-        CHECK(moved.DisplayTimeZone().IanaName() == "Europe/Berlin");
-        CHECK(moved.DefaultSourceTimeZone().IanaName() == "America/New_York");
+        CHECK(moved.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
+        CHECK(moved.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
         CHECK(moved.GetFormattedValue(0, 0) == "2026-01-15 13:00:00.000");
 
         LogTable assigned;
         assigned = std::move(moved);
-        CHECK(assigned.DisplayTimeZone().IanaName() == "Europe/Berlin");
-        CHECK(assigned.DefaultSourceTimeZone().IanaName() == "America/New_York");
+        CHECK(assigned.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
+        CHECK(assigned.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
     }
 
     SECTION("Reset keeps both zones")
     {
         LogTable table = makeTable();
-        table.SetDisplayTimeZone(berlin);
-        table.SetDefaultSourceTimeZone(newYork);
+        table.SetTimeSettings({.displayZone = berlin, .defaultSourceZone = newYork});
         table.Reset();
-        CHECK(table.DisplayTimeZone().IanaName() == "Europe/Berlin");
-        CHECK(table.DefaultSourceTimeZone().IanaName() == "America/New_York");
+        CHECK(table.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
+        CHECK(table.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
     }
 
     SECTION("A new table is UTC until a zone is set")
     {
         const LogTable fresh{};
-        CHECK(fresh.DisplayTimeZone().IanaName() == TimeZoneContext{}.IanaName());
-        CHECK(fresh.DefaultSourceTimeZone().IanaName() == TimeZoneContext{}.IanaName());
+        CHECK(fresh.TimeSettings().displayZone.IanaName() == TimeZoneContext{}.IanaName());
+        CHECK(fresh.TimeSettings().defaultSourceZone.IanaName() == TimeZoneContext{}.IanaName());
     }
 }
 
@@ -671,7 +669,7 @@ TEST_CASE(
         .parseFormats = {"%b %e %H:%M:%S"},
     });
     LogTable table(ColumnLayout(configuration.columns));
-    loglib::internal::LogTableTestAccess::SetClock(table, [&stream] { return stream.now; });
+    table.SetTimeSettings({.clock = [&stream] { return stream.now; }});
     StreamLineSource *sourcePtr = source.get();
     table.BeginStreaming(std::move(source));
 
@@ -682,4 +680,32 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     CHECK(TimestampMicros(table.Data(), 0) == Micros(2025, 12, 31, 23, 59, 58));
     CHECK(TimestampMicros(table.Data(), CLOCK_TEST_LINES_PER_BATCH) == Micros(2026, 1, 1, 0, 0, 1));
+}
+
+TEST_CASE("A table reads the clock per batch for a stream and once for a file", "[explicit_time_inputs]")
+{
+    int reads = 0;
+    const auto clock = [&reads] {
+        ++reads;
+        return UtcTime(2026, 6, 1, 0, 0, 0);
+    };
+
+    LogTable stream;
+    stream.SetTimeSettings({.clock = clock});
+    reads = 0;
+    stream.BeginStreaming(std::make_unique<StreamLineSource>(std::filesystem::path("clock.log")));
+    (void)stream.AppendBatch(RowBatch{});
+    (void)stream.AppendBatch(RowBatch{});
+    CHECK(reads == 3);
+
+    const TestLogFile file("explicit_time_clock.json");
+    file.Write("{}\n");
+    LogTable fixed;
+    fixed.SetTimeSettings({.clock = clock});
+    reads = 0;
+    fixed.BeginStreaming(file.CreateFileLineSource());
+    (void)fixed.AppendBatch(RowBatch{});
+    (void)fixed.AppendBatch(RowBatch{});
+    CHECK(reads == 1);
+    CHECK(fixed.CurrentReferenceTime() == UtcTime(2026, 6, 1, 0, 0, 0));
 }

@@ -145,8 +145,7 @@ public:
     )
         : mGlobal(&global), mInput(&input), mConsole(&console), mRuntime(&runtime), mCatalog(std::move(catalog))
     {
-        mLoaded.table.SetDisplayTimeZone(runtime.timeZone);
-        mLoaded.table.SetDefaultSourceTimeZone(runtime.timeZone);
+        mLoaded.table.SetTimeSettings({.displayZone = runtime.timeZone, .defaultSourceZone = runtime.timeZone});
     }
 
     /** @brief Seeds the configuration from `--config`. */

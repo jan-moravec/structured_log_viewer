@@ -194,8 +194,8 @@ private slots:
         {
             const auto model = RunStaticLoadInModel(testCase.path, testCase.format);
             loglib::LoadOptions loadOptions;
-            loadOptions.displayTimeZone = model->Table().DisplayTimeZone();
-            loadOptions.defaultSourceTimeZone = model->Table().DefaultSourceTimeZone();
+            loadOptions.displayTimeZone = model->Table().TimeSettings().displayZone;
+            loadOptions.defaultSourceTimeZone = model->Table().TimeSettings().defaultSourceZone;
             const loglib::LoadResult loaded = loglib::LoadFile(logapp::QStringToFsPath(testCase.path), loadOptions);
             const loglib::LogTable &fromModel = model->Table();
             const loglib::LogTable &fromLibrary = loaded.table;
@@ -1846,8 +1846,8 @@ private slots:
             QString::fromStdString(newYorkModel.TimeZone().FormatDateTime(stamp)),
             QStringLiteral("2024-04-28 06:00:02.000")
         );
-        QCOMPARE(tokyoModel.Table().DisplayTimeZone().IanaName(), std::string_view{"Asia/Tokyo"});
-        QCOMPARE(newYorkModel.Table().DisplayTimeZone().IanaName(), std::string_view{"America/New_York"});
+        QCOMPARE(tokyoModel.Table().TimeSettings().displayZone.IanaName(), std::string_view{"Asia/Tokyo"});
+        QCOMPARE(newYorkModel.Table().TimeSettings().displayZone.IanaName(), std::string_view{"America/New_York"});
     }
 
     void TestFilterEditorTimeRangeRoundTripsInNonUtcDisplayZone()

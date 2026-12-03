@@ -93,13 +93,15 @@ LogModel::LogModel(
 
 void LogModel::SetTimeZone(loglib::TimeZoneContext timeZone)
 {
-    mLogTable.SetDefaultSourceTimeZone(timeZone);
-    mLogTable.SetDisplayTimeZone(std::move(timeZone));
+    loglib::TableTimeSettings settings = mLogTable.TimeSettings();
+    settings.defaultSourceZone = timeZone;
+    settings.displayZone = std::move(timeZone);
+    mLogTable.SetTimeSettings(std::move(settings));
 }
 
 const loglib::TimeZoneContext &LogModel::TimeZone() const noexcept
 {
-    return mLogTable.DisplayTimeZone();
+    return mLogTable.TimeSettings().displayZone;
 }
 
 LogModel::~LogModel()

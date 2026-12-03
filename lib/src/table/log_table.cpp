@@ -141,7 +141,7 @@ void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
 {
     mEnum->BeginStreaming();
     mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
-    if (!mReferenceTimeFixed)
+    if (!mTimeSettings.referenceTime.has_value())
     {
         mReferenceTime = ReadClock();
     }
@@ -184,7 +184,7 @@ bool IsEnumLike(ColumnType type) noexcept
 
 LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
 {
-    if (mLiveSource && !mReferenceTimeFixed)
+    if (mLiveSource && !mTimeSettings.referenceTime.has_value())
     {
         mReferenceTime = ReadClock();
     }
@@ -311,7 +311,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
                 mData.Keys(),
                 column,
                 std::span<LogLine>(mData.Lines()),
-                mDefaultSourceTimeZone,
+                mTimeSettings.defaultSourceZone,
                 mReferenceTime,
                 internal::BackfillErrors::Discard
             );
@@ -339,7 +339,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
                     mData.Keys(),
                     column,
                     slice,
-                    mDefaultSourceTimeZone,
+                    mTimeSettings.defaultSourceZone,
                     mReferenceTime,
                     internal::BackfillErrors::Discard
                 );
@@ -691,45 +691,33 @@ const KeyIndex &LogTable::Keys() const
     return mData.Keys();
 }
 
-void LogTable::SetDisplayTimeZone(TimeZoneContext timeZone)
+void LogTable::SetTimeSettings(TableTimeSettings settings)
 {
-    mDisplayTimeZone = std::move(timeZone);
+    mTimeSettings = std::move(settings);
+    if (mTimeSettings.referenceTime.has_value())
+    {
+        mReferenceTime = *mTimeSettings.referenceTime;
+    }
+    else if (mData.Sources().empty())
+    {
+        // A loaded file keeps the "now" it was converted with.
+        mReferenceTime = ReadClock();
+    }
 }
 
-const TimeZoneContext &LogTable::DisplayTimeZone() const noexcept
+const TableTimeSettings &LogTable::TimeSettings() const noexcept
 {
-    return mDisplayTimeZone;
+    return mTimeSettings;
 }
 
-void LogTable::SetDefaultSourceTimeZone(TimeZoneContext timeZone)
+std::chrono::system_clock::time_point LogTable::CurrentReferenceTime() const noexcept
 {
-    mDefaultSourceTimeZone = std::move(timeZone);
-}
-
-const TimeZoneContext &LogTable::DefaultSourceTimeZone() const noexcept
-{
-    return mDefaultSourceTimeZone;
-}
-
-void LogTable::SetClock(std::function<std::chrono::system_clock::time_point()> clock)
-{
-    mClock = std::move(clock);
+    return mReferenceTime;
 }
 
 std::chrono::system_clock::time_point LogTable::ReadClock() const
 {
-    return mClock ? mClock() : std::chrono::system_clock::now();
-}
-
-void LogTable::SetReferenceTime(std::chrono::system_clock::time_point referenceTime) noexcept
-{
-    mReferenceTime = referenceTime;
-    mReferenceTimeFixed = true;
-}
-
-std::chrono::system_clock::time_point LogTable::ReferenceTime() const noexcept
-{
-    return mReferenceTime;
+    return mTimeSettings.clock ? mTimeSettings.clock() : std::chrono::system_clock::now();
 }
 
 const ColumnLayout &LogTable::Layout() const
@@ -939,7 +927,7 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
             mData.Keys(),
             mLayout.Columns()[columnIndex],
             std::span<LogLine>(mData.Lines()),
-            mDefaultSourceTimeZone,
+            mTimeSettings.defaultSourceZone,
             mReferenceTime,
             internal::BackfillErrors::Discard
         );
@@ -1160,11 +1148,11 @@ void LogTable::AppendFormattedValue(std::string &out, const std::string &format,
             {
                 try
                 {
-                    mDisplayTimeZone.AppendFormatted(out, arg, format);
+                    mTimeSettings.displayZone.AppendFormatted(out, arg, format);
                 }
                 catch (const std::exception &)
                 {
-                    mDisplayTimeZone.AppendFormatted(out, arg, "%F %T");
+                    mTimeSettings.displayZone.AppendFormatted(out, arg, "%F %T");
                 }
             }
             else if constexpr (std::is_same_v<T, std::monostate>)

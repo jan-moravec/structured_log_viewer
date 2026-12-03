@@ -134,9 +134,9 @@ struct PathLoad
     }
     load.table = std::make_unique<loglib::LogTable>(std::move(layout));
     loglib::LogTable &table = *load.table;
-    table.SetReferenceTime(FixedReferenceTime());
-    table.SetDisplayTimeZone(TestTimeZone());
-    table.SetDefaultSourceTimeZone(TestTimeZone());
+    table.SetTimeSettings(
+        {.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone(), .referenceTime = FixedReferenceTime()}
+    );
 
     loglib::ParserOptions options = loglib::ParserOptionsFor(table);
     options.threads = threads;
@@ -146,7 +146,7 @@ struct PathLoad
     {
         loglib::FileLineSource &sourceRef = *source;
         table.BeginStreaming(std::move(source));
-        options.referenceTime = table.ReferenceTime();
+        options.referenceTime = table.CurrentReferenceTime();
         NoFeedbackSink sink(table);
         ParseFile(sourceRef, format, sink, options);
         load.errors = sink.Inner().TakeErrors();

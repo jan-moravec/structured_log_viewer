@@ -38,7 +38,6 @@ namespace loglib
 
 namespace internal
 {
-struct LogTableTestAccess;
 class EnumInference;
 } // namespace internal
 
@@ -123,6 +122,28 @@ struct ColumnMove
 };
 
 /**
+ * @brief How a LogTable shows and reads times.
+ *
+ * Pass the same values to a parser, which ParserOptionsFor does, so the rows the parser converts and the rows the table converts agree. The table never reads the process-wide default zone, so two tables in one process can use different zones.
+ */
+struct TableTimeSettings
+{
+    /** @brief The zone in which timestamp cells are formatted. UTC unless set. */
+    TimeZoneContext displayZone;
+
+    /** @brief The zone in which the table reads time text without an offset when it converts a column. UTC unless set. */
+    TimeZoneContext defaultSourceZone;
+
+    /**
+     * @brief The "now" for time formats without a year. If empty, the table reads the clock: once for a file, and once per batch for a live stream, so a stream that runs across New Year gives the rows after it the new year.
+     */
+    std::optional<std::chrono::system_clock::time_point> referenceTime;
+
+    /** @brief The clock read when referenceTime is empty. Empty means the system clock. Tests inject one. */
+    std::function<std::chrono::system_clock::time_point()> clock;
+};
+
+/**
  * @brief The rows of a log as a table with typed columns, for static files and live streams alike.
  *
  * A LogTable owns the LogData and the column configuration, and turns a row and column number into a value. It also
@@ -130,9 +151,7 @@ struct ColumnMove
  * EnumInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData. Column
  * health is computed by ComputeColumnTypeHealth.
  *
- * Two time zones belong to the table, and both are UTC until set. The display zone formats timestamp cells. The default
- * source zone is how the table reads text that carries no offset when it converts a column itself. The table never
- * reads the process-wide default zone, so two tables in one process can use different zones. Moves and Reset keep both.
+ * How times are shown and read is one TableTimeSettings value, which moves and Reset keep.
  *
  * The table does not notify anyone of changes. A view over it must announce column moves, row removals and similar
  * changes before calling the mutating member.
@@ -464,32 +483,15 @@ public:
     /** @brief Checks whether the data of a column fits its configured type. See ComputeColumnTypeHealth. */
     [[nodiscard]] ColumnTypeHealth ComputeColumnTypeHealth(size_t columnIndex) const;
 
-    /** @brief Sets the zone in which timestamp cells are formatted. UTC by default. */
-    void SetDisplayTimeZone(TimeZoneContext timeZone);
+    /** @brief Replaces the time settings. Rows that were already converted keep their values. */
+    void SetTimeSettings(TableTimeSettings settings);
 
-    /** @brief The zone in which timestamp cells are formatted. */
-    [[nodiscard]] const TimeZoneContext &DisplayTimeZone() const noexcept;
-
-    /**
-     * @brief Sets the zone in which the table reads timestamp text that carries no offset, when it converts a column
-     * after the rows exist. UTC by default. Pass the same zone to ParserOptions::defaultSourceTimeZone, so both agree.
-     */
-    void SetDefaultSourceTimeZone(TimeZoneContext timeZone);
-
-    /** @brief The zone in which the table reads timestamp text that carries no offset. */
-    [[nodiscard]] const TimeZoneContext &DefaultSourceTimeZone() const noexcept;
+    [[nodiscard]] const TableTimeSettings &TimeSettings() const noexcept;
 
     /**
-     * @brief Fixes the "now" the table uses to convert timestamp formats without a year. Without a call, the table
-     * reads the clock when it is created and again when BeginStreaming starts a parse. While a live stream is
-     * appended, it reads the clock for each batch in AppendBatch, so a stream that runs across New Year gives the
-     * rows after it the new year. A static load keeps one value, so one file gives the same result however long it
-     * takes to read.
+     * @brief The "now" the table is converting with: the reference time of the settings, or the last reading of the clock. Give it to the parse of a file, so the parser and the table agree.
      */
-    void SetReferenceTime(std::chrono::system_clock::time_point referenceTime) noexcept;
-
-    /** @brief The "now" the table uses to convert timestamp formats without a year. */
-    [[nodiscard]] std::chrono::system_clock::time_point ReferenceTime() const noexcept;
+    [[nodiscard]] std::chrono::system_clock::time_point CurrentReferenceTime() const noexcept;
 
     const ColumnLayout &Layout() const;
 
@@ -497,11 +499,6 @@ public:
     ColumnLayout &Layout();
 
 private:
-    friend struct internal::LogTableTestAccess;
-
-    /** @brief Replaces the clock the table reads for the "now" of timestamp formats without a year. */
-    void SetClock(std::function<std::chrono::system_clock::time_point()> clock);
-
     /** @brief The index of the first column that uses kid, or nullopt. The search is linear, which is fine for a few
      * dozen columns. */
     [[nodiscard]] std::optional<size_t> FindColumnIndexByKey(KeyId kid) const noexcept;
@@ -536,12 +533,9 @@ private:
     LogData mData;
     ColumnLayout mLayout;
 
-    TimeZoneContext mDisplayTimeZone;
-    TimeZoneContext mDefaultSourceTimeZone;
+    TableTimeSettings mTimeSettings;
+    /** @brief The "now" the table converts with. */
     std::chrono::system_clock::time_point mReferenceTime = std::chrono::system_clock::now();
-    bool mReferenceTimeFixed = false;
-    /** @brief Empty means the system clock. */
-    std::function<std::chrono::system_clock::time_point()> mClock;
     /** @brief True while the table holds a live stream, whose batches read the clock again. */
     bool mLiveSource = false;
 

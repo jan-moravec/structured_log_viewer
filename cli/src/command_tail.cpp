@@ -1002,8 +1002,7 @@ ExitCode RunTail(
     // The producer stays here for the whole parse; the table keeps only the lines.
     auto source = std::make_unique<loglib::StreamLineSource>(live->displayName);
     loglib::StreamLineSource *rawSource = source.get();
-    table.SetDisplayTimeZone(runtime.timeZone);
-    table.SetDefaultSourceTimeZone(runtime.timeZone);
+    table.SetTimeSettings({.displayZone = runtime.timeZone, .defaultSourceZone = runtime.timeZone});
     table.BeginStreaming(std::move(source));
 
     std::size_t retentionCap = loglib::DEFAULT_RETENTION_LINES;
