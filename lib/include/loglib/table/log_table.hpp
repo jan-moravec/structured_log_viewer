@@ -1,10 +1,10 @@
 /**
  * @brief Table of parsed rows with their column configuration.
  *
- * LogTable holds the rows of a static file or a live stream, and the ColumnLayout that describes its
- * columns. Parsers feed it batches through AppendBatch. It decides column types as data arrives, backfills timestamps,
- * evicts old rows from live streams and exposes the cells to filters, sorting and exporters. The interface wraps it in
- * a model.
+ * LogTable holds the rows of static files or a live stream, and the ColumnLayout that describes its columns. AddSource
+ * gives it a source, parsers feed it batches through AppendBatch, and FinishTypeDetection ends the input. On the way it
+ * decides column types, converts timestamps and evicts old rows of live streams. SetColumnType, SetLayout and
+ * MoveColumn apply the changes a user makes. Filters, sorting, exporters and views read the cells.
  *
  * This is part of the table module.
  */

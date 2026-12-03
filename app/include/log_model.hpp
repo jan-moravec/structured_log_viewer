@@ -289,10 +289,9 @@ public:
     /// is needed. Returns `true` on success.
     bool MoveColumn(int srcIndex, int destIndex);
 
-    /// Tell the view to refresh its column structure after an
-    /// out-of-band rewrite of the configuration (e.g. `Load`).
-    /// Wraps a `beginResetModel` / `endResetModel`; row data is
-    /// untouched.
+    /// Replace the columns of the table, e.g. after loading a
+    /// configuration. Wraps a `beginResetModel` / `endResetModel` so
+    /// the view refreshes its column structure; rows are not converted.
     void ReplaceLayout(loglib::ColumnLayout layout);
 
     /// Most recent `ColumnTypeHealth` snapshot for @p section, or
