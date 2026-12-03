@@ -10243,7 +10243,6 @@ void MainWindow::RebuildFiltersFromConfiguration(LogSession *session)
     mLastDroppedFilterCountForTest = 0;
 #endif
 
-    const auto &columns = model->Layout().Columns();
     std::vector<FilterValidationFailure> dropped;
     for (const auto &saved : loadedFilters)
     {
