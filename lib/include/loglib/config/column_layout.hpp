@@ -13,7 +13,6 @@
 #include "loglib/config/column.hpp"
 
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -54,7 +53,7 @@ public:
      * @brief Replaces all columns in one step.
      *
      * A print format that no value type accepts, such as {:q}, is replaced by {} and reported once through
-     * TakeWarnings. Time columns are checked by the time format check.
+     * TakeWarnings. Time formats are not checked.
      */
     void SetColumns(std::vector<Column> columns);
 
@@ -63,18 +62,6 @@ public:
 
     /** @brief Returns the messages about print formats replaced since the last call, and clears them. */
     [[nodiscard]] std::vector<std::string> TakeWarnings();
-
-    /** @brief Tells whether a Time column can print with a time format. */
-    using TimeFormatCheck = std::function<bool(const std::string &format)>;
-
-    /**
-     * @brief Sets the check that validates the print formats of Time columns.
-     *
-     * The config module cannot read time formats itself, so the table that owns the layout supplies the check. With a
-     * check set, a Time column whose format fails it gets the default time format, and the replacement is reported once
-     * through TakeWarnings, like any other replaced print format. Without a check, Time formats are left alone.
-     */
-    void SetTimeFormatCheck(TimeFormatCheck check);
 
     /**
      * @brief Adds columns for keys that no column uses yet, and makes keys that look like timestamps Time columns.
@@ -120,8 +107,8 @@ public:
 
 private:
     /**
-     * @brief Replaces print formats that no value type accepts with {} and records a warning for each. Time columns are
-     * checked with the time format check, and get the default time format.
+     * @brief Replaces print formats that no value type accepts with {} and records a warning for each. A Time column
+     * holds a time format, which is kept as written, and an empty one gets the default time format.
      */
     void SanitizePrintFormats();
 
@@ -129,8 +116,6 @@ private:
     bool IsKeyInAnyColumnCached(const std::string &key) const;
 
     std::vector<Column> mColumns;
-
-    TimeFormatCheck mTimeFormatCheck;
 
     /** @brief Messages about print formats that were replaced. TakeWarnings hands them out once. */
     std::vector<std::string> mWarnings;

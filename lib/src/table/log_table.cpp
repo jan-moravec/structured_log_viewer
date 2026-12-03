@@ -84,34 +84,16 @@ void AppendWithFmt(std::string &out, std::size_t start, const std::string &forma
     }
 }
 
-/** Whether a time format prints, by the same rule that FormatLogValue applies to a Time cell. */
-bool TimeFormatPrints(const std::string &format)
-{
-    try
-    {
-        static_cast<void>(TimeZoneContext{}.Format(TimeStamp{}, format));
-        return true;
-    }
-    catch (const std::exception &)
-    {
-        return false;
-    }
-}
-
 } // namespace
 
 LogTable::LogTable()
     : mEnum(std::make_unique<internal::EnumInference>())
 {
-    mLayout.SetTimeFormatCheck(TimeFormatPrints);
 }
 
 LogTable::LogTable(ColumnLayout layout)
     : mLayout(std::move(layout)), mEnum(std::make_unique<internal::EnumInference>())
 {
-    mLayout.SetTimeFormatCheck(TimeFormatPrints);
-    // Checks the Time formats, which the layout could not check before it had the check.
-    mLayout.SetColumns(std::vector<Column>(mLayout.Columns()));
 }
 
 LogTable::LogTable(LogTable &&other) noexcept = default;

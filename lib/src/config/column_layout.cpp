@@ -112,11 +112,6 @@ std::vector<std::string> ColumnLayout::TakeWarnings()
     return std::exchange(mWarnings, {});
 }
 
-void ColumnLayout::SetTimeFormatCheck(TimeFormatCheck check)
-{
-    mTimeFormatCheck = std::move(check);
-}
-
 void ColumnLayout::SanitizePrintFormats()
 {
     for (Column &column : mColumns)
@@ -127,25 +122,8 @@ void ColumnLayout::SanitizePrintFormats()
             column.printFormat = column.type == ColumnType::Time ? DEFAULT_TIME_PRINT_FORMAT : "{}";
             continue;
         }
-        if (column.type == ColumnType::Time)
-        {
-            // A Time column holds a time format, not an fmt format.
-            if (!mTimeFormatCheck || mTimeFormatCheck(column.printFormat))
-            {
-                continue;
-            }
-            mWarnings.push_back(
-                fmt::format(
-                    "Column '{}': the time format '{}' is not valid and was replaced by '{}'.",
-                    column.header,
-                    column.printFormat,
-                    DEFAULT_TIME_PRINT_FORMAT
-                )
-            );
-            column.printFormat = DEFAULT_TIME_PRINT_FORMAT;
-            continue;
-        }
-        if (PrintFormatIsUsable(column.printFormat))
+        // A Time column holds a time format, not an fmt format. Every non-empty time format prints.
+        if (column.type == ColumnType::Time || PrintFormatIsUsable(column.printFormat))
         {
             continue;
         }

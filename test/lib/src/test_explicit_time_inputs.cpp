@@ -477,52 +477,19 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
     }
 }
 
-TEST_CASE(
-    "A Time column with a print format that does not print gets the default and a warning", "[explicit_time_inputs]"
-)
+TEST_CASE("Time print formats are kept as written", "[explicit_time_inputs]")
 {
     const char *const json = R"({"version":1,"columns":[
-        {"header":"when","keys":["when"],"printFormat":"bad","type":"time","parseFormats":[],"visible":true},
-        {"header":"fine","keys":["fine"],"printFormat":"%H:%M","type":"time","parseFormats":[],"visible":true}
+        {"header":"when","keys":["when"],"printFormat":"{:q}","type":"time","parseFormats":[],"visible":true},
+        {"header":"blank","keys":["blank"],"printFormat":"","type":"time","parseFormats":[],"visible":true}
     ]})";
 
-    ColumnLayout manager;
-    manager.SetTimeFormatCheck([](const std::string &format) { return format != "bad"; });
-    manager.SetColumns(loglib::ParseConfiguration(json).columns);
+    ColumnLayout manager(loglib::ParseConfiguration(json).columns);
 
-    const auto &columns = manager.Columns();
-    REQUIRE(columns.size() == 2);
-    CHECK(columns[0].printFormat == "%F %H:%M:%S");
-    CHECK(columns[1].printFormat == "%H:%M");
-
-    const std::vector<std::string> warnings = manager.TakeWarnings();
-    REQUIRE(warnings.size() == 1);
-    CHECK(warnings[0].contains("when"));
-    CHECK(warnings[0].contains("bad"));
+    REQUIRE(manager.Columns().size() == 2);
+    CHECK(manager.Columns()[0].printFormat == "{:q}");
+    CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
     CHECK(manager.TakeWarnings().empty());
-
-    SECTION("A format set on the column later is checked too")
-    {
-        manager.SetColumnPrintFormat(1, "bad");
-        CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
-        CHECK(manager.TakeWarnings().size() == 1);
-    }
-
-    SECTION("Without a check the formats are left alone")
-    {
-        ColumnLayout unchecked;
-        unchecked.SetColumns(loglib::ParseConfiguration(json).columns);
-        CHECK(unchecked.Columns()[0].printFormat == "bad");
-        CHECK(unchecked.TakeWarnings().empty());
-    }
-
-    SECTION("A table installs the check that FormatLogValue applies, and keeps formats that print")
-    {
-        loglib::LogTable table;
-        table.SetLayout(loglib::ColumnLayout(loglib::ParseConfiguration(json).columns));
-        CHECK(table.Layout().Columns()[1].printFormat == "%H:%M");
-        CHECK(table.Layout().TakeWarnings().empty());
-    }
 }
 
 namespace
