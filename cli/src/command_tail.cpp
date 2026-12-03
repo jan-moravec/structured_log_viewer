@@ -457,7 +457,7 @@ public:
         }
         if (mNextRow < mTable->RowCount())
         {
-            mTable->ApplyPlacements(mTable->FinalizeAutoDetection().placements);
+            mTable->ApplyPlacements(mTable->FinishTypeDetection().placements);
             Process(true);
         }
     }

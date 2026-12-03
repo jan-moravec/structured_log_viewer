@@ -117,7 +117,7 @@ public:
         if (!streaming)
         {
             // Ending detection on the empty table leaves it with the thresholds of a finished load, which promote later.
-            (void)mTable.FinalizeAutoDetection();
+            (void)mTable.FinishTypeDetection();
         }
     }
 
@@ -130,7 +130,7 @@ public:
 
     Described Finalize()
     {
-        const LogTable::FinalizeResult result = mTable.FinalizeAutoDetection();
+        const LogTable::FinalizeResult result = mTable.FinishTypeDetection();
         return Take(result.enumEvents, result.placements);
     }
 
@@ -681,7 +681,7 @@ TEST_CASE("A streamed column of all-distinct values does not stay an enumeration
         }
         return MakeBatch(keys, source, rows, 1);
     }));
-    const LogTable::FinalizeResult result = stream.Table().FinalizeAutoDetection();
+    const LogTable::FinalizeResult result = stream.Table().FinishTypeDetection();
 
     const auto &columns = stream.Table().Layout().Columns();
     REQUIRE(columns.size() == 2);

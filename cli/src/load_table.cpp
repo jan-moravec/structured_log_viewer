@@ -160,7 +160,7 @@ public:
         {
             return LoadFail(ExitCode::Input, configuration.error());
         }
-        mLoaded.table.Layout().SetColumns(std::move(configuration->columns));
+        mLoaded.table.SetLayout(loglib::ColumnLayout(std::move(configuration->columns)));
         mLoaded.view = std::move(configuration->view);
         ReportConfigurationWarnings();
         return std::nullopt;
@@ -244,7 +244,7 @@ public:
     /** @brief Completes deferred type detection and returns the loaded table. */
     [[nodiscard]] LoadedTable Finish()
     {
-        loglib::FinishLoading(mLoaded.table);
+        mLoaded.table.ApplyPlacements(mLoaded.table.FinishTypeDetection().placements);
         return std::move(mLoaded);
     }
 
@@ -283,7 +283,7 @@ private:
                 // column pins and filter defaults apply.
                 if (mLoaded.table.Data().Sources().empty() && !mInput->config)
                 {
-                    mLoaded.table.Layout().SetColumns(opened.bundle->configuration.columns);
+                    mLoaded.table.SetLayout(loglib::ColumnLayout(opened.bundle->configuration.columns));
                     mLoaded.view = opened.bundle->configuration.view;
                     ReportConfigurationWarnings();
                 }

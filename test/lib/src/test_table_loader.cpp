@@ -104,7 +104,7 @@ TEST_CASE("ParseIntoTable loads one file into a typed table", "[table_loader]")
     const loglib::FormatSpec format = JsonSpec();
     const ParseOutcome outcome =
         ParseIntoTable(table, FileSourceOf(file, JsonRows(5)), format, ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     CHECK(outcome.errors.empty());
     CHECK_FALSE(outcome.cancelled);
@@ -128,7 +128,7 @@ TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
     const ParseOutcome one = ParseIntoTable(table, FileSourceOf(first, JsonRows(3)), format, ParserOptionsFor(table));
     const ParseOutcome two =
         ParseIntoTable(table, FileSourceOf(second, JsonRows(4, 3)), format, ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     CHECK(one.linesConsumed == 3);
     CHECK(two.linesConsumed == 4);
@@ -402,7 +402,7 @@ TEST_CASE("A time key is converted by the parser in every batch", "[table_loader
     REQUIRE(options.columns.empty());
     options.batchSizeBytes = 16 * 1024;
     ParseFile(sourceRef, JsonSpec(), sink, options);
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.RowCount() == 20'000);
     REQUIRE(sink.converted.size() > 2);
@@ -432,7 +432,7 @@ TEST_CASE("A time column without a year uses the table's reference time in every
     ParserOptions options = ParserOptionsFor(table);
     options.batchSizeBytes = 16 * 1024;
     const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), options);
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(outcome.errors.empty());
     REQUIRE(table.RowCount() == 20'000);
@@ -475,7 +475,7 @@ TEST_CASE("A large batch of enumeration values is encoded the same as a small on
     const TestLogFile file("table_loader_enum_large.jsonl");
     LogTable table;
     const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(outcome.errors.empty());
     REQUIRE(table.RowCount() == expected.size());
@@ -520,7 +520,7 @@ TEST_CASE("ParserOptionsFor carries the table's columns and zone", "[table_loade
     LogTable table;
     LogConfiguration configuration;
     configuration.columns.push_back({.header = "when", .keys = {"ts"}, .printFormat = "{}", .type = ColumnType::Time});
-    table.Layout().SetColumns(configuration.columns);
+    table.SetLayout(loglib::ColumnLayout(configuration.columns));
 
     const StopSource stopSource;
     const ParserOptions options = ParserOptionsFor(table, stopSource.GetToken());
@@ -628,7 +628,7 @@ TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader][
     {
         ParseStreamInto(table, JsonSpec(), bytes);
     }
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     CheckLevelCells(table, levels, ROWS);
 
     LogTable moved(std::move(table));
@@ -648,13 +648,13 @@ TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[ta
     LogTable table;
     const TestLogFile first("table_loader_enum_reset_a.jsonl");
     ParseIntoTable(table, FileSourceOf(first, LevelRows(firstLevels, ROWS)), JsonSpec(), ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     CheckLevelCells(table, firstLevels, ROWS);
 
     table.Reset();
     const TestLogFile second("table_loader_enum_reset_b.jsonl");
     ParseIntoTable(table, FileSourceOf(second, LevelRows(secondLevels, ROWS)), JsonSpec(), ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     CheckLevelCells(table, secondLevels, ROWS);
 }
 
@@ -681,7 +681,7 @@ TEST_CASE("A filter reads every stream source of a table while lines are appende
     auto second = std::make_unique<StreamLineSource>("second.log");
     StreamLineSource *secondPtr = second.get();
     ParseIntoTable(table, secondProducer, std::move(second), JsonSpec(), ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     REQUIRE(table.RowCount() == 2 * ROWS_PER_SOURCE);
     REQUIRE(table.Data().Sources().size() == 2);
 

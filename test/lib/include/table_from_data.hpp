@@ -22,7 +22,7 @@ namespace test_common_lib
  * @brief Adds the sources and rows of data to table as one batch and maps the keys of data onto the table's keys.
  *
  * Later calls on a table append to it. Keys the table has no column for become new columns at
- * the end. Type detection is not finished, so call loglib::FinishLoading when the last data is in.
+ * the end. Type detection is not finished, so call LogTable::FinishTypeDetection when the last data is in.
  */
 void AppendData(loglib::LogTable &table, loglib::LogData data);
 

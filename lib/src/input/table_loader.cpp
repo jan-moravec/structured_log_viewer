@@ -139,9 +139,4 @@ ParseOutcome ParseIntoTable(
     return OutcomeOf(sink);
 }
 
-void FinishLoading(LogTable &table)
-{
-    table.ApplyPlacements(table.FinalizeAutoDetection().placements);
-}
-
 } // namespace loglib

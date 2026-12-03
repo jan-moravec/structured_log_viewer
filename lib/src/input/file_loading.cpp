@@ -85,12 +85,12 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
     );
     if (options.configuration)
     {
-        result.table.Layout().SetColumns(std::move(options.configuration->columns));
+        result.table.SetLayout(ColumnLayout(std::move(options.configuration->columns)));
         result.view = std::move(options.configuration->view);
     }
     else if (opened.bundle)
     {
-        result.table.Layout().SetColumns(opened.bundle->configuration.columns);
+        result.table.SetLayout(ColumnLayout(opened.bundle->configuration.columns));
         result.view = opened.bundle->configuration.view;
     }
     result.warnings = result.table.Layout().TakeWarnings();
@@ -107,7 +107,7 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
     {
         throw OperationCancelled("Loading cancelled");
     }
-    FinishLoading(result.table);
+    result.table.ApplyPlacements(result.table.FinishTypeDetection().placements);
     result.errors = std::move(outcome.errors);
     return result;
 }

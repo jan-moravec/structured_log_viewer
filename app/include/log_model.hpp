@@ -293,7 +293,7 @@ public:
     /// out-of-band rewrite of the configuration (e.g. `Load`).
     /// Wraps a `beginResetModel` / `endResetModel`; row data is
     /// untouched.
-    void NotifyConfigurationReplaced();
+    void ReplaceLayout(loglib::ColumnLayout layout);
 
     /// Most recent `ColumnTypeHealth` snapshot for @p section, or
     /// `nullopt` if out of range or no snapshot exists yet. Drives

@@ -3897,7 +3897,7 @@ private slots:
     // "Auto-detect", the rescan must promote the column to
     // `Enumeration` (or `Level`, since the alias matches and the
     // dictionary tolerance holds). Validates the integrated
-    // ApplyColumnTypeEdit -> RescanColumnForAutoDetection ->
+    // ApplyColumnTypeEdit -> detection ->
     // PromoteColumnToEnum chain through the actual GUI seam.
     void TestColumnEditorAutoDetectPromotesEnumColumn()
     {
@@ -3911,7 +3911,7 @@ private slots:
         model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(categoryCol), false);
 
         // Pump the model through the same edit path the user would
-        // hit to make sure `OnUserChangedColumnType` is invoked
+        // hit to make sure `SetColumnType` is invoked
         // (which clears dict state) before the rescan runs.
         model->ApplyColumnTypeEdit(categoryCol, loglib::ColumnType::Integer, false);
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(categoryCol)].type, loglib::ColumnType::Integer);
@@ -3926,7 +3926,7 @@ private slots:
         const auto promotedType = model->Layout().Columns()[static_cast<size_t>(categoryCol)].type;
         QVERIFY2(
             promotedType == loglib::ColumnType::Enumeration || promotedType == loglib::ColumnType::Level,
-            "RescanColumnForAutoDetection must promote a small-cardinality column out of Any"
+            "Auto-detect must promote a small-cardinality column out of Any"
         );
     }
 
@@ -4918,7 +4918,8 @@ private slots:
         {
             loglib::ColumnLayout scratch;
             scratch.AppendKeys({"category"});
-            scratch.SetColumnTypePair(0, loglib::ColumnType::Enumeration, false);
+            scratch.SetColumnType(0, loglib::ColumnType::Enumeration);
+            scratch.SetColumnAutoDetect(0, false);
             loglib::SaveConfiguration(
                 loglib::LogConfiguration{.columns = scratch.Columns()}, cfgPath.toStdString(), loglib::SaveScope::Full
             );

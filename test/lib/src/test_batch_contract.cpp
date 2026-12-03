@@ -348,7 +348,7 @@ constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.Layout().SetColumns(TimeConfiguration(key).columns);
+    table.SetLayout(loglib::ColumnLayout(TimeConfiguration(key).columns));
     table.AddSource(std::move(source));
 
     ParserOptions options;
@@ -878,7 +878,7 @@ struct TableText
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
     ParseFile(*sourcePtr, format, sink, options);
-    static_cast<void>(table.FinalizeAutoDetection());
+    static_cast<void>(table.FinishTypeDetection());
     return DescribeTable(table);
 }
 
@@ -893,7 +893,7 @@ struct TableText
     table.AddSource(std::move(source));
     AppendingSink sink(table);
     ParseStream(*producer, *sourcePtr, format, sink, ParserOptions{});
-    static_cast<void>(table.FinalizeAutoDetection());
+    static_cast<void>(table.FinishTypeDetection());
     return DescribeTable(table);
 }
 

@@ -270,17 +270,6 @@ void ColumnLayout::SetColumnAutoDetect(size_t columnIndex, bool autoDetect)
     mColumns[columnIndex].autoDetect = autoDetect;
 }
 
-void ColumnLayout::SetColumnTypePair(size_t columnIndex, ColumnType type, bool autoDetect)
-{
-    if (columnIndex >= mColumns.size())
-    {
-        return;
-    }
-    auto &column = mColumns[columnIndex];
-    column.type = type;
-    column.autoDetect = autoDetect;
-}
-
 void ColumnLayout::SetColumnVisible(size_t columnIndex, bool visible)
 {
     if (columnIndex >= mColumns.size())

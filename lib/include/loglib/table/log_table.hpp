@@ -53,7 +53,7 @@ enum class EnumColumnChange
 };
 
 /**
- * @brief One change to an enumeration column, as reported by AppendBatch and FinalizeAutoDetection.
+ * @brief One change to an enumeration column, as reported by AppendBatch and FinishTypeDetection.
  *
  * The events of one call come in the order a viewer must announce them: the columns that were enumerations before the
  * call in index order, then columns demoted within the call, then columns promoted by a back-fill. Every column index
@@ -416,7 +416,7 @@ public:
      */
     [[nodiscard]] bool IsAwaitingDetection(size_t columnIndex) const noexcept;
 
-    /** @brief What FinalizeAutoDetection changed. Handle it as described for AppendBatchResult. */
+    /** @brief What FinishTypeDetection changed. Handle it as described for AppendBatchResult. */
     struct FinalizeResult
     {
         /** @brief True if at least one column became an enumeration. */
@@ -439,40 +439,29 @@ public:
      * auto-detect on get a final type, or stay as they are when there is too little data. Calling it again does nothing
      * more. The caller must act on the result.
      */
-    [[nodiscard]] FinalizeResult FinalizeAutoDetection();
+    [[nodiscard]] FinalizeResult FinishTypeDetection();
 
     /**
-     * @brief Brings the loaded rows in line with a column type the user just changed.
+     * @brief Applies a type the user chose for a column: stores it with the auto-detect flag in the layout and converts the rows.
      *
-     * The caller has already stored the new type and auto-detect flag in the configuration. This updates the rows now,
-     * because a fully loaded static file would never get another batch to do it.
+     * A loaded file gets no further batch, so the rows are converted now.
      *
      * - Time: adds default formats if there are none, then converts every row.
-     * - Enumeration or Level: creates the dictionary, encodes every cell, and refreshes the level cache.
-     * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. If previousType was
-     *   Time, the print and parse formats are cleared too.
+     * - Enumeration or Level: creates the dictionary, encodes every cell and refreshes the level cache. A column with auto-detect on that does not fit is demoted.
+     * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. Leaving Time clears the print and parse formats.
      *
-     * previousType also lets a change that does nothing be skipped, for example turning auto-detect on or off for an
-     * enumeration column, which keeps its accumulated health. An out-of-range column is ignored.
+     * Any with auto-detect on also runs detection over all rows. An out-of-range column is ignored and gives Any. The caller announces the change to a view.
+     *
+     * @return The type of the column afterwards.
      */
-    void OnUserChangedColumnType(size_t columnIndex, ColumnType previousType);
+    ColumnType SetColumnType(size_t columnIndex, ColumnType type, bool autoDetect);
 
     /**
-     * @brief Refreshes the per-column caches after the configuration was replaced by loading one.
+     * @brief Replaces the columns and refreshes what the table keeps per column. Rows are not converted, and detection starts over on the columns it owns.
      *
-     * Reset refreshes against the old configuration, so call this once the new columns are in place. It is safe on an
-     * empty table.
+     * The table does not notify anyone, and the layout must not change while a parse runs.
      */
-    void OnConfigurationReloaded();
-
-    /**
-     * @brief Runs type detection again over all rows of a column, as if they had just streamed in.
-     *
-     * Use it when the user sets a column of a loaded file back to Any with auto-detect, because no further batch will
-     * arrive to trigger detection. It does nothing unless the column is Any with auto-detect, and does nothing on an
-     * empty table or an out-of-range column. Returns the column type afterwards.
-     */
-    ColumnType RescanColumnForAutoDetection(size_t columnIndex);
+    void SetLayout(ColumnLayout layout);
 
     using ColumnTypeHealth = loglib::ColumnTypeHealth;
 
@@ -491,7 +480,11 @@ public:
 
     const ColumnLayout &Layout() const;
 
-    /** @brief The configuration for loading and saving. Do not change it while a streaming parse runs. */
+    /**
+     * @brief The layout, for edits that leave the rows as they are: header, visibility, print and parse formats, and reading its warnings.
+     *
+     * Change a type with SetColumnType and replace the columns with SetLayout. Do not change anything while a streaming parse runs.
+     */
     ColumnLayout &Layout();
 
 private:
@@ -507,6 +500,12 @@ private:
 
     /** @brief Appends the text that FormatLogValue returns to out. Out keeps its text before the call. */
     void AppendFormattedValue(std::string &out, const std::string &format, const LogValue &value) const;
+
+    /** @brief Brings the rows of a column in line with the type now in the layout. */
+    void ConvertColumn(size_t columnIndex, ColumnType previousType);
+
+    /** @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level cache, if it has any. */
+    void DropDictionary(size_t columnIndex);
 
     void RefreshColumnKeyIds();
     void RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKeys);

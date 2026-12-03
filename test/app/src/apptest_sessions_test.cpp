@@ -2493,7 +2493,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
 
             wired->Model()->MutableLayout().SetColumnHeader(0, "Autosaved");
-            wired->Model()->NotifyConfigurationReplaced();
+            wired->Model()->ReplaceLayout(wired->Model()->Layout());
             wired->AutoSaveSessionSnapshot();
             uuid = wired->ActiveSessionUuid();
             QVERIFY(!uuid.isEmpty());
@@ -2521,7 +2521,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(initialSpy.count() >= 1, 60000);
 
         wired->Model()->MutableLayout().SetColumnHeader(0, "Active");
-        wired->Model()->NotifyConfigurationReplaced();
+        wired->Model()->ReplaceLayout(wired->Model()->Layout());
 
         const QString bundle = WriteBundleFixture(
             bundleDir, {QStringLiteral(R"({"msg":"bundled"})")}, [](loglib::LogConfiguration &configuration) {

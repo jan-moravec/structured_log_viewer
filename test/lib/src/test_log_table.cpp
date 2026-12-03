@@ -137,7 +137,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
 
     // Append the new data
     test_common_lib::AppendData(logTable, std::move(newData));
-    FinishLoading(logTable);
+    logTable.ApplyPlacements(logTable.FinishTypeDetection().placements);
 
     // Verify the LogTable was updated correctly
     REQUIRE(logTable.RowCount() == 2);
@@ -541,7 +541,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     LogData dataB(std::move(sourceB), std::move(linesB), std::move(keysB));
     test_common_lib::AppendData(table, std::move(dataB));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.ColumnCount() == 3);
     CHECK(table.GetHeader(0) == "alpha");
@@ -564,7 +564,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     LogData dataC(std::move(sourceC), std::move(linesC), std::move(keysC));
     test_common_lib::AppendData(table, std::move(dataC));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.ColumnCount() == 4);
     CHECK(table.GetHeader(0) == "alpha");
@@ -1697,7 +1697,7 @@ TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged Ke
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
     test_common_lib::AppendData(table, std::move(dataA));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.RowCount() == 4);
     const KeyId levelKey = table.Keys().Find("level");
@@ -2329,7 +2329,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- small all-distinct columns of a streamed load are enums",
+    "LogTable::FinishTypeDetection -- small all-distinct columns of a streamed load are enums",
     "[log_table][finalize][enum]"
 )
 {
@@ -2348,12 +2348,12 @@ TEST_CASE(
 
     const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
-    // A stream promotes a column after two rows, but FinalizeAutoDetection demotes an enumeration whose values never
+    // A stream promotes a column after two rows, but FinishTypeDetection demotes an enumeration whose values never
     // repeat, so these three distinct values end as plain text.
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE("LogTable::FinalizeAutoDetection -- all-distinct level columns stay levels", "[log_table][finalize][enum]")
+TEST_CASE("LogTable::FinishTypeDetection -- all-distinct level columns stay levels", "[log_table][finalize][enum]")
 {
     const MemoryLogFile testFile("enum_finalize_levels.json");
     testFile.Write("");
@@ -2374,12 +2374,12 @@ TEST_CASE("LogTable::FinalizeAutoDetection -- all-distinct level columns stay le
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- promotes small-file candidates the per-batch threshold missed",
+    "LogTable::FinishTypeDetection -- promotes small-file candidates the per-batch threshold missed",
     "[log_table][finalize][enum][small_file]"
 )
 {
     // Static parse with only 4 rows: per-batch promotion never fires (4096
-    // row threshold). `FinalizeAutoDetection` applies the permissive
+    // row threshold). `FinishTypeDetection` applies the permissive
     // end-of-parse rule and promotes the column anyway.
     const MemoryLogFile testFile("enum_finalize_small.json");
     testFile.Write("");
@@ -2409,7 +2409,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- single-row candidate stays a candidate",
+    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate",
     "[log_table][finalize][enum][small_file]"
 )
 {
@@ -2440,7 +2440,7 @@ TEST_CASE(
 )
 {
     // 100 rows do not hit the static per-batch threshold (4096); the
-    // constructor's `FinalizeAutoDetection` sweep promotes them anyway.
+    // constructor's `FinishTypeDetection` sweep promotes them anyway.
     // Also confirms the constructor leaves `mIsStreaming = false`.
     const MemoryLogFile testFile("enum_static_threshold.json");
     testFile.Write("");
@@ -2463,13 +2463,13 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- demotes small-file enum whose health budget the per-batch min-samples missed",
+    "LogTable::FinishTypeDetection -- demotes small-file enum whose health budget the per-batch min-samples missed",
     "[log_table][finalize][enum][small_file][demote]"
 )
 {
     // Per-batch `ShouldDemote` is gated by a 50-sample floor, so a
     // 30-row file where most slots are over-cap-length stays stuck
-    // at `Enumeration`. `FinalizeAutoDetection` rechecks the ratio
+    // at `Enumeration`. `FinishTypeDetection` rechecks the ratio
     // without the floor and demotes at end-of-parse.
     const MemoryLogFile testFile("enum_finalize_small_demote.json");
     testFile.Write("");
@@ -2509,7 +2509,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- preserves small-file enum without long-value health breach",
+    "LogTable::FinishTypeDetection -- preserves small-file enum without long-value health breach",
     "[log_table][finalize][enum][small_file]"
 )
 {
@@ -2544,7 +2544,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- spares user-pinned (autoDetect=false) enum from finalize-time demote",
+    "LogTable::FinishTypeDetection -- spares user-pinned (autoDetect=false) enum from finalize-time demote",
     "[log_table][finalize][enum][user_pinned]"
 )
 {
@@ -3208,7 +3208,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::OnUserChangedColumnType -- leaving Type::Time clears the strftime format strings",
+    "LogTable::SetColumnType -- leaving Type::Time clears the strftime format strings",
     "[log_table][on_user_changed_column_type][time][regression]"
 )
 {
@@ -3237,10 +3237,8 @@ TEST_CASE(
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.Layout().Columns().size() == 1);
-    const auto originalType = table.Layout().Columns()[0].type;
 
-    table.Layout().SetColumnTypePair(0, ColumnType::Time, false);
-    table.OnUserChangedColumnType(0, originalType);
+    table.SetColumnType(0, ColumnType::Time, false);
     {
         const auto &col = table.Layout().Columns()[0];
         CHECK(col.type == ColumnType::Time);
@@ -3251,8 +3249,7 @@ TEST_CASE(
     // Time -> Integer: the format strings must NOT survive into the
     // new type or `fmt::vformat` will print the literal format on
     // every row.
-    table.Layout().SetColumnTypePair(0, ColumnType::Integer, false);
-    table.OnUserChangedColumnType(0, ColumnType::Time);
+    table.SetColumnType(0, ColumnType::Integer, false);
     {
         const auto &col = table.Layout().Columns()[0];
         CHECK(col.type == ColumnType::Integer);
@@ -3267,7 +3264,7 @@ TEST_CASE(
 )
 {
     // Regression: the demoted keys of an AppendBatch result cover
-    // only demotions during that batch. `OnUserChangedColumnType`
+    // only demotions during that batch. `SetColumnType`
     // demotes outside a batch when the user picks a non-enum type
     // from the editor; the application announces that itself, so
     // the next batch result must not repeat it.
@@ -3290,10 +3287,9 @@ TEST_CASE(
         return event.change == EnumColumnChange::Demoted;
     }));
 
-    // User picks Type::String -- `OnUserChangedColumnType` runs the
+    // User picks Type::String -- `SetColumnType` runs the
     // demote walk but must NOT show up in the next batch result.
-    table.Layout().SetColumnTypePair(0, ColumnType::String, false);
-    table.OnUserChangedColumnType(0, ColumnType::Enumeration);
+    table.SetColumnType(0, ColumnType::String, false);
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
     CHECK(std::ranges::none_of(table.AppendBatch(RowBatch{}).enumEvents, [](const EnumColumnEvent &event) {
         return event.change == EnumColumnChange::Demoted;
@@ -3301,7 +3297,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- promotes a pinned-Integer column with enum data back to Enumeration",
+    "LogTable::SetColumnType to Any with auto-detect -- promotes a pinned-Integer column with enum data back to Enumeration",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
@@ -3310,7 +3306,7 @@ TEST_CASE(
     // to a wrong type, then picks "Auto-detect" via the Column Editor,
     // expects the detector to re-run over the existing rows. The
     // streaming path can't help (no more batches arrive), so
-    // `RescanColumnForAutoDetection` walks every row for the single
+    // Detection walks every row for the single
     // column and applies the finalize-style thresholds.
     const MemoryLogFile testFile;
     testFile.Write("");
@@ -3345,14 +3341,10 @@ TEST_CASE(
 
     // User picks "Auto-detect" -- combo's first entry. The model
     // writes the (Type::Any, autoDetect=true) pair atomically. Before
-    // the fix, `OnUserChangedColumnType` would leave the column at
+    // the fix, `SetColumnType` would leave the column at
     // `Any` with no detection ever running.
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
-    table.OnUserChangedColumnType(0, ColumnType::Integer);
-    REQUIRE(table.Layout().Columns()[0].type == ColumnType::Any);
+    const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
     REQUIRE(table.Layout().Columns()[0].autoDetect);
-
-    const auto resolved = table.RescanColumnForAutoDetection(0);
 
     CHECK(resolved == ColumnType::Enumeration);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -3368,7 +3360,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- routes a numeric-tagged column to Integer",
+    "LogTable::SetColumnType to Any with auto-detect -- routes a numeric-tagged column to Integer",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
@@ -3409,16 +3401,14 @@ TEST_CASE(
     loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(table.RowCount() == 32);
 
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
-    table.OnUserChangedColumnType(0, ColumnType::String);
-    const auto resolved = table.RescanColumnForAutoDetection(0);
+    const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
 
     CHECK(resolved == ColumnType::Integer);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Integer);
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- empty table leaves the column at Any+autoDetect",
+    "LogTable::SetColumnType to Any with auto-detect -- empty table leaves the column at Any+autoDetect",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
@@ -3428,9 +3418,8 @@ TEST_CASE(
     LogTable table;
     table.Layout().AppendKeys({"only_key"});
     REQUIRE(table.Layout().Columns().size() == 1);
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
 
-    const auto resolved = table.RescanColumnForAutoDetection(0);
+    const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
 
     CHECK(resolved == ColumnType::Any);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
@@ -3438,59 +3427,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- no-op when column is not Any+autoDetect",
-    "[log_table][rescan][auto_detect]"
-)
-{
-    // Guard rails: the method should refuse to mutate a column that
-    // isn't currently in candidate state. Otherwise a stray call
-    // from a future code path could clobber a deliberately-pinned
-    // type.
-    const MemoryLogFile testFile;
-    testFile.Write("");
-    auto source = testFile.OpenSource();
-    FileLineSource *sourcePtr = source.get();
-
-    KeyIndex testKeys;
-    std::vector<LogLine> testLines;
-    testLines.reserve(4);
-    for (size_t i = 0; i < 4; ++i)
-    {
-        testLines.push_back(
-            test_common::MakeLine(test_common::LogMap{{"tier", std::string("alpha")}}, testKeys, *sourcePtr, i)
-        );
-    }
-    LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tier",
-         .keys = {"tier"},
-         .printFormat = "{}",
-         .type = ColumnType::String,
-         .parseFormats = {},
-         .autoDetect = false}
-    );
-    ColumnLayout manager(cfg.columns);
-
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
-    const auto resolved = table.RescanColumnForAutoDetection(0);
-
-    CHECK(resolved == ColumnType::String);
-    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
-    CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
-}
-
-TEST_CASE(
-    "LogTable::OnConfigurationReloaded -- mColumnKeyIds shrinks when the loaded config has fewer columns",
+    "LogTable::SetLayout -- mColumnKeyIds shrinks when the loaded config has fewer columns",
     "[log_table][load][regression]"
 )
 {
     // Regression for bug 2/5: `ColumnLayout::Load` rewrites
     // the configuration without notifying `LogTable`, leaving the
     // per-column key id cache out of sync with the new column count.
-    // The GUI seam `LogModel::NotifyConfigurationReplaced` now calls
-    // `OnConfigurationReloaded`, which (a) rebuilds the cache against
+    // The GUI seam `LogModel::ReplaceLayout` now calls
+    // `SetLayout`, which (a) rebuilds the cache against
     // the new columns and (b) shrinks it when the new layout has
     // fewer columns than before.
     LogTable table;
@@ -3503,8 +3448,7 @@ TEST_CASE(
     big.columns.push_back({.header = "C", .keys = {"c"}, .printFormat = "{}", .type = ColumnType::Any});
     const TestLogConfiguration cfgFileBig("test_reload_big.json");
     cfgFileBig.Write(big);
-    table.Layout().SetColumns(loglib::LoadConfiguration(cfgFileBig.GetFilePath()).columns);
-    table.OnConfigurationReloaded();
+    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileBig.GetFilePath()).columns));
     REQUIRE(table.Layout().Columns().size() == 3);
 
     // Reload a SMALLER configuration through the same manager. Without
@@ -3514,8 +3458,7 @@ TEST_CASE(
     small.columns.push_back({.header = "Z", .keys = {"z"}, .printFormat = "{}", .type = ColumnType::Any});
     const TestLogConfiguration cfgFileSmall("test_reload_small.json");
     cfgFileSmall.Write(small);
-    table.Layout().SetColumns(loglib::LoadConfiguration(cfgFileSmall.GetFilePath()).columns);
-    table.OnConfigurationReloaded();
+    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileSmall.GetFilePath()).columns));
 
     REQUIRE(table.Layout().Columns().size() == 1);
     CHECK(table.Layout().Columns()[0].header == "Z");
@@ -3618,18 +3561,12 @@ TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[
     CHECK_FALSE(table.IsAwaitingDetection(0));
 
     // An Any column the user chose is not waiting either.
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, false);
-    table.OnUserChangedColumnType(0, ColumnType::Any);
+    table.SetColumnType(0, ColumnType::Any, false);
     CHECK_FALSE(table.IsAwaitingDetection(0));
 
-    // Handing a column back to detection starts over. A rescan of one row finds nothing to decide.
-    table.EvictPrefixRows(99);
-    table.Layout().SetColumnTypePair(0, ColumnType::String, false);
-    table.OnUserChangedColumnType(0, ColumnType::Any);
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
-    table.OnUserChangedColumnType(0, ColumnType::String);
-    table.EvictPrefixRows(1);
-    CHECK(table.RescanColumnForAutoDetection(0) == ColumnType::Any);
+    // Handing a column back to detection starts over. With no rows left there is nothing to decide.
+    table.EvictPrefixRows(100);
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Any);
     CHECK(table.IsAwaitingDetection(0));
 }
 
@@ -3652,4 +3589,45 @@ TEST_CASE("LogTable::IsAwaitingDetection is false after a promotion to an enumer
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     CHECK_FALSE(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log_table][set_column_type]")
+{
+    const MemoryLogFile testFile("set_column_type.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *value : {"2026-01-02T03:04:05", "2026-01-02T03:04:06", "2026-01-02T03:04:05", "2026-01-02T03:04:06"})
+    {
+        lines.push_back(MakeLine(keys, *sourcePtr, {{"seen", std::string(value)}}));
+    }
+    LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("seen")
+    );
+    const KeyId seenKey = table.Keys().Find("seen");
+
+    CHECK(table.SetColumnType(0, ColumnType::String, false) == ColumnType::String);
+    CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
+    CHECK_FALSE(table.GetEnumValueId(0, 0).has_value());
+
+    CHECK(table.SetColumnType(0, ColumnType::Enumeration, false) == ColumnType::Enumeration);
+    REQUIRE(table.EnumDictionaries().Find(seenKey) != nullptr);
+    CHECK(table.GetEnumValueId(0, 0).has_value());
+
+    // Back to detection: two distinct values in four rows are an enumeration again.
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Enumeration);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    CHECK(table.Layout().Columns()[0].autoDetect);
+    CHECK(table.GetEnumValueId(0, 0).has_value());
+
+    // From an enumeration to Time, the encoded cells are converted and the dictionary goes.
+    CHECK(table.SetColumnType(0, ColumnType::Time, false) == ColumnType::Time);
+    CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
+    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(0, 0)));
+    CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
+
+    CHECK(table.SetColumnType(7, ColumnType::String, false) == ColumnType::Any);
 }

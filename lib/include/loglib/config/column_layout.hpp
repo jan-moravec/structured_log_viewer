@@ -92,16 +92,13 @@ public:
     void MoveColumn(size_t srcIndex, size_t destIndex);
 
     /**
-     * @brief Changes the type of a column. The caller must convert the existing rows. Like the other column setters,
+     * @brief Changes the type of a column. It converts no rows, so for a table with rows use LogTable::SetColumnType. Like the other column setters,
      * it does nothing for an index out of range.
      */
     void SetColumnType(size_t columnIndex, ColumnType type);
 
     /** @brief Hands the column to the auto-detector with true, or fixes it at its current type with false. */
     void SetColumnAutoDetect(size_t columnIndex, bool autoDetect);
-
-    /** @brief Sets the type and the auto-detect flag together, so no one sees a new type with the old flag. */
-    void SetColumnTypePair(size_t columnIndex, ColumnType type, bool autoDetect);
 
     /** @brief Shows or hides the column in a view. The column stays in the table. */
     void SetColumnVisible(size_t columnIndex, bool visible);

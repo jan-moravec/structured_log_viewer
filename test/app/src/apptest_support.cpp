@@ -267,7 +267,7 @@ void SaveLayoutForTest(const LogModel &model, const std::string &path)
 
 void LoadLayoutForTest(LogModel &model, const std::string &path)
 {
-    model.MutableLayout().SetColumns(loglib::LoadConfiguration(path).columns);
+    model.ReplaceLayout(loglib::ColumnLayout(loglib::LoadConfiguration(path).columns));
 }
 
 QString WriteBundleFixture(

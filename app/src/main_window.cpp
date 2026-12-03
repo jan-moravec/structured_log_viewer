@@ -3764,9 +3764,8 @@ void MainWindow::NewSession()
     // Wipe the columns and re-emit `beginResetModel` /
     // `endResetModel` so the header collapses to zero sections.
     // The double reset (rows then header) is intentional.
-    mModel->MutableLayout().Reset();
     mSession->MutableView() = loglib::SessionView{};
-    mModel->NotifyConfigurationReplaced();
+    mModel->ReplaceLayout(loglib::ColumnLayout{});
 
     // Anchors are session-scoped. Clear after the model reset so
     // the resulting refresh runs against the empty row set.
@@ -3884,8 +3883,6 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
         mTableView->sortByColumn(-1, Qt::AscendingOrder);
 
-        mModel->MutableLayout().SetColumns(std::move(loaded.columns));
-        ShowConfigurationWarnings(mSession, file);
         mSession->MutableView() = std::move(loaded.view);
         // Session boundary: drop the previous session's recents
         // pin so a later AutoSave cannot rewrite an unrelated
@@ -3895,7 +3892,8 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         // re-initialises the header and
         // pulls the loaded `visible` flags via the wired
         // `modelReset -> ApplyColumnVisibility` connect.
-        mModel->NotifyConfigurationReplaced();
+        mModel->ReplaceLayout(loglib::ColumnLayout(std::move(loaded.columns)));
+        ShowConfigurationWarnings(mSession, file);
 
         // Restore the persisted sort *before* RebuildFiltersFromConfiguration,
         // because that helper re-mirrors session state and would
@@ -5195,10 +5193,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
             anchor.pathKey = pathKey;
         }
 
-        model->MutableLayout().SetColumns(std::move(embedded.columns));
-        ShowConfigurationWarnings(origin, origin->DecompressionOriginalPath());
         origin->MutableView() = std::move(embedded.view);
-        model->NotifyConfigurationReplaced();
+        model->ReplaceLayout(loglib::ColumnLayout(std::move(embedded.columns)));
+        ShowConfigurationWarnings(origin, origin->DecompressionOriginalPath());
         origin->SetPendingApplySortFromConfig(true);
         if (anchors != nullptr)
         {
@@ -10076,13 +10073,12 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         SetConfigurationUiEnabled(true);
         UpdateStreamToolbarVisibility();
         UpdateStreamingStatus();
-        mModel->MutableLayout().SetColumns(std::move(parsed.columns));
-        ShowConfigurationWarnings(mSession, configPath);
         mSession->MutableView() = std::move(parsed.view);
         // Replacing the columns does not emit a model signal; the
         // reset re-initialises the header section count and the
         // wired `modelReset` slot pushes the loaded `visible` flags.
-        mModel->NotifyConfigurationReplaced();
+        mModel->ReplaceLayout(loglib::ColumnLayout(std::move(parsed.columns)));
+        ShowConfigurationWarnings(mSession, configPath);
         UpdateUi();
 
         // Restore the persisted sort *before*

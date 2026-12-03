@@ -519,7 +519,7 @@ TEST_CASE(
     SECTION("A table installs the check that FormatLogValue applies, and keeps formats that print")
     {
         loglib::LogTable table;
-        table.Layout().SetColumns(loglib::ParseConfiguration(json).columns);
+        table.SetLayout(loglib::ColumnLayout(loglib::ParseConfiguration(json).columns));
         CHECK(table.Layout().Columns()[1].printFormat == "%H:%M");
         CHECK(table.Layout().TakeWarnings().empty());
     }

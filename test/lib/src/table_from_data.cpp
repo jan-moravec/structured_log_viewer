@@ -61,9 +61,9 @@ void AppendData(loglib::LogTable &table, loglib::LogData data)
 loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout configuration)
 {
     loglib::LogTable table;
-    table.Layout() = std::move(configuration);
+    table.SetLayout(std::move(configuration));
     AppendData(table, std::move(data));
-    loglib::FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     return table;
 }
 

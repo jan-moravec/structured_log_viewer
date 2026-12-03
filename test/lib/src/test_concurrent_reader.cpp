@@ -168,7 +168,7 @@ TEST_CASE(
     {
         std::rethrow_exception(parseFailure);
     }
-    static_cast<void>(table.FinalizeAutoDetection());
+    static_cast<void>(table.FinishTypeDetection());
 
     REQUIRE(table.RowCount() == TOTAL_ROWS);
     CHECK(badCells == 0);

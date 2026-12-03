@@ -130,8 +130,9 @@ void LogTable::Reset()
     mEnum->RefreshSnapshot(mData, mLayout);
 }
 
-void LogTable::OnConfigurationReloaded()
+void LogTable::SetLayout(ColumnLayout layout)
 {
+    mLayout = std::move(layout);
     mEnum->ForgetAllDecisions();
     RefreshColumnKeyIds();
     mEnum->RefreshSnapshot(mData, mLayout);
@@ -818,12 +819,7 @@ bool LogTable::IsAwaitingDetection(size_t columnIndex) const noexcept
     return column.type == ColumnType::Any && column.autoDetect && !mEnum->IsDecided(mData.Keys(), column);
 }
 
-ColumnType LogTable::RescanColumnForAutoDetection(size_t columnIndex)
-{
-    return mEnum->RescanColumn(mData, mLayout, mColumnKeyIds, columnIndex);
-}
-
-LogTable::FinalizeResult LogTable::FinalizeAutoDetection()
+LogTable::FinalizeResult LogTable::FinishTypeDetection()
 {
     FinalizeResult result;
     (void)mEnum->TakeDemotedLevelValues();
@@ -877,7 +873,24 @@ LogTable::FinalizeResult LogTable::FinalizeAutoDetection()
     return result;
 }
 
-void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousType)
+ColumnType LogTable::SetColumnType(size_t columnIndex, ColumnType type, bool autoDetect)
+{
+    if (columnIndex >= mLayout.Columns().size())
+    {
+        return ColumnType::Any;
+    }
+    const ColumnType previousType = mLayout.Columns()[columnIndex].type;
+    mLayout.SetColumnType(columnIndex, type);
+    mLayout.SetColumnAutoDetect(columnIndex, autoDetect);
+    ConvertColumn(columnIndex, previousType);
+    if (type == ColumnType::Any && autoDetect)
+    {
+        mEnum->RescanColumn(mData, mLayout, mColumnKeyIds, columnIndex);
+    }
+    return mLayout.Columns()[columnIndex].type;
+}
+
+void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
 {
     const auto &columns = mLayout.Columns();
     if (columnIndex >= columns.size())
@@ -906,6 +919,8 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
     {
     case ColumnType::Time:
     {
+        // Encoded cells hold no text to convert.
+        DropDictionary(columnIndex);
         if (column.printFormat.empty())
         {
             mLayout.SetColumnPrintFormat(columnIndex, "%F %H:%M:%S");
@@ -968,26 +983,32 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
             mLayout.SetColumnParseFormats(columnIndex, {});
         }
 
-        if (column.keys.empty())
-        {
-            break;
-        }
-        const KeyId canonical = mData.Keys().Find(column.keys.front());
-        if (canonical == INVALID_KEY_ID)
-        {
-            break;
-        }
-        if (mData.EnumDictionaries().Find(canonical) != nullptr)
-        {
-            const auto targetType = column.type;
-            mLayout.SetColumnType(columnIndex, ColumnType::Enumeration);
-            mEnum->DemoteColumnFromEnum(mData, mLayout, columnIndex, /*recordForBatch=*/false);
-            mLayout.SetColumnType(columnIndex, targetType);
-        }
-        mEnum->EraseHealthAndLevelCache(canonical);
+        DropDictionary(columnIndex);
         break;
     }
     }
+}
+
+void LogTable::DropDictionary(size_t columnIndex)
+{
+    const Column &column = mLayout.Columns()[columnIndex];
+    if (column.keys.empty())
+    {
+        return;
+    }
+    const KeyId canonical = mData.Keys().Find(column.keys.front());
+    if (canonical == INVALID_KEY_ID)
+    {
+        return;
+    }
+    if (mData.EnumDictionaries().Find(canonical) != nullptr)
+    {
+        const ColumnType targetType = column.type;
+        mLayout.SetColumnType(columnIndex, ColumnType::Enumeration);
+        mEnum->DemoteColumnFromEnum(mData, mLayout, columnIndex, /*recordForBatch=*/false);
+        mLayout.SetColumnType(columnIndex, targetType);
+    }
+    mEnum->EraseHealthAndLevelCache(canonical);
 }
 
 std::optional<ColumnMove> LogTable::ResolvePlacement(const ColumnPlacement &placement) const
