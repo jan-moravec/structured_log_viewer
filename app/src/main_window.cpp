@@ -10004,7 +10004,7 @@ void MainWindow::ShowConfigurationWarnings(LogSession *session, const QString &c
     {
         return;
     }
-    const std::vector<std::string> warnings = session->Model()->MutableLayout().TakeWarnings();
+    const std::vector<std::string> warnings = session->Model()->Table().TakeLayoutWarnings();
     if (warnings.empty())
     {
         return;
@@ -12466,7 +12466,7 @@ void MainWindow::SetColumnVisible(int logicalIndex, bool visible)
     {
         return;
     }
-    mModel->MutableLayout().SetColumnVisible(static_cast<size_t>(logicalIndex), visible);
+    mModel->Table().SetColumnVisible(static_cast<size_t>(logicalIndex), visible);
     QHeaderView *header = mTableView->horizontalHeader();
     if (header == nullptr)
     {

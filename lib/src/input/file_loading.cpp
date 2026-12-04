@@ -93,7 +93,7 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
         result.table.SetLayout(ColumnLayout(opened.bundle->configuration.columns));
         result.view = opened.bundle->configuration.view;
     }
-    result.warnings = result.table.Layout().TakeWarnings();
+    result.warnings = result.table.TakeLayoutWarnings();
 
     // The rows of a bundle are normalized JSON, however many there are.
     const FormatSpec format = opened.bundle
@@ -107,8 +107,11 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
     {
         throw OperationCancelled("Loading cancelled");
     }
-    result.table.ApplyPlacements(result.table.FinishTypeDetection().placements);
     result.errors = std::move(outcome.errors);
+    for (ParseError &error : FinishLoading(result.table))
+    {
+        result.errors.push_back(std::move(error));
+    }
     return result;
 }
 

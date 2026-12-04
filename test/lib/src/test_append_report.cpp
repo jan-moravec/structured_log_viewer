@@ -102,7 +102,7 @@ const char *ChangeName(EnumColumnChange change)
 class Stream
 {
 public:
-    explicit Stream(const std::string &name, bool streaming = true, uint16_t enumCap = 0)
+    explicit Stream(const std::string &name, uint16_t enumCap = 0)
         : mFile(name + ".json")
     {
         InitializeTimezoneData();
@@ -114,12 +114,6 @@ public:
             mTable.SetEnumValueCap(enumCap);
         }
         mTable.AddSource(std::move(source));
-        if (!streaming)
-        {
-            // Ending detection on the empty table leaves it with the thresholds of a finished load, which promote
-            // later.
-            (void)mTable.FinishTypeDetection();
-        }
     }
 
     Described Append(const BatchMaker &make)
@@ -131,7 +125,7 @@ public:
 
     Described Finalize()
     {
-        const LogTable::FinalizeResult result = mTable.FinishTypeDetection();
+        const LogTable::FinishTypeDetectionResult result = mTable.FinishTypeDetection();
         return Take(result.enumEvents, result.placements);
     }
 
@@ -264,7 +258,7 @@ TEST_CASE("The append report of a static-like load in two batch sizes", "[append
 
 TEST_CASE("The append report of a column that grows and then demotes", "[append_report][events]")
 {
-    Stream stream("append_report_grow_demote", true, 4);
+    Stream stream("append_report_grow_demote", 4);
     const auto kinds = [](std::vector<std::string> values, size_t first) {
         return [values = std::move(values), first](KeyIndex &keys, LineSource &source) {
             std::vector<Fields> rows;
@@ -296,7 +290,7 @@ TEST_CASE("The append report of a column that grows and then demotes", "[append_
 
 TEST_CASE("The append report of a column that is promoted and demoted in one batch", "[append_report][events]")
 {
-    Stream stream("append_report_same_batch", true, 2);
+    Stream stream("append_report_same_batch", 2);
     const Described batch = stream.Append([](KeyIndex &keys, LineSource &source) {
         return MakeBatch(
             keys, source, {{{"kind", std::string("a")}}, {{"kind", std::string("b")}}, {{"kind", std::string("c")}}}, 1
@@ -312,7 +306,7 @@ TEST_CASE("The append report of a column that is promoted and demoted in one bat
 
 TEST_CASE("The append report carries the level values of a demoted Level column", "[append_report][events]")
 {
-    Stream stream("append_report_level_demote", true, 4);
+    Stream stream("append_report_level_demote", 4);
     std::vector<Described> steps;
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
         std::vector<Fields> rows;
@@ -414,28 +408,22 @@ TEST_CASE("The append report moves two new time columns of one batch to the fron
 
 TEST_CASE("The append report of promotions and demotions at the end of a stream", "[append_report][events]")
 {
-    SECTION("an undecided column is promoted when the stream ends")
+    SECTION("a column seen too rarely to decide in a batch gets its type when the stream ends")
     {
-        Stream stream("append_report_finalize_promote", false);
+        Stream stream("append_report_finalize_route");
         const Described batch = stream.Append([](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
-            for (const char *level : {"info", "warn", "info", "warn"})
-            {
-                rows.push_back(
-                    {{"msg", std::string("m")}, {"level", std::string(level)}, {"tier", std::string(level)}}
-                );
-            }
-            return MakeBatch(keys, source, rows, 1);
+            return MakeBatch(keys, source, {{{"count", int64_t{5}}}}, 1);
         });
+        CHECK(stream.Table().IsAwaitingDetection(0));
         const Described finalize = stream.Finalize();
         CHECK(batch.empty());
-        CHECK(finalize == Described{"Promoted 0", "Promoted 1", "Promoted 2"});
-        CHECK(stream.Table().Layout().Columns()[1].type == ColumnType::Level);
+        CHECK(finalize.empty());
+        CHECK(stream.Table().Layout().Columns()[0].type == ColumnType::Integer);
     }
 
     SECTION("a Level column that fails its health check is demoted with its level values")
     {
-        Stream stream("append_report_finalize_demote", true);
+        Stream stream("append_report_finalize_demote");
         std::vector<Described> steps;
         steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
             std::vector<Fields> rows;
@@ -513,7 +501,7 @@ TEST_CASE("ColumnMove::Follow tracks where a move sends the other columns", "[ap
 
 TEST_CASE("A new time column is placed without the table having streamed its keys", "[append_report][placement]")
 {
-    Stream stream("append_report_placement_no_streaming", /*streaming=*/false);
+    Stream stream("append_report_placement_no_streaming");
     static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
         return MakeBatch(keys, source, {{{"msg", std::string("first")}}}, 1);
     }));
@@ -615,11 +603,9 @@ namespace
 {
 
 // The column types after feeding the same rows in pieces of the given size. The key late appears from lateFrom on.
-std::vector<ColumnType> TypesAfterSplit(
-    const std::string &name, bool streaming, size_t rowCount, size_t lateFrom, size_t piece
-)
+std::vector<ColumnType> TypesAfterSplit(const std::string &name, size_t rowCount, size_t lateFrom, size_t piece)
 {
-    Stream stream(name, streaming);
+    Stream stream(name);
     size_t next = 0;
     while (next < rowCount)
     {
@@ -652,12 +638,12 @@ std::vector<ColumnType> TypesAfterSplit(
 
 TEST_CASE("Column types do not depend on how the rows are split across AppendBatch calls", "[append_report][types]")
 {
-    const bool streaming = GENERATE(true, false);
-    const size_t rowCount = streaming ? 60 : 9000;
-    const size_t lateFrom = streaming ? 20 : 1000;
-    const std::string name = streaming ? "append_report_split_stream" : "append_report_split_static";
+    const bool large = GENERATE(false, true);
+    const size_t rowCount = large ? 9000 : 60;
+    const size_t lateFrom = large ? 1000 : 20;
+    const std::string name = large ? "append_report_split_large" : "append_report_split_small";
 
-    const std::vector<ColumnType> whole = TypesAfterSplit(name, streaming, rowCount, lateFrom, rowCount);
+    const std::vector<ColumnType> whole = TypesAfterSplit(name, rowCount, lateFrom, rowCount);
     REQUIRE(whole.size() == 3);
     // count is the first key, tag the second, late the third.
     CHECK(whole[0] == ColumnType::Integer);
@@ -665,8 +651,8 @@ TEST_CASE("Column types do not depend on how the rows are split across AppendBat
 
     for (const size_t piece : {size_t{1}, size_t{2}, size_t{7}})
     {
-        CAPTURE(streaming, piece);
-        CHECK(TypesAfterSplit(name, streaming, rowCount, lateFrom, piece) == whole);
+        CAPTURE(large, piece);
+        CHECK(TypesAfterSplit(name, rowCount, lateFrom, piece) == whole);
     }
 }
 
@@ -682,7 +668,7 @@ TEST_CASE("A streamed column of all-distinct values does not stay an enumeration
         }
         return MakeBatch(keys, source, rows, 1);
     }));
-    const LogTable::FinalizeResult result = stream.Table().FinishTypeDetection();
+    const LogTable::FinishTypeDetectionResult result = stream.Table().FinishTypeDetection();
 
     const auto &columns = stream.Table().Layout().Columns();
     REQUIRE(columns.size() == 2);

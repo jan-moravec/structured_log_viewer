@@ -1146,6 +1146,8 @@ private slots:
         QVERIFY2(flagCol >= 0, "flag column must exist");
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Any);
         QVERIFY(!model->Table().IsAwaitingDetection(static_cast<size_t>(flagCol)));
+        const QString tooltip = model->headerData(flagCol, Qt::Horizontal, Qt::ToolTipRole).toString();
+        QVERIFY2(tooltip.contains(QStringLiteral("type: Any (mixed values)")), qPrintable(tooltip));
 
         loglib::FilterCondition savedFilter;
         savedFilter.type = loglib::FilterCondition::Type::Number;
@@ -3012,8 +3014,7 @@ private slots:
 
         // Streaming auto-detected `msg` to `String`; pin it to
         // `Integer` to force a mismatch and re-snapshot health.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
 
         const QSignalSpy healthSpy(model, &LogModel::columnHealthChanged);
         model->RefreshColumnHealth();
@@ -3076,7 +3077,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
 
-        model->MutableLayout().SetColumnHeader(static_cast<size_t>(msgCol), std::string("message"));
+        model->Table().SetColumnHeader(static_cast<size_t>(msgCol), std::string("message"));
         model->NotifyColumnEdited(msgCol);
         QCoreApplication::processEvents();
 
@@ -3330,8 +3331,7 @@ private slots:
         QVERIFY2(button->isHidden(), "Diagnostics button must be hidden when no mismatches are present");
 
         // Force a mismatch by pinning `msg` to Integer.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
@@ -3355,8 +3355,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
 
         const ConfigurationDiagnosticsDialog dialog(model);
@@ -3449,8 +3448,7 @@ private slots:
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         // Force `msg` into a mismatch so the dialog paints a warning row.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
 
         // Snapshot the Light-theme brushes for the `msg` row.
@@ -3907,8 +3905,7 @@ private slots:
 
         // `category` was already promoted by streaming. Demote it
         // to Integer so picking Auto-detect is a real transition.
-        model->MutableLayout().SetColumnType(static_cast<size_t>(categoryCol), loglib::ColumnType::Integer);
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(categoryCol), false);
+        model->Table().SetColumnType(static_cast<size_t>(categoryCol), loglib::ColumnType::Integer, false);
 
         // Pump the model through the same edit path the user would
         // hit to make sure `SetColumnType` is invoked
@@ -4887,7 +4884,7 @@ private slots:
         // The tooltip must catch the new label without any
         // sort / filter event in between.
         auto *model = mWindow->Model();
-        model->MutableLayout().SetColumnHeader(static_cast<size_t>(categoryCol), std::string("renamed-cat"));
+        model->Table().SetColumnHeader(static_cast<size_t>(categoryCol), std::string("renamed-cat"));
         model->NotifyColumnEdited(categoryCol);
         QCoreApplication::processEvents();
 
@@ -5267,7 +5264,7 @@ private slots:
         };
 
         // Batch 1: one row keeps `mycol` below
-        // STREAM_PROMOTION_MIN_ROWS (== 2), so the column stays a
+        // ENUM_PROMOTION_MIN_ROWS (== 2), so the column stays a
         // candidate (`Type::Any + autoDetect`) and
         // `ResolveEnumDictionary` returns nullptr at filter-install
         // time.

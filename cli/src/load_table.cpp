@@ -244,7 +244,11 @@ public:
     /** @brief Completes deferred type detection and returns the loaded table. */
     [[nodiscard]] LoadedTable Finish()
     {
-        mLoaded.table.ApplyPlacements(mLoaded.table.FinishTypeDetection().placements);
+        for (loglib::ParseError &error : loglib::FinishLoading(mLoaded.table))
+        {
+            mLoaded.parseErrors.push_back(std::move(error));
+            ++mLoaded.parseErrorCount;
+        }
         return std::move(mLoaded);
     }
 
@@ -369,7 +373,7 @@ private:
     /** @brief Reports once the print formats that the configuration check replaced. */
     void ReportConfigurationWarnings()
     {
-        for (const std::string &warning : mLoaded.table.Layout().TakeWarnings())
+        for (const std::string &warning : mLoaded.table.TakeLayoutWarnings())
         {
             mConsole->Warn(warning);
         }

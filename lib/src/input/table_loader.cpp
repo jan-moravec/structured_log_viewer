@@ -139,4 +139,11 @@ ParseOutcome ParseIntoTable(
     return OutcomeOf(sink);
 }
 
+std::vector<ParseError> FinishLoading(LogTable &table)
+{
+    LogTable::FinishTypeDetectionResult result = table.FinishTypeDetection();
+    table.ApplyPlacements(result.placements);
+    return std::move(result.errors);
+}
+
 } // namespace loglib

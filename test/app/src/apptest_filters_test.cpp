@@ -1264,7 +1264,7 @@ private slots:
     // that typing into the search box prunes the visible item count.
     void TestFilterEditorPickerSearchFiltersVisibleCount()
     {
-        // Past `STREAM_PROMOTION_MIN_ROWS` (2) and under the 64-value cap.
+        // Past `ENUM_PROMOTION_MIN_ROWS` (2) and under the 64-value cap.
         const QStringList levels{
             QStringLiteral("info"),
             QStringLiteral("warn"),
@@ -2572,8 +2572,7 @@ private slots:
         QVERIFY2(!funnelOnly.isNull(), "filter-only decoration must be the funnel icon");
         const QImage funnelOnlyImage = funnelOnly.pixmap(16, 16).toImage();
 
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
@@ -4325,8 +4324,7 @@ private slots:
         // Pin `msg` (string-only) to `Integer` to force a
         // type mismatch and re-snapshot health. Same pattern as
         // `TestColumnHealthFlagsMismatchedType`.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
@@ -4407,8 +4405,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 

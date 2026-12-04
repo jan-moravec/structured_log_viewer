@@ -160,7 +160,7 @@ struct PathLoad
         load.errorCount = outcome.errorCount;
         load.linesConsumed = outcome.linesConsumed;
     }
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    (void)loglib::FinishLoading(table);
     return load;
 }
 

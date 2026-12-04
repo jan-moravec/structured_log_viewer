@@ -135,13 +135,21 @@ void EnumCandidateTracker::Observe(std::string_view bytes)
 }
 
 ColumnType RouteNoStringBail(
-    size_t intObservations, size_t uintObservations, size_t doubleObservations, size_t boolObservations
+    size_t intObservations,
+    size_t uintObservations,
+    size_t doubleObservations,
+    size_t boolObservations,
+    size_t longStringObservations
 ) noexcept
 {
     const bool sawIntegral = intObservations > 0 || uintObservations > 0;
     const bool sawDouble = doubleObservations > 0;
     const bool sawBool = boolObservations > 0;
     const bool sawNumeric = sawIntegral || sawDouble;
+    if (longStringObservations > 0)
+    {
+        return sawBool || sawNumeric ? ColumnType::Any : ColumnType::String;
+    }
     if (sawBool && sawNumeric)
     {
         return ColumnType::Any;
@@ -184,29 +192,6 @@ void EnumInference::Clear()
     mDemotedLevelValues.clear();
     mPendingErrors.clear();
     mLastBatchDemotedKeys.clear();
-    mIsStreaming = false;
-}
-
-void EnumInference::BeginStreaming()
-{
-    mTrackers.clear();
-    mDecidedKeys.clear();
-    mColumnHealth.clear();
-    mLevelRankCache.clear();
-    mPendingLevelBubbleKeys.clear();
-    mDemotedLevelValues.clear();
-    mLastBatchDemotedKeys.clear();
-    mIsStreaming = true;
-}
-
-void EnumInference::SetStreaming(bool streaming) noexcept
-{
-    mIsStreaming = streaming;
-}
-
-bool EnumInference::IsStreaming() const noexcept
-{
-    return mIsStreaming;
 }
 
 void EnumInference::SetValueCap(uint16_t cap) noexcept
@@ -457,8 +442,6 @@ void EnumInference::RunPassForAppendBatch(
             continue;
         }
 
-        const size_t promotionMinRows = mIsStreaming ? STREAM_PROMOTION_MIN_ROWS : ENUM_PROMOTION_MIN_ROWS;
-
         resolveKeys(columnIndex);
         if (resolvedKeys.empty() ||
             std::ranges::any_of(resolvedKeys, [this](KeyId id) { return mDecidedKeys.contains(id); }))
@@ -476,7 +459,7 @@ void EnumInference::RunPassForAppendBatch(
 
         // Every decision is made row by row against the tracker's running counts, so the outcome does not depend on
         // how the rows are split across calls.
-        const size_t scanCap = 2 * promotionMinRows;
+        const size_t scanCap = 2 * ENUM_PROMOTION_MIN_ROWS;
         for (size_t row = oldLineCount; row < totalRows; ++row)
         {
             ObserveRow(tracker, data.Lines()[row], resolvedKeys);
@@ -486,7 +469,7 @@ void EnumInference::RunPassForAppendBatch(
                 mTrackers.erase(trackerIt);
                 break;
             }
-            if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= promotionMinRows)
+            if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= ENUM_PROMOTION_MIN_ROWS)
             {
                 PromoteColumnToEnum(data, layout, columnIndex);
                 mTrackers.erase(trackerIt);
@@ -512,18 +495,10 @@ void EnumInference::RunPassForAppendBatch(
                         tracker.intObservations,
                         tracker.uintObservations,
                         tracker.doubleObservations,
-                        tracker.boolObservations
+                        tracker.boolObservations,
+                        tracker.longValueCount
                     )
                 );
-                mTrackers.erase(trackerIt);
-                break;
-            }
-            const bool highCardinality =
-                !mIsStreaming && static_cast<double>(tracker.size) >
-                                     ENUM_CARDINALITY_BAIL_RATIO * static_cast<double>(tracker.presenceCount);
-            if (highCardinality)
-            {
-                Decide(layout, columnIndex, trackerKey, ColumnType::String);
                 mTrackers.erase(trackerIt);
                 break;
             }
@@ -599,7 +574,11 @@ ColumnType EnumInference::RescanColumn(
             columnIndex,
             trackerKey,
             RouteNoStringBail(
-                tracker.intObservations, tracker.uintObservations, tracker.doubleObservations, tracker.boolObservations
+                tracker.intObservations,
+                tracker.uintObservations,
+                tracker.doubleObservations,
+                tracker.boolObservations,
+                tracker.longValueCount
             )
         );
     }
@@ -652,7 +631,8 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
                         tracker.intObservations,
                         tracker.uintObservations,
                         tracker.doubleObservations,
-                        tracker.boolObservations
+                        tracker.boolObservations,
+                        tracker.longValueCount
                     )
                 );
                 continue;
@@ -705,7 +685,6 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
     }
 
     mTrackers.clear();
-    mIsStreaming = false;
     return promoted;
 }
 

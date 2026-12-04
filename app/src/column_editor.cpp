@@ -216,11 +216,11 @@ void ColumnEditor::WriteBack()
     }
     const auto &choice = choices[static_cast<size_t>(comboIndex)];
 
-    auto &manager = mModel->MutableLayout();
+    loglib::LogTable &table = mModel->Table();
     const auto idx = static_cast<size_t>(mColumnIndex);
 
-    manager.SetColumnHeader(idx, mHeaderEdit->text().toStdString());
-    manager.SetColumnVisible(idx, mVisibleCheck->isChecked());
+    table.SetColumnHeader(idx, mHeaderEdit->text().toStdString());
+    table.SetColumnVisible(idx, mVisibleCheck->isChecked());
 
     // Only run the type edit when the combo selection actually
     // changed: an untouched auto-promoted column would otherwise

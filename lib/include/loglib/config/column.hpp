@@ -27,8 +27,9 @@ namespace loglib
  * Automatic detection looks at a column only if its type is Any and its autoDetect flag is set. In a saved file the
  * keys are written in lowerCamelCase, and a type is written only for a column whose autoDetect flag is off.
  *
- * - Any: no check on the kind of value. With autoDetect on, the column is either not decided yet or decided to hold a
- * mix of booleans and numbers. With autoDetect off, the user wants any value accepted. It sorts and filters as text.
+ * - Any: no check on the kind of value. With autoDetect on, the column is either not decided yet or decided as Any,
+ * because it mixes booleans and numbers or its first values were only text too long for an enumeration. With autoDetect
+ * off, the user wants any value accepted. It sorts and filters as text.
  * - String: text is expected. Values of other kinds are reported by the column health check.
  * - Boolean: true and false, with false sorting first.
  * - Integer: only integers were seen.

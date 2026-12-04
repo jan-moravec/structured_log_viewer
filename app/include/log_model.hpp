@@ -229,7 +229,6 @@ public:
     loglib::LogTable &Table();
     const loglib::LogData &Data() const;
     const loglib::ColumnLayout &Layout() const;
-    loglib::ColumnLayout &MutableLayout();
 
     /// GUI-side bridging sink owned by the model.
     QtStreamingLogSink *Sink();
@@ -289,9 +288,11 @@ public:
     /// is needed. Returns `true` on success.
     bool MoveColumn(int srcIndex, int destIndex);
 
-    /// Replace the columns of the table, e.g. after loading a
-    /// configuration. Wraps a `beginResetModel` / `endResetModel` so
-    /// the view refreshes its column structure; rows are not converted.
+    /**
+     * @brief Replaces the columns of the table, for example after loading a configuration.
+     *
+     * The model is reset around the change, so the view rebuilds its header. Rows are not converted.
+     */
     void ReplaceLayout(loglib::ColumnLayout layout);
 
     /// Most recent `ColumnTypeHealth` snapshot for @p section, or

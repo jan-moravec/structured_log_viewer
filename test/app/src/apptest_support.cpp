@@ -74,9 +74,8 @@ int AppTestBase::StreamFixtureForColumnTests()
     auto *model = mWindow->Model();
     Q_ASSERT(model != nullptr);
 
-    // 200 lines: above `STREAM_PROMOTION_MIN_ROWS` so streaming
-    // promotes `level` to enum, but below the static-mode
-    // promotion threshold for arbitrary keys.
+    // 200 lines: above `ENUM_PROMOTION_MIN_ROWS`, so streaming
+    // promotes `level` to enum.
     const QStringList levels{
         QStringLiteral("info"),
         QStringLiteral("warn"),

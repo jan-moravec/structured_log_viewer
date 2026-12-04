@@ -189,9 +189,9 @@ public:
      * the "now" of time formats without a year is read. Later sources are appended and nothing is reset. Call Reset to
      * start over. A null source is ignored.
      *
-     * The kind of the first source says whether the table is live. A live table, one that starts with a
-     * StreamLineSource, reads the clock again for each batch. Every source gets the same early enumeration promotion.
-     * The configuration must not change while a parse runs.
+     * A table becomes live when a StreamLineSource is added, first or after a file, and from then on it reads the clock
+     * again for each batch. Files and streams get the same early enumeration promotion. The configuration must not
+     * change while a parse runs.
      */
     void AddSource(std::unique_ptr<LineSource> source);
 
@@ -419,13 +419,13 @@ public:
      * @brief True if the type of a column is still to be detected: it is Any with auto-detect on, and detection has not
      * yet settled it.
      *
-     * A column that detection left as Any because it mixes kinds of values is not waiting. An out-of-range column is
-     * not either.
+     * A column that detection decided as Any, for example because it mixes booleans and numbers, is not waiting. An
+     * out-of-range column is not either.
      */
     [[nodiscard]] bool IsAwaitingDetection(size_t columnIndex) const noexcept;
 
     /** @brief What FinishTypeDetection changed. Handle it as described for AppendBatchResult. */
-    struct FinalizeResult
+    struct FinishTypeDetectionResult
     {
         /** @brief True if at least one column became an enumeration. */
         bool promotedToEnumeration = false;
@@ -447,7 +447,7 @@ public:
      * auto-detect on get a final type, or stay as they are when there is too little data. Calling it again does nothing
      * more. The caller must act on the result.
      */
-    [[nodiscard]] FinalizeResult FinishTypeDetection();
+    [[nodiscard]] FinishTypeDetectionResult FinishTypeDetection();
 
     /**
      * @brief Applies a type the user chose for a column: stores it with the auto-detect flag in the layout and converts
@@ -455,7 +455,8 @@ public:
      *
      * A loaded file gets no further batch, so the rows are converted now.
      *
-     * - Time: adds default formats if there are none, then converts every row.
+     * - Time: coming from another type, sets the default print format, adds default parse formats if there are none,
+     * then converts every row.
      * - Enumeration or Level: creates the dictionary, encodes every cell and refreshes the level cache. A column with
      * auto-detect on that does not fit is demoted.
      * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. Leaving Time clears
@@ -469,8 +470,10 @@ public:
     ColumnType SetColumnType(size_t columnIndex, ColumnType type, bool autoDetect);
 
     /**
-     * @brief Replaces the columns and refreshes what the table keeps per column. Rows are not converted, and detection
-     * starts over on the columns it owns.
+     * @brief Replaces the columns and refreshes what the table keeps per column.
+     *
+     * Rows are not converted, and rows already in the table are not detected again. Detection forgets what it decided,
+     * so the columns it owns are decided again from the next batch on.
      *
      * The table does not notify anyone, and the layout must not change while a parse runs.
      */
@@ -490,16 +493,20 @@ public:
      */
     [[nodiscard]] std::chrono::system_clock::time_point CurrentReferenceTime() const noexcept;
 
+    /**
+     * @brief The columns. Change them through the table: SetColumnType, SetColumnHeader, SetColumnVisible, MoveColumn
+     * and SetLayout, so the rows and the caches of the table stay in step with them.
+     */
     const ColumnLayout &Layout() const;
 
-    /**
-     * @brief The layout, for edits that leave the rows as they are: header, visibility, print and parse formats, and
-     * reading its warnings.
-     *
-     * Change a type with SetColumnType and replace the columns with SetLayout. Do not change anything while a streaming
-     * parse runs.
-     */
-    ColumnLayout &Layout();
+    /** @brief Sets the header a view shows for a column. An out-of-range column is ignored. */
+    void SetColumnHeader(size_t columnIndex, std::string header);
+
+    /** @brief Shows or hides a column in a view. The rows keep its values. An out-of-range column is ignored. */
+    void SetColumnVisible(size_t columnIndex, bool visible);
+
+    /** @brief Returns the messages about print formats the layout replaced since the last call, and clears them. */
+    [[nodiscard]] std::vector<std::string> TakeLayoutWarnings();
 
 private:
     /** @brief The index of the first column that uses kid, or nullopt. The search is linear, which is fine for a few

@@ -4,8 +4,8 @@
  * A parser sends its output to a sink. TableSink is the sink that appends each batch to a LogTable, keeps the parse
  * errors and counts the lines read. ParseIntoTable adds a source to the table and parses it in a FormatSpec to the end.
  * ParserOptionsFor gives the parser the table's columns and time settings, so the parser converts timestamps on its own
- * threads. After the last source, apply the placements of LogTable::FinishTypeDetection with LogTable::ApplyPlacements.
- * Together they are the one way to fill a table from a parser without an application.
+ * threads. FinishLoading ends type detection after the last source. Together they are the one way to fill a table from
+ * a parser without an application.
  *
  * Threads: ParseIntoTable returns when the parse is done, and nothing else may touch the table until then. For a
  * FileLineSource the sink is called from the last serial stage of the parse pipeline. TBB runs that stage on any
@@ -144,5 +144,15 @@ ParseOutcome ParseIntoTable(
     const ParserOptions &options,
     std::string readAhead = {}
 );
+
+/**
+ * @brief Finishes type detection after the last source and moves the level columns into place.
+ *
+ * Call it once, after the last ParseIntoTable. Columns that are still undecided get their final type. A view that must
+ * announce column moves calls LogTable::FinishTypeDetection and LogTable::ApplyPlacements itself instead.
+ *
+ * @return The problems the table found while deciding column types.
+ */
+[[nodiscard]] std::vector<ParseError> FinishLoading(LogTable &table);
 
 } // namespace loglib

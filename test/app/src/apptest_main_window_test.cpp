@@ -5296,7 +5296,7 @@ private slots:
         QVERIFY(sawOriginalHeader);
 
         // Rename the column out-of-band.
-        run.model->MutableLayout().SetColumnHeader(static_cast<size_t>(kColumn), std::string("renamed"));
+        run.model->Table().SetColumnHeader(static_cast<size_t>(kColumn), std::string("renamed"));
         run.model->NotifyColumnEdited(kColumn);
         QCoreApplication::processEvents();
 
@@ -5404,7 +5404,7 @@ private slots:
         // Hide, then rename. With the visibility gate, content stays
         // pre-hide until something re-pins.
         emit dock.visibilityChanged(false);
-        run.model->MutableLayout().SetColumnHeader(static_cast<size_t>(kColumn), std::string("renamed"));
+        run.model->Table().SetColumnHeader(static_cast<size_t>(kColumn), std::string("renamed"));
         run.model->NotifyColumnEdited(kColumn);
         QCoreApplication::processEvents();
 

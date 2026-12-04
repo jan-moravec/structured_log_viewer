@@ -707,7 +707,7 @@ void LogModel::EndStreaming(bool cancelled)
         // Drop per-batch demote translations; the events below repopulate.
         mLastBatchLevelDemoteMapping.clear();
 
-        loglib::LogTable::FinalizeResult finalized = mLogTable.FinishTypeDetection();
+        loglib::LogTable::FinishTypeDetectionResult finalized = mLogTable.FinishTypeDetection();
         EmitEnumEvents(finalized.enumEvents, std::nullopt, 0);
         ApplyPlacementsWithSignals(finalized.placements);
 
@@ -839,7 +839,7 @@ int LogModel::columnCount(const QModelIndex &parent) const
 
 namespace
 {
-QString FormatTypeName(loglib::ColumnType type, bool autoDetect)
+QString FormatTypeName(loglib::ColumnType type, bool autoDetect, bool awaitingDetection)
 {
     using Type = loglib::ColumnType;
     QString base;
@@ -875,13 +875,17 @@ QString FormatTypeName(loglib::ColumnType type, bool autoDetect)
     }
     if (autoDetect && type == Type::Any)
     {
-        return QStringLiteral("Any (autodetect)");
+        // Detection left the column as Any because its values are of more than one kind.
+        return awaitingDetection ? QStringLiteral("Any (autodetect)") : QStringLiteral("Any (mixed values)");
     }
     return base;
 }
 
 QString BuildHeaderTooltip(
-    const loglib::Column &column, std::optional<loglib::ColumnTypeHealth> health, const QStringList &filterTitles
+    const loglib::Column &column,
+    bool awaitingDetection,
+    std::optional<loglib::ColumnTypeHealth> health,
+    const QStringList &filterTitles
 )
 {
     // Join with `<br/>` so missing sections don't produce blank lines.
@@ -900,7 +904,7 @@ QString BuildHeaderTooltip(
         }
         lines.append(QStringLiteral("keys: %1").arg(keys.join(QStringLiteral(", "))));
     }
-    lines.append(QStringLiteral("type: %1").arg(FormatTypeName(column.type, column.autoDetect)));
+    lines.append(QStringLiteral("type: %1").arg(FormatTypeName(column.type, column.autoDetect, awaitingDetection)));
     QString tooltip = lines.join(QStringLiteral("<br/>"));
 
     // Filters section sits between metadata and the warning so the
@@ -984,7 +988,12 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
         const QStringList titles = (static_cast<size_t>(section) < mColumnFilterDetails.size())
                                        ? mColumnFilterDetails[static_cast<size_t>(section)]
                                        : QStringList{};
-        return BuildHeaderTooltip(columns[static_cast<size_t>(section)], ColumnHealth(section), titles);
+        return BuildHeaderTooltip(
+            columns[static_cast<size_t>(section)],
+            mLogTable.IsAwaitingDetection(static_cast<size_t>(section)),
+            ColumnHealth(section),
+            titles
+        );
     }
     if (role == Qt::DecorationRole)
     {
@@ -1915,11 +1924,6 @@ const loglib::LogData &LogModel::Data() const
 }
 
 const loglib::ColumnLayout &LogModel::Layout() const
-{
-    return mLogTable.Layout();
-}
-
-loglib::ColumnLayout &LogModel::MutableLayout()
 {
     return mLogTable.Layout();
 }

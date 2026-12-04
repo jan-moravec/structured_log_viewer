@@ -675,4 +675,11 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     (void)fixed.AppendBatch(RowBatch{});
     CHECK(reads == 1);
     CHECK(fixed.CurrentReferenceTime() == UtcTime(2026, 6, 1, 0, 0, 0));
+
+    // A stream added after the file, such as its tail, makes the table read the clock per batch from then on.
+    reads = 0;
+    fixed.AddSource(std::make_unique<StreamLineSource>(std::filesystem::path("clock_tail.log")));
+    (void)fixed.AppendBatch(RowBatch{});
+    (void)fixed.AppendBatch(RowBatch{});
+    CHECK(reads == 2);
 }

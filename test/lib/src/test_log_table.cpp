@@ -1198,7 +1198,7 @@ TEST_CASE(
     "[log_table][append_batch][enum][stream_mode]"
 )
 {
-    // Streaming promotes at `STREAM_PROMOTION_MIN_ROWS = 2`; the dictionary
+    // Promotion happens at `ENUM_PROMOTION_MIN_ROWS = 2`; the dictionary
     // cap and length cap still bound false positives.
     const MemoryLogFile testFile("enum_promote.json");
     testFile.Write("");
@@ -2297,14 +2297,12 @@ ColumnLayout MakeUnknownColumnManager(const std::string &key)
 } // namespace
 
 TEST_CASE(
-    "LogTable -- static-mode high-cardinality column routes to Type::String",
-    "[log_table][update][enum][routing][cardinality_bail][static_mode]"
+    "LogTable -- a high-cardinality column routes to Type::String",
+    "[log_table][update][enum][routing][cardinality_bail]"
 )
 {
     // High-cardinality columns route to `Type::String` via the
     // dict-cap kill in `EnumCandidateTracker::Observe` (cap = 64).
-    // The cardinality ratio bail rarely fires under the default cap;
-    // the cap kill catches unique columns first.
     const MemoryLogFile testFile("enum_cardinality_bail.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2378,9 +2376,8 @@ TEST_CASE(
     "[log_table][finalize][enum][small_file]"
 )
 {
-    // Static parse with only 4 rows: per-batch promotion never fires (4096
-    // row threshold). `FinishTypeDetection` applies the permissive
-    // end-of-parse rule and promotes the column anyway.
+    // A file with only 4 rows. `FinishTypeDetection` applies the
+    // permissive end-of-parse rule, so the column is an enumeration.
     const MemoryLogFile testFile("enum_finalize_small.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2434,13 +2431,8 @@ TEST_CASE(
     CHECK(col.autoDetect);
 }
 
-TEST_CASE(
-    "LogTable -- static-mode constructor finalize promotes mid-size files", "[log_table][static_mode][enum][threshold]"
-)
+TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[log_table][enum][threshold]")
 {
-    // 100 rows do not hit the static per-batch threshold (4096); the
-    // constructor's `FinishTypeDetection` sweep promotes them anyway.
-    // Also confirms the constructor leaves `mIsStreaming = false`.
     const MemoryLogFile testFile("enum_static_threshold.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -3165,7 +3157,7 @@ TEST_CASE(
     // The keying now rides the canonical `KeyId`, which is invariant
     // under display-only renames.
     //
-    // `STREAM_PROMOTION_MIN_ROWS == 2`, so promotion happens once
+    // `ENUM_PROMOTION_MIN_ROWS == 2`, so promotion happens once
     // the tracker has seen two present slots. We sandwich the
     // rename between two single-row batches so neither side alone
     // would promote -- before the fix that meant the column
@@ -3192,7 +3184,7 @@ TEST_CASE(
     REQUIRE(table.Layout().Columns()[0].autoDetect == true);
 
     // Rename the display header out from under the running tracker.
-    table.Layout().SetColumnHeader(0, "Display Name");
+    table.SetColumnHeader(0, "Display Name");
 
     // Batch 2: a second present row pushes `presenceCount` to 2 and
     // promotion fires *only* if the tracker survived the rename.
@@ -3241,8 +3233,8 @@ TEST_CASE(
     {
         const auto &col = table.Layout().Columns()[0];
         CHECK(col.type == ColumnType::Time);
-        CHECK_FALSE(col.printFormat.empty());  // seeded default
-        CHECK_FALSE(col.parseFormats.empty()); // seeded default
+        CHECK(col.printFormat == "%F %H:%M:%S"); // the fmt format "{}" of the Any column is replaced
+        CHECK_FALSE(col.parseFormats.empty());   // seeded default
     }
 
     // Time -> Integer: the format strings must NOT survive into the
@@ -3415,8 +3407,9 @@ TEST_CASE(
     // Edge case: no data yet means no slots to scan. The method must
     // not synthesise a type out of thin air; the next batch (or a
     // re-open) handles detection through the normal streaming path.
-    LogTable table;
-    table.Layout().AppendKeys({"only_key"});
+    ColumnLayout layout;
+    layout.AppendKeys({"only_key"});
+    LogTable table(std::move(layout));
     REQUIRE(table.Layout().Columns().size() == 1);
 
     const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
@@ -3541,6 +3534,33 @@ TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
 }
 
+TEST_CASE(
+    "A column whose first values are too long for an enumeration is decided as String", "[log_table][auto_detect]"
+)
+{
+    const MemoryLogFile testFile("long_text_column.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    KeyIndex &keys = table.Keys();
+
+    RowBatch batch;
+    batch.firstLineNumber = 1;
+    batch.newKeys.emplace_back("message");
+    for (size_t row = 0; row < 8; ++row)
+    {
+        const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
+        batch.lines.push_back(MakeLine(keys, sourceRef, {{"message", LogValue{text}}}));
+    }
+    AppendFixtureBatch(table, std::move(batch));
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+}
+
 TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[log_table][auto_detect]")
 {
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
@@ -3629,6 +3649,7 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
     CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
     CHECK(std::holds_alternative<TimeStamp>(table.GetValue(0, 0)));
     CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
+    CHECK(table.GetFormattedValue(0, 0) == "2026-01-02 03:04:05.000");
 
     CHECK(table.SetColumnType(7, ColumnType::String, false) == ColumnType::Any);
 }

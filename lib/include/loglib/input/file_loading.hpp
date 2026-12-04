@@ -111,7 +111,10 @@ struct LoadResult
 {
     LogTable table;
 
-    /** @brief Lines and records that did not parse. The rest of the file is in the table. */
+    /**
+     * @brief Lines and records that did not parse, then the problems type detection found. The rest of the file is in
+     * the table.
+     */
     std::vector<ParseError> errors;
 
     /** @brief Notices about configuration values the library replaced, such as an invalid print format. */

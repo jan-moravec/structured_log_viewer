@@ -127,14 +127,17 @@ void LogTable::AddSource(std::unique_ptr<LineSource> source)
     {
         return;
     }
+    const bool live = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
     if (!mData.Sources().empty())
     {
+        // A stream that follows a loaded file, such as its tail, makes the table live from here on.
+        mLiveSource = mLiveSource || live;
         mData.AddSource(std::move(source));
         return;
     }
 
-    mEnum->BeginStreaming();
-    mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
+    mEnum->Clear();
+    mLiveSource = live;
     if (!mTimeSettings.referenceTime.has_value())
     {
         mReferenceTime = ReadClock();
@@ -699,9 +702,19 @@ const ColumnLayout &LogTable::Layout() const
     return mLayout;
 }
 
-ColumnLayout &LogTable::Layout()
+void LogTable::SetColumnHeader(size_t columnIndex, std::string header)
 {
-    return mLayout;
+    mLayout.SetColumnHeader(columnIndex, std::move(header));
+}
+
+void LogTable::SetColumnVisible(size_t columnIndex, bool visible)
+{
+    mLayout.SetColumnVisible(columnIndex, visible);
+}
+
+std::vector<std::string> LogTable::TakeLayoutWarnings()
+{
+    return mLayout.TakeWarnings();
 }
 
 void LogTable::RefreshColumnKeyIds()
@@ -801,9 +814,9 @@ bool LogTable::IsAwaitingDetection(size_t columnIndex) const noexcept
     return column.type == ColumnType::Any && column.autoDetect && !mEnum->IsDecided(mData.Keys(), column);
 }
 
-LogTable::FinalizeResult LogTable::FinishTypeDetection()
+LogTable::FinishTypeDetectionResult LogTable::FinishTypeDetection()
 {
-    FinalizeResult result;
+    FinishTypeDetectionResult result;
     (void)mEnum->TakeDemotedLevelValues();
 
     std::vector<ColumnType> typesBefore;
@@ -903,7 +916,8 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
     {
         // Encoded cells hold no text to convert.
         DropDictionary(columnIndex);
-        if (column.printFormat.empty())
+        // The print format of any other type is an fmt format, which a time format would print as literal text.
+        if (column.printFormat.empty() || previousType != ColumnType::Time)
         {
             mLayout.SetColumnPrintFormat(columnIndex, "%F %H:%M:%S");
         }

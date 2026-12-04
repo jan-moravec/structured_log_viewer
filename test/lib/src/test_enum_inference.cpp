@@ -22,13 +22,17 @@ using namespace loglib::internal;
 
 TEST_CASE("RouteNoStringBail picks a terminal type from tag counts", "[enum_inference]")
 {
-    CHECK(RouteNoStringBail(0, 0, 0, 0) == ColumnType::Any);
-    CHECK(RouteNoStringBail(0, 0, 0, 4) == ColumnType::Boolean);
-    CHECK(RouteNoStringBail(3, 0, 0, 0) == ColumnType::Integer);
-    CHECK(RouteNoStringBail(0, 2, 0, 0) == ColumnType::Integer);
-    CHECK(RouteNoStringBail(0, 0, 5, 0) == ColumnType::Floating);
-    CHECK(RouteNoStringBail(1, 0, 1, 0) == ColumnType::Number);
-    CHECK(RouteNoStringBail(1, 0, 0, 1) == ColumnType::Any);
+    CHECK(RouteNoStringBail(0, 0, 0, 0, 0) == ColumnType::Any);
+    CHECK(RouteNoStringBail(0, 0, 0, 4, 0) == ColumnType::Boolean);
+    CHECK(RouteNoStringBail(3, 0, 0, 0, 0) == ColumnType::Integer);
+    CHECK(RouteNoStringBail(0, 2, 0, 0, 0) == ColumnType::Integer);
+    CHECK(RouteNoStringBail(0, 0, 5, 0, 0) == ColumnType::Floating);
+    CHECK(RouteNoStringBail(1, 0, 1, 0, 0) == ColumnType::Number);
+    CHECK(RouteNoStringBail(1, 0, 0, 1, 0) == ColumnType::Any);
+    // Strings too long for an enumeration are text, and text mixed with other kinds is Any.
+    CHECK(RouteNoStringBail(0, 0, 0, 0, 3) == ColumnType::String);
+    CHECK(RouteNoStringBail(2, 0, 0, 0, 1) == ColumnType::Any);
+    CHECK(RouteNoStringBail(0, 0, 0, 2, 1) == ColumnType::Any);
 }
 
 TEST_CASE("IsEnumPassEligible covers enum, level, and auto-detect Any", "[enum_inference]")
