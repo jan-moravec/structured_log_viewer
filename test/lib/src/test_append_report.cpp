@@ -678,3 +678,23 @@ TEST_CASE("A streamed column of all-distinct values does not stay an enumeration
         return event.column == 0 && event.change == EnumColumnChange::Demoted;
     }));
 }
+
+TEST_CASE(
+    "A streamed column with more values than the enumeration cap before promotion is decided as String",
+    "[append_report][types]"
+)
+{
+    Stream stream("append_report_over_cap", 1);
+    const Described events = stream.Append([](KeyIndex &keys, LineSource &source) {
+        const std::vector<Fields> rows = {{{"status", std::string("ok")}}, {{"status", std::string("bad")}}};
+        return MakeBatch(keys, source, rows, 1);
+    });
+
+    const auto &columns = stream.Table().Layout().Columns();
+    REQUIRE(columns.size() == 1);
+    CHECK(columns[0].type == ColumnType::String);
+    CHECK_FALSE(stream.Table().IsAwaitingDetection(0));
+    CHECK(events.empty());
+    CHECK(stream.Finalize().empty());
+    CHECK(columns[0].type == ColumnType::String);
+}
