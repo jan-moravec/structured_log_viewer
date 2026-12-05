@@ -540,6 +540,37 @@ private:
     /** @brief The current time from the injected clock, or from the system clock. */
     [[nodiscard]] std::chrono::system_clock::time_point ReadClock() const;
 
+    /** @brief What the steps of one AppendBatch call hand to each other. */
+    struct BatchInProgress;
+
+    /**
+     * @brief Records the enumeration columns as they are before the batch, so BuildEnumEvents can tell what happened to
+     * them.
+     *
+     * Only Enumeration and Level columns with a dictionary are recorded, so a table without them pays one pass over the
+     * column types.
+     */
+    void SnapshotEnumColumns();
+
+    /** @brief Adds a column for each new key that no column shows yet. It runs before the rows are appended. */
+    void AddColumnsForNewKeys(const std::vector<std::string> &newKeys);
+
+    /** @brief Moves the rows and line offsets of the batch into the LogData and looks up the ids of the new keys. */
+    void AppendRows(BatchInProgress &progress);
+
+    /** @brief Converts the time columns the parser did not convert: all rows when a key is first seen, then only the
+     * new rows of each batch. */
+    void ConvertTimeColumns(BatchInProgress &progress);
+
+    /** @brief Lets type inference encode, promote and demote columns for the new rows. */
+    void InferColumnTypes(BatchInProgress &progress);
+
+    /** @brief Fills in the enumeration events, in the order a viewer announces them. */
+    void BuildEnumEvents(BatchInProgress &progress, AppendBatchResult &result) const;
+
+    /** @brief Fills in the placements: new time columns first, then new Level columns. */
+    void PlanColumnPlacements(const BatchInProgress &progress, AppendBatchResult &result) const;
+
     LogData mData;
     ColumnLayout mLayout;
 
@@ -564,7 +595,8 @@ private:
      */
     std::unique_ptr<internal::ColumnTypeInference> mInference;
 
-    /** @brief Scratch for AppendBatch, kept between calls so a steady stream does not allocate. */
+    /** @brief The snapshot of the running AppendBatch call. It is kept between calls so a steady stream does not
+     * allocate. */
     std::vector<EnumColumnSnapshot> mEnumSnapshot;
 };
 

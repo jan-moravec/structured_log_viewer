@@ -156,7 +156,30 @@ bool IsEnumLike(ColumnType type) noexcept
     return type == ColumnType::Enumeration || type == ColumnType::Level;
 }
 
+/** Widens an inclusive column range, which may still be empty, to cover first to last. */
+void WidenRange(std::optional<std::pair<size_t, size_t>> &range, size_t first, size_t last) noexcept
+{
+    if (!range.has_value())
+    {
+        range.emplace(first, last);
+        return;
+    }
+    range->first = std::min(range->first, first);
+    range->second = std::max(range->second, last);
+}
+
 } // namespace
+
+struct LogTable::BatchInProgress
+{
+    /** The batch being appended. AppendRows takes its rows. */
+    RowBatch batch;
+    size_t oldColumnCount = 0;
+    size_t oldRowCount = 0;
+    /** Inclusive range of the columns whose existing rows were converted or encoded again. */
+    std::optional<std::pair<size_t, size_t>> rewrittenColumns;
+    internal::ColumnTypeInference::Changes changes;
+};
 
 LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
 {
@@ -164,17 +187,41 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
     {
         mReferenceTime = ReadClock();
     }
+
     AppendBatchResult result;
     result.errors = std::move(batch.errors);
     batch.errors.clear();
 
-    const size_t oldColumnCount = mLayout.Columns().size();
-    const size_t oldRowCount = mData.Lines().size();
+    BatchInProgress progress{
+        .batch = std::move(batch),
+        .oldColumnCount = mLayout.Columns().size(),
+        .oldRowCount = mData.Lines().size(),
+    };
 
+    SnapshotEnumColumns();
+    AddColumnsForNewKeys(progress.batch.newKeys);
+    AppendRows(progress);
+    ConvertTimeColumns(progress);
+    InferColumnTypes(progress);
+
+    result.rowsAdded = mData.Lines().size() - progress.oldRowCount;
+    result.columnsAdded = mLayout.Columns().size() - progress.oldColumnCount;
+    result.backfilledColumns = progress.rewrittenColumns;
+    for (ParseError &error : progress.changes.errors)
+    {
+        result.errors.push_back(std::move(error));
+    }
+
+    BuildEnumEvents(progress, result);
+    PlanColumnPlacements(progress, result);
+    return result;
+}
+
+void LogTable::SnapshotEnumColumns()
+{
     // Only Enumeration and Level columns with a dictionary are recorded, so a table without them pays one pass over the
     // column types.
-    std::vector<EnumColumnSnapshot> &enumSnapshot = mEnumSnapshot;
-    enumSnapshot.clear();
+    mEnumSnapshot.clear();
     {
         const auto &columnsBefore = mLayout.Columns();
         for (size_t columnIndex = 0; columnIndex < columnsBefore.size(); ++columnIndex)
@@ -206,7 +253,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             {
                 continue;
             }
-            enumSnapshot.push_back({
+            mEnumSnapshot.push_back({
                 .key = key,
                 .dictionary = dictionary,
                 .column = columnIndex,
@@ -215,14 +262,19 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             });
         }
     }
+}
 
-    if (!batch.newKeys.empty())
+void LogTable::AddColumnsForNewKeys(const std::vector<std::string> &newKeys)
+{
+    if (!newKeys.empty())
     {
-        mLayout.AppendKeys(batch.newKeys);
+        mLayout.AppendKeys(newKeys);
     }
+}
 
-    const size_t oldLineCount = mData.Lines().size();
-
+void LogTable::AppendRows(BatchInProgress &progress)
+{
+    RowBatch &batch = progress.batch;
     if (!batch.lines.empty() || !batch.localLineOffsets.empty() || !batch.multiLineSpans.empty())
     {
         mData.AppendBatch(std::move(batch.lines), batch.localLineOffsets, batch.multiLineSpans);
@@ -232,10 +284,11 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
     {
         RefreshColumnKeyIdsForKeys(batch.newKeys);
     }
+}
 
+void LogTable::ConvertTimeColumns(BatchInProgress &progress)
+{
     const auto &columns = mLayout.Columns();
-    std::optional<size_t> firstBackfilled;
-    std::optional<size_t> lastBackfilled;
     for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
     {
         const auto &column = columns[columnIndex];
@@ -257,7 +310,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             {
                 continue;
             }
-            if (std::ranges::contains(batch.convertedTimeKeys, id))
+            if (std::ranges::contains(progress.batch.convertedTimeKeys, id))
             {
                 parserConverted = true;
                 continue;
@@ -294,18 +347,14 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
                     mTableConvertedTimeKeys.insert(id);
                 }
             }
-            if (!firstBackfilled.has_value())
-            {
-                firstBackfilled = columnIndex;
-            }
-            lastBackfilled = columnIndex;
+            WidenRange(progress.rewrittenColumns, columnIndex, columnIndex);
         }
         else if (needsSliceBackfill)
         {
-            if (oldLineCount < mData.Lines().size())
+            if (progress.oldRowCount < mData.Lines().size())
             {
                 const std::span<LogLine> slice(
-                    mData.Lines().data() + oldLineCount, mData.Lines().size() - oldLineCount
+                    mData.Lines().data() + progress.oldRowCount, mData.Lines().size() - progress.oldRowCount
                 );
                 internal::BackfillTimestampColumn(
                     mData.Keys(),
@@ -318,34 +367,28 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             }
         }
     }
+}
 
-    internal::ColumnTypeInference::Changes changes =
-        mInference->ObserveNewRows(mData, mLayout, mColumnKeyIds, oldLineCount);
-    if (const auto &rewritten = changes.rewrittenColumns; rewritten.has_value())
+void LogTable::InferColumnTypes(BatchInProgress &progress)
+{
+    progress.changes = mInference->ObserveNewRows(mData, mLayout, mColumnKeyIds, progress.oldRowCount);
+    if (const auto &rewritten = progress.changes.rewrittenColumns; rewritten.has_value())
     {
-        firstBackfilled = std::min(firstBackfilled.value_or(rewritten->first), rewritten->first);
-        lastBackfilled = std::max(lastBackfilled.value_or(rewritten->second), rewritten->second);
+        WidenRange(progress.rewrittenColumns, rewritten->first, rewritten->second);
     }
+}
 
-    result.rowsAdded = mData.Lines().size() - oldRowCount;
-    result.columnsAdded = mLayout.Columns().size() - oldColumnCount;
-    if (firstBackfilled.has_value())
-    {
-        result.backfilledColumns = std::make_pair(*firstBackfilled, *lastBackfilled);
-    }
-    for (ParseError &error : changes.errors)
-    {
-        result.errors.push_back(std::move(error));
-    }
+void LogTable::BuildEnumEvents(BatchInProgress &progress, AppendBatchResult &result) const
+{
+    const auto &columnsAfter = mLayout.Columns();
 
     // Level values exist only if a dictionary was erased, and an erase is always recorded in the demoted keys.
-    const bool anyDemotion = !changes.demoted.empty();
-    const auto &columnsAfter = mLayout.Columns();
+    const bool anyDemotion = !progress.changes.demoted.empty();
 
     // Columns that were enumerations before the batch, in index order. Dictionaries stay at their address until they
     // are erased, so the recorded pointer is looked up again only when the batch demoted a column.
     std::vector<size_t> demotedColumns;
-    for (const EnumColumnSnapshot &entry : enumSnapshot)
+    for (const EnumColumnSnapshot &entry : mEnumSnapshot)
     {
         const EnumDictionary *dictionary = anyDemotion ? mData.EnumDictionaries().Find(entry.key) : entry.dictionary;
         if (dictionary == nullptr)
@@ -353,8 +396,8 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             EnumColumnEvent event{.column = entry.column, .change = EnumColumnChange::Demoted};
             if (entry.typeBefore == ColumnType::Level)
             {
-                if (const auto values = changes.levelValuesBeforeDemotion.find(entry.key);
-                    values != changes.levelValuesBeforeDemotion.end())
+                if (const auto values = progress.changes.levelValuesBeforeDemotion.find(entry.key);
+                    values != progress.changes.levelValuesBeforeDemotion.end())
                 {
                     event.levelValuesBeforeDemotion = std::move(values->second);
                 }
@@ -376,7 +419,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
     }
 
     // A column that was promoted and demoted within the batch is invisible to the snapshot.
-    for (const KeyId key : changes.demoted)
+    for (const KeyId key : progress.changes.demoted)
     {
         const std::optional<size_t> columnIndex = FindColumnIndexByKey(key);
         if (!columnIndex.has_value() || std::ranges::contains(demotedColumns, *columnIndex))
@@ -395,7 +438,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
              ++columnIndex)
         {
             if (!IsEnumLike(columnsAfter[columnIndex].type) ||
-                std::ranges::any_of(enumSnapshot, [columnIndex](const EnumColumnSnapshot &entry) {
+                std::ranges::any_of(mEnumSnapshot, [columnIndex](const EnumColumnSnapshot &entry) {
                     return entry.column == columnIndex;
                 }))
             {
@@ -406,24 +449,27 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
             );
         }
     }
+}
 
-    for (size_t columnIndex = std::max<size_t>(oldColumnCount, 1); columnIndex < columnsAfter.size(); ++columnIndex)
+void LogTable::PlanColumnPlacements(const BatchInProgress &progress, AppendBatchResult &result) const
+{
+    const auto &columns = mLayout.Columns();
+    for (size_t columnIndex = std::max<size_t>(progress.oldColumnCount, 1); columnIndex < columns.size(); ++columnIndex)
     {
-        const Column &column = columnsAfter[columnIndex];
+        const Column &column = columns[columnIndex];
         if (column.type != ColumnType::Time || column.keys.empty())
         {
             continue;
         }
         result.placements.push_back({.kind = ColumnPlacement::Kind::TimeToFront, .column = columnIndex});
     }
-    for (const KeyId key : changes.newLevelColumns)
+    for (const KeyId key : progress.changes.newLevelColumns)
     {
         if (const std::optional<size_t> columnIndex = FindColumnIndexByKey(key); columnIndex.has_value())
         {
             result.placements.push_back({.kind = ColumnPlacement::Kind::LevelToCanonicalSlot, .column = *columnIndex});
         }
     }
-    return result;
 }
 
 LogTable::AppendBatchPreview LogTable::PreviewAppend(const RowBatch &batch) const
