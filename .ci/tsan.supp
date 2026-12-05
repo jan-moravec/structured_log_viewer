@@ -24,3 +24,8 @@ race:QtPrivate::QCallableObject<QtStreamingLogSink::*
 # the two through its own futex-based mutex and reference count, which TSan cannot see because Qt is not instrumented.
 # Our code never uses QWaitCondition directly, so this only hides reports inside Qt. See issue #114.
 race:QWaitCondition::~QWaitCondition
+
+# A QFuture posts a copy of its call-out event from the pool thread, and the GUI thread deletes it after dispatching it.
+# Qt's event queue mutex orders the two, which TSan cannot see because Qt is not instrumented. The allocation happens in
+# Qt's clone of the event, so this only hides reports inside Qt. Seen in apptest_cli_session_roundtrip; see issue #114.
+race:QFutureCallOutEvent::clone
