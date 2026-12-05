@@ -455,6 +455,56 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
     }
 }
 
+TEST_CASE("The append report of an enumeration column that becomes a Level column", "[append_report][events]")
+{
+    Stream stream("append_report_enum_to_level");
+    const auto rowsOf = [](std::vector<std::string> levels, size_t first) {
+        return [levels = std::move(levels), first](KeyIndex &keys, LineSource &source) {
+            std::vector<Fields> rows;
+            rows.reserve(levels.size());
+            for (const std::string &level : levels)
+            {
+                rows.push_back({{"msg", std::string("m")}, {"extra", std::string("e")}, {"level", level}});
+            }
+            return MakeBatch(keys, source, rows, first);
+        };
+    };
+    std::vector<Described> steps;
+    // One unrecognized value keeps the column a plain enumeration until enough recognized values outweigh it.
+    steps.push_back(stream.Append(rowsOf({"custom", "custom"}, 1)));
+    steps.push_back(stream.Append(rowsOf({"info", "warn", "error", "debug"}, 3)));
+    steps.push_back(stream.Finalize());
+
+    const std::vector<Described> expected{
+        {"Promoted 0 backfill", "Promoted 1 backfill", "Promoted 2 backfill"},
+        {"Promoted 2", "move 2->1"},
+        {},
+    };
+    CHECK(steps == expected);
+    CHECK(stream.Table().Layout().Columns()[1].type == ColumnType::Level);
+}
+
+TEST_CASE("A replaced layout makes detection decide a column again", "[append_report][types]")
+{
+    Stream stream("append_report_replaced_layout");
+    static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
+        std::vector<Fields> rows;
+        rows.reserve(8);
+        for (int i = 0; i < 8; ++i)
+        {
+            const LogValue value = i % 2 == 0 ? LogValue{true} : LogValue{int64_t{1}};
+            rows.push_back({{"flag", value}});
+        }
+        return MakeBatch(keys, source, rows, 1);
+    }));
+    LogTable &table = stream.Table();
+    REQUIRE(table.Layout().Columns()[0].type == ColumnType::Any);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    table.SetLayout(ColumnLayout(table.Layout().Columns()));
+    CHECK(table.IsAwaitingDetection(0));
+}
+
 TEST_CASE("ResolvePlacement gives nothing for a missing or already placed column", "[append_report][placement]")
 {
     Stream stream("append_report_placement");
