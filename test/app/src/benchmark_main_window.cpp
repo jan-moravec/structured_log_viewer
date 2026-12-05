@@ -332,7 +332,7 @@ private slots:
 
         // Lib-level gate on the level path. Comparing rows of a level
         // column dispatches to `CompareLevel`, which calls
-        // `GetLevelForRow` per side --
+        // `LevelAt` per side --
         // an extra `Keys().Find` + `unordered_map::find` per compare
         // on top of the enum sibling's array-indexed rank read. The
         // lib sibling in `benchmark_row_filter.cpp` (multi-sample

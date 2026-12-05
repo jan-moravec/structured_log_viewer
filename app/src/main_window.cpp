@@ -429,9 +429,10 @@ QString FilterValidationReasonString(FilterValidationReason reason)
 
 // Validate saved leaves before load or editing; nullopt means valid.
 std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
-    const loglib::FilterCondition &filter, const std::vector<loglib::Column> &columns
+    const loglib::FilterCondition &filter, const loglib::LogTable &table
 )
 {
+    const std::vector<loglib::Column> &columns = table.Layout().Columns();
     using LeafType = loglib::FilterCondition::Type;
     using ColumnType = loglib::ColumnType;
 
@@ -458,7 +459,7 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     const bool isEnumLikeColumn = column.type == ColumnType::Enumeration || column.type == ColumnType::Level;
     // A saved configuration holds the type of a column only when the user chose it. A column still waiting for the
     // detector has no type yet, so a filter that needs one is kept, and it takes effect when the type is known.
-    const bool awaitsDetection = column.type == ColumnType::Any && column.autoDetect;
+    const bool awaitsDetection = table.IsAwaitingDetection(*resolvedColumn);
     const bool typesMatch = (awaitsDetection && filter.type != LeafType::Time) ||
                             (filter.type == LeafType::Time && column.type == ColumnType::Time) ||
                             (filter.type == LeafType::Enumeration && isEnumLikeColumn) ||
@@ -3763,9 +3764,8 @@ void MainWindow::NewSession()
     // Wipe the columns and re-emit `beginResetModel` /
     // `endResetModel` so the header collapses to zero sections.
     // The double reset (rows then header) is intentional.
-    mModel->MutableLayout().Reset();
     mSession->MutableView() = loglib::SessionView{};
-    mModel->NotifyConfigurationReplaced();
+    mModel->ReplaceLayout(loglib::ColumnLayout{});
 
     // Anchors are session-scoped. Clear after the model reset so
     // the resulting refresh runs against the empty row set.
@@ -3883,8 +3883,6 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
         mTableView->sortByColumn(-1, Qt::AscendingOrder);
 
-        mModel->MutableLayout().SetColumns(std::move(loaded.columns));
-        ShowConfigurationWarnings(mSession, file);
         mSession->MutableView() = std::move(loaded.view);
         // Session boundary: drop the previous session's recents
         // pin so a later AutoSave cannot rewrite an unrelated
@@ -3894,7 +3892,8 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         // re-initialises the header and
         // pulls the loaded `visible` flags via the wired
         // `modelReset -> ApplyColumnVisibility` connect.
-        mModel->NotifyConfigurationReplaced();
+        mModel->ReplaceLayout(loglib::ColumnLayout(std::move(loaded.columns)));
+        ShowConfigurationWarnings(mSession, file);
 
         // Restore the persisted sort *before* RebuildFiltersFromConfiguration,
         // because that helper re-mirrors session state and would
@@ -5194,10 +5193,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
             anchor.pathKey = pathKey;
         }
 
-        model->MutableLayout().SetColumns(std::move(embedded.columns));
-        ShowConfigurationWarnings(origin, origin->DecompressionOriginalPath());
         origin->MutableView() = std::move(embedded.view);
-        model->NotifyConfigurationReplaced();
+        model->ReplaceLayout(loglib::ColumnLayout(std::move(embedded.columns)));
+        ShowConfigurationWarnings(origin, origin->DecompressionOriginalPath());
         origin->SetPendingApplySortFromConfig(true);
         if (anchors != nullptr)
         {
@@ -10006,7 +10004,7 @@ void MainWindow::ShowConfigurationWarnings(LogSession *session, const QString &c
     {
         return;
     }
-    const std::vector<std::string> warnings = session->Model()->MutableLayout().TakeWarnings();
+    const std::vector<std::string> warnings = session->Model()->Table().TakeLayoutWarnings();
     if (warnings.empty())
     {
         return;
@@ -10075,13 +10073,12 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         SetConfigurationUiEnabled(true);
         UpdateStreamToolbarVisibility();
         UpdateStreamingStatus();
-        mModel->MutableLayout().SetColumns(std::move(parsed.columns));
-        ShowConfigurationWarnings(mSession, configPath);
         mSession->MutableView() = std::move(parsed.view);
         // Replacing the columns does not emit a model signal; the
         // reset re-initialises the header section count and the
         // wired `modelReset` slot pushes the loaded `visible` flags.
-        mModel->NotifyConfigurationReplaced();
+        mModel->ReplaceLayout(loglib::ColumnLayout(std::move(parsed.columns)));
+        ShowConfigurationWarnings(mSession, configPath);
         UpdateUi();
 
         // Restore the persisted sort *before*
@@ -10246,11 +10243,10 @@ void MainWindow::RebuildFiltersFromConfiguration(LogSession *session)
     mLastDroppedFilterCountForTest = 0;
 #endif
 
-    const auto &columns = model->Layout().Columns();
     std::vector<FilterValidationFailure> dropped;
     for (const auto &saved : loadedFilters)
     {
-        if (auto failure = ValidateFilterAgainstColumns(saved, columns))
+        if (auto failure = ValidateFilterAgainstColumns(saved, model->Table()))
         {
             dropped.push_back(std::move(*failure));
             continue;
@@ -10587,8 +10583,7 @@ void MainWindow::AddFilter(
     std::optional<loglib::FilterCondition> resolvedFilter = filter;
     if (resolvedFilter.has_value())
     {
-        const auto &columns = mModel->Layout().Columns();
-        if (auto failure = ValidateFilterAgainstColumns(*resolvedFilter, columns))
+        if (auto failure = ValidateFilterAgainstColumns(*resolvedFilter, mModel->Table()))
         {
             switch (failure->reason)
             {
@@ -10868,8 +10863,8 @@ void MainWindow::ApplyAdvancedFilterResult(loglib::FilterExpression result)
     // (e.g. `level:error` as String vs. an Enumeration column) --
     // those need to stay Advanced so the next load doesn't drop
     // them as a column-type mismatch.
-    const auto isSimpleRepresentable = [&columns](const loglib::FilterCondition &rule) {
-        return !ValidateFilterAgainstColumns(rule, columns).has_value();
+    const auto isSimpleRepresentable = [this](const loglib::FilterCondition &rule) {
+        return !ValidateFilterAgainstColumns(rule, mModel->Table()).has_value();
     };
 
     // The query parser records exactly one key on each leaf (the
@@ -12471,7 +12466,7 @@ void MainWindow::SetColumnVisible(int logicalIndex, bool visible)
     {
         return;
     }
-    mModel->MutableLayout().SetColumnVisible(static_cast<size_t>(logicalIndex), visible);
+    mModel->Table().SetColumnVisible(static_cast<size_t>(logicalIndex), visible);
     QHeaderView *header = mTableView->horizontalHeader();
     if (header == nullptr)
     {

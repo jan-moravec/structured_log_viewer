@@ -352,10 +352,11 @@ private slots:
     static void TestMirrorSortToConfigurationRoundTripsProxyState()
     {
         // The sort mirror reads `FilterProxy()->SortColumn()` /
-        // `SortOrder()` and writes them into
-        // `Model()->MutableLayout()`.
+        // `SortOrder()` and writes them into the session view.
         LogSession session;
-        session.Model()->MutableLayout().AppendKeys({"a", "b", "c"});
+        loglib::ColumnLayout layout;
+        layout.AppendKeys({"a", "b", "c"});
+        session.Model()->ReplaceLayout(std::move(layout));
 
         session.FilterProxy()->sort(2, Qt::DescendingOrder);
         session.MirrorSortToConfiguration();
@@ -411,7 +412,7 @@ private slots:
     {
         // The anchor mirror reads `Anchors()->Entries()` (which drops
         // runtime-only anchors with empty locators) and writes them
-        // to `Model()->MutableLayout().SetAnchors(...)`.
+        // to the session view.
         LogSession session;
 
         const AnchorManager::Key persistedKey{.locator = "log-a", .lineId = 42};
@@ -1803,7 +1804,7 @@ private slots:
                 .type = loglib::ColumnType::String,
             }
         );
-        session.Model()->MutableLayout().SetColumns(cfg.columns);
+        session.Model()->ReplaceLayout(loglib::ColumnLayout(cfg.columns));
 
         // Single-key column lookup.
         QCOMPARE(session.FindColumnIndexByKeys({std::string{"ts"}}), 0);
@@ -1848,7 +1849,7 @@ private slots:
                 .type = loglib::ColumnType::Time,
             }
         );
-        session.Model()->MutableLayout().SetColumns(cfg.columns);
+        session.Model()->ReplaceLayout(loglib::ColumnLayout(cfg.columns));
         QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(0, 0), -1);
     }
 

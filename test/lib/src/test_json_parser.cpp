@@ -871,7 +871,7 @@ TEST_CASE(
     // whose value at the column's key is a parseable ISO-8601 string must
     // come out of the parser already promoted to TimeStamp. The whole-data
     // ParseTimestamps pass is thus redundant for these keys, which backs the
-    // truthful LogData::MarkTimestampsParsed() flag set by BeginStreaming.
+    // truthful LogData::MarkTimestampsParsed() flag set by AddSource.
     using namespace loglib;
 
     InitializeTimezoneData();

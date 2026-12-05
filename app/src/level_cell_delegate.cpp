@@ -128,9 +128,9 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
         return;
     }
 
-    // `GetDisplayLevelForRow` so an unmapped value surfaces as
+    // `LevelOrUnknownAt` so an unmapped value surfaces as
     // `Unknown` (generic glyph). nullopt = truly blank cell.
-    const auto level = logModel->Table().GetDisplayLevelForRow(
+    const auto level = logModel->Table().LevelOrUnknownAt(
         static_cast<size_t>(sourceIndex.row()), static_cast<size_t>(sourceIndex.column())
     );
     if (!level.has_value())

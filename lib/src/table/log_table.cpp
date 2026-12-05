@@ -84,34 +84,16 @@ void AppendWithFmt(std::string &out, std::size_t start, const std::string &forma
     }
 }
 
-/** Whether a time format prints, by the same rule that FormatLogValue applies to a Time cell. */
-bool TimeFormatPrints(const std::string &format)
-{
-    try
-    {
-        static_cast<void>(TimeZoneContext{}.Format(TimeStamp{}, format));
-        return true;
-    }
-    catch (const std::exception &)
-    {
-        return false;
-    }
-}
-
 } // namespace
 
 LogTable::LogTable()
     : mEnum(std::make_unique<internal::EnumInference>())
 {
-    mLayout.SetTimeFormatCheck(TimeFormatPrints);
 }
 
 LogTable::LogTable(ColumnLayout layout)
     : mLayout(std::move(layout)), mEnum(std::make_unique<internal::EnumInference>())
 {
-    mLayout.SetTimeFormatCheck(TimeFormatPrints);
-    // Checks the Time formats, which the layout could not check before it had the check.
-    mLayout.SetColumns(std::vector<Column>(mLayout.Columns()));
 }
 
 LogTable::LogTable(LogTable &&other) noexcept = default;
@@ -130,45 +112,41 @@ void LogTable::Reset()
     mEnum->RefreshSnapshot(mData, mLayout);
 }
 
-void LogTable::OnConfigurationReloaded()
+void LogTable::SetLayout(ColumnLayout layout)
 {
+    mLayout = std::move(layout);
+    mEnum->ForgetAllDecisions();
     RefreshColumnKeyIds();
     mEnum->RefreshSnapshot(mData, mLayout);
 }
 
-void LogTable::BeginStreaming(std::unique_ptr<LineSource> source)
-{
-    mEnum->BeginStreaming();
-    mLiveSource = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
-    if (!mReferenceTimeFixed)
-    {
-        mReferenceTime = ReadClock();
-    }
-
-    if (source)
-    {
-        std::vector<LogLine> noLines;
-        mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
-    }
-    else
-    {
-        mData = LogData{};
-    }
-
-    mTableConvertedTimeKeys.clear();
-    mEnum->RefreshSnapshot(mData, mLayout);
-    RefreshColumnKeyIds();
-}
-
-void LogTable::AppendStreaming(std::unique_ptr<LineSource> source)
+void LogTable::AddSource(std::unique_ptr<LineSource> source)
 {
     assert(source != nullptr);
     if (source == nullptr)
     {
         return;
     }
+    const bool live = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
+    if (!mData.Sources().empty())
+    {
+        // A stream that follows a loaded file, such as its tail, makes the table live from here on.
+        mLiveSource = mLiveSource || live;
+        mData.AddSource(std::move(source));
+        return;
+    }
 
-    mData.AddSource(std::move(source));
+    mEnum->Clear();
+    mLiveSource = live;
+    if (!mTimeSettings.referenceTime.has_value())
+    {
+        mReferenceTime = ReadClock();
+    }
+    std::vector<LogLine> noLines;
+    mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
+    mTableConvertedTimeKeys.clear();
+    mEnum->RefreshSnapshot(mData, mLayout);
+    RefreshColumnKeyIds();
 }
 
 namespace
@@ -183,7 +161,7 @@ bool IsEnumLike(ColumnType type) noexcept
 
 LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
 {
-    if (mLiveSource && !mReferenceTimeFixed)
+    if (mLiveSource && !mTimeSettings.referenceTime.has_value())
     {
         mReferenceTime = ReadClock();
     }
@@ -310,7 +288,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
                 mData.Keys(),
                 column,
                 std::span<LogLine>(mData.Lines()),
-                mDefaultSourceTimeZone,
+                mTimeSettings.defaultSourceZone,
                 mReferenceTime,
                 internal::BackfillErrors::Discard
             );
@@ -338,7 +316,7 @@ LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
                     mData.Keys(),
                     column,
                     slice,
-                    mDefaultSourceTimeZone,
+                    mTimeSettings.defaultSourceZone,
                     mReferenceTime,
                     internal::BackfillErrors::Discard
                 );
@@ -553,7 +531,7 @@ std::string LogTable::GetFormattedValue(size_t row, size_t column) const
     return std::string{};
 }
 
-std::string_view LogTable::GetValueOrFormatted(size_t row, size_t column, std::string &buffer) const
+std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer) const
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
@@ -690,45 +668,33 @@ const KeyIndex &LogTable::Keys() const
     return mData.Keys();
 }
 
-void LogTable::SetDisplayTimeZone(TimeZoneContext timeZone)
+void LogTable::SetTimeSettings(TableTimeSettings settings)
 {
-    mDisplayTimeZone = std::move(timeZone);
+    mTimeSettings = std::move(settings);
+    if (mTimeSettings.referenceTime.has_value())
+    {
+        mReferenceTime = *mTimeSettings.referenceTime;
+    }
+    else if (mData.Sources().empty())
+    {
+        // A loaded file keeps the "now" it was converted with.
+        mReferenceTime = ReadClock();
+    }
 }
 
-const TimeZoneContext &LogTable::DisplayTimeZone() const noexcept
+const TableTimeSettings &LogTable::TimeSettings() const noexcept
 {
-    return mDisplayTimeZone;
+    return mTimeSettings;
 }
 
-void LogTable::SetDefaultSourceTimeZone(TimeZoneContext timeZone)
+std::chrono::system_clock::time_point LogTable::CurrentReferenceTime() const noexcept
 {
-    mDefaultSourceTimeZone = std::move(timeZone);
-}
-
-const TimeZoneContext &LogTable::DefaultSourceTimeZone() const noexcept
-{
-    return mDefaultSourceTimeZone;
-}
-
-void LogTable::SetClock(std::function<std::chrono::system_clock::time_point()> clock)
-{
-    mClock = std::move(clock);
+    return mReferenceTime;
 }
 
 std::chrono::system_clock::time_point LogTable::ReadClock() const
 {
-    return mClock ? mClock() : std::chrono::system_clock::now();
-}
-
-void LogTable::SetReferenceTime(std::chrono::system_clock::time_point referenceTime) noexcept
-{
-    mReferenceTime = referenceTime;
-    mReferenceTimeFixed = true;
-}
-
-std::chrono::system_clock::time_point LogTable::ReferenceTime() const noexcept
-{
-    return mReferenceTime;
+    return mTimeSettings.clock ? mTimeSettings.clock() : std::chrono::system_clock::now();
 }
 
 const ColumnLayout &LogTable::Layout() const
@@ -736,9 +702,19 @@ const ColumnLayout &LogTable::Layout() const
     return mLayout;
 }
 
-ColumnLayout &LogTable::Layout()
+void LogTable::SetColumnHeader(size_t columnIndex, std::string header)
 {
-    return mLayout;
+    mLayout.SetColumnHeader(columnIndex, std::move(header));
+}
+
+void LogTable::SetColumnVisible(size_t columnIndex, bool visible)
+{
+    mLayout.SetColumnVisible(columnIndex, visible);
+}
+
+std::vector<std::string> LogTable::TakeLayoutWarnings()
+{
+    return mLayout.TakeWarnings();
 }
 
 void LogTable::RefreshColumnKeyIds()
@@ -817,7 +793,7 @@ LogTable::EnumColumnLookup LogTable::ResolveEnumColumn(size_t columnIndex) const
     return {.canonicalKey = canonicalKey, .dictionary = mData.EnumDictionaries().Find(canonicalKey)};
 }
 
-LogTable::ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
+ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
 {
     const auto &columns = mLayout.Columns();
     if (columnIndex >= columns.size())
@@ -827,14 +803,20 @@ LogTable::ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex)
     return loglib::ComputeColumnTypeHealth(mData.Lines(), mData.Keys(), columns[columnIndex]);
 }
 
-ColumnType LogTable::RescanColumnForAutoDetection(size_t columnIndex)
+bool LogTable::IsAwaitingDetection(size_t columnIndex) const noexcept
 {
-    return mEnum->RescanColumn(mData, mLayout, mColumnKeyIds, columnIndex);
+    const auto &columns = mLayout.Columns();
+    if (columnIndex >= columns.size())
+    {
+        return false;
+    }
+    const Column &column = columns[columnIndex];
+    return column.type == ColumnType::Any && column.autoDetect && !mEnum->IsDecided(mData.Keys(), column);
 }
 
-LogTable::FinalizeResult LogTable::FinalizeAutoDetection()
+LogTable::FinishTypeDetectionResult LogTable::FinishTypeDetection()
 {
-    FinalizeResult result;
+    FinishTypeDetectionResult result;
     (void)mEnum->TakeDemotedLevelValues();
 
     std::vector<ColumnType> typesBefore;
@@ -886,7 +868,24 @@ LogTable::FinalizeResult LogTable::FinalizeAutoDetection()
     return result;
 }
 
-void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousType)
+ColumnType LogTable::SetColumnType(size_t columnIndex, ColumnType type, bool autoDetect)
+{
+    if (columnIndex >= mLayout.Columns().size())
+    {
+        return ColumnType::Any;
+    }
+    const ColumnType previousType = mLayout.Columns()[columnIndex].type;
+    mLayout.SetColumnType(columnIndex, type);
+    mLayout.SetColumnAutoDetect(columnIndex, autoDetect);
+    ConvertColumn(columnIndex, previousType);
+    if (type == ColumnType::Any && autoDetect)
+    {
+        mEnum->RescanColumn(mData, mLayout, mColumnKeyIds, columnIndex);
+    }
+    return mLayout.Columns()[columnIndex].type;
+}
+
+void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
 {
     const auto &columns = mLayout.Columns();
     if (columnIndex >= columns.size())
@@ -897,6 +896,7 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
 
     {
         const auto col = snapshot();
+        mEnum->ForgetDecision(mData.Keys(), col);
         if (!col.keys.empty())
         {
             const KeyId canonical = mData.Keys().Find(col.keys.front());
@@ -914,7 +914,10 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
     {
     case ColumnType::Time:
     {
-        if (column.printFormat.empty())
+        // Encoded cells hold no text to convert.
+        DropDictionary(columnIndex);
+        // The print format of any other type is an fmt format, which a time format would print as literal text.
+        if (column.printFormat.empty() || previousType != ColumnType::Time)
         {
             mLayout.SetColumnPrintFormat(columnIndex, "%F %H:%M:%S");
         }
@@ -926,7 +929,7 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
             mData.Keys(),
             mLayout.Columns()[columnIndex],
             std::span<LogLine>(mData.Lines()),
-            mDefaultSourceTimeZone,
+            mTimeSettings.defaultSourceZone,
             mReferenceTime,
             internal::BackfillErrors::Discard
         );
@@ -976,26 +979,32 @@ void LogTable::OnUserChangedColumnType(size_t columnIndex, ColumnType previousTy
             mLayout.SetColumnParseFormats(columnIndex, {});
         }
 
-        if (column.keys.empty())
-        {
-            break;
-        }
-        const KeyId canonical = mData.Keys().Find(column.keys.front());
-        if (canonical == INVALID_KEY_ID)
-        {
-            break;
-        }
-        if (mData.EnumDictionaries().Find(canonical) != nullptr)
-        {
-            const auto targetType = column.type;
-            mLayout.SetColumnType(columnIndex, ColumnType::Enumeration);
-            mEnum->DemoteColumnFromEnum(mData, mLayout, columnIndex, /*recordForBatch=*/false);
-            mLayout.SetColumnType(columnIndex, targetType);
-        }
-        mEnum->EraseHealthAndLevelCache(canonical);
+        DropDictionary(columnIndex);
         break;
     }
     }
+}
+
+void LogTable::DropDictionary(size_t columnIndex)
+{
+    const Column &column = mLayout.Columns()[columnIndex];
+    if (column.keys.empty())
+    {
+        return;
+    }
+    const KeyId canonical = mData.Keys().Find(column.keys.front());
+    if (canonical == INVALID_KEY_ID)
+    {
+        return;
+    }
+    if (mData.EnumDictionaries().Find(canonical) != nullptr)
+    {
+        const ColumnType targetType = column.type;
+        mLayout.SetColumnType(columnIndex, ColumnType::Enumeration);
+        mEnum->DemoteColumnFromEnum(mData, mLayout, columnIndex, /*recordForBatch=*/false);
+        mLayout.SetColumnType(columnIndex, targetType);
+    }
+    mEnum->EraseHealthAndLevelCache(canonical);
 }
 
 std::optional<ColumnMove> LogTable::ResolvePlacement(const ColumnPlacement &placement) const
@@ -1060,9 +1069,9 @@ std::optional<size_t> LogTable::FindColumnIndexByKey(KeyId kid) const noexcept
     return std::nullopt;
 }
 
-std::optional<LogLevel> LogTable::GetLevelForRow(size_t row, size_t columnIndex) const noexcept
+std::optional<LogLevel> LogTable::LevelAt(size_t row, size_t columnIndex) const noexcept
 {
-    const auto level = GetDisplayLevelForRow(row, columnIndex);
+    const auto level = LevelOrUnknownAt(row, columnIndex);
     if (!level.has_value() || *level == LogLevel::Unknown)
     {
         return std::nullopt;
@@ -1070,7 +1079,7 @@ std::optional<LogLevel> LogTable::GetLevelForRow(size_t row, size_t columnIndex)
     return level;
 }
 
-std::optional<LogLevel> LogTable::GetDisplayLevelForRow(size_t row, size_t columnIndex) const noexcept
+std::optional<LogLevel> LogTable::LevelOrUnknownAt(size_t row, size_t columnIndex) const noexcept
 {
     const auto *ranks = mEnum->LevelRankCache(mData, mLayout, columnIndex);
     if (ranks == nullptr)
@@ -1147,11 +1156,11 @@ void LogTable::AppendFormattedValue(std::string &out, const std::string &format,
             {
                 try
                 {
-                    mDisplayTimeZone.AppendFormatted(out, arg, format);
+                    mTimeSettings.displayZone.AppendFormatted(out, arg, format);
                 }
                 catch (const std::exception &)
                 {
-                    mDisplayTimeZone.AppendFormatted(out, arg, "%F %T");
+                    mTimeSettings.displayZone.AppendFormatted(out, arg, "%F %T");
                 }
             }
             else if constexpr (std::is_same_v<T, std::monostate>)

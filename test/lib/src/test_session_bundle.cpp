@@ -168,7 +168,7 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
             loglib::ParseIntoTable(table, std::move(opened.source), format, loglib::ParserOptionsFor(table));
         REQUIRE(outcome.errors.empty());
     }
-    loglib::FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     return table;
 }
 

@@ -34,7 +34,7 @@ const std::vector<TypeChoice> &TypeChoices()
 {
     static const std::vector<TypeChoice> TYPE_CHOICES = {
         {.label = QStringLiteral("Auto-detect"), .type = loglib::ColumnType::Any, .autoDetect = true},
-        {.label = QStringLiteral("Any (treat as string)"), .type = loglib::ColumnType::Any, .autoDetect = false},
+        {.label = QStringLiteral("Any value (no type check)"), .type = loglib::ColumnType::Any, .autoDetect = false},
         {.label = QStringLiteral("String"), .type = loglib::ColumnType::String, .autoDetect = false},
         {.label = QStringLiteral("Boolean"), .type = loglib::ColumnType::Boolean, .autoDetect = false},
         {.label = QStringLiteral("Integer"), .type = loglib::ColumnType::Integer, .autoDetect = false},
@@ -86,7 +86,7 @@ QString FormatKeys(const std::vector<std::string> &keys)
     return out.join(QStringLiteral(", "));
 }
 
-QString FormatHealthLine(const std::optional<loglib::LogTable::ColumnTypeHealth> &health)
+QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health)
 {
     if (!health.has_value())
     {
@@ -216,11 +216,11 @@ void ColumnEditor::WriteBack()
     }
     const auto &choice = choices[static_cast<size_t>(comboIndex)];
 
-    auto &manager = mModel->MutableLayout();
+    loglib::LogTable &table = mModel->Table();
     const auto idx = static_cast<size_t>(mColumnIndex);
 
-    manager.SetColumnHeader(idx, mHeaderEdit->text().toStdString());
-    manager.SetColumnVisible(idx, mVisibleCheck->isChecked());
+    table.SetColumnHeader(idx, mHeaderEdit->text().toStdString());
+    table.SetColumnVisible(idx, mVisibleCheck->isChecked());
 
     // Only run the type edit when the combo selection actually
     // changed: an untouched auto-promoted column would otherwise

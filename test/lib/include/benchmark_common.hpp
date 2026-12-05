@@ -441,8 +441,7 @@ inline StreamingRunResult RunStreamingFlow(
     {
         loglib::LogTable table{loglib::ColumnLayout(configuration->columns)};
         // The benchmarks measure parsing in the machine's zone, as the application does.
-        table.SetDisplayTimeZone(TestTimeZone());
-        table.SetDefaultSourceTimeZone(TestTimeZone());
+        table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
 
         // Mirror MainWindow::OpenJsonStreaming: the parser borrows the
         // same FileLineSource the table owns, so the delivery stage's offsets and
@@ -451,14 +450,14 @@ inline StreamingRunResult RunStreamingFlow(
         // structural bytes.
         auto sourceForTable = std::make_unique<loglib::FileLineSource>(logPath);
         loglib::FileLineSource *parseSource = sourceForTable.get();
-        table.BeginStreaming(std::move(sourceForTable));
+        table.AddSource(std::move(sourceForTable));
 
         StreamSink sink;
         sink.table = &table;
 
         loglib::ParserOptions opts;
         opts.columns = configuration->columns;
-        opts.defaultSourceTimeZone = table.DefaultSourceTimeZone();
+        opts.defaultSourceTimeZone = table.TimeSettings().defaultSourceZone;
 
         parserStream(*parseSource, sink, opts);
 

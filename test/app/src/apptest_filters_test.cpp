@@ -194,8 +194,8 @@ private slots:
         {
             const auto model = RunStaticLoadInModel(testCase.path, testCase.format);
             loglib::LoadOptions loadOptions;
-            loadOptions.displayTimeZone = model->Table().DisplayTimeZone();
-            loadOptions.defaultSourceTimeZone = model->Table().DefaultSourceTimeZone();
+            loadOptions.displayTimeZone = model->Table().TimeSettings().displayZone;
+            loadOptions.defaultSourceTimeZone = model->Table().TimeSettings().defaultSourceZone;
             const loglib::LoadResult loaded = loglib::LoadFile(logapp::QStringToFsPath(testCase.path), loadOptions);
             const loglib::LogTable &fromModel = model->Table();
             const loglib::LogTable &fromLibrary = loaded.table;
@@ -1264,7 +1264,7 @@ private slots:
     // that typing into the search box prunes the visible item count.
     void TestFilterEditorPickerSearchFiltersVisibleCount()
     {
-        // Past `STREAM_PROMOTION_MIN_ROWS` (2) and under the 64-value cap.
+        // Past `ENUM_PROMOTION_MIN_ROWS` (2) and under the 64-value cap.
         const QStringList levels{
             QStringLiteral("info"),
             QStringLiteral("warn"),
@@ -1846,8 +1846,8 @@ private slots:
             QString::fromStdString(newYorkModel.TimeZone().FormatDateTime(stamp)),
             QStringLiteral("2024-04-28 06:00:02.000")
         );
-        QCOMPARE(tokyoModel.Table().DisplayTimeZone().IanaName(), std::string_view{"Asia/Tokyo"});
-        QCOMPARE(newYorkModel.Table().DisplayTimeZone().IanaName(), std::string_view{"America/New_York"});
+        QCOMPARE(tokyoModel.Table().TimeSettings().displayZone.IanaName(), std::string_view{"Asia/Tokyo"});
+        QCOMPARE(newYorkModel.Table().TimeSettings().displayZone.IanaName(), std::string_view{"America/New_York"});
     }
 
     void TestFilterEditorTimeRangeRoundTripsInNonUtcDisplayZone()
@@ -2572,8 +2572,7 @@ private slots:
         QVERIFY2(!funnelOnly.isNull(), "filter-only decoration must be the funnel icon");
         const QImage funnelOnlyImage = funnelOnly.pixmap(16, 16).toImage();
 
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
@@ -4325,8 +4324,7 @@ private slots:
         // Pin `msg` (string-only) to `Integer` to force a
         // type mismatch and re-snapshot health. Same pattern as
         // `TestColumnHealthFlagsMismatchedType`.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
@@ -4407,8 +4405,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "fixture must expose `msg` column");
 
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 

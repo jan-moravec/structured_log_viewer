@@ -69,12 +69,12 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
     file.Write(bytes);
 
     LogTable table;
-    table.Layout().SetColumns(
-        {Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}}
+    table.SetLayout(
+        loglib::ColumnLayout({Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}})
     );
     const ParseOutcome outcome =
         ParseIntoTable(table, file.CreateFileLineSource(), JsonSpec(), ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(outcome.errors.empty());
     REQUIRE(table.RowCount() == 50);
@@ -141,17 +141,16 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             };
 
             LogTable table;
-            table.SetDefaultSourceTimeZone(TestTimeZone());
-            table.SetDisplayTimeZone(TestTimeZone());
+            table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
             auto source = file.CreateFileLineSource();
             FileLineSource &sourceRef = *source;
-            table.BeginStreaming(std::move(source));
+            table.AddSource(std::move(source));
             RecordingSink sink(table);
             ParserOptions options = ParserOptionsFor(table);
             options.threads = threads;
             options.batchSizeBytes = 16 * 1024;
             ParseFile(sourceRef, format, sink, options);
-            FinishLoading(table);
+            table.ApplyPlacements(table.FinishTypeDetection().placements);
 
             REQUIRE(table.RowCount() == ROWS);
             REQUIRE(sink.claims.size() > 3);
@@ -232,13 +231,12 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     }
 
     LogTable table;
-    table.SetDefaultSourceTimeZone(TestTimeZone());
-    table.SetDisplayTimeZone(TestTimeZone());
+    table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
     auto producer = std::make_unique<InMemoryBytesProducer>(bytes, 4096);
     auto source = std::make_unique<StreamLineSource>("memory.log");
     const ParseOutcome outcome =
         ParseIntoTable(table, *producer, std::move(source), JsonSpec(), ParserOptionsFor(table));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(outcome.errors.empty());
     REQUIRE(table.RowCount() == 600);

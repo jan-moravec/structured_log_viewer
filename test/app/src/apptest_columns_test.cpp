@@ -1114,6 +1114,74 @@ private slots:
         model->EndStreaming(false);
     }
 
+    // A column that mixes booleans and numbers is decided as Any. A saved numeric filter on it does not wait for a
+    // type that will never come.
+    void TestSavedNumericFilterDroppedOnMixedColumn()
+    {
+        QStringList lines;
+        lines.reserve(300);
+        for (int i = 0; i < 300; ++i)
+        {
+            lines.append(i % 2 == 0 ? QStringLiteral(R"({"flag": true})") : QStringLiteral(R"({"flag": 1})"));
+        }
+        const TempJsonFile fixture(lines);
+
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
+        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
+        QVERIFY(finishedSpy.isValid());
+
+        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
+        loglib::FileLineSource *fileSourcePtr = fileSource.get();
+        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
+
+        loglib::ParserOptions options;
+        options.stopToken = stopToken;
+        options.threads = 1;
+        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
+        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
+        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
+
+        const int flagCol = ColumnByHeader(*model, QStringLiteral("flag"));
+        QVERIFY2(flagCol >= 0, "flag column must exist");
+        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Any);
+        QVERIFY(!model->Table().IsAwaitingDetection(static_cast<size_t>(flagCol)));
+        const QString tooltip = model->headerData(flagCol, Qt::Horizontal, Qt::ToolTipRole).toString();
+        QVERIFY2(tooltip.contains(QStringLiteral("type: Any (mixed values)")), qPrintable(tooltip));
+
+        loglib::FilterCondition savedFilter;
+        savedFilter.type = loglib::FilterCondition::Type::Number;
+        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
+        savedFilter.filterMinValue = 0.0;
+
+        mWindow->statusBar()->clearMessage();
+        QVERIFY(
+            QMetaObject::invokeMethod(
+                mWindow,
+                "AddFilter",
+                Qt::DirectConnection,
+                Q_ARG(QString, QStringLiteral("saved-number")),
+                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
+            )
+        );
+        QCoreApplication::processEvents();
+
+        const QString message = mWindow->statusBar()->currentMessage();
+        QVERIFY2(
+            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
+            qPrintable(QStringLiteral("expected a type mismatch; got '%1'").arg(message))
+        );
+        QVERIFY(mWindow->Filters().empty());
+
+        for (QWidget *widget : QApplication::topLevelWidgets())
+        {
+            if (auto *editor = qobject_cast<FilterEditor *>(widget))
+            {
+                editor->close();
+            }
+        }
+    }
+
     // A saved string filter against a now-enum column must be dropped at
     // `AddFilter` time, not silently retained as a type-mismatched rule.
     void TestSavedStringFilterDroppedOnNowEnumColumn()
@@ -2946,8 +3014,7 @@ private slots:
 
         // Streaming auto-detected `msg` to `String`; pin it to
         // `Integer` to force a mismatch and re-snapshot health.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
 
         const QSignalSpy healthSpy(model, &LogModel::columnHealthChanged);
         model->RefreshColumnHealth();
@@ -3010,7 +3077,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
 
-        model->MutableLayout().SetColumnHeader(static_cast<size_t>(msgCol), std::string("message"));
+        model->Table().SetColumnHeader(static_cast<size_t>(msgCol), std::string("message"));
         model->NotifyColumnEdited(msgCol);
         QCoreApplication::processEvents();
 
@@ -3264,8 +3331,7 @@ private slots:
         QVERIFY2(button->isHidden(), "Diagnostics button must be hidden when no mismatches are present");
 
         // Force a mismatch by pinning `msg` to Integer.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
         QCoreApplication::processEvents();
 
@@ -3289,8 +3355,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
 
         const ConfigurationDiagnosticsDialog dialog(model);
@@ -3383,8 +3448,7 @@ private slots:
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         // Force `msg` into a mismatch so the dialog paints a warning row.
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
         model->RefreshColumnHealth();
 
         // Snapshot the Light-theme brushes for the `msg` row.
@@ -3831,7 +3895,7 @@ private slots:
     // "Auto-detect", the rescan must promote the column to
     // `Enumeration` (or `Level`, since the alias matches and the
     // dictionary tolerance holds). Validates the integrated
-    // ApplyColumnTypeEdit -> RescanColumnForAutoDetection ->
+    // ApplyColumnTypeEdit -> detection ->
     // PromoteColumnToEnum chain through the actual GUI seam.
     void TestColumnEditorAutoDetectPromotesEnumColumn()
     {
@@ -3841,11 +3905,10 @@ private slots:
 
         // `category` was already promoted by streaming. Demote it
         // to Integer so picking Auto-detect is a real transition.
-        model->MutableLayout().SetColumnType(static_cast<size_t>(categoryCol), loglib::ColumnType::Integer);
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(categoryCol), false);
+        model->Table().SetColumnType(static_cast<size_t>(categoryCol), loglib::ColumnType::Integer, false);
 
         // Pump the model through the same edit path the user would
-        // hit to make sure `OnUserChangedColumnType` is invoked
+        // hit to make sure `SetColumnType` is invoked
         // (which clears dict state) before the rescan runs.
         model->ApplyColumnTypeEdit(categoryCol, loglib::ColumnType::Integer, false);
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(categoryCol)].type, loglib::ColumnType::Integer);
@@ -3860,7 +3923,7 @@ private slots:
         const auto promotedType = model->Layout().Columns()[static_cast<size_t>(categoryCol)].type;
         QVERIFY2(
             promotedType == loglib::ColumnType::Enumeration || promotedType == loglib::ColumnType::Level,
-            "RescanColumnForAutoDetection must promote a small-cardinality column out of Any"
+            "Auto-detect must promote a small-cardinality column out of Any"
         );
     }
 
@@ -4821,7 +4884,7 @@ private slots:
         // The tooltip must catch the new label without any
         // sort / filter event in between.
         auto *model = mWindow->Model();
-        model->MutableLayout().SetColumnHeader(static_cast<size_t>(categoryCol), std::string("renamed-cat"));
+        model->Table().SetColumnHeader(static_cast<size_t>(categoryCol), std::string("renamed-cat"));
         model->NotifyColumnEdited(categoryCol);
         QCoreApplication::processEvents();
 
@@ -4852,7 +4915,8 @@ private slots:
         {
             loglib::ColumnLayout scratch;
             scratch.AppendKeys({"category"});
-            scratch.SetColumnTypePair(0, loglib::ColumnType::Enumeration, false);
+            scratch.SetColumnType(0, loglib::ColumnType::Enumeration);
+            scratch.SetColumnAutoDetect(0, false);
             loglib::SaveConfiguration(
                 loglib::LogConfiguration{.columns = scratch.Columns()}, cfgPath.toStdString(), loglib::SaveScope::Full
             );
@@ -5200,7 +5264,7 @@ private slots:
         };
 
         // Batch 1: one row keeps `mycol` below
-        // STREAM_PROMOTION_MIN_ROWS (== 2), so the column stays a
+        // ENUM_PROMOTION_MIN_ROWS (== 2), so the column stays a
         // candidate (`Type::Any + autoDetect`) and
         // `ResolveEnumDictionary` returns nullptr at filter-install
         // time.

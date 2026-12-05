@@ -16,7 +16,6 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_templates.hpp>
-#include <loglib/table/internal/log_table_test_access.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
 #include <loglib/time/time_zone_context.hpp>
@@ -169,8 +168,8 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
     const LogTable utcTable = makeTable();
     LogTable berlinTable = makeTable();
     LogTable newYorkTable = makeTable();
-    berlinTable.SetDisplayTimeZone(berlin);
-    newYorkTable.SetDisplayTimeZone(newYork);
+    berlinTable.SetTimeSettings({.displayZone = berlin});
+    newYorkTable.SetTimeSettings({.displayZone = newYork});
 
     CHECK(utcTable.GetFormattedValue(0, 0) == "2026-01-15 12:00:00.000");
     CHECK(berlinTable.GetFormattedValue(0, 0) == "2026-01-15 13:00:00.000");
@@ -178,33 +177,32 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
 
     SECTION("A move keeps both zones")
     {
-        berlinTable.SetDefaultSourceTimeZone(newYork);
+        berlinTable.SetTimeSettings({.displayZone = berlin, .defaultSourceZone = newYork});
         LogTable moved(std::move(berlinTable));
-        CHECK(moved.DisplayTimeZone().IanaName() == "Europe/Berlin");
-        CHECK(moved.DefaultSourceTimeZone().IanaName() == "America/New_York");
+        CHECK(moved.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
+        CHECK(moved.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
         CHECK(moved.GetFormattedValue(0, 0) == "2026-01-15 13:00:00.000");
 
         LogTable assigned;
         assigned = std::move(moved);
-        CHECK(assigned.DisplayTimeZone().IanaName() == "Europe/Berlin");
-        CHECK(assigned.DefaultSourceTimeZone().IanaName() == "America/New_York");
+        CHECK(assigned.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
+        CHECK(assigned.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
     }
 
     SECTION("Reset keeps both zones")
     {
         LogTable table = makeTable();
-        table.SetDisplayTimeZone(berlin);
-        table.SetDefaultSourceTimeZone(newYork);
+        table.SetTimeSettings({.displayZone = berlin, .defaultSourceZone = newYork});
         table.Reset();
-        CHECK(table.DisplayTimeZone().IanaName() == "Europe/Berlin");
-        CHECK(table.DefaultSourceTimeZone().IanaName() == "America/New_York");
+        CHECK(table.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
+        CHECK(table.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
     }
 
     SECTION("A new table is UTC until a zone is set")
     {
         const LogTable fresh{};
-        CHECK(fresh.DisplayTimeZone().IanaName() == TimeZoneContext{}.IanaName());
-        CHECK(fresh.DefaultSourceTimeZone().IanaName() == TimeZoneContext{}.IanaName());
+        CHECK(fresh.TimeSettings().displayZone.IanaName() == TimeZoneContext{}.IanaName());
+        CHECK(fresh.TimeSettings().defaultSourceZone.IanaName() == TimeZoneContext{}.IanaName());
     }
 }
 
@@ -479,52 +477,19 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
     }
 }
 
-TEST_CASE(
-    "A Time column with a print format that does not print gets the default and a warning", "[explicit_time_inputs]"
-)
+TEST_CASE("Time print formats are kept as written", "[explicit_time_inputs]")
 {
     const char *const json = R"({"version":1,"columns":[
-        {"header":"when","keys":["when"],"printFormat":"bad","type":"time","parseFormats":[],"visible":true},
-        {"header":"fine","keys":["fine"],"printFormat":"%H:%M","type":"time","parseFormats":[],"visible":true}
+        {"header":"when","keys":["when"],"printFormat":"{:q}","type":"time","parseFormats":[],"visible":true},
+        {"header":"blank","keys":["blank"],"printFormat":"","type":"time","parseFormats":[],"visible":true}
     ]})";
 
-    ColumnLayout manager;
-    manager.SetTimeFormatCheck([](const std::string &format) { return format != "bad"; });
-    manager.SetColumns(loglib::ParseConfiguration(json).columns);
+    ColumnLayout manager(loglib::ParseConfiguration(json).columns);
 
-    const auto &columns = manager.Columns();
-    REQUIRE(columns.size() == 2);
-    CHECK(columns[0].printFormat == "%F %H:%M:%S");
-    CHECK(columns[1].printFormat == "%H:%M");
-
-    const std::vector<std::string> warnings = manager.TakeWarnings();
-    REQUIRE(warnings.size() == 1);
-    CHECK(warnings[0].contains("when"));
-    CHECK(warnings[0].contains("bad"));
+    REQUIRE(manager.Columns().size() == 2);
+    CHECK(manager.Columns()[0].printFormat == "{:q}");
+    CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
     CHECK(manager.TakeWarnings().empty());
-
-    SECTION("A format set on the column later is checked too")
-    {
-        manager.SetColumnPrintFormat(1, "bad");
-        CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
-        CHECK(manager.TakeWarnings().size() == 1);
-    }
-
-    SECTION("Without a check the formats are left alone")
-    {
-        ColumnLayout unchecked;
-        unchecked.SetColumns(loglib::ParseConfiguration(json).columns);
-        CHECK(unchecked.Columns()[0].printFormat == "bad");
-        CHECK(unchecked.TakeWarnings().empty());
-    }
-
-    SECTION("A table installs the check that FormatLogValue applies, and keeps formats that print")
-    {
-        loglib::LogTable table;
-        table.Layout().SetColumns(loglib::ParseConfiguration(json).columns);
-        CHECK(table.Layout().Columns()[1].printFormat == "%H:%M");
-        CHECK(table.Layout().TakeWarnings().empty());
-    }
 }
 
 namespace
@@ -671,9 +636,9 @@ TEST_CASE(
         .parseFormats = {"%b %e %H:%M:%S"},
     });
     LogTable table(ColumnLayout(configuration.columns));
-    loglib::internal::LogTableTestAccess::SetClock(table, [&stream] { return stream.now; });
+    table.SetTimeSettings({.clock = [&stream] { return stream.now; }});
     StreamLineSource *sourcePtr = source.get();
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     TableFeedingSink sink(table, stream);
     ParseStream(*producer, *sourcePtr, JsonSpec(), sink, ParserOptions{});
@@ -682,4 +647,39 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     CHECK(TimestampMicros(table.Data(), 0) == Micros(2025, 12, 31, 23, 59, 58));
     CHECK(TimestampMicros(table.Data(), CLOCK_TEST_LINES_PER_BATCH) == Micros(2026, 1, 1, 0, 0, 1));
+}
+
+TEST_CASE("A table reads the clock per batch for a stream and once for a file", "[explicit_time_inputs]")
+{
+    int reads = 0;
+    const auto clock = [&reads] {
+        ++reads;
+        return UtcTime(2026, 6, 1, 0, 0, 0);
+    };
+
+    LogTable stream;
+    stream.SetTimeSettings({.clock = clock});
+    reads = 0;
+    stream.AddSource(std::make_unique<StreamLineSource>(std::filesystem::path("clock.log")));
+    (void)stream.AppendBatch(RowBatch{});
+    (void)stream.AppendBatch(RowBatch{});
+    CHECK(reads == 3);
+
+    const TestLogFile file("explicit_time_clock.json");
+    file.Write("{}\n");
+    LogTable fixed;
+    fixed.SetTimeSettings({.clock = clock});
+    reads = 0;
+    fixed.AddSource(file.CreateFileLineSource());
+    (void)fixed.AppendBatch(RowBatch{});
+    (void)fixed.AppendBatch(RowBatch{});
+    CHECK(reads == 1);
+    CHECK(fixed.CurrentReferenceTime() == UtcTime(2026, 6, 1, 0, 0, 0));
+
+    // A stream added after the file, such as its tail, makes the table read the clock per batch from then on.
+    reads = 0;
+    fixed.AddSource(std::make_unique<StreamLineSource>(std::filesystem::path("clock_tail.log")));
+    (void)fixed.AppendBatch(RowBatch{});
+    (void)fixed.AppendBatch(RowBatch{});
+    CHECK(reads == 2);
 }

@@ -124,7 +124,7 @@ TEST_CASE("Static parse builds LogTable columns from the CSV header [csv]", "[cs
     loglib::LogTable table;
     auto source = file.OpenSource();
     loglib::FileLineSource *sourceRaw = source.get();
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     TableSink sink;
     sink.table = &table;
@@ -477,7 +477,7 @@ TEST_CASE("Static parse skips the header even when leading blanks push it past b
     loglib::LogTable table;
     auto source = file.OpenSource();
     FileLineSource *sourceRaw = source.get();
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     TableSink sink;
     sink.table = &table;

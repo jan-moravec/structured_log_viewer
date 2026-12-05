@@ -353,7 +353,7 @@ private slots:
 
     // End-to-end: a JSON `level` column with canonical names auto-
     // promotes through `Type::Enumeration` to `Type::Level`, and
-    // `GetLevelForRow` then reports the canonical rank per row.
+    // `LevelAt` then reports the canonical rank per row.
     // (Tests that use `category` instead are pinning the enum path.)
     void TestLevelColumnAutoPromotesFromCanonicalLevelKey()
     {
@@ -388,12 +388,12 @@ private slots:
 
         // Row-cycle pattern is `levels[i % 6]`; check the first few.
         const auto col = static_cast<size_t>(levelCol);
-        QCOMPARE(run.model->Table().GetLevelForRow(0, col).value(), loglib::LogLevel::Info);
-        QCOMPARE(run.model->Table().GetLevelForRow(1, col).value(), loglib::LogLevel::Warn);
-        QCOMPARE(run.model->Table().GetLevelForRow(2, col).value(), loglib::LogLevel::Error);
-        QCOMPARE(run.model->Table().GetLevelForRow(3, col).value(), loglib::LogLevel::Debug);
-        QCOMPARE(run.model->Table().GetLevelForRow(4, col).value(), loglib::LogLevel::Trace);
-        QCOMPARE(run.model->Table().GetLevelForRow(5, col).value(), loglib::LogLevel::Fatal);
+        QCOMPARE(run.model->Table().LevelAt(0, col).value(), loglib::LogLevel::Info);
+        QCOMPARE(run.model->Table().LevelAt(1, col).value(), loglib::LogLevel::Warn);
+        QCOMPARE(run.model->Table().LevelAt(2, col).value(), loglib::LogLevel::Error);
+        QCOMPARE(run.model->Table().LevelAt(3, col).value(), loglib::LogLevel::Debug);
+        QCOMPARE(run.model->Table().LevelAt(4, col).value(), loglib::LogLevel::Trace);
+        QCOMPARE(run.model->Table().LevelAt(5, col).value(), loglib::LogLevel::Fatal);
     }
 
     // `OpenMode::Append` keeps the active static session's rows / filters /

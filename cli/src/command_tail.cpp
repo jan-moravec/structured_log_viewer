@@ -457,7 +457,7 @@ public:
         }
         if (mNextRow < mTable->RowCount())
         {
-            mTable->ApplyPlacements(mTable->FinalizeAutoDetection().placements);
+            mTable->ApplyPlacements(mTable->FinishTypeDetection().placements);
             Process(true);
         }
     }
@@ -566,7 +566,7 @@ private:
             bool levelOk = true;
             if (mMinLevel)
             {
-                const auto level = loglib::ParseLevelName(mTable->GetValueOrFormatted(row, mLevelColumn, buffer));
+                const auto level = loglib::ParseLevelName(mTable->TextAt(row, mLevelColumn, buffer));
                 levelOk = level && *level != loglib::LogLevel::Unknown && *level >= *mMinLevel;
             }
             const bool match = mOptions->filter.invert ? (expressionMatch || !levelOk) : (expressionMatch && levelOk);
@@ -1002,9 +1002,8 @@ ExitCode RunTail(
     // The producer stays here for the whole parse; the table keeps only the lines.
     auto source = std::make_unique<loglib::StreamLineSource>(live->displayName);
     loglib::StreamLineSource *rawSource = source.get();
-    table.SetDisplayTimeZone(runtime.timeZone);
-    table.SetDefaultSourceTimeZone(runtime.timeZone);
-    table.BeginStreaming(std::move(source));
+    table.SetTimeSettings({.displayZone = runtime.timeZone, .defaultSourceZone = runtime.timeZone});
+    table.AddSource(std::move(source));
 
     std::size_t retentionCap = loglib::DEFAULT_RETENTION_LINES;
     if (options.retention)

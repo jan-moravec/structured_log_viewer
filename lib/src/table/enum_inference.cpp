@@ -135,13 +135,21 @@ void EnumCandidateTracker::Observe(std::string_view bytes)
 }
 
 ColumnType RouteNoStringBail(
-    size_t intObservations, size_t uintObservations, size_t doubleObservations, size_t boolObservations
+    size_t intObservations,
+    size_t uintObservations,
+    size_t doubleObservations,
+    size_t boolObservations,
+    size_t longStringObservations
 ) noexcept
 {
     const bool sawIntegral = intObservations > 0 || uintObservations > 0;
     const bool sawDouble = doubleObservations > 0;
     const bool sawBool = boolObservations > 0;
     const bool sawNumeric = sawIntegral || sawDouble;
+    if (longStringObservations > 0)
+    {
+        return sawBool || sawNumeric ? ColumnType::Any : ColumnType::String;
+    }
     if (sawBool && sawNumeric)
     {
         return ColumnType::Any;
@@ -177,34 +185,13 @@ bool IsEnumPassEligible(const Column &column) noexcept
 void EnumInference::Clear()
 {
     mTrackers.clear();
+    mDecidedKeys.clear();
     mColumnHealth.clear();
     mLevelRankCache.clear();
     mPendingLevelBubbleKeys.clear();
     mDemotedLevelValues.clear();
     mPendingErrors.clear();
     mLastBatchDemotedKeys.clear();
-    mIsStreaming = false;
-}
-
-void EnumInference::BeginStreaming()
-{
-    mTrackers.clear();
-    mColumnHealth.clear();
-    mLevelRankCache.clear();
-    mPendingLevelBubbleKeys.clear();
-    mDemotedLevelValues.clear();
-    mLastBatchDemotedKeys.clear();
-    mIsStreaming = true;
-}
-
-void EnumInference::SetStreaming(bool streaming) noexcept
-{
-    mIsStreaming = streaming;
-}
-
-bool EnumInference::IsStreaming() const noexcept
-{
-    return mIsStreaming;
 }
 
 void EnumInference::SetValueCap(uint16_t cap) noexcept
@@ -277,6 +264,34 @@ std::vector<KeyId> EnumInference::TakePendingLevelBubbleKeys() noexcept
 void EnumInference::EraseTracker(KeyId canonical)
 {
     mTrackers.erase(canonical);
+}
+
+bool EnumInference::IsDecided(const KeyIndex &keys, const Column &column) const noexcept
+{
+    // Any of the keys counts, because the canonical key changes when an earlier key of the column first appears.
+    return !mDecidedKeys.empty() && std::ranges::any_of(column.keys, [&](const std::string &key) {
+        const KeyId id = keys.Find(key);
+        return id != INVALID_KEY_ID && mDecidedKeys.contains(id);
+    });
+}
+
+void EnumInference::ForgetDecision(const KeyIndex &keys, const Column &column)
+{
+    for (const std::string &key : column.keys)
+    {
+        mDecidedKeys.erase(keys.Find(key));
+    }
+}
+
+void EnumInference::ForgetAllDecisions() noexcept
+{
+    mDecidedKeys.clear();
+}
+
+void EnumInference::Decide(ColumnLayout &layout, size_t columnIndex, KeyId canonical, ColumnType type)
+{
+    layout.SetColumnType(columnIndex, type);
+    mDecidedKeys.insert(canonical);
 }
 
 EnumColumnHealth &EnumInference::HealthFor(KeyId canonical)
@@ -427,10 +442,9 @@ void EnumInference::RunPassForAppendBatch(
             continue;
         }
 
-        const size_t promotionMinRows = mIsStreaming ? STREAM_PROMOTION_MIN_ROWS : ENUM_PROMOTION_MIN_ROWS;
-
         resolveKeys(columnIndex);
-        if (resolvedKeys.empty())
+        if (resolvedKeys.empty() ||
+            std::ranges::any_of(resolvedKeys, [this](KeyId id) { return mDecidedKeys.contains(id); }))
         {
             continue;
         }
@@ -445,17 +459,17 @@ void EnumInference::RunPassForAppendBatch(
 
         // Every decision is made row by row against the tracker's running counts, so the outcome does not depend on
         // how the rows are split across calls.
-        const size_t scanCap = 2 * promotionMinRows;
+        const size_t scanCap = 2 * ENUM_PROMOTION_MIN_ROWS;
         for (size_t row = oldLineCount; row < totalRows; ++row)
         {
             ObserveRow(tracker, data.Lines()[row], resolvedKeys);
             if (tracker.killed)
             {
-                layout.SetColumnType(columnIndex, ColumnType::String);
+                Decide(layout, columnIndex, trackerKey, ColumnType::String);
                 mTrackers.erase(trackerIt);
                 break;
             }
-            if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= promotionMinRows)
+            if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= ENUM_PROMOTION_MIN_ROWS)
             {
                 PromoteColumnToEnum(data, layout, columnIndex);
                 mTrackers.erase(trackerIt);
@@ -473,24 +487,18 @@ void EnumInference::RunPassForAppendBatch(
             }
             if (tracker.size == 0)
             {
-                layout.SetColumnType(
+                Decide(
+                    layout,
                     columnIndex,
+                    trackerKey,
                     RouteNoStringBail(
                         tracker.intObservations,
                         tracker.uintObservations,
                         tracker.doubleObservations,
-                        tracker.boolObservations
+                        tracker.boolObservations,
+                        tracker.longValueCount
                     )
                 );
-                mTrackers.erase(trackerIt);
-                break;
-            }
-            const bool highCardinality =
-                !mIsStreaming && static_cast<double>(tracker.size) >
-                                     ENUM_CARDINALITY_BAIL_RATIO * static_cast<double>(tracker.presenceCount);
-            if (highCardinality)
-            {
-                layout.SetColumnType(columnIndex, ColumnType::String);
                 mTrackers.erase(trackerIt);
                 break;
             }
@@ -536,6 +544,7 @@ ColumnType EnumInference::RescanColumn(
 
     const KeyId trackerKey = resolvedKeys.front();
     mTrackers.erase(trackerKey);
+    ForgetDecision(data.Keys(), columns[columnIndex]);
 
     EnumCandidateTracker tracker{mValueCap, mValueMaxLen};
     for (size_t row = 0; row < totalRows; ++row)
@@ -549,7 +558,7 @@ ColumnType EnumInference::RescanColumn(
 
     if (tracker.killed)
     {
-        layout.SetColumnType(columnIndex, ColumnType::String);
+        Decide(layout, columnIndex, trackerKey, ColumnType::String);
     }
     else if (
         tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= 2 &&
@@ -560,10 +569,16 @@ ColumnType EnumInference::RescanColumn(
     }
     else if (tracker.size == 0 && tracker.presenceCount > 0)
     {
-        layout.SetColumnType(
+        Decide(
+            layout,
             columnIndex,
+            trackerKey,
             RouteNoStringBail(
-                tracker.intObservations, tracker.uintObservations, tracker.doubleObservations, tracker.boolObservations
+                tracker.intObservations,
+                tracker.uintObservations,
+                tracker.doubleObservations,
+                tracker.boolObservations,
+                tracker.longValueCount
             )
         );
     }
@@ -596,7 +611,7 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
             const EnumCandidateTracker &tracker = trackerIt->second;
             if (tracker.killed)
             {
-                layout.SetColumnType(columnIndex, ColumnType::String);
+                Decide(layout, columnIndex, trackerKey, ColumnType::String);
                 continue;
             }
             if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= 2 &&
@@ -608,13 +623,16 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
             }
             if (tracker.size == 0 && tracker.presenceCount > 0)
             {
-                layout.SetColumnType(
+                Decide(
+                    layout,
                     columnIndex,
+                    trackerKey,
                     RouteNoStringBail(
                         tracker.intObservations,
                         tracker.uintObservations,
                         tracker.doubleObservations,
-                        tracker.boolObservations
+                        tracker.boolObservations,
+                        tracker.longValueCount
                     )
                 );
                 continue;
@@ -667,7 +685,6 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
     }
 
     mTrackers.clear();
-    mIsStreaming = false;
     return promoted;
 }
 

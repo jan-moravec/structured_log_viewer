@@ -383,7 +383,7 @@ TEST_CASE("Evicting rows trims each source by its own line ids", "[log_table][re
     FileLineSource &fileRef = *fileSource;
 
     LogTable table;
-    table.BeginStreaming(std::move(fileSource));
+    table.AddSource(std::move(fileSource));
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert("value");
 
@@ -402,7 +402,7 @@ TEST_CASE("Evicting rows trims each source by its own line ids", "[log_table][re
 
     auto streamSource = std::make_unique<StreamLineSource>("<stream>");
     StreamLineSource &streamRef = *streamSource;
-    table.AppendStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
     RowBatch streamBatch;
     for (const char *text : {"stream-a", "stream-b"})
     {
@@ -709,10 +709,10 @@ TEST_CASE("Evicting a prefix that spans two sources keeps the bytes of the rows 
     LogTable table;
     auto firstSource = std::make_unique<StreamLineSource>("<first>");
     StreamLineSource &first = *firstSource;
-    table.BeginStreaming(std::move(firstSource));
+    table.AddSource(std::move(firstSource));
     auto secondSource = std::make_unique<StreamLineSource>("<second>");
     StreamLineSource &second = *secondSource;
-    table.AppendStreaming(std::move(secondSource));
+    table.AddSource(std::move(secondSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert("value");

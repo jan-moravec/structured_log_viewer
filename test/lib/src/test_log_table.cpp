@@ -137,7 +137,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
 
     // Append the new data
     test_common_lib::AppendData(logTable, std::move(newData));
-    FinishLoading(logTable);
+    logTable.ApplyPlacements(logTable.FinishTypeDetection().placements);
 
     // Verify the LogTable was updated correctly
     REQUIRE(logTable.RowCount() == 2);
@@ -257,7 +257,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     auto batchA = BuildRowBatch(keys, *sourcePtr, {{{"key1", std::string("v1a")}, {"key2", std::string("v2a")}}}, 0, 1);
@@ -289,7 +289,7 @@ TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", 
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(
@@ -324,7 +324,7 @@ TEST_CASE("LogTable::ApplyPlacements moves a new time column to the front", "[lo
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     table.ApplyPlacements(
@@ -355,7 +355,7 @@ TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log
     auto source = testFile.OpenSource();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     RowBatch errorOnly;
     errorOnly.firstLineNumber = 1;
@@ -396,7 +396,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -541,7 +541,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     LogData dataB(std::move(sourceB), std::move(linesB), std::move(keysB));
     test_common_lib::AppendData(table, std::move(dataB));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.ColumnCount() == 3);
     CHECK(table.GetHeader(0) == "alpha");
@@ -564,7 +564,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     LogData dataC(std::move(sourceC), std::move(linesC), std::move(keysC));
     test_common_lib::AppendData(table, std::move(dataC));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.ColumnCount() == 4);
     CHECK(table.GetHeader(0) == "alpha");
@@ -586,7 +586,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     // Batch 1: no timestamp column yet; rows carry only `msg`.
@@ -717,7 +717,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // The parser interns the time-column key through BuildTimeColumnSpecs and
     // lists it in convertedTimeKeys. The table does not intern it itself.
@@ -818,7 +818,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // Pre-populate every key in the KeyIndex once so each AppendBatch is a
     // pure steady-state batch (no `newKeys`, no auto-promotion).
@@ -889,10 +889,10 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     // Pre-populate every key the columns reference except the brand-new one
-    // ("k0_new") so BeginStreaming's `RefreshColumnKeyIds` walks them all.
+    // ("k0_new") so AddSource's `RefreshColumnKeyIds` walks them all.
     KeyIndex &keys = table.Keys();
     static_cast<void>(keys.GetOrInsert("k0"));
     for (int i = 0; i < UNTOUCHED_KEY_COUNT; ++i)
@@ -975,7 +975,7 @@ TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", 
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &streamSourceRef = *streamSource;
     LogTable table;
-    table.BeginStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert(std::string("value"));
@@ -1017,7 +1017,7 @@ TEST_CASE("LogTable::EvictPrefixRows handles a giant single-batch overflow", "[l
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &streamSourceRef = *streamSource;
     LogTable table;
-    table.BeginStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert(std::string("value"));
@@ -1051,7 +1051,7 @@ TEST_CASE(
     LogTable table;
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("synthetic"));
     StreamLineSource &streamSourceRef = *streamSource;
-    table.BeginStreaming(std::move(streamSource));
+    table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
     const KeyId valueKey = keys.GetOrInsert(std::string("value"));
@@ -1078,13 +1078,13 @@ TEST_CASE(
     CHECK(table.RowCount() == 0);
 }
 
-// `AppendStreaming` is the multi-file streaming-append entry point used
+// `AddSource` is the multi-file streaming-append entry point used
 // by the GUI's sequential file-queue open flow. It must (i) install the
 // new source without resetting `mData`, (ii) reuse the existing
 // `KeyIndex` so columns line up across files, and (iii) make per-batch
 // line offsets land in the *new* source, the file source added last.
 TEST_CASE(
-    "LogTable::AppendStreaming -- multi-file accumulation preserves rows and routes offsets to the back source",
+    "LogTable::AddSource -- multi-file accumulation preserves rows and routes offsets to the back source",
     "[log_table][append_streaming]"
 )
 {
@@ -1097,11 +1097,11 @@ TEST_CASE(
     FileLineSource *sourceAPtr = sourceA.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(sourceA));
+    table.AddSource(std::move(sourceA));
     KeyIndex &keys = table.Keys();
 
     // First file's batch: one row, two new keys. We don't push any
-    // `localLineOffsets` here -- this test focuses on `AppendStreaming`'s
+    // `localLineOffsets` here -- this test focuses on `AddSource`'s
     // routing of the *next* batch's offsets, not on first-file accounting.
     RowBatch batchA;
     batchA.firstLineNumber = 1;
@@ -1126,7 +1126,7 @@ TEST_CASE(
     auto sourceB = fileB.OpenSource();
     FileLineSource *sourceBPtr = sourceB.get();
 
-    table.AppendStreaming(std::move(sourceB));
+    table.AddSource(std::move(sourceB));
 
     CHECK(table.RowCount() == 1);
     REQUIRE(table.Data().Sources().size() == 2);
@@ -1198,7 +1198,7 @@ TEST_CASE(
     "[log_table][append_batch][enum][stream_mode]"
 )
 {
-    // Streaming promotes at `STREAM_PROMOTION_MIN_ROWS = 2`; the dictionary
+    // Promotion happens at `ENUM_PROMOTION_MIN_ROWS = 2`; the dictionary
     // cap and length cap still bound false positives.
     const MemoryLogFile testFile("enum_promote.json");
     testFile.Write("");
@@ -1206,7 +1206,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const std::string columnName = "tier";
@@ -1264,7 +1264,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     // Each value is past the SSO threshold so the bytes live on the heap.
@@ -1326,7 +1326,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const auto appendResult7 =
@@ -1371,7 +1371,7 @@ TEST_CASE(
     // Small cap pins the boundary behaviour without bulk-filling.
     constexpr uint16_t TEST_CAP = 16;
     table.SetEnumValueCap(TEST_CAP);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -1442,7 +1442,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     // Plenty of rows + low cardinality would normally promote, but the
@@ -1485,7 +1485,7 @@ TEST_CASE(
     loglib::LogTable table(mgr);
     constexpr uint16_t TEST_CAP = 4;
     table.SetEnumValueCap(TEST_CAP);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -1539,7 +1539,7 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[log_table]
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 4, true));
@@ -1583,7 +1583,7 @@ TEST_CASE(
     LogTable table;
     constexpr uint16_t TEST_CAP = 8;
     table.SetEnumValueCap(TEST_CAP);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -1641,7 +1641,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -1697,7 +1697,7 @@ TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged Ke
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
     test_common_lib::AppendData(table, std::move(dataA));
-    FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
 
     REQUIRE(table.RowCount() == 4);
     const KeyId levelKey = table.Keys().Find("level");
@@ -1726,7 +1726,7 @@ TEST_CASE("LogTable::GetEnumValueId returns the dict id for DictRef slots", "[lo
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -1774,7 +1774,7 @@ TEST_CASE("LogTable::GetEnumValueId returns nullopt for OwnedString slots", "[lo
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     // `announceNewKey=true` refreshes the column's KeyId cache after the
     // first batch (the column itself was loaded, not freshly added).
@@ -1802,7 +1802,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 1/320 = 0.3% long values: well below the 1% tolerance.
@@ -1849,7 +1849,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'x');
@@ -1897,7 +1897,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -1936,7 +1936,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -1978,7 +1978,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Pre-register both keys so `feature` lands as a candidate
@@ -2059,7 +2059,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Plenty of rows would normally promote the column; the
@@ -2099,7 +2099,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 6, true));
 
@@ -2152,7 +2152,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     // 8 rows comfortably exceeds scanCap (4) so the bail fires.
     AppendFixtureBatch(table, BuildNumericBatch<int64_t>(keys, *sourcePtr, "count", 42, 8, true));
@@ -2172,7 +2172,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildNumericBatch<double>(keys, *sourcePtr, "ratio", 1.5, 8, true));
 
@@ -2192,7 +2192,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -2227,7 +2227,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -2255,7 +2255,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -2297,14 +2297,12 @@ ColumnLayout MakeUnknownColumnManager(const std::string &key)
 } // namespace
 
 TEST_CASE(
-    "LogTable -- static-mode high-cardinality column routes to Type::String",
-    "[log_table][update][enum][routing][cardinality_bail][static_mode]"
+    "LogTable -- a high-cardinality column routes to Type::String",
+    "[log_table][update][enum][routing][cardinality_bail]"
 )
 {
     // High-cardinality columns route to `Type::String` via the
     // dict-cap kill in `EnumCandidateTracker::Observe` (cap = 64).
-    // The cardinality ratio bail rarely fires under the default cap;
-    // the cap kill catches unique columns first.
     const MemoryLogFile testFile("enum_cardinality_bail.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2329,7 +2327,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- small all-distinct columns of a streamed load are enums",
+    "LogTable::FinishTypeDetection -- small all-distinct columns of a streamed load are enums",
     "[log_table][finalize][enum]"
 )
 {
@@ -2348,12 +2346,12 @@ TEST_CASE(
 
     const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
-    // A stream promotes a column after two rows, but FinalizeAutoDetection demotes an enumeration whose values never
+    // A stream promotes a column after two rows, but FinishTypeDetection demotes an enumeration whose values never
     // repeat, so these three distinct values end as plain text.
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE("LogTable::FinalizeAutoDetection -- all-distinct level columns stay levels", "[log_table][finalize][enum]")
+TEST_CASE("LogTable::FinishTypeDetection -- all-distinct level columns stay levels", "[log_table][finalize][enum]")
 {
     const MemoryLogFile testFile("enum_finalize_levels.json");
     testFile.Write("");
@@ -2374,13 +2372,12 @@ TEST_CASE("LogTable::FinalizeAutoDetection -- all-distinct level columns stay le
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- promotes small-file candidates the per-batch threshold missed",
+    "LogTable::FinishTypeDetection -- promotes small-file candidates the per-batch threshold missed",
     "[log_table][finalize][enum][small_file]"
 )
 {
-    // Static parse with only 4 rows: per-batch promotion never fires (4096
-    // row threshold). `FinalizeAutoDetection` applies the permissive
-    // end-of-parse rule and promotes the column anyway.
+    // A file with only 4 rows. `FinishTypeDetection` applies the
+    // permissive end-of-parse rule, so the column is an enumeration.
     const MemoryLogFile testFile("enum_finalize_small.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2409,8 +2406,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- single-row candidate stays a candidate",
-    "[log_table][finalize][enum][small_file]"
+    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate", "[log_table][finalize][enum][small_file]"
 )
 {
     // The permissive rule needs `rowsObserved >= 2`; a 1-row file
@@ -2435,13 +2431,8 @@ TEST_CASE(
     CHECK(col.autoDetect);
 }
 
-TEST_CASE(
-    "LogTable -- static-mode constructor finalize promotes mid-size files", "[log_table][static_mode][enum][threshold]"
-)
+TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[log_table][enum][threshold]")
 {
-    // 100 rows do not hit the static per-batch threshold (4096); the
-    // constructor's `FinalizeAutoDetection` sweep promotes them anyway.
-    // Also confirms the constructor leaves `mIsStreaming = false`.
     const MemoryLogFile testFile("enum_static_threshold.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2463,13 +2454,13 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- demotes small-file enum whose health budget the per-batch min-samples missed",
+    "LogTable::FinishTypeDetection -- demotes small-file enum whose health budget the per-batch min-samples missed",
     "[log_table][finalize][enum][small_file][demote]"
 )
 {
     // Per-batch `ShouldDemote` is gated by a 50-sample floor, so a
     // 30-row file where most slots are over-cap-length stays stuck
-    // at `Enumeration`. `FinalizeAutoDetection` rechecks the ratio
+    // at `Enumeration`. `FinishTypeDetection` rechecks the ratio
     // without the floor and demotes at end-of-parse.
     const MemoryLogFile testFile("enum_finalize_small_demote.json");
     testFile.Write("");
@@ -2477,7 +2468,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -2509,7 +2500,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- preserves small-file enum without long-value health breach",
+    "LogTable::FinishTypeDetection -- preserves small-file enum without long-value health breach",
     "[log_table][finalize][enum][small_file]"
 )
 {
@@ -2521,7 +2512,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -2544,7 +2535,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinalizeAutoDetection -- spares user-pinned (autoDetect=false) enum from finalize-time demote",
+    "LogTable::FinishTypeDetection -- spares user-pinned (autoDetect=false) enum from finalize-time demote",
     "[log_table][finalize][enum][user_pinned]"
 )
 {
@@ -2568,7 +2559,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -2604,7 +2595,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -2612,9 +2603,9 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // `BuildEnumBatch` cycles values, so row N % 3 picks the value.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
 }
 
 TEST_CASE(
@@ -2632,7 +2623,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Batch 1: non-level column at index 0.
@@ -2675,7 +2666,7 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Batch 1: three non-level columns.
@@ -2709,7 +2700,7 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     CHECK(table.Layout().Columns()[2].header == "col_b");
     CHECK(table.Layout().Columns()[3].header == "col_c");
     // Sanity: rank cache survives the bubble.
-    CHECK(table.GetLevelForRow(1, 1) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 1) == LogLevel::Info);
 }
 
 TEST_CASE(
@@ -2732,7 +2723,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Pre-existing non-level column so the bubble engages
@@ -2782,11 +2773,11 @@ TEST_CASE(
 
     // Row 1 (first appended level row) resolves to `info` on
     // both columns.
-    CHECK(table.GetLevelForRow(1, 1) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 2) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 1) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 2) == LogLevel::Info);
     // Row 0 (body-only batch) has no level/severity value.
-    CHECK_FALSE(table.GetLevelForRow(0, 1).has_value());
-    CHECK_FALSE(table.GetLevelForRow(0, 2).has_value());
+    CHECK_FALSE(table.LevelAt(0, 1).has_value());
+    CHECK_FALSE(table.LevelAt(0, 2).has_value());
 }
 
 TEST_CASE(
@@ -2802,7 +2793,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
@@ -2845,7 +2836,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
@@ -2889,14 +2880,14 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "tier", {"info", "warn", "error"}, 1, 6, true));
 
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
-    CHECK_FALSE(table.GetLevelForRow(0, 0).has_value());
+    CHECK_FALSE(table.LevelAt(0, 0).has_value());
 }
 
 TEST_CASE(
@@ -2912,7 +2903,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 5 distinct entries, only `info` is canonical: `4 * 4 = 16` > 1,
@@ -2950,7 +2941,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "lvl", {"NOTICE", "PANIC", "info"}, 1, 6, true));
@@ -2958,9 +2949,9 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // BuildEnumBatch cycles through values modulo size: row 0/3 = NOTICE, 1/4 = PANIC, 2/5 = info.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Fatal);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Fatal);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Info);
 
     // Raw strings preserved in the formatted-display path.
     CHECK(table.GetFormattedValue(0, 0) == "NOTICE");
@@ -2975,14 +2966,14 @@ TEST_CASE(
     // 4 canonical + 1 unrecognized entries: `1 * 4 <= 4` so the
     // tolerance holds and the column promotes to `Type::Level`. The
     // unrecognized entry stays in the dictionary (display fidelity);
-    // `GetLevelForRow` returns nullopt for its rows.
+    // `LevelAt` returns nullopt for its rows.
     const MemoryLogFile testFile("level_unmapped_value.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 5 distinct values; only `"qux"` is non-canonical.
@@ -2993,11 +2984,11 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 10);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // BuildEnumBatch cycles values mod 5: row 0 = info, 1 = warn, 2 = error, 3 = fatal, 4 = qux.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
-    CHECK(table.GetLevelForRow(3, 0) == LogLevel::Fatal);
-    CHECK_FALSE(table.GetLevelForRow(4, 0).has_value());
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(3, 0) == LogLevel::Fatal);
+    CHECK_FALSE(table.LevelAt(4, 0).has_value());
     // Raw "qux" remains the visible value.
     CHECK(table.GetFormattedValue(4, 0) == "qux");
 }
@@ -3011,7 +3002,7 @@ TEST_CASE(
     //   - `l` is a level key (name match).
     //   - `i`/`w`/`e`/`f` are canonical level aliases (dict content).
     // The full pipeline (`PromoteColumnToEnum -> MaybePromoteToLevel
-    // -> RefreshLevelRankCache -> GetLevelForRow`) must round-trip
+    // -> RefreshLevelRankCache -> LevelAt`) must round-trip
     // the single-letter input to the canonical severity ordinal.
     const MemoryLogFile testFile("level_short_form.json");
     testFile.Write("");
@@ -3019,7 +3010,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "l", {"i", "w", "e", "f"}, 1, 8, true));
@@ -3027,10 +3018,10 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 8);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
     // BuildEnumBatch cycles values mod 4: row 0 = i, 1 = w, 2 = e, 3 = f.
-    CHECK(table.GetLevelForRow(0, 0) == LogLevel::Info);
-    CHECK(table.GetLevelForRow(1, 0) == LogLevel::Warn);
-    CHECK(table.GetLevelForRow(2, 0) == LogLevel::Error);
-    CHECK(table.GetLevelForRow(3, 0) == LogLevel::Fatal);
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
+    CHECK(table.LevelAt(2, 0) == LogLevel::Error);
+    CHECK(table.LevelAt(3, 0) == LogLevel::Fatal);
     // Raw single-letter bytes preserved verbatim.
     CHECK(table.GetFormattedValue(0, 0) == "i");
     CHECK(table.GetFormattedValue(3, 0) == "f");
@@ -3050,7 +3041,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // None of these resolve via `ParseLevelName` / built-in aliases.
@@ -3058,7 +3049,7 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
-    CHECK_FALSE(table.GetLevelForRow(0, 0).has_value());
+    CHECK_FALSE(table.LevelAt(0, 0).has_value());
 }
 
 TEST_CASE(
@@ -3088,7 +3079,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // 5 rows total: 3 int slots, 1 string slot, 1 absent (monostate).
@@ -3140,7 +3131,7 @@ TEST_CASE(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
@@ -3166,7 +3157,7 @@ TEST_CASE(
     // The keying now rides the canonical `KeyId`, which is invariant
     // under display-only renames.
     //
-    // `STREAM_PROMOTION_MIN_ROWS == 2`, so promotion happens once
+    // `ENUM_PROMOTION_MIN_ROWS == 2`, so promotion happens once
     // the tracker has seen two present slots. We sandwich the
     // rename between two single-row batches so neither side alone
     // would promote -- before the fix that meant the column
@@ -3178,7 +3169,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
@@ -3193,7 +3184,7 @@ TEST_CASE(
     REQUIRE(table.Layout().Columns()[0].autoDetect == true);
 
     // Rename the display header out from under the running tracker.
-    table.Layout().SetColumnHeader(0, "Display Name");
+    table.SetColumnHeader(0, "Display Name");
 
     // Batch 2: a second present row pushes `presenceCount` to 2 and
     // promotion fires *only* if the tracker survived the rename.
@@ -3208,7 +3199,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::OnUserChangedColumnType -- leaving Type::Time clears the strftime format strings",
+    "LogTable::SetColumnType -- leaving Type::Time clears the strftime format strings",
     "[log_table][on_user_changed_column_type][time][regression]"
 )
 {
@@ -3225,7 +3216,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Bootstrap a single-column session and pin it to Time so the
@@ -3237,22 +3228,19 @@ TEST_CASE(
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.Layout().Columns().size() == 1);
-    const auto originalType = table.Layout().Columns()[0].type;
 
-    table.Layout().SetColumnTypePair(0, ColumnType::Time, false);
-    table.OnUserChangedColumnType(0, originalType);
+    table.SetColumnType(0, ColumnType::Time, false);
     {
         const auto &col = table.Layout().Columns()[0];
         CHECK(col.type == ColumnType::Time);
-        CHECK_FALSE(col.printFormat.empty());  // seeded default
-        CHECK_FALSE(col.parseFormats.empty()); // seeded default
+        CHECK(col.printFormat == "%F %H:%M:%S"); // the fmt format "{}" of the Any column is replaced
+        CHECK_FALSE(col.parseFormats.empty());   // seeded default
     }
 
     // Time -> Integer: the format strings must NOT survive into the
     // new type or `fmt::vformat` will print the literal format on
     // every row.
-    table.Layout().SetColumnTypePair(0, ColumnType::Integer, false);
-    table.OnUserChangedColumnType(0, ColumnType::Time);
+    table.SetColumnType(0, ColumnType::Integer, false);
     {
         const auto &col = table.Layout().Columns()[0];
         CHECK(col.type == ColumnType::Integer);
@@ -3267,7 +3255,7 @@ TEST_CASE(
 )
 {
     // Regression: the demoted keys of an AppendBatch result cover
-    // only demotions during that batch. `OnUserChangedColumnType`
+    // only demotions during that batch. `SetColumnType`
     // demotes outside a batch when the user picks a non-enum type
     // from the editor; the application announces that itself, so
     // the next batch result must not repeat it.
@@ -3277,7 +3265,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     // Promote `category` to Enumeration via the streaming detector.
@@ -3290,10 +3278,9 @@ TEST_CASE(
         return event.change == EnumColumnChange::Demoted;
     }));
 
-    // User picks Type::String -- `OnUserChangedColumnType` runs the
+    // User picks Type::String -- `SetColumnType` runs the
     // demote walk but must NOT show up in the next batch result.
-    table.Layout().SetColumnTypePair(0, ColumnType::String, false);
-    table.OnUserChangedColumnType(0, ColumnType::Enumeration);
+    table.SetColumnType(0, ColumnType::String, false);
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
     CHECK(std::ranges::none_of(table.AppendBatch(RowBatch{}).enumEvents, [](const EnumColumnEvent &event) {
         return event.change == EnumColumnChange::Demoted;
@@ -3301,7 +3288,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- promotes a pinned-Integer column with enum data back to Enumeration",
+    "LogTable::SetColumnType to Any with auto-detect -- promotes a pinned-Integer column with enum data back to "
+    "Enumeration",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
@@ -3310,7 +3298,7 @@ TEST_CASE(
     // to a wrong type, then picks "Auto-detect" via the Column Editor,
     // expects the detector to re-run over the existing rows. The
     // streaming path can't help (no more batches arrive), so
-    // `RescanColumnForAutoDetection` walks every row for the single
+    // Detection walks every row for the single
     // column and applies the finalize-style thresholds.
     const MemoryLogFile testFile;
     testFile.Write("");
@@ -3345,14 +3333,10 @@ TEST_CASE(
 
     // User picks "Auto-detect" -- combo's first entry. The model
     // writes the (Type::Any, autoDetect=true) pair atomically. Before
-    // the fix, `OnUserChangedColumnType` would leave the column at
+    // the fix, `SetColumnType` would leave the column at
     // `Any` with no detection ever running.
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
-    table.OnUserChangedColumnType(0, ColumnType::Integer);
-    REQUIRE(table.Layout().Columns()[0].type == ColumnType::Any);
+    const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
     REQUIRE(table.Layout().Columns()[0].autoDetect);
-
-    const auto resolved = table.RescanColumnForAutoDetection(0);
 
     CHECK(resolved == ColumnType::Enumeration);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -3368,7 +3352,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- routes a numeric-tagged column to Integer",
+    "LogTable::SetColumnType to Any with auto-detect -- routes a numeric-tagged column to Integer",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
@@ -3409,28 +3393,26 @@ TEST_CASE(
     loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(table.RowCount() == 32);
 
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
-    table.OnUserChangedColumnType(0, ColumnType::String);
-    const auto resolved = table.RescanColumnForAutoDetection(0);
+    const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
 
     CHECK(resolved == ColumnType::Integer);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Integer);
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- empty table leaves the column at Any+autoDetect",
+    "LogTable::SetColumnType to Any with auto-detect -- empty table leaves the column at Any+autoDetect",
     "[log_table][rescan][auto_detect][regression]"
 )
 {
     // Edge case: no data yet means no slots to scan. The method must
     // not synthesise a type out of thin air; the next batch (or a
     // re-open) handles detection through the normal streaming path.
-    LogTable table;
-    table.Layout().AppendKeys({"only_key"});
+    ColumnLayout layout;
+    layout.AppendKeys({"only_key"});
+    LogTable table(std::move(layout));
     REQUIRE(table.Layout().Columns().size() == 1);
-    table.Layout().SetColumnTypePair(0, ColumnType::Any, true);
 
-    const auto resolved = table.RescanColumnForAutoDetection(0);
+    const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
 
     CHECK(resolved == ColumnType::Any);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
@@ -3438,59 +3420,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::RescanColumnForAutoDetection -- no-op when column is not Any+autoDetect",
-    "[log_table][rescan][auto_detect]"
-)
-{
-    // Guard rails: the method should refuse to mutate a column that
-    // isn't currently in candidate state. Otherwise a stray call
-    // from a future code path could clobber a deliberately-pinned
-    // type.
-    const MemoryLogFile testFile;
-    testFile.Write("");
-    auto source = testFile.OpenSource();
-    FileLineSource *sourcePtr = source.get();
-
-    KeyIndex testKeys;
-    std::vector<LogLine> testLines;
-    testLines.reserve(4);
-    for (size_t i = 0; i < 4; ++i)
-    {
-        testLines.push_back(
-            test_common::MakeLine(test_common::LogMap{{"tier", std::string("alpha")}}, testKeys, *sourcePtr, i)
-        );
-    }
-    LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tier",
-         .keys = {"tier"},
-         .printFormat = "{}",
-         .type = ColumnType::String,
-         .parseFormats = {},
-         .autoDetect = false}
-    );
-    ColumnLayout manager(cfg.columns);
-
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
-    const auto resolved = table.RescanColumnForAutoDetection(0);
-
-    CHECK(resolved == ColumnType::String);
-    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
-    CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
-}
-
-TEST_CASE(
-    "LogTable::OnConfigurationReloaded -- mColumnKeyIds shrinks when the loaded config has fewer columns",
+    "LogTable::SetLayout -- mColumnKeyIds shrinks when the loaded config has fewer columns",
     "[log_table][load][regression]"
 )
 {
     // Regression for bug 2/5: `ColumnLayout::Load` rewrites
     // the configuration without notifying `LogTable`, leaving the
     // per-column key id cache out of sync with the new column count.
-    // The GUI seam `LogModel::NotifyConfigurationReplaced` now calls
-    // `OnConfigurationReloaded`, which (a) rebuilds the cache against
+    // The GUI seam `LogModel::ReplaceLayout` now calls
+    // `SetLayout`, which (a) rebuilds the cache against
     // the new columns and (b) shrinks it when the new layout has
     // fewer columns than before.
     LogTable table;
@@ -3503,8 +3441,7 @@ TEST_CASE(
     big.columns.push_back({.header = "C", .keys = {"c"}, .printFormat = "{}", .type = ColumnType::Any});
     const TestLogConfiguration cfgFileBig("test_reload_big.json");
     cfgFileBig.Write(big);
-    table.Layout().SetColumns(loglib::LoadConfiguration(cfgFileBig.GetFilePath()).columns);
-    table.OnConfigurationReloaded();
+    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileBig.GetFilePath()).columns));
     REQUIRE(table.Layout().Columns().size() == 3);
 
     // Reload a SMALLER configuration through the same manager. Without
@@ -3514,8 +3451,7 @@ TEST_CASE(
     small.columns.push_back({.header = "Z", .keys = {"z"}, .printFormat = "{}", .type = ColumnType::Any});
     const TestLogConfiguration cfgFileSmall("test_reload_small.json");
     cfgFileSmall.Write(small);
-    table.Layout().SetColumns(loglib::LoadConfiguration(cfgFileSmall.GetFilePath()).columns);
-    table.OnConfigurationReloaded();
+    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileSmall.GetFilePath()).columns));
 
     REQUIRE(table.Layout().Columns().size() == 1);
     CHECK(table.Layout().Columns()[0].header == "Z");
@@ -3523,4 +3459,197 @@ TEST_CASE(
     // cache (e.g. `AppendBatch` queries) must see exactly one column.
     // `ColumnCount` is the closest observable proxy.
     CHECK(table.ColumnCount() == 1);
+}
+
+namespace
+{
+
+// Rows [first, first + count) of a column "flag". With alternate, every other row holds true and the rest hold 1.
+// Without it, every row holds 1.
+RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t count, bool alternate, bool declareKey)
+{
+    RowBatch batch;
+    batch.firstLineNumber = first;
+    if (declareKey)
+    {
+        batch.newKeys.emplace_back("flag");
+    }
+    batch.lines.reserve(count);
+    for (size_t row = first; row < first + count; ++row)
+    {
+        const CompactLogValue value =
+            alternate && row % 2 == 0 ? CompactLogValue::MakeBool(true) : CompactLogValue::MakeInt64(1);
+        batch.lines.emplace_back(std::vector<CompactLogValue>{value.WithKey(flagKey)}, source, row);
+    }
+    return batch;
+}
+
+} // namespace
+
+TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[log_table][auto_detect]")
+{
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+    StreamLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+
+    for (size_t batch = 0; batch < 3; ++batch)
+    {
+        AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, (batch * 100) + 1, 100, true, batch == 0));
+    }
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+
+    for (size_t batch = 3; batch < 6; ++batch)
+    {
+        AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, (batch * 100) + 1, 100, false, false));
+    }
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+
+    FinalizeFixture(table);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+}
+
+TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[log_table][auto_detect]")
+{
+    const MemoryLogFile testFile("mixed_static.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+
+    RowBatch batch = MakeFlagBatch(sourceRef, flagKey, 1, 300, true, true);
+    for (LogLine &line : MakeFlagBatch(sourceRef, flagKey, 301, 300, false, false).lines)
+    {
+        batch.lines.push_back(std::move(line));
+    }
+    AppendFixtureBatch(table, std::move(batch));
+    FinalizeFixture(table);
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+}
+
+TEST_CASE(
+    "A column whose first values are too long for an enumeration is decided as String", "[log_table][auto_detect]"
+)
+{
+    const MemoryLogFile testFile("long_text_column.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    KeyIndex &keys = table.Keys();
+
+    RowBatch batch;
+    batch.firstLineNumber = 1;
+    batch.newKeys.emplace_back("message");
+    for (size_t row = 0; row < 8; ++row)
+    {
+        const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
+        batch.lines.push_back(MakeLine(keys, sourceRef, {{"message", LogValue{text}}}));
+    }
+    AppendFixtureBatch(table, std::move(batch));
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[log_table][auto_detect]")
+{
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+    StreamLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // One row is too few to decide anything.
+    AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, 1, 1, true, true));
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.IsAwaitingDetection(0));
+    CHECK_FALSE(table.IsAwaitingDetection(1));
+
+    AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, 2, 99, true, false));
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // An Any column the user chose is not waiting either.
+    table.SetColumnType(0, ColumnType::Any, false);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // Handing a column back to detection starts over. With no rows left there is nothing to decide.
+    table.EvictPrefixRows(100);
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Any);
+    CHECK(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::IsAwaitingDetection is false after a promotion to an enumeration", "[log_table][auto_detect]")
+{
+    const MemoryLogFile testFile("awaiting_enum.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *value : {"alpha", "beta", "alpha", "beta"})
+    {
+        lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(value)}}));
+    }
+    const LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")
+    );
+
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log_table][set_column_type]")
+{
+    const MemoryLogFile testFile("set_column_type.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *value :
+         {"2026-01-02T03:04:05", "2026-01-02T03:04:06", "2026-01-02T03:04:05", "2026-01-02T03:04:06"})
+    {
+        lines.push_back(MakeLine(keys, *sourcePtr, {{"seen", std::string(value)}}));
+    }
+    LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("seen")
+    );
+    const KeyId seenKey = table.Keys().Find("seen");
+
+    CHECK(table.SetColumnType(0, ColumnType::String, false) == ColumnType::String);
+    CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
+    CHECK_FALSE(table.GetEnumValueId(0, 0).has_value());
+
+    CHECK(table.SetColumnType(0, ColumnType::Enumeration, false) == ColumnType::Enumeration);
+    REQUIRE(table.EnumDictionaries().Find(seenKey) != nullptr);
+    CHECK(table.GetEnumValueId(0, 0).has_value());
+
+    // Back to detection: two distinct values in four rows are an enumeration again.
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Enumeration);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    CHECK(table.Layout().Columns()[0].autoDetect);
+    CHECK(table.GetEnumValueId(0, 0).has_value());
+
+    // From an enumeration to Time, the encoded cells are converted and the dictionary goes.
+    CHECK(table.SetColumnType(0, ColumnType::Time, false) == ColumnType::Time);
+    CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
+    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(0, 0)));
+    CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
+    CHECK(table.GetFormattedValue(0, 0) == "2026-01-02 03:04:05.000");
+
+    CHECK(table.SetColumnType(7, ColumnType::String, false) == ColumnType::Any);
 }

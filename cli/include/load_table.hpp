@@ -51,7 +51,7 @@ struct LoadedTable
  * @brief Loads and parses `input.sources` into one table, in the order given.
  *
  * A bundle's embedded configuration seeds the table before the first
- * `BeginStreaming`. `input.config` seeds it the same way and replaces the
+ * `AddSource`. `input.config` seeds it the same way and replaces the
  * bundle's, minus its `source`. Warnings go to @p console as they occur.
  *
  * @param global Global flags.

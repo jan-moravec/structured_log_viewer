@@ -348,8 +348,8 @@ constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.Layout().SetColumns(TimeConfiguration(key).columns);
-    table.BeginStreaming(std::move(source));
+    table.SetLayout(loglib::ColumnLayout(TimeConfiguration(key).columns));
+    table.AddSource(std::move(source));
 
     ParserOptions options;
     if (passTimeColumns)
@@ -852,7 +852,7 @@ struct TableText
         for (std::size_t column = 0; column < table.ColumnCount(); ++column)
         {
             const auto enumId = table.GetEnumValueId(row, column);
-            const auto level = table.GetLevelForRow(row, column);
+            const auto level = table.LevelAt(row, column);
             // A string is a view into the file or an owned string, depending on the source. Both are text.
             const std::size_t rawType = table.GetValue(row, column).index();
             const std::size_t valueType = rawType <= 1 ? 0 : rawType;
@@ -873,12 +873,12 @@ struct TableText
     auto source = MemorySource(bytes, fileName);
     FileLineSource *sourcePtr = source.get();
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     AppendingSink sink(table);
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
     ParseFile(*sourcePtr, format, sink, options);
-    static_cast<void>(table.FinalizeAutoDetection());
+    static_cast<void>(table.FinishTypeDetection());
     return DescribeTable(table);
 }
 
@@ -890,10 +890,10 @@ struct TableText
     auto source = std::make_unique<StreamLineSource>("memory.log");
     StreamLineSource *sourcePtr = source.get();
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     AppendingSink sink(table);
     ParseStream(*producer, *sourcePtr, format, sink, ParserOptions{});
-    static_cast<void>(table.FinalizeAutoDetection());
+    static_cast<void>(table.FinishTypeDetection());
     return DescribeTable(table);
 }
 
@@ -1088,7 +1088,7 @@ struct TableFacts
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     ParserOptions options;
     options.threads = threads;
     options.batchSizeBytes = batchSizeBytes;

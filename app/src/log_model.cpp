@@ -93,13 +93,15 @@ LogModel::LogModel(
 
 void LogModel::SetTimeZone(loglib::TimeZoneContext timeZone)
 {
-    mLogTable.SetDefaultSourceTimeZone(timeZone);
-    mLogTable.SetDisplayTimeZone(std::move(timeZone));
+    loglib::TableTimeSettings settings = mLogTable.TimeSettings();
+    settings.defaultSourceZone = timeZone;
+    settings.displayZone = std::move(timeZone);
+    mLogTable.SetTimeSettings(std::move(settings));
 }
 
 const loglib::TimeZoneContext &LogModel::TimeZone() const noexcept
 {
-    return mLogTable.DisplayTimeZone();
+    return mLogTable.TimeSettings().displayZone;
 }
 
 LogModel::~LogModel()
@@ -249,7 +251,11 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
     // Drop cache entries for the about-to-be-released sources.
     mCanonicalLocatorCache.clear();
 
-    mLogTable.BeginStreaming(std::move(source));
+    mLogTable.Reset();
+    if (source != nullptr)
+    {
+        mLogTable.AddSource(std::move(source));
+    }
     if (reserveCount.has_value())
     {
         mLogTable.ReserveLineOffsets(*reserveCount);
@@ -369,7 +375,7 @@ loglib::StopToken LogModel::AppendStreaming(
 
     // Reserve before splicing in to keep per-batch offset inserts O(1).
     const size_t reserveCount = source->StableBytes().size() / 100;
-    mLogTable.AppendStreaming(std::move(source));
+    mLogTable.AddSource(std::move(source));
     mLogTable.ReserveLineOffsets(reserveCount);
 
     // Cache the new source's locator (see `BeginStreamingShared`).
@@ -513,7 +519,7 @@ loglib::StopToken LogModel::AppendStreaming(
     loglib::StreamLineSource *streamSourcePtr = source.get();
 
     // Preserve the static prefix while appending the tail.
-    mLogTable.AppendStreaming(std::move(source));
+    mLogTable.AddSource(std::move(source));
     mProducer = std::move(producer);
 
     PrewarmCanonicalLocatorCache();
@@ -701,7 +707,7 @@ void LogModel::EndStreaming(bool cancelled)
         // Drop per-batch demote translations; the events below repopulate.
         mLastBatchLevelDemoteMapping.clear();
 
-        loglib::LogTable::FinalizeResult finalized = mLogTable.FinalizeAutoDetection();
+        loglib::LogTable::FinishTypeDetectionResult finalized = mLogTable.FinishTypeDetection();
         EmitEnumEvents(finalized.enumEvents, std::nullopt, 0);
         ApplyPlacementsWithSignals(finalized.placements);
 
@@ -833,7 +839,7 @@ int LogModel::columnCount(const QModelIndex &parent) const
 
 namespace
 {
-QString FormatTypeName(loglib::ColumnType type, bool autoDetect)
+QString FormatTypeName(loglib::ColumnType type, bool autoDetect, bool awaitingDetection)
 {
     using Type = loglib::ColumnType;
     QString base;
@@ -869,14 +875,16 @@ QString FormatTypeName(loglib::ColumnType type, bool autoDetect)
     }
     if (autoDetect && type == Type::Any)
     {
-        return QStringLiteral("Any (autodetect)");
+        // Detection left the column as Any because its values are of more than one kind.
+        return awaitingDetection ? QStringLiteral("Any (autodetect)") : QStringLiteral("Any (mixed values)");
     }
     return base;
 }
 
 QString BuildHeaderTooltip(
     const loglib::Column &column,
-    std::optional<loglib::LogTable::ColumnTypeHealth> health,
+    bool awaitingDetection,
+    std::optional<loglib::ColumnTypeHealth> health,
     const QStringList &filterTitles
 )
 {
@@ -896,7 +904,7 @@ QString BuildHeaderTooltip(
         }
         lines.append(QStringLiteral("keys: %1").arg(keys.join(QStringLiteral(", "))));
     }
-    lines.append(QStringLiteral("type: %1").arg(FormatTypeName(column.type, column.autoDetect)));
+    lines.append(QStringLiteral("type: %1").arg(FormatTypeName(column.type, column.autoDetect, awaitingDetection)));
     QString tooltip = lines.join(QStringLiteral("<br/>"));
 
     // Filters section sits between metadata and the warning so the
@@ -980,7 +988,12 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
         const QStringList titles = (static_cast<size_t>(section) < mColumnFilterDetails.size())
                                        ? mColumnFilterDetails[static_cast<size_t>(section)]
                                        : QStringList{};
-        return BuildHeaderTooltip(columns[static_cast<size_t>(section)], ColumnHealth(section), titles);
+        return BuildHeaderTooltip(
+            columns[static_cast<size_t>(section)],
+            mLogTable.IsAwaitingDetection(static_cast<size_t>(section)),
+            ColumnHealth(section),
+            titles
+        );
     }
     if (role == Qt::DecorationRole)
     {
@@ -1058,9 +1071,6 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
     {
         return;
     }
-    // Snapshot the pre-edit pair so the transition classification
-    // below is correct, and so `SetColumnTypePair` is the only
-    // observer to see the atomic write.
     const auto &columnsBefore = mLogTable.Layout().Columns();
     const auto previousType = columnsBefore[static_cast<size_t>(columnIndex)].type;
     const bool previousAutoDetect = columnsBefore[static_cast<size_t>(columnIndex)].autoDetect;
@@ -1070,25 +1080,13 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
         return;
     }
 
-    mLogTable.Layout().SetColumnTypePair(static_cast<size_t>(columnIndex), newType, newAutoDetect);
-    mLogTable.OnUserChangedColumnType(static_cast<size_t>(columnIndex), previousType);
+    // The effective type may differ from newType, because converting and detecting can route elsewhere.
+    const auto effectiveType = mLogTable.SetColumnType(static_cast<size_t>(columnIndex), newType, newAutoDetect);
 
     // Invalidate here too (not just in `NotifyColumnEdited`) so
     // direct callers can't leave the cache stale.
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
 
-    // Picking "Auto-detect" on already-loaded rows parks at
-    // `(Any, autoDetect)`; rescan so the column actually resolves
-    // instead of rendering as raw `any` forever.
-    if (newType == loglib::ColumnType::Any && newAutoDetect)
-    {
-        mLogTable.RescanColumnForAutoDetection(static_cast<size_t>(columnIndex));
-    }
-
-    // Read back the *effective* type -- the encode/rescan above may
-    // route to a different terminal type than `newType`.
-    const auto &columnsAfter = mLogTable.Layout().Columns();
-    const auto effectiveType = columnsAfter[static_cast<size_t>(columnIndex)].type;
     using Type = loglib::ColumnType;
     const bool wasEnumLike = previousType == Type::Enumeration || previousType == Type::Level;
     const bool isEnumLike = effectiveType == Type::Enumeration || effectiveType == Type::Level;
@@ -1112,7 +1110,7 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
     RefreshColumnHealth();
 }
 
-std::optional<loglib::LogTable::ColumnTypeHealth> LogModel::ColumnHealth(int section) const
+std::optional<loglib::ColumnTypeHealth> LogModel::ColumnHealth(int section) const
 {
     if (section < 0 || static_cast<size_t>(section) >= mColumnHealth.size())
     {
@@ -1207,7 +1205,7 @@ void LogModel::RefreshHeaderIcons()
 
 void LogModel::RefreshColumnHealth()
 {
-    std::vector<loglib::LogTable::ColumnTypeHealth> next;
+    std::vector<loglib::ColumnTypeHealth> next;
     const size_t cols = mLogTable.ColumnCount();
     next.reserve(cols);
     for (size_t i = 0; i < cols; ++i)
@@ -1490,7 +1488,7 @@ std::optional<loglib::LogLevel> LogModel::LevelForRow(int row) const noexcept
     {
         return std::nullopt;
     }
-    return mLogTable.GetLevelForRow(static_cast<size_t>(row), static_cast<size_t>(levelCol));
+    return mLogTable.LevelAt(static_cast<size_t>(row), static_cast<size_t>(levelCol));
 }
 
 std::optional<loglib::LogLevel> LogModel::DisplayLevelForRow(int row) const noexcept
@@ -1500,7 +1498,7 @@ std::optional<loglib::LogLevel> LogModel::DisplayLevelForRow(int row) const noex
     {
         return std::nullopt;
     }
-    return mLogTable.GetDisplayLevelForRow(static_cast<size_t>(row), static_cast<size_t>(levelCol));
+    return mLogTable.LevelOrUnknownAt(static_cast<size_t>(row), static_cast<size_t>(levelCol));
 }
 
 int LogModel::FirstLevelColumnIndex() const noexcept
@@ -1930,11 +1928,6 @@ const loglib::ColumnLayout &LogModel::Layout() const
     return mLogTable.Layout();
 }
 
-loglib::ColumnLayout &LogModel::MutableLayout()
-{
-    return mLogTable.Layout();
-}
-
 QtStreamingLogSink *LogModel::Sink()
 {
     return mSink;
@@ -2161,14 +2154,11 @@ bool LogModel::IsSingleLineAsciiTrim(std::string_view bytes) noexcept
     return true;
 }
 
-void LogModel::NotifyConfigurationReplaced()
+void LogModel::ReplaceLayout(loglib::ColumnLayout layout)
 {
-    // Replacing the columns of the layout
-    // without emitting any model signal. Re-sync the per-column
-    // caches before the reset so mid-reset queries see consistent
-    // state. The row store is unchanged here.
+    // The row store is unchanged here.
     beginResetModel();
-    mLogTable.OnConfigurationReloaded();
+    mLogTable.SetLayout(std::move(layout));
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
     endResetModel();
 }

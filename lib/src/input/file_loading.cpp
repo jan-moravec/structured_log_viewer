@@ -80,19 +80,20 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
 
     LoadResult result;
     result.bundle = opened.bundle;
-    result.table.SetDisplayTimeZone(options.displayTimeZone);
-    result.table.SetDefaultSourceTimeZone(options.defaultSourceTimeZone);
+    result.table.SetTimeSettings(
+        {.displayZone = options.displayTimeZone, .defaultSourceZone = options.defaultSourceTimeZone}
+    );
     if (options.configuration)
     {
-        result.table.Layout().SetColumns(std::move(options.configuration->columns));
+        result.table.SetLayout(ColumnLayout(std::move(options.configuration->columns)));
         result.view = std::move(options.configuration->view);
     }
     else if (opened.bundle)
     {
-        result.table.Layout().SetColumns(opened.bundle->configuration.columns);
+        result.table.SetLayout(ColumnLayout(opened.bundle->configuration.columns));
         result.view = opened.bundle->configuration.view;
     }
-    result.warnings = result.table.Layout().TakeWarnings();
+    result.warnings = result.table.TakeLayoutWarnings();
 
     // The rows of a bundle are normalized JSON, however many there are.
     const FormatSpec format = opened.bundle
@@ -106,8 +107,11 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
     {
         throw OperationCancelled("Loading cancelled");
     }
-    FinishLoading(result.table);
     result.errors = std::move(outcome.errors);
+    for (ParseError &error : FinishLoading(result.table))
+    {
+        result.errors.push_back(std::move(error));
+    }
     return result;
 }
 

@@ -553,7 +553,7 @@ loglib::LogLevel HistogramModel::LevelForRow(int row) const
     // inside `AppendBatch`. Non-canonical values fall through to
     // `Unknown` (slot 0), matching `DisplayLevelForRow`.
     const auto level =
-        mLogModel->Table().GetLevelForRow(static_cast<std::size_t>(row), static_cast<std::size_t>(mLevelColumnIndex));
+        mLogModel->Table().LevelAt(static_cast<std::size_t>(row), static_cast<std::size_t>(mLevelColumnIndex));
     return level.value_or(loglib::LogLevel::Unknown);
 }
 

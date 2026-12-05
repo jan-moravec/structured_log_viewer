@@ -145,8 +145,7 @@ public:
     )
         : mGlobal(&global), mInput(&input), mConsole(&console), mRuntime(&runtime), mCatalog(std::move(catalog))
     {
-        mLoaded.table.SetDisplayTimeZone(runtime.timeZone);
-        mLoaded.table.SetDefaultSourceTimeZone(runtime.timeZone);
+        mLoaded.table.SetTimeSettings({.displayZone = runtime.timeZone, .defaultSourceZone = runtime.timeZone});
     }
 
     /** @brief Seeds the configuration from `--config`. */
@@ -161,7 +160,7 @@ public:
         {
             return LoadFail(ExitCode::Input, configuration.error());
         }
-        mLoaded.table.Layout().SetColumns(std::move(configuration->columns));
+        mLoaded.table.SetLayout(loglib::ColumnLayout(std::move(configuration->columns)));
         mLoaded.view = std::move(configuration->view);
         ReportConfigurationWarnings();
         return std::nullopt;
@@ -245,7 +244,11 @@ public:
     /** @brief Completes deferred type detection and returns the loaded table. */
     [[nodiscard]] LoadedTable Finish()
     {
-        loglib::FinishLoading(mLoaded.table);
+        for (loglib::ParseError &error : loglib::FinishLoading(mLoaded.table))
+        {
+            mLoaded.parseErrors.push_back(std::move(error));
+            ++mLoaded.parseErrorCount;
+        }
         return std::move(mLoaded);
     }
 
@@ -280,11 +283,11 @@ private:
             }
             if (opened.bundle)
             {
-                // Seed the embedded session before the first BeginStreaming so
+                // Seed the embedded session before the first source so
                 // column pins and filter defaults apply.
                 if (mLoaded.table.Data().Sources().empty() && !mInput->config)
                 {
-                    mLoaded.table.Layout().SetColumns(opened.bundle->configuration.columns);
+                    mLoaded.table.SetLayout(loglib::ColumnLayout(opened.bundle->configuration.columns));
                     mLoaded.view = opened.bundle->configuration.view;
                     ReportConfigurationWarnings();
                 }
@@ -370,7 +373,7 @@ private:
     /** @brief Reports once the print formats that the configuration check replaced. */
     void ReportConfigurationWarnings()
     {
-        for (const std::string &warning : mLoaded.table.Layout().TakeWarnings())
+        for (const std::string &warning : mLoaded.table.TakeLayoutWarnings())
         {
             mConsole->Warn(warning);
         }

@@ -576,13 +576,12 @@ loglib::LogLevel OverviewRailModel::LevelForSourceRow(int sourceRow) const noexc
     {
         return loglib::LogLevel::Unknown;
     }
-    // Read `LogTable::GetLevelForRow` directly instead of going
+    // Read `LogTable::LevelAt` directly instead of going
     // through `LogModel::LevelForRow`; our own cached index
     // sidesteps the `AppendBatch` cache race the histogram
     // model documents.
-    const auto level = mSourceModel->Table().GetLevelForRow(
-        static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(mLevelColumnIndex)
-    );
+    const auto level =
+        mSourceModel->Table().LevelAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(mLevelColumnIndex));
     return level.value_or(loglib::LogLevel::Unknown);
 }
 

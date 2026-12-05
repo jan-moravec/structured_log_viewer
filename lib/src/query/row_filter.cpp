@@ -249,11 +249,11 @@ bool TextRowPredicate::MatchesRow(const LogTable &table, size_t row) const
     {
         return false;
     }
-    // GetValueOrFormatted finds the cell once. It returns the bytes of a string cell directly and formats any other
-    // cell into the buffer. Each worker thread has its own buffer, and the matcher never calls back into MatchesRow,
-    // so the buffer is not reused while it is read.
+    // TextAt finds the cell once. It returns the bytes of a string cell directly and formats any other cell into the
+    // buffer. Each worker thread has its own buffer, and the matcher never calls back into MatchesRow, so the buffer is
+    // not reused while it is read.
     thread_local std::string buffer;
-    const std::string_view bytes = table.GetValueOrFormatted(row, mColumnIndex, buffer);
+    const std::string_view bytes = table.TextAt(row, mColumnIndex, buffer);
     return mMatch(bytes);
 }
 

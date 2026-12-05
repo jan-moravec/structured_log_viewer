@@ -229,7 +229,6 @@ public:
     loglib::LogTable &Table();
     const loglib::LogData &Data() const;
     const loglib::ColumnLayout &Layout() const;
-    loglib::ColumnLayout &MutableLayout();
 
     /// GUI-side bridging sink owned by the model.
     QtStreamingLogSink *Sink();
@@ -289,16 +288,17 @@ public:
     /// is needed. Returns `true` on success.
     bool MoveColumn(int srcIndex, int destIndex);
 
-    /// Tell the view to refresh its column structure after an
-    /// out-of-band rewrite of the configuration (e.g. `Load`).
-    /// Wraps a `beginResetModel` / `endResetModel`; row data is
-    /// untouched.
-    void NotifyConfigurationReplaced();
+    /**
+     * @brief Replaces the columns of the table, for example after loading a configuration.
+     *
+     * The model is reset around the change, so the view rebuilds its header. Rows are not converted.
+     */
+    void ReplaceLayout(loglib::ColumnLayout layout);
 
     /// Most recent `ColumnTypeHealth` snapshot for @p section, or
     /// `nullopt` if out of range or no snapshot exists yet. Drives
     /// the header tooltip / warning icon and the status-bar summary.
-    [[nodiscard]] std::optional<loglib::LogTable::ColumnTypeHealth> ColumnHealth(int section) const;
+    [[nodiscard]] std::optional<loglib::ColumnTypeHealth> ColumnHealth(int section) const;
 
     /// Replace the per-column active-filter titles cache used by
     /// the funnel decoration and tooltip in `headerData`. Each
@@ -537,7 +537,7 @@ private:
 
     /// Per-column health cache, parallel to `Layout().Columns()`.
     /// Written only by `RefreshColumnHealth`; empty until first refresh.
-    std::vector<loglib::LogTable::ColumnTypeHealth> mColumnHealth;
+    std::vector<loglib::ColumnTypeHealth> mColumnHealth;
 
     /// Per-column active-filter titles, parallel to
     /// `Layout().Columns()`. Written only by

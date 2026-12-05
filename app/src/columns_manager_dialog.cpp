@@ -350,7 +350,7 @@ void ColumnsManagerDialog::OnItemChanged(QTableWidgetItem *item)
     }
     else
     {
-        mModel->MutableLayout().SetColumnVisible(static_cast<size_t>(row), visible);
+        mModel->Table().SetColumnVisible(static_cast<size_t>(row), visible);
     }
 }
 

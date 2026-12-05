@@ -934,8 +934,7 @@ private slots:
         // "Auto-detect" then exercises both the autoDetect flag
         // restoration *and* the rescan that promotes the column
         // back to the detector's preferred type.
-        model->MutableLayout().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer);
-        model->MutableLayout().SetColumnAutoDetect(static_cast<size_t>(msgCol), false);
+        model->Table().SetColumnType(static_cast<size_t>(msgCol), loglib::ColumnType::Integer, false);
 
         ColumnEditor editor(model, msgCol);
         auto *typeCombo = editor.findChild<QComboBox *>();
@@ -2492,8 +2491,8 @@ private slots:
             wired->OpenMixedFilesForTest({bundle}, MainWindow::OpenMode::Replace);
             QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 60000);
 
-            wired->Model()->MutableLayout().SetColumnHeader(0, "Autosaved");
-            wired->Model()->NotifyConfigurationReplaced();
+            wired->Model()->Table().SetColumnHeader(0, "Autosaved");
+            wired->Model()->ReplaceLayout(wired->Model()->Layout());
             wired->AutoSaveSessionSnapshot();
             uuid = wired->ActiveSessionUuid();
             QVERIFY(!uuid.isEmpty());
@@ -2520,8 +2519,8 @@ private slots:
         wired->OpenFilesForTest({initial.Path()}, MainWindow::OpenMode::Replace);
         QTRY_VERIFY_WITH_TIMEOUT(initialSpy.count() >= 1, 60000);
 
-        wired->Model()->MutableLayout().SetColumnHeader(0, "Active");
-        wired->Model()->NotifyConfigurationReplaced();
+        wired->Model()->Table().SetColumnHeader(0, "Active");
+        wired->Model()->ReplaceLayout(wired->Model()->Layout());
 
         const QString bundle = WriteBundleFixture(
             bundleDir, {QStringLiteral(R"({"msg":"bundled"})")}, [](loglib::LogConfiguration &configuration) {

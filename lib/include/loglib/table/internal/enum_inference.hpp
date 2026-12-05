@@ -4,8 +4,9 @@
  * While rows arrive, EnumInference watches each undecided column. A column with few distinct short values is promoted
  * to an enumeration, and its values are replaced by small ids in an EnumDictionary. A column that grows too many
  * distinct values is demoted again. It also detects level columns and caches the rank of each level for sorting.
- * LogTable owns one and drives it. The dictionaries themselves belong to the LogData, so a row can turn its ids back
- * into text through its source.
+ * It remembers which columns it has already decided, so a column that stays Any because it mixes kinds of values is not
+ * examined again. LogTable owns one and drives it. The dictionaries themselves belong to the LogData, so a row can turn
+ * its ids back into text through its source.
  *
  * This is part of the table module.
  */
@@ -40,22 +41,10 @@ namespace loglib::internal
 using LevelValueMap = std::unordered_map<LogLevel, std::vector<std::string>>;
 
 /**
- * @brief Rows a loaded file needs before an undecided column can become an enumeration. Smaller files are decided when
- * the parse ends.
+ * @brief Values an undecided column needs before it can become an enumeration. Files and streams alike promote early,
+ * so a viewer gets the enumeration filter while rows still arrive, and the value and length caps demote a bad guess.
  */
-inline constexpr size_t ENUM_PROMOTION_MIN_ROWS = 4096;
-
-/**
- * @brief Rows a stream needs before an undecided column can become an enumeration. Streams promote early, and the
- * value and length caps protect against bad guesses.
- */
-inline constexpr size_t STREAM_PROMOTION_MIN_ROWS = 2;
-
-/**
- * @brief For a loaded file, the highest ratio of distinct values to observed rows that still looks like an
- * enumeration.
- */
-inline constexpr double ENUM_CARDINALITY_BAIL_RATIO = 0.05;
+inline constexpr size_t ENUM_PROMOTION_MIN_ROWS = 2;
 
 /** @brief Share of values that may be too long or of the wrong type before an enumeration column is demoted. */
 inline constexpr double ENUM_HEALTH_TOLERANCE_RATIO = 0.01;
@@ -128,17 +117,23 @@ struct EnumColumnHealth
 };
 
 /**
- * @brief Chooses the type of a column that has no strings, from how many numbers and booleans it held.
+ * @brief Chooses the type of a column that has no strings short enough for an enumeration, from how many numbers,
+ * booleans and long strings it held.
  *
+ * - Only long strings gives String.
  * - Only booleans gives Boolean.
  * - Integers or doubles give Integer, Floating or Number.
- * - A mix of booleans and numbers gives Any.
+ * - A mix of booleans and numbers, or of long strings and either, gives Any.
  * - Nothing observed gives Any.
  *
  * A column that is already an enumeration and later sees booleans is demoted to String, not Boolean.
  */
 [[nodiscard]] ColumnType RouteNoStringBail(
-    size_t intObservations, size_t uintObservations, size_t doubleObservations, size_t boolObservations
+    size_t intObservations,
+    size_t uintObservations,
+    size_t doubleObservations,
+    size_t boolObservations,
+    size_t longStringObservations
 ) noexcept;
 
 /**
@@ -176,18 +171,9 @@ public:
 
     ~EnumInference() = default;
 
-    /** @brief Drops the trackers, health counts, level cache and the batch records. The dictionaries go with the
-     * LogData. */
+    /** @brief Drops the trackers, decisions, health counts, level cache and the batch records. The dictionaries go with
+     * the LogData. */
     void Clear();
-
-    /**
-     * @brief Clears the inference state and switches to the stream thresholds: promote after STREAM_PROMOTION_MIN_ROWS
-     * and skip the cardinality check.
-     */
-    void BeginStreaming();
-
-    void SetStreaming(bool streaming) noexcept;
-    [[nodiscard]] bool IsStreaming() const noexcept;
 
     void SetValueCap(uint16_t cap) noexcept;
     [[nodiscard]] uint16_t ValueCap() const noexcept;
@@ -225,6 +211,15 @@ public:
     [[nodiscard]] std::vector<KeyId> TakePendingLevelBubbleKeys() noexcept;
 
     void EraseTracker(KeyId canonical);
+
+    /** @brief True if detection has settled the type of the column, including a settled type of Any. */
+    [[nodiscard]] bool IsDecided(const KeyIndex &keys, const Column &column) const noexcept;
+
+    /** @brief Forgets what was decided about the column, so detection can start over on it. */
+    void ForgetDecision(const KeyIndex &keys, const Column &column);
+
+    /** @brief Forgets every decision, for a new set of columns. */
+    void ForgetAllDecisions() noexcept;
     [[nodiscard]] EnumColumnHealth &HealthFor(KeyId canonical);
     void EraseHealthAndLevelCache(KeyId canonical);
 
@@ -308,11 +303,16 @@ private:
     /** @brief Asserts in debug builds and records an error: alias could not join the dictionary of canonical. */
     void ReportAliasFailure(const KeyIndex &keys, KeyId canonical, KeyId alias, const std::string &header);
 
+    /** @brief Stores the type detection settled on for an undecided column and remembers that it did. */
+    void Decide(ColumnLayout &layout, size_t columnIndex, KeyId canonical, ColumnType type);
+
     uint16_t mValueCap = DEFAULT_ENUM_VALUE_CAP;
     uint32_t mValueMaxLen = MAX_ENUM_CANDIDATE_LEN;
     std::unordered_map<KeyId, EnumCandidateTracker> mTrackers;
+    /** @brief The canonical keys of the columns whose type detection is settled. Only matters while their type is Any.
+     */
+    std::unordered_set<KeyId> mDecidedKeys;
     std::unordered_map<KeyId, EnumColumnHealth> mColumnHealth;
-    bool mIsStreaming = false;
     std::vector<KeyId> mLastBatchDemotedKeys;
     std::unordered_map<KeyId, std::vector<LogLevel>> mLevelRankCache;
     std::vector<KeyId> mPendingLevelBubbleKeys;

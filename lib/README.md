@@ -104,9 +104,10 @@ Typical composition:
 
 1. Construct a `TimeZoneContext` (default UTC, or `Load(tzdataPath[, zone])`).
 1. Load a file into a `LogTable` with `LoadFile`. It opens plain, compressed and bundle files, detects the format, parses and finishes type detection.
-1. Or take the steps yourself: `OpenFileSource`, `DetectFormat` on `ReadProbeHead`, then `ParseIntoTable` with the `FormatSpec` and `FinishLoading` for each source. `ParseFile` and `ParseStream` send the rows to a `ParseSink` of your own instead of a table.
+1. Or take the steps yourself: `OpenFileSource`, `DetectFormat` on `ReadProbeHead`, then `ParseIntoTable` with the `FormatSpec` and `FinishLoading` after the last source. `ParseFile` and `ParseStream` send the rows to a `ParseSink` of your own instead of a table.
+1. Change a column type with `LogTable::SetColumnType`, which also converts the rows, and replace all columns with `LogTable::SetLayout`.
 
-There is no default zone for the process: every function that needs a zone takes a `TimeZoneContext`. A parse gets its zone as `ParserOptions::defaultSourceTimeZone`, a `LogTable` has its own display zone and default source zone, and `ParseQuery` takes a zone. All of them are UTC unless the caller sets one. Core conversion APIs take an explicit context; they do not require a prior `Initialize` call.
+There is no default zone for the process: every function that needs a zone takes a `TimeZoneContext`. A parse gets its zone as `ParserOptions::defaultSourceTimeZone`, a `LogTable` takes its display zone, default source zone and clock as one `TableTimeSettings` value, and `ParseQuery` takes a zone. All of them are UTC unless the caller sets one. Core conversion APIs take an explicit context; they do not require a prior `Initialize` call.
 
 ## Process-wide state
 

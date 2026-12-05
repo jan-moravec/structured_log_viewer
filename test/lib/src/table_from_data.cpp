@@ -23,23 +23,9 @@ void AppendData(loglib::LogTable &table, loglib::LogData data)
 
     // The rows keep their sources, which are heap objects, so moving the pointers keeps every address.
     std::vector<std::unique_ptr<LineSource>> sources = internal::LogDataTestAccess::TakeSources(data);
-    bool first = table.Data().Sources().empty();
     for (auto &source : sources)
     {
-        if (first)
-        {
-            table.BeginStreaming(std::move(source));
-            first = false;
-        }
-        else
-        {
-            table.AppendStreaming(std::move(source));
-        }
-    }
-    if (first)
-    {
-        // No source at all: begin an empty stream so the table has a key index of its own.
-        table.BeginStreaming(nullptr);
+        table.AddSource(std::move(source));
     }
 
     // Map each key id of the data onto the table's key index.
@@ -75,9 +61,9 @@ void AppendData(loglib::LogTable &table, loglib::LogData data)
 loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout configuration)
 {
     loglib::LogTable table;
-    table.Layout() = std::move(configuration);
+    table.SetLayout(std::move(configuration));
     AppendData(table, std::move(data));
-    loglib::FinishLoading(table);
+    table.ApplyPlacements(table.FinishTypeDetection().placements);
     return table;
 }
 

@@ -63,7 +63,7 @@ LogTable BuildSingleColumnTable(
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -265,7 +265,7 @@ TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ti
     });
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -316,7 +316,7 @@ TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ord
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -356,7 +356,7 @@ TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[ro
     );
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -451,7 +451,7 @@ TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alpha
     });
     const ColumnLayout mgr(cfg.columns);
     loglib::LogTable table(mgr);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;

@@ -116,7 +116,7 @@ TEST_CASE(
 
     LogTable table;
     table.SetEnumValueCap(8);
-    table.BeginStreaming(std::move(source));
+    table.AddSource(std::move(source));
     HandOffSink sink(table.Keys());
 
     std::exception_ptr parseFailure;
@@ -168,7 +168,7 @@ TEST_CASE(
     {
         std::rethrow_exception(parseFailure);
     }
-    static_cast<void>(table.FinalizeAutoDetection());
+    static_cast<void>(table.FinishTypeDetection());
 
     REQUIRE(table.RowCount() == TOTAL_ROWS);
     CHECK(badCells == 0);
