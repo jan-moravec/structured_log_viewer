@@ -1574,7 +1574,7 @@ TEST_CASE(
 )
 {
     // A tracker overflow flips the column to `Type::String`; the type itself
-    // blocks future re-promotion via `IsEnumPassEligible`.
+    // blocks future re-promotion via `TakesPartInDetection`.
     const MemoryLogFile testFile("enum_kill_once.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2039,7 +2039,7 @@ TEST_CASE(
 {
     // To opt out of auto-detection per-column, save the column with
     // `autoDetect = false`. The candidate-scan gate
-    // (`IsEnumPassEligible`) requires `Type::Any + autoDetect == true`.
+    // (`TakesPartInDetection`) requires `Type::Any + autoDetect == true`.
     const MemoryLogFile testFile("enum_loaded_any_opt_out.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2302,7 +2302,7 @@ TEST_CASE(
 )
 {
     // High-cardinality columns route to `Type::String` via the
-    // dict-cap kill in `EnumCandidateTracker::Observe` (cap = 64).
+    // dict-cap kill in `ColumnEvidence::Observe` (cap = 64).
     const MemoryLogFile testFile("enum_cardinality_bail.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2587,7 +2587,7 @@ TEST_CASE(
     "[log_table][append_batch][level]"
 )
 {
-    // Key matches `IsLogLevelKey` + canonical dict entries trigger
+    // Key matches `IsLevelKeyName` + canonical dict entries trigger
     // the `Enumeration -> Level` second-step promotion.
     const MemoryLogFile testFile("level_auto_promote.json");
     testFile.Write("");
@@ -2609,15 +2609,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- promoted Level column queues a canonical-position bubble",
-    "[log_table][append_batch][level][level_bubble]"
+    "LogTable -- a promoted Level column asks for a move to the level slot",
+    "[log_table][append_batch][level][level_slot]"
 )
 {
-    // `MaybePromoteToLevel` queues the bubble; the consumer
+    // The table reports the move to the level slot; the consumer
     // moves it when the column moves are applied. Asserting both
     // halves blocks a regression to silent in-`AppendBatch`
     // rotation that would desync Qt's column-keyed state.
-    const MemoryLogFile testFile("level_bubble.json");
+    const MemoryLogFile testFile("level_slot.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2654,13 +2654,16 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
 }
 
-TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table][append_batch][level][level_bubble]")
+TEST_CASE(
+    "LogTable -- the move to the level slot keeps the order of the other columns",
+    "[log_table][append_batch][level][level_slot]"
+)
 {
     // After the drain, the Level column lands at the canonical
     // index in a >2-column config, pushing the previous occupant
-    // outward. (Time bubbling is covered in
+    // outward. (Time column moves are covered in
     // `test_log_configuration.cpp`.)
-    const MemoryLogFile testFile("level_bubble_multi.json");
+    const MemoryLogFile testFile("level_slot_multi.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2699,25 +2702,25 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
     CHECK(table.Layout().Columns()[2].header == "col_b");
     CHECK(table.Layout().Columns()[3].header == "col_c");
-    // Sanity: rank cache survives the bubble.
+    // Sanity: rank cache survives the move.
     CHECK(table.LevelAt(1, 1) == LogLevel::Info);
 }
 
 TEST_CASE(
     "LogTable -- multiple Level columns promoted together: first wins canonical slot",
-    "[log_table][append_batch][level][level_bubble][multi_level]"
+    "[log_table][append_batch][level][level_slot][multi_level]"
 )
 {
     // Regression: with multiple level-typed keys in one batch
     // (e.g. `level` + `severity`), the drain must keep the first
     // at the canonical slot rather than shuffling it on every
-    // iteration. The multi-Level guard in `ShouldBubbleLevelColumn`
+    // iteration. The multi-Level guard in `ShouldMoveToLevelSlot`
     // does this.
     //
     // Pre-fix bug: each iteration moved the freshly-checked Level
     // column to index 1, displacing the previous occupant. Only
     // the last drained column ended up at canonical.
-    const MemoryLogFile testFile("level_bubble_multi_level.json");
+    const MemoryLogFile testFile("level_slot_multi_level.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2726,7 +2729,7 @@ TEST_CASE(
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
-    // Pre-existing non-level column so the bubble engages
+    // Pre-existing non-level column so there is a move to make
     // (size < 2 short-circuits).
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
     firstRows.emplace_back();
@@ -2765,7 +2768,7 @@ TEST_CASE(
     CHECK(columns[1].type == ColumnType::Level);
 
     // `severity` stayed at its append index (2) -- the
-    // canonical-slot guard rejected its bubble.
+    // level slot rule rejected its move.
     CHECK(columns[2].header == "severity");
     CHECK(columns[2].type == ColumnType::Level);
 
@@ -2781,13 +2784,13 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- AppendBatch reports the move of a new Level column", "[log_table][append_batch][level][level_bubble]"
+    "LogTable -- AppendBatch reports the move of a new Level column", "[log_table][append_batch][level][level_slot]"
 )
 {
     // The AppendBatch result reports the `KeyId` of the column that
     // flipped to Level. Fixture uses three pre-existing columns so
-    // the bubble is multi-step (clearly distinct from a self-move).
-    const MemoryLogFile testFile("level_bubble_take.json");
+    // the move is multi-step (clearly distinct from a self-move).
+    const MemoryLogFile testFile("level_slot_take.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2817,10 +2820,10 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- a new Level column already in the level slot asks for no move",
-    "[log_table][append_batch][level][level_bubble]"
+    "[log_table][append_batch][level][level_slot]"
 )
 {
-    const MemoryLogFile testFile("level_bubble_canonical_at_promotion.json");
+    const MemoryLogFile testFile("level_slot_canonical_at_promotion.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -3014,7 +3017,7 @@ TEST_CASE(
     "[log_table][append_batch][level][short_form]"
 )
 {
-    // Single-letter keys are accepted by `IsLogLevelKey` despite
+    // Single-letter keys are accepted by `IsLevelKeyName` despite
     // false-positive risk; the dict-content check is the safety net.
     // `l` with non-canonical values must stop at Enumeration.
     const MemoryLogFile testFile("level_short_form_safety_net.json");
@@ -3157,7 +3160,7 @@ TEST_CASE(
 
     // Batch 1: a single row -- enough to register the tracker but
     // one short of the streaming promote threshold. The key is
-    // chosen so `IsLogLevelKey` does NOT match, otherwise the
+    // chosen so `IsLevelKeyName` does NOT match, otherwise the
     // promote path routes to `Type::Level` and our assertion below
     // has to special-case it.
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"first"}, /*firstLineNumber*/ 1, 1, true));
@@ -3232,7 +3235,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::DemoteColumnFromEnum -- recordForBatch=false keeps the user-edit demote out of the batch vector",
+    "A demotion by a user type change is not reported by the next AppendBatch",
     "[log_table][demote][on_user_changed_column_type][regression]"
 )
 {
@@ -3340,7 +3343,7 @@ TEST_CASE(
 {
     // Numeric branch of bug 4: after a pinned-String -> Auto-detect
     // flip on integer data, the rescan should fall through the
-    // `RouteNoStringBail` path (no strings observed, only Int64
+    // `TypeFromNonStringCounts` path (no strings observed, only Int64
     // slots) and resolve to `Type::Integer`. Exercising this branch
     // distinct from the enum-promote branch above prevents a
     // regression where someone reorders the decision ladder and

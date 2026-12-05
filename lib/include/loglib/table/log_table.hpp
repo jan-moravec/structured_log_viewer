@@ -128,7 +128,8 @@ struct TableTimeSettings
  * How times are shown and read is one TableTimeSettings value, which moves and Reset keep.
  *
  * The table does not notify anyone of changes. A view over it must announce column moves, row removals and similar
- * changes before calling the mutating member.
+ * changes before calling the mutating member. What appending and finishing changed on their own comes back as a list of
+ * events and a list of column moves, which the caller applies.
  */
 class LogTable
 {
