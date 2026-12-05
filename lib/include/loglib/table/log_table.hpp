@@ -38,7 +38,7 @@ namespace loglib
 
 namespace internal
 {
-class EnumInference;
+class ColumnTypeInference;
 } // namespace internal
 
 /** @brief What happened to the dictionary or type of an enumeration column. */
@@ -152,8 +152,8 @@ struct TableTimeSettings
  *
  * A LogTable owns the LogData and the column configuration, and turns a row and column number into a value. It also
  * splices streamed batches in and evicts the oldest rows. Type inference and the level rank cache live in
- * EnumInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData. Column
- * health is computed by ComputeColumnTypeHealth.
+ * ColumnTypeInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData.
+ * Column health is computed by ComputeColumnTypeHealth.
  *
  * How times are shown and read is one TableTimeSettings value, which moves and Reset keep.
  *
@@ -427,9 +427,6 @@ public:
     /** @brief What FinishTypeDetection changed. Handle it as described for AppendBatchResult. */
     struct FinishTypeDetectionResult
     {
-        /** @brief True if at least one column became an enumeration. */
-        bool promotedToEnumeration = false;
-
         /** @brief Changes to enumeration columns, in index order. */
         std::vector<EnumColumnEvent> enumEvents;
 
@@ -525,10 +522,6 @@ private:
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);
 
-    /** @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level
-     * cache, if it has any. */
-    void DropDictionary(size_t columnIndex);
-
     void RefreshColumnKeyIds();
     void RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKeys);
 
@@ -569,7 +562,7 @@ private:
      * @brief Type inference, enumeration encoding and the level cache. It owns the dictionaries, which LineSources
      * borrow.
      */
-    std::unique_ptr<internal::EnumInference> mEnum;
+    std::unique_ptr<internal::ColumnTypeInference> mInference;
 
     /** @brief Scratch for AppendBatch, kept between calls so a steady stream does not allocate. */
     std::vector<EnumColumnSnapshot> mEnumSnapshot;

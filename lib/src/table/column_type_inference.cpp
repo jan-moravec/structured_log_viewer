@@ -1,4 +1,4 @@
-#include "loglib/table/internal/enum_inference.hpp"
+#include "loglib/table/internal/column_type_inference.hpp"
 
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/log_configuration.hpp"
@@ -26,8 +26,8 @@ namespace loglib::internal
 namespace
 {
 
-/** Feeds the value a row holds under the first present key in keys into tracker. */
-void ObserveRow(EnumCandidateTracker &tracker, const LogLine &line, const std::vector<KeyId> &keys)
+/** Feeds the value a row holds under the first present key in keys into evidence. */
+void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector<KeyId> &keys)
 {
     const CompactLogValue *slot = nullptr;
     for (const KeyId id : keys)
@@ -38,39 +38,39 @@ void ObserveRow(EnumCandidateTracker &tracker, const LogLine &line, const std::v
             break;
         }
     }
-    ++tracker.rowsObserved;
+    ++evidence.rowsObserved;
     if (slot == nullptr)
     {
         return;
     }
-    ++tracker.presenceCount;
+    ++evidence.presenceCount;
     if (const std::optional<std::string_view> bytes = line.PeekStringView(*slot); bytes.has_value())
     {
-        tracker.Observe(*bytes);
+        evidence.Observe(*bytes);
     }
     else if (slot->tag == CompactTag::Int64)
     {
-        ++tracker.intObservations;
+        ++evidence.intObservations;
     }
     else if (slot->tag == CompactTag::Uint64)
     {
-        ++tracker.uintObservations;
+        ++evidence.uintObservations;
     }
     else if (slot->tag == CompactTag::Double)
     {
-        ++tracker.doubleObservations;
+        ++evidence.doubleObservations;
     }
     else if (slot->tag == CompactTag::Bool)
     {
-        ++tracker.boolObservations;
+        ++evidence.boolObservations;
     }
 }
 
 /** Whether a finished column's values repeat enough to be an enumeration. Log levels qualify however few rows the file
  * has. */
-bool ValuesRepeatOrAreLevels(const EnumCandidateTracker &tracker, const Column &column)
+bool ValuesRepeatOrAreLevels(const ColumnEvidence &evidence, const Column &column)
 {
-    return tracker.size * 2U <= tracker.presenceCount || std::ranges::any_of(column.keys, IsLogLevelKey);
+    return evidence.size * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLogLevelKey);
 }
 
 } // namespace
@@ -98,7 +98,7 @@ bool EnumColumnHealth::ShouldDemote(double tolerance, size_t minSamples) const n
     return bad > tolerance * static_cast<double>(totalSlots);
 }
 
-void EnumCandidateTracker::Observe(std::string_view bytes)
+void ColumnEvidence::Observe(std::string_view bytes)
 {
     if (killed)
     {
@@ -134,7 +134,7 @@ void EnumCandidateTracker::Observe(std::string_view bytes)
     ++size;
 }
 
-ColumnType RouteNoStringBail(
+ColumnType TypeFromNonStringCounts(
     size_t intObservations,
     size_t uintObservations,
     size_t doubleObservations,
@@ -173,7 +173,7 @@ ColumnType RouteNoStringBail(
     return ColumnType::Any;
 }
 
-bool IsEnumPassEligible(const Column &column) noexcept
+bool TakesPartInDetection(const Column &column) noexcept
 {
     if (column.type == ColumnType::Enumeration || column.type == ColumnType::Level)
     {
@@ -182,64 +182,52 @@ bool IsEnumPassEligible(const Column &column) noexcept
     return column.type == ColumnType::Any && column.autoDetect;
 }
 
-void EnumInference::Clear()
+void ColumnTypeInference::Reset()
 {
-    mTrackers.clear();
+    mEvidence.clear();
     mDecidedKeys.clear();
     mColumnHealth.clear();
     mLevelRankCache.clear();
-    mPendingLevelBubbleKeys.clear();
-    mDemotedLevelValues.clear();
+    mChanges = {};
     mPendingErrors.clear();
-    mLastBatchDemotedKeys.clear();
 }
 
-void EnumInference::SetValueCap(uint16_t cap) noexcept
+void ColumnTypeInference::SetLimits(uint16_t valueCap, uint32_t valueMaxLen) noexcept
 {
-    mValueCap = std::clamp<uint16_t>(cap, 1, MAX_ENUM_VALUES);
+    mValueCap = std::clamp<uint16_t>(valueCap, 1, MAX_ENUM_VALUES);
+    mValueMaxLen = valueMaxLen;
 }
 
-uint16_t EnumInference::ValueCap() const noexcept
+uint16_t ColumnTypeInference::ValueCap() const noexcept
 {
     return mValueCap;
 }
 
-void EnumInference::SetValueMaxLen(uint32_t maxLen) noexcept
-{
-    mValueMaxLen = maxLen;
-}
-
-uint32_t EnumInference::ValueMaxLen() const noexcept
+uint32_t ColumnTypeInference::ValueMaxLen() const noexcept
 {
     return mValueMaxLen;
 }
 
-const std::vector<KeyId> &EnumInference::LastBatchDemotedKeys() const noexcept
+ColumnTypeInference::Changes ColumnTypeInference::TakeChanges() noexcept
 {
-    return mLastBatchDemotedKeys;
+    Changes changes = std::exchange(mChanges, Changes{});
+    changes.errors = std::exchange(mPendingErrors, std::vector<ParseError>{});
+    return changes;
 }
 
-void EnumInference::ClearLastBatchDemotedKeys() noexcept
+void ColumnTypeInference::RecordRewrite(size_t columnIndex) noexcept
 {
-    mLastBatchDemotedKeys.clear();
+    auto &range = mChanges.rewrittenColumns;
+    if (!range.has_value())
+    {
+        range.emplace(columnIndex, columnIndex);
+        return;
+    }
+    range->first = std::min(range->first, columnIndex);
+    range->second = std::max(range->second, columnIndex);
 }
 
-void EnumInference::ClearDemotedLevelValues() noexcept
-{
-    mDemotedLevelValues.clear();
-}
-
-std::unordered_map<KeyId, LevelValueMap> EnumInference::TakeDemotedLevelValues() noexcept
-{
-    return std::exchange(mDemotedLevelValues, std::unordered_map<KeyId, LevelValueMap>{});
-}
-
-std::vector<ParseError> EnumInference::TakePendingErrors() noexcept
-{
-    return std::exchange(mPendingErrors, std::vector<ParseError>{});
-}
-
-void EnumInference::ReportAliasFailure(
+void ColumnTypeInference::ReportAliasFailure(
     const KeyIndex &keys, const KeyId canonical, const KeyId alias, const std::string &header
 )
 {
@@ -256,26 +244,21 @@ void EnumInference::ReportAliasFailure(
     );
 }
 
-std::vector<KeyId> EnumInference::TakePendingLevelBubbleKeys() noexcept
+bool ColumnTypeInference::IsAwaitingDetection(const KeyIndex &keys, const Column &column) const noexcept
 {
-    return std::exchange(mPendingLevelBubbleKeys, std::vector<KeyId>{});
+    if (column.type != ColumnType::Any || !column.autoDetect)
+    {
+        return false;
+    }
+    // A decision under any of the keys counts, because the canonical key changes when an earlier key of the column
+    // first appears.
+    return mDecidedKeys.empty() || std::ranges::none_of(column.keys, [&](const std::string &key) {
+               const KeyId id = keys.Find(key);
+               return id != INVALID_KEY_ID && mDecidedKeys.contains(id);
+           });
 }
 
-void EnumInference::EraseTracker(KeyId canonical)
-{
-    mTrackers.erase(canonical);
-}
-
-bool EnumInference::IsDecided(const KeyIndex &keys, const Column &column) const noexcept
-{
-    // Any of the keys counts, because the canonical key changes when an earlier key of the column first appears.
-    return !mDecidedKeys.empty() && std::ranges::any_of(column.keys, [&](const std::string &key) {
-        const KeyId id = keys.Find(key);
-        return id != INVALID_KEY_ID && mDecidedKeys.contains(id);
-    });
-}
-
-void EnumInference::ForgetDecision(const KeyIndex &keys, const Column &column)
+void ColumnTypeInference::ForgetDecision(const KeyIndex &keys, const Column &column)
 {
     for (const std::string &key : column.keys)
     {
@@ -283,29 +266,94 @@ void EnumInference::ForgetDecision(const KeyIndex &keys, const Column &column)
     }
 }
 
-void EnumInference::ForgetAllDecisions() noexcept
-{
-    mDecidedKeys.clear();
-}
-
-void EnumInference::Decide(ColumnLayout &layout, size_t columnIndex, KeyId canonical, ColumnType type)
+void ColumnTypeInference::Decide(ColumnLayout &layout, size_t columnIndex, KeyId canonical, ColumnType type)
 {
     layout.SetColumnType(columnIndex, type);
     mDecidedKeys.insert(canonical);
 }
 
-EnumColumnHealth &EnumInference::HealthFor(KeyId canonical)
+void ColumnTypeInference::Refresh(LogData &data, const ColumnLayout &layout)
 {
-    return mColumnHealth[canonical];
+    mDecidedKeys.clear();
+    RefreshDictionaries(data, layout);
 }
 
-void EnumInference::EraseHealthAndLevelCache(KeyId canonical)
+void ColumnTypeInference::ApplyUserType(
+    LogData &data, ColumnLayout &layout, size_t columnIndex, ColumnType previousType
+)
 {
+    mChanges = {};
+    if (columnIndex >= layout.Columns().size())
+    {
+        return;
+    }
+    const Column column = layout.Columns()[columnIndex];
+    ForgetDecision(data.Keys(), column);
+    if (!column.keys.empty())
+    {
+        if (const KeyId canonical = data.Keys().Find(column.keys.front()); canonical != INVALID_KEY_ID)
+        {
+            mEvidence.erase(canonical);
+        }
+    }
+
+    if (column.type != ColumnType::Enumeration && column.type != ColumnType::Level)
+    {
+        DropDictionary(data, layout, columnIndex);
+        return;
+    }
+
+    RefreshDictionaries(data, layout);
+    if (column.keys.empty())
+    {
+        return;
+    }
+    const KeyId canonical = data.Keys().Find(column.keys.front());
+    if (canonical == INVALID_KEY_ID)
+    {
+        return;
+    }
+    EnumColumnHealth &health = mColumnHealth[canonical];
+    if (previousType != ColumnType::Enumeration && previousType != ColumnType::Level)
+    {
+        health = EnumColumnHealth{};
+    }
+    if (!EncodeColumnRangeAsEnum(data, layout.Columns()[columnIndex], 0U, data.Lines().size(), health))
+    {
+        DemoteColumnFromEnum(data, layout, columnIndex);
+        return;
+    }
+    if (column.type == ColumnType::Level)
+    {
+        RefreshLevelRankCache(data, layout, columnIndex);
+    }
+}
+
+void ColumnTypeInference::DropDictionary(LogData &data, ColumnLayout &layout, size_t columnIndex)
+{
+    const Column &column = layout.Columns()[columnIndex];
+    if (column.keys.empty())
+    {
+        return;
+    }
+    const KeyId canonical = data.Keys().Find(column.keys.front());
+    if (canonical == INVALID_KEY_ID)
+    {
+        return;
+    }
+    if (data.EnumDictionaries().Find(canonical) != nullptr)
+    {
+        // Demotion works on an enumeration column, so the column is one for the length of the call.
+        const ColumnType targetType = column.type;
+        layout.SetColumnType(columnIndex, ColumnType::Enumeration);
+        DemoteColumnFromEnum(data, layout, columnIndex);
+        layout.SetColumnType(columnIndex, targetType);
+    }
     mColumnHealth.erase(canonical);
     mLevelRankCache.erase(canonical);
 }
 
-void EnumInference::RefreshSnapshot(LogData &data, const ColumnLayout &layout)
+void ColumnTypeInference::RefreshDictionaries(LogData &data, const ColumnLayout &layout)
 {
     mLevelRankCache.clear();
     const auto &columns = layout.Columns();
@@ -340,32 +388,17 @@ void EnumInference::RefreshSnapshot(LogData &data, const ColumnLayout &layout)
     }
 }
 
-void EnumInference::RunPassForAppendBatch(
-    LogData &data,
-    ColumnLayout &layout,
-    const std::vector<std::vector<KeyId>> &columnKeyIds,
-    size_t oldLineCount,
-    std::optional<size_t> &firstBackfilled,
-    std::optional<size_t> &lastBackfilled
+ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
+    LogData &data, ColumnLayout &layout, const ColumnKeyIds &columnKeyIds, size_t firstNewRow
 )
 {
+    mChanges = {};
     const auto &columns = layout.Columns();
     const size_t totalRows = data.Lines().size();
-    if (totalRows == 0 || oldLineCount >= totalRows)
+    if (totalRows == 0 || firstNewRow >= totalRows)
     {
-        return;
+        return TakeChanges();
     }
-
-    auto recordBackfill = [&](size_t columnIndex) {
-        if (!firstBackfilled.has_value() || columnIndex < *firstBackfilled)
-        {
-            firstBackfilled = columnIndex;
-        }
-        if (!lastBackfilled.has_value() || columnIndex > *lastBackfilled)
-        {
-            lastBackfilled = columnIndex;
-        }
-    };
 
     std::vector<KeyId> resolvedKeys;
     auto resolveKeys = [&](size_t columnIndex) {
@@ -383,7 +416,7 @@ void EnumInference::RunPassForAppendBatch(
     for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
     {
         const auto &column = columns[columnIndex];
-        if (!IsEnumPassEligible(column))
+        if (!TakesPartInDetection(column))
         {
             continue;
         }
@@ -404,20 +437,20 @@ void EnumInference::RunPassForAppendBatch(
             const EnumDictionary *dictBefore = data.EnumDictionaries().Find(resolvedKeys.front());
             const size_t oldDictSize = (dictBefore != nullptr) ? dictBefore->Size() : 0;
 
-            const bool encodeOk = EncodeColumnRange(data, resolvedKeys, oldLineCount, totalRows, health);
+            const bool encodeOk = EncodeColumnRange(data, resolvedKeys, firstNewRow, totalRows, health);
             if (!encodeOk)
             {
                 if (column.autoDetect)
                 {
                     DemoteColumnFromEnum(data, layout, columnIndex);
-                    recordBackfill(columnIndex);
+                    RecordRewrite(columnIndex);
                 }
                 continue;
             }
             if (column.autoDetect && health.ShouldDemote(ENUM_HEALTH_TOLERANCE_RATIO, ENUM_HEALTH_MIN_SAMPLES))
             {
                 DemoteColumnFromEnum(data, layout, columnIndex);
-                recordBackfill(columnIndex);
+                RecordRewrite(columnIndex);
                 continue;
             }
             if (column.type == ColumnType::Enumeration && column.autoDetect)
@@ -448,84 +481,86 @@ void EnumInference::RunPassForAppendBatch(
         {
             continue;
         }
-        const KeyId trackerKey = resolvedKeys.front();
+        const KeyId canonicalKey = resolvedKeys.front();
 
-        auto trackerIt = mTrackers.find(trackerKey);
-        if (trackerIt == mTrackers.end())
+        auto evidenceIt = mEvidence.find(canonicalKey);
+        if (evidenceIt == mEvidence.end())
         {
-            trackerIt = mTrackers.emplace(trackerKey, EnumCandidateTracker{mValueCap, mValueMaxLen}).first;
+            evidenceIt = mEvidence.emplace(canonicalKey, ColumnEvidence{mValueCap, mValueMaxLen}).first;
         }
-        EnumCandidateTracker &tracker = trackerIt->second;
+        ColumnEvidence &evidence = evidenceIt->second;
 
-        // Every decision is made row by row against the tracker's running counts, so the outcome does not depend on
+        // Every decision is made row by row against the evidence's running counts, so the outcome does not depend on
         // how the rows are split across calls.
         const size_t scanCap = 2 * ENUM_PROMOTION_MIN_ROWS;
-        for (size_t row = oldLineCount; row < totalRows; ++row)
+        for (size_t row = firstNewRow; row < totalRows; ++row)
         {
-            ObserveRow(tracker, data.Lines()[row], resolvedKeys);
-            if (tracker.killed)
+            ObserveRow(evidence, data.Lines()[row], resolvedKeys);
+            if (evidence.killed)
             {
-                Decide(layout, columnIndex, trackerKey, ColumnType::String);
-                mTrackers.erase(trackerIt);
+                Decide(layout, columnIndex, canonicalKey, ColumnType::String);
+                mEvidence.erase(evidenceIt);
                 break;
             }
-            if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= ENUM_PROMOTION_MIN_ROWS)
+            if (evidence.size > 0 && evidence.size <= mValueCap && evidence.presenceCount >= ENUM_PROMOTION_MIN_ROWS)
             {
                 PromoteColumnToEnum(data, layout, columnIndex);
-                mTrackers.erase(trackerIt);
-                recordBackfill(columnIndex);
+                mEvidence.erase(evidenceIt);
+                RecordRewrite(columnIndex);
                 break;
             }
-            if (tracker.rowsObserved < scanCap)
+            if (evidence.rowsObserved < scanCap)
             {
                 continue;
             }
-            if (tracker.presenceCount == 0)
+            if (evidence.presenceCount == 0)
             {
-                tracker.rowsObserved = 0;
+                evidence.rowsObserved = 0;
                 continue;
             }
-            if (tracker.size == 0)
+            if (evidence.size == 0)
             {
                 Decide(
                     layout,
                     columnIndex,
-                    trackerKey,
-                    RouteNoStringBail(
-                        tracker.intObservations,
-                        tracker.uintObservations,
-                        tracker.doubleObservations,
-                        tracker.boolObservations,
-                        tracker.longValueCount
+                    canonicalKey,
+                    TypeFromNonStringCounts(
+                        evidence.intObservations,
+                        evidence.uintObservations,
+                        evidence.doubleObservations,
+                        evidence.boolObservations,
+                        evidence.longValueCount
                     )
                 );
-                mTrackers.erase(trackerIt);
+                mEvidence.erase(evidenceIt);
                 break;
             }
         }
     }
+    return TakeChanges();
 }
 
-ColumnType EnumInference::RescanColumn(
-    LogData &data, ColumnLayout &layout, const std::vector<std::vector<KeyId>> &columnKeyIds, size_t columnIndex
+void ColumnTypeInference::Redetect(
+    LogData &data, ColumnLayout &layout, const ColumnKeyIds &columnKeyIds, size_t columnIndex
 )
 {
+    mChanges = {};
     const auto &columns = layout.Columns();
     if (columnIndex >= columns.size())
     {
-        return ColumnType::Any;
+        return;
     }
     {
         const auto &column = columns[columnIndex];
         if (column.type != ColumnType::Any || !column.autoDetect || column.keys.empty())
         {
-            return column.type;
+            return;
         }
     }
     const size_t totalRows = data.Lines().size();
     if (totalRows == 0 || columnIndex >= columnKeyIds.size())
     {
-        return ColumnType::Any;
+        return;
     }
 
     std::vector<KeyId> resolvedKeys;
@@ -539,57 +574,56 @@ ColumnType EnumInference::RescanColumn(
     }
     if (resolvedKeys.empty())
     {
-        return ColumnType::Any;
+        return;
     }
 
-    const KeyId trackerKey = resolvedKeys.front();
-    mTrackers.erase(trackerKey);
+    const KeyId canonicalKey = resolvedKeys.front();
+    mEvidence.erase(canonicalKey);
     ForgetDecision(data.Keys(), columns[columnIndex]);
 
-    EnumCandidateTracker tracker{mValueCap, mValueMaxLen};
+    ColumnEvidence evidence{mValueCap, mValueMaxLen};
     for (size_t row = 0; row < totalRows; ++row)
     {
-        ObserveRow(tracker, data.Lines()[row], resolvedKeys);
-        if (tracker.killed)
+        ObserveRow(evidence, data.Lines()[row], resolvedKeys);
+        if (evidence.killed)
         {
             break;
         }
     }
 
-    if (tracker.killed)
+    if (evidence.killed)
     {
-        Decide(layout, columnIndex, trackerKey, ColumnType::String);
+        Decide(layout, columnIndex, canonicalKey, ColumnType::String);
     }
     else if (
-        tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= 2 &&
-        ValuesRepeatOrAreLevels(tracker, columns[columnIndex])
+        evidence.size > 0 && evidence.size <= mValueCap && evidence.presenceCount >= 2 &&
+        ValuesRepeatOrAreLevels(evidence, columns[columnIndex])
     )
     {
         PromoteColumnToEnum(data, layout, columnIndex);
     }
-    else if (tracker.size == 0 && tracker.presenceCount > 0)
+    else if (evidence.size == 0 && evidence.presenceCount > 0)
     {
         Decide(
             layout,
             columnIndex,
-            trackerKey,
-            RouteNoStringBail(
-                tracker.intObservations,
-                tracker.uintObservations,
-                tracker.doubleObservations,
-                tracker.boolObservations,
-                tracker.longValueCount
+            canonicalKey,
+            TypeFromNonStringCounts(
+                evidence.intObservations,
+                evidence.uintObservations,
+                evidence.doubleObservations,
+                evidence.boolObservations,
+                evidence.longValueCount
             )
         );
     }
-    return layout.Columns()[columnIndex].type;
 }
 
-bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
+ColumnTypeInference::Changes ColumnTypeInference::Finish(LogData &data, ColumnLayout &layout)
 {
-    bool promoted = false;
+    mChanges = {};
     const auto &columns = layout.Columns();
-    if (!mTrackers.empty())
+    if (!mEvidence.empty())
     {
         for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
         {
@@ -598,41 +632,40 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
             {
                 continue;
             }
-            const KeyId trackerKey = data.Keys().Find(column.keys.front());
-            if (trackerKey == INVALID_KEY_ID)
+            const KeyId canonicalKey = data.Keys().Find(column.keys.front());
+            if (canonicalKey == INVALID_KEY_ID)
             {
                 continue;
             }
-            auto trackerIt = mTrackers.find(trackerKey);
-            if (trackerIt == mTrackers.end())
+            auto evidenceIt = mEvidence.find(canonicalKey);
+            if (evidenceIt == mEvidence.end())
             {
                 continue;
             }
-            const EnumCandidateTracker &tracker = trackerIt->second;
-            if (tracker.killed)
+            const ColumnEvidence &evidence = evidenceIt->second;
+            if (evidence.killed)
             {
-                Decide(layout, columnIndex, trackerKey, ColumnType::String);
+                Decide(layout, columnIndex, canonicalKey, ColumnType::String);
                 continue;
             }
-            if (tracker.size > 0 && tracker.size <= mValueCap && tracker.presenceCount >= 2 &&
-                ValuesRepeatOrAreLevels(tracker, column))
+            if (evidence.size > 0 && evidence.size <= mValueCap && evidence.presenceCount >= 2 &&
+                ValuesRepeatOrAreLevels(evidence, column))
             {
                 PromoteColumnToEnum(data, layout, columnIndex);
-                promoted = true;
                 continue;
             }
-            if (tracker.size == 0 && tracker.presenceCount > 0)
+            if (evidence.size == 0 && evidence.presenceCount > 0)
             {
                 Decide(
                     layout,
                     columnIndex,
-                    trackerKey,
-                    RouteNoStringBail(
-                        tracker.intObservations,
-                        tracker.uintObservations,
-                        tracker.doubleObservations,
-                        tracker.boolObservations,
-                        tracker.longValueCount
+                    canonicalKey,
+                    TypeFromNonStringCounts(
+                        evidence.intObservations,
+                        evidence.uintObservations,
+                        evidence.doubleObservations,
+                        evidence.boolObservations,
+                        evidence.longValueCount
                     )
                 );
                 continue;
@@ -667,7 +700,7 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
             }
             if (health.ShouldDemote(ENUM_HEALTH_TOLERANCE_RATIO, /*minSamples=*/1U))
             {
-                DemoteColumnFromEnum(data, layout, columnIndex, /*recordForBatch=*/false);
+                DemoteColumnFromEnum(data, layout, columnIndex);
                 continue;
             }
             // A streamed load promotes after a few rows, so a column of all-distinct values reaches here as an
@@ -678,14 +711,14 @@ bool EnumInference::Finalize(LogData &data, ColumnLayout &layout)
                 const size_t presentCells = health.totalSlots - health.longValueSlots - health.wrongTypeSlots;
                 if (dictionary != nullptr && presentCells >= 2 && dictionary->Size() == presentCells)
                 {
-                    DemoteColumnFromEnum(data, layout, columnIndex, /*recordForBatch=*/false);
+                    DemoteColumnFromEnum(data, layout, columnIndex);
                 }
             }
         }
     }
 
-    mTrackers.clear();
-    return promoted;
+    mEvidence.clear();
+    return TakeChanges();
 }
 
 } // namespace loglib::internal

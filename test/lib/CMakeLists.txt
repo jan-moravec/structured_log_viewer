@@ -37,7 +37,7 @@ add_executable(
     "src/test_decompressed_file.cpp"
     "src/test_documented_exceptions.cpp"
     "src/test_enum_dictionary.cpp"
-    "src/test_enum_inference.cpp"
+    "src/test_column_type_inference.cpp"
     "src/test_exports.cpp"
     "src/test_explicit_time_inputs.cpp"
     "src/test_file_busy_retry.cpp"

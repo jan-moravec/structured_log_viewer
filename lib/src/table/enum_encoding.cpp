@@ -1,4 +1,4 @@
-#include "loglib/table/internal/enum_inference.hpp"
+#include "loglib/table/internal/column_type_inference.hpp"
 
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/log_configuration.hpp"
@@ -42,7 +42,7 @@ struct EncodeChunk
 
 } // namespace
 
-bool EnumInference::EncodeColumnRange(
+bool ColumnTypeInference::EncodeColumnRange(
     LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
 )
 {
@@ -225,7 +225,7 @@ bool EnumInference::EncodeColumnRange(
     return !overflowed;
 }
 
-bool EnumInference::EncodeColumnRangeAsEnum(
+bool ColumnTypeInference::EncodeColumnRangeAsEnum(
     LogData &data, const Column &column, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
 )
 {
@@ -246,7 +246,7 @@ bool EnumInference::EncodeColumnRangeAsEnum(
     return EncodeColumnRange(data, keyIds, rowBegin, rowEnd, health);
 }
 
-void EnumInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
+void ColumnTypeInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
     if (columnIndex >= layout.Columns().size())
     {
@@ -307,7 +307,7 @@ void EnumInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, siz
     }
 }
 
-void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex, bool recordForBatch)
+void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
     const auto &columns = layout.Columns();
     if (columnIndex >= columns.size())
@@ -331,9 +331,9 @@ void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, si
         }
     }
 
-    if (recordForBatch && !keyIds.empty())
+    if (!keyIds.empty())
     {
-        mLastBatchDemotedKeys.push_back(keyIds.front());
+        mChanges.demoted.push_back(keyIds.front());
     }
 
     const auto lines = data.Lines();
@@ -357,7 +357,7 @@ void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, si
                 }
                 if (!values.empty())
                 {
-                    mDemotedLevelValues[keyIds.front()] = std::move(values);
+                    mChanges.levelValuesBeforeDemotion[keyIds.front()] = std::move(values);
                 }
             }
         }

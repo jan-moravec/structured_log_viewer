@@ -18,13 +18,16 @@
 namespace loglib::internal
 {
 
+/** @brief The key ids of each column, indexed by column. */
+using ColumnKeyIds = std::vector<std::vector<KeyId>>;
+
 /**
  * @brief Rebuilds the list of key ids of every column.
  *
  * The cache belongs to LogTable, and this function only fills it. Each inner list follows the order of Column::keys,
  * with INVALID_KEY_ID for a key that is not interned yet. The old content of cache is replaced.
  */
-void RefreshColumnKeyIds(std::vector<std::vector<KeyId>> &cache, const ColumnLayout &layout, const KeyIndex &keys);
+void RefreshColumnKeyIds(ColumnKeyIds &cache, const ColumnLayout &layout, const KeyIndex &keys);
 
 /**
  * @brief Looks up the key ids again only for columns that use one of the new keys.
@@ -33,16 +36,13 @@ void RefreshColumnKeyIds(std::vector<std::vector<KeyId>> &cache, const ColumnLay
  * With no new keys it only resizes.
  */
 void RefreshColumnKeyIdsForKeys(
-    std::vector<std::vector<KeyId>> &cache,
-    const ColumnLayout &layout,
-    const KeyIndex &keys,
-    const std::vector<std::string> &newKeys
+    ColumnKeyIds &cache, const ColumnLayout &layout, const KeyIndex &keys, const std::vector<std::string> &newKeys
 );
 
 /**
  * @brief Moves the entry of one column to another position, like moving the column. Does nothing if either index is
  * out of range or they are equal.
  */
-void MoveColumnKeyIds(std::vector<std::vector<KeyId>> &cache, size_t srcIndex, size_t destIndex);
+void MoveColumnKeyIds(ColumnKeyIds &cache, size_t srcIndex, size_t destIndex);
 
 } // namespace loglib::internal
