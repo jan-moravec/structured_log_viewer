@@ -2608,6 +2608,58 @@ private slots:
         QCOMPARE(run.model->Table().LevelAt(0, static_cast<size_t>(levelCol)).value(), loglib::LogLevel::Info);
     }
 
+    // A time column that arrives after a Level column moves to the front and
+    // shifts the Level column, so the cached level column index must follow.
+    void TestNewTimeColumnShiftsLevelColumn()
+    {
+        const TempJsonFile emptyFixture(QStringList{});
+        auto fileSource = std::make_unique<loglib::FileLineSource>(emptyFixture.Path().toStdString());
+        loglib::FileLineSource *sourcePtr = fileSource.get();
+        auto model = std::make_unique<LogModel>(nullptr, nullptr);
+        model->SetTimeZone(TestTimeZone());
+        (void)model->BeginStreamingForSyncTest(std::move(fileSource));
+
+        loglib::KeyIndex &keys = model->Table().Keys();
+        const auto makeBatch = [&](size_t firstLine, bool withTime) {
+            loglib::RowBatch batch;
+            batch.firstLineNumber = firstLine;
+            for (const char *level : {"error", "info"})
+            {
+                std::vector<std::pair<std::string, std::string>> row{{"msg", "m"}, {"level", level}};
+                if (withTime)
+                {
+                    row.emplace_back("timestamp", "2024-01-01T00:00:00Z");
+                }
+                std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
+                for (const auto &[key, value] : row)
+                {
+                    if (keys.Find(key) == loglib::INVALID_KEY_ID)
+                    {
+                        batch.newKeys.push_back(key);
+                    }
+                    values.emplace_back(keys.GetOrInsert(key), loglib::LogValue(value));
+                }
+                batch.lines.emplace_back(std::move(values), *sourcePtr, 0);
+            }
+            return batch;
+        };
+
+        model->AppendBatch(makeBatch(1, false));
+        QCOMPARE(model->FirstLevelColumnIndex(), ColumnByHeader(*model, QStringLiteral("level")));
+
+        model->AppendBatch(makeBatch(3, true));
+        QCOMPARE(ColumnByHeader(*model, QStringLiteral("timestamp")), 0);
+        const int levelCol = ColumnByHeader(*model, QStringLiteral("level"));
+        QCOMPARE(levelCol, 2);
+        // Level icons and level styling read the row levels through this column.
+        QCOMPARE(model->FirstLevelColumnIndex(), levelCol);
+        const auto cachedCol = static_cast<size_t>(model->FirstLevelColumnIndex());
+        QVERIFY(model->Table().LevelAt(0, cachedCol) == std::optional{loglib::LogLevel::Error});
+        QVERIFY(model->Table().LevelAt(3, cachedCol) == std::optional{loglib::LogLevel::Info});
+
+        model->EndStreaming(false);
+    }
+
     // Records every `enumColumnsChanged`, `dataChanged` and `columnsMoved`
     // signal over a scripted stream and compares the whole sequence with a
     // fixed expectation, so the order of the signals cannot drift.

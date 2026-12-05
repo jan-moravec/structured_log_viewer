@@ -63,7 +63,7 @@ loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout config
     loglib::LogTable table;
     table.SetLayout(std::move(configuration));
     AppendData(table, std::move(data));
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
     return table;
 }
 

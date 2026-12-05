@@ -139,9 +139,9 @@ TEST_CASE(
     while (std::optional<RowBatch> batch = sink.Next())
     {
         const LogTable::AppendBatchResult result = table.AppendBatch(std::move(*batch));
-        for (const EnumColumnEvent &event : result.enumEvents)
+        for (const ColumnEvent &event : result.events)
         {
-            sawDemotion = sawDemotion || event.change == EnumColumnChange::Demoted;
+            sawDemotion = sawDemotion || event.kind == ColumnEvent::Kind::EnumDemoted;
         }
         const std::size_t columns = table.ColumnCount();
         for (std::size_t column = 0; column < columns; ++column)

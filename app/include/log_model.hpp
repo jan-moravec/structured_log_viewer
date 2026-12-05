@@ -519,21 +519,13 @@ private:
     /// Moves @p errors onto the streaming error list.
     void AppendStreamingErrors(std::vector<loglib::ParseError> &errors);
 
-    /// Emits `enumColumnsChanged` for each library event in order. When
-    /// @p backfilledColumns is set and @p rowCount is positive, the
-    /// back-fill `dataChanged` goes out before the first event the
-    /// back-fill caused, or after all events when there is none. A Demoted
-    /// Level event stores its mapping in `mLastBatchLevelDemoteMapping`
-    /// first.
-    void EmitEnumEvents(
-        std::vector<loglib::EnumColumnEvent> &events,
-        const std::optional<std::pair<size_t, size_t>> &backfilledColumns,
-        int rowCount
-    );
+    /// Announces each library event in order: `dataChanged` for rewritten
+    /// rows, `enumColumnsChanged` for an enumeration column. A demoted Level
+    /// column stores its mapping in `mLastBatchLevelDemoteMapping` first.
+    void EmitColumnEvents(std::vector<loglib::ColumnEvent> &events);
 
-    /// Resolves each placement just before its move and applies it with the
-    /// matching Qt column-move signals.
-    void ApplyPlacementsWithSignals(const std::vector<loglib::ColumnPlacement> &placements);
+    /// Applies the library's column moves in order through `MoveColumn`.
+    void ApplyColumnMoves(const std::vector<loglib::ColumnMove> &moves);
 
     /// Per-column health cache, parallel to `Layout().Columns()`.
     /// Written only by `RefreshColumnHealth`; empty until first refresh.

@@ -684,8 +684,8 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
         endInsertColumns();
     }
 
-    EmitEnumEvents(appendResult.enumEvents, appendResult.backfilledColumns, newRowCount);
-    ApplyPlacementsWithSignals(appendResult.placements);
+    EmitColumnEvents(appendResult.events);
+    ApplyColumnMoves(appendResult.columnMoves);
 
     mErrorCount += capturedErrorCount;
     emit lineCountChanged(static_cast<qsizetype>(newRowCount));
@@ -708,8 +708,8 @@ void LogModel::EndStreaming(bool cancelled)
         mLastBatchLevelDemoteMapping.clear();
 
         loglib::LogTable::FinishTypeDetectionResult finalized = mLogTable.FinishTypeDetection();
-        EmitEnumEvents(finalized.enumEvents, std::nullopt, 0);
-        ApplyPlacementsWithSignals(finalized.placements);
+        EmitColumnEvents(finalized.events);
+        ApplyColumnMoves(finalized.columnMoves);
 
         if (!finalized.errors.empty())
         {
@@ -734,49 +734,32 @@ void LogModel::AppendStreamingErrors(std::vector<loglib::ParseError> &errors)
     errors.clear();
 }
 
-void LogModel::EmitEnumEvents(
-    std::vector<loglib::EnumColumnEvent> &events,
-    const std::optional<std::pair<size_t, size_t>> &backfilledColumns,
-    int rowCount
-)
+void LogModel::EmitColumnEvents(std::vector<loglib::ColumnEvent> &events)
 {
-    // The back-fill `dataChanged` goes out before the first promotion the
-    // back-fill caused, or after all events when there is none.
-    bool backfillEmitted = !backfilledColumns.has_value() || rowCount <= 0;
-    const auto emitBackfill = [&] {
-        if (backfillEmitted)
-        {
-            return;
-        }
-        backfillEmitted = true;
-        // `EnumValueRole` is included: enum-promotion back-fill produces
-        // fresh `DictRef` slots even when the display string is unchanged.
-        emit dataChanged(
-            index(0, static_cast<int>(backfilledColumns->first)),
-            index(rowCount - 1, static_cast<int>(backfilledColumns->second)),
-            {Qt::DisplayRole,
-             static_cast<int>(LogModelItemDataRole::SortRole),
-             static_cast<int>(LogModelItemDataRole::EnumValueRole)}
-        );
-    };
-
-    for (loglib::EnumColumnEvent &event : events)
+    for (loglib::ColumnEvent &event : events)
     {
-        if (event.causedByBackfill)
-        {
-            emitBackfill();
-        }
-        const int column = static_cast<int>(event.column);
+        const int column = static_cast<int>(event.firstColumn);
         EnumColumnsChangeReason reason = EnumColumnsChangeReason::Grew;
-        switch (event.change)
+        switch (event.kind)
         {
-        case loglib::EnumColumnChange::Grew:
+        case loglib::ColumnEvent::Kind::RowsRewritten:
+            // `EnumValueRole` is included: enum-promotion back-fill produces
+            // fresh `DictRef` slots even when the display string is unchanged.
+            emit dataChanged(
+                index(0, column),
+                index(rowCount() - 1, static_cast<int>(event.lastColumn)),
+                {Qt::DisplayRole,
+                 static_cast<int>(LogModelItemDataRole::SortRole),
+                 static_cast<int>(LogModelItemDataRole::EnumValueRole)}
+            );
+            continue;
+        case loglib::ColumnEvent::Kind::EnumGrew:
             reason = EnumColumnsChangeReason::Grew;
             break;
-        case loglib::EnumColumnChange::Promoted:
+        case loglib::ColumnEvent::Kind::EnumPromoted:
             reason = EnumColumnsChangeReason::Promoted;
             break;
-        case loglib::EnumColumnChange::Demoted:
+        case loglib::ColumnEvent::Kind::EnumDemoted:
             reason = EnumColumnsChangeReason::Demoted;
             // The receiver rewrites canonical-name Level filters into raw
             // dictionary entries from this mapping.
@@ -788,40 +771,13 @@ void LogModel::EmitEnumEvents(
         }
         emit enumColumnsChanged(reason, column);
     }
-    emitBackfill();
 }
 
-void LogModel::ApplyPlacementsWithSignals(const std::vector<loglib::ColumnPlacement> &placements)
+void LogModel::ApplyColumnMoves(const std::vector<loglib::ColumnMove> &moves)
 {
-    // A placement is resolved just before its move, and every move shifts the columns of the placements after it.
-    std::vector<loglib::ColumnPlacement> pending(placements);
-    for (size_t i = 0; i < pending.size(); ++i)
+    for (const loglib::ColumnMove &move : moves)
     {
-        const loglib::ColumnPlacement &placement = pending[i];
-        const std::optional<loglib::ColumnMove> move = mLogTable.ResolvePlacement(placement);
-        if (!move.has_value())
-        {
-            continue;
-        }
-        for (size_t next = i + 1; next < pending.size(); ++next)
-        {
-            pending[next].column = move->Follow(pending[next].column);
-        }
-        const int from = static_cast<int>(move->from);
-        const int to = static_cast<int>(move->to);
-        if (placement.kind == loglib::ColumnPlacement::Kind::TimeToFront)
-        {
-            if (beginMoveColumns(QModelIndex(), from, from, QModelIndex(), to))
-            {
-                mLogTable.MoveColumn(move->from, move->to);
-                endMoveColumns();
-            }
-        }
-        else
-        {
-            // `MoveColumn` also remaps the GUI state keyed by section.
-            MoveColumn(from, to);
-        }
+        MoveColumn(static_cast<int>(move.from), static_cast<int>(move.to));
     }
 }
 

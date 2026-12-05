@@ -74,7 +74,7 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
     );
     const ParseOutcome outcome =
         ParseIntoTable(table, file.CreateFileLineSource(), JsonSpec(), ParserOptionsFor(table));
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(outcome.errors.empty());
     REQUIRE(table.RowCount() == 50);
@@ -150,7 +150,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             options.threads = threads;
             options.batchSizeBytes = 16 * 1024;
             ParseFile(sourceRef, format, sink, options);
-            table.ApplyPlacements(table.FinishTypeDetection().placements);
+            table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
             REQUIRE(table.RowCount() == ROWS);
             REQUIRE(sink.claims.size() > 3);
@@ -236,7 +236,7 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     auto source = std::make_unique<StreamLineSource>("memory.log");
     const ParseOutcome outcome =
         ParseIntoTable(table, *producer, std::move(source), JsonSpec(), ParserOptionsFor(table));
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(outcome.errors.empty());
     REQUIRE(table.RowCount() == 600);

@@ -149,7 +149,7 @@ ParseOutcome ParseIntoTable(
  * @brief Finishes type detection after the last source and moves the level columns into place.
  *
  * Call it once, after the last ParseIntoTable. Columns that are still undecided get their final type. A view that must
- * announce column moves calls LogTable::FinishTypeDetection and LogTable::ApplyPlacements itself instead.
+ * announce column moves calls LogTable::FinishTypeDetection and LogTable::MoveColumn itself instead.
  *
  * @return The problems the table found while deciding column types.
  */

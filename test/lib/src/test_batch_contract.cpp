@@ -1,5 +1,6 @@
 #include "common.hpp"
 #include "parse_only.hpp"
+#include "table_fixture.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -301,7 +302,7 @@ public:
     void OnBatch(RowBatch batch) override
     {
         const auto result = mTable->AppendBatch(std::move(batch));
-        if (result.backfilledColumns.has_value())
+        if (RewrittenColumns(result).has_value())
         {
             tableConvertedColumns = true;
         }

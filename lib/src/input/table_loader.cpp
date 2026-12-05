@@ -44,7 +44,7 @@ void TableSink::OnBatch(RowBatch batch)
 {
     mLinesConsumed = std::max(mLinesConsumed, static_cast<std::uint64_t>(batch.lastLineNumber));
     LogTable::AppendBatchResult result = mTable->AppendBatch(std::move(batch));
-    mTable->ApplyPlacements(result.placements);
+    mTable->ApplyColumnMoves(result.columnMoves);
     mErrorCount += result.errors.size();
     for (ParseError &error : result.errors)
     {
@@ -142,7 +142,7 @@ ParseOutcome ParseIntoTable(
 std::vector<ParseError> FinishLoading(LogTable &table)
 {
     LogTable::FinishTypeDetectionResult result = table.FinishTypeDetection();
-    table.ApplyPlacements(result.placements);
+    table.ApplyColumnMoves(result.columnMoves);
     return std::move(result.errors);
 }
 
