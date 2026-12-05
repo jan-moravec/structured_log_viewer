@@ -15,6 +15,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,8 +79,8 @@ LogConfiguration LevelConfiguration(std::vector<std::string> keys)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// A table fed batch by batch. Each call returns the report as text, so a test can write out what it expects:
-// "Promoted 2 backfill" for an event and "move 3->1" for a placement that was applied.
+// A table fed batch by batch. Each call consumes the report the way a view does and returns what the view announced,
+// in order: "rows 0-1" for rewritten columns, "Promoted 2" for an enumeration column and "move 3->1" for a column move.
 // ---------------------------------------------------------------------------------------------------------------------
 
 using BatchMaker = std::function<RowBatch(KeyIndex &, LineSource &)>;
@@ -120,13 +121,24 @@ public:
     {
         const LogTable::AppendBatchResult result = mTable.AppendBatch(make(mTable.Keys(), *mSource));
         CHECK(result.errors.empty());
-        return Take(result.enumEvents, result.placements);
+        return Take(result.enumEvents, result.backfilledColumns, result.placements);
     }
 
     Described Finalize()
     {
         const LogTable::FinishTypeDetectionResult result = mTable.FinishTypeDetection();
-        return Take(result.enumEvents, result.placements);
+        return Take(result.enumEvents, std::nullopt, result.placements);
+    }
+
+    // The column headers as they are after the last call.
+    [[nodiscard]] Described Headers() const
+    {
+        Described headers;
+        for (const Column &column : mTable.Layout().Columns())
+        {
+            headers.push_back(column.header);
+        }
+        return headers;
     }
 
     // Every event reported so far, for the checks that need a level mapping.
@@ -146,17 +158,34 @@ public:
     }
 
 private:
-    Described Take(const std::vector<EnumColumnEvent> &events, const std::vector<ColumnPlacement> &placements)
+    Described Take(
+        const std::vector<EnumColumnEvent> &events,
+        const std::optional<std::pair<size_t, size_t>> &backfilled,
+        const std::vector<ColumnPlacement> &placements
+    )
     {
         Described described;
+        // The rewritten rows are announced before the first event the back-fill caused, or after all events.
+        bool rowsPending = backfilled.has_value() && mTable.RowCount() > 0;
+        const auto announceRows = [&] {
+            if (rowsPending)
+            {
+                rowsPending = false;
+                described.push_back(
+                    "rows " + std::to_string(backfilled->first) + "-" + std::to_string(backfilled->second)
+                );
+            }
+        };
         for (const EnumColumnEvent &event : events)
         {
-            described.push_back(
-                std::string(ChangeName(event.change)) + " " + std::to_string(event.column) +
-                (event.causedByBackfill ? " backfill" : "")
-            );
+            if (event.causedByBackfill)
+            {
+                announceRows();
+            }
+            described.push_back(std::string(ChangeName(event.change)) + " " + std::to_string(event.column));
             mAllEvents.push_back(event);
         }
+        announceRows();
         std::vector<ColumnPlacement> pending(placements);
         for (size_t i = 0; i < pending.size(); ++i)
         {
@@ -240,8 +269,9 @@ TEST_CASE("The append report of a static-like load in two batch sizes", "[append
     // enumerations, and the timestamp and then the level move to their places.
     const Described first{
         "Demoted 0",
-        "Promoted 1 backfill",
-        "Promoted 3 backfill",
+        "rows 0-3",
+        "Promoted 1",
+        "Promoted 3",
         "move 2->0",
         "move 2->1",
     };
@@ -278,10 +308,10 @@ TEST_CASE("The append report of a column that grows and then demotes", "[append_
     steps.push_back(stream.Finalize());
 
     const std::vector<Described> expected{
-        {"Promoted 0 backfill"},
+        {"rows 0-0", "Promoted 0"},
         {"Grew 0"},
         {"Grew 0"},
-        {"Demoted 0"},
+        {"Demoted 0", "rows 0-0"},
         {},
     };
     CHECK(steps == expected);
@@ -298,7 +328,7 @@ TEST_CASE("The append report of a column that is promoted and demoted in one bat
     });
     const Described finalize = stream.Finalize();
 
-    CHECK(batch == Described{"Demoted 0"});
+    CHECK(batch == Described{"Demoted 0", "rows 0-0"});
     CHECK(finalize.empty());
     CHECK(stream.Events().front().levelValuesBeforeDemotion.empty());
     CHECK(stream.Table().Layout().Columns()[0].type == ColumnType::String);
@@ -333,9 +363,9 @@ TEST_CASE("The append report carries the level values of a demoted Level column"
     steps.push_back(stream.Finalize());
 
     const std::vector<Described> expected{
-        {"Promoted 0 backfill", "Promoted 1 backfill"},
+        {"rows 0-1", "Promoted 0", "Promoted 1"},
         {"Grew 1"},
-        {"Demoted 1"},
+        {"Demoted 1", "rows 1-1"},
         {},
     };
     CHECK(steps == expected);
@@ -369,7 +399,7 @@ TEST_CASE(
     }));
     steps.push_back(stream.Finalize());
 
-    const std::vector<Described> expected{{}, {"Promoted 1 backfill", "Promoted 2 backfill"}, {}};
+    const std::vector<Described> expected{{}, {"rows 1-2", "Promoted 1", "Promoted 2"}, {}};
     CHECK(steps == expected);
 
     const auto &columns = stream.Table().Layout().Columns();
@@ -396,7 +426,7 @@ TEST_CASE("The append report moves two new time columns of one batch to the fron
     steps.push_back(stream.Finalize());
 
     // The message column holds two distinct values in two rows, so Finalize demotes it.
-    const std::vector<Described> expected{{}, {"Promoted 0 backfill", "move 1->0", "move 2->0"}, {"Demoted 2"}};
+    const std::vector<Described> expected{{}, {"rows 0-2", "Promoted 0", "move 1->0", "move 2->0"}, {"Demoted 2"}};
     CHECK(steps == expected);
 
     const auto &columns = stream.Table().Layout().Columns();
@@ -444,7 +474,7 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
         }));
         steps.push_back(stream.Finalize());
 
-        const std::vector<Described> expected{{"Promoted 0 backfill", "Promoted 1 backfill"}, {}, {"Demoted 1"}};
+        const std::vector<Described> expected{{"rows 0-1", "Promoted 0", "Promoted 1"}, {}, {"Demoted 1"}};
         CHECK(steps == expected);
 
         const auto demoted = std::ranges::find_if(stream.Events(), [](const EnumColumnEvent &event) {
@@ -476,7 +506,7 @@ TEST_CASE("The append report of an enumeration column that becomes a Level colum
     steps.push_back(stream.Finalize());
 
     const std::vector<Described> expected{
-        {"Promoted 0 backfill", "Promoted 1 backfill", "Promoted 2 backfill"},
+        {"rows 0-2", "Promoted 0", "Promoted 1", "Promoted 2"},
         {"Promoted 2", "move 2->1"},
         {},
     };
@@ -503,6 +533,78 @@ TEST_CASE("A replaced layout makes detection decide a column again", "[append_re
 
     table.SetLayout(ColumnLayout(table.Layout().Columns()));
     CHECK(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("The append report of several column changes in one batch", "[append_report][events]")
+{
+    Stream stream("append_report_several", 4);
+    std::vector<Described> steps;
+    steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
+        std::vector<Fields> rows;
+        for (const char *level : {"info", "warn", "error", "info"})
+        {
+            rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
+        }
+        return MakeBatch(keys, source, rows, 1);
+    }));
+    // The batch overflows the level column, and brings a time column, a second level column and an enumeration.
+    steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
+        std::vector<Fields> rows;
+        int index = 0;
+        for (const char *level : {"x1", "x2", "x3", "x4"})
+        {
+            rows.push_back({
+                {"msg", std::string("m")},
+                {"level", std::string(level)},
+                {"severity", std::string(index % 2 == 0 ? "info" : "warn")},
+                {"host", std::string("h")},
+                {"timestamp", TimeAt(index)},
+            });
+            ++index;
+        }
+        return MakeBatch(keys, source, rows, 5);
+    }));
+
+    const std::vector<Described> expected{
+        {"rows 0-1", "Promoted 0", "Promoted 1"},
+        {"Demoted 1", "rows 1-4", "Promoted 2", "Promoted 3", "move 4->0", "move 3->1"},
+    };
+    CHECK(steps == expected);
+    CHECK(stream.Headers() == Described{"timestamp", "severity", "msg", "level", "host"});
+}
+
+TEST_CASE("The append report of new time and level columns beside an existing Level column", "[append_report][events]")
+{
+    Stream stream("append_report_beside_level");
+    const auto levelRows = [](std::vector<std::string> extraKeys, size_t first) {
+        return [extraKeys = std::move(extraKeys), first](KeyIndex &keys, LineSource &source) {
+            std::vector<Fields> rows;
+            int index = 0;
+            for (const char *level : {"info", "warn", "info", "warn"})
+            {
+                Fields fields{{"msg", std::string("m")}, {"level", std::string(level)}};
+                for (const std::string &key : extraKeys)
+                {
+                    fields.emplace_back(
+                        key, key == "timestamp" ? LogValue{TimeAt(index)} : LogValue{std::string(level)}
+                    );
+                }
+                rows.push_back(std::move(fields));
+                ++index;
+            }
+            return MakeBatch(keys, source, rows, first);
+        };
+    };
+
+    static_cast<void>(stream.Append(levelRows({}, 1)));
+    const Described time = stream.Append(levelRows({"timestamp"}, 5));
+    CHECK(time == Described{"rows 2-2", "move 2->0"});
+    CHECK(stream.Headers() == Described{"timestamp", "msg", "level"});
+
+    // The new column takes the level slot, because the older Level column no longer sits in it.
+    const Described severity = stream.Append(levelRows({"timestamp", "severity"}, 9));
+    CHECK(severity == Described{"rows 3-3", "Promoted 3", "move 3->1"});
+    CHECK(stream.Headers() == Described{"timestamp", "severity", "msg", "level"});
 }
 
 TEST_CASE("A new Level column moves to the level slot from either side", "[append_report][placement]")
