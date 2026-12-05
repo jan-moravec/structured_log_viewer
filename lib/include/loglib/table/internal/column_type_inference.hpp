@@ -177,9 +177,10 @@ public:
          * @brief For each demoted Level column, by canonical key, the raw dictionary values of each level.
          *
          * This is recorded just before the dictionary is erased, which is the last moment it can be built. Levels
-         * without a recognized value are left out, and a column with no recognized value has no entry.
+         * without a recognized value are left out, and a column with no recognized value has no entry. A key appears
+         * once. It is a vector because every batch builds a Changes, and an empty vector allocates nothing.
          */
-        std::unordered_map<KeyId, LevelValueMap> levelValuesBeforeDemotion;
+        std::vector<std::pair<KeyId, LevelValueMap>> levelValuesBeforeDemotion;
 
         /** @brief The canonical keys of the new Level columns, which are waiting to move to the level slot. */
         std::vector<KeyId> newLevelColumns;

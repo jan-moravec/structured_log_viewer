@@ -358,7 +358,17 @@ void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layo
                 }
                 if (!values.empty())
                 {
-                    mChanges.levelValuesBeforeDemotion[keyIds.front()] = std::move(values);
+                    auto &recorded = mChanges.levelValuesBeforeDemotion;
+                    const auto entry =
+                        std::ranges::find(recorded, keyIds.front(), &std::pair<KeyId, LevelValueMap>::first);
+                    if (entry == recorded.end())
+                    {
+                        recorded.emplace_back(keyIds.front(), std::move(values));
+                    }
+                    else
+                    {
+                        entry->second = std::move(values);
+                    }
                 }
             }
         }

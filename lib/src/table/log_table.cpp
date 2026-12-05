@@ -479,7 +479,11 @@ void LogTable::BuildColumnEvents(BatchInProgress &progress, AppendBatchResult &r
             ColumnEvent event = EnumEvent(ColumnEvent::Kind::EnumDemoted, entry.column);
             if (entry.typeBefore == ColumnType::Level)
             {
-                if (const auto values = progress.changes.levelValuesBeforeDemotion.find(entry.key);
+                if (const auto values = std::ranges::find(
+                        progress.changes.levelValuesBeforeDemotion,
+                        entry.key,
+                        &std::pair<KeyId, internal::LevelValueMap>::first
+                    );
                     values != progress.changes.levelValuesBeforeDemotion.end())
                 {
                     event.levelValuesBeforeDemotion = std::move(values->second);
@@ -968,7 +972,9 @@ LogTable::FinishTypeDetectionResult LogTable::FinishTypeDetection()
             if (before == ColumnType::Level)
             {
                 const KeyId key = internal::CanonicalKeyOf(mData.Keys(), columnsAfter[columnIndex]);
-                if (const auto values = changes.levelValuesBeforeDemotion.find(key);
+                if (const auto values = std::ranges::find(
+                        changes.levelValuesBeforeDemotion, key, &std::pair<KeyId, internal::LevelValueMap>::first
+                    );
                     values != changes.levelValuesBeforeDemotion.end())
                 {
                     event.levelValuesBeforeDemotion = std::move(values->second);
