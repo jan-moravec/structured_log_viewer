@@ -1,6 +1,5 @@
 #include "loglib/table/log_table.hpp"
 
-#include "loglib/config/internal/level_column_slot.hpp"
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/table/internal/column_key_id_cache.hpp"
@@ -166,6 +165,22 @@ void WidenRange(std::optional<std::pair<size_t, size_t>> &range, size_t first, s
     }
     range->first = std::min(range->first, first);
     range->second = std::max(range->second, last);
+}
+
+/**
+ * True if the Level column at columnIndex should move to CANONICAL_LEVEL_COLUMN_INDEX. False if the index is out of
+ * range, the column is already there, there is only one column, or another Level column holds that place. The first
+ * Level column keeps the slot when a log has more than one level key, such as level and severity, so handling several
+ * of them in turn does not swap the occupant each time.
+ */
+bool ShouldMoveToLevelSlot(const std::vector<Column> &columns, size_t columnIndex) noexcept
+{
+    if (columnIndex >= columns.size() || columns.size() < 2 || columnIndex == CANONICAL_LEVEL_COLUMN_INDEX)
+    {
+        return false;
+    }
+    return CANONICAL_LEVEL_COLUMN_INDEX >= columns.size() ||
+           columns[CANONICAL_LEVEL_COLUMN_INDEX].type != ColumnType::Level;
 }
 
 } // namespace
@@ -981,7 +996,7 @@ std::optional<ColumnMove> LogTable::ResolvePlacement(const ColumnPlacement &plac
         }
         return ColumnMove{.from = from, .to = 0};
     case ColumnPlacement::Kind::LevelToCanonicalSlot:
-        if (!internal::ShouldBubbleLevelColumn(mLayout, from))
+        if (!ShouldMoveToLevelSlot(mLayout.Columns(), from))
         {
             return std::nullopt;
         }

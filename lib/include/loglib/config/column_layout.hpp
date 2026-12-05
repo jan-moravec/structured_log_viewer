@@ -22,18 +22,6 @@
 namespace loglib
 {
 
-/**
- * @brief True if the key is a known name for a log level field, such as level or severity, ignoring case. LogTable
- * only turns an enumeration into a Level column for such keys.
- */
-[[nodiscard]] bool IsLogLevelKey(const std::string &key);
-
-/**
- * @brief Where a Level column belongs: index 1, after the time column at index 0, so rows read as time, severity,
- * message.
- */
-inline constexpr size_t CANONICAL_LEVEL_COLUMN_INDEX = 1;
-
 /** @brief The ordered columns of a table, with the operations that edit them. */
 class ColumnLayout
 {

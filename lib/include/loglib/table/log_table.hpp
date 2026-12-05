@@ -41,6 +41,12 @@ namespace internal
 class ColumnTypeInference;
 } // namespace internal
 
+/**
+ * @brief Where a Level column belongs: index 1, after the time column at index 0, so rows read as time, severity,
+ * message.
+ */
+inline constexpr size_t CANONICAL_LEVEL_COLUMN_INDEX = 1;
+
 /** @brief What happened to the dictionary or type of an enumeration column. */
 enum class EnumColumnChange
 {

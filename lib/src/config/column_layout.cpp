@@ -1,11 +1,8 @@
 #include "loglib/config/column_layout.hpp"
-#include "loglib/config/internal/level_column_slot.hpp"
-#include "loglib/core/ascii_case.hpp"
 
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <iterator>
 #include <string_view>
@@ -41,47 +38,6 @@ bool PrintFormatIsUsable(const std::string &format)
 
 namespace loglib
 {
-
-bool IsLogLevelKey(const std::string &key)
-{
-    // The names are matched without regard to case and without allocating, because this runs once per column per
-    // batch. The result is advisory: a false positive, such as a length column called l, is caught by the dictionary
-    // check in LogTable.
-    static constexpr std::array<std::string_view, 23> LEVEL_KEYS = {
-        // Long-form and classic.
-        "level",
-        "severity",
-        "loglevel",
-        "log.level",
-        "log_level",
-        "lvl",
-        "levelname",
-        "priority",
-        // Short forms of compact and embedded loggers.
-        "l",
-        "lv",
-        "lev",
-        "sev",
-        "s",
-        "loglvl",
-        // OpenTelemetry, ECS and GCP.
-        "severity_text",
-        "severity.text",
-        "severitytext",
-        "log_severity",
-        "log.severity",
-        "logseverity",
-        // Separator variants of levelname.
-        "level_name",
-        "level.name",
-        // Serilog and Datadog.
-        "@level",
-    };
-    const std::string_view keyView(key);
-    return std::ranges::any_of(LEVEL_KEYS, [keyView](std::string_view value) {
-        return EqualsIgnoreCaseAscii(keyView, value);
-    });
-}
 
 ColumnLayout::ColumnLayout(std::vector<Column> columns)
     : mColumns(std::move(columns))
@@ -171,36 +127,6 @@ void ColumnLayout::AppendKeys(const std::vector<std::string> &newKeys)
         mKeysInColumns.insert(key);
     }
 }
-
-namespace internal
-{
-
-bool ShouldBubbleLevelColumn(const ColumnLayout &layout, size_t columnIndex) noexcept
-{
-    const auto &columns = layout.Columns();
-    if (columnIndex >= columns.size())
-    {
-        return false;
-    }
-    if (columns.size() < 2)
-    {
-        return false;
-    }
-    if (columnIndex == CANONICAL_LEVEL_COLUMN_INDEX)
-    {
-        return false;
-    }
-    // The first Level column keeps the canonical slot when a payload has more than one Level key, such as level and
-    // severity. Without this guard, handling several of them in turn would swap the occupant of the slot each time.
-    if (CANONICAL_LEVEL_COLUMN_INDEX < columns.size() &&
-        columns[CANONICAL_LEVEL_COLUMN_INDEX].type == ColumnType::Level)
-    {
-        return false;
-    }
-    return true;
-}
-
-} // namespace internal
 
 void ColumnLayout::MoveColumn(size_t srcIndex, size_t destIndex)
 {

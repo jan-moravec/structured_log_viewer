@@ -505,6 +505,45 @@ TEST_CASE("A replaced layout makes detection decide a column again", "[append_re
     CHECK(table.IsAwaitingDetection(0));
 }
 
+TEST_CASE("A new Level column moves to the level slot from either side", "[append_report][placement]")
+{
+    const auto headersAfter = [](const std::string &name, const std::vector<std::string> &keyOrder) {
+        Stream stream(name);
+        static_cast<void>(stream.Append([&](KeyIndex &keys, LineSource &source) {
+            std::vector<Fields> rows;
+            for (const char *level : {"info", "warn", "info", "warn"})
+            {
+                // Keys become columns in the order they are first seen.
+                for (const std::string &key : keyOrder)
+                {
+                    static_cast<void>(keys.GetOrInsert(key));
+                }
+                Fields fields;
+                for (const std::string &key : keyOrder)
+                {
+                    fields.emplace_back(key, key == "level" ? std::string(level) : std::string(80, 'x'));
+                }
+                rows.push_back(std::move(fields));
+            }
+            RowBatch batch = MakeBatch(keys, source, rows, 1);
+            batch.newKeys = keyOrder;
+            return batch;
+        }));
+        std::vector<std::string> headers;
+        for (const Column &column : stream.Table().Layout().Columns())
+        {
+            headers.push_back(column.header);
+        }
+        return headers;
+    };
+
+    using Headers = std::vector<std::string>;
+    CHECK(headersAfter("level_slot_from_end", {"a", "b", "level"}) == Headers{"a", "level", "b"});
+    CHECK(headersAfter("level_slot_from_front", {"level", "a", "b"}) == Headers{"a", "level", "b"});
+    CHECK(headersAfter("level_slot_in_place", {"a", "level", "b"}) == Headers{"a", "level", "b"});
+    CHECK(headersAfter("level_slot_only_column", {"level"}) == Headers{"level"});
+}
+
 TEST_CASE("ResolvePlacement gives nothing for a missing or already placed column", "[append_report][placement]")
 {
     Stream stream("append_report_placement");

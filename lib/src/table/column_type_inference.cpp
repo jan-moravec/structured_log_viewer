@@ -5,6 +5,7 @@
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/line_source.hpp"
 #include "loglib/core/log_data.hpp"
+#include "loglib/core/log_level.hpp"
 #include "loglib/core/log_line.hpp"
 
 #include <fmt/format.h>
@@ -70,7 +71,7 @@ void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector
  * has. */
 bool ValuesRepeatOrAreLevels(const ColumnEvidence &evidence, const Column &column)
 {
-    return evidence.size * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLogLevelKey);
+    return evidence.size * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLevelKeyName);
 }
 
 } // namespace
@@ -457,7 +458,7 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             {
                 const EnumDictionary *dictAfter = data.EnumDictionaries().Find(resolvedKeys.front());
                 const size_t newDictSize = (dictAfter != nullptr) ? dictAfter->Size() : 0;
-                if (newDictSize > oldDictSize && std::ranges::any_of(column.keys, IsLogLevelKey))
+                if (newDictSize > oldDictSize && std::ranges::any_of(column.keys, IsLevelKeyName))
                 {
                     MaybePromoteToLevel(data, layout, columnIndex);
                 }

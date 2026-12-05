@@ -5,6 +5,7 @@
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/line_source.hpp"
 #include "loglib/core/log_data.hpp"
+#include "loglib/core/log_level.hpp"
 #include "loglib/core/log_line.hpp"
 
 #include <fmt/format.h>
@@ -39,7 +40,7 @@ void ColumnTypeInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layou
         return;
     }
 
-    if (!std::ranges::any_of(snapshotColumn().keys, IsLogLevelKey))
+    if (!std::ranges::any_of(snapshotColumn().keys, IsLevelKeyName))
     {
         return;
     }
