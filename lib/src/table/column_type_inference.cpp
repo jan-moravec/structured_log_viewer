@@ -638,7 +638,7 @@ ColumnTypeInference::Changes ColumnTypeInference::Finish(LogData &data, ColumnLa
             {
                 continue;
             }
-            auto evidenceIt = mEvidence.find(canonicalKey);
+            const auto evidenceIt = mEvidence.find(canonicalKey);
             if (evidenceIt == mEvidence.end())
             {
                 continue;

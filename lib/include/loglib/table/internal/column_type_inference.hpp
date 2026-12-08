@@ -315,12 +315,12 @@ private:
      */
     bool EncodeColumnRange(
         LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-    );
+    ) const;
 
     /** @brief Like EncodeColumnRange, but looks up the key ids from the column's key names. */
     bool EncodeColumnRangeAsEnum(
         LogData &data, const Column &column, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-    );
+    ) const;
 
     uint16_t mValueCap = DEFAULT_ENUM_VALUE_CAP;
     uint32_t mValueMaxLen = MAX_ENUM_CANDIDATE_LEN;

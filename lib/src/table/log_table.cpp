@@ -432,22 +432,19 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
             }
             WidenRange(progress.rewrittenColumns, columnIndex, columnIndex);
         }
-        else if (needsSliceBackfill)
+        else if (needsSliceBackfill && progress.oldRowCount < mData.Lines().size())
         {
-            if (progress.oldRowCount < mData.Lines().size())
-            {
-                const std::span<LogLine> slice(
-                    mData.Lines().data() + progress.oldRowCount, mData.Lines().size() - progress.oldRowCount
-                );
-                internal::BackfillTimestampColumn(
-                    mData.Keys(),
-                    column,
-                    slice,
-                    mTimeSettings.defaultSourceZone,
-                    mReferenceTime,
-                    internal::BackfillErrors::Discard
-                );
-            }
+            const std::span<LogLine> slice(
+                mData.Lines().data() + progress.oldRowCount, mData.Lines().size() - progress.oldRowCount
+            );
+            internal::BackfillTimestampColumn(
+                mData.Keys(),
+                column,
+                slice,
+                mTimeSettings.defaultSourceZone,
+                mReferenceTime,
+                internal::BackfillErrors::Discard
+            );
         }
     }
 }

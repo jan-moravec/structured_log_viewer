@@ -748,9 +748,11 @@ void LogModel::EmitColumnEvents(std::vector<loglib::ColumnEvent> &events)
             emit dataChanged(
                 index(0, column),
                 index(rowCount() - 1, static_cast<int>(event.lastColumn)),
-                {Qt::DisplayRole,
-                 static_cast<int>(LogModelItemDataRole::SortRole),
-                 static_cast<int>(LogModelItemDataRole::EnumValueRole)}
+                {
+                    Qt::DisplayRole,
+                    static_cast<int>(LogModelItemDataRole::SortRole),
+                    static_cast<int>(LogModelItemDataRole::EnumValueRole),
+                }
             );
             continue;
         case loglib::ColumnEvent::Kind::EnumGrew:

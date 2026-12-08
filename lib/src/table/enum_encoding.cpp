@@ -45,7 +45,7 @@ struct EncodeChunk
 
 bool ColumnTypeInference::EncodeColumnRange(
     LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-)
+) const
 {
     if (aliasKeys.empty())
     {
@@ -228,7 +228,7 @@ bool ColumnTypeInference::EncodeColumnRange(
 
 bool ColumnTypeInference::EncodeColumnRangeAsEnum(
     LogData &data, const Column &column, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-)
+) const
 {
     std::vector<KeyId> keyIds;
     keyIds.reserve(column.keys.size());
