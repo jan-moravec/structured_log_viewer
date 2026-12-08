@@ -3638,3 +3638,49 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
 
     CHECK(table.SetColumnType(7, ColumnType::String, false) == ColumnType::Any);
 }
+
+TEST_CASE(
+    "LogTable::SetColumnType leaves a column in place when detection makes it a Level column",
+    "[log_table][set_column_type][level]"
+)
+{
+    const MemoryLogFile testFile("set_column_type_level.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *level : {"info", "warn", "error", "info"})
+    {
+        lines.push_back(MakeLine(
+            keys, *sourcePtr, {{"msg", std::string("hello")}, {"host", std::string("a")}, {"level", std::string(level)}}
+        ));
+    }
+    LogConfiguration cfg;
+    for (const char *key : {"msg", "host", "level"})
+    {
+        cfg.columns.push_back(
+            {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
+        );
+    }
+    LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), ColumnLayout(cfg.columns)
+    );
+
+    // Put the Level column last, away from the level slot.
+    const auto &columns = table.Layout().Columns();
+    const auto levelIt =
+        std::ranges::find_if(columns, [](const Column &column) { return column.keys.front() == "level"; });
+    REQUIRE(levelIt != columns.end());
+    REQUIRE(levelIt->type == ColumnType::Level);
+    table.MoveColumn(static_cast<size_t>(levelIt - columns.begin()), 2);
+    REQUIRE(table.Layout().Columns()[2].keys.front() == "level");
+
+    CHECK(table.SetColumnType(2, ColumnType::String, false) == ColumnType::String);
+    CHECK(table.SetColumnType(2, ColumnType::Any, true) == ColumnType::Level);
+
+    CHECK(table.Layout().Columns()[2].keys.front() == "level");
+    CHECK(table.FinishTypeDetection().columnMoves.empty());
+    CHECK(table.Layout().Columns()[2].keys.front() == "level");
+}
