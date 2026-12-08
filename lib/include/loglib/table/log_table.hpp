@@ -425,8 +425,9 @@ public:
      * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. Leaving Time clears
      * the print and parse formats.
      *
-     * Any with auto-detect on also runs detection over all rows. An out-of-range column is ignored and gives Any. The
-     * caller announces the change to a view.
+     * Any with auto-detect on also runs detection over all rows. The column stays where it is, even when detection
+     * makes it a Level column. An out-of-range column is ignored and gives Any. The caller announces the change to a
+     * view.
      *
      * @return The type of the column afterwards.
      */
