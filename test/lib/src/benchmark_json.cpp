@@ -111,7 +111,7 @@ std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileN
     return input;
 }
 
-// Pre-encodes level as DictRef so each GetValue resolves through the registry; the gap to the KeyId path is the
+// Pre-encodes level as DictRef so each Value lookup resolves through the registry; the gap to the KeyId path is the
 // lookup cost.
 std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
 {
@@ -122,7 +122,7 @@ std::unique_ptr<ParsedInput> ParseFixtureWithDictRefLevel()
     rowDictRefs.reserve(data.Lines().size());
     for (std::size_t i = 0; i < data.Lines().size(); ++i)
     {
-        const LogValue v = data.Lines()[i].GetValue(input->levelKey);
+        const LogValue v = data.Lines()[i].Value(input->levelKey);
         if (auto sv = AsStringView(v); sv.has_value())
         {
             const EnumValueId vid = dict.Insert(*sv);
@@ -274,10 +274,10 @@ void RegisterLookupBenchmarks()
         MakeLazy<ParsedInput>([] { return ParseFixture(SMALL_FILE_RECORDS, "bench_json_lookup.jsonl"); });
     const auto dictRefInput = MakeLazy<ParsedInput>(ParseFixtureWithDictRefLevel);
 
-    // LogLine::GetValue micro-benchmarks: slow path (key string -> KeyIndex -> KeyId) vs. fast path (cached
+    // LogLine::Value micro-benchmarks: slow path (key string -> KeyIndex -> KeyId) vs. fast path (cached
     // KeyId) vs. the enum-encoded path. The file is parsed once outside the timed part, so the timed loop measures
     // lookup cost only. One iteration looks up every key of every line.
-    RegisterSmall("LogLine::GetValue(string) - slow path", [plainInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(string) - slow path", [plainInput](benchmark::State &state) {
         const LogData &data = plainInput->Get().result.data;
         RunLookupBenchmark(state, data.Lines(), LOOKUP_KEYS.size(), [&data](const LogLine &line) {
             std::size_t found = 0;
@@ -289,13 +289,13 @@ void RegisterLookupBenchmarks()
         });
     });
 
-    RegisterSmall("LogLine::GetValue(KeyId) - fast path", [plainInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(KeyId) - fast path", [plainInput](benchmark::State &state) {
         const ParsedInput &input = plainInput->Get();
         RunLookupBenchmark(state, input.result.data.Lines(), input.keyIds.size(), [&input](const LogLine &line) {
             std::size_t found = 0;
             for (const KeyId id : input.keyIds)
             {
-                found += !std::holds_alternative<std::monostate>(line.GetValue(id));
+                found += !std::holds_alternative<std::monostate>(line.Value(id));
             }
             return found;
         });
@@ -303,22 +303,22 @@ void RegisterLookupBenchmarks()
 
     // The same lookups on rows from a live stream, whose strings resolve through the source's lock.
     const auto streamInput = MakeLazy<StreamRows>(MakeStreamRows);
-    RegisterSmall("LogLine::GetValue(KeyId) - stream rows", [streamInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(KeyId) - stream rows", [streamInput](benchmark::State &state) {
         const StreamRows &input = streamInput->Get();
         RunLookupBenchmark(state, input.lines, input.keyIds.size(), [&input](const LogLine &line) {
             std::size_t found = 0;
             for (const KeyId id : input.keyIds)
             {
-                found += !std::holds_alternative<std::monostate>(line.GetValue(id));
+                found += !std::holds_alternative<std::monostate>(line.Value(id));
             }
             return found;
         });
     });
 
-    RegisterSmall("LogLine::GetValue(KeyId) - DictRef path", [dictRefInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(KeyId) - DictRef path", [dictRefInput](benchmark::State &state) {
         const ParsedInput &input = dictRefInput->Get();
         RunLookupBenchmark(state, input.result.data.Lines(), 1, [&input](const LogLine &line) {
-            return static_cast<std::size_t>(!std::holds_alternative<std::monostate>(line.GetValue(input.levelKey)));
+            return static_cast<std::size_t>(!std::holds_alternative<std::monostate>(line.Value(input.levelKey)));
         });
     });
 }
@@ -362,7 +362,7 @@ void RegisterAllocationBenchmark()
                         ++dictRefValues;
                         ++totalValues;
                     }
-                    else if (!std::holds_alternative<std::monostate>(line.GetValue(id)))
+                    else if (!std::holds_alternative<std::monostate>(line.Value(id)))
                     {
                         ++totalValues;
                     }

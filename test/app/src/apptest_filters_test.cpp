@@ -211,7 +211,7 @@ private slots:
             for (size_t column = 0; column < fromLibrary.ColumnCount(); ++column)
             {
                 QVERIFY2(
-                    fromLibrary.GetHeader(column) == fromModel.GetHeader(column),
+                    fromLibrary.ColumnHeader(column) == fromModel.ColumnHeader(column),
                     qPrintable(name + QStringLiteral(": header of column %1").arg(column))
                 );
                 QVERIFY2(
@@ -219,7 +219,7 @@ private slots:
                     qPrintable(
                         name + QStringLiteral(": type of column %1 (%2, library %3 vs model %4)")
                                    .arg(column)
-                                   .arg(QString::fromStdString(fromLibrary.GetHeader(column)))
+                                   .arg(QString::fromStdString(fromLibrary.ColumnHeader(column)))
                                    .arg(static_cast<int>(libraryColumns[column].type))
                                    .arg(static_cast<int>(modelColumns[column].type))
                     )
@@ -230,7 +230,7 @@ private slots:
                 for (size_t column = 0; column < fromLibrary.ColumnCount(); ++column)
                 {
                     QVERIFY2(
-                        fromLibrary.GetFormattedValue(row, column) == fromModel.GetFormattedValue(row, column),
+                        fromLibrary.FormattedValueAt(row, column) == fromModel.FormattedValueAt(row, column),
                         qPrintable(name + QStringLiteral(": cell %1, %2").arg(row).arg(column))
                     );
                 }
@@ -867,7 +867,7 @@ private slots:
         // Middle row's exact timestamp: 2024-04-28T10:00:02+00:00.
         // Feed epoch micros directly so the test is timezone-agnostic.
         const auto *table = &mWindow->Model()->Table();
-        const auto midMicros = loglib::AsEpochMicroseconds(table->GetValue(1, static_cast<std::size_t>(timeCol)));
+        const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
 
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros), 1);
@@ -876,7 +876,7 @@ private slots:
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros - 1), 1);
 
         // Way past the last timestamp: no row qualifies.
-        const auto lastMicros = loglib::AsEpochMicroseconds(table->GetValue(2, static_cast<std::size_t>(timeCol)));
+        const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *lastMicros + 1), -1);
     }
@@ -919,8 +919,8 @@ private slots:
         QCOMPARE(model->rowCount(), 3);
 
         const auto *table = &model->Table();
-        const auto firstMicros = loglib::AsEpochMicroseconds(table->GetValue(0, static_cast<std::size_t>(timeCol)));
-        const auto lastMicros = loglib::AsEpochMicroseconds(table->GetValue(2, static_cast<std::size_t>(timeCol)));
+        const auto firstMicros = loglib::AsEpochMicroseconds(table->ValueAt(0, static_cast<std::size_t>(timeCol)));
+        const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(firstMicros.has_value());
         QVERIFY(lastMicros.has_value());
 
@@ -972,14 +972,14 @@ private slots:
         // step this would return row 0 (filtered out); with it,
         // it must jump forward to visible row 2 ("third").
         const auto *table = &model->Table();
-        const auto firstMicros = loglib::AsEpochMicroseconds(table->GetValue(0, static_cast<std::size_t>(timeCol)));
+        const auto firstMicros = loglib::AsEpochMicroseconds(table->ValueAt(0, static_cast<std::size_t>(timeCol)));
         QVERIFY(firstMicros.has_value());
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *firstMicros - 1'000'000), 2);
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *firstMicros), 2);
 
         // Target past the only visible row's ts: no live row
         // qualifies -- must be -1, not a hidden row further down.
-        const auto lastMicros = loglib::AsEpochMicroseconds(table->GetValue(2, static_cast<std::size_t>(timeCol)));
+        const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *lastMicros + 1), -1);
 
@@ -1127,7 +1127,7 @@ private slots:
         // Middle row's stored ts is the "target" the shortcut
         // will resolve to when `now` sits exactly one hour later.
         const auto *table = &model->Table();
-        const auto midMicros = loglib::AsEpochMicroseconds(table->GetValue(1, static_cast<std::size_t>(timeCol)));
+        const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
         const std::chrono::system_clock::time_point pinnedNow{
             std::chrono::microseconds{*midMicros + (3600LL * 1'000'000LL)}
@@ -1157,7 +1157,7 @@ private slots:
 
         // Baseline: fast path returns the middle row exactly.
         const auto *table = &model->Table();
-        const auto midMicros = loglib::AsEpochMicroseconds(table->GetValue(1, static_cast<std::size_t>(timeCol)));
+        const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
         QVERIFY(model->TimestampsAreMonotonic());
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros), 1);
@@ -1173,7 +1173,7 @@ private slots:
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros - 1), 1);
 
         // Past the last row -> -1.
-        const auto lastMicros = loglib::AsEpochMicroseconds(table->GetValue(2, static_cast<std::size_t>(timeCol)));
+        const auto lastMicros = loglib::AsEpochMicroseconds(table->ValueAt(2, static_cast<std::size_t>(timeCol)));
         QVERIFY(lastMicros.has_value());
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *lastMicros + 1), -1);
     }
@@ -2967,8 +2967,8 @@ private slots:
 
         // Pin the bug's precondition: stored value still has the
         // real newline. `SortRole` would already simplify it, so we
-        // pull raw bytes via `LogTable::GetValue`.
-        const loglib::LogValue raw = model->Table().GetValue(0, static_cast<size_t>(msgCol));
+        // pull raw bytes via `LogTable::ValueAt`.
+        const loglib::LogValue raw = model->Table().ValueAt(0, static_cast<size_t>(msgCol));
         QVERIFY2(
             std::holds_alternative<std::string_view>(raw) || std::holds_alternative<std::string>(raw),
             "fixture row must store the msg as a string slot so the matcher hits the string branch"
@@ -3049,7 +3049,7 @@ private slots:
     }
 
     // Regression: `LogFilterModel::MatchRow` formats cells via
-    // `LogTable::GetFormattedValue` + `ConvertToSingleLineCompactQString`,
+    // `LogTable::FormattedValueAt` + `ConvertToSingleLineCompactQString`,
     // skipping the `data()` -> `QVariant<QString>` round-trip.
     // Match results must stay identical to the slow path.
     void TestFindUsesFormattedValueFastPath()

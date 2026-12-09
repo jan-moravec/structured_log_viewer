@@ -237,7 +237,7 @@ std::optional<std::string_view> LogLine::PeekStringView(const loglib::CompactLog
     return std::nullopt;
 }
 
-LogValue LogLine::GetValue(KeyId id) const
+LogValue LogLine::Value(KeyId id) const
 {
     const loglib::CompactLogValue *compact = FindCompact(id);
     if (compact == nullptr)
@@ -351,7 +351,7 @@ bool LogLine::IsDictRef(KeyId id) const noexcept
     return compact != nullptr && compact->tag == loglib::CompactTag::DictRef;
 }
 
-std::optional<EnumValueId> LogLine::GetEnumValueId(KeyId id) const noexcept
+std::optional<EnumValueId> LogLine::EnumValueIdOf(KeyId id) const noexcept
 {
     const loglib::CompactLogValue *compact = FindCompact(id);
     if (compact == nullptr || compact->tag != loglib::CompactTag::DictRef)

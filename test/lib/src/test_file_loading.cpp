@@ -77,7 +77,7 @@ struct Snapshot
     Snapshot snapshot;
     for (size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        snapshot.headers.push_back(table.GetHeader(column));
+        snapshot.headers.push_back(table.ColumnHeader(column));
         snapshot.types.push_back(table.Layout().Columns()[column].type);
     }
     for (size_t row = 0; row < table.RowCount(); ++row)
@@ -86,7 +86,7 @@ struct Snapshot
         cells.reserve(table.ColumnCount());
         for (size_t column = 0; column < table.ColumnCount(); ++column)
         {
-            cells.push_back(table.GetFormattedValue(row, column));
+            cells.push_back(table.FormattedValueAt(row, column));
         }
         snapshot.cells.push_back(std::move(cells));
     }
@@ -106,9 +106,9 @@ TEST_CASE("LoadFile loads a plain file and converts the time column", "[file_loa
     CHECK_FALSE(result.bundle.has_value());
     REQUIRE(result.table.RowCount() == 30);
     REQUIRE(result.table.ColumnCount() == 4);
-    CHECK(result.table.GetHeader(0) == "timestamp");
+    CHECK(result.table.ColumnHeader(0) == "timestamp");
     CHECK(result.table.Layout().Columns()[0].type == ColumnType::Time);
-    CHECK(std::holds_alternative<TimeStamp>(result.table.GetValue(0, 0)));
+    CHECK(std::holds_alternative<TimeStamp>(result.table.ValueAt(0, 0)));
     CHECK(result.table.Data().Lines().front().Source()->Path() == path);
 }
 
@@ -182,7 +182,7 @@ TEST_CASE("The unpacked copy stays until the table that holds its rows is destro
         CHECK(outcome.errors.empty());
         REQUIRE(table.RowCount() == 10);
         CHECK(std::filesystem::exists(unpacked));
-        CHECK(table.GetFormattedValue(9, 2) == "9");
+        CHECK(table.FormattedValueAt(9, 2) == "9");
     }
     CHECK_FALSE(std::filesystem::exists(unpacked));
 }
@@ -264,7 +264,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
         CHECK(loaded.bundle->rowCount == 20);
         CHECK(loaded.bundle->formatVersion == SESSION_BUNDLE_FORMAT_VERSION);
         CHECK(loaded.table.RowCount() == 20);
-        CHECK(loaded.table.GetHeader(0) == "timestamp");
+        CHECK(loaded.table.ColumnHeader(0) == "timestamp");
         CHECK(SnapshotOf(loaded.table) == SnapshotOf(original.table));
 
         const OpenedFile opened = OpenFileSource(bundlePath);
@@ -324,11 +324,11 @@ TEST_CASE("LoadFile starts from the configuration it is given", "[file_loading][
     size_t message = result.table.ColumnCount();
     for (size_t column = 0; column < result.table.ColumnCount(); ++column)
     {
-        if (result.table.GetHeader(column) == "Message")
+        if (result.table.ColumnHeader(column) == "Message")
         {
             message = column;
         }
     }
     REQUIRE(message < result.table.ColumnCount());
-    CHECK(result.table.GetFormattedValue(2, message) == "row 2");
+    CHECK(result.table.FormattedValueAt(2, message) == "row 2");
 }

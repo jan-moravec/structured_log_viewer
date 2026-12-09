@@ -287,10 +287,10 @@ TEST_CASE("AsEpochMicroseconds matches the TimeRangeRowPredicate slot acceptance
     CHECK_FALSE(AsEpochMicroseconds(LogValue{false}).has_value());
 }
 
-// Fast path (`GetValue(KeyId)` over the sorted-by-id flat vector) and slow
-// path (`GetValue(string)` routing through the back-pointer) must observe
+// Fast path (`Value(KeyId)` over the sorted-by-id flat vector) and slow
+// path (`Value(string)` routing through the back-pointer) must observe
 // the same value regardless of which alternative the parser chose.
-TEST_CASE("LogLine GetValue and ValueByName agree under both string alternatives", "[log_line][helpers]")
+TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", "[log_line][helpers]")
 {
     const TestLogFile testLogFile;
     auto source = testLogFile.CreateFileLineSource();
@@ -311,19 +311,19 @@ TEST_CASE("LogLine GetValue and ValueByName agree under both string alternatives
     const LogLine line(std::move(sorted), *source, 0);
 
     // Fast vs. slow path must round-trip the same alternative.
-    const LogValue fastView = line.GetValue(viewKey);
+    const LogValue fastView = line.Value(viewKey);
     const LogValue slowView = test_common::ValueByName(line, keys, "view-key");
     REQUIRE(LogValueEquivalent(fastView, slowView));
     REQUIRE(AsStringView(fastView).has_value());
     CHECK(*AsStringView(fastView) == "view-bytes");
 
-    const LogValue fastOwned = line.GetValue(ownedKey);
+    const LogValue fastOwned = line.Value(ownedKey);
     const LogValue slowOwned = test_common::ValueByName(line, keys, "owned-key");
     REQUIRE(LogValueEquivalent(fastOwned, slowOwned));
     REQUIRE(AsStringView(fastOwned).has_value());
     CHECK(*AsStringView(fastOwned) == "owned-bytes");
 
-    const LogValue fastInt = line.GetValue(intKey);
+    const LogValue fastInt = line.Value(intKey);
     const LogValue slowInt = test_common::ValueByName(line, keys, "int-key");
     REQUIRE(std::holds_alternative<int64_t>(fastInt));
     REQUIRE(std::holds_alternative<int64_t>(slowInt));
@@ -355,12 +355,12 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     line.SetValue(messageKey, LogValue{std::string("hello")});
 
     REQUIRE(line.IsDictRef(levelKey));
-    const LogValue resolved = line.GetValue(levelKey);
+    const LogValue resolved = line.Value(levelKey);
     const auto sv = AsStringView(resolved);
     REQUIRE(sv.has_value());
     CHECK(*sv == "warn");
 
-    CHECK(std::get<std::string>(line.GetValue(messageKey)) == "hello");
+    CHECK(std::get<std::string>(line.Value(messageKey)) == "hello");
 
     // A source that belongs to no LogData has no registry, so the same cell resolves to nothing.
     const std::unique_ptr<FileLineSource> loose = testFile.CreateFileLineSource();
@@ -368,7 +368,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     LogLine looseLine = test_common::MakeLine({}, keys, *loose, 1);
     looseLine.SetValue(levelKey, LogValue{std::string("placeholder")});
     *looseLine.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
-    CHECK(std::holds_alternative<std::monostate>(looseLine.GetValue(levelKey)));
+    CHECK(std::holds_alternative<std::monostate>(looseLine.Value(levelKey)));
 }
 
 TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
@@ -422,8 +422,8 @@ TEST_CASE("Rows that borrow their fields from an arena behave like other rows", 
         for (int i = 0; i < ROWS; ++i)
         {
             REQUIRE(lines[static_cast<size_t>(i)].ValueCount() == 2);
-            CHECK(std::get<int64_t>(lines[static_cast<size_t>(i)].GetValue(first)) == i);
-            CHECK(std::get<int64_t>(lines[static_cast<size_t>(i)].GetValue(third)) == -i);
+            CHECK(std::get<int64_t>(lines[static_cast<size_t>(i)].Value(first)) == i);
+            CHECK(std::get<int64_t>(lines[static_cast<size_t>(i)].Value(third)) == -i);
             CHECK(loglib::internal::MemoryStats::RowOwnedBytes(lines[static_cast<size_t>(i)]) == 0);
         }
         CHECK(arena.MemoryBytes() > 0);
@@ -433,27 +433,27 @@ TEST_CASE("Rows that borrow their fields from an arena behave like other rows", 
     {
         lines[10].SetValue(second, LogValue{int64_t{99}});
         REQUIRE(lines[10].ValueCount() == 3);
-        CHECK(std::get<int64_t>(lines[10].GetValue(second)) == 99);
-        CHECK(std::get<int64_t>(lines[10].GetValue(first)) == 10);
-        CHECK(std::get<int64_t>(lines[10].GetValue(third)) == -10);
+        CHECK(std::get<int64_t>(lines[10].Value(second)) == 99);
+        CHECK(std::get<int64_t>(lines[10].Value(first)) == 10);
+        CHECK(std::get<int64_t>(lines[10].Value(third)) == -10);
         CHECK(loglib::internal::MemoryStats::RowOwnedBytes(lines[10]) > 0);
         CHECK(lines[11].ValueCount() == 2);
-        CHECK(std::get<int64_t>(lines[11].GetValue(first)) == 11);
-        CHECK(std::get<int64_t>(lines[9].GetValue(third)) == -9);
+        CHECK(std::get<int64_t>(lines[11].Value(first)) == 11);
+        CHECK(std::get<int64_t>(lines[9].Value(third)) == -9);
 
         // Updating a field in place keeps the row in the arena.
         lines[20].SetValue(first, LogValue{int64_t{7}});
         CHECK(loglib::internal::MemoryStats::RowOwnedBytes(lines[20]) == 0);
-        CHECK(std::get<int64_t>(lines[20].GetValue(first)) == 7);
+        CHECK(std::get<int64_t>(lines[20].Value(first)) == 7);
     }
 
     SECTION("A moved row keeps pointing at its fields")
     {
         LogLine moved = std::move(lines[5]);
-        CHECK(std::get<int64_t>(moved.GetValue(first)) == 5);
+        CHECK(std::get<int64_t>(moved.Value(first)) == 5);
         LogLine assigned(std::vector<CompactLogValue>{}, *source, 0);
         assigned = std::move(moved);
-        CHECK(std::get<int64_t>(assigned.GetValue(third)) == -5);
+        CHECK(std::get<int64_t>(assigned.Value(third)) == -5);
     }
 }
 

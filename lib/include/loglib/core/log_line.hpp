@@ -77,7 +77,7 @@ public:
     ~LogLine() = default;
 
     /** @brief The value of a field, or std::monostate if the row has none. */
-    LogValue GetValue(KeyId id) const;
+    LogValue Value(KeyId id) const;
 
     /**
      * @brief Sets a field. The value should not be a string_view, which could dangle: debug builds assert on it. Use
@@ -120,7 +120,7 @@ public:
     bool IsDictRef(KeyId id) const noexcept;
 
     /** @brief The enumeration value id if the field is a DictRef cell, otherwise nullopt. */
-    [[nodiscard]] std::optional<EnumValueId> GetEnumValueId(KeyId id) const noexcept;
+    [[nodiscard]] std::optional<EnumValueId> EnumValueIdOf(KeyId id) const noexcept;
 
     /** @brief The compact cell for a key, or null if the row has none. Searches the row's fields one by one. */
     [[nodiscard]] const loglib::CompactLogValue *FindCompact(KeyId id) const noexcept;

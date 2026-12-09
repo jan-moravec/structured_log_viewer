@@ -91,7 +91,7 @@ bool EnumRowPredicate::MatchesRow(const LogTable &table, size_t row) const
 
     if (mFastPathArmed)
     {
-        if (const auto id = table.GetEnumValueId(row, mColumnIndex); id.has_value())
+        if (const auto id = table.EnumValueIdAt(row, mColumnIndex); id.has_value())
         {
             const auto idx = static_cast<size_t>(*id);
             if (idx < mSelectedIds.size())
@@ -115,7 +115,7 @@ bool EnumRowPredicate::MatchesRow(const LogTable &table, size_t row) const
         return false;
     }
 
-    const LogValue value = table.GetValue(row, mColumnIndex);
+    const LogValue value = table.ValueAt(row, mColumnIndex);
     if (const auto *sv = std::get_if<std::string_view>(&value); sv != nullptr)
     {
         return mSelectedStrings.contains(*sv);

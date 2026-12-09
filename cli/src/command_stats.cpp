@@ -259,7 +259,7 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
     const loglib::LogTable &table, std::size_t row, std::size_t timeColumn
 )
 {
-    const auto epochMicros = loglib::AsEpochMicroseconds(table.GetValue(row, timeColumn));
+    const auto epochMicros = loglib::AsEpochMicroseconds(table.ValueAt(row, timeColumn));
     if (!epochMicros.has_value())
     {
         return std::nullopt;
@@ -526,7 +526,7 @@ struct TimeHistogram
     std::string buffer;
     for (const std::size_t row : rows)
     {
-        if (!IsPresent(table.GetValue(row, columnIndex)))
+        if (!IsPresent(table.ValueAt(row, columnIndex)))
         {
             continue;
         }

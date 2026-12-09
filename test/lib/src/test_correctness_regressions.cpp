@@ -415,14 +415,14 @@ TEST_CASE("Evicting rows trims each source by its own line ids", "[log_table][re
     table.EvictPrefixRows(1);
     REQUIRE(table.RowCount() == 3);
     CHECK(streamRef.Size() == 2);
-    CHECK(std::string(*AsStringView(table.GetValue(1, 0))) == "stream-a");
+    CHECK(std::string(*AsStringView(table.ValueAt(1, 0))) == "stream-a");
     CHECK(streamRef.RawLine(1) == "stream-a");
 
     // Now the evicted rows reach the stream: only its own evicted line goes.
     table.EvictPrefixRows(2);
     REQUIRE(table.RowCount() == 1);
     CHECK(streamRef.Size() == 1);
-    CHECK(std::string(*AsStringView(table.GetValue(0, 0))) == "stream-b");
+    CHECK(std::string(*AsStringView(table.ValueAt(0, 0))) == "stream-b");
     CHECK(streamRef.RawLine(2) == "stream-b");
 }
 
@@ -749,7 +749,7 @@ TEST_CASE("Evicting a prefix that spans two sources keeps the bytes of the rows 
         const LogLine &line = table.Data().Lines()[row];
         CHECK(line.Source() == &source);
         CHECK(source.RawLine(line.LineId()) == expected);
-        CHECK(std::string(*AsStringView(table.GetValue(row, 0))) == expected);
+        CHECK(std::string(*AsStringView(table.ValueAt(row, 0))) == expected);
     };
     checkRow(0, second, "a-second-2");
     checkRow(1, first, "a-first-3");

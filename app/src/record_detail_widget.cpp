@@ -219,7 +219,7 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
     for (size_t col = 0; col < layout.Columns().size(); ++col)
     {
         const QString header = QString::fromStdString(layout.Columns()[col].header);
-        const QString value = QString::fromStdString(table.GetFormattedValue(row, col));
+        const QString value = QString::fromStdString(table.FormattedValueAt(row, col));
         content.fields.emplace_back(header, value);
     }
 
@@ -246,7 +246,7 @@ RecordDetailContent BuildRecordDetailContent(const LogModel &model, int sourceRo
     QString summary = RecordDetailWidget::tr("Row %1").arg(sourceRow + 1);
     if (const std::optional<size_t> timeColumn = loglib::FirstTimeColumnIndex(layout); timeColumn.has_value())
     {
-        const QString timeText = QString::fromStdString(table.GetFormattedValue(row, *timeColumn));
+        const QString timeText = QString::fromStdString(table.FormattedValueAt(row, *timeColumn));
         if (!timeText.isEmpty())
         {
             summary = QStringLiteral("%1 \u00B7 %2").arg(summary, timeText);

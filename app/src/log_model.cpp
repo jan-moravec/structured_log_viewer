@@ -922,7 +922,7 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
                 return QString{};
             }
         }
-        return QString::fromStdString(mLogTable.GetHeader(static_cast<size_t>(section)));
+        return QString::fromStdString(mLogTable.ColumnHeader(static_cast<size_t>(section)));
     }
     if (role == Qt::TextAlignmentRole)
     {
@@ -1513,7 +1513,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
     {
     case Qt::DisplayRole:
         return ConvertToSingleLineCompactQString(
-            mLogTable.GetFormattedValue(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()))
+            mLogTable.FormattedValueAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()))
         );
 
     case Qt::BackgroundRole:
@@ -1754,7 +1754,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
     case LogModelItemDataRole::SortRole:
     {
         loglib::LogValue value =
-            mLogTable.GetValue(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()));
+            mLogTable.ValueAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()));
         return std::visit(
             [](auto &&arg) -> QVariant {
                 using T = std::decay_t<decltype(arg)>;
@@ -1815,7 +1815,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
         // unpromoted slots. Exposed for tests / external readers; the
         // filter predicate path queries `LogTable` directly.
         const auto enumId =
-            mLogTable.GetEnumValueId(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()));
+            mLogTable.EnumValueIdAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()));
         if (!enumId.has_value())
         {
             return {};
@@ -2013,7 +2013,7 @@ void LogModel::UpdateTimestampMonotonicity(int firstNewRow, int endNewRow)
     int64_t runningMax = std::numeric_limits<int64_t>::min();
     for (int row = firstNewRow; row < endNewRow; ++row)
     {
-        const auto ts = loglib::AsEpochMicroseconds(mLogTable.GetValue(static_cast<std::size_t>(row), colIdx));
+        const auto ts = loglib::AsEpochMicroseconds(mLogTable.ValueAt(static_cast<std::size_t>(row), colIdx));
         if (!ts.has_value())
         {
             continue;

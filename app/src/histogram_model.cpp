@@ -533,7 +533,7 @@ std::optional<loglib::TimeStamp> HistogramModel::TimeStampForRow(int row) const
         return std::nullopt;
     }
     const auto value =
-        mLogModel->Table().GetValue(static_cast<std::size_t>(row), static_cast<std::size_t>(mTimeColumnIndex));
+        mLogModel->Table().ValueAt(static_cast<std::size_t>(row), static_cast<std::size_t>(mTimeColumnIndex));
     const auto epochMicros = loglib::AsEpochMicroseconds(value);
     if (!epochMicros.has_value())
     {

@@ -89,7 +89,7 @@ ParseOutcome ParseStreamInto(LogTable &table, const loglib::FormatSpec &format, 
     headers.reserve(table.ColumnCount());
     for (size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        headers.push_back(table.GetHeader(column));
+        headers.push_back(table.ColumnHeader(column));
     }
     return headers;
 }
@@ -114,8 +114,8 @@ TEST_CASE("ParseIntoTable loads one file into a typed table", "[table_loader]")
     // A time column moves to the front, the others follow the file.
     CHECK(HeadersOf(table) == std::vector<std::string>{"timestamp", "level", "n"});
     CHECK(table.Layout().Columns()[0].type == ColumnType::Time);
-    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(0, 0)));
-    CHECK(table.GetFormattedValue(3, 2) == "3");
+    CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(0, 0)));
+    CHECK(table.FormattedValueAt(3, 2) == "3");
 }
 
 TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
@@ -144,7 +144,7 @@ TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
     CHECK(lines[6].LineId() == 3);
     // The first source stays readable after the second one was added.
     CHECK(lines[1].Source()->RawLine(lines[1].LineId()) == LineOf(JsonRows(3), 1));
-    CHECK(table.GetFormattedValue(6, 2) == "6");
+    CHECK(table.FormattedValueAt(6, 2) == "6");
 }
 
 TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream", "[table_loader][lines]")
@@ -414,7 +414,7 @@ TEST_CASE("A time key is converted by the parser in every batch", "[table_loader
     CHECK(table.Layout().Columns()[0].type == ColumnType::Time);
     for (const size_t row : {size_t{0}, size_t{1}, size_t{9'999}, size_t{19'999}})
     {
-        CHECK(std::holds_alternative<TimeStamp>(table.GetValue(row, 0)));
+        CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(row, 0)));
     }
 }
 
@@ -440,7 +440,7 @@ TEST_CASE("A time column without a year uses the table's reference time in every
     const TimeStamp expected{std::chrono::sys_days{std::chrono::year{2020} / 3 / 1} + std::chrono::hours{10}};
     for (const size_t row : {size_t{0}, size_t{1}, size_t{9'999}, size_t{19'999}})
     {
-        const LogValue value = table.GetValue(row, 0);
+        const LogValue value = table.ValueAt(row, 0);
         REQUIRE(std::holds_alternative<TimeStamp>(value));
         CHECK(std::get<TimeStamp>(value) == expected);
     }
@@ -482,7 +482,7 @@ TEST_CASE("A large batch of enumeration values is encoded the same as a small on
     size_t levelColumn = table.ColumnCount();
     for (size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        if (table.GetHeader(column) == "level")
+        if (table.ColumnHeader(column) == "level")
         {
             levelColumn = column;
         }
@@ -492,7 +492,7 @@ TEST_CASE("A large batch of enumeration values is encoded the same as a small on
     CHECK((levelType == ColumnType::Enumeration || levelType == ColumnType::Level));
     for (size_t row = 0; row < expected.size(); ++row)
     {
-        REQUIRE(table.GetFormattedValue(row, levelColumn) == expected[row]);
+        REQUIRE(table.FormattedValueAt(row, levelColumn) == expected[row]);
     }
 }
 
@@ -593,7 +593,7 @@ void CheckLevelCells(const LogTable &table, const std::vector<std::string> &leve
     size_t levelColumn = table.ColumnCount();
     for (size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        if (table.GetHeader(column) == "level")
+        if (table.ColumnHeader(column) == "level")
         {
             levelColumn = column;
         }
@@ -603,8 +603,8 @@ void CheckLevelCells(const LogTable &table, const std::vector<std::string> &leve
     for (size_t row = 0; row < rows; ++row)
     {
         const std::string &expected = levels[row % levels.size()];
-        CHECK(AsStringView(table.GetValue(row, levelColumn)) == std::string_view{expected});
-        CHECK(AsStringView(table.Data().Lines()[row].GetValue(levelKey)) == std::string_view{expected});
+        CHECK(AsStringView(table.ValueAt(row, levelColumn)) == std::string_view{expected});
+        CHECK(AsStringView(table.Data().Lines()[row].Value(levelKey)) == std::string_view{expected});
     }
 }
 

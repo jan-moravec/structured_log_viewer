@@ -202,11 +202,11 @@ void RequireSameTable(const PathLoad &expected, const PathLoad &actual)
     {
         for (size_t row = 0; row < a.RowCount(); ++row)
         {
-            const std::string cellA = CellText(a.GetValue(row, column));
-            const std::string cellB = CellText(b.GetValue(row, column));
+            const std::string cellA = CellText(a.ValueAt(row, column));
+            const std::string cellB = CellText(b.ValueAt(row, column));
             if (cellA != cellB)
             {
-                INFO("row " << row << " column " << column << " " << a.GetHeader(column));
+                INFO("row " << row << " column " << column << " " << a.ColumnHeader(column));
                 REQUIRE(cellA == cellB);
             }
         }
@@ -226,7 +226,7 @@ void RequireTimeColumns(const PathLoad &load, const std::vector<std::string> &ti
         size_t found = table.ColumnCount();
         for (size_t column = 0; column < table.ColumnCount(); ++column)
         {
-            if (table.GetHeader(column) == key)
+            if (table.ColumnHeader(column) == key)
             {
                 found = column;
             }
@@ -236,7 +236,7 @@ void RequireTimeColumns(const PathLoad &load, const std::vector<std::string> &ti
         size_t timestamps = 0;
         for (size_t row = 0; row < table.RowCount(); ++row)
         {
-            timestamps += std::holds_alternative<TimeStamp>(table.GetValue(row, found)) ? 1 : 0;
+            timestamps += std::holds_alternative<TimeStamp>(table.ValueAt(row, found)) ? 1 : 0;
         }
         CHECK(timestamps > table.RowCount() / 2);
     }

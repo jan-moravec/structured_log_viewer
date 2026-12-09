@@ -927,7 +927,7 @@ TEST_CASE(
     size_t promoted = 0;
     for (const auto &line : result.data.Lines())
     {
-        const LogValue value = line.GetValue(timestampKeyId);
+        const LogValue value = line.Value(timestampKeyId);
         if (std::holds_alternative<TimeStamp>(value))
         {
             ++promoted;
@@ -985,13 +985,13 @@ TEST_CASE(
     const KeyId timestampKeyId = result.data.Keys().Find("timestamp");
     REQUIRE(timestampKeyId != INVALID_KEY_ID);
 
-    CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[0].GetValue(timestampKeyId)));
-    CHECK_FALSE(std::holds_alternative<TimeStamp>(result.data.Lines()[1].GetValue(timestampKeyId)));
-    CHECK(AsStringView(result.data.Lines()[1].GetValue(timestampKeyId)) == std::string_view{"not-a-timestamp"});
-    CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[2].GetValue(timestampKeyId)));
-    CHECK_FALSE(std::holds_alternative<TimeStamp>(result.data.Lines()[3].GetValue(timestampKeyId)));
-    CHECK(AsStringView(result.data.Lines()[3].GetValue(timestampKeyId)) == std::string_view{""});
-    CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[4].GetValue(timestampKeyId)));
+    CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[0].Value(timestampKeyId)));
+    CHECK_FALSE(std::holds_alternative<TimeStamp>(result.data.Lines()[1].Value(timestampKeyId)));
+    CHECK(AsStringView(result.data.Lines()[1].Value(timestampKeyId)) == std::string_view{"not-a-timestamp"});
+    CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[2].Value(timestampKeyId)));
+    CHECK_FALSE(std::holds_alternative<TimeStamp>(result.data.Lines()[3].Value(timestampKeyId)));
+    CHECK(AsStringView(result.data.Lines()[3].Value(timestampKeyId)) == std::string_view{""});
+    CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[4].Value(timestampKeyId)));
 }
 
 TEST_CASE(
@@ -1116,7 +1116,7 @@ TEST_CASE("ExtractFieldKey round-trips quoted, escaped, and Unicode-escape keys"
         INFO("i=" << i << " expected key=" << expected[i].first << " value=" << expected[i].second);
         const KeyId keyId = result.data.Keys().Find(expected[i].first);
         REQUIRE(keyId != INVALID_KEY_ID);
-        const LogValue value = result.data.Lines()[i].GetValue(keyId);
+        const LogValue value = result.data.Lines()[i].Value(keyId);
         CHECK(AsStringView(value) == std::string_view{expected[i].second});
     }
 }
@@ -1156,7 +1156,7 @@ TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of E
     for (size_t i = 0; i < expectedValues.size(); ++i)
     {
         INFO("i=" << i << " expected value=" << expectedValues[i]);
-        const LogValue value = result.data.Lines()[i].GetValue(keyId);
+        const LogValue value = result.data.Lines()[i].Value(keyId);
         CHECK(AsStringView(value) == std::string_view{expectedValues[i]});
     }
 }
@@ -1199,14 +1199,14 @@ TEST_CASE(
     // Wide row exercises the lower_bound branch.
     {
         INFO("wide row (>= 8 fields): lower_bound branch");
-        const LogValue value = result.data.Lines()[0].GetValue(dupKey);
+        const LogValue value = result.data.Lines()[0].Value(dupKey);
         CHECK(AsStringView(value) == std::string_view{"second"});
     }
 
     // Narrow row exercises the linear back-scan branch.
     {
         INFO("narrow row (< 8 fields): linear back-scan branch");
-        const LogValue value = result.data.Lines()[1].GetValue(dupKey);
+        const LogValue value = result.data.Lines()[1].Value(dupKey);
         CHECK(AsStringView(value) == std::string_view{"second"});
     }
 }
@@ -1288,15 +1288,15 @@ TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_
     // String values resolve through the source's per-line owned arena.
     const KeyId kKey = sink.keys.Find("k");
     REQUIRE(kKey != INVALID_KEY_ID);
-    CHECK(AsStringView(lines[0]->GetValue(kKey)) == std::string_view{"hello"});
-    CHECK(AsStringView(lines[1]->GetValue(kKey)) == std::string_view{"world"});
-    CHECK(AsStringView(lines[2]->GetValue(kKey)) == std::string_view{"three"});
+    CHECK(AsStringView(lines[0]->Value(kKey)) == std::string_view{"hello"});
+    CHECK(AsStringView(lines[1]->Value(kKey)) == std::string_view{"world"});
+    CHECK(AsStringView(lines[2]->Value(kKey)) == std::string_view{"three"});
 
     // Numeric values round-trip too, via the hot-path compact-storage path.
     const KeyId nKey = sink.keys.Find("n");
     REQUIRE(nKey != INVALID_KEY_ID);
-    CHECK(std::get<int64_t>(lines[0]->GetValue(nKey)) == 1);
-    CHECK(std::get<int64_t>(lines[2]->GetValue(nKey)) == 3);
+    CHECK(std::get<int64_t>(lines[0]->Value(nKey)) == 1);
+    CHECK(std::get<int64_t>(lines[2]->Value(nKey)) == 3);
 
     // Raw line text is recoverable via the source.
     CHECK(source.RawLine(1) == R"({"k":"hello","n":1})");

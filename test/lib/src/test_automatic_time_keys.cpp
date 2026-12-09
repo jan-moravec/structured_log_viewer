@@ -36,7 +36,7 @@ namespace
 {
     for (size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        if (table.GetHeader(column) == header)
+        if (table.ColumnHeader(column) == header)
         {
             return column;
         }
@@ -83,7 +83,7 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
     CHECK(table.Layout().Columns()[column].type == ColumnType::String);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK_FALSE(std::holds_alternative<TimeStamp>(table.GetValue(row, column)));
+        CHECK_FALSE(std::holds_alternative<TimeStamp>(table.ValueAt(row, column)));
     }
 }
 
@@ -159,7 +159,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             CHECK(table.Layout().Columns()[column].type == ColumnType::Time);
             for (size_t row = 0; row < table.RowCount(); ++row)
             {
-                const LogValue value = table.GetValue(row, column);
+                const LogValue value = table.ValueAt(row, column);
                 if (row < FIRST_WITH_KEY)
                 {
                     CHECK(std::holds_alternative<std::monostate>(value));
@@ -209,7 +209,7 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     CHECK(table.Layout().Columns()[column].type == ColumnType::Time);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        const LogValue value = table.GetValue(row, column);
+        const LogValue value = table.ValueAt(row, column);
         REQUIRE((std::holds_alternative<std::int64_t>(value) || std::holds_alternative<std::uint64_t>(value)));
     }
 }
@@ -245,6 +245,6 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     CHECK(table.Layout().Columns()[column].type == ColumnType::Time);
     for (size_t row = 400; row < table.RowCount(); ++row)
     {
-        CHECK(std::holds_alternative<TimeStamp>(table.GetValue(row, column)));
+        CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(row, column)));
     }
 }

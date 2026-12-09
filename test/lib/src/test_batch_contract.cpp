@@ -225,7 +225,7 @@ TEST_CASE(
     REQUIRE(msgSlot != nullptr);
     CHECK(msgSlot->tag == CompactTag::Slice);
     CHECK(*line.PeekStringView(msg) == "plain text");
-    CHECK(std::get<std::string>(line.GetValue(msg)) == "plain text");
+    CHECK(std::get<std::string>(line.Value(msg)) == "plain text");
 
     // The escaped value is not a substring of the raw line, so it stays an owned string.
     const CompactLogValue *noteSlot = line.FindCompact(note);
@@ -362,10 +362,10 @@ constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"
 
     REQUIRE(table.RowCount() == 2);
     REQUIRE(table.ColumnCount() >= 1);
-    CHECK(table.GetHeader(0) == key);
+    CHECK(table.ColumnHeader(0) == key);
     for (std::size_t row = 0; row < 2; ++row)
     {
-        CHECK(std::holds_alternative<TimeStamp>(table.GetValue(row, 0)));
+        CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(row, 0)));
     }
     return sink.tableConvertedColumns;
 }
@@ -528,7 +528,7 @@ namespace
             std::string text;
             for (const auto &[key, id] : ordered)
             {
-                const LogValue value = line.GetValue(id);
+                const LogValue value = line.Value(id);
                 if (!std::holds_alternative<std::monostate>(value))
                 {
                     text += key + "=" + DescribeValue(value) + ";";
@@ -845,20 +845,20 @@ struct TableText
     const auto &columns = table.Layout().Columns();
     for (std::size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        text.headers.push_back(table.GetHeader(column));
+        text.headers.push_back(table.ColumnHeader(column));
         text.columnTypes.push_back(column < columns.size() ? columns[column].type : ColumnType::Any);
     }
     for (std::size_t row = 0; row < table.RowCount(); ++row)
     {
         for (std::size_t column = 0; column < table.ColumnCount(); ++column)
         {
-            const auto enumId = table.GetEnumValueId(row, column);
+            const auto enumId = table.EnumValueIdAt(row, column);
             const auto level = table.LevelAt(row, column);
             // A string is a view into the file or an owned string, depending on the source. Both are text.
-            const std::size_t rawType = table.GetValue(row, column).index();
+            const std::size_t rawType = table.ValueAt(row, column).index();
             const std::size_t valueType = rawType <= 1 ? 0 : rawType;
             text.cells.push_back(
-                std::to_string(valueType) + "|" + table.GetFormattedValue(row, column) +
+                std::to_string(valueType) + "|" + table.FormattedValueAt(row, column) +
                 "|enum:" + (enumId.has_value() ? std::to_string(static_cast<unsigned>(*enumId)) : std::string("-")) +
                 "|level:" + (level.has_value() ? std::to_string(static_cast<int>(*level)) : std::string("-"))
             );
@@ -1100,12 +1100,12 @@ struct TableFacts
     const std::size_t columns = table.ColumnCount();
     for (std::size_t column = 0; column < columns; ++column)
     {
-        facts.headers.push_back(table.GetHeader(column));
+        facts.headers.push_back(table.ColumnHeader(column));
         std::vector<std::size_t> types;
         types.reserve(table.RowCount());
         for (std::size_t row = 0; row < table.RowCount(); ++row)
         {
-            types.push_back(table.GetValue(row, column).index());
+            types.push_back(table.ValueAt(row, column).index());
         }
         facts.cellTypes.push_back(std::move(types));
     }

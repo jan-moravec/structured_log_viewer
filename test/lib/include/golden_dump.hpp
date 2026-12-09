@@ -169,7 +169,7 @@ public:
                     " {}={}:{}",
                     EscapeForDump(mKeys.KeyOf(field.Key())),
                     TagName(field.tag),
-                    ValueText(line.GetValue(field.Key()))
+                    ValueText(line.Value(field.Key()))
                 );
             }
             mRows += row + "\n";

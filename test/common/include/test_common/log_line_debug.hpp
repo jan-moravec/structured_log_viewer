@@ -55,7 +55,7 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
     {
         return loglib::LogValue{std::monostate{}};
     }
-    return line.GetValue(id);
+    return line.Value(id);
 }
 
 /** The names of the fields of the row, sorted by key id. */

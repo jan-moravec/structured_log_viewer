@@ -1241,7 +1241,7 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
     // fast-path binary search's monotonicity invariant).
     const auto tsFor = [this, timeCol](int sourceRow) -> std::optional<std::int64_t> {
         return loglib::AsEpochMicroseconds(
-            mModel->Table().GetValue(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(timeCol))
+            mModel->Table().ValueAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(timeCol))
         );
     };
 

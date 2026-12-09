@@ -68,10 +68,10 @@ TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_tab
     // Verify LogTable correctly initialized with the provided data and configuration
     REQUIRE(logTable.RowCount() == 2);
     REQUIRE(logTable.ColumnCount() == 2);
-    CHECK(logTable.GetHeader(0) == "Header1");
-    CHECK(logTable.GetHeader(1) == "Header2");
-    CHECK(std::get<std::string>(logTable.GetValue(0, 0)) == "value1");
-    CHECK(std::get<std::string>(logTable.GetValue(1, 1)) == "value2");
+    CHECK(logTable.ColumnHeader(0) == "Header1");
+    CHECK(logTable.ColumnHeader(1) == "Header2");
+    CHECK(std::get<std::string>(logTable.ValueAt(0, 0)) == "value1");
+    CHECK(std::get<std::string>(logTable.ValueAt(1, 1)) == "value2");
     REQUIRE(logTable.Data().Sources().size() == 1);
     REQUIRE(logTable.Data().Lines().size() == 2);
     const auto &line0 = logTable.Data().Lines()[0];
@@ -118,8 +118,8 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     // Verify initial state
     REQUIRE(logTable.RowCount() == 1);
     REQUIRE(logTable.ColumnCount() == 1);
-    CHECK(logTable.GetHeader(0) == "Header1");
-    CHECK(std::get<std::string>(logTable.GetValue(0, 0)) == "value1");
+    CHECK(logTable.ColumnHeader(0) == "Header1");
+    CHECK(std::get<std::string>(logTable.ValueAt(0, 0)) == "value1");
 
     // Create new test data to update with
     newTestFile.Write("newfile1\nnewfile2");
@@ -142,10 +142,10 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     // Verify the LogTable was updated correctly
     REQUIRE(logTable.RowCount() == 2);
     REQUIRE(logTable.ColumnCount() == 2); // Configuration should be updated with the new key
-    CHECK(logTable.GetHeader(0) == "Header1");
-    CHECK(logTable.GetHeader(1) == "key2"); // New column should be added with default header matching key name
-    CHECK(std::get<std::string>(logTable.GetValue(0, 0)) == "value1");
-    CHECK(std::get<std::string>(logTable.GetValue(1, 1)) == "value2");
+    CHECK(logTable.ColumnHeader(0) == "Header1");
+    CHECK(logTable.ColumnHeader(1) == "key2"); // New column should be added with default header matching key name
+    CHECK(std::get<std::string>(logTable.ValueAt(0, 0)) == "value1");
+    CHECK(std::get<std::string>(logTable.ValueAt(1, 1)) == "value2");
     REQUIRE(logTable.Data().Sources().size() == 2);
     REQUIRE(logTable.Data().Lines().size() == 2);
     const auto &line0 = logTable.Data().Lines()[0];
@@ -196,8 +196,8 @@ TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
 
     CHECK(logTable.RowCount() == 0);
     REQUIRE(logTable.ColumnCount() == 2);
-    CHECK(logTable.GetHeader(0) == "CustomA");
-    CHECK(logTable.GetHeader(1) == "CustomB");
+    CHECK(logTable.ColumnHeader(0) == "CustomA");
+    CHECK(logTable.ColumnHeader(1) == "CustomB");
 }
 
 namespace
@@ -265,8 +265,8 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 1);
     REQUIRE(table.ColumnCount() == 2);
-    const std::string firstHeader = table.GetHeader(0);
-    const std::string secondHeader = table.GetHeader(1);
+    const std::string firstHeader = table.ColumnHeader(0);
+    const std::string secondHeader = table.ColumnHeader(1);
 
     auto batchB =
         BuildRowBatch(keys, *sourcePtr, {{{"key1", std::string("v1b")}, {"key2", std::string("v2b")}}}, keys.Size(), 2);
@@ -275,8 +275,8 @@ TEST_CASE(
 
     CHECK(table.RowCount() == 2);
     CHECK(table.ColumnCount() == 2);
-    CHECK(table.GetHeader(0) == firstHeader);
-    CHECK(table.GetHeader(1) == secondHeader);
+    CHECK(table.ColumnHeader(0) == firstHeader);
+    CHECK(table.ColumnHeader(1) == secondHeader);
     // No the batch result backfill range check: stream-mode auto-detection promotes both
     // columns to enum after row 2, legitimately reporting a back-fill.
 }
@@ -296,8 +296,8 @@ TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", 
         table, BuildRowBatch(keys, *sourcePtr, {{{"alpha", std::string("a1")}, {"beta", std::string("b1")}}}, 0, 1)
     );
     REQUIRE(table.ColumnCount() == 2);
-    const std::string alphaHeader = table.GetHeader(0);
-    const std::string betaHeader = table.GetHeader(1);
+    const std::string alphaHeader = table.ColumnHeader(0);
+    const std::string betaHeader = table.ColumnHeader(1);
 
     AppendFixtureBatch(
         table,
@@ -307,9 +307,9 @@ TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", 
     );
 
     REQUIRE(table.ColumnCount() == 3);
-    CHECK(table.GetHeader(0) == alphaHeader); // unchanged position
-    CHECK(table.GetHeader(1) == betaHeader);  // unchanged position
-    CHECK(table.GetHeader(2) == "gamma");     // appended at the end
+    CHECK(table.ColumnHeader(0) == alphaHeader); // unchanged position
+    CHECK(table.ColumnHeader(1) == betaHeader);  // unchanged position
+    CHECK(table.ColumnHeader(2) == "gamma");     // appended at the end
     // No the batch result backfill range check: `alpha` promotes to enum at row 2 and
     // legitimately back-fills. Column ordering is what we guard.
 }
@@ -344,8 +344,8 @@ TEST_CASE("LogTable::ApplyColumnMoves moves a new time column to the front", "[l
     );
 
     REQUIRE(table.ColumnCount() == 2);
-    CHECK(table.GetHeader(0) == "timestamp");
-    CHECK(table.GetHeader(1) == "msg");
+    CHECK(table.ColumnHeader(0) == "timestamp");
+    CHECK(table.ColumnHeader(1) == "msg");
 }
 
 TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log_table][append_batch]")
@@ -373,7 +373,7 @@ TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log
 
     CHECK(table.RowCount() == 0);
     CHECK(table.ColumnCount() == 1);
-    CHECK(table.GetHeader(0) == "future_key");
+    CHECK(table.ColumnHeader(0) == "future_key");
 
     RowBatch entirelyEmpty;
     entirelyEmpty.firstLineNumber = 1;
@@ -410,14 +410,14 @@ TEST_CASE(
         for (size_t i = 0; i < pinnedHeaders.size(); ++i)
         {
             REQUIRE(t.ColumnCount() > i);
-            CHECK(t.GetHeader(i) == pinnedHeaders[i]);
+            CHECK(t.ColumnHeader(i) == pinnedHeaders[i]);
         }
         pinnedHeaders.clear();
         const size_t total = t.ColumnCount();
         pinnedHeaders.reserve(total);
         for (size_t i = 0; i < total; ++i)
         {
-            pinnedHeaders.emplace_back(t.GetHeader(i));
+            pinnedHeaders.emplace_back(t.ColumnHeader(i));
         }
     };
 
@@ -451,7 +451,7 @@ TEST_CASE(
         )
     );
     REQUIRE(table.ColumnCount() == 3);
-    CHECK(table.GetHeader(2) == "gamma");
+    CHECK(table.ColumnHeader(2) == "gamma");
     pinAndCheck(table);
 
     // No-new-keys batch leaves column count and positions unchanged.
@@ -484,8 +484,8 @@ TEST_CASE(
         )
     );
     REQUIRE(table.ColumnCount() == 5);
-    CHECK(table.GetHeader(3) == "delta");
-    CHECK(table.GetHeader(4) == "epsilon");
+    CHECK(table.ColumnHeader(3) == "delta");
+    CHECK(table.ColumnHeader(4) == "epsilon");
     pinAndCheck(table);
 }
 
@@ -522,8 +522,8 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     loglib::LogTable table = test_common_lib::TableFromData(std::move(dataA), std::move(mgr));
     REQUIRE(table.ColumnCount() == 2);
-    REQUIRE(table.GetHeader(0) == "alpha");
-    REQUIRE(table.GetHeader(1) == "beta");
+    REQUIRE(table.ColumnHeader(0) == "alpha");
+    REQUIRE(table.ColumnHeader(1) == "beta");
 
     // Append a separate LogData that introduces a single new key (gamma).
     // gamma must land at index 2; alpha and beta keep their positions.
@@ -544,9 +544,9 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 3);
-    CHECK(table.GetHeader(0) == "alpha");
-    CHECK(table.GetHeader(1) == "beta");
-    CHECK(table.GetHeader(2) == "gamma");
+    CHECK(table.ColumnHeader(0) == "alpha");
+    CHECK(table.ColumnHeader(1) == "beta");
+    CHECK(table.ColumnHeader(2) == "gamma");
 
     // Append a third LogData that introduces yet another key (delta).
     // delta lands at index 3; everything else stays put.
@@ -567,10 +567,10 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 4);
-    CHECK(table.GetHeader(0) == "alpha");
-    CHECK(table.GetHeader(1) == "beta");
-    CHECK(table.GetHeader(2) == "gamma");
-    CHECK(table.GetHeader(3) == "delta");
+    CHECK(table.ColumnHeader(0) == "alpha");
+    CHECK(table.ColumnHeader(1) == "beta");
+    CHECK(table.ColumnHeader(2) == "gamma");
+    CHECK(table.ColumnHeader(3) == "delta");
 }
 
 TEST_CASE(
@@ -626,7 +626,7 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 3);
     REQUIRE(table.ColumnCount() == 2);
-    CHECK(table.GetHeader(1) == "timestamp");
+    CHECK(table.ColumnHeader(1) == "timestamp");
 
     // The back-fill range covers exactly the new time column (index 1, inclusive on both ends).
     const auto backfill = RewrittenColumns(appendResult2);
@@ -640,7 +640,7 @@ TEST_CASE(
     // The third row's timestamp is now a parsed TimeStamp (the back-fill ran over all rows
     // including the just-appended one). Rows 0 and 1 stay monostate because they never
     // carried the key.
-    const LogValue thirdRowTimestamp = table.GetValue(2, 1);
+    const LogValue thirdRowTimestamp = table.ValueAt(2, 1);
     CHECK(std::holds_alternative<TimeStamp>(thirdRowTimestamp));
 
     // A subsequent steady-state batch with no new keys must NOT re-back-fill *existing*
@@ -660,7 +660,7 @@ TEST_CASE(
         4
     ));
     CHECK(!RewrittenColumns(appendResult3).has_value());
-    const LogValue fourthRowTimestamp = table.GetValue(3, 1);
+    const LogValue fourthRowTimestamp = table.ValueAt(3, 1);
     CHECK(std::holds_alternative<TimeStamp>(fourthRowTimestamp));
 
     // A second post-snapshot batch with multiple new rows confirms the slice back-fill
@@ -676,8 +676,8 @@ TEST_CASE(
         5
     ));
     CHECK(!RewrittenColumns(appendResult4).has_value());
-    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(4, 1)));
-    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(5, 1)));
+    CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(4, 1)));
+    CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(5, 1)));
 }
 
 // Mirrors the JSON parser flow: a batch lists the time keys the parser converted
@@ -752,8 +752,8 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 2);
     REQUIRE(table.ColumnCount() == 2);
-    CHECK(table.GetHeader(0) == "timestamp");
-    CHECK(table.GetHeader(1) == "msg");
+    CHECK(table.ColumnHeader(0) == "timestamp");
+    CHECK(table.ColumnHeader(1) == "msg");
 
     // The time column was Stage-B-handled, so `AppendBatch` must not run a
     // back-fill — a non-empty range here means redundant `dataChanged` plus
@@ -762,9 +762,9 @@ TEST_CASE(
 
     // Inline-promoted values survive intact and remain accessible through
     // the column->KeyId cache the GUI uses.
-    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(0, 0)));
-    CHECK(std::get<TimeStamp>(table.GetValue(0, 0)) == ts);
-    CHECK(std::get<std::string>(table.GetValue(0, 1)) == "hello");
+    CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(0, 0)));
+    CHECK(std::get<TimeStamp>(table.ValueAt(0, 0)) == ts);
+    CHECK(std::get<std::string>(table.ValueAt(0, 1)) == "hello");
 
     // A subsequent steady-state batch must also leave the time column alone:
     // the slice back-fill path is just as wasteful as the first-observation
@@ -784,7 +784,7 @@ TEST_CASE(
 
     CHECK(table.RowCount() == 3);
     CHECK(!RewrittenColumns(appendResult6).has_value());
-    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(2, 0)));
+    CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(2, 0)));
 }
 
 // AppendBatch gates `RefreshColumnKeyIds` on `!batch.newKeys.empty()`;
@@ -1006,8 +1006,8 @@ TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", 
     REQUIRE(table.RowCount() == CAP);
     // The first surviving row's `value` is `TOTAL_LINES - CAP + 1 = 4001`;
     // the last is `TOTAL_LINES = 5000`.
-    const auto firstValue = std::get<int64_t>(table.GetValue(0, 0));
-    const auto lastValue = std::get<int64_t>(table.GetValue(CAP - 1, 0));
+    const auto firstValue = std::get<int64_t>(table.ValueAt(0, 0));
+    const auto lastValue = std::get<int64_t>(table.ValueAt(CAP - 1, 0));
     CHECK(std::cmp_equal(firstValue, TOTAL_LINES - CAP + 1));
     CHECK(std::cmp_equal(lastValue, TOTAL_LINES));
 }
@@ -1040,8 +1040,8 @@ TEST_CASE("LogTable::EvictPrefixRows handles a giant single-batch overflow", "[l
     AppendFixtureBatch(table, MakeStreamBatch(streamSourceRef, valueKey, headDrop + 1, CAP, /*declareNewKey=*/true));
 
     REQUIRE(table.RowCount() == CAP);
-    CHECK(std::cmp_equal(std::get<int64_t>(table.GetValue(0, 0)), headDrop + 1));
-    CHECK(std::cmp_equal(std::get<int64_t>(table.GetValue(CAP - 1, 0)), GIANT_BATCH));
+    CHECK(std::cmp_equal(std::get<int64_t>(table.ValueAt(0, 0)), headDrop + 1));
+    CHECK(std::cmp_equal(std::get<int64_t>(table.ValueAt(CAP - 1, 0)), GIANT_BATCH));
 }
 
 TEST_CASE(
@@ -1062,7 +1062,7 @@ TEST_CASE(
     // count == 0: documented well-defined behaviour (no rows removed).
     table.EvictPrefixRows(0);
     REQUIRE(table.RowCount() == 5);
-    CHECK(std::get<int64_t>(table.GetValue(0, 0)) == int64_t{1});
+    CHECK(std::get<int64_t>(table.ValueAt(0, 0)) == int64_t{1});
 
     // count == RowCount: documented to clear every row in source order.
     table.EvictPrefixRows(5);
@@ -1243,7 +1243,7 @@ TEST_CASE(
 
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        const LogValue v = table.GetValue(row, 0);
+        const LogValue v = table.ValueAt(row, 0);
         const auto sv = AsStringView(v);
         REQUIRE(sv.has_value());
         CHECK(*sv == tiers[row % tiers.size()]);
@@ -1295,7 +1295,7 @@ TEST_CASE(
 
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        const LogValue v = table.GetValue(row, 0);
+        const LogValue v = table.ValueAt(row, 0);
         const auto sv = AsStringView(v);
         REQUIRE(sv.has_value());
         CHECK(*sv == levels[row % levels.size()]);
@@ -1403,13 +1403,13 @@ TEST_CASE(
 
     for (uint16_t i = 0; i < TEST_CAP; ++i)
     {
-        const LogValue v = table.GetValue(i, 0);
+        const LogValue v = table.ValueAt(i, 0);
         const auto sv = AsStringView(v);
         REQUIRE(sv.has_value());
         CHECK(*sv == capValues[i]);
         CHECK_FALSE(table.Data().Lines()[i].IsDictRef(tagKey));
     }
-    const LogValue lastValue = table.GetValue(TEST_CAP, 0);
+    const LogValue lastValue = table.ValueAt(TEST_CAP, 0);
     REQUIRE(AsStringView(lastValue).has_value());
     CHECK(*AsStringView(lastValue) == "never-seen");
     CHECK_FALSE(table.Data().Lines()[TEST_CAP].IsDictRef(tagKey));
@@ -1712,7 +1712,7 @@ TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged Ke
     }
 }
 
-TEST_CASE("LogTable::GetEnumValueId returns the dict id for DictRef slots", "[log_table][enum][get_value]")
+TEST_CASE("LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[log_table][enum][get_value]")
 {
     const MemoryLogFile testFile("enum_get_value.json");
     testFile.Write("");
@@ -1739,18 +1739,18 @@ TEST_CASE("LogTable::GetEnumValueId returns the dict id for DictRef slots", "[lo
 
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        const auto vid = table.GetEnumValueId(row, 0);
+        const auto vid = table.EnumValueIdAt(row, 0);
         REQUIRE(vid.has_value());
-        const auto sv = AsStringView(table.GetValue(row, 0));
+        const auto sv = AsStringView(table.ValueAt(row, 0));
         REQUIRE(sv.has_value());
         CHECK(dict->Resolve(*vid) == *sv);
     }
 
-    CHECK_FALSE(table.GetEnumValueId(table.RowCount(), 0).has_value());
-    CHECK_FALSE(table.GetEnumValueId(0, table.ColumnCount()).has_value());
+    CHECK_FALSE(table.EnumValueIdAt(table.RowCount(), 0).has_value());
+    CHECK_FALSE(table.EnumValueIdAt(0, table.ColumnCount()).has_value());
 }
 
-TEST_CASE("LogTable::GetEnumValueId returns nullopt for OwnedString slots", "[log_table][enum][get_value]")
+TEST_CASE("LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[log_table][enum][get_value]")
 {
     // Pin the column to `Type::Any` with `autoDetect = false` so the
     // auto-detector skips it; pre-promotion / post-demote slots stay
@@ -1784,7 +1784,7 @@ TEST_CASE("LogTable::GetEnumValueId returns nullopt for OwnedString slots", "[lo
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Any);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK_FALSE(table.GetEnumValueId(row, 0).has_value());
+        CHECK_FALSE(table.EnumValueIdAt(row, 0).has_value());
     }
 }
 
@@ -2939,8 +2939,8 @@ TEST_CASE(
     CHECK(table.LevelAt(2, 0) == LogLevel::Info);
 
     // Raw strings preserved in the formatted-display path.
-    CHECK(table.GetFormattedValue(0, 0) == "NOTICE");
-    CHECK(table.GetFormattedValue(1, 0) == "PANIC");
+    CHECK(table.FormattedValueAt(0, 0) == "NOTICE");
+    CHECK(table.FormattedValueAt(1, 0) == "PANIC");
 }
 
 TEST_CASE(
@@ -2975,7 +2975,7 @@ TEST_CASE(
     CHECK(table.LevelAt(3, 0) == LogLevel::Fatal);
     CHECK_FALSE(table.LevelAt(4, 0).has_value());
     // Raw "qux" remains the visible value.
-    CHECK(table.GetFormattedValue(4, 0) == "qux");
+    CHECK(table.FormattedValueAt(4, 0) == "qux");
 }
 
 TEST_CASE(
@@ -3008,8 +3008,8 @@ TEST_CASE(
     CHECK(table.LevelAt(2, 0) == LogLevel::Error);
     CHECK(table.LevelAt(3, 0) == LogLevel::Fatal);
     // Raw single-letter bytes preserved verbatim.
-    CHECK(table.GetFormattedValue(0, 0) == "i");
-    CHECK(table.GetFormattedValue(3, 0) == "f");
+    CHECK(table.FormattedValueAt(0, 0) == "i");
+    CHECK(table.FormattedValueAt(3, 0) == "f");
 }
 
 TEST_CASE(
@@ -3617,24 +3617,24 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
 
     CHECK(table.SetColumnType(0, ColumnType::String, false) == ColumnType::String);
     CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
-    CHECK_FALSE(table.GetEnumValueId(0, 0).has_value());
+    CHECK_FALSE(table.EnumValueIdAt(0, 0).has_value());
 
     CHECK(table.SetColumnType(0, ColumnType::Enumeration, false) == ColumnType::Enumeration);
     REQUIRE(table.EnumDictionaries().Find(seenKey) != nullptr);
-    CHECK(table.GetEnumValueId(0, 0).has_value());
+    CHECK(table.EnumValueIdAt(0, 0).has_value());
 
     // Back to detection: two distinct values in four rows are an enumeration again.
     CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Enumeration);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     CHECK(table.Layout().Columns()[0].autoDetect);
-    CHECK(table.GetEnumValueId(0, 0).has_value());
+    CHECK(table.EnumValueIdAt(0, 0).has_value());
 
     // From an enumeration to Time, the encoded cells are converted and the dictionary goes.
     CHECK(table.SetColumnType(0, ColumnType::Time, false) == ColumnType::Time);
     CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
-    CHECK(std::holds_alternative<TimeStamp>(table.GetValue(0, 0)));
+    CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(0, 0)));
     CHECK(table.EnumDictionaries().Find(seenKey) == nullptr);
-    CHECK(table.GetFormattedValue(0, 0) == "2026-01-02 03:04:05.000");
+    CHECK(table.FormattedValueAt(0, 0) == "2026-01-02 03:04:05.000");
 
     CHECK(table.SetColumnType(7, ColumnType::String, false) == ColumnType::Any);
 }

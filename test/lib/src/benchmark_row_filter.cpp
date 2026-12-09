@@ -463,8 +463,8 @@ void RegisterSortPermutation(const std::string &name, const SharedTable &table, 
             std::uint32_t rhsRank = 0;
             if (useEnumRank)
             {
-                const auto lhsId = logTable.GetEnumValueId(logRows[permutation[i - 1]], 0);
-                const auto rhsId = logTable.GetEnumValueId(logRows[permutation[i]], 0);
+                const auto lhsId = logTable.EnumValueIdAt(logRows[permutation[i - 1]], 0);
+                const auto rhsId = logTable.EnumValueIdAt(logRows[permutation[i]], 0);
                 if (!lhsId.has_value() || !rhsId.has_value())
                 {
                     continue;
@@ -578,8 +578,8 @@ void RegisterRowFilterBenchmarks()
             return loglib::internal::CompareRows(table, a, b, 0, input.rank.get(), scratch.value);
         },
         [](const TableInput &input, const LogTable &table, std::size_t lhsRow, std::size_t rhsRow) {
-            const auto lhs = table.GetEnumValueId(lhsRow, 0);
-            const auto rhs = table.GetEnumValueId(rhsRow, 0);
+            const auto lhs = table.EnumValueIdAt(lhsRow, 0);
+            const auto rhs = table.EnumValueIdAt(rhsRow, 0);
             return !lhs.has_value() || !rhs.has_value() || input.rank->RankOf(*lhs) <= input.rank->RankOf(*rhs);
         }
     );

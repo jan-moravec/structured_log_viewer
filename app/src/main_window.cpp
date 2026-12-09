@@ -12136,7 +12136,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
     const std::optional<size_t> timeCol = loglib::FirstTimeColumnIndex(mModel->Layout());
     const std::optional<int64_t> micros =
         timeCol.has_value()
-            ? loglib::AsEpochMicroseconds(mModel->Table().GetValue(static_cast<size_t>(sourceRow), *timeCol))
+            ? loglib::AsEpochMicroseconds(mModel->Table().ValueAt(static_cast<size_t>(sourceRow), *timeCol))
             : std::nullopt;
     if (micros.has_value())
     {
