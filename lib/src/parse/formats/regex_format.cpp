@@ -302,11 +302,11 @@ private:
 static_assert(internal::LineDecoder<RegexLineDecoder>, "RegexLineDecoder must satisfy the LineDecoder concept");
 
 /**
- * Single-error terminal pass: honour the sink contract (one
- * OnBatch before OnFinished) when we can't start a pipeline
- * at all — empty pattern, bad pattern, missing named groups.
- * The batch is sent by Finish, so the flush thresholds never
- * apply and the static and streaming paths share this function.
+ * @brief Reports one error and finishes the sink when no pipeline can start, for an empty or bad pattern or one without
+ * named groups.
+ *
+ * The sink still gets one batch before OnFinished. Finish sends that batch, so the flush thresholds never apply and
+ * the static and streaming parses share this function.
  */
 void EmitErrorAndFinish(ParseSink &sink, std::string_view message)
 {

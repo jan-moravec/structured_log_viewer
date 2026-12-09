@@ -98,17 +98,10 @@ public:
      * @brief Sends the pending batch if a threshold was reached. Returns true if a batch was sent.
      *
      * lastLineNumber is the number of the last physical line the caller has read, and becomes the batch's
-     * lastLineNumber. An empty batch is not sent, but the time of the last flush is still updated.
+     * lastLineNumber. When a threshold is reached but nothing is pending, no batch is sent and the time of the last
+     * flush is updated.
      */
     bool FlushIfDue(size_t lastLineNumber);
-
-    /**
-     * @brief Sends the pending batch now, even if it is empty and no threshold was reached.
-     *
-     * lastLineNumber is the number of the last physical line the caller has read, and becomes the batch's
-     * lastLineNumber.
-     */
-    void Flush(size_t lastLineNumber);
 
     /**
      * @brief Sends a last batch, which is empty if nothing is pending, and then calls OnFinished with wasCancelled.
@@ -128,6 +121,8 @@ public:
     void FinishAfterException(size_t lastLineNumber, std::exception_ptr error);
 
 private:
+    /** @brief Sends the pending batch, ending at lastLineNumber, and restarts the flush timer. */
+    void Flush(size_t lastLineNumber);
     /** Sends a batch to the sink and remembers whether the sink threw. */
     void SendBatch(RowBatch batch);
     ParseSink &mSink;
