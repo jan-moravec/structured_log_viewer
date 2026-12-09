@@ -171,9 +171,9 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
     berlinTable.SetTimeSettings({.displayZone = berlin});
     newYorkTable.SetTimeSettings({.displayZone = newYork});
 
-    CHECK(utcTable.GetFormattedValue(0, 0) == "2026-01-15 12:00:00.000");
-    CHECK(berlinTable.GetFormattedValue(0, 0) == "2026-01-15 13:00:00.000");
-    CHECK(newYorkTable.GetFormattedValue(0, 0) == "2026-01-15 07:00:00.000");
+    CHECK(utcTable.FormattedValueAt(0, 0) == "2026-01-15 12:00:00.000");
+    CHECK(berlinTable.FormattedValueAt(0, 0) == "2026-01-15 13:00:00.000");
+    CHECK(newYorkTable.FormattedValueAt(0, 0) == "2026-01-15 07:00:00.000");
 
     SECTION("A move keeps both zones")
     {
@@ -181,7 +181,7 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         LogTable moved(std::move(berlinTable));
         CHECK(moved.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
         CHECK(moved.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
-        CHECK(moved.GetFormattedValue(0, 0) == "2026-01-15 13:00:00.000");
+        CHECK(moved.FormattedValueAt(0, 0) == "2026-01-15 13:00:00.000");
 
         LogTable assigned;
         assigned = std::move(moved);
@@ -472,8 +472,8 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
         loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
         // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
-        CHECK_NOTHROW(table.GetFormattedValue(0, 1));
-        CHECK(table.GetFormattedValue(0, 1) == "1.5");
+        CHECK_NOTHROW(table.FormattedValueAt(0, 1));
+        CHECK(table.FormattedValueAt(0, 1) == "1.5");
     }
 }
 

@@ -114,7 +114,7 @@ bool WaitForStdinReadable(std::chrono::steady_clock::time_point deadline)
 
 } // namespace
 
-std::string StdinPeek(std::size_t budget, std::chrono::milliseconds timeout)
+std::string PeekStdin(std::size_t budget, std::chrono::milliseconds timeout)
 {
     if (budget == 0)
     {

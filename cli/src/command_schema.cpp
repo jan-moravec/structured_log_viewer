@@ -110,7 +110,7 @@ constexpr std::size_t MAX_ENUM_VALUES_LISTED = 64;
     std::string buffer;
     for (std::size_t row = 0; row < table.RowCount(); ++row)
     {
-        if (!IsPresent(table.GetValue(row, columnIndex)))
+        if (!IsPresent(table.ValueAt(row, columnIndex)))
         {
             continue;
         }

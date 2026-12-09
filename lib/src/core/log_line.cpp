@@ -237,7 +237,7 @@ std::optional<std::string_view> LogLine::PeekStringView(const loglib::CompactLog
     return std::nullopt;
 }
 
-LogValue LogLine::GetValue(KeyId id) const
+LogValue LogLine::Value(KeyId id) const
 {
     const loglib::CompactLogValue *compact = FindCompact(id);
     if (compact == nullptr)
@@ -250,13 +250,13 @@ LogValue LogLine::GetValue(KeyId id) const
 void LogLine::SetValue(KeyId id, const LogValue &value)
 {
 #ifndef NDEBUG
-    // Untagged setter is for owned values; views need LogValueTrustView.
+    // Untagged setter is for owned values; views need ViewOutlivesRow.
     assert(!std::holds_alternative<std::string_view>(value));
 #endif
-    SetValue(id, value, LogValueTrustView{});
+    SetValue(id, value, ViewOutlivesRow{});
 }
 
-void LogLine::SetValue(KeyId id, const LogValue &value, LogValueTrustView /*trust*/)
+void LogLine::SetValue(KeyId id, const LogValue &value, ViewOutlivesRow /*trust*/)
 {
     assert(mSource != nullptr);
     SetCompact(id, MakeCompactFromVariant(*mSource, LineId(), value));
@@ -351,7 +351,7 @@ bool LogLine::IsDictRef(KeyId id) const noexcept
     return compact != nullptr && compact->tag == loglib::CompactTag::DictRef;
 }
 
-std::optional<EnumValueId> LogLine::GetEnumValueId(KeyId id) const noexcept
+std::optional<EnumValueId> LogLine::EnumValueIdOf(KeyId id) const noexcept
 {
     const loglib::CompactLogValue *compact = FindCompact(id);
     if (compact == nullptr || compact->tag != loglib::CompactTag::DictRef)

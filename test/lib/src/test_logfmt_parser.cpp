@@ -469,9 +469,9 @@ TEST_CASE(
     REQUIRE(kMsg != INVALID_KEY_ID);
 
     // Keep LogValue alive while its string_view is used.
-    const LogValue v0 = lines[0]->GetValue(kMsg);
-    const LogValue v1 = lines[1]->GetValue(kMsg);
-    const LogValue v2 = lines[2]->GetValue(kMsg);
+    const LogValue v0 = lines[0]->Value(kMsg);
+    const LogValue v1 = lines[1]->Value(kMsg);
+    const LogValue v2 = lines[2]->Value(kMsg);
     const auto msg0 = AsStringView(v0);
     const auto msg1 = AsStringView(v1);
     const auto msg2 = AsStringView(v2);
@@ -635,7 +635,7 @@ TEST_CASE("Logfmt stream: final pending record commits on EOF", "[logfmt_parser]
 
     const KeyId kMsg = sink.keys.Find("msg");
     REQUIRE(kMsg != INVALID_KEY_ID);
-    const LogValue v = lines[0]->GetValue(kMsg);
+    const LogValue v = lines[0]->Value(kMsg);
     const auto msg = AsStringView(v);
     REQUIRE(msg.has_value());
     CHECK(*msg == "trailing\n\tone continuation line\n\tanother one");
@@ -665,8 +665,8 @@ TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_par
     const KeyId kMsg = result.data.Keys().Find("msg");
     REQUIRE(kMsg != INVALID_KEY_ID);
     // Keep LogValue alive while its string_view is used.
-    const LogValue v0 = result.data.Lines()[0].GetValue(kMsg);
-    const LogValue v1 = result.data.Lines()[1].GetValue(kMsg);
+    const LogValue v0 = result.data.Lines()[0].Value(kMsg);
+    const LogValue v1 = result.data.Lines()[1].Value(kMsg);
     const auto m0 = AsStringView(v0);
     const auto m1 = AsStringView(v1);
     REQUIRE(m0.has_value());
@@ -714,7 +714,7 @@ TEST_CASE(
     const KeyId kMsg = data.Keys().Find("msg");
     REQUIRE(kMsg != INVALID_KEY_ID);
 
-    const LogValue v0 = data.Lines()[0].GetValue(kMsg);
+    const LogValue v0 = data.Lines()[0].Value(kMsg);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("boom"));
@@ -785,7 +785,7 @@ TEST_CASE(
 
     const KeyId kMsg = data.Keys().Find("msg");
     REQUIRE(kMsg != INVALID_KEY_ID);
-    const LogValue v0 = data.Lines()[0].GetValue(kMsg);
+    const LogValue v0 = data.Lines()[0].Value(kMsg);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("boom"));

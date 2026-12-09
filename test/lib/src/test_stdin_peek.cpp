@@ -31,7 +31,7 @@
 #endif
 
 using loglib::IsStdinInteractive;
-using loglib::StdinPeek;
+using loglib::PeekStdin;
 using test_common::Pipe;
 using namespace std::chrono_literals;
 
@@ -86,7 +86,7 @@ private:
 
 } // namespace
 
-TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[StdinPeek]")
+TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[PeekStdin]")
 {
     // We can't portably assert the "true" branch without a real
     // controlling terminal, but the false branch is the one that
@@ -96,7 +96,7 @@ TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[StdinPeek]"
     CHECK_FALSE(IsStdinInteractive());
 }
 
-TEST_CASE("StdinPeek delivers piped bytes up to the byte budget", "[StdinPeek]")
+TEST_CASE("PeekStdin delivers piped bytes up to the byte budget", "[PeekStdin]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -105,11 +105,11 @@ TEST_CASE("StdinPeek delivers piped bytes up to the byte budget", "[StdinPeek]")
     pipe.Write(payload);
     pipe.CloseWrite();
 
-    const std::string peek = StdinPeek(/*budget=*/1024, 2000ms);
+    const std::string peek = PeekStdin(/*budget=*/1024, 2000ms);
     CHECK(peek == payload);
 }
 
-TEST_CASE("StdinPeek honours the byte budget", "[StdinPeek]")
+TEST_CASE("PeekStdin honours the byte budget", "[PeekStdin]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -121,12 +121,12 @@ TEST_CASE("StdinPeek honours the byte budget", "[StdinPeek]")
     pipe.CloseWrite();
 
     const std::size_t budget = 128;
-    const std::string peek = StdinPeek(budget, 2000ms);
+    const std::string peek = PeekStdin(budget, 2000ms);
     CHECK(peek.size() == budget);
     CHECK(peek == payload.substr(0, budget));
 }
 
-TEST_CASE("StdinPeek returns immediately on EOF", "[StdinPeek]")
+TEST_CASE("PeekStdin returns immediately on EOF", "[PeekStdin]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -134,13 +134,13 @@ TEST_CASE("StdinPeek returns immediately on EOF", "[StdinPeek]")
     pipe.CloseWrite();
 
     const auto start = std::chrono::steady_clock::now();
-    const std::string peek = StdinPeek(/*budget=*/1024, 5000ms);
+    const std::string peek = PeekStdin(/*budget=*/1024, 5000ms);
     const auto elapsed = std::chrono::steady_clock::now() - start;
     CHECK(peek.empty());
     CHECK(elapsed < 1000ms);
 }
 
-TEST_CASE("StdinPeek stops at the timeout when the producer is silent", "[StdinPeek]")
+TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[PeekStdin]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -157,7 +157,7 @@ TEST_CASE("StdinPeek stops at the timeout when the producer is silent", "[StdinP
 
     const auto timeout = 100ms;
     const auto start = std::chrono::steady_clock::now();
-    const std::string peek = StdinPeek(/*budget=*/1024, timeout);
+    const std::string peek = PeekStdin(/*budget=*/1024, timeout);
     const auto elapsed = std::chrono::steady_clock::now() - start;
     peekReturned.store(true, std::memory_order_release);
     CHECK(peek.empty());
@@ -169,7 +169,7 @@ TEST_CASE("StdinPeek stops at the timeout when the producer is silent", "[StdinP
     pipe.CloseWrite();
 }
 
-TEST_CASE("StdinPeek bytes and a file head give the same detection for the same content", "[StdinPeek]")
+TEST_CASE("PeekStdin bytes and a file head give the same detection for the same content", "[PeekStdin]")
 {
     // The stdin path drives its format decision through the peek -> DetectFormat -> read-ahead handshake. File-backed
     // opens run DetectFormat on the head of the file. Assert both reach the same verdict for identical bytes.
@@ -210,7 +210,7 @@ TEST_CASE("StdinPeek bytes and a file head give the same detection for the same 
         const StdinRedirect redirect(pipe);
         pipe.Write(s.bytes);
         pipe.CloseWrite();
-        const std::string peek = StdinPeek(loglib::PROBE_BYTES_BUDGET, 2000ms);
+        const std::string peek = PeekStdin(loglib::PROBE_BYTES_BUDGET, 2000ms);
         REQUIRE_FALSE(peek.empty());
         const loglib::FormatSpec viaStdin = loglib::DetectFormat(peek).value_or(loglib::FormatSpec{});
 

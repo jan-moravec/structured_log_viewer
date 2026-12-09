@@ -366,7 +366,7 @@ void RunStaticParserPipelineBody(
 
         nextLineNumber += parsed.totalLineCount;
 
-        coalescer.TryFlush(false, nextLineNumber - 1);
+        coalescer.FlushIfDue(nextLineNumber - 1);
         if (batchHasNewRecords)
         {
             held = std::move(newHeld);

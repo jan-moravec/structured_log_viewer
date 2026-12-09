@@ -6539,7 +6539,7 @@ void MainWindow::OpenStdinStream()
     // Cap the wait so slow producers cannot stall startup. Empty
     // or unmatched input defaults to JSON before streaming starts.
     constexpr auto STDIN_PEEK_TIMEOUT = std::chrono::milliseconds(500);
-    std::string peek = loglib::StdinPeek(loglib::PROBE_BYTES_BUDGET, STDIN_PEEK_TIMEOUT);
+    std::string peek = loglib::PeekStdin(loglib::PROBE_BYTES_BUDGET, STDIN_PEEK_TIMEOUT);
 
     std::unique_ptr<loglib::StdinBytesProducer> producer;
     try
@@ -12136,7 +12136,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
     const std::optional<size_t> timeCol = loglib::FirstTimeColumnIndex(mModel->Layout());
     const std::optional<int64_t> micros =
         timeCol.has_value()
-            ? loglib::AsEpochMicroseconds(mModel->Table().GetValue(static_cast<size_t>(sourceRow), *timeCol))
+            ? loglib::AsEpochMicroseconds(mModel->Table().ValueAt(static_cast<size_t>(sourceRow), *timeCol))
             : std::nullopt;
     if (micros.has_value())
     {

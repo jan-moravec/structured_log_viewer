@@ -330,12 +330,12 @@ void AppendField(std::string &line, std::string_view text)
     std::string line;
     if (layout.time >= 0)
     {
-        AppendField(line, SingleLine(table.GetFormattedValue(row, static_cast<std::size_t>(layout.time))));
+        AppendField(line, SingleLine(table.FormattedValueAt(row, static_cast<std::size_t>(layout.time))));
     }
     if (layout.level >= 0)
     {
         const auto column = static_cast<std::size_t>(layout.level);
-        const std::string value = SingleLine(table.GetFormattedValue(row, column));
+        const std::string value = SingleLine(table.FormattedValueAt(row, column));
         if (color && !value.empty())
         {
             const auto level = loglib::ParseLevelName(value).value_or(loglib::LogLevel::Unknown);
@@ -360,11 +360,11 @@ void AppendField(std::string &line, std::string_view text)
     }
     if (layout.message >= 0)
     {
-        AppendField(line, SingleLine(table.GetFormattedValue(row, static_cast<std::size_t>(layout.message))));
+        AppendField(line, SingleLine(table.FormattedValueAt(row, static_cast<std::size_t>(layout.message))));
     }
     for (const std::size_t index : layout.rest)
     {
-        const std::string value = SingleLine(table.GetFormattedValue(row, index));
+        const std::string value = SingleLine(table.FormattedValueAt(row, index));
         if (value.empty())
         {
             continue;

@@ -85,7 +85,7 @@ std::vector<std::string> CellsOf(const LogTable &table)
     {
         for (std::size_t column = 0; column < table.ColumnCount(); ++column)
         {
-            cells.push_back(table.GetHeader(column) + "=" + table.GetFormattedValue(row, column));
+            cells.push_back(table.ColumnHeader(column) + "=" + table.FormattedValueAt(row, column));
         }
     }
     return cells;

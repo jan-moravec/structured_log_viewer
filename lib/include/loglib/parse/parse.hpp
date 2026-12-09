@@ -34,7 +34,7 @@ class StreamLineSource;
 
 /**
  * @brief The default time DetectAndParseStream reads the first bytes for. The clock starts when the first byte arrives,
- * so a source that has not sent anything yet does not use it up. It is the same as the timeout of StdinPeek.
+ * so a source that has not sent anything yet does not use it up. It is the same as the timeout of PeekStdin.
  */
 inline constexpr std::chrono::milliseconds DEFAULT_PEEK_TIMEOUT{500};
 

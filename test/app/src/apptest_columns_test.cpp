@@ -1632,7 +1632,7 @@ private slots:
     // must rebuild every active enum filter so the predicate
     // falls back to its string-set path. A cached
     // "fully-resolved" snapshot would let a stale armed predicate
-    // hide every row (post-demote `GetEnumValueId` returns nullopt).
+    // hide every row (post-demote `EnumValueIdAt` returns nullopt).
     // Regression: a `Type::Level -> String` mid-session demote must
     // keep matching the same rows. Filter values are canonical names
     // (`"Info"`, ...), but the demoted column carries raw bytes --

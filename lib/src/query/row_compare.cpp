@@ -109,7 +109,7 @@ int ThreeWayDouble(double lhs, double rhs) noexcept
 
 LogValue LoadValue(const LogTable &table, size_t row, size_t column)
 {
-    return table.GetValue(row, column);
+    return table.ValueAt(row, column);
 }
 
 /**
@@ -152,7 +152,7 @@ int CompareLogValuesBytewise(
         {
             return *raw;
         }
-        buffer = table.GetFormattedValue(row, column);
+        buffer = table.FormattedValueAt(row, column);
         return std::string_view(buffer);
     };
     return ThreeWay(textOf(lhsSv, lhsRow, scratch.lhs), textOf(rhsSv, rhsRow, scratch.rhs));
@@ -368,8 +368,8 @@ int CompareEnum(
     CompareScratch &scratch
 )
 {
-    const auto lhsId = table.GetEnumValueId(lhsRow, column);
-    const auto rhsId = table.GetEnumValueId(rhsRow, column);
+    const auto lhsId = table.EnumValueIdAt(lhsRow, column);
+    const auto rhsId = table.EnumValueIdAt(rhsRow, column);
 
     if (lhsId.has_value() && rhsId.has_value() && rank != nullptr)
     {
@@ -420,7 +420,7 @@ int CompareLevel(const LogTable &table, size_t lhsRow, size_t rhsRow, size_t col
         {
             return std::nullopt;
         }
-        const auto id = table.GetEnumValueId(row, column);
+        const auto id = table.EnumValueIdAt(row, column);
         if (!id.has_value() || static_cast<size_t>(*id) >= ranks->size())
         {
             return std::nullopt;
@@ -779,7 +779,7 @@ std::vector<size_t> SortByStringKeys(
             }
             else
             {
-                text = store.emplace_back(table.GetFormattedValue(logRows[i], columnIndex));
+                text = store.emplace_back(table.FormattedValueAt(logRows[i], columnIndex));
             }
             classes[i] = KeyClass::Ordinary;
             texts[i] = text;
@@ -958,7 +958,7 @@ std::vector<size_t> SortPermutationByColumn(
             ) {
                 for (size_t i = range.begin(); i != range.end(); ++i)
                 {
-                    const auto id = table.GetEnumValueId(logRows[i], columnIndex);
+                    const auto id = table.EnumValueIdAt(logRows[i], columnIndex);
                     rankForRow[i] = id.has_value() ? rankForEnumColumn->RankOf(*id) : sentinel;
                 }
             }
@@ -990,7 +990,7 @@ std::vector<size_t> SortPermutationByColumn(
                 [&table, columnIndex, &logRows, &rankForRow, &ranksRef](const tbb::blocked_range<size_t> &range) {
                     for (size_t i = range.begin(); i != range.end(); ++i)
                     {
-                        const auto id = table.GetEnumValueId(logRows[i], columnIndex);
+                        const auto id = table.EnumValueIdAt(logRows[i], columnIndex);
                         if (!id.has_value() || static_cast<size_t>(*id) >= ranksRef.size())
                         {
                             rankForRow[i] = SENTINEL;

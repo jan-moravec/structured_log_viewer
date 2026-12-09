@@ -334,7 +334,7 @@ TEST_CASE(
 
     // Empty rename is intentionally allowed -- users can clear the
     // header without us second-guessing them; the table falls back
-    // to the keys via `LogTable::GetHeader`.
+    // to the keys via `LogTable::ColumnHeader`.
     manager.SetColumnHeader(1, "");
     CHECK(manager.Columns()[1].header.empty());
 

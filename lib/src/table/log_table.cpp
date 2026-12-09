@@ -577,7 +577,7 @@ void LogTable::ReserveLineOffsets(size_t count)
     mData.ReserveLineOffsets(count);
 }
 
-std::string LogTable::GetHeader(size_t column) const
+std::string LogTable::ColumnHeader(size_t column) const
 {
     return mLayout.Columns()[column].header;
 }
@@ -587,7 +587,7 @@ size_t LogTable::ColumnCount() const
     return mLayout.Columns().size();
 }
 
-LogValue LogTable::GetValue(size_t row, size_t column) const
+LogValue LogTable::ValueAt(size_t row, size_t column) const
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
@@ -600,7 +600,7 @@ LogValue LogTable::GetValue(size_t row, size_t column) const
         {
             continue;
         }
-        LogValue value = line.GetValue(id);
+        LogValue value = line.Value(id);
         if (!std::holds_alternative<std::monostate>(value))
         {
             return value;
@@ -631,7 +631,7 @@ const CompactLogValue *LogTable::FindCell(size_t row, size_t column) const noexc
     return nullptr;
 }
 
-std::string LogTable::GetFormattedValue(size_t row, size_t column) const
+std::string LogTable::FormattedValueAt(size_t row, size_t column) const
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
@@ -645,7 +645,7 @@ std::string LogTable::GetFormattedValue(size_t row, size_t column) const
         {
             continue;
         }
-        const LogValue value = line.GetValue(id);
+        const LogValue value = line.Value(id);
         if (!std::holds_alternative<std::monostate>(value))
         {
             return FormatLogValue(printFormat, value);
@@ -684,7 +684,7 @@ std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer
                 }
                 return *bytes;
             }
-            // An owned string without a source reads as an empty cell, as GetValue gives it.
+            // An owned string without a source reads as an empty cell, as ValueAt gives it.
             if (!bytes.has_value())
             {
                 return {};
@@ -875,7 +875,7 @@ uint32_t LogTable::EnumValueMaxLen() const noexcept
     return mInference->ValueMaxLen();
 }
 
-std::optional<EnumValueId> LogTable::GetEnumValueId(size_t row, size_t column) const noexcept
+std::optional<EnumValueId> LogTable::EnumValueIdAt(size_t row, size_t column) const noexcept
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
@@ -888,7 +888,7 @@ std::optional<EnumValueId> LogTable::GetEnumValueId(size_t row, size_t column) c
         {
             continue;
         }
-        if (auto vid = line.GetEnumValueId(id); vid.has_value())
+        if (auto vid = line.EnumValueIdOf(id); vid.has_value())
         {
             return vid;
         }
@@ -1102,7 +1102,7 @@ std::optional<LogLevel> LogTable::LevelOrUnknownAt(size_t row, size_t columnInde
     {
         return std::nullopt;
     }
-    const std::optional<EnumValueId> id = GetEnumValueId(row, columnIndex);
+    const std::optional<EnumValueId> id = EnumValueIdAt(row, columnIndex);
     if (!id.has_value())
     {
         return std::nullopt;

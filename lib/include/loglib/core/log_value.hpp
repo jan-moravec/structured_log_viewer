@@ -35,7 +35,7 @@ using LogValue =
  * @brief Passed to LogLine::SetValue to promise that a string_view value outlives the row, for example by pointing
  * into the mapped file.
  */
-struct LogValueTrustView
+struct ViewOutlivesRow
 {
 };
 

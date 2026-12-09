@@ -1110,7 +1110,7 @@ void LogFilterModel::ForEachMatchingRow(
     auto probeCell = [&](const QModelIndex &proxyIndex, int logRowCached) -> bool {
         if (useFastPath && logRowCached >= 0)
         {
-            const std::string formatted = mLogModel->Table().GetFormattedValue(
+            const std::string formatted = mLogModel->Table().FormattedValueAt(
                 static_cast<size_t>(logRowCached), static_cast<size_t>(proxyIndex.column())
             );
             const QString text = LogModel::ConvertToSingleLineCompactQString(formatted);

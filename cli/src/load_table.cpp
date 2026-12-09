@@ -210,7 +210,7 @@ public:
         }
 
         constexpr auto PEEK_TIMEOUT = std::chrono::milliseconds(500);
-        std::string peek = loglib::StdinPeek(loglib::PROBE_BYTES_BUDGET, PEEK_TIMEOUT);
+        std::string peek = loglib::PeekStdin(loglib::PROBE_BYTES_BUDGET, PEEK_TIMEOUT);
         const std::string_view sniff = peek;
         auto format = ResolveFormat(FormatProbe{.label = "-", .sample = sniff});
         if (!format)

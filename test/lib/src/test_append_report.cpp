@@ -640,7 +640,7 @@ TEST_CASE("A new time column is placed without the table having streamed its key
     CHECK(result.columnMoves.front().from == 1);
     CHECK(result.columnMoves.front().to == 0);
     table.ApplyColumnMoves(result.columnMoves);
-    CHECK(table.GetHeader(0) == "timestamp");
+    CHECK(table.ColumnHeader(0) == "timestamp");
 }
 
 TEST_CASE("AppendBatch returns the batch errors and the row and column counts", "[append_report][errors]")
@@ -713,15 +713,15 @@ TEST_CASE(
     for (const size_t row : {size_t{4}, size_t{6}, size_t{8}, size_t{9}})
     {
         INFO("row " << row);
-        CHECK(table.GetEnumValueId(row, 0).has_value());
+        CHECK(table.EnumValueIdAt(row, 0).has_value());
     }
     for (const size_t row : {size_t{5}, size_t{7}})
     {
         INFO("row " << row);
-        CHECK_FALSE(table.GetEnumValueId(row, 0).has_value());
+        CHECK_FALSE(table.EnumValueIdAt(row, 0).has_value());
     }
-    CHECK(table.GetFormattedValue(5, 0) == "e");
-    CHECK(table.GetFormattedValue(8, 0) == "c");
+    CHECK(table.FormattedValueAt(5, 0) == "e");
+    CHECK(table.FormattedValueAt(8, 0) == "c");
 }
 
 namespace

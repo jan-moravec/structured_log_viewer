@@ -302,21 +302,19 @@ private:
 static_assert(internal::LineDecoder<RegexLineDecoder>, "RegexLineDecoder must satisfy the LineDecoder concept");
 
 /**
- * Single-error terminal pass: honour the sink contract (one
- * OnBatch before OnFinished) when we can't start a pipeline
- * at all — empty pattern, bad pattern, missing named groups.
- * @p streaming picks flush thresholds that match the surrounding
- * pipeline. Both presets behave identically for a single-batch
- * error pass, but the symmetry keeps call sites consistent.
+ * @brief Reports one error and finishes the sink when no pipeline can start, for an empty or bad pattern or one without
+ * named groups.
+ *
+ * The sink still gets one batch before OnFinished. Finish sends that batch, so the flush thresholds never apply and
+ * the static and streaming parses share this function.
  */
-void EmitErrorAndFinish(ParseSink &sink, std::string_view message, bool streaming = false)
+void EmitErrorAndFinish(ParseSink &sink, std::string_view message)
 {
     sink.OnStarted();
     KeyIndex &keys = sink.Keys();
-    const size_t flushLines = streaming ? internal::STREAMING_BATCH_FLUSH_LINES : internal::STATIC_BATCH_FLUSH_LINES;
-    const auto flushInterval =
-        streaming ? internal::STREAMING_BATCH_FLUSH_INTERVAL : internal::STATIC_BATCH_FLUSH_INTERVAL;
-    internal::BatchCoalescer coalescer(sink, keys, flushLines, flushInterval);
+    internal::BatchCoalescer coalescer(
+        sink, keys, internal::STATIC_BATCH_FLUSH_LINES, internal::STATIC_BATCH_FLUSH_INTERVAL
+    );
     coalescer.Pending().errors.push_back(ParseError{.message = std::string(message)});
     coalescer.Finish(0, /*wasCancelled=*/false);
 }
@@ -335,7 +333,7 @@ void internal::ParseRegexStream(
     const std::string &pattern = settings.pattern;
     if (pattern.empty())
     {
-        EmitErrorAndFinish(sink, "Regex parser requires a non-empty pattern.", /*streaming=*/true);
+        EmitErrorAndFinish(sink, "Regex parser requires a non-empty pattern.");
         return;
     }
 
@@ -343,15 +341,13 @@ void internal::ParseRegexStream(
     std::string compileError;
     if (!compiled.Compile(pattern, compileError))
     {
-        EmitErrorAndFinish(sink, compileError, /*streaming=*/true);
+        EmitErrorAndFinish(sink, compileError);
         return;
     }
     if (!compiled.HasNamedGroups())
     {
         EmitErrorAndFinish(
-            sink,
-            "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`.",
-            /*streaming=*/true
+            sink, "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`."
         );
         return;
     }
@@ -369,7 +365,7 @@ void internal::ParseRegexStream(
         std::string anchorErr;
         if (!headerAnchor.Compile(headerAnchorSource, anchorErr))
         {
-            EmitErrorAndFinish(sink, "Header anchor compile failed: " + anchorErr, /*streaming=*/true);
+            EmitErrorAndFinish(sink, "Header anchor compile failed: " + anchorErr);
             return;
         }
         anchorPtr = &headerAnchor;

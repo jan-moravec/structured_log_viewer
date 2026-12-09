@@ -292,7 +292,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     REQUIRE(table.EnumDictionaries().Find(levelKey)->Size() == 3);
 
     const size_t newRow = table.RowCount() - 1;
-    const auto newId = table.GetEnumValueId(newRow, 0);
+    const auto newId = table.EnumValueIdAt(newRow, 0);
     REQUIRE(newId.has_value());
     REQUIRE(static_cast<size_t>(*newId) >= 2); // past the predicate's bitset
 
@@ -348,7 +348,7 @@ TEST_CASE(
     REQUIRE(table.EnumDictionaries().Find(levelKey)->Size() == 2);
 
     const size_t debugRow = table.RowCount() - 1;
-    const auto debugId = table.GetEnumValueId(debugRow, 0);
+    const auto debugId = table.EnumValueIdAt(debugRow, 0);
     REQUIRE(debugId.has_value());
     REQUIRE(static_cast<size_t>(*debugId) >= 1); // past the original bitset
 
@@ -437,7 +437,7 @@ TEST_CASE(
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
-        const auto debugId = table.GetEnumValueId(debugRow, 0);
+        const auto debugId = table.EnumValueIdAt(debugRow, 0);
         REQUIRE(debugId.has_value());
         REQUIRE(static_cast<size_t>(*debugId) >= 2); // past the bitset
 
@@ -466,7 +466,7 @@ TEST_CASE(
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
-        const auto debugId = table.GetEnumValueId(debugRow, 0);
+        const auto debugId = table.EnumValueIdAt(debugRow, 0);
         REQUIRE(debugId.has_value());
         REQUIRE(static_cast<size_t>(*debugId) >= 2);
 

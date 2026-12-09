@@ -212,7 +212,7 @@ struct TimeInput
         std::size_t found = table.ColumnCount();
         for (std::size_t column = 0; column < table.ColumnCount(); ++column)
         {
-            if (table.GetHeader(column) == key)
+            if (table.ColumnHeader(column) == key)
             {
                 found = column;
                 break;
@@ -228,7 +228,7 @@ struct TimeInput
         }
         for (std::size_t row = 0; row < rows; ++row)
         {
-            const LogValue value = table.GetValue(row, found);
+            const LogValue value = table.ValueAt(row, found);
             const bool isTime = std::holds_alternative<TimeStamp>(value);
             const bool isNumber = std::holds_alternative<std::int64_t>(value) ||
                                   std::holds_alternative<std::uint64_t>(value) || std::holds_alternative<double>(value);

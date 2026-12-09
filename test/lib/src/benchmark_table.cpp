@@ -318,7 +318,7 @@ void RegisterFormatting(
                 std::size_t characters = 0;
                 for (std::size_t row = 0; row < rows; ++row)
                 {
-                    characters += logTable.GetFormattedValue(row, column).size();
+                    characters += logTable.FormattedValueAt(row, column).size();
                 }
                 return characters;
             };
@@ -328,12 +328,12 @@ void RegisterFormatting(
                 characters = formatAll();
                 benchmark::DoNotOptimize(characters);
             }
-            if (characters < rows || !logTable.GetFormattedValue(0, column).starts_with(firstPrefix))
+            if (characters < rows || !logTable.FormattedValueAt(0, column).starts_with(firstPrefix))
             {
                 Fail(
                     state,
                     "a cell did not format as expected: " + std::to_string(characters) + " characters, first cell '" +
-                        logTable.GetFormattedValue(0, column) + "'"
+                        logTable.FormattedValueAt(0, column) + "'"
                 );
                 return;
             }
@@ -575,7 +575,7 @@ void RegisterRetention(const Tier &tier)
                     timed += std::chrono::steady_clock::now() - start;
                 }
                 const bool correct = table.RowCount() == keep &&
-                                     std::cmp_equal(std::get<std::int64_t>(table.GetValue(0, 0)), rows - keep + 1);
+                                     std::cmp_equal(std::get<std::int64_t>(table.ValueAt(0, 0)), rows - keep + 1);
                 return correct ? std::chrono::duration<double>(timed).count() : -1.0;
             };
             if (first)
@@ -669,7 +669,7 @@ void RegisterTableBenchmarks()
         std::size_t count = 0;
         for (std::size_t row = 0; row < fixture.rows; ++row)
         {
-            const auto &value = std::get<TimeStamp>(fixture.table->GetValue(row, TIME_COLUMN));
+            const auto &value = std::get<TimeStamp>(fixture.table->ValueAt(row, TIME_COLUMN));
             const std::int64_t micros = value.time_since_epoch().count();
             count += micros >= *timeRange.filterBegin && micros <= *timeRange.filterEnd ? 1U : 0U;
         }
@@ -685,7 +685,7 @@ void RegisterTableBenchmarks()
         std::size_t count = 0;
         for (std::size_t row = 0; row < fixture.rows; ++row)
         {
-            const auto value = std::get<std::int64_t>(fixture.table->GetValue(row, COUNT_COLUMN));
+            const auto value = std::get<std::int64_t>(fixture.table->ValueAt(row, COUNT_COLUMN));
             count += value >= 250'000 && value <= 500'000 ? 1U : 0U;
         }
         return count;
@@ -700,7 +700,7 @@ void RegisterTableBenchmarks()
         std::size_t count = 0;
         for (std::size_t row = 0; row < fixture.rows; ++row)
         {
-            const double value = std::get<double>(fixture.table->GetValue(row, RATIO_COLUMN));
+            const double value = std::get<double>(fixture.table->ValueAt(row, RATIO_COLUMN));
             count += value >= 100.0 && value <= 400.0 ? 1U : 0U;
         }
         return count;

@@ -146,17 +146,17 @@ TEST_CASE(
         const std::size_t columns = table.ColumnCount();
         for (std::size_t column = 0; column < columns; ++column)
         {
-            sawEnumeration = sawEnumeration || (table.GetHeader(column) == "svc" &&
+            sawEnumeration = sawEnumeration || (table.ColumnHeader(column) == "svc" &&
                                                 table.Layout().Columns().at(column).type == ColumnType::Enumeration);
         }
         for (std::size_t row = 0; row < table.RowCount(); ++row)
         {
             for (std::size_t column = 0; column < columns; ++column)
             {
-                const std::string text = table.GetFormattedValue(row, column);
-                static_cast<void>(table.GetEnumValueId(row, column));
+                const std::string text = table.FormattedValueAt(row, column);
+                static_cast<void>(table.EnumValueIdAt(row, column));
                 ++cellsRead;
-                if (table.GetHeader(column) == "id" && text != std::to_string(row))
+                if (table.ColumnHeader(column) == "id" && text != std::to_string(row))
                 {
                     ++badCells;
                 }
@@ -181,14 +181,14 @@ TEST_CASE(
     std::size_t svcColumn = table.ColumnCount();
     for (std::size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        if (table.GetHeader(column) == "svc")
+        if (table.ColumnHeader(column) == "svc")
         {
             svcColumn = column;
         }
     }
     REQUIRE(svcColumn < table.ColumnCount());
     CHECK(table.Layout().Columns().at(svcColumn).type != ColumnType::Enumeration);
-    CHECK(table.GetFormattedValue(0, svcColumn) == "svc-0");
-    CHECK(table.GetFormattedValue(STABLE_ROWS - 1, svcColumn) == "svc-3");
-    CHECK(table.GetFormattedValue(TOTAL_ROWS - 1, svcColumn) == "svc-unique-" + std::to_string(TOTAL_ROWS - 1));
+    CHECK(table.FormattedValueAt(0, svcColumn) == "svc-0");
+    CHECK(table.FormattedValueAt(STABLE_ROWS - 1, svcColumn) == "svc-3");
+    CHECK(table.FormattedValueAt(TOTAL_ROWS - 1, svcColumn) == "svc-unique-" + std::to_string(TOTAL_ROWS - 1));
 }

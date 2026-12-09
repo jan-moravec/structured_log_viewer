@@ -458,11 +458,11 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     const EnumSortRank rank{*dict};
 
     // Sanity: rows 0 + 1 are DictRef.
-    REQUIRE(table.GetEnumValueId(0, 0).has_value());
-    REQUIRE(table.GetEnumValueId(1, 0).has_value());
+    REQUIRE(table.EnumValueIdAt(0, 0).has_value());
+    REQUIRE(table.EnumValueIdAt(1, 0).has_value());
     // Rows 2 + 3 are non-DictRef.
-    REQUIRE(!table.GetEnumValueId(2, 0).has_value());
-    REQUIRE(!table.GetEnumValueId(3, 0).has_value());
+    REQUIRE(!table.EnumValueIdAt(2, 0).has_value());
+    REQUIRE(!table.EnumValueIdAt(3, 0).has_value());
 
     // DictRef vs non-DictRef -> DictRef sorts before tail.
     CHECK(SignOf(CompareRows(table, 0, 2, 0, &rank)) == -1); // info < monostate
@@ -822,7 +822,7 @@ struct ReferenceKey
  */
 ReferenceKey ReferenceKeyOf(const LogTable &table, size_t row, size_t column, ColumnType type)
 {
-    const LogValue value = table.GetValue(row, column);
+    const LogValue value = table.ValueAt(row, column);
     ReferenceKey key;
     if (std::holds_alternative<std::monostate>(value))
     {
@@ -928,7 +928,7 @@ ReferenceKey ReferenceKeyOf(const LogTable &table, size_t row, size_t column, Co
         }
         else
         {
-            key.text = table.GetFormattedValue(row, column);
+            key.text = table.FormattedValueAt(row, column);
         }
         break;
     }

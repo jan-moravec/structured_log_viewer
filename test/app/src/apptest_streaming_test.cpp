@@ -330,7 +330,7 @@ private slots:
         // Need a real file because the `FileLineSource` (and the
         // model's `LogTable::AppendBatch` path that consumes `lines`) hold
         // pointers into the file. The file's contents don't have to match
-        // what we synthesise -- we never call `LogLine::GetValue()` on them
+        // what we synthesise -- we never call `LogLine::Value()` on them
         // through the table -- but they must outlive the test.
         const TempJsonFile fixture(
             QStringList{
@@ -2197,7 +2197,7 @@ private slots:
         // Fast path must still return the earliest-in-file row that
         // qualifies (source row 1 for the middle timestamp).
         const auto *table = &model->Table();
-        const auto midMicros = loglib::AsEpochMicroseconds(table->GetValue(1, static_cast<std::size_t>(timeCol)));
+        const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
         QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros), 1);
 

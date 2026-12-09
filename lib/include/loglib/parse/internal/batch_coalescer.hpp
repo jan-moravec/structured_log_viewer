@@ -37,7 +37,7 @@ ParseError MakeOrphanedContinuationError(size_t firstLine, size_t lastLine);
  * Both the static pipeline and the streaming loop use it. It holds the batch being built and remembers which keys the
  * sink has been told about, so each key is announced once, in the batch where it first came up. The caller says which
  * keys a batch holds through AddSeenKeys, in the order they first appear in the input. A pipeline adds content through
- * Pending and calls TryFlush with false to send a batch when a threshold is reached. Finish always sends a last batch,
+ * Pending and calls FlushIfDue to send a batch when a threshold is reached. Finish always sends a last batch,
  * which can be empty, and then calls OnFinished, so the sink gets its usual calls even when a parse ends early.
  */
 class BatchCoalescer
@@ -95,13 +95,13 @@ public:
     void AddSeenKeys(std::span<const KeyId> ids);
 
     /**
-     * @brief Sends the pending batch if a threshold was reached, or always when force is set. Returns true if a batch
-     * was sent.
+     * @brief Sends the pending batch if a threshold was reached. Returns true if a batch was sent.
      *
      * lastLineNumber is the number of the last physical line the caller has read, and becomes the batch's
-     * lastLineNumber. An empty batch is not sent for a threshold, but the time of the last flush is still updated.
+     * lastLineNumber. When a threshold is reached but nothing is pending, no batch is sent and the time of the last
+     * flush is updated.
      */
-    bool TryFlush(bool force, size_t lastLineNumber);
+    bool FlushIfDue(size_t lastLineNumber);
 
     /**
      * @brief Sends a last batch, which is empty if nothing is pending, and then calls OnFinished with wasCancelled.
@@ -121,6 +121,8 @@ public:
     void FinishAfterException(size_t lastLineNumber, std::exception_ptr error);
 
 private:
+    /** @brief Sends the pending batch, ending at lastLineNumber, and restarts the flush timer. */
+    void Flush(size_t lastLineNumber);
     /** Sends a batch to the sink and remembers whether the sink threw. */
     void SendBatch(RowBatch batch);
     ParseSink &mSink;
