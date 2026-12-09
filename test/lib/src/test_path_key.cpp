@@ -55,7 +55,7 @@ TEST_CASE("MakePathKey uses forward slashes and folds case on Windows", "[path_k
     CHECK(MakePathKey("C:\\Logs\\App.LOG") == "c:/logs/app.log");
     CHECK(MakePathKey("C:/Logs/../Logs/App.log") == MakePathKey("c:\\logs\\app.log"));
 }
-#elif defined(__APPLE__)
+#elifdef __APPLE__
 TEST_CASE("MakePathKey folds case on macOS, whose file systems ignore case by default", "[path_key]")
 {
     CHECK(MakePathKey("/Logs/App.LOG") == "/logs/app.log");
