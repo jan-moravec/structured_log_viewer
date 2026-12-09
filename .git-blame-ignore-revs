@@ -27,3 +27,5 @@ fb2cd9b6aabdd67802bcc5bd69800b1e244376bf
 1dc3d8ed90874c56a4acef8bf8f6d8ef7b73a7f9
 # Rename the ingest module to input.
 2bff6d0a676d7d5545fe3422ba6bedaf3efe5448
+# Drop the Get prefix from loglib accessors.
+78cfd9ad4e83749eeb7c8e82d383f720b8ccf9b4
