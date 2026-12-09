@@ -909,6 +909,12 @@ pre-commit run --all-files
 
 The pinned tool versions live in [`.pre-commit-config.yaml`](.pre-commit-config.yaml).
 
+Naming conventions of the `loglib` API:
+
+- **The `Log` prefix is for the core nouns of the log.** These are its table, lines, values, levels, format and configuration (`LogTable`, `LogLine`, `LogValue`, `LogData`, `LogLevel`, `LogFormat`, `LogConfiguration`). Every other type is named for its role, without the prefix.
+- **Accessors have no `Get` prefix.** Name them after what they return (`RowCount`, `Layout`, `Keys`). The cell readers of `LogTable` end in `At` and take a row and a column (`ValueAt`, `FormattedValueAt`, `TextAt`, `LevelAt`, `EnumValueIdAt`). `StopSource::GetToken` keeps its name because it mirrors `std::stop_source::get_token`. `GetOrInsert` is not an accessor, because it finds or inserts. `Find`, `Make`, `Parse`, `Load`, `Save` and `Take` stay when they say what the function does.
+- **Option structs.** A class that takes options declares a nested `Options` (`TcpServerProducer::Options`, `DecompressedFile::Options`), and a part of it keeps its own name (`TcpServerProducer::TlsOptions`). A free function takes a `<Thing>Options` (`ParserOptions`, `LoadOptions`, `OpenFileOptions`). A value that describes a whole job for one function, such as `ExportRequest`, is a request and not options.
+
 Public C++ APIs in `loglib` and the app use Doxygen in the style documented in [`AGENTS.md`](AGENTS.md) (Comments and Doxygen). See [`app/include/histogram_model.hpp`](app/include/histogram_model.hpp) for examples. Comments describe current behavior only.
 
 ## Repository security (maintainers)

@@ -26,7 +26,8 @@ namespace loglib::internal
  *
  * Writers take an internal mutex. View takes no lock and may run at the same time as writers, and a view it returns
  * stays valid until the arena is destroyed. Offsets belong to a sparse logical address space, and only values returned
- * by Append are meaningful.
+ * by Append are meaningful. It holds the decoded strings of a file and can be read while it is written. FieldArena
+ * holds the field arrays of the rows of a batch and is filled by one worker, so it needs no lock.
  */
 class StableByteArena
 {

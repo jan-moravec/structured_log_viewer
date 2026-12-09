@@ -273,7 +273,9 @@ private:
  *
  * A parser worker takes the fields of each row of a batch from one arena, which replaces a heap allocation per row by
  * a pointer bump. The arena goes to the FileLineSource that the rows belong to, which keeps it until the source is
- * destroyed. A chunk never moves, so a pointer from Allocate stays valid for the life of the arena.
+ * destroyed. A chunk never moves, so a pointer from Allocate stays valid for the life of the arena. StableByteArena is
+ * the other arena of the library. It holds decoded strings, takes a lock for writers and can be read while it is
+ * written, whereas a FieldArena is filled by one worker.
  */
 class FieldArena
 {
