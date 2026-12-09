@@ -11,7 +11,7 @@ namespace loglib
 namespace
 {
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 /** Lowercases ASCII bytes without altering multibyte UTF-8 sequences. This is not Unicode case folding. */
 std::string FoldCase(std::string text)
 {
@@ -52,7 +52,7 @@ std::string MakePathKey(const std::filesystem::path &path)
     // The generic form has forward slashes, and UTF-8 keeps non-ASCII names intact.
     const std::u8string utf8 = normalized.generic_u8string();
     std::string key(reinterpret_cast<const char *>(utf8.data()), utf8.size());
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     return FoldCase(std::move(key));
 #else
     return key;
