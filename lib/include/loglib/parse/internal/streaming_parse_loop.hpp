@@ -378,7 +378,7 @@ void RunStreamingParseLoopBody(
         {
             scanCarry();
             announceSeenKeys();
-            coalescer.TryFlush(false, nextLineNumber - 1);
+            coalescer.FlushIfDue(nextLineNumber - 1);
         }
 
         bool reachedEof = false;
@@ -412,7 +412,7 @@ void RunStreamingParseLoopBody(
                         }
                     }
                     announceSeenKeys();
-                    coalescer.TryFlush(false, nextLineNumber - 1);
+                    coalescer.FlushIfDue(nextLineNumber - 1);
                     producer.WaitForBytes(STREAMING_BATCH_FLUSH_INTERVAL);
                     continue;
                 }
@@ -421,7 +421,7 @@ void RunStreamingParseLoopBody(
             scanCarry();
 
             announceSeenKeys();
-            coalescer.TryFlush(false, nextLineNumber - 1);
+            coalescer.FlushIfDue(nextLineNumber - 1);
         }
 
         if (!carry.empty() && !stopToken.StopRequested())

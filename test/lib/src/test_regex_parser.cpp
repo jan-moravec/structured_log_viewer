@@ -504,7 +504,7 @@ TEST_CASE("Regex format: streaming with empty pattern surfaces error [regex][str
     // `LogConfiguration` on the options the resolved pattern is
     // empty and the parser must fail closed before decoding any
     // line. The streaming overload reports this error through
-    // `EmitErrorAndFinish` with the streaming flush thresholds.
+    // `EmitErrorAndFinish`.
     const loglib::FormatSpec format = RegexSpec(RegexSettings{});
     InMemoryBytesProducer producer("one\ntwo\n");
     StreamLineSource source(std::filesystem::path("regex_stream_empty_pattern.log"));
@@ -590,8 +590,8 @@ TEST_CASE(
 
     const KeyId kMessage = sink.keys.Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
-    const LogValue v0 = lines[0]->GetValue(kMessage);
-    const LogValue v1 = lines[1]->GetValue(kMessage);
+    const LogValue v0 = lines[0]->Value(kMessage);
+    const LogValue v1 = lines[1]->Value(kMessage);
     const auto m0 = AsStringView(v0);
     const auto m1 = AsStringView(v1);
     REQUIRE(m0.has_value());
@@ -654,7 +654,7 @@ TEST_CASE(
 
     const KeyId kMessage = sink.keys.Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
-    const LogValue v0 = lines[0]->GetValue(kMessage);
+    const LogValue v0 = lines[0]->Value(kMessage);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(*m0 == "boom\n\tat com.example.Foo.bar(Foo.java:42)");
@@ -712,7 +712,7 @@ TEST_CASE(
 
     const KeyId kMessage = sink.keys.Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
-    const LogValue v0 = lines[0]->GetValue(kMessage);
+    const LogValue v0 = lines[0]->Value(kMessage);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("Traceback"));
@@ -803,8 +803,8 @@ TEST_CASE(
     REQUIRE(kMessage != INVALID_KEY_ID);
 
     const auto &lines = result.data.Lines();
-    const LogValue v0 = lines[0].GetValue(kMessage);
-    const LogValue v1 = lines[1].GetValue(kMessage);
+    const LogValue v0 = lines[0].Value(kMessage);
+    const LogValue v1 = lines[1].Value(kMessage);
     const auto m0 = AsStringView(v0);
     const auto m1 = AsStringView(v1);
     REQUIRE(m0.has_value());
@@ -864,7 +864,7 @@ TEST_CASE(
     const KeyId kMessage = data.Keys().Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
 
-    const LogValue v0 = data.Lines()[0].GetValue(kMessage);
+    const LogValue v0 = data.Lines()[0].Value(kMessage);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("boom"));
@@ -946,7 +946,7 @@ TEST_CASE(
 
     const KeyId kMessage = data.Keys().Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
-    const LogValue v0 = data.Lines()[0].GetValue(kMessage);
+    const LogValue v0 = data.Lines()[0].Value(kMessage);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("boom"));
@@ -1164,7 +1164,7 @@ TEST_CASE(
 
     const KeyId kMessage = sink.keys.Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
-    const LogValue v0 = lines[0]->GetValue(kMessage);
+    const LogValue v0 = lines[0]->Value(kMessage);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("boom"));
@@ -1172,7 +1172,7 @@ TEST_CASE(
     CHECK(m0->contains("a.py"));
     CHECK(m0->contains("During handling"));
 
-    const LogValue v1 = lines[1]->GetValue(kMessage);
+    const LogValue v1 = lines[1]->Value(kMessage);
     const auto m1 = AsStringView(v1);
     REQUIRE(m1.has_value());
     CHECK(*m1 == "recovered");
@@ -1225,7 +1225,7 @@ TEST_CASE(
 
     const KeyId kMessage = data.Keys().Find("message");
     REQUIRE(kMessage != INVALID_KEY_ID);
-    const LogValue v0 = data.Lines()[0].GetValue(kMessage);
+    const LogValue v0 = data.Lines()[0].Value(kMessage);
     const auto m0 = AsStringView(v0);
     REQUIRE(m0.has_value());
     CHECK(m0->contains("boom"));

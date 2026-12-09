@@ -62,34 +62,36 @@ void BatchCoalescer::AddSeenKeys(std::span<const KeyId> ids)
     }
 }
 
-bool BatchCoalescer::TryFlush(bool force, size_t lastLineNumber)
+bool BatchCoalescer::FlushIfDue(size_t lastLineNumber)
 {
     const auto now = std::chrono::steady_clock::now();
-    if (!force)
+    const bool sizeReached = mPending.lines.size() >= mFlushLines;
+    const bool intervalReached = (now - mLastFlush) >= mFlushInterval;
+    if (!sizeReached && !intervalReached)
     {
-        const bool sizeReached = mPending.lines.size() >= mFlushLines;
-        const bool intervalReached = (now - mLastFlush) >= mFlushInterval;
-        if (!sizeReached && !intervalReached)
-        {
-            return false;
-        }
-        // Threshold reached but nothing to ship: tick the timer and
-        // skip rather than burden the sink with an empty batch.
-        const bool hasContent = !mPending.lines.empty() || !mPending.errors.empty() || !mPending.newKeys.empty();
-        if (!hasContent)
-        {
-            mLastFlush = now;
-            return false;
-        }
+        return false;
+    }
+    // Threshold reached but nothing to ship: tick the timer and
+    // skip rather than burden the sink with an empty batch.
+    const bool hasContent = !mPending.lines.empty() || !mPending.errors.empty() || !mPending.newKeys.empty();
+    if (!hasContent)
+    {
+        mLastFlush = now;
+        return false;
     }
 
+    Flush(lastLineNumber);
+    return true;
+}
+
+void BatchCoalescer::Flush(size_t lastLineNumber)
+{
     mPending.lastLineNumber = lastLineNumber;
     mPending.convertedTimeKeys = mConvertedTimeKeys;
     SendBatch(std::move(mPending));
     mPending = RowBatch{};
     mPrimed = false;
-    mLastFlush = now;
-    return true;
+    mLastFlush = std::chrono::steady_clock::now();
 }
 
 void BatchCoalescer::Finish(size_t lastLineNumber, bool wasCancelled)

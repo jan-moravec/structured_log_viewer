@@ -90,7 +90,7 @@ public:
      *
      * A view into the source's stable bytes is stored without copying; any other string is copied.
      */
-    void SetValue(KeyId id, const LogValue &value, LogValueTrustView trust);
+    void SetValue(KeyId id, const LogValue &value, ViewOutlivesRow trust);
 
     /** @brief All fields as key and value pairs, sorted by key. Slow. */
     std::vector<std::pair<KeyId, LogValue>> IndexedValues() const;

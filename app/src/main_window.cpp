@@ -6539,7 +6539,7 @@ void MainWindow::OpenStdinStream()
     // Cap the wait so slow producers cannot stall startup. Empty
     // or unmatched input defaults to JSON before streaming starts.
     constexpr auto STDIN_PEEK_TIMEOUT = std::chrono::milliseconds(500);
-    std::string peek = loglib::StdinPeek(loglib::PROBE_BYTES_BUDGET, STDIN_PEEK_TIMEOUT);
+    std::string peek = loglib::PeekStdin(loglib::PROBE_BYTES_BUDGET, STDIN_PEEK_TIMEOUT);
 
     std::unique_ptr<loglib::StdinBytesProducer> producer;
     try

@@ -250,13 +250,13 @@ LogValue LogLine::Value(KeyId id) const
 void LogLine::SetValue(KeyId id, const LogValue &value)
 {
 #ifndef NDEBUG
-    // Untagged setter is for owned values; views need LogValueTrustView.
+    // Untagged setter is for owned values; views need ViewOutlivesRow.
     assert(!std::holds_alternative<std::string_view>(value));
 #endif
-    SetValue(id, value, LogValueTrustView{});
+    SetValue(id, value, ViewOutlivesRow{});
 }
 
-void LogLine::SetValue(KeyId id, const LogValue &value, LogValueTrustView /*trust*/)
+void LogLine::SetValue(KeyId id, const LogValue &value, ViewOutlivesRow /*trust*/)
 {
     assert(mSource != nullptr);
     SetCompact(id, MakeCompactFromVariant(*mSource, LineId(), value));

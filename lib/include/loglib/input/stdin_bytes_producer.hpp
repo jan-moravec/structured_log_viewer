@@ -43,7 +43,7 @@ struct StdinBytesProducerTestAccess;
  * read.
  * - Stop wakes the worker, joins it and closes the duplicate. Bytes still queued can be read afterwards. It is safe to
  * call twice and from any thread.
- * - Format detection happens before the producer is used. The caller peeks with StdinPeek and hands those bytes to the
+ * - Format detection happens before the producer is used. The caller peeks with PeekStdin and hands those bytes to the
  *   streaming parse as its read-ahead, so the producer only delivers the bytes that come after the peek.
  */
 class StdinBytesProducer final : public BytesProducer
