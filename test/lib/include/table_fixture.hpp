@@ -2,6 +2,8 @@
 
 #include <loglib/table/log_table.hpp>
 
+#include <cstddef>
+#include <optional>
 #include <utility>
 
 // Test fixtures often fill a table only to exercise something else, and never look at the column moves and enumeration
@@ -16,4 +18,19 @@ inline void AppendFixtureBatch(loglib::LogTable &table, loglib::RowBatch batch)
 inline void FinalizeFixture(loglib::LogTable &table)
 {
     (void)table.FinishTypeDetection();
+}
+
+// The inclusive range of columns whose rows the call rewrote, if it reported one.
+inline std::optional<std::pair<std::size_t, std::size_t>> RewrittenColumns(
+    const loglib::LogTable::AppendBatchResult &result
+)
+{
+    for (const loglib::ColumnEvent &event : result.events)
+    {
+        if (event.kind == loglib::ColumnEvent::Kind::RowsRewritten)
+        {
+            return std::pair{event.firstColumn, event.lastColumn};
+        }
+    }
+    return std::nullopt;
 }

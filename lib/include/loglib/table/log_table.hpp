@@ -38,62 +38,50 @@ namespace loglib
 
 namespace internal
 {
-class EnumInference;
+class ColumnTypeInference;
 } // namespace internal
 
-/** @brief What happened to the dictionary or type of an enumeration column. */
-enum class EnumColumnChange
-{
-    /** The dictionary gained values. */
-    Grew,
-    /** The column became an Enumeration or Level column, or an Enumeration column became a Level column. */
-    Promoted,
-    /** The column stopped being an Enumeration or Level column. */
-    Demoted,
-};
+/**
+ * @brief Where a Level column belongs: index 1, after the time column at index 0, so rows read as time, severity,
+ * message.
+ */
+inline constexpr size_t CANONICAL_LEVEL_COLUMN_INDEX = 1;
 
 /**
- * @brief One change to an enumeration column, as reported by AppendBatch and FinishTypeDetection.
+ * @brief One change to the columns of a table, as reported by AppendBatch and FinishTypeDetection.
  *
- * The events of one call come in the order a viewer must announce them: the columns that were enumerations before the
- * call in index order, then columns demoted within the call, then columns promoted by a back-fill. Every column index
- * is valid as the table is when the call returns, before any placement is applied. A caller that applies placements
- * must handle the events first.
+ * The events of one call come in the order a viewer announces them. For a batch that is: the columns that were
+ * enumerations before the call in index order, then columns demoted within the call, then the rewritten rows, then the
+ * columns that rewriting turned into enumerations. Every column index is valid as the table is when the call returns,
+ * before its column moves are applied, so a caller handles the events first.
  */
-struct EnumColumnEvent
-{
-    size_t column = 0;
-    EnumColumnChange change = EnumColumnChange::Grew;
-
-    /** True for a promotion found in the columns that the call back-filled. A viewer announces the back-fill first. */
-    bool causedByBackfill = false;
-
-    /**
-     * For a Demoted Level column: the raw dictionary values each level had before the column was demoted, so saved
-     * level filters can be turned into value filters. Empty for every other event.
-     */
-    std::unordered_map<LogLevel, std::vector<std::string>> levelValuesBeforeDemotion;
-};
-
-/** @brief A column that should move because of what a batch added or decided. See LogTable::ResolvePlacement. */
-struct ColumnPlacement
+struct ColumnEvent
 {
     enum class Kind
     {
-        /** Move a new time column to index 0. */
-        TimeToFront,
-        /** Move a column that became a Level column to CANONICAL_LEVEL_COLUMN_INDEX, unless another Level column holds
-         * it. */
-        LevelToCanonicalSlot,
+        /** Cells of the rows were converted or encoded again, in the columns firstColumn to lastColumn. */
+        RowsRewritten,
+        /** The dictionary of an enumeration column gained values. */
+        EnumGrew,
+        /** The column became an Enumeration or Level column, or an Enumeration column became a Level column. */
+        EnumPromoted,
+        /** The column stopped being an Enumeration or Level column. */
+        EnumDemoted,
     };
 
-    Kind kind = Kind::TimeToFront;
+    Kind kind = Kind::RowsRewritten;
+
+    /** @brief The column, or for RowsRewritten the first column of the rewritten range. */
+    size_t firstColumn = 0;
+
+    /** @brief Equal to firstColumn, except for RowsRewritten, where it is the last column of the range. */
+    size_t lastColumn = 0;
 
     /**
-     * The index of the column when the call that returned the placement finished. Moving a column shifts the others,
-     * so apply the placements of one call in order with ApplyPlacements, which keeps the remaining indices current.
+     * For an EnumDemoted Level column: the raw dictionary values each level had before the column was demoted, so saved
+     * level filters can be turned into value filters. Empty for every other event.
      */
-    size_t column = 0;
+    std::unordered_map<LogLevel, std::vector<std::string>> levelValuesBeforeDemotion;
 };
 
 /** @brief A column move from one index to another, as MoveColumn takes it. */
@@ -101,24 +89,6 @@ struct ColumnMove
 {
     size_t from = 0;
     size_t to = 0;
-
-    /** @brief Where the column at index now sits after this move has been applied. */
-    [[nodiscard]] constexpr size_t Follow(size_t index) const noexcept
-    {
-        if (index == from)
-        {
-            return to;
-        }
-        if (from > to && index >= to && index < from)
-        {
-            return index + 1;
-        }
-        if (from < to && index > from && index <= to)
-        {
-            return index - 1;
-        }
-        return index;
-    }
 };
 
 /**
@@ -152,13 +122,14 @@ struct TableTimeSettings
  *
  * A LogTable owns the LogData and the column configuration, and turns a row and column number into a value. It also
  * splices streamed batches in and evicts the oldest rows. Type inference and the level rank cache live in
- * EnumInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData. Column
- * health is computed by ComputeColumnTypeHealth.
+ * ColumnTypeInference, which the table owns and drives; the enumeration dictionaries it fills belong to the LogData.
+ * Column health is computed by ComputeColumnTypeHealth.
  *
  * How times are shown and read is one TableTimeSettings value, which moves and Reset keep.
  *
  * The table does not notify anyone of changes. A view over it must announce column moves, row removals and similar
- * changes before calling the mutating member.
+ * changes before calling the mutating member. What appending and finishing changed on their own comes back as a list of
+ * events and a list of column moves, which the caller applies.
  */
 class LogTable
 {
@@ -198,23 +169,25 @@ public:
     /**
      * @brief What one AppendBatch call changed beyond the new rows.
      *
-     * A viewer announces enumEvents in order, then resolves and applies each placement in order. Placements are not
-     * finished moves, because each move shifts the columns after it and the Level rule looks at the layout at that
-     * moment. Resolve a placement just before applying it.
+     * A viewer announces the events in order, then applies the column moves in order, announcing each before it calls
+     * MoveColumn.
      */
     struct AppendBatchResult
     {
         size_t rowsAdded = 0;
         size_t columnsAdded = 0;
 
-        /** @brief Inclusive [firstColumn, lastColumn] back-filled by the batch, or nullopt. */
-        std::optional<std::pair<size_t, size_t>> backfilledColumns;
+        /** @brief Rewritten rows and changes to enumeration columns, in the order a viewer announces them. */
+        std::vector<ColumnEvent> events;
 
-        /** @brief Changes to enumeration columns, in the order a viewer announces them. */
-        std::vector<EnumColumnEvent> enumEvents;
-
-        /** @brief Column moves, in the order they are applied: new time columns first, then new Level columns. */
-        std::vector<ColumnPlacement> placements;
+        /**
+         * @brief Moves that bring new time columns to the front and new Level columns to CANONICAL_LEVEL_COLUMN_INDEX,
+         * unless another Level column holds it.
+         *
+         * Each move is valid at the moment it is applied, if the table is as the call returned it and the earlier moves
+         * have been applied in order.
+         */
+        std::vector<ColumnMove> columnMoves;
 
         /** @brief The errors of the batch, moved out of it. They include problems the table found while appending. */
         std::vector<ParseError> errors;
@@ -224,8 +197,8 @@ public:
      * @brief Adds a streamed batch of rows to the table.
      *
      * New keys in the batch become new columns, and new time columns are filled in for the rows already in the table.
-     * The result reports every column change: enumeration events, the moves the new columns ask for and the batch
-     * errors. Handle the events, then apply the placements with ApplyPlacements or one by one with ResolvePlacement.
+     * The result reports every column change: the events, the moves the new columns ask for and the batch errors.
+     * Handle the events, then apply the moves with ApplyColumnMoves or one by one with MoveColumn.
      */
     [[nodiscard]] AppendBatchResult AppendBatch(RowBatch batch);
 
@@ -248,16 +221,9 @@ public:
      */
     void MoveColumn(size_t srcIndex, size_t destIndex);
 
-    /**
-     * @brief The move a placement needs now, or nothing if its column is missing or already in place.
-     *
-     * It reads the current layout, so call it just before applying the move. After a move, pass the column of every
-     * placement still waiting through ColumnMove::Follow.
-     */
-    [[nodiscard]] std::optional<ColumnMove> ResolvePlacement(const ColumnPlacement &placement) const;
-
-    /** @brief Resolves and applies each placement in order, following the columns each move shifts. No notification. */
-    void ApplyPlacements(std::span<const ColumnPlacement> placements);
+    /** @brief Applies the column moves of a result in order. The table does not notify anyone, so this is for callers
+     * without a view. */
+    void ApplyColumnMoves(std::span<const ColumnMove> moves);
 
     /** @brief Reserves room for count line offsets in the file source being filled. Without one it does nothing. */
     void ReserveLineOffsets(size_t count);
@@ -427,14 +393,11 @@ public:
     /** @brief What FinishTypeDetection changed. Handle it as described for AppendBatchResult. */
     struct FinishTypeDetectionResult
     {
-        /** @brief True if at least one column became an enumeration. */
-        bool promotedToEnumeration = false;
-
         /** @brief Changes to enumeration columns, in index order. */
-        std::vector<EnumColumnEvent> enumEvents;
+        std::vector<ColumnEvent> events;
 
-        /** @brief Level columns that should move to CANONICAL_LEVEL_COLUMN_INDEX. */
-        std::vector<ColumnPlacement> placements;
+        /** @brief Moves of new Level columns to CANONICAL_LEVEL_COLUMN_INDEX, as in AppendBatchResult. */
+        std::vector<ColumnMove> columnMoves;
 
         /** @brief Problems the table found while deciding column types. */
         std::vector<ParseError> errors;
@@ -462,8 +425,9 @@ public:
      * - Any other type: removes the dictionary and cache and turns encoded cells back into strings. Leaving Time clears
      * the print and parse formats.
      *
-     * Any with auto-detect on also runs detection over all rows. An out-of-range column is ignored and gives Any. The
-     * caller announces the change to a view.
+     * Any with auto-detect on also runs detection over all rows. The column stays where it is, even when detection
+     * makes it a Level column. An out-of-range column is ignored and gives Any. The caller announces the change to a
+     * view.
      *
      * @return The type of the column afterwards.
      */
@@ -513,6 +477,9 @@ private:
      * dozen columns. */
     [[nodiscard]] std::optional<size_t> FindColumnIndexByKey(KeyId kid) const noexcept;
 
+    /** @brief The index of the column of each key, in the order of the keys. Keys without a column are left out. */
+    [[nodiscard]] std::vector<size_t> FindColumnIndicesByKeys(std::span<const KeyId> keys) const;
+
     /**
      * @brief Formats a cell with the column's print format and the display zone. It does not throw: a print format that
      * the value does not accept gives the value's plain text.
@@ -524,10 +491,6 @@ private:
 
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);
-
-    /** @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level
-     * cache, if it has any. */
-    void DropDictionary(size_t columnIndex);
 
     void RefreshColumnKeyIds();
     void RefreshColumnKeyIdsForKeys(const std::vector<std::string> &newKeys);
@@ -546,6 +509,37 @@ private:
 
     /** @brief The current time from the injected clock, or from the system clock. */
     [[nodiscard]] std::chrono::system_clock::time_point ReadClock() const;
+
+    /** @brief What the steps of one AppendBatch call hand to each other. */
+    struct BatchInProgress;
+
+    /**
+     * @brief Records the enumeration columns as they are before the batch, so BuildColumnEvents can tell what happened
+     * to them.
+     *
+     * Only Enumeration and Level columns with a dictionary are recorded, so a table without them pays one pass over the
+     * column types.
+     */
+    void SnapshotEnumColumns();
+
+    /** @brief Adds a column for each new key that no column shows yet. It runs before the rows are appended. */
+    void AddColumnsForNewKeys(const std::vector<std::string> &newKeys);
+
+    /** @brief Moves the rows and line offsets of the batch into the LogData and looks up the ids of the new keys. */
+    void AppendRows(BatchInProgress &progress);
+
+    /** @brief Converts the time columns the parser did not convert: all rows when a key is first seen, then only the
+     * new rows of each batch. */
+    void ConvertTimeColumns(BatchInProgress &progress);
+
+    /** @brief Lets type inference encode, promote and demote columns for the new rows. */
+    void InferColumnTypes(BatchInProgress &progress);
+
+    /** @brief Fills in the events, in the order a viewer announces them. */
+    void BuildColumnEvents(BatchInProgress &progress, AppendBatchResult &result) const;
+
+    /** @brief Fills in the column moves: new time columns first, then new Level columns. */
+    void PlanColumnMoves(const BatchInProgress &progress, AppendBatchResult &result) const;
 
     LogData mData;
     ColumnLayout mLayout;
@@ -569,9 +563,10 @@ private:
      * @brief Type inference, enumeration encoding and the level cache. It owns the dictionaries, which LineSources
      * borrow.
      */
-    std::unique_ptr<internal::EnumInference> mEnum;
+    std::unique_ptr<internal::ColumnTypeInference> mInference;
 
-    /** @brief Scratch for AppendBatch, kept between calls so a steady stream does not allocate. */
+    /** @brief The snapshot of the running AppendBatch call. It is kept between calls so a steady stream does not
+     * allocate. */
     std::vector<EnumColumnSnapshot> mEnumSnapshot;
 };
 

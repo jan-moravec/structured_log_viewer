@@ -1,10 +1,11 @@
-#include "loglib/table/internal/enum_inference.hpp"
+#include "loglib/table/internal/column_type_inference.hpp"
 
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/line_source.hpp"
 #include "loglib/core/log_data.hpp"
+#include "loglib/core/log_level.hpp"
 #include "loglib/core/log_line.hpp"
 
 #include <oneapi/tbb/parallel_for.h>
@@ -42,9 +43,9 @@ struct EncodeChunk
 
 } // namespace
 
-bool EnumInference::EncodeColumnRange(
+bool ColumnTypeInference::EncodeColumnRange(
     LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-)
+) const
 {
     if (aliasKeys.empty())
     {
@@ -225,9 +226,9 @@ bool EnumInference::EncodeColumnRange(
     return !overflowed;
 }
 
-bool EnumInference::EncodeColumnRangeAsEnum(
+bool ColumnTypeInference::EncodeColumnRangeAsEnum(
     LogData &data, const Column &column, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-)
+) const
 {
     std::vector<KeyId> keyIds;
     keyIds.reserve(column.keys.size());
@@ -246,7 +247,7 @@ bool EnumInference::EncodeColumnRangeAsEnum(
     return EncodeColumnRange(data, keyIds, rowBegin, rowEnd, health);
 }
 
-void EnumInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
+void ColumnTypeInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
     if (columnIndex >= layout.Columns().size())
     {
@@ -301,13 +302,13 @@ void EnumInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, siz
         return;
     }
 
-    if (std::ranges::any_of(columnKeys, IsLogLevelKey))
+    if (std::ranges::any_of(columnKeys, IsLevelKeyName))
     {
         MaybePromoteToLevel(data, layout, columnIndex);
     }
 }
 
-void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex, bool recordForBatch)
+void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
     const auto &columns = layout.Columns();
     if (columnIndex >= columns.size())
@@ -331,9 +332,9 @@ void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, si
         }
     }
 
-    if (recordForBatch && !keyIds.empty())
+    if (!keyIds.empty())
     {
-        mLastBatchDemotedKeys.push_back(keyIds.front());
+        mChanges.demoted.push_back(keyIds.front());
     }
 
     const auto lines = data.Lines();
@@ -357,7 +358,17 @@ void EnumInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, si
                 }
                 if (!values.empty())
                 {
-                    mDemotedLevelValues[keyIds.front()] = std::move(values);
+                    auto &recorded = mChanges.levelValuesBeforeDemotion;
+                    const auto entry =
+                        std::ranges::find(recorded, keyIds.front(), &std::pair<KeyId, LevelValueMap>::first);
+                    if (entry == recorded.end())
+                    {
+                        recorded.emplace_back(keyIds.front(), std::move(values));
+                    }
+                    else
+                    {
+                        entry->second = std::move(values);
+                    }
                 }
             }
         }

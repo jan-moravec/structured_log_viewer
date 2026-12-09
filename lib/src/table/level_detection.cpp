@@ -1,10 +1,11 @@
-#include "loglib/table/internal/enum_inference.hpp"
+#include "loglib/table/internal/column_type_inference.hpp"
 
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/line_source.hpp"
 #include "loglib/core/log_data.hpp"
+#include "loglib/core/log_level.hpp"
 #include "loglib/core/log_line.hpp"
 
 #include <fmt/format.h>
@@ -23,7 +24,7 @@
 namespace loglib::internal
 {
 
-void EnumInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, size_t columnIndex)
+void ColumnTypeInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
     if (columnIndex >= layout.Columns().size())
     {
@@ -39,7 +40,7 @@ void EnumInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, siz
         return;
     }
 
-    if (!std::ranges::any_of(snapshotColumn().keys, IsLogLevelKey))
+    if (!std::ranges::any_of(snapshotColumn().keys, IsLevelKeyName))
     {
         return;
     }
@@ -79,10 +80,10 @@ void EnumInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, siz
 
     layout.SetColumnType(columnIndex, ColumnType::Level);
     RefreshLevelRankCache(data, layout, columnIndex);
-    mPendingLevelBubbleKeys.push_back(canonical);
+    mChanges.newLevelColumns.push_back(canonical);
 }
 
-void EnumInference::RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex)
+void ColumnTypeInference::RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex)
 {
     const auto &columns = layout.Columns();
     if (columnIndex >= columns.size())
@@ -121,7 +122,7 @@ void EnumInference::RefreshLevelRankCache(const LogData &data, const ColumnLayou
     }
 }
 
-const std::vector<LogLevel> *EnumInference::LevelRankCache(
+const std::vector<LogLevel> *ColumnTypeInference::LevelRanks(
     const LogData &data, const ColumnLayout &layout, size_t columnIndex
 ) const noexcept
 {

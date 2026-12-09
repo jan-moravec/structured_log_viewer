@@ -28,8 +28,8 @@ add_library(
     src/input/session_bundle_reader.cpp
     src/core/enum_dictionary.cpp
     src/table/enum_encoding.cpp
-    src/table/enum_inference.cpp
-    src/table/enum_levels.cpp
+    src/table/column_type_inference.cpp
+    src/table/level_detection.cpp
     src/output/exports/export_sink.cpp
     src/output/exports/row_exporter.cpp
     src/input/file_identity.cpp

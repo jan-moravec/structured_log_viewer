@@ -2,7 +2,8 @@
  * @brief Canonical log levels and name parsing.
  *
  * Level columns are sorted by severity, not by text. This header defines the canonical levels, their order, and the
- * mapping from the many spellings found in logs, such as warn or WARNING, to one level.
+ * mapping from the many spellings found in logs, such as warn or WARNING, to one level. It also knows the key names
+ * under which logs carry their level.
  *
  * This is part of the core module.
  */
@@ -39,6 +40,10 @@ inline constexpr size_t CANONICAL_LEVEL_COUNT = 6;
 
 /** @brief The name of a level, such as "Info". Unknown gives "Unknown". */
 [[nodiscard]] std::string_view CanonicalLevelName(LogLevel level) noexcept;
+
+/** @brief True if the key is a known name for a log level field, such as level or severity, ignoring case. Type
+ * detection only turns an enumeration into a Level column for such keys. */
+[[nodiscard]] bool IsLevelKeyName(std::string_view key) noexcept;
 
 /**
  * @brief Maps text to a level using the built-in alias table.

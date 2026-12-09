@@ -219,7 +219,7 @@ private:
  */
 [[nodiscard]] bool IsLevelColumn(const loglib::Column &column)
 {
-    return column.type == loglib::ColumnType::Level || std::ranges::any_of(column.keys, loglib::IsLogLevelKey);
+    return column.type == loglib::ColumnType::Level || std::ranges::any_of(column.keys, loglib::IsLevelKeyName);
 }
 
 /** @brief Column roles used by the one-line text rendering. */
@@ -429,7 +429,7 @@ public:
             return;
         }
         loglib::LogTable::AppendBatchResult result = mTable->AppendBatch(std::move(batch));
-        mTable->ApplyPlacements(result.placements);
+        mTable->ApplyColumnMoves(result.columnMoves);
         // A long tail of bad lines must not grow memory, so keep the first errors and count the rest.
         mErrorCount += result.errors.size();
         for (loglib::ParseError &error : result.errors)
@@ -457,7 +457,7 @@ public:
         }
         if (mNextRow < mTable->RowCount())
         {
-            mTable->ApplyPlacements(mTable->FinishTypeDetection().placements);
+            mTable->ApplyColumnMoves(mTable->FinishTypeDetection().columnMoves);
             Process(true);
         }
     }

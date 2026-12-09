@@ -137,7 +137,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
 
     // Append the new data
     test_common_lib::AppendData(logTable, std::move(newData));
-    logTable.ApplyPlacements(logTable.FinishTypeDetection().placements);
+    logTable.ApplyColumnMoves(logTable.FinishTypeDetection().columnMoves);
 
     // Verify the LogTable was updated correctly
     REQUIRE(logTable.RowCount() == 2);
@@ -314,7 +314,7 @@ TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", 
     // legitimately back-fills. Column ordering is what we guard.
 }
 
-TEST_CASE("LogTable::ApplyPlacements moves a new time column to the front", "[log_table][append_batch]")
+TEST_CASE("LogTable::ApplyColumnMoves moves a new time column to the front", "[log_table][append_batch]")
 {
     InitializeTimezoneData();
 
@@ -327,20 +327,20 @@ TEST_CASE("LogTable::ApplyPlacements moves a new time column to the front", "[lo
     table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
-    table.ApplyPlacements(
-        table.AppendBatch(BuildRowBatch(keys, *sourcePtr, {{{"msg", std::string("first")}}}, 0, 1)).placements
+    table.ApplyColumnMoves(
+        table.AppendBatch(BuildRowBatch(keys, *sourcePtr, {{{"msg", std::string("first")}}}, 0, 1)).columnMoves
     );
     REQUIRE(table.ColumnCount() == 1);
 
     const TimeStamp ts = std::chrono::time_point_cast<std::chrono::microseconds>(
         std::chrono::sys_days{std::chrono::year{2024} / std::chrono::January / 15}
     );
-    table.ApplyPlacements(
+    table.ApplyColumnMoves(
         table
             .AppendBatch(
                 BuildRowBatch(keys, *sourcePtr, {{{"msg", std::string("second")}, {"timestamp", ts}}}, keys.Size(), 2)
             )
-            .placements
+            .columnMoves
     );
 
     REQUIRE(table.ColumnCount() == 2);
@@ -364,7 +364,7 @@ TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log
     REQUIRE_NOTHROW(appendResult1 = table.AppendBatch(std::move(errorOnly)));
 
     CHECK(table.RowCount() == 0);
-    CHECK(!appendResult1.backfilledColumns.has_value());
+    CHECK(!RewrittenColumns(appendResult1).has_value());
 
     RowBatch newKeysOnly;
     newKeysOnly.firstLineNumber = 1;
@@ -541,7 +541,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     LogData dataB(std::move(sourceB), std::move(linesB), std::move(keysB));
     test_common_lib::AppendData(table, std::move(dataB));
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 3);
     CHECK(table.GetHeader(0) == "alpha");
@@ -564,7 +564,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     LogData dataC(std::move(sourceC), std::move(linesC), std::move(keysC));
     test_common_lib::AppendData(table, std::move(dataC));
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 4);
     CHECK(table.GetHeader(0) == "alpha");
@@ -629,7 +629,7 @@ TEST_CASE(
     CHECK(table.GetHeader(1) == "timestamp");
 
     // The back-fill range covers exactly the new time column (index 1, inclusive on both ends).
-    const auto backfill = appendResult2.backfilledColumns;
+    const auto backfill = RewrittenColumns(appendResult2);
     REQUIRE(backfill.has_value());
     if (backfill.has_value())
     {
@@ -659,7 +659,7 @@ TEST_CASE(
         keys.Size(),
         4
     ));
-    CHECK(!appendResult3.backfilledColumns.has_value());
+    CHECK(!RewrittenColumns(appendResult3).has_value());
     const LogValue fourthRowTimestamp = table.GetValue(3, 1);
     CHECK(std::holds_alternative<TimeStamp>(fourthRowTimestamp));
 
@@ -675,7 +675,7 @@ TEST_CASE(
         keys.Size(),
         5
     ));
-    CHECK(!appendResult4.backfilledColumns.has_value());
+    CHECK(!RewrittenColumns(appendResult4).has_value());
     CHECK(std::holds_alternative<TimeStamp>(table.GetValue(4, 1)));
     CHECK(std::holds_alternative<TimeStamp>(table.GetValue(5, 1)));
 }
@@ -758,7 +758,7 @@ TEST_CASE(
     // The time column was Stage-B-handled, so `AppendBatch` must not run a
     // back-fill — a non-empty range here means redundant `dataChanged` plus
     // discarded per-line `fmt::format` error strings on the GUI thread.
-    CHECK(!appendResult5.backfilledColumns.has_value());
+    CHECK(!RewrittenColumns(appendResult5).has_value());
 
     // Inline-promoted values survive intact and remain accessible through
     // the column->KeyId cache the GUI uses.
@@ -783,7 +783,7 @@ TEST_CASE(
     const auto appendResult6 = table.AppendBatch(std::move(batch2));
 
     CHECK(table.RowCount() == 3);
-    CHECK(!appendResult6.backfilledColumns.has_value());
+    CHECK(!RewrittenColumns(appendResult6).has_value());
     CHECK(std::holds_alternative<TimeStamp>(table.GetValue(2, 0)));
 }
 
@@ -1349,7 +1349,7 @@ TEST_CASE(
     REQUIRE(dict != nullptr);
     CHECK(dict->Size() == 2);
 
-    CHECK(!appendResult7.backfilledColumns.has_value());
+    CHECK(!RewrittenColumns(appendResult7).has_value());
 }
 
 TEST_CASE(
@@ -1414,7 +1414,7 @@ TEST_CASE(
     CHECK(*AsStringView(lastValue) == "never-seen");
     CHECK_FALSE(table.Data().Lines()[TEST_CAP].IsDictRef(tagKey));
 
-    const auto backfillRangeOpt = appendResult8.backfilledColumns;
+    const auto backfillRangeOpt = RewrittenColumns(appendResult8);
     REQUIRE(backfillRangeOpt.has_value());
     if (backfillRangeOpt.has_value())
     {
@@ -1574,7 +1574,7 @@ TEST_CASE(
 )
 {
     // A tracker overflow flips the column to `Type::String`; the type itself
-    // blocks future re-promotion via `IsEnumPassEligible`.
+    // blocks future re-promotion via `TakesPartInDetection`.
     const MemoryLogFile testFile("enum_kill_once.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -1697,7 +1697,7 @@ TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged Ke
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
     test_common_lib::AppendData(table, std::move(dataA));
-    table.ApplyPlacements(table.FinishTypeDetection().placements);
+    table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.RowCount() == 4);
     const KeyId levelKey = table.Keys().Find("level");
@@ -1961,7 +1961,7 @@ TEST_CASE(
     REQUIRE(tagKey != INVALID_KEY_ID);
     CHECK_FALSE(table.EnumDictionaries().Contains(tagKey));
     // Demote fires the back-fill notification.
-    REQUIRE(appendResult9.backfilledColumns.has_value());
+    REQUIRE(RewrittenColumns(appendResult9).has_value());
 }
 
 TEST_CASE(
@@ -2039,7 +2039,7 @@ TEST_CASE(
 {
     // To opt out of auto-detection per-column, save the column with
     // `autoDetect = false`. The candidate-scan gate
-    // (`IsEnumPassEligible`) requires `Type::Any + autoDetect == true`.
+    // (`TakesPartInDetection`) requires `Type::Any + autoDetect == true`.
     const MemoryLogFile testFile("enum_loaded_any_opt_out.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2302,7 +2302,7 @@ TEST_CASE(
 )
 {
     // High-cardinality columns route to `Type::String` via the
-    // dict-cap kill in `EnumCandidateTracker::Observe` (cap = 64).
+    // dict-cap kill in `ColumnEvidence::Observe` (cap = 64).
     const MemoryLogFile testFile("enum_cardinality_bail.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
@@ -2587,7 +2587,7 @@ TEST_CASE(
     "[log_table][append_batch][level]"
 )
 {
-    // Key matches `IsLogLevelKey` + canonical dict entries trigger
+    // Key matches `IsLevelKeyName` + canonical dict entries trigger
     // the `Enumeration -> Level` second-step promotion.
     const MemoryLogFile testFile("level_auto_promote.json");
     testFile.Write("");
@@ -2609,15 +2609,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- promoted Level column queues a canonical-position bubble",
-    "[log_table][append_batch][level][level_bubble]"
+    "LogTable -- a promoted Level column asks for a move to the level slot",
+    "[log_table][append_batch][level][level_slot]"
 )
 {
-    // `MaybePromoteToLevel` queues the bubble; the consumer
-    // moves it when the placements are applied. Asserting both
+    // The table reports the move to the level slot; the consumer
+    // moves it when the column moves are applied. Asserting both
     // halves blocks a regression to silent in-`AppendBatch`
     // rotation that would desync Qt's column-keyed state.
-    const MemoryLogFile testFile("level_bubble.json");
+    const MemoryLogFile testFile("level_slot.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2647,20 +2647,23 @@ TEST_CASE(
 
     // Drain via the static-load / test entry point. The app's
     // streaming consumer wraps this in `begin/endMoveColumns`.
-    table.ApplyPlacements(appendResult101.placements);
+    table.ApplyColumnMoves(appendResult101.columnMoves);
     REQUIRE(table.Layout().Columns().size() == 2);
     CHECK(table.Layout().Columns()[0].header == "body");
     CHECK(table.Layout().Columns()[1].header == "level");
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
 }
 
-TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table][append_batch][level][level_bubble]")
+TEST_CASE(
+    "LogTable -- the move to the level slot keeps the order of the other columns",
+    "[log_table][append_batch][level][level_slot]"
+)
 {
     // After the drain, the Level column lands at the canonical
     // index in a >2-column config, pushing the previous occupant
-    // outward. (Time bubbling is covered in
+    // outward. (Time column moves are covered in
     // `test_log_configuration.cpp`.)
-    const MemoryLogFile testFile("level_bubble_multi.json");
+    const MemoryLogFile testFile("level_slot_multi.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2691,7 +2694,7 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     CHECK(table.Layout().Columns()[3].type == ColumnType::Level);
 
     // Drain: `level` lands at index 1, `col_b` / `col_c` shift right.
-    table.ApplyPlacements(appendResult102.placements);
+    table.ApplyColumnMoves(appendResult102.columnMoves);
 
     REQUIRE(table.Layout().Columns().size() == 4);
     CHECK(table.Layout().Columns()[0].header == "col_a");
@@ -2699,25 +2702,25 @@ TEST_CASE("LogTable -- Level bubble respects multi-column ordering", "[log_table
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
     CHECK(table.Layout().Columns()[2].header == "col_b");
     CHECK(table.Layout().Columns()[3].header == "col_c");
-    // Sanity: rank cache survives the bubble.
+    // Sanity: rank cache survives the move.
     CHECK(table.LevelAt(1, 1) == LogLevel::Info);
 }
 
 TEST_CASE(
     "LogTable -- multiple Level columns promoted together: first wins canonical slot",
-    "[log_table][append_batch][level][level_bubble][multi_level]"
+    "[log_table][append_batch][level][level_slot][multi_level]"
 )
 {
     // Regression: with multiple level-typed keys in one batch
     // (e.g. `level` + `severity`), the drain must keep the first
     // at the canonical slot rather than shuffling it on every
-    // iteration. The multi-Level guard in `ShouldBubbleLevelColumn`
+    // iteration. The multi-Level guard in `ShouldMoveToLevelSlot`
     // does this.
     //
     // Pre-fix bug: each iteration moved the freshly-checked Level
     // column to index 1, displacing the previous occupant. Only
     // the last drained column ended up at canonical.
-    const MemoryLogFile testFile("level_bubble_multi_level.json");
+    const MemoryLogFile testFile("level_slot_multi_level.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2726,7 +2729,7 @@ TEST_CASE(
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
-    // Pre-existing non-level column so the bubble engages
+    // Pre-existing non-level column so there is a move to make
     // (size < 2 short-circuits).
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
     firstRows.emplace_back();
@@ -2754,7 +2757,7 @@ TEST_CASE(
 
     REQUIRE(table.Layout().Columns().size() == 3);
 
-    table.ApplyPlacements(appendResult103.placements);
+    table.ApplyColumnMoves(appendResult103.columnMoves);
 
     const auto &columns = table.Layout().Columns();
     REQUIRE(columns.size() == 3);
@@ -2765,7 +2768,7 @@ TEST_CASE(
     CHECK(columns[1].type == ColumnType::Level);
 
     // `severity` stayed at its append index (2) -- the
-    // canonical-slot guard rejected its bubble.
+    // level slot rule rejected its move.
     CHECK(columns[2].header == "severity");
     CHECK(columns[2].type == ColumnType::Level);
 
@@ -2781,13 +2784,13 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- AppendBatch reports the pending Level bubble key", "[log_table][append_batch][level][level_bubble]"
+    "LogTable -- AppendBatch reports the move of a new Level column", "[log_table][append_batch][level][level_slot]"
 )
 {
     // The AppendBatch result reports the `KeyId` of the column that
     // flipped to Level. Fixture uses three pre-existing columns so
-    // the bubble is multi-step (clearly distinct from a self-move).
-    const MemoryLogFile testFile("level_bubble_take.json");
+    // the move is multi-step (clearly distinct from a self-move).
+    const MemoryLogFile testFile("level_slot_take.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2810,27 +2813,17 @@ TEST_CASE(
     const KeyId levelKey = table.Keys().Find("level");
     REQUIRE(levelKey != loglib::INVALID_KEY_ID);
 
-    const auto levelPlacements =
-        std::ranges::count_if(appendResult10.placements, [&](const ColumnPlacement &placement) {
-            return placement.kind == ColumnPlacement::Kind::LevelToCanonicalSlot && placement.column == 3;
-        });
-    CHECK(levelPlacements == 1);
+    REQUIRE(appendResult10.columnMoves.size() == 1);
+    CHECK(appendResult10.columnMoves.front().from == 3);
+    CHECK(appendResult10.columnMoves.front().to == loglib::CANONICAL_LEVEL_COLUMN_INDEX);
 }
 
 TEST_CASE(
-    "LogTable -- MaybePromoteToLevel queues even when column already at canonical index",
-    "[log_table][append_batch][level][level_bubble]"
+    "LogTable -- a new Level column already in the level slot asks for no move",
+    "[log_table][append_batch][level][level_slot]"
 )
 {
-    // Promotion always queues, even when level already sits at
-    // canonical. The drain re-checks per iteration and no-ops on
-    // self-moves, so the redundant queue entry is cheap.
-    //
-    // Why unconditional matters: a same-batch Time-column bubble
-    // (run after `MaybePromoteToLevel`) can shift level out of
-    // canonical. Without a queue entry the drainer wouldn't
-    // know to bubble level back.
-    const MemoryLogFile testFile("level_bubble_canonical_at_promotion.json");
+    const MemoryLogFile testFile("level_slot_canonical_at_promotion.json");
     testFile.Write("");
     auto source = testFile.OpenSource();
     FileLineSource *sourcePtr = source.get();
@@ -2847,20 +2840,12 @@ TEST_CASE(
     const auto appendResult11 =
         table.AppendBatch(BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 2, 6, true));
 
-    // Level lands at canonical (1), but the queue must still
-    // report its KeyId so a later same-batch reorder can re-bubble.
     REQUIRE(table.Layout().Columns().size() == 2);
     REQUIRE(table.Layout().Columns()[1].type == ColumnType::Level);
-    const KeyId levelKey = table.Keys().Find("level");
-    REQUIRE(levelKey != loglib::INVALID_KEY_ID);
-    const auto levelPlacements =
-        std::ranges::count_if(appendResult11.placements, [&](const ColumnPlacement &placement) {
-            return placement.kind == ColumnPlacement::Kind::LevelToCanonicalSlot && placement.column == 1;
-        });
-    CHECK(levelPlacements == 1);
+    CHECK(appendResult104.columnMoves.empty());
+    CHECK(appendResult11.columnMoves.empty());
 
-    // Drain must no-op on the already-canonical column.
-    table.ApplyPlacements(appendResult104.placements);
+    table.ApplyColumnMoves(appendResult11.columnMoves);
     REQUIRE(table.Layout().Columns().size() == 2);
     CHECK(table.Layout().Columns()[0].header == "body");
     CHECK(table.Layout().Columns()[1].header == "level");
@@ -3032,7 +3017,7 @@ TEST_CASE(
     "[log_table][append_batch][level][short_form]"
 )
 {
-    // Single-letter keys are accepted by `IsLogLevelKey` despite
+    // Single-letter keys are accepted by `IsLevelKeyName` despite
     // false-positive risk; the dict-content check is the safety net.
     // `l` with non-canonical values must stop at Enumeration.
     const MemoryLogFile testFile("level_short_form_safety_net.json");
@@ -3175,7 +3160,7 @@ TEST_CASE(
 
     // Batch 1: a single row -- enough to register the tracker but
     // one short of the streaming promote threshold. The key is
-    // chosen so `IsLogLevelKey` does NOT match, otherwise the
+    // chosen so `IsLevelKeyName` does NOT match, otherwise the
     // promote path routes to `Type::Level` and our assertion below
     // has to special-case it.
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"first"}, /*firstLineNumber*/ 1, 1, true));
@@ -3250,7 +3235,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::DemoteColumnFromEnum -- recordForBatch=false keeps the user-edit demote out of the batch vector",
+    "A demotion by a user type change is not reported by the next AppendBatch",
     "[log_table][demote][on_user_changed_column_type][regression]"
 )
 {
@@ -3274,16 +3259,16 @@ TEST_CASE(
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
 
     // The streaming detector left the demote vector clean.
-    CHECK(std::ranges::none_of(appendResult12.enumEvents, [](const EnumColumnEvent &event) {
-        return event.change == EnumColumnChange::Demoted;
+    CHECK(std::ranges::none_of(appendResult12.events, [](const ColumnEvent &event) {
+        return event.kind == ColumnEvent::Kind::EnumDemoted;
     }));
 
     // User picks Type::String -- `SetColumnType` runs the
     // demote walk but must NOT show up in the next batch result.
     table.SetColumnType(0, ColumnType::String, false);
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
-    CHECK(std::ranges::none_of(table.AppendBatch(RowBatch{}).enumEvents, [](const EnumColumnEvent &event) {
-        return event.change == EnumColumnChange::Demoted;
+    CHECK(std::ranges::none_of(table.AppendBatch(RowBatch{}).events, [](const ColumnEvent &event) {
+        return event.kind == ColumnEvent::Kind::EnumDemoted;
     }));
 }
 
@@ -3358,7 +3343,7 @@ TEST_CASE(
 {
     // Numeric branch of bug 4: after a pinned-String -> Auto-detect
     // flip on integer data, the rescan should fall through the
-    // `RouteNoStringBail` path (no strings observed, only Int64
+    // `TypeFromNonStringCounts` path (no strings observed, only Int64
     // slots) and resolve to `Type::Integer`. Exercising this branch
     // distinct from the enum-promote branch above prevents a
     // regression where someone reorders the decision ladder and
@@ -3652,4 +3637,50 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
     CHECK(table.GetFormattedValue(0, 0) == "2026-01-02 03:04:05.000");
 
     CHECK(table.SetColumnType(7, ColumnType::String, false) == ColumnType::Any);
+}
+
+TEST_CASE(
+    "LogTable::SetColumnType leaves a column in place when detection makes it a Level column",
+    "[log_table][set_column_type][level]"
+)
+{
+    const MemoryLogFile testFile("set_column_type_level.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *level : {"info", "warn", "error", "info"})
+    {
+        lines.push_back(MakeLine(
+            keys, *sourcePtr, {{"msg", std::string("hello")}, {"host", std::string("a")}, {"level", std::string(level)}}
+        ));
+    }
+    LogConfiguration cfg;
+    for (const char *key : {"msg", "host", "level"})
+    {
+        cfg.columns.push_back(
+            {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
+        );
+    }
+    LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), ColumnLayout(cfg.columns)
+    );
+
+    // Put the Level column last, away from the level slot.
+    const auto &columns = table.Layout().Columns();
+    const auto levelIt =
+        std::ranges::find_if(columns, [](const Column &column) { return column.keys.front() == "level"; });
+    REQUIRE(levelIt != columns.end());
+    REQUIRE(levelIt->type == ColumnType::Level);
+    table.MoveColumn(static_cast<size_t>(levelIt - columns.begin()), 2);
+    REQUIRE(table.Layout().Columns()[2].keys.front() == "level");
+
+    CHECK(table.SetColumnType(2, ColumnType::String, false) == ColumnType::String);
+    CHECK(table.SetColumnType(2, ColumnType::Any, true) == ColumnType::Level);
+
+    CHECK(table.Layout().Columns()[2].keys.front() == "level");
+    CHECK(table.FinishTypeDetection().columnMoves.empty());
+    CHECK(table.Layout().Columns()[2].keys.front() == "level");
 }
