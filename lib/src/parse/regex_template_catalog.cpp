@@ -3,6 +3,7 @@
 #include "loglib/core/error.hpp"
 #include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/internal/embedded_regex_templates.hpp"
+#include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
 #include "loglib/parse/internal/regex_probe.hpp"
@@ -38,9 +39,11 @@ std::vector<std::string> CollectProbeLines(std::string_view sample)
         cursor = probe.nextOffset;
         bytesScanned += probe.bytesConsumed;
         std::string_view lineView = probe.line;
-        if (firstLine && lineView.starts_with(UTF8_BOM))
+        // Some editors start a text file with a byte order mark. Anchors such as ^date in the built-in templates cannot
+        // match before it, so detection would refuse the file.
+        if (firstLine && lineView.starts_with(UTF8_BYTE_ORDER_MARK))
         {
-            lineView.remove_prefix(UTF8_BOM.size());
+            lineView.remove_prefix(UTF8_BYTE_ORDER_MARK.size());
         }
         firstLine = false;
         if (!lineView.empty())
@@ -123,16 +126,6 @@ RegexTemplate ParseEmbeddedOrThrow(const internal::EmbeddedRegexTemplate &entry)
     }
 }
 
-/**
- * The PCRE2 JIT compiler sets up global state on its first call without a lock, so two threads must not compile
- * patterns together. This mutex guards that set-up and holds no library state.
- */
-std::mutex &CompileMutex()
-{
-    static std::mutex mutex;
-    return mutex;
-}
-
 struct CompiledProbe
 {
     const RegexTemplate *source = nullptr;
@@ -149,14 +142,16 @@ struct RegexTemplateCatalog::Data
     /** One slug per built-in template. */
     std::vector<std::string> slugs;
 
-    /** The compiled patterns of the templates that take part in detection, in probe order. Built on first use. */
+    /**
+     * The compiled patterns of the templates that take part in detection, in probe order. Built on first use, once,
+     * even when several threads detect at the same time. PCRE2 keeps no global state, so this needs no other lock.
+     */
     mutable std::once_flag probesOnce;
     mutable std::vector<CompiledProbe> probes;
 
     [[nodiscard]] const std::vector<CompiledProbe> &Probes() const
     {
         std::call_once(probesOnce, [this] {
-            const std::scoped_lock compileLock(CompileMutex());
             probes.reserve(templates.size());
             for (const RegexTemplate &tmpl : templates)
             {

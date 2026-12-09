@@ -38,17 +38,15 @@ namespace
 
 constexpr size_t INITIAL_FIELD_CAPACITY = 16;
 
-constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
-
 using internal::CsvCell;
 using internal::TokenizeCsvLine;
 
 /** Removes a UTF-8 byte order mark from the start of the text. */
 std::string_view StripBom(std::string_view sv) noexcept
 {
-    if (sv.starts_with(UTF8_BOM))
+    if (sv.starts_with(internal::UTF8_BYTE_ORDER_MARK))
     {
-        sv.remove_prefix(UTF8_BOM.size());
+        sv.remove_prefix(internal::UTF8_BYTE_ORDER_MARK.size());
     }
     return sv;
 }

@@ -25,13 +25,6 @@ namespace loglib::internal
 {
 
 /**
- * @brief The UTF-8 byte order mark. Some editors put it at the start of a text file. With the mark in place, anchors
- * such as ^date in the built-in templates cannot match at the first byte, and detection would refuse the file. It is
- * removed from the first probe line only.
- */
-inline constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
-
-/**
  * @brief The limits on PCRE2 backtracking that apply to every match.
  *
  * The defaults of 10 million are too generous for patterns from users. A pattern such as .*.*.* on a long line could
