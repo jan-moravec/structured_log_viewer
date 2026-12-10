@@ -151,7 +151,7 @@ Each of the ten items below either closes a competitor-gap reviewers and first-t
 - Logfmt folds indented lines into the previous record's last source-order key by default. `LogfmtParser(false)` restores the old row-per-line behavior.
 - JSON Lines and CSV remain line-framed and never emit `Continue`.
 
-Blank lines join a record only when followed by another continuation; trailing and between-record blanks remain separators. A run of continuations before any header produces one summarized orphan error.
+Blank lines join a record only when followed by another continuation; trailing and between-record blanks remain separators. Continuation lines that cannot be kept are reported as one error per run of lines with the same cause, from the first to the last of them: orphaned before any header, or dropped because the target field is missing or is not text.
 
 **Copy and details.** A single-row **Edit → Copy** preserves the joined text. Multi-row copy escapes backslashes plus embedded CR/LF so every selected record occupies one clipboard line. Record Details receives the same joined raw text.
 
