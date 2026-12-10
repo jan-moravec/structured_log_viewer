@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -130,14 +131,12 @@ ParseError Error(size_t firstLine, size_t lastLine, std::string message)
     return ParseError{.firstLine = firstLine, .lastLine = lastLine, .message = std::move(message)};
 }
 
-std::string Missing()
-{
-    return "target field is not present in the record";
-}
+constexpr std::string_view MISSING = "target field is not present in the record";
+constexpr std::string_view NOT_TEXT = "target field is not a string";
 
-std::string NotText()
+std::string Dropped(std::string_view prefix, std::string_view reason)
 {
-    return "target field is not a string";
+    return std::string(prefix).append(reason).append(".");
 }
 
 } // namespace
@@ -165,27 +164,27 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
          .expected = {Error(1, 1, "1 orphaned continuation line dropped.")}},
         {.name = "a missing target drops the lines",
          .lines = {HeaderMissing, Continuation, Continuation, EndOfInput},
-         .expected = {Error(2, 3, "2 continuation lines dropped: " + Missing() + ".")}},
+         .expected = {Error(2, 3, Dropped("2 continuation lines dropped: ", MISSING))}},
         {.name = "a number target drops the lines, blank lines inside the run do not count",
          .lines = {HeaderNumber, Continuation, Blank, Continuation, HeaderText, EndOfInput},
-         .expected = {Error(2, 4, "2 continuation lines dropped: " + NotText() + ".")}},
+         .expected = {Error(2, 4, Dropped("2 continuation lines dropped: ", NOT_TEXT))}},
         {.name = "a format without a target drops the lines as missing, not as orphans",
          .lines = {HeaderNoTarget, Continuation, Continuation, HeaderText, EndOfInput},
-         .expected = {Error(2, 3, "2 continuation lines dropped: " + Missing() + ".")}},
+         .expected = {Error(2, 3, Dropped("2 continuation lines dropped: ", MISSING))}},
         {.name = "the byte limit drops the lines that do not fit",
          .lines = {HeaderText, Continuation, Continuation, Continuation, Continuation, Continuation, EndOfInput},
          .maxRecordBytes = 20,
          .expected = {Error(4, 6, "3 continuation lines dropped: the record reached the 20-byte limit.")}},
         {.name = "a header ends a run",
          .lines = {HeaderNumber, Continuation, HeaderText, Continuation, EndOfInput},
-         .expected = {Error(2, 2, "1 continuation line dropped: " + NotText() + ".")}},
+         .expected = {Error(2, 2, Dropped("1 continuation line dropped: ", NOT_TEXT))}},
         {.name = "a decode error ends a run, and the lines after it are a new run",
          .lines = {HeaderNumber, Continuation, Continuation, DecodeError, Continuation, EndOfInput},
          .expected =
              {
-                 Error(2, 3, "2 continuation lines dropped: " + NotText() + "."),
+                 Error(2, 3, Dropped("2 continuation lines dropped: ", NOT_TEXT)),
                  Error(4, 4, "decode error"),
-                 Error(5, 5, "1 continuation line dropped: " + NotText() + "."),
+                 Error(5, 5, Dropped("1 continuation line dropped: ", NOT_TEXT)),
              }},
         {.name = "a skipped line ends an orphan run",
          .lines = {Continuation, Skipped, Continuation, EndOfInput},
@@ -201,7 +200,7 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
          .lines = {HeaderNumber, Continuation, Seal, Continuation, Continuation, EndOfInput},
          .expected =
              {
-                 Error(2, 2, "1 continuation line dropped: " + NotText() + "."),
+                 Error(2, 2, Dropped("1 continuation line dropped: ", NOT_TEXT)),
                  Error(4, 5, "2 orphaned continuation lines dropped."),
              }},
         {.name = "errors come in the order of their first line",
@@ -211,7 +210,7 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
              Error(2, 2, "decode error"),
              Error(3, 3, "1 orphaned continuation line dropped."),
              Error(4, 4, "decode error"),
-             Error(7, 7, "1 continuation line dropped: " + NotText() + "."),
+             Error(7, 7, Dropped("1 continuation line dropped: ", NOT_TEXT)),
          }},
     };
 
