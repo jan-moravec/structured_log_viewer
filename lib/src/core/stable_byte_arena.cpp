@@ -56,23 +56,6 @@ uint64_t StableByteArena::Append(std::string_view bytes)
     return offset;
 }
 
-bool StableByteArena::TryExtend(uint64_t offset, uint64_t length, std::string_view bytes)
-{
-    const std::scoped_lock lock(mWriteLock);
-    if (offset + length != mTail || bytes.size() > mBlockEnd - mTail)
-    {
-        return false;
-    }
-    if (!bytes.empty())
-    {
-        std::memcpy(mTailBytes, bytes.data(), bytes.size());
-        mTailBytes += bytes.size();
-        mTail += bytes.size();
-        mPublishedEnd.store(mTail, std::memory_order_release);
-    }
-    return true;
-}
-
 std::string_view StableByteArena::View(uint64_t offset, uint64_t length) const noexcept
 {
     if (length == 0 || offset > mPublishedEnd.load(std::memory_order_acquire) ||

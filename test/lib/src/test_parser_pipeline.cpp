@@ -28,6 +28,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -50,13 +51,15 @@ namespace
 /**
  * A small decoder that tests the shared drivers without a real format. Each line is one record of space-separated
  * key=value fields. A line that starts with an exclamation mark is a parse error, which covers per-line errors without
- * a syntax-error fixture. With multiline set, an indented line continues the last field of the previous record.
+ * a syntax-error fixture. With multiline set, an indented line continues the last field of the previous record. With
+ * targetless set, indented lines are continuation lines but the format names no field for them. A line that starts with
+ * "throw" makes the decoder throw.
  */
 class KeyValueLineDecoder
 {
 public:
-    explicit KeyValueLineDecoder(bool multiline)
-        : mMultiline(multiline)
+    explicit KeyValueLineDecoder(bool multiline, bool targetless = false)
+        : mMultiline(multiline), mTargetless(targetless)
     {
     }
 
@@ -68,6 +71,10 @@ public:
     )
     {
         out.clear();
+        if (line.starts_with("throw"))
+        {
+            throw std::runtime_error("decoder failure");
+        }
         if (mMultiline && (line.front() == ' ' || line.front() == '\t'))
         {
             return loglib::internal::LineDecodeResult::Continue;
@@ -138,11 +145,12 @@ public:
 
     [[nodiscard]] loglib::KeyId ContinuationTarget() const noexcept
     {
-        return mMultiline ? mContinuationTarget : loglib::INVALID_KEY_ID;
+        return mMultiline && !mTargetless ? mContinuationTarget : loglib::INVALID_KEY_ID;
     }
 
 private:
     bool mMultiline;
+    bool mTargetless;
     loglib::KeyId mContinuationTarget = loglib::INVALID_KEY_ID;
 };
 
@@ -164,6 +172,17 @@ public:
     {
         loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
             return KeyValueLineDecoder(true);
+        });
+    }
+};
+
+class TargetlessKeyValueLineParser
+{
+public:
+    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
+    {
+        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
+            return KeyValueLineDecoder(true, true);
         });
     }
 };
@@ -586,7 +605,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[mo
 }
 
 TEST_CASE(
-    "Mock parser (multiline): cross-batch continuation splices into held tail record",
+    "Mock parser (multiline): a continuation line in the next batch joins the open record",
     "[mock_parser][multiline][cross_batch]"
 )
 {
@@ -824,4 +843,255 @@ TEST_CASE("Static pipeline limits its own threads and not the process", "[mock_p
     CHECK(sink.outsideConcurrency == oneapi::tbb::info::default_concurrency());
     // The parse sets no process-wide limit, so other TBB users keep the parallelism they had before it.
     CHECK(sink.outsideParallelism == parallelismBefore);
+}
+
+namespace
+{
+
+/** The text of the msg field of every row the sink got, in order. */
+std::vector<std::string> MessagesOf(CollectingSink &sink)
+{
+    std::vector<std::string> messages;
+    for (const RowBatch &batch : sink.batches)
+    {
+        for (const LogLine &line : batch.lines)
+        {
+            const LogValue value = test_common::ValueByName(line, sink.Keys(), "msg");
+            messages.push_back(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : "");
+        }
+    }
+    return messages;
+}
+
+std::vector<loglib::ParseError> ErrorsOf(const CollectingSink &sink)
+{
+    std::vector<loglib::ParseError> errors;
+    for (const RowBatch &batch : sink.batches)
+    {
+        errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
+    }
+    return errors;
+}
+
+std::vector<loglib::MultiLineRecordSpan> SpansOf(const CollectingSink &sink)
+{
+    std::vector<loglib::MultiLineRecordSpan> spans;
+    for (const RowBatch &batch : sink.batches)
+    {
+        spans.insert(spans.end(), batch.multiLineSpans.begin(), batch.multiLineSpans.end());
+    }
+    return spans;
+}
+
+} // namespace
+
+TEST_CASE(
+    "Mock parser (multiline): a record carried over many single-line batches keeps all its lines",
+    "[mock_parser][multiline][cross_batch]"
+)
+{
+    std::string content = "level=info msg=first\n";
+    std::string expected = "first";
+    for (int i = 0; i < 40; ++i)
+    {
+        content += "\tframe " + std::to_string(i) + "\n";
+        expected += "\n\tframe " + std::to_string(i);
+    }
+    content += "level=warn msg=second\n";
+    const TempTextFile fixture(content, "test_kv_carry_many.log");
+
+    for (const unsigned threads : {1U, 4U})
+    {
+        loglib::ParserOptions options;
+        options.threads = threads;
+        options.batchSizeBytes = 1;
+
+        CollectingSink sink;
+        FileLineSource source(fixture.Path());
+        MultilineKeyValueLineParser::Parse(source, sink, options);
+
+        REQUIRE_FALSE(sink.cancelled);
+        const std::vector<std::string> messages = MessagesOf(sink);
+        REQUIRE(messages.size() == 2);
+        CHECK(messages[0] == expected);
+        CHECK(messages[1] == "second");
+        CHECK(ErrorsOf(sink).empty());
+        const auto spans = SpansOf(sink);
+        REQUIRE(spans.size() == 1);
+        CHECK(spans[0].headerLineId == 0);
+        CHECK(spans[0].lastLineId == 40);
+    }
+}
+
+TEST_CASE(
+    "Mock parser (multiline): a time key found by name is converted on a carried record",
+    "[mock_parser][multiline][cross_batch][timestamp]"
+)
+{
+    InitializeTimezoneData();
+    const std::string content = "ts=2024-01-15T10:00:00Z level=info msg=first\n\tframe A\n\tframe B\n"
+                                "ts=2024-01-15T10:00:01Z level=info msg=second\n\tframe C\n";
+    const TempTextFile fixture(content, "test_kv_carry_time.log");
+
+    for (const unsigned threads : {1U, 4U})
+    {
+        loglib::ParserOptions options;
+        options.threads = threads;
+        options.batchSizeBytes = 1;
+
+        CollectingSink sink;
+        FileLineSource source(fixture.Path());
+        MultilineKeyValueLineParser::Parse(source, sink, options);
+
+        size_t rows = 0;
+        for (const RowBatch &batch : sink.batches)
+        {
+            for (const LogLine &line : batch.lines)
+            {
+                ++rows;
+                CHECK(std::holds_alternative<loglib::TimeStamp>(test_common::ValueByName(line, sink.Keys(), "ts")));
+            }
+        }
+        CHECK(rows == 2);
+        const std::vector<std::string> messages = MessagesOf(sink);
+        REQUIRE(messages.size() == 2);
+        CHECK(messages[0] == "first\n\tframe A\n\tframe B");
+        CHECK(messages[1] == "second\n\tframe C");
+    }
+}
+
+TEST_CASE(
+    "Mock parser (multiline): an orphan run that crosses batch edges is one error", "[mock_parser][multiline][orphan]"
+)
+{
+    const TempTextFile fixture(
+        "\torphan 1\n\n\torphan 2\n\torphan 3\nlevel=info msg=real\n", "test_kv_orphan_run_edges.log"
+    );
+    for (const size_t batchBytes : {size_t{1}, size_t{12}, size_t{0}})
+    {
+        loglib::ParserOptions options;
+        options.threads = 2;
+        options.batchSizeBytes = batchBytes;
+
+        CollectingSink sink;
+        FileLineSource source(fixture.Path());
+        MultilineKeyValueLineParser::Parse(source, sink, options);
+
+        const auto errors = ErrorsOf(sink);
+        INFO("batch bytes " << batchBytes);
+        REQUIRE(errors.size() == 1);
+        CHECK(errors[0].firstLine == 1);
+        CHECK(errors[0].lastLine == 4);
+        CHECK(errors[0].message == "3 orphaned continuation lines dropped.");
+        CHECK(MessagesOf(sink) == std::vector<std::string>{"real"});
+    }
+}
+
+TEST_CASE(
+    "Mock parser (multiline): a dropped run that crosses batch edges is one error",
+    "[mock_parser][multiline][cross_batch]"
+)
+{
+    const TempTextFile fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
+    for (const size_t batchBytes : {size_t{1}, size_t{5}, size_t{0}})
+    {
+        loglib::ParserOptions options;
+        options.threads = 2;
+        options.batchSizeBytes = batchBytes;
+
+        CollectingSink sink;
+        FileLineSource source(fixture.Path());
+        TargetlessKeyValueLineParser::Parse(source, sink, options);
+
+        const auto errors = ErrorsOf(sink);
+        INFO("batch bytes " << batchBytes);
+        REQUIRE(errors.size() == 2);
+        CHECK(errors[0].firstLine == 2);
+        CHECK(errors[0].lastLine == 4);
+        CHECK(errors[0].message == "3 continuation lines dropped: target field is not present in the record.");
+        CHECK(errors[1].firstLine == 6);
+        CHECK(errors[1].lastLine == 6);
+        CHECK(errors[1].message == "1 continuation line dropped: target field is not present in the record.");
+    }
+}
+
+TEST_CASE(
+    "Mock parser (multiline): a stop while a record is carried reports a complete prefix",
+    "[mock_parser][multiline][cross_batch][cancellation]"
+)
+{
+    std::string content;
+    for (int i = 0; i < 2500; ++i)
+    {
+        content += "index=" + std::to_string(i) + "\n";
+    }
+    std::string frames;
+    content += "level=info msg=tail\n";
+    for (int i = 0; i < 3000; ++i)
+    {
+        content += "\tframe " + std::to_string(i) + "\n";
+        frames += "\n\tframe " + std::to_string(i);
+    }
+    const TempTextFile fixture(content, "test_kv_carry_stop.log");
+
+    struct StoppingSink : CollectingSink
+    {
+        loglib::StopSource stop;
+        void OnBatch(RowBatch batch) override
+        {
+            CollectingSink::OnBatch(std::move(batch));
+            stop.RequestStop();
+        }
+    };
+
+    loglib::ParserOptions options;
+    options.threads = 2;
+    options.batchSizeBytes = 64;
+    StoppingSink sink;
+    options.stopToken = sink.stop.GetToken();
+    FileLineSource source(fixture.Path());
+    MultilineKeyValueLineParser::Parse(source, sink, options);
+
+    CHECK(sink.finishedCount == 1);
+    // Whatever was read of the last record is delivered as one row, with an unbroken run of its continuation lines.
+    for (const std::string &message : MessagesOf(sink))
+    {
+        if (message.starts_with("tail"))
+        {
+            REQUIRE(message.size() >= 4);
+            const std::string_view rest = std::string_view(message).substr(4);
+            CHECK(std::string_view(frames).starts_with(rest));
+        }
+    }
+}
+
+TEST_CASE(
+    "Mock parser (multiline): an exception in a later batch still delivers a complete carried record",
+    "[mock_parser][multiline][cross_batch]"
+)
+{
+    const TempTextFile fixture(
+        "level=info msg=first\n\tframe A\n\tframe B\nthrow now\nlevel=info msg=never\n", "test_kv_carry_throw.log"
+    );
+    loglib::ParserOptions options;
+    options.threads = 1;
+    options.batchSizeBytes = 1;
+
+    CollectingSink sink;
+    FileLineSource source(fixture.Path());
+    CHECK_THROWS_AS(MultilineKeyValueLineParser::Parse(source, sink, options), std::runtime_error);
+
+    CHECK(sink.finishedCount == 1);
+    bool failureReported = false;
+    for (const loglib::ParseError &error : ErrorsOf(sink))
+    {
+        failureReported = failureReported || error.message.contains("decoder failure");
+    }
+    CHECK(failureReported);
+    // A row for the record, if one was delivered, holds the header and a prefix of its continuation lines.
+    const std::string full = "first\n\tframe A\n\tframe B";
+    for (const std::string &message : MessagesOf(sink))
+    {
+        CHECK(std::string_view(full).starts_with(message));
+    }
 }

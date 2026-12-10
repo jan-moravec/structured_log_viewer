@@ -309,4 +309,55 @@ void RecordAssembler::Close(std::vector<CompactLogValue> &valuesOut)
     mHeaderWithoutTarget = false;
 }
 
+void RecordAssembler::Detach(State &state)
+{
+    state.open = mOpen;
+    state.headerWithoutTarget = mHeaderWithoutTarget;
+    state.target = mTarget;
+    state.firstLine = mFirstLine;
+    state.lastLine = mLastLine;
+    state.pendingBlanks = mPendingBlanks;
+    state.runCause = mRun.cause;
+    state.runFirstLine = mRun.firstLine;
+    state.runLastLine = mRun.lastLine;
+    state.runLines = mRun.lines;
+    state.values.clear();
+    state.values.swap(mValues);
+    state.continuation.clear();
+    state.continuation.swap(mContinuation);
+
+    mRun = Run{};
+    mOpen = false;
+    mHeaderWithoutTarget = false;
+    mByteLimitReached = false;
+    mStatusKnown = false;
+    mPendingBlanks = 0;
+    mRawText.clear();
+}
+
+void RecordAssembler::Adopt(State &&state, size_t lineOffset)
+{
+    mOpen = state.open;
+    mHeaderWithoutTarget = state.headerWithoutTarget;
+    mByteLimitReached = false;
+    mStatusKnown = false;
+    mTarget = state.target;
+    mFirstLine = state.firstLine + lineOffset;
+    mLastLine = state.lastLine + lineOffset;
+    mPendingBlanks = state.pendingBlanks;
+    mRun = Run{};
+    if (state.runLines != 0)
+    {
+        mRun = Run{
+            .cause = state.runCause,
+            .firstLine = state.runFirstLine + lineOffset,
+            .lastLine = state.runLastLine + lineOffset,
+            .lines = state.runLines,
+        };
+    }
+    mValues = std::move(state.values);
+    mContinuation = std::move(state.continuation);
+    mRawText.clear();
+}
+
 } // namespace loglib::internal

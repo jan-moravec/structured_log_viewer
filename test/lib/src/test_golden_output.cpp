@@ -50,16 +50,6 @@ struct GoldenCase
     std::vector<std::string> timeKeys;
 };
 
-/**
- * Cases whose file output changes when a batch holds a single line: a record held across a batch edge reports its
- * dropped continuation differently from one inside a batch. They run with batches of at least 64 bytes.
- */
-bool NeedsLargeBatches(const std::string &name)
-{
-    return name == "logfmt_orphan_after_error" || name == "logfmt_continuation_targets" ||
-           name == "regex_optional_last_group" || name == "logfmt_dropped_run_with_blank";
-}
-
 /** The input made of count blocks, each built from its index. */
 std::string Repeat(int count, const std::function<std::string(int)> &block)
 {
@@ -460,10 +450,6 @@ TEST_CASE("Parsers report the same output as the golden files through the file p
         for (const std::size_t batchBytes :
              {std::size_t{1}, std::size_t{7}, std::size_t{64}, std::size_t{4096}, std::size_t{0}})
         {
-            if (batchBytes != 0 && batchBytes < 64 && NeedsLargeBatches(testCase.name))
-            {
-                continue;
-            }
             for (const unsigned threads : {1U, 2U, 8U})
             {
                 const std::string dump = test_support::DumpFileParse(

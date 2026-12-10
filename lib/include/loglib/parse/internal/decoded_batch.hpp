@@ -3,7 +3,7 @@
  *
  * The pipeline cuts the file into line-aligned byte ranges, and a worker decodes each range into a DecodedBatch: the
  * rows, their errors and line offsets, and the facts the delivery stage needs to put the batches back in file order,
- * such as continuation text at the start of the batch and whether the last record is still open. This header defines
+ * such as the lines before the first header and the record that is still open at the end. This header defines
  * these types and the function that cuts the file into ranges.
  *
  * This is part of the parse module.
@@ -14,6 +14,7 @@
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_line.hpp"
 #include "loglib/core/row_batch.hpp"
+#include "loglib/parse/internal/record_assembler.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -63,58 +64,50 @@ struct DecodedBatch
      */
     size_t totalLineCount = 0;
     /**
-     * @brief Continuation text at the start of the batch, separated by newlines. The delivery stage adds it to the
-     * record held from the previous batch.
+     * @brief A line before the first header of the batch, which the worker cannot judge because the record of the
+     * previous batch may still be open.
      */
-    std::string leadingContinuationBytes;
-    /**
-     * @brief The number of physical lines up to the last leading continuation, counting blank lines before or between
-     * them but not blank lines between the last continuation and the next header.
-     */
-    size_t leadingContinuationLineCount = 0;
-    /**
-     * @brief A run of continuation lines before the first header of the batch, counted inside the batch.
-     *
-     * The batch cannot know whether the record from the previous batch takes these lines or they are orphaned. The
-     * delivery stage decides, and for orphans it joins a run that began in the previous batch with the first run of
-     * this one. Blank lines inside a run are not counted in lines.
-     */
-    struct LeadingRun
+    struct LeadingEvent
     {
-        size_t firstLine = 0;
-        size_t lastLine = 0;
-        size_t lines = 0;
-        /** True when a line that is not a continuation or blank follows the run inside the batch. */
-        bool endedInBatch = false;
+        enum class Kind : uint8_t
+        {
+            /** count blank lines, the first of them at line. */
+            Blank,
+            /** A continuation line whose text is count bytes at offset in the file. */
+            Continuation,
+            /** A line the decoder rejected, with its message. */
+            Error,
+            /** A line the decoder skipped. */
+            Skip,
+        };
+        Kind kind = Kind::Blank;
+        /** The line, counted inside the batch. */
+        size_t line = 0;
+        size_t count = 0;
+        uint64_t offset = 0;
+        std::string message;
     };
-    std::vector<LeadingRun> leadingRuns;
+    /** @brief The lines before the first header, in order. The delivery stage replays them into its assembler. */
+    std::vector<LeadingEvent> leadingEvents;
+    /** @brief True when the batch holds a header. Without one, the record of the previous batch stays open. */
+    bool hasHeader = false;
     /**
-     * @brief True when a line that is neither a continuation nor blank comes before the first leading run, or before
-     * the first header when there is no run. An orphan run left open by the previous batch ends there.
+     * @brief The record that is open at the end of the batch, with its pending blank lines and the run of dropped
+     * lines, counted inside the batch. Only valid when hasHeader is set. The delivery stage takes it over, seals the
+     * record when a later header arrives, and seals it at the end of the file.
      */
-    bool endsOpenOrphanRun = false;
-    /** @brief True when the delivery stage must hold the last record, because the next batch may continue it. */
-    bool lastRecordOpenForContinuation = false;
-    /** @brief The string field of the held record that continuation text is added to. */
-    KeyId continuationTargetKeyId = INVALID_KEY_ID;
+    RecordAssembler::State openRecord;
     /**
-     * @brief The line, counted inside the batch, where the held record's content ends. Only valid when
-     * lastRecordOpenForContinuation is set.
+     * @brief The strings of the open record. Its OwnedString values refer to this buffer and not to
+     * ownedStringsArena, because the delivery stage moves that arena into the source.
      */
-    size_t tailRecordLastPhysicalLine = 0;
-    /** @brief The line, counted inside the batch, where the held record starts. */
-    size_t tailRecordHeaderPhysicalLine = 0;
+    std::string openRecordBytes;
 
     /**
-     * @brief The line ranges of multi-line records that are complete inside this batch, counted inside the batch.
-     * The delivery stage turns them into absolute line numbers.
+     * @brief The line ranges of multi-line records that are complete inside this batch, counted inside the batch. The
+     * delivery stage turns them into absolute line numbers.
      */
-    struct MultiLineSpan
-    {
-        size_t headerPhysicalLine = 0;
-        size_t lastPhysicalLine = 0;
-    };
-    std::vector<MultiLineSpan> completedMultiLineSpans;
+    std::vector<MultiLineRecordSpan> completedMultiLineSpans;
 };
 
 /** @brief One line-aligned slice of the mapped file handed from the pipeline to a worker. */

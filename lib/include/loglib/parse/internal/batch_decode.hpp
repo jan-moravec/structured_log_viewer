@@ -37,13 +37,13 @@ namespace loglib::internal
 /**
  * @brief Decodes the lines of one batch into rows, errors, line offsets and the facts the delivery stage needs.
  *
- * Line numbers are counted from 1 inside the batch, and the delivery stage shifts them to file positions. A record that
- * continues over several lines becomes one row, and RecordAssembler applies the continuation rules from the first
- * header of the batch on. A record that is still open at the end of the batch is the last row, and the batch says so,
- * because the next batch may continue it.
+ * Line numbers are counted from 1 inside the batch, and the delivery stage shifts them to file positions. From the
+ * first header of the batch on, RecordAssembler applies the continuation rules, and a record that continues over
+ * several lines becomes one row. The record that is still open at the end is not made into a row: the batch hands it
+ * over, with its own copy of its strings, because the next batch may continue it.
  *
  * Before the first header the batch cannot tell whether a continuation line joins the record of the previous batch or
- * is orphaned. It returns those lines as text, with their runs, for the delivery stage to decide.
+ * is orphaned. It records those lines as events, in order, for the delivery stage to replay.
  */
 template <LineDecoder Decoder>
 void DecodeBatch(
@@ -92,8 +92,6 @@ void DecodeBatch(
     // once.
     RecordAssembler assembler(parsed.errors);
     bool anyRecord = false;
-    // Blank lines before the first record of the batch join the continuation text that follows them.
-    size_t pendingLeadingBlanks = 0;
 
     // Turns decoded values into the next row of the batch and converts its time columns.
     const auto addRow = [&](const std::vector<CompactLogValue> &rowValues, size_t headerLine) {
@@ -105,61 +103,26 @@ void DecodeBatch(
     };
 
     // Joins the continuation text of the open record, makes its row and records its span when it covers several lines.
-    const auto sealRecord = [&](bool isBatchTail) {
-        if (!assembler.IsOpen())
-        {
-            return;
-        }
+    const auto sealRecord = [&] {
         assembler.JoinContinuation(parsed.ownedStringsArena, mappedFile);
         const size_t headerLine = assembler.FirstLine();
         const size_t lastLine = assembler.LastLine();
-        const KeyId target = assembler.Target();
         assembler.Close(sealedValues);
         addRow(sealedValues, headerLine);
-        if (isBatchTail)
-        {
-            parsed.lastRecordOpenForContinuation = true;
-            parsed.continuationTargetKeyId = target;
-            parsed.tailRecordHeaderPhysicalLine = headerLine - 1;
-            parsed.tailRecordLastPhysicalLine = lastLine - 1;
-        }
-        else if (lastLine > headerLine)
+        if (lastLine > headerLine)
         {
             parsed.completedMultiLineSpans.push_back(
-                DecodedBatch::MultiLineSpan{.headerPhysicalLine = headerLine - 1, .lastPhysicalLine = lastLine - 1}
+                MultiLineRecordSpan{.headerLineId = headerLine - 1, .lastLineId = lastLine - 1}
             );
         }
         sealedValues.clear();
     };
 
-    // A line that is neither a continuation nor blank ends the runs of continuation lines that are dropped.
-    const auto endRuns = [&] {
-        if (anyRecord)
-        {
-            assembler.EndRun();
-        }
-        else if (parsed.leadingRuns.empty())
-        {
-            parsed.endsOpenOrphanRun = true;
-        }
-        else
-        {
-            parsed.leadingRuns.back().endedInBatch = true;
-        }
-    };
-
-    // Adds a continuation line before the first header to its run, which starts a new run after a line that ended the
-    // last one.
-    const auto addLeadingContinuation = [&] {
-        if (parsed.leadingRuns.empty() || parsed.leadingRuns.back().endedInBatch)
-        {
-            parsed.leadingRuns.push_back(
-                DecodedBatch::LeadingRun{.firstLine = relativeLineNumber, .lastLine = relativeLineNumber, .lines = 1}
-            );
-            return;
-        }
-        parsed.leadingRuns.back().lastLine = relativeLineNumber;
-        ++parsed.leadingRuns.back().lines;
+    // Notes a line before the first header. Blank lines next to each other are one event.
+    const auto addLeadingEvent = [&](DecodedBatch::LeadingEvent::Kind kind, size_t count, uint64_t offset) {
+        parsed.leadingEvents.push_back(
+            DecodedBatch::LeadingEvent{.kind = kind, .line = relativeLineNumber, .count = count, .offset = offset}
+        );
     };
 
     while (cursor < end)
@@ -191,13 +154,21 @@ void DecodeBatch(
 
         if (line.empty())
         {
-            if (!anyRecord)
+            if (anyRecord)
             {
-                ++pendingLeadingBlanks;
+                assembler.AddBlank();
+            }
+            else if (
+                !parsed.leadingEvents.empty() &&
+                parsed.leadingEvents.back().kind == DecodedBatch::LeadingEvent::Kind::Blank &&
+                parsed.leadingEvents.back().line + parsed.leadingEvents.back().count == relativeLineNumber
+            )
+            {
+                ++parsed.leadingEvents.back().count;
             }
             else
             {
-                assembler.AddBlank();
+                addLeadingEvent(DecodedBatch::LeadingEvent::Kind::Blank, 1, 0);
             }
             ++relativeLineNumber;
             continue;
@@ -208,15 +179,30 @@ void DecodeBatch(
 
         if (result == LineDecodeResult::Error)
         {
-            endRuns();
-            parsed.errors.push_back(
-                ParseError{.firstLine = relativeLineNumber, .lastLine = relativeLineNumber, .message = lineError}
-            );
+            if (anyRecord)
+            {
+                assembler.EndRun();
+                parsed.errors.push_back(
+                    ParseError{.firstLine = relativeLineNumber, .lastLine = relativeLineNumber, .message = lineError}
+                );
+            }
+            else
+            {
+                addLeadingEvent(DecodedBatch::LeadingEvent::Kind::Error, 0, 0);
+                parsed.leadingEvents.back().message = lineError;
+            }
             lineError.clear();
         }
         else if (result == LineDecodeResult::Skip)
         {
-            endRuns();
+            if (anyRecord)
+            {
+                assembler.EndRun();
+            }
+            else
+            {
+                addLeadingEvent(DecodedBatch::LeadingEvent::Kind::Skip, 0, 0);
+            }
         }
         else if (result == LineDecodeResult::Continue)
         {
@@ -226,26 +212,19 @@ void DecodeBatch(
             }
             else
             {
-                // Include preceding blanks in the physical span of the record held from the previous batch.
-                parsed.leadingContinuationLineCount += pendingLeadingBlanks;
-                pendingLeadingBlanks = 0;
-                if (!parsed.leadingContinuationBytes.empty())
-                {
-                    parsed.leadingContinuationBytes.push_back('\n');
-                }
-                parsed.leadingContinuationBytes.append(line.data(), line.size());
-                ++parsed.leadingContinuationLineCount;
-                addLeadingContinuation();
+                addLeadingEvent(
+                    DecodedBatch::LeadingEvent::Kind::Continuation,
+                    line.size(),
+                    static_cast<uint64_t>(line.data() - fileBegin)
+                );
             }
         }
         else if (result == LineDecodeResult::Emit)
         {
-            if (!anyRecord)
+            if (assembler.IsOpen())
             {
-                endRuns();
+                sealRecord();
             }
-            pendingLeadingBlanks = 0;
-            sealRecord(false);
             anyRecord = true;
             const KeyId target = decoder.ContinuationTarget();
             if (target == INVALID_KEY_ID)
@@ -264,8 +243,21 @@ void DecodeBatch(
     }
 
     parsed.totalLineCount = relativeLineNumber - 1;
-    sealRecord(true);
-    assembler.EndRun();
+    if (anyRecord)
+    {
+        parsed.hasHeader = true;
+        assembler.Detach(parsed.openRecord);
+        // The staging arena goes to the source, so the open record keeps its own copy of its strings.
+        for (CompactLogValue &value : parsed.openRecord.values)
+        {
+            if (value.tag == CompactTag::OwnedString)
+            {
+                const uint64_t offset = parsed.openRecordBytes.size();
+                parsed.openRecordBytes.append(parsed.ownedStringsArena, value.payload, value.aux);
+                value.payload = offset;
+            }
+        }
+    }
 }
 
 } // namespace loglib::internal
