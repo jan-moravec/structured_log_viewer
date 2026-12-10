@@ -1,8 +1,10 @@
 /**
  * @brief Line loop for parsing a live stream.
  *
- * The loop reads bytes from the producer, cuts them into lines, runs the format's decoder, folds continuation lines
- * into records and flushes batches to the sink on a timer. It is the live-stream counterpart of the static pipeline.
+ * The loop reads bytes from the producer and flushes batches to the sink on a timer. It is the live-stream counterpart
+ * of the static pipeline. Only the read loop and the call to the decoder of the format are templates. StreamLineCutter
+ * cuts the bytes into lines, and StreamRecordWriter folds continuation lines into records and builds the rows, so that
+ * code is compiled once and not once per format.
  *
  * This is part of the parse module.
  */
@@ -11,27 +13,19 @@
 #include "loglib/core/bytes_producer.hpp"
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/key_index.hpp"
-#include "loglib/core/log_line.hpp"
 #include "loglib/core/stop_token.hpp"
 #include "loglib/core/stream_line_source.hpp"
 #include "loglib/parse/internal/batch_coalescer.hpp"
 #include "loglib/parse/internal/line_decoder.hpp"
-#include "loglib/parse/internal/parse_runtime.hpp"
-#include "loglib/parse/internal/record_assembler.hpp"
+#include "loglib/parse/internal/stream_line_cutter.hpp"
+#include "loglib/parse/internal/stream_record_writer.hpp"
 #include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
-#include "loglib/time/internal/timestamp_promotion.hpp"
 
-#include <fmt/format.h>
-
-#include <algorithm>
-#include <cassert>
 #include <chrono>
 #include <cstddef>
-#include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -58,20 +52,11 @@ constexpr auto STREAMING_PENDING_RECORD_MAX_AGE = std::chrono::milliseconds(500)
 constexpr size_t STREAMING_READ_BUFFER_SIZE = 64 * 1024;
 
 /**
- * @brief Turns the string values that appear in the stored raw line into slices of it.
- *
- * A stream row keeps its raw line, so a value that is a substring of that line need not be stored a second time. Each
- * such OwnedString field becomes a Slice field that the stream source resolves against the raw line. Values that
- * are not in the line, such as decoded escapes or text added from continuation lines, stay owned, and ownedArena is
- * rebuilt to hold only those.
- */
-void SliceValuesOfRawLine(std::vector<CompactLogValue> &values, std::string &ownedArena, std::string_view rawLine);
-
-/**
  * @brief The body of RunStreamingParseLoop, after the sink was started. It may throw.
  *
  * nextLineNumber is the line counter. The caller reads it after a throw, to say how far the run got. declaredKeys are
- * the keys interned before the run, which the decoder never looks up.
+ * the keys interned before the run, which the decoder never looks up. Only the read loop and the decoder call are here.
+ * StreamLineCutter cuts the lines and StreamRecordWriter handles what each line means.
  */
 template <LineDecoder Decoder>
 void RunStreamingParseLoopBody(
@@ -86,358 +71,124 @@ void RunStreamingParseLoopBody(
     std::string readAhead
 )
 {
-    KeyIndex &keys = sink.Keys();
-
-    // Without a fixed reference time, every batch reads the clock again, so a stream that runs across New Year gives
-    // the rows after it the new year. The first row of a batch refreshes the reference time of the time columns.
-    const auto readClock = [&options] { return options.clock ? options.clock() : std::chrono::system_clock::now(); };
-    TimeConversion timeConversion = BuildTimeConversion(
-        keys, options.columns, declaredKeys, options.defaultSourceTimeZone, options.referenceTime.value_or(readClock())
-    );
-    std::vector<TimeColumnSpec> &timeColumns = timeConversion.specs;
-    const std::span<const TimeColumnSpec> timeColumnsSpan(timeColumns);
-    coalescer.SetConvertedTimeKeys(ConvertedTimeKeys(timeColumnsSpan));
-
+    StreamRecordWriter writer(source, sink.Keys(), options, coalescer, declaredKeys);
+    StreamLineCutter cutter(std::move(readAhead), options.maxLineBytes, StripsBom<Decoder>());
     const StopToken stopToken = options.stopToken;
-
-    WorkerScratch promoteScratch;
-    promoteScratch.EnsureTimeColumnCapacity(timeColumns.size());
-    promoteScratch.keyCache.autoTime.plan = &timeConversion.automatic;
-    // How many automatic time keys the coalescer was told about.
-    size_t announcedTimeKeys = 0;
-
-    // Bytes that an earlier stage, such as format detection, read from the producer already. They come before anything
-    // the producer delivers now.
-    std::string carry = std::move(readAhead);
     std::vector<char> readBuffer(STREAMING_READ_BUFFER_SIZE);
-    // Bytes of carry already searched for a newline.
-    size_t carrySearched = 0;
-    // Set while discarding the rest of a line past maxLineBytes.
-    bool skippingOversizedLine = false;
-    const size_t maxLineBytes = options.maxLineBytes;
 
     // Reused per line; the open record takes them when the line starts a record.
     std::vector<CompactLogValue> compactValues;
     std::string ownedArena;
     std::string lineError;
     LineContext context{
-        .keys = keys,
-        .keyCache = promoteScratch.keyCache,
+        .keys = sink.Keys(),
+        .keyCache = writer.KeyCache(),
         .ownedBytes = ownedArena,
         .stableBytes = std::span<const char>{},
         .bytesAfterLine = 0,
     };
 
-    // The record that is held back until the next header, the end of the stream or its age limit. The assembler holds
-    // its values and continuation text. The raw text and the owned strings are stored in the source when the record is
-    // committed, and the record can still change until then.
-    RecordAssembler assembler(/*keepRawText=*/true);
-    std::string recordRawText;
-    std::string recordOwnedBytes;
-    std::chrono::steady_clock::time_point recordOpenedAt;
-    bool sawFirstLine = false;
-
-    // Announces the keys the decoder met since the last call. This runs before every flush, so a batch always lists the
-    // keys of its rows. A key is recorded once for the whole stream, because the loop never starts a new key batch.
-    auto announceSeenKeys = [&] {
-        coalescer.AddSeenKeys(promoteScratch.keyCache.firstSeen);
-        promoteScratch.keyCache.firstSeen.clear();
-        const std::vector<KeyId> &timeKeys = promoteScratch.keyCache.autoTime.keyIds;
-        if (timeKeys.size() != announcedTimeKeys)
+    const auto handleLine = [&](const StreamLine &line) {
+        const size_t lineNumber = nextLineNumber++;
+        if (line.decodable.empty())
         {
-            coalescer.AddConvertedTimeKeys(timeKeys);
-            announcedTimeKeys = timeKeys.size();
-        }
-    };
-
-    // Summarize each consecutive orphan run as one error.
-    size_t orphanRunFirstLine = 0;
-    size_t orphanRunLastLine = 0;
-    auto flushOrphanRun = [&]() {
-        if (orphanRunFirstLine == 0)
-        {
+            writer.AddBlank();
             return;
         }
-        coalescer.Pending().errors.push_back(MakeOrphanedContinuationError(orphanRunFirstLine, orphanRunLastLine));
-        orphanRunFirstLine = 0;
-        orphanRunLastLine = 0;
-    };
-
-    auto commitPending = [&]() {
-        if (!assembler.IsOpen())
-        {
-            return;
-        }
-        const size_t startLineNumber = assembler.FirstLine();
-
-        if (!assembler.ContinuationText().empty())
-        {
-            const ContinuationSpliceOutcome outcome = assembler.JoinContinuation(recordOwnedBytes, std::string_view{});
-            if (outcome == ContinuationSpliceOutcome::Ok)
-            {
-                recordRawText.append(assembler.RawContinuationText());
-            }
-            else
-            {
-                // Defensive: buffered targets should already be valid.
-                const std::string_view reason = outcome == ContinuationSpliceOutcome::MissingTarget
-                                                    ? "target field is not present in the record"
-                                                    : "target field is not a string";
-                coalescer.Pending().errors.push_back(
-                    ParseError{
-                        .firstLine = startLineNumber,
-                        .lastLine = startLineNumber,
-                        .message = fmt::format("Continuation lines dropped: {}.", reason),
-                    }
-                );
-            }
-        }
-        // Trailing blanks remain between-record separators.
-        const size_t dropped = assembler.DroppedContinuationLines();
-        if (dropped > 0)
-        {
-            coalescer.Pending().errors.push_back(
-                ParseError{
-                    .firstLine = startLineNumber,
-                    .lastLine = startLineNumber,
-                    .message = fmt::format(
-                        "Continuation lines dropped ({} line{}): target field is not present in the record or is not "
-                        "a string.",
-                        dropped,
-                        dropped == 1 ? "" : "s"
-                    ),
-                }
-            );
-        }
-
-        std::vector<CompactLogValue> recordValues;
-        assembler.Close(recordValues);
-
-        SliceValuesOfRawLine(recordValues, recordOwnedBytes, recordRawText);
-        const size_t lineId = source.AppendLine(std::move(recordRawText), std::move(recordOwnedBytes));
-        recordRawText.clear();
-        recordOwnedBytes.clear();
-        LogLine logLine(std::move(recordValues), source, lineId);
-        if (!options.referenceTime.has_value() && coalescer.Pending().lines.empty())
-        {
-            const auto now = readClock();
-            for (TimeColumnSpec &spec : timeColumns)
-            {
-                spec.referenceTime = now;
-            }
-            timeConversion.automatic.prototype.referenceTime = now;
-            for (TimeColumnSpec &spec : promoteScratch.keyCache.autoTime.specs)
-            {
-                spec.referenceTime = now;
-            }
-        }
-        // Promote only after all continuations have joined the record.
-        promoteScratch.PromoteTimestamps(logLine, timeColumnsSpan, std::string_view{});
-        coalescer.Prime(startLineNumber);
-        coalescer.Pending().lines.push_back(std::move(logLine));
-    };
-
-    auto processLine = [&](std::string_view line) {
-        std::string_view trimmed = line;
-        if (!trimmed.empty() && trimmed.back() == '\r')
-        {
-            trimmed.remove_suffix(1);
-        }
-        const size_t lineNumber = nextLineNumber;
-        ++nextLineNumber;
-
-        // The decoder sees the line without a byte order mark, while the stored raw text keeps it.
-        std::string_view decodable = trimmed;
-        if constexpr (StripsBom<Decoder>())
-        {
-            if (!sawFirstLine && decodable.starts_with(UTF8_BYTE_ORDER_MARK))
-            {
-                decodable.remove_prefix(UTF8_BYTE_ORDER_MARK.size());
-            }
-        }
-        sawFirstLine = true;
-
-        if (decodable.empty())
-        {
-            flushOrphanRun();
-            // Delay classifying blanks until another continuation arrives.
-            assembler.AddBlank();
-            return;
-        }
-
         ownedArena.clear();
-        const LineDecodeResult result = decoder.Decode(decodable, context, compactValues, lineError);
-        if (result == LineDecodeResult::Error)
+        switch (decoder.Decode(line.decodable, context, compactValues, lineError))
         {
-            flushOrphanRun();
-            coalescer.Pending().errors.push_back(
-                ParseError{.firstLine = lineNumber, .lastLine = lineNumber, .message = lineError}
-            );
+        case LineDecodeResult::Error:
+            writer.AddDecodeError(lineNumber, lineError);
+            return;
+        case LineDecodeResult::Skip:
+            writer.AddSkippedLine();
+            return;
+        case LineDecodeResult::Continue:
+            writer.AddContinuation(line.decodable, lineNumber);
+            return;
+        case LineDecodeResult::Emit:
+            writer.AddHeader(line.text, compactValues, ownedArena, lineNumber, decoder.ContinuationTarget());
             return;
         }
-        if (result == LineDecodeResult::Skip)
+        std::unreachable();
+    };
+
+    // Handles the complete lines that the cutter holds. Stopping skips the lines that are left.
+    const auto handleCutLines = [&] {
+        for (;;)
         {
-            flushOrphanRun();
-            return;
-        }
-        if (result == LineDecodeResult::Continue)
-        {
-            if (assembler.IsOpen())
+            StreamLine line;
+            switch (cutter.Next(line))
             {
-                flushOrphanRun();
-                assembler.AddContinuation(decodable, lineNumber, maxLineBytes);
-            }
-            else
-            {
-                if (orphanRunFirstLine == 0)
+            case CutStatus::Line:
+                handleLine(line);
+                if (stopToken.StopRequested())
                 {
-                    orphanRunFirstLine = lineNumber;
+                    return;
                 }
-                orphanRunLastLine = lineNumber;
-            }
-            return;
-        }
-        // Keep new result variants from silently falling through as Emit.
-        assert(result == LineDecodeResult::Emit);
-        if (result != LineDecodeResult::Emit)
-        {
-            std::unreachable();
-        }
-
-        // A new header seals the previous record.
-        flushOrphanRun();
-        commitPending();
-
-        recordRawText.assign(trimmed.data(), trimmed.size());
-        recordOwnedBytes = std::move(ownedArena);
-        ownedArena.clear();
-        recordOpenedAt = std::chrono::steady_clock::now();
-        assembler.Open(compactValues, lineNumber, decoder.ContinuationTarget());
-    };
-
-    // Emit complete lines already present in the unread bytes before waiting for more producer bytes.
-    auto scanCarry = [&]() {
-        if (skippingOversizedLine)
-        {
-            const size_t newline = carry.find('\n');
-            if (newline == std::string::npos)
-            {
-                carry.clear();
-                carrySearched = 0;
+                break;
+            case CutStatus::OversizedLine:
+                writer.AddOversizedLine(nextLineNumber++);
+                break;
+            case CutStatus::NeedMoreBytes:
                 return;
             }
-            carry.erase(0, newline + 1);
-            carrySearched = 0;
-            skippingOversizedLine = false;
         }
-        size_t scanStart = 0;
-        while (scanStart < carry.size())
-        {
-            const size_t newlineRel = carry.find('\n', std::max(scanStart, carrySearched));
-            if (newlineRel == std::string::npos)
-            {
-                break;
-            }
-            std::string_view line(carry.data() + scanStart, newlineRel - scanStart);
-            processLine(line);
-            scanStart = newlineRel + 1;
-            carrySearched = 0;
-
-            if (stopToken.StopRequested())
-            {
-                break;
-            }
-        }
-        if (scanStart > 0)
-        {
-            carry.erase(0, scanStart);
-        }
-        carrySearched = carry.size();
-        if (carry.size() > maxLineBytes)
-        {
-            flushOrphanRun();
-            coalescer.Pending().errors.push_back(
-                ParseError{
-                    .firstLine = nextLineNumber,
-                    .lastLine = nextLineNumber,
-                    .message = fmt::format("Line exceeds the {}-byte limit; dropped.", maxLineBytes),
-                }
-            );
-            ++nextLineNumber;
-            carry.clear();
-            carrySearched = 0;
-            skippingOversizedLine = true;
-        }
+    };
+    const auto flushDue = [&] {
+        writer.AnnounceSeenKeys();
+        coalescer.FlushIfDue(nextLineNumber - 1);
     };
 
     // If the producer or the sink fails, the record that is still open holds valid lines. Send it before the failure is
     // reported, so that those lines are not lost.
     try
     {
-        if (!carry.empty() && !stopToken.StopRequested())
+        // Lines already present in the bytes that an earlier stage read come before anything the producer delivers.
+        if (cutter.HasBytes() && !stopToken.StopRequested())
         {
-            scanCarry();
-            announceSeenKeys();
-            coalescer.FlushIfDue(nextLineNumber - 1);
+            handleCutLines();
+            flushDue();
         }
 
-        bool reachedEof = false;
-        while (!reachedEof)
+        bool reachedEnd = false;
+        while (!reachedEnd && !stopToken.StopRequested())
         {
-            if (stopToken.StopRequested())
-            {
-                break;
-            }
-
             const size_t read = producer.Read(std::span<char>(readBuffer.data(), readBuffer.size()));
             if (read != 0)
             {
-                carry.append(readBuffer.data(), read);
+                cutter.Append(readBuffer.data(), read);
+                handleCutLines();
+            }
+            else if (producer.IsClosed())
+            {
+                reachedEnd = true;
+                continue;
             }
             else
             {
-                if (producer.IsClosed())
-                {
-                    reachedEof = true;
-                }
-                else
-                {
-                    // Bound how long a quiet producer keeps a record invisible.
-                    if (assembler.IsOpen())
-                    {
-                        const auto age = std::chrono::steady_clock::now() - recordOpenedAt;
-                        if (age >= STREAMING_PENDING_RECORD_MAX_AGE)
-                        {
-                            commitPending();
-                        }
-                    }
-                    announceSeenKeys();
-                    coalescer.FlushIfDue(nextLineNumber - 1);
-                    producer.WaitForBytes(STREAMING_BATCH_FLUSH_INTERVAL);
-                    continue;
-                }
+                // Bound how long a quiet producer keeps a record invisible.
+                writer.PublishIfOlderThan(STREAMING_PENDING_RECORD_MAX_AGE);
+                flushDue();
+                producer.WaitForBytes(STREAMING_BATCH_FLUSH_INTERVAL);
+                continue;
             }
-
-            scanCarry();
-
-            announceSeenKeys();
-            coalescer.FlushIfDue(nextLineNumber - 1);
+            flushDue();
         }
 
-        if (!carry.empty() && !stopToken.StopRequested())
+        StreamLine last;
+        if (!stopToken.StopRequested() && cutter.TakeLast(last))
         {
-            std::string_view line(carry);
-            processLine(line);
-            carry.clear();
+            handleLine(last);
         }
     }
     catch (...)
     {
         try
         {
-            flushOrphanRun();
-            commitPending();
-            announceSeenKeys();
+            writer.Finish();
+            writer.AnnounceSeenKeys();
         }
         // NOLINTNEXTLINE(bugprone-empty-catch)
         catch (...)
@@ -447,11 +198,9 @@ void RunStreamingParseLoopBody(
         throw;
     }
 
-    // Flush pending records and orphan summaries before the terminal batch.
-    flushOrphanRun();
-    commitPending();
-
-    announceSeenKeys();
+    // Flush the pending record before the terminal batch.
+    writer.Finish();
+    writer.AnnounceSeenKeys();
     coalescer.Finish(nextLineNumber - 1, stopToken.StopRequested());
 }
 
