@@ -321,7 +321,7 @@ void AddLogfmtCases(std::vector<GoldenCase> &cases)
         "logfmt_long_record_with_dropped_run",
         multiline,
         "a=1 msg=\"start\"\n" + Repeat(20, [](int i) { return std::format("  frame {}\n", i); }) +
-            "\n  after a blank\n" + "b=2 n=5\n  dropped 1\n\n  dropped 2\n  dropped 3\n" + "c=3 msg=\"end\"\n" +
+            "\n  after a blank\n" + "b=2 n=5\n  dropped 1\n\n  dropped 2\n  dropped 3\n" + "c=3 note=\"end\"\n" +
             Repeat(20, [](int i) { return std::format("\tmore {}\n", i); })
     );
     cases.push_back(

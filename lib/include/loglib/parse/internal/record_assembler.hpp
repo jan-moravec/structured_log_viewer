@@ -229,7 +229,7 @@ public:
      *
      * The assembler must be closed and have no run, as after Close and EndRun.
      */
-    void Adopt(State &&state, size_t lineOffset);
+    void Adopt(State state, size_t lineOffset);
 
 private:
     /** The dropped lines of one cause that follow each other. */

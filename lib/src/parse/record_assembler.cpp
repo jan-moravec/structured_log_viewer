@@ -335,7 +335,7 @@ void RecordAssembler::Detach(State &state)
     mRawText.clear();
 }
 
-void RecordAssembler::Adopt(State &&state, size_t lineOffset)
+void RecordAssembler::Adopt(State state, size_t lineOffset)
 {
     mOpen = state.open;
     mHeaderWithoutTarget = state.headerWithoutTarget;
