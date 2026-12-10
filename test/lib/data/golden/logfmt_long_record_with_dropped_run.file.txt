@@ -1,0 +1,19 @@
+# rows
+row 0: a=uint:1 msg=owned:start\n  frame 0\n  frame 1\n  frame 2\n  frame 3\n  frame 4\n  frame 5\n  frame 6\n  frame 7\n  frame 8\n  frame 9\n  frame 10\n  frame 11\n  frame 12\n  frame 13\n  frame 14\n  frame 15\n  frame 16\n  frame 17\n  frame 18\n  frame 19\n  after a blank
+row 23: b=uint:2 n=uint:5
+row 28: msg=owned:end\n\tmore 0\n\tmore 1\n\tmore 2\n\tmore 3\n\tmore 4\n\tmore 5\n\tmore 6\n\tmore 7\n\tmore 8\n\tmore 9\n\tmore 10\n\tmore 11\n\tmore 12\n\tmore 13\n\tmore 14\n\tmore 15\n\tmore 16\n\tmore 17\n\tmore 18\n\tmore 19 c=uint:3
+# errors
+error 25-28: 3 continuation lines dropped: target field is not a string.
+# offsets
+ 16 26 36 46 56 66 76 86 96 106 116 127 138 149 160 171 182 193 204 215 226 227 243 251 263 264 276 288 302 310 318 326 334 342 350 358 366 374 382 391 400 409 418 427 436 445 454 463 472
+# spans
+span 0-22
+span 28-48
+# keys
+a
+msg
+b
+n
+c
+# last line 49
+# started 1 finished 1 cancelled false

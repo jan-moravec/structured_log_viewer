@@ -678,7 +678,7 @@ TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_par
 }
 
 TEST_CASE(
-    "Logfmt file: cross-batch continuation splices tail record via ParseFile",
+    "Logfmt file: a continuation line in the next batch joins the open record via ParseFile",
     "[logfmt_parser][file_line_source][multiline]"
 )
 {
