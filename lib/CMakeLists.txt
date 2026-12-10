@@ -90,6 +90,8 @@ add_library(
     src/parse/formats/regex_format.cpp
     src/parse/parse.cpp
     src/parse/regex_pattern_checks.cpp
+    src/parse/regex_probe.cpp
+    src/parse/regex_setup.cpp
     src/parse/regex_template_catalog.cpp
     src/parse/regex_templates.cpp
     src/input/stdin_bytes_producer.cpp

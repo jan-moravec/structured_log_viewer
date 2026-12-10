@@ -70,6 +70,7 @@ add_executable(
     "src/test_path_key.cpp"
     "src/test_query_parser.cpp"
     "src/test_regex_parser.cpp"
+    "src/test_regex_setup.cpp"
     "src/test_regex_template_generators.cpp"
     "src/test_regex_template_io.cpp"
     "src/test_regex_templates.cpp"
@@ -116,12 +117,14 @@ endif()
 # (which use `fmt::format`) still see the header. loglib keeps fmt PRIVATE.
 # The compression codecs are linked directly too so the decompression tests can
 # build reference compressed fixtures with the same libraries loglib decodes.
+# PCRE2 is linked directly so the regex setup tests can include the internal headers that use its C API.
 target_link_libraries(
     tests
     PRIVATE
         loglib_test_support
         Catch2::Catch2WithMain
         project_warnings
+        PCRE2::pcre2-8
         ZLIB::ZLIB
         BZip2::BZip2
         LibLZMA::LibLZMA

@@ -181,4 +181,13 @@ void BatchCoalescer::SendBatch(RowBatch batch)
     }
 }
 
+void FinishWithError(ParseSink &sink, ParseError error, size_t linesRead)
+{
+    sink.OnStarted();
+    // Finish sends the batch whatever is pending, so the flush thresholds never apply.
+    BatchCoalescer coalescer(sink, sink.Keys(), 1, std::chrono::milliseconds(0));
+    coalescer.Pending().errors.push_back(std::move(error));
+    coalescer.Finish(linesRead, /*wasCancelled=*/false);
+}
+
 } // namespace loglib::internal

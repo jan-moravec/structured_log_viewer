@@ -464,20 +464,15 @@ void internal::ParseCsvFile(FileLineSource &source, ParseSink &sink, const Parse
         }
     }
 
-    // Malformed header: emit one error and skip the data pipeline so
-    // we don't bury it under one ragged-row error per data line. Still
-    // route through BatchCoalescer::Finish to keep the sink contract.
+    // A malformed header gets one error and no data pipeline, so it is not buried under one ragged-row error per data
+    // line.
     if (headerParseFailed)
     {
-        sink.OnStarted();
-        KeyIndex &keys = sink.Keys();
-        internal::BatchCoalescer coalescer(
-            sink, keys, internal::STATIC_BATCH_FLUSH_LINES, internal::STATIC_BATCH_FLUSH_INTERVAL
+        internal::FinishWithError(
+            sink,
+            ParseError{.firstLine = headerLineNumber, .lastLine = headerLineNumber, .message = "Invalid CSV header."},
+            headerLineNumber
         );
-        coalescer.Pending().errors.push_back(
-            ParseError{.firstLine = headerLineNumber, .lastLine = headerLineNumber, .message = "Invalid CSV header."}
-        );
-        coalescer.Finish(headerLineNumber, /*wasCancelled=*/false);
         return;
     }
 

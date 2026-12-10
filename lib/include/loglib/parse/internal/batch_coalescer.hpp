@@ -139,4 +139,13 @@ private:
     std::chrono::steady_clock::time_point mLastFlush;
 };
 
+/**
+ * @brief Reports one error and finishes the sink, for a parse that cannot start.
+ *
+ * A parser calls it when its settings or its header are unusable, for example an empty regex pattern or a CSV header
+ * that does not parse. The sink keeps its contract: OnStarted, one batch that holds the error, then OnFinished.
+ * linesRead is how many lines the parser read before it gave up.
+ */
+void FinishWithError(ParseSink &sink, ParseError error, size_t linesRead);
+
 } // namespace loglib::internal
