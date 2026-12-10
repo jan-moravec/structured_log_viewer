@@ -57,7 +57,7 @@ struct GoldenCase
 bool NeedsLargeBatches(const std::string &name)
 {
     return name == "logfmt_orphan_after_error" || name == "logfmt_continuation_targets" ||
-           name == "regex_optional_last_group";
+           name == "regex_optional_last_group" || name == "logfmt_dropped_run_with_blank";
 }
 
 /** The input made of count blocks, each built from its index. */
@@ -76,6 +76,18 @@ std::string ReadFile(const std::filesystem::path &path)
     std::ostringstream text;
     text << std::ifstream(path, std::ios::binary).rdbuf();
     return text.str();
+}
+
+/** The errors section of a dump, which is the text from its heading to the heading of the offsets. */
+std::string ErrorsSection(const std::string &dump)
+{
+    const size_t begin = dump.find("# errors\n");
+    const size_t end = dump.find("# offsets\n", begin);
+    if (begin == std::string::npos || end == std::string::npos)
+    {
+        return {};
+    }
+    return dump.substr(begin, end - begin);
 }
 
 /** Drops carriage returns, so a golden file checked out with other line endings still compares equal. */
@@ -313,6 +325,7 @@ void AddLogfmtCases(std::vector<GoldenCase> &cases)
          "d=4 e=true\n  after a bool\n\nf=6 g=x\n\n\n  after blanks\n",
          {}}
     );
+    cases.emplace_back("logfmt_dropped_run_with_blank", multiline, "a=1 n=5\n  one\n\n  two\nb=2\n");
     cases.push_back(
         {"logfmt_quotes_and_errors",
          multiline,
@@ -485,5 +498,21 @@ TEST_CASE("Parsers report the same output as the golden files through the stream
                 chunkBytes == 4096
             );
         }
+    }
+}
+
+TEST_CASE("The file pipeline and the stream loop report the same errors for one batch", "[golden_output][errors]")
+{
+    InitializeTimezoneData();
+    for (const GoldenCase &testCase : BuildCases())
+    {
+        const std::string fileDump =
+            test_support::DumpFileParse(*testCase.format, testCase.input, testCase.timeKeys, 1, 0);
+        const std::string streamDump =
+            test_support::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, 4096);
+        INFO(testCase.name);
+        CHECK(ErrorsSection(fileDump) == ErrorsSection(streamDump));
+        // A parse without errors still has the heading, so an empty section means the helper found nothing.
+        CHECK_FALSE(ErrorsSection(fileDump).empty());
     }
 }

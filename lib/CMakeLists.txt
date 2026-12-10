@@ -40,7 +40,8 @@ add_library(
     src/core/row_batch.cpp
     src/parse/static_parser_pipeline.cpp
     src/core/stream_line_source.cpp
-    src/parse/streaming_parse_loop.cpp
+    src/parse/stream_line_cutter.cpp
+    src/parse/stream_record_writer.cpp
     src/input/tailing_bytes_producer.cpp
     src/input/tcp_server_producer.cpp
     src/input/udp_server_producer.cpp
@@ -90,6 +91,8 @@ add_library(
     src/parse/formats/regex_format.cpp
     src/parse/parse.cpp
     src/parse/regex_pattern_checks.cpp
+    src/parse/regex_probe.cpp
+    src/parse/regex_setup.cpp
     src/parse/regex_template_catalog.cpp
     src/parse/regex_templates.cpp
     src/input/stdin_bytes_producer.cpp

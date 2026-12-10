@@ -1,6 +1,5 @@
 #include "loglib/parse/internal/format_parsers.hpp"
 
-#include "loglib/config/log_configuration.hpp"
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/internal/pcre2_support.hpp"
@@ -10,21 +9,19 @@
 #include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
+#include "loglib/parse/internal/regex_setup.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/internal/streaming_parse_loop.hpp"
 #include "loglib/parse/parse_sink.hpp"
-#include "loglib/parse/regex_templates.hpp"
 
 #include <fmt/format.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
+#include <expected>
 #include <memory>
-#include <numeric>
 #include <optional>
-#include <shared_mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,14 +41,9 @@ using internal::Pcre2CodePtr;
 using internal::Pcre2MatchContextPtr;
 using internal::Pcre2MatchDataPtr;
 
-// ---------------------------------------------------------------------
-// Schema interning: named groups -> KeyIds, in pcre2 name-table order.
-// ---------------------------------------------------------------------
-
 /**
- * Pre-intern every named group as a KeyId so the decoder does not
- * touch the global KeyIndex per cell. Mirrors CSV's eager header
- * intern step.
+ * @brief Interns every named group as a key before the parse starts, in pattern order, so the decoder never has to look
+ * a key up by name. CSV does the same with its header.
  */
 std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
 {
@@ -64,25 +56,14 @@ std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
     return ids;
 }
 
-// ---------------------------------------------------------------------
-// Match-and-emit: shared between the static and streaming pipelines.
-// ---------------------------------------------------------------------
-
 /**
- * Run one pcre2_match against @p line and emit the captured
- * named groups as compact values. out is appended in source
- * order (caller sorts before constructing the LogLine). The
- * decoder reuses ClassifyBareScalar so numeric captures get
- * typed (status codes, byte counts, ...), matching CSV's
- * bare-cell typing.
+ * @brief Matches the line against the pattern and puts each named group that took part as a value into out.
  *
- * fileBegin/fileSize enable the zero-copy Slice fast
- * path for static parsing; streaming callers pass nullptr/0.
- * errorOut is populated on no-match / match-limit / other
- * errors and the function returns false; the caller decides
- * whether to surface it as a ParsedLineError or a
- * LineDecodeResult::Error. The capture of textOnlyKey is always
- * stored as text.
+ * The values come in pattern order, and the caller sorts them by key before it builds a row. A capture is typed like a
+ * bare CSV cell, so status codes and byte counts become numbers, except the capture of textOnlyKey, which always stays
+ * text. A file parse passes the mapped file in fileBegin and fileSize, so a capture can point into the file instead of
+ * being copied. A stream passes nullptr and 0. When the line does not match, or the match fails, it returns false with
+ * the reason in errorOut.
  */
 bool MatchLineAndEmit(
     const CompiledPattern &compiled,
@@ -151,17 +132,13 @@ bool MatchLineAndEmit(
         const PCRE2_SIZE endOff = ovector[(2 * groupIndex) + 1];
         if (startOff == PCRE2_UNSET || endOff == PCRE2_UNSET || endOff < startOff)
         {
-            // Optional groups (e.g. (?<pid>\d+)?) that did not
-            // participate are simply absent from the row; lookups
-            // return monostate.
+            // An optional group that did not take part in the match is left out of the row.
             continue;
         }
         const std::string_view captured(line.data() + startOff, endOff - startOff);
         if (captured.empty())
         {
-            // Same convention as CSV: an empty capture is
-            // "field present but blank" — drop it so it doesn't
-            // bloat the per-line array.
+            // An empty capture is left out of the row, as an empty CSV cell is.
             continue;
         }
         // The capture that continuation lines are added to must stay text, or the continuations could not join it.
@@ -173,14 +150,11 @@ bool MatchLineAndEmit(
     return true;
 }
 
-// ---------------------------------------------------------------------
-// Static-pipeline glue.
-// ---------------------------------------------------------------------
-
 /**
- * Test @p line with an anchored, partial-hard header probe. A partial
- * prefix counts as a header so an incomplete live-tail line is not
- * folded into the preceding record.
+ * @brief True when the line starts like a header of the pattern.
+ *
+ * The match is anchored at the start of the line and a partial match counts, so a line of a live stream that is not
+ * complete yet is not folded into the record before it.
  */
 bool RegexLooksLikeHeader(const CompiledPattern &compiled, pcre2_match_data *matchData, std::string_view line)
 {
@@ -302,21 +276,56 @@ private:
 static_assert(internal::LineDecoder<RegexLineDecoder>, "RegexLineDecoder must satisfy the LineDecoder concept");
 
 /**
- * @brief Reports one error and finishes the sink when no pipeline can start, for an empty or bad pattern or one without
- * named groups.
+ * @brief What a regex parse needs besides the sink: the compiled patterns, the keys of the groups and the continuation
+ * mode.
  *
- * The sink still gets one batch before OnFinished. Finish sends that batch, so the flush thresholds never apply and
- * the static and streaming parses share this function.
+ * The decoders that MakeDecoder returns point into this object, so it must outlive them. Both parse drivers join their
+ * workers before they return, so a setup on the stack of the caller does.
  */
-void EmitErrorAndFinish(ParseSink &sink, std::string_view message)
+struct RegexParseSetup
 {
-    sink.OnStarted();
-    KeyIndex &keys = sink.Keys();
-    internal::BatchCoalescer coalescer(
-        sink, keys, internal::STATIC_BATCH_FLUSH_LINES, internal::STATIC_BATCH_FLUSH_INTERVAL
+    CompiledPattern compiled;
+    std::optional<CompiledPattern> headerAnchor;
+    std::vector<KeyId> columnKeys;
+    ContinuationMode mode = ContinuationMode::None;
+
+    [[nodiscard]] RegexLineDecoder MakeDecoder() const
+    {
+        return {compiled, columnKeys, mode, headerAnchor.has_value() ? &*headerAnchor : nullptr};
+    }
+};
+
+/**
+ * @brief Compiles the patterns of the settings and interns the keys of the groups. The error is what the parse reports
+ * when it cannot start.
+ *
+ * The header anchor only counts in UntilNextHeader mode. Keys are interned after both patterns compiled, so a refused
+ * setting leaves no keys behind.
+ */
+std::expected<RegexParseSetup, std::string> PrepareRegexParse(const RegexSettings &settings, KeyIndex &keys)
+{
+    auto compiled = internal::CompileRegexPattern(settings.pattern);
+    if (!compiled)
+    {
+        return std::unexpected(std::move(compiled.error()));
+    }
+    auto headerAnchor = internal::CompileHeaderAnchor(
+        settings.continuation == ContinuationMode::UntilNextHeader ? std::string_view(settings.headerAnchor)
+                                                                   : std::string_view{}
     );
-    coalescer.Pending().errors.push_back(ParseError{.message = std::string(message)});
-    coalescer.Finish(0, /*wasCancelled=*/false);
+    if (!headerAnchor)
+    {
+        return std::unexpected(std::move(headerAnchor.error()));
+    }
+
+    RegexParseSetup setup{
+        .compiled = std::move(*compiled),
+        .headerAnchor = std::move(*headerAnchor),
+        .columnKeys = {},
+        .mode = settings.continuation,
+    };
+    setup.columnKeys = InternSchemaKeys(setup.compiled.Schema(), keys);
+    return setup;
 }
 
 } // namespace
@@ -330,113 +339,34 @@ void internal::ParseRegexStream(
     const RegexSettings &settings
 )
 {
-    const std::string &pattern = settings.pattern;
-    if (pattern.empty())
+    const auto setup = PrepareRegexParse(settings, sink.Keys());
+    if (!setup)
     {
-        EmitErrorAndFinish(sink, "Regex parser requires a non-empty pattern.");
+        internal::FinishWithError(sink, ParseError{.message = setup.error()}, 0);
         return;
     }
 
-    CompiledPattern compiled;
-    std::string compileError;
-    if (!compiled.Compile(pattern, compileError))
-    {
-        EmitErrorAndFinish(sink, compileError);
-        return;
-    }
-    if (!compiled.HasNamedGroups())
-    {
-        EmitErrorAndFinish(
-            sink, "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`."
-        );
-        return;
-    }
-
-    const std::vector<KeyId> columnKeys = InternSchemaKeys(compiled.Schema(), sink.Keys());
-
-    const ContinuationMode mode = settings.continuation;
-    const std::string &headerAnchorSource = settings.headerAnchor;
-
-    // A configured anchor must compile; null means reuse the main pattern.
-    CompiledPattern headerAnchor;
-    const CompiledPattern *anchorPtr = nullptr;
-    if (mode == ContinuationMode::UntilNextHeader && !headerAnchorSource.empty())
-    {
-        std::string anchorErr;
-        if (!headerAnchor.Compile(headerAnchorSource, anchorErr))
-        {
-            EmitErrorAndFinish(sink, "Header anchor compile failed: " + anchorErr);
-            return;
-        }
-        anchorPtr = &headerAnchor;
-    }
-
-    RegexLineDecoder decoder(compiled, columnKeys, mode, anchorPtr);
+    RegexLineDecoder decoder = setup->MakeDecoder();
     // The named groups are interned up front, so the loop announces them as declared keys.
-    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead), columnKeys);
+    internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead), setup->columnKeys);
 }
 
 void internal::ParseRegexFile(
     FileLineSource &source, ParseSink &sink, const ParserOptions &options, const RegexSettings &settings
 )
 {
-    // An empty pattern fails with the same error as the streaming overload.
-    const std::string &pattern = settings.pattern;
-
-    if (pattern.empty())
+    const auto setup = PrepareRegexParse(settings, sink.Keys());
+    if (!setup)
     {
-        EmitErrorAndFinish(sink, "Regex parser requires a non-empty pattern.");
+        internal::FinishWithError(sink, ParseError{.message = setup.error()}, 0);
         return;
     }
 
-    // Compile once on the orchestrator thread; the pipeline
-    // shares the compiled code read-only across the decoding workers.
-    // RunStaticParserPipeline runs synchronously (joins every
-    // TBB worker before returning) so a stack value captured by
-    // reference outlives all concurrent uses — no shared_ptr or
-    // heap allocation needed.
-    CompiledPattern compiled;
-    std::string compileError;
-    if (!compiled.Compile(pattern, compileError))
-    {
-        EmitErrorAndFinish(sink, compileError);
-        return;
-    }
-    if (!compiled.HasNamedGroups())
-    {
-        EmitErrorAndFinish(
-            sink, "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`."
-        );
-        return;
-    }
-
-    const std::vector<KeyId> columnKeys = InternSchemaKeys(compiled.Schema(), sink.Keys());
-
-    const ContinuationMode staticContinuationMode = settings.continuation;
-    const std::string &headerAnchorSource = settings.headerAnchor;
-
-    // The synchronous pipeline guarantees this stack-owned pattern
-    // outlives every decoding worker.
-    CompiledPattern headerAnchor;
-    const CompiledPattern *anchorPtr = nullptr;
-    if (staticContinuationMode == ContinuationMode::UntilNextHeader && !headerAnchorSource.empty())
-    {
-        std::string anchorErr;
-        if (!headerAnchor.Compile(headerAnchorSource, anchorErr))
-        {
-            EmitErrorAndFinish(sink, "Header anchor compile failed: " + anchorErr);
-            return;
-        }
-        anchorPtr = &headerAnchor;
-    }
-
-    // The named groups are interned up front, so the pipeline announces them as declared keys.
+    // The compiled patterns are shared read-only by the decoding workers. The pipeline joins them before it returns, so
+    // the setup on this stack outlives them. The named groups are interned up front, so the pipeline announces them as
+    // declared keys.
     internal::RunStaticParserPipeline<RegexLineDecoder>(
-        source,
-        sink,
-        options,
-        [&] { return RegexLineDecoder(compiled, columnKeys, staticContinuationMode, anchorPtr); },
-        columnKeys
+        source, sink, options, [&] { return setup->MakeDecoder(); }, setup->columnKeys
     );
 }
 

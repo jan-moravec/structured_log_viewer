@@ -548,7 +548,7 @@ TEST_CASE(
     }
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors[0]).contains("line 1"));
-    CHECK(loglib::FormatParseError(errors[0]).contains("Orphaned continuation line"));
+    CHECK(loglib::FormatParseError(errors[0]).contains("1 orphaned continuation line dropped."));
 }
 
 TEST_CASE(

@@ -13,19 +13,6 @@
 namespace loglib::internal
 {
 
-ParseError MakeOrphanedContinuationError(size_t firstLine, size_t lastLine)
-{
-    if (firstLine == lastLine)
-    {
-        return ParseError{.firstLine = firstLine, .lastLine = lastLine, .message = "Orphaned continuation line."};
-    }
-    return ParseError{
-        .firstLine = firstLine,
-        .lastLine = lastLine,
-        .message = fmt::format("{} orphaned continuation lines dropped.", lastLine - firstLine + 1),
-    };
-}
-
 BatchCoalescer::BatchCoalescer(
     ParseSink &sink, KeyIndex &keys, size_t flushLines, std::chrono::milliseconds flushInterval
 ) noexcept
@@ -179,6 +166,15 @@ void BatchCoalescer::SendBatch(RowBatch batch)
         mSinkThrew = true;
         throw;
     }
+}
+
+void FinishWithError(ParseSink &sink, ParseError error, size_t linesRead)
+{
+    sink.OnStarted();
+    // Finish sends the batch whatever is pending, so the flush thresholds never apply.
+    BatchCoalescer coalescer(sink, sink.Keys(), 1, std::chrono::milliseconds(0));
+    coalescer.Pending().errors.push_back(std::move(error));
+    coalescer.Finish(linesRead, /*wasCancelled=*/false);
 }
 
 } // namespace loglib::internal

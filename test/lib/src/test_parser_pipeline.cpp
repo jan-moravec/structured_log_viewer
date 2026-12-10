@@ -734,7 +734,7 @@ TEST_CASE(
     CHECK(totalLines == 1);
     REQUIRE(!allErrors.empty());
     INFO("first error: " << allErrors.front());
-    CHECK(allErrors.front().contains("Orphaned continuation"));
+    CHECK(allErrors.front().contains("1 orphaned continuation line dropped."));
 }
 
 TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[mock_parser][multiline][eof]")

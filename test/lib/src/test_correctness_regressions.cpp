@@ -496,7 +496,9 @@ TEST_CASE("The stream loop bounds a record's continuation bytes", "[stream][limi
     CHECK(sink.lines.size() == 2);
     CHECK(source.RawLine(1).size() <= 2 * options.maxLineBytes);
     REQUIRE(sink.errors.size() == 1);
-    CHECK(loglib::FormatParseError(sink.errors[0]).find("Continuation lines dropped") != std::string::npos);
+    // One error covers the whole run of lines that did not fit, from the first of them to the last.
+    CHECK(sink.errors[0].lastLine == 1001);
+    CHECK(sink.errors[0].message.ends_with("continuation lines dropped: the record reached the 1024-byte limit."));
 }
 
 TEST_CASE("Tailing delivers bytes written before a rename rotation", "[TailingBytesProducer][rotation][fs-events]")
