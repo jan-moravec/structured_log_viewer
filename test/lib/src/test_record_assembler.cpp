@@ -130,14 +130,22 @@ ParseError Error(size_t firstLine, size_t lastLine, std::string message)
     return ParseError{.firstLine = firstLine, .lastLine = lastLine, .message = std::move(message)};
 }
 
-const std::string MISSING = "target field is not present in the record";
-const std::string NOT_TEXT = "target field is not a string";
+std::string Missing()
+{
+    return "target field is not present in the record";
+}
+
+std::string NotText()
+{
+    return "target field is not a string";
+}
 
 } // namespace
 
 TEST_CASE("RecordAssembler reports each run of dropped continuation lines once", "[record_assembler]")
 {
     using enum Line;
+    // NOLINTBEGIN(readability-trailing-comma)
     const std::vector<Case> cases = {
         {.name = "no continuation lines, no errors", .lines = {HeaderText, HeaderText, EndOfInput}, .expected = {}},
         {.name = "continuation lines of a text field are kept",
@@ -157,27 +165,27 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
          .expected = {Error(1, 1, "1 orphaned continuation line dropped.")}},
         {.name = "a missing target drops the lines",
          .lines = {HeaderMissing, Continuation, Continuation, EndOfInput},
-         .expected = {Error(2, 3, "2 continuation lines dropped: " + MISSING + ".")}},
+         .expected = {Error(2, 3, "2 continuation lines dropped: " + Missing() + ".")}},
         {.name = "a number target drops the lines, blank lines inside the run do not count",
          .lines = {HeaderNumber, Continuation, Blank, Continuation, HeaderText, EndOfInput},
-         .expected = {Error(2, 4, "2 continuation lines dropped: " + NOT_TEXT + ".")}},
+         .expected = {Error(2, 4, "2 continuation lines dropped: " + NotText() + ".")}},
         {.name = "a format without a target drops the lines as missing, not as orphans",
          .lines = {HeaderNoTarget, Continuation, Continuation, HeaderText, EndOfInput},
-         .expected = {Error(2, 3, "2 continuation lines dropped: " + MISSING + ".")}},
+         .expected = {Error(2, 3, "2 continuation lines dropped: " + Missing() + ".")}},
         {.name = "the byte limit drops the lines that do not fit",
          .lines = {HeaderText, Continuation, Continuation, Continuation, Continuation, Continuation, EndOfInput},
          .maxRecordBytes = 20,
          .expected = {Error(4, 6, "3 continuation lines dropped: the record reached the 20-byte limit.")}},
         {.name = "a header ends a run",
          .lines = {HeaderNumber, Continuation, HeaderText, Continuation, EndOfInput},
-         .expected = {Error(2, 2, "1 continuation line dropped: " + NOT_TEXT + ".")}},
+         .expected = {Error(2, 2, "1 continuation line dropped: " + NotText() + ".")}},
         {.name = "a decode error ends a run, and the lines after it are a new run",
          .lines = {HeaderNumber, Continuation, Continuation, DecodeError, Continuation, EndOfInput},
          .expected =
              {
-                 Error(2, 3, "2 continuation lines dropped: " + NOT_TEXT + "."),
+                 Error(2, 3, "2 continuation lines dropped: " + NotText() + "."),
                  Error(4, 4, "decode error"),
-                 Error(5, 5, "1 continuation line dropped: " + NOT_TEXT + "."),
+                 Error(5, 5, "1 continuation line dropped: " + NotText() + "."),
              }},
         {.name = "a skipped line ends an orphan run",
          .lines = {Continuation, Skipped, Continuation, EndOfInput},
@@ -193,7 +201,7 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
          .lines = {HeaderNumber, Continuation, Seal, Continuation, Continuation, EndOfInput},
          .expected =
              {
-                 Error(2, 2, "1 continuation line dropped: " + NOT_TEXT + "."),
+                 Error(2, 2, "1 continuation line dropped: " + NotText() + "."),
                  Error(4, 5, "2 orphaned continuation lines dropped."),
              }},
         {.name = "errors come in the order of their first line",
@@ -203,9 +211,11 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
              Error(2, 2, "decode error"),
              Error(3, 3, "1 orphaned continuation line dropped."),
              Error(4, 4, "decode error"),
-             Error(7, 7, "1 continuation line dropped: " + NOT_TEXT + "."),
+             Error(7, 7, "1 continuation line dropped: " + NotText() + "."),
          }},
     };
+
+    // NOLINTEND(readability-trailing-comma)
 
     for (const Case &testCase : cases)
     {

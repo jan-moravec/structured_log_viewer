@@ -309,7 +309,7 @@ struct RegexParseSetup
 
     [[nodiscard]] RegexLineDecoder MakeDecoder() const
     {
-        return RegexLineDecoder(compiled, columnKeys, mode, headerAnchor.has_value() ? &*headerAnchor : nullptr);
+        return {compiled, columnKeys, mode, headerAnchor.has_value() ? &*headerAnchor : nullptr};
     }
 };
 

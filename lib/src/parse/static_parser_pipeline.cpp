@@ -206,7 +206,7 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
 
     // Errors are sent in the order of their first line. The errors of the batch are in that order already, and the
     // errors of orphan runs and of a failed splice are merged in.
-    auto moveErrorsInto = [&](std::vector<ParseError> &out) {
+    const auto moveErrorsInto = [&](std::vector<ParseError> &out) {
         if (parsed.errors.empty() && orphanErrors.empty())
         {
             return;
@@ -236,11 +236,11 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
         const size_t headerAbs = lineNumberDelta + parsed.tailRecordHeaderPhysicalLine;
         const size_t lastAbs = lineNumberDelta + parsed.tailRecordLastPhysicalLine;
         newHeld = HeldTail{
-            std::move(tailLine),
-            parsed.continuationTargetKeyId,
-            absoluteLine,
-            headerAbs,
-            lastAbs,
+            .line = std::move(tailLine),
+            .continuationTargetKeyId = parsed.continuationTargetKeyId,
+            .absoluteLineNumber = absoluteLine,
+            .headerLineIdx = headerAbs,
+            .lastLineIdx = lastAbs,
         };
     }
 
@@ -311,7 +311,7 @@ void FileBatchDelivery::FlushHeld()
     EndOrphanRun(mCoalescer.Pending().errors);
     if (mHeld.has_value())
     {
-        const MultiLineRecordSpan span{mHeld->headerLineIdx, mHeld->lastLineIdx};
+        const MultiLineRecordSpan span{.headerLineId = mHeld->headerLineIdx, .lastLineId = mHeld->lastLineIdx};
         const bool isMultiLine = span.lastLineId > span.headerLineId;
 
         RowBatch &pending = mCoalescer.Pending();

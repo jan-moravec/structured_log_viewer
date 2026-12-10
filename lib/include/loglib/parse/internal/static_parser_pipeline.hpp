@@ -103,9 +103,11 @@ private:
         size_t lastLineIdx = 0;
     };
 
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     FileLineSource &mSource;
     BatchCoalescer &mCoalescer;
     size_t &mNextLineNumber;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
     std::optional<HeldTail> mHeld;
     /** A run of orphaned continuation lines that may go on in the next batch. Lines counts the lines without blanks. */
     struct OpenOrphanRun

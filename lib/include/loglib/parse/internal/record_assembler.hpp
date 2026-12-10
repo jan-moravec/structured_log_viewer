@@ -212,7 +212,7 @@ private:
     /** Adds a dropped line to the open run, or starts a new run when the cause differs. */
     void Drop(DropCause cause, size_t lineNumber);
 
-    std::vector<ParseError> &mErrors;
+    std::vector<ParseError> &mErrors; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
     size_t mMaxRecordBytes;
     bool mKeepRawText;
     bool mOpen = false;
