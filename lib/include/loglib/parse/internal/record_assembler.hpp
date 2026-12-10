@@ -8,8 +8,8 @@
  * text into its target field and, for a continuation line that cannot be kept, reports the line as part of a run of
  * dropped lines. The rules are:
  *
- * - A header seals the open record and opens a new one. A format that names no target for continuation lines still
- *   opens a record, and the continuation lines of that record are dropped because the target is missing.
+ * - A header seals the open record and opens a new one. When the format names no target for continuation lines, the
+ *   continuation lines after the header are dropped because the target is missing, not as orphans.
  * - A continuation line joins the target field of the open record. Blank lines between the record and a later
  *   continuation line join with it. Blank lines after the last continuation line are separators.
  * - A continuation line is dropped when no record is open, which makes it orphaned, or when the target field is not

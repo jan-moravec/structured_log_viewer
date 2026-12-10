@@ -56,25 +56,14 @@ std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
     return ids;
 }
 
-// ---------------------------------------------------------------------
-// Match-and-emit: shared between the static and streaming pipelines.
-// ---------------------------------------------------------------------
-
 /**
- * Run one pcre2_match against @p line and emit the captured
- * named groups as compact values. out is appended in source
- * order (caller sorts before constructing the LogLine). The
- * decoder reuses ClassifyBareScalar so numeric captures get
- * typed (status codes, byte counts, ...), matching CSV's
- * bare-cell typing.
+ * @brief Matches the line against the pattern and puts each named group that took part as a value into out.
  *
- * fileBegin/fileSize enable the zero-copy Slice fast
- * path for static parsing; streaming callers pass nullptr/0.
- * errorOut is populated on no-match / match-limit / other
- * errors and the function returns false; the caller decides
- * whether to surface it as a ParsedLineError or a
- * LineDecodeResult::Error. The capture of textOnlyKey is always
- * stored as text.
+ * The values come in pattern order, and the caller sorts them by key before it builds a row. A capture is typed like a
+ * bare CSV cell, so status codes and byte counts become numbers, except the capture of textOnlyKey, which always stays
+ * text. A file parse passes the mapped file in fileBegin and fileSize, so a capture can point into the file instead of
+ * being copied. A stream passes nullptr and 0. When the line does not match, or the match fails, it returns false with
+ * the reason in errorOut.
  */
 bool MatchLineAndEmit(
     const CompiledPattern &compiled,
@@ -143,17 +132,13 @@ bool MatchLineAndEmit(
         const PCRE2_SIZE endOff = ovector[(2 * groupIndex) + 1];
         if (startOff == PCRE2_UNSET || endOff == PCRE2_UNSET || endOff < startOff)
         {
-            // Optional groups (e.g. (?<pid>\d+)?) that did not
-            // participate are simply absent from the row; lookups
-            // return monostate.
+            // An optional group that did not take part in the match is left out of the row.
             continue;
         }
         const std::string_view captured(line.data() + startOff, endOff - startOff);
         if (captured.empty())
         {
-            // Same convention as CSV: an empty capture is
-            // "field present but blank" — drop it so it doesn't
-            // bloat the per-line array.
+            // An empty capture is left out of the row, as an empty CSV cell is.
             continue;
         }
         // The capture that continuation lines are added to must stay text, or the continuations could not join it.
@@ -165,14 +150,11 @@ bool MatchLineAndEmit(
     return true;
 }
 
-// ---------------------------------------------------------------------
-// Static-pipeline glue.
-// ---------------------------------------------------------------------
-
 /**
- * Test @p line with an anchored, partial-hard header probe. A partial
- * prefix counts as a header so an incomplete live-tail line is not
- * folded into the preceding record.
+ * @brief True when the line starts like a header of the pattern.
+ *
+ * The match is anchored at the start of the line and a partial match counts, so a line of a live stream that is not
+ * complete yet is not folded into the record before it.
  */
 bool RegexLooksLikeHeader(const CompiledPattern &compiled, pcre2_match_data *matchData, std::string_view line)
 {
