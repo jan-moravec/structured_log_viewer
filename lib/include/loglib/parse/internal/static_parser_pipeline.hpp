@@ -107,11 +107,22 @@ private:
     BatchCoalescer &mCoalescer;
     size_t &mNextLineNumber;
     std::optional<HeldTail> mHeld;
+    /** A run of orphaned continuation lines that may go on in the next batch. Lines counts the lines without blanks. */
+    struct OpenOrphanRun
+    {
+        size_t firstLine = 0;
+        size_t lastLine = 0;
+        size_t lines = 0;
+    };
+
+    /** Pushes the error of the open orphan run to errors and closes the run. */
+    void EndOrphanRun(std::vector<ParseError> &errors);
+
     /**
-     * A run of continuation lines with no record to join, which may span several batches. It is reported as one error
-     * when something else follows it, as the streaming loop does.
+     * A run of orphaned continuation lines that may span several batches. It is reported as one error when something
+     * else follows it, as the streaming loop does.
      */
-    std::optional<ParseError> mOrphanRun;
+    std::optional<OpenOrphanRun> mOrphanRun;
 };
 
 /**

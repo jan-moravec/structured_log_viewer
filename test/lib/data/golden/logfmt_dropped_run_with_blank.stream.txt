@@ -1,0 +1,14 @@
+# rows
+row 1: a=uint:1 n=uint:5
+row 2: b=uint:2
+# errors
+error 2-4: 2 continuation lines dropped: target field is not a string.
+# offsets
+
+# spans
+# keys
+a
+n
+b
+# last line 5
+# started 1 finished 1 cancelled false

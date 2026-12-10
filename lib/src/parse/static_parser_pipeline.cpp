@@ -3,6 +3,7 @@
 #include "loglib/parse/parser_options.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <thread>
@@ -134,10 +135,12 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
         }
     }
 
-    // Splice leading continuations before deciding whether the held record can be emitted.
-    if (!parsed.leadingContinuationBytes.empty())
+    // The lines of the batch before its first header go to the held record when there is one, and are orphaned
+    // otherwise. The errors of orphan runs are collected here and merged with the errors of the batch below.
+    std::vector<ParseError> orphanErrors;
+    if (mHeld.has_value())
     {
-        if (mHeld.has_value())
+        if (!parsed.leadingContinuationBytes.empty())
         {
             const ContinuationSpliceOutcome outcome = SpliceCrossBatchContinuation(
                 mHeld->line, mSource, mHeld->continuationTargetKeyId, parsed.leadingContinuationBytes
@@ -146,29 +149,40 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
             {
                 // Preserve the record and report the dropped bytes.
                 parsed.errors.push_back(
-                    ParsedLineError{
-                        .relativeLine = 1,
-                        .body = outcome == ContinuationSpliceOutcome::MissingTarget
-                                    ? "Continuation lines dropped: target field is not present in the record."
-                                    : "Continuation lines dropped: target field is not a string.",
+                    ParseError{
+                        .firstLine = 1,
+                        .lastLine = 1,
+                        .message = outcome == ContinuationSpliceOutcome::MissingTarget
+                                       ? "Continuation lines dropped: target field is not present in the record."
+                                       : "Continuation lines dropped: target field is not a string.",
                     }
                 );
             }
-            if (parsed.leadingContinuationLineCount > 0)
-            {
-                mHeld->lastLineIdx = lineNumberDelta + parsed.leadingContinuationLineCount - 1;
-            }
+            mHeld->lastLineIdx = lineNumberDelta + parsed.leadingContinuationLineCount - 1;
         }
-        else if (parsed.leadingContinuationLineCount > 0)
+    }
+    else
+    {
+        if (parsed.endsOpenOrphanRun)
         {
-            const size_t lastLine = lineNumberDelta + parsed.leadingContinuationLineCount;
+            EndOrphanRun(orphanErrors);
+        }
+        for (const DecodedBatch::LeadingRun &run : parsed.leadingRuns)
+        {
+            const size_t firstLine = lineNumberDelta + run.firstLine;
+            const size_t lastLine = lineNumberDelta + run.lastLine;
             if (mOrphanRun.has_value())
             {
                 mOrphanRun->lastLine = lastLine;
+                mOrphanRun->lines += run.lines;
             }
             else
             {
-                mOrphanRun = MakeOrphanedContinuationError(lineNumberDelta + 1, lastLine);
+                mOrphanRun = OpenOrphanRun{.firstLine = firstLine, .lastLine = lastLine, .lines = run.lines};
+            }
+            if (run.endedInBatch)
+            {
+                EndOrphanRun(orphanErrors);
             }
         }
     }
@@ -190,19 +204,26 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
         mHeld.reset();
     }
 
-    // Build the absolute ParseErrors here so error and line numbering stay in lockstep with ShiftLineId above.
+    // Errors are sent in the order of their first line. The errors of the batch are in that order already, and the
+    // errors of orphan runs and of a failed splice are merged in.
     auto moveErrorsInto = [&](std::vector<ParseError> &out) {
-        if (parsed.errors.empty())
+        if (parsed.errors.empty() && orphanErrors.empty())
         {
             return;
         }
-        out.reserve(out.size() + parsed.errors.size());
-        for (auto &err : parsed.errors)
+        const size_t sentBefore = out.size();
+        out.reserve(out.size() + parsed.errors.size() + orphanErrors.size());
+        std::ranges::move(orphanErrors, std::back_inserter(out));
+        for (ParseError &error : parsed.errors)
         {
-            const std::uint64_t line = err.relativeLine + lineNumberDelta;
-            out.push_back(ParseError{.firstLine = line, .lastLine = line, .message = std::move(err.body)});
+            error.firstLine += lineNumberDelta;
+            error.lastLine += lineNumberDelta;
+            out.push_back(std::move(error));
         }
         parsed.errors.clear();
+        std::ranges::stable_sort(
+            out.begin() + static_cast<std::ptrdiff_t>(sentBefore), out.end(), {}, &ParseError::firstLine
+        );
     };
 
     // Remove an open final record from this batch until it is sealed.
@@ -265,11 +286,6 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
             std::make_move_iterator(spansThisBatch.end())
         );
     }
-    if (mOrphanRun.has_value() && (batchHasNewRecords || !parsed.errors.empty()))
-    {
-        pending.errors.push_back(MakeOrphanedContinuationError(mOrphanRun->firstLine, mOrphanRun->lastLine));
-        mOrphanRun.reset();
-    }
     moveErrorsInto(pending.errors);
 
     mNextLineNumber += parsed.totalLineCount;
@@ -281,15 +297,18 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
     }
 }
 
-void FileBatchDelivery::FlushHeld()
+void FileBatchDelivery::EndOrphanRun(std::vector<ParseError> &errors)
 {
     if (mOrphanRun.has_value())
     {
-        mCoalescer.Pending().errors.push_back(
-            MakeOrphanedContinuationError(mOrphanRun->firstLine, mOrphanRun->lastLine)
-        );
+        errors.push_back(MakeOrphanedContinuationError(mOrphanRun->firstLine, mOrphanRun->lastLine, mOrphanRun->lines));
         mOrphanRun.reset();
     }
+}
+
+void FileBatchDelivery::FlushHeld()
+{
+    EndOrphanRun(mCoalescer.Pending().errors);
     if (mHeld.has_value())
     {
         const MultiLineRecordSpan span{mHeld->headerLineIdx, mHeld->lastLineIdx};

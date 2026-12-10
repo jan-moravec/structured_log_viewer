@@ -3,9 +3,9 @@
  *
  * DecodeBatch does the work that every format shares when it reads a batch: it splits the bytes into lines, drops the
  * carriage return and the byte order mark, notes where each line ends, counts blank lines, numbers the lines and the
- * errors, collects continuation lines and converts the time columns. A format supplies only a LineDecoder that turns
- * one line into a row. The result has the shape that the delivery stage of the static pipeline expects, so it can join
- * the batches in file order.
+ * errors, folds continuation lines into records and converts the time columns. A format supplies only a LineDecoder
+ * that turns one line into a row. The result has the shape that the delivery stage of the static pipeline expects, so
+ * it can join the batches in file order.
  *
  * This is part of the parse module.
  */
@@ -38,9 +38,12 @@ namespace loglib::internal
  * @brief Decodes the lines of one batch into rows, errors, line offsets and the facts the delivery stage needs.
  *
  * Line numbers are counted from 1 inside the batch, and the delivery stage shifts them to file positions. A record that
- * continues over several lines becomes one row. A record that is still open at the end of the batch is the last row,
- * and the batch says so, because the next batch may continue it. Continuation lines at the start of the batch, before
- * any record, are returned as text for the delivery stage to add to the record it holds from the previous batch.
+ * continues over several lines becomes one row, and RecordAssembler applies the continuation rules from the first
+ * header of the batch on. A record that is still open at the end of the batch is the last row, and the batch says so,
+ * because the next batch may continue it.
+ *
+ * Before the first header the batch cannot tell whether a continuation line joins the record of the previous batch or
+ * is orphaned. It returns those lines as text, with their runs, for the delivery stage to decide.
  */
 template <LineDecoder Decoder>
 void DecodeBatch(
@@ -87,7 +90,7 @@ void DecodeBatch(
     std::string lineError;
     // The record that may still get continuation lines. A decoder that never continues has none: its rows are built at
     // once.
-    RecordAssembler assembler;
+    RecordAssembler assembler(parsed.errors);
     bool anyRecord = false;
     // Blank lines before the first record of the batch join the continuation text that follows them.
     size_t pendingLeadingBlanks = 0;
@@ -129,15 +132,34 @@ void DecodeBatch(
         sealedValues.clear();
     };
 
-    const auto continuationDropped = [&](ContinuationSpliceOutcome outcome) {
-        parsed.errors.push_back(
-            ParsedLineError{
-                .relativeLine = relativeLineNumber,
-                .body = outcome == ContinuationSpliceOutcome::MissingTarget
-                            ? "Continuation lines dropped: target field is not present in the record."
-                            : "Continuation lines dropped: target field is not a string.",
-            }
-        );
+    // A line that is neither a continuation nor blank ends the runs of continuation lines that are dropped.
+    const auto endRuns = [&] {
+        if (anyRecord)
+        {
+            assembler.EndRun();
+        }
+        else if (parsed.leadingRuns.empty())
+        {
+            parsed.endsOpenOrphanRun = true;
+        }
+        else
+        {
+            parsed.leadingRuns.back().endedInBatch = true;
+        }
+    };
+
+    // Adds a continuation line before the first header to its run, which starts a new run after a line that ended the
+    // last one.
+    const auto addLeadingContinuation = [&] {
+        if (parsed.leadingRuns.empty() || parsed.leadingRuns.back().endedInBatch)
+        {
+            parsed.leadingRuns.push_back(
+                DecodedBatch::LeadingRun{.firstLine = relativeLineNumber, .lastLine = relativeLineNumber, .lines = 1}
+            );
+            return;
+        }
+        parsed.leadingRuns.back().lastLine = relativeLineNumber;
+        ++parsed.leadingRuns.back().lines;
     };
 
     while (cursor < end)
@@ -186,12 +208,23 @@ void DecodeBatch(
 
         if (result == LineDecodeResult::Error)
         {
-            parsed.errors.push_back(ParsedLineError{.relativeLine = relativeLineNumber, .body = lineError});
+            endRuns();
+            parsed.errors.push_back(
+                ParseError{.firstLine = relativeLineNumber, .lastLine = relativeLineNumber, .message = lineError}
+            );
             lineError.clear();
+        }
+        else if (result == LineDecodeResult::Skip)
+        {
+            endRuns();
         }
         else if (result == LineDecodeResult::Continue)
         {
-            if (!anyRecord)
+            if (anyRecord)
+            {
+                assembler.AddContinuation(line, relativeLineNumber);
+            }
+            else
             {
                 // Include preceding blanks in the physical span of the record held from the previous batch.
                 parsed.leadingContinuationLineCount += pendingLeadingBlanks;
@@ -202,18 +235,15 @@ void DecodeBatch(
                 }
                 parsed.leadingContinuationBytes.append(line.data(), line.size());
                 ++parsed.leadingContinuationLineCount;
-            }
-            else if (!assembler.IsOpen())
-            {
-                continuationDropped(ContinuationSpliceOutcome::MissingTarget);
-            }
-            else if (!assembler.AddContinuation(line, relativeLineNumber))
-            {
-                continuationDropped(assembler.TargetStatus());
+                addLeadingContinuation();
             }
         }
         else if (result == LineDecodeResult::Emit)
         {
+            if (!anyRecord)
+            {
+                endRuns();
+            }
             pendingLeadingBlanks = 0;
             sealRecord(false);
             anyRecord = true;
@@ -222,19 +252,20 @@ void DecodeBatch(
             {
                 addRow(values, relativeLineNumber);
                 values.clear();
+                assembler.NoteHeaderWithoutTarget();
             }
             else
             {
                 assembler.Open(values, relativeLineNumber, target);
             }
         }
-        // Skip leaves nothing to do: the line only moves the counter on.
 
         ++relativeLineNumber;
     }
 
     parsed.totalLineCount = relativeLineNumber - 1;
     sealRecord(true);
+    assembler.EndRun();
 }
 
 } // namespace loglib::internal

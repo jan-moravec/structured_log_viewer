@@ -69,6 +69,7 @@ add_executable(
     "src/test_parser_pipeline.cpp"
     "src/test_path_key.cpp"
     "src/test_query_parser.cpp"
+    "src/test_record_assembler.cpp"
     "src/test_regex_parser.cpp"
     "src/test_regex_setup.cpp"
     "src/test_regex_template_generators.cpp"

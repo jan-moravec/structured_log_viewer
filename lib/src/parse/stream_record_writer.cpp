@@ -4,6 +4,7 @@
 
 #include <fmt/format.h>
 
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -59,7 +60,7 @@ StreamRecordWriter::StreamRecordWriter(
           options.defaultSourceTimeZone,
           options.referenceTime.value_or(ReadClock())
       )),
-      mAssembler(/*keepRawText=*/true)
+      mAssembler(coalescer.Pending().errors, options.maxLineBytes, /*keepRawText=*/true)
 {
     mCoalescer.SetConvertedTimeKeys(ConvertedTimeKeys(mTimeConversion.specs));
     mScratch.EnsureTimeColumnCapacity(mTimeConversion.specs.size());
@@ -83,27 +84,14 @@ void StreamRecordWriter::AnnounceSeenKeys()
     }
 }
 
-void StreamRecordWriter::FlushOrphanRun()
-{
-    if (mOrphanRunFirstLine == 0)
-    {
-        return;
-    }
-    mCoalescer.Pending().errors.push_back(MakeOrphanedContinuationError(mOrphanRunFirstLine, mOrphanRunLastLine));
-    mOrphanRunFirstLine = 0;
-    mOrphanRunLastLine = 0;
-}
-
 void StreamRecordWriter::AddBlank()
 {
-    FlushOrphanRun();
-    // Delay classifying blanks until another continuation arrives.
     mAssembler.AddBlank();
 }
 
 void StreamRecordWriter::AddDecodeError(size_t lineNumber, const std::string &message)
 {
-    FlushOrphanRun();
+    mAssembler.EndRun();
     mCoalescer.Pending().errors.push_back(
         ParseError{.firstLine = lineNumber, .lastLine = lineNumber, .message = message}
     );
@@ -111,22 +99,12 @@ void StreamRecordWriter::AddDecodeError(size_t lineNumber, const std::string &me
 
 void StreamRecordWriter::AddSkippedLine()
 {
-    FlushOrphanRun();
+    mAssembler.EndRun();
 }
 
 void StreamRecordWriter::AddContinuation(std::string_view line, size_t lineNumber)
 {
-    if (mAssembler.IsOpen())
-    {
-        FlushOrphanRun();
-        mAssembler.AddContinuation(line, lineNumber, mOptions.maxLineBytes);
-        return;
-    }
-    if (mOrphanRunFirstLine == 0)
-    {
-        mOrphanRunFirstLine = lineNumber;
-    }
-    mOrphanRunLastLine = lineNumber;
+    mAssembler.AddContinuation(line, lineNumber);
 }
 
 void StreamRecordWriter::AddHeader(
@@ -138,7 +116,6 @@ void StreamRecordWriter::AddHeader(
 )
 {
     // A new header seals the previous record.
-    FlushOrphanRun();
     CommitPending();
 
     mRecordRawText.assign(rawLine.data(), rawLine.size());
@@ -150,7 +127,7 @@ void StreamRecordWriter::AddHeader(
 
 void StreamRecordWriter::AddOversizedLine(size_t lineNumber)
 {
-    FlushOrphanRun();
+    mAssembler.EndRun();
     mCoalescer.Pending().errors.push_back(
         ParseError{
             .firstLine = lineNumber,
@@ -170,8 +147,9 @@ void StreamRecordWriter::PublishIfOlderThan(std::chrono::milliseconds maxAge)
 
 void StreamRecordWriter::Finish()
 {
-    FlushOrphanRun();
     CommitPending();
+    mAssembler.EndRun();
+    AnnounceSeenKeys();
 }
 
 void StreamRecordWriter::CommitPending()
@@ -184,42 +162,11 @@ void StreamRecordWriter::CommitPending()
 
     if (!mAssembler.ContinuationText().empty())
     {
-        const ContinuationSpliceOutcome outcome = mAssembler.JoinContinuation(mRecordOwnedBytes, std::string_view{});
-        if (outcome == ContinuationSpliceOutcome::Ok)
-        {
-            mRecordRawText.append(mAssembler.RawContinuationText());
-        }
-        else
-        {
-            // Defensive: buffered targets should already be valid.
-            const std::string_view reason = outcome == ContinuationSpliceOutcome::MissingTarget
-                                                ? "target field is not present in the record"
-                                                : "target field is not a string";
-            mCoalescer.Pending().errors.push_back(
-                ParseError{
-                    .firstLine = startLineNumber,
-                    .lastLine = startLineNumber,
-                    .message = fmt::format("Continuation lines dropped: {}.", reason),
-                }
-            );
-        }
-    }
-    // Trailing blanks remain between-record separators.
-    const size_t dropped = mAssembler.DroppedContinuationLines();
-    if (dropped > 0)
-    {
-        mCoalescer.Pending().errors.push_back(
-            ParseError{
-                .firstLine = startLineNumber,
-                .lastLine = startLineNumber,
-                .message = fmt::format(
-                    "Continuation lines dropped ({} line{}): target field is not present in the record or is not a "
-                    "string.",
-                    dropped,
-                    dropped == 1 ? "" : "s"
-                ),
-            }
-        );
+        // The assembler keeps continuation text only when the target field is text, so the join cannot fail.
+        [[maybe_unused]] const ContinuationSpliceOutcome outcome =
+            mAssembler.JoinContinuation(mRecordOwnedBytes, std::string_view{});
+        assert(outcome == ContinuationSpliceOutcome::Ok);
+        mRecordRawText.append(mAssembler.RawContinuationText());
     }
 
     std::vector<CompactLogValue> recordValues;

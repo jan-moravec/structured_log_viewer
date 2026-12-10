@@ -12,8 +12,7 @@ row 10: timestamp=time:1714276923123000 level=slice:INFO thread=slice:main logge
 row 11: timestamp=time:1714276923123000 level=slice:INFO thread=slice:main logger=slice:com.example.App message=slice:Application starting
 row 12: timestamp=time:1714276923123000 level=slice:INFO thread=slice:main logger=slice:com.example.App message=slice:Application starting
 # errors
-error 1-1: Orphaned continuation line.
-error 3-3: Orphaned continuation line.
+error 1-3: 2 orphaned continuation lines dropped.
 error 12-12: Line did not match the regex pattern.
 error 25-25: Line did not match the regex pattern.
 # offsets

@@ -1,7 +1,10 @@
 #include "loglib/parse/internal/record_assembler.hpp"
 
+#include <fmt/format.h>
+
 #include <cstdint>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace loglib::internal
@@ -129,24 +132,75 @@ ContinuationSpliceOutcome CheckContinuationTarget(std::span<const CompactLogValu
     return ContinuationSpliceOutcome::MissingTarget;
 }
 
-RecordAssembler::RecordAssembler(bool keepRawText) noexcept
-    : mKeepRawText(keepRawText)
+ParseError MakeOrphanedContinuationError(size_t firstLine, size_t lastLine, size_t count)
+{
+    return ParseError{
+        .firstLine = firstLine,
+        .lastLine = lastLine,
+        .message = fmt::format("{} orphaned continuation line{} dropped.", count, count == 1 ? "" : "s"),
+    };
+}
+
+namespace
+{
+
+/** The error of a run of dropped continuation lines. */
+ParseError MakeRunError(DropCause cause, size_t firstLine, size_t lastLine, size_t lines, size_t maxRecordBytes)
+{
+    if (cause == DropCause::Orphaned)
+    {
+        return MakeOrphanedContinuationError(firstLine, lastLine, lines);
+    }
+    std::string reason;
+    switch (cause)
+    {
+    case DropCause::MissingTarget:
+        reason = "target field is not present in the record";
+        break;
+    case DropCause::NotText:
+        reason = "target field is not a string";
+        break;
+    case DropCause::ByteLimit:
+        reason = fmt::format("the record reached the {}-byte limit", maxRecordBytes);
+        break;
+    case DropCause::Orphaned:
+        break;
+    }
+    return ParseError{
+        .firstLine = firstLine,
+        .lastLine = lastLine,
+        .message = fmt::format("{} continuation line{} dropped: {}.", lines, lines == 1 ? "" : "s", reason),
+    };
+}
+
+} // namespace
+
+RecordAssembler::RecordAssembler(std::vector<ParseError> &errors, size_t maxRecordBytes, bool keepRawText) noexcept
+    : mErrors(errors), mMaxRecordBytes(maxRecordBytes), mKeepRawText(keepRawText)
 {
 }
 
 void RecordAssembler::Open(std::vector<CompactLogValue> &values, size_t firstLine, KeyId target)
 {
+    EndRun();
     mValues.clear();
     mValues.swap(values);
     mOpen = true;
+    mHeaderWithoutTarget = false;
+    mByteLimitReached = false;
     mFirstLine = firstLine;
     mLastLine = firstLine;
     mTarget = target;
     mStatusKnown = false;
     mPendingBlanks = 0;
-    mDropped = 0;
     mContinuation.clear();
     mRawText.clear();
+}
+
+void RecordAssembler::NoteHeaderWithoutTarget()
+{
+    EndRun();
+    mHeaderWithoutTarget = true;
 }
 
 void RecordAssembler::EnsureTargetStatus() const
@@ -162,23 +216,64 @@ void RecordAssembler::EnsureTargetStatus() const
 
 void RecordAssembler::AddBlank()
 {
-    if (mOpen && AcceptsContinuation())
+    if (mOpen)
     {
-        ++mPendingBlanks;
+        EnsureTargetStatus();
+        if (mAccepts)
+        {
+            ++mPendingBlanks;
+        }
     }
 }
 
-bool RecordAssembler::AddContinuation(std::string_view line, size_t lineNumber, size_t maxContinuationBytes)
+void RecordAssembler::Drop(DropCause cause, size_t lineNumber)
 {
+    if (mRun.lines != 0 && mRun.cause != cause)
+    {
+        EndRun();
+    }
+    if (mRun.lines == 0)
+    {
+        mRun = Run{.cause = cause, .firstLine = lineNumber, .lastLine = lineNumber, .lines = 1};
+        return;
+    }
+    mRun.lastLine = lineNumber;
+    ++mRun.lines;
+}
+
+void RecordAssembler::EndRun()
+{
+    if (mRun.lines == 0)
+    {
+        return;
+    }
+    mErrors.push_back(MakeRunError(mRun.cause, mRun.firstLine, mRun.lastLine, mRun.lines, mMaxRecordBytes));
+    mRun = Run{};
+}
+
+bool RecordAssembler::AddContinuation(std::string_view line, size_t lineNumber)
+{
+    if (!mOpen)
+    {
+        Drop(mHeaderWithoutTarget ? DropCause::MissingTarget : DropCause::Orphaned, lineNumber);
+        return false;
+    }
     EnsureTargetStatus();
-    if (mAccepts && mContinuation.size() + line.size() >= maxContinuationBytes)
+    if (mAccepts && mContinuation.size() + line.size() >= mMaxRecordBytes)
     {
         mAccepts = false;
+        mByteLimitReached = true;
     }
     if (!mAccepts)
     {
         // Count the line without keeping its bytes.
-        ++mDropped;
+        DropCause cause = DropCause::ByteLimit;
+        if (!mByteLimitReached)
+        {
+            cause = mTargetStatus == ContinuationSpliceOutcome::MissingTarget ? DropCause::MissingTarget
+                                                                              : DropCause::NotText;
+        }
+        Drop(cause, lineNumber);
         mPendingBlanks = 0;
         return false;
     }
@@ -207,9 +302,11 @@ ContinuationSpliceOutcome RecordAssembler::JoinContinuation(std::string &ownedBy
 
 void RecordAssembler::Close(std::vector<CompactLogValue> &valuesOut)
 {
+    EndRun();
     valuesOut.clear();
     valuesOut.swap(mValues);
     mOpen = false;
+    mHeaderWithoutTarget = false;
 }
 
 } // namespace loglib::internal

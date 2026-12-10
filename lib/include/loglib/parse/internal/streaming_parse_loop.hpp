@@ -116,22 +116,17 @@ void RunStreamingParseLoopBody(
 
     // Handles the complete lines that the cutter holds. Stopping skips the lines that are left.
     const auto handleCutLines = [&] {
-        for (;;)
+        StreamLine line;
+        for (CutStatus status = cutter.Next(line); status != CutStatus::NeedMoreBytes; status = cutter.Next(line))
         {
-            StreamLine line;
-            switch (cutter.Next(line))
+            if (status == CutStatus::OversizedLine)
             {
-            case CutStatus::Line:
-                handleLine(line);
-                if (stopToken.StopRequested())
-                {
-                    return;
-                }
-                break;
-            case CutStatus::OversizedLine:
                 writer.AddOversizedLine(nextLineNumber++);
-                break;
-            case CutStatus::NeedMoreBytes:
+                continue;
+            }
+            handleLine(line);
+            if (stopToken.StopRequested())
+            {
                 return;
             }
         }
@@ -151,20 +146,18 @@ void RunStreamingParseLoopBody(
             handleCutLines();
             flushDue();
         }
-
-        bool reachedEnd = false;
-        while (!reachedEnd && !stopToken.StopRequested())
+        while (!stopToken.StopRequested())
         {
             const size_t read = producer.Read(std::span<char>(readBuffer.data(), readBuffer.size()));
             if (read != 0)
             {
                 cutter.Append(readBuffer.data(), read);
                 handleCutLines();
+                flushDue();
             }
             else if (producer.IsClosed())
             {
-                reachedEnd = true;
-                continue;
+                break;
             }
             else
             {
@@ -172,9 +165,7 @@ void RunStreamingParseLoopBody(
                 writer.PublishIfOlderThan(STREAMING_PENDING_RECORD_MAX_AGE);
                 flushDue();
                 producer.WaitForBytes(STREAMING_BATCH_FLUSH_INTERVAL);
-                continue;
             }
-            flushDue();
         }
 
         StreamLine last;
@@ -188,7 +179,6 @@ void RunStreamingParseLoopBody(
         try
         {
             writer.Finish();
-            writer.AnnounceSeenKeys();
         }
         // NOLINTNEXTLINE(bugprone-empty-catch)
         catch (...)
@@ -198,9 +188,7 @@ void RunStreamingParseLoopBody(
         throw;
     }
 
-    // Flush the pending record before the terminal batch.
     writer.Finish();
-    writer.AnnounceSeenKeys();
     coalescer.Finish(nextLineNumber - 1, stopToken.StopRequested());
 }
 

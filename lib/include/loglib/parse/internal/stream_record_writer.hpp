@@ -108,7 +108,10 @@ public:
     /** @brief Seals the open record if it has been open for at least maxAge. */
     void PublishIfOlderThan(std::chrono::milliseconds maxAge);
 
-    /** @brief Seals the open record and ends the run of dropped lines. Call it at the end of the stream. */
+    /**
+     * @brief Seals the open record, ends the run of dropped lines and announces the keys that are left. Call it at the
+     * end of the stream, before the coalescer finishes.
+     */
     void Finish();
 
     /** @brief Tells the coalescer about the keys that the decoder met since the last call. Call it before each flush.
@@ -118,8 +121,6 @@ public:
 private:
     /** Stores the open record as a row of the pending batch. */
     void CommitPending();
-    /** Reports the run of orphaned continuation lines, if there is one. */
-    void FlushOrphanRun();
     /** Reads the clock, or uses the reference time of the options when there is one. */
     [[nodiscard]] std::chrono::system_clock::time_point ReadClock() const;
 
@@ -134,8 +135,6 @@ private:
     std::string mRecordRawText;
     std::string mRecordOwnedBytes;
     std::chrono::steady_clock::time_point mRecordOpenedAt;
-    size_t mOrphanRunFirstLine = 0;
-    size_t mOrphanRunLastLine = 0;
 };
 
 } // namespace loglib::internal

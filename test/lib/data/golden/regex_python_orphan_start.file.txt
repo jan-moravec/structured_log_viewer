@@ -16,7 +16,7 @@ row 35: level=slice:INFO message=slice:record 11
 row 36: level=slice:INFO message=owned:record 12\nTraceback (most recent call last):\n  File "x.py", line 12, in <module>\n    run()\nValueError: boom
 row 41: level=slice:INFO message=slice:record 13
 # errors
-error 1-4: 4 orphaned continuation lines dropped.
+error 1-4: 3 orphaned continuation lines dropped.
 # offsets
  8 16 17 25 40 75 110 120 137 152 167 182 217 252 262 279 294 295 321 336 351 386 421 431 448 463 478 493 528 563 573 590 591 617 633 649 665 700 736 746 763 779
 # spans

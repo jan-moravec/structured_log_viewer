@@ -13,6 +13,7 @@
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_line.hpp"
+#include "loglib/core/row_batch.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -23,16 +24,6 @@
 
 namespace loglib::internal
 {
-
-/**
- * @brief An error from decoding one line. relativeLine counts from 1 inside the batch, and the delivery stage turns it
- * into a ParseError with the absolute line number.
- */
-struct ParsedLineError
-{
-    size_t relativeLine = 0;
-    std::string body;
-};
 
 /**
  * @brief What a worker produces for one batch. The delivery stage puts the batches back in file order before the sink
@@ -52,7 +43,11 @@ struct DecodedBatch
      */
     FieldArena fields;
     std::vector<uint64_t> localLineOffsets;
-    std::vector<ParsedLineError> errors;
+    /**
+     * @brief The errors of the batch, in line order, with the lines counted inside the batch. The delivery stage turns
+     * them into absolute line numbers.
+     */
+    std::vector<ParseError> errors;
     /** @brief The keys this batch met first, in the order the decoder met them. The delivery stage announces them in
      * batch order.
      */
@@ -77,6 +72,27 @@ struct DecodedBatch
      * them but not blank lines between the last continuation and the next header.
      */
     size_t leadingContinuationLineCount = 0;
+    /**
+     * @brief A run of continuation lines before the first header of the batch, counted inside the batch.
+     *
+     * The batch cannot know whether the record from the previous batch takes these lines or they are orphaned. The
+     * delivery stage decides, and for orphans it joins a run that began in the previous batch with the first run of
+     * this one. Blank lines inside a run are not counted in lines.
+     */
+    struct LeadingRun
+    {
+        size_t firstLine = 0;
+        size_t lastLine = 0;
+        size_t lines = 0;
+        /** True when a line that is not a continuation or blank follows the run inside the batch. */
+        bool endedInBatch = false;
+    };
+    std::vector<LeadingRun> leadingRuns;
+    /**
+     * @brief True when a line that is neither a continuation nor blank comes before the first leading run, or before
+     * the first header when there is no run. An orphan run left open by the previous batch ends there.
+     */
+    bool endsOpenOrphanRun = false;
     /** @brief True when the delivery stage must hold the last record, because the next batch may continue it. */
     bool lastRecordOpenForContinuation = false;
     /** @brief The string field of the held record that continuation text is added to. */

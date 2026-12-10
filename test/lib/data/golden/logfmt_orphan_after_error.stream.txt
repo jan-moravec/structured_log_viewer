@@ -2,7 +2,7 @@
 row 1: ok=uint:1 last=slice:text\n  fine
 # errors
 error 1-1: Unterminated quoted value.
-error 2-2: Orphaned continuation line.
+error 2-2: 1 orphaned continuation line dropped.
 # offsets
 
 # spans

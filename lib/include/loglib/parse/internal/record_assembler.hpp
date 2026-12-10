@@ -1,12 +1,24 @@
 /**
- * @brief The record that is still open while continuation lines may join it.
+ * @brief The one place that knows how continuation lines join a record, and what happens to the ones that cannot.
  *
  * A record is one row that can span several physical lines: a header line decoded by a format, followed by indented or
- * unmatched lines that belong to one of its fields. RecordAssembler holds that open record for both drivers, the file
- * pipeline and the live-stream loop, so the rules for continuation text live in one place. It keeps the decoded values,
- * the lines the record covers, the continuation text collected so far and the blank lines that count only when another
- * continuation follows. When the record is complete the driver asks it to join the text into the target field and turns
- * the values into a row.
+ * unmatched lines that belong to one of its fields. Both drivers, the file pipeline and the live-stream loop, tell a
+ * RecordAssembler about each line in input order, as an event: a header, a continuation, a blank, or a line that is
+ * none of these. They do not look at how the input was cut. The assembler holds the open record, joins continuation
+ * text into its target field and, for a continuation line that cannot be kept, reports the line as part of a run of
+ * dropped lines. The rules are:
+ *
+ * - A header seals the open record and opens a new one. A format that names no target for continuation lines still
+ *   opens a record, and the continuation lines of that record are dropped because the target is missing.
+ * - A continuation line joins the target field of the open record. Blank lines between the record and a later
+ *   continuation line join with it. Blank lines after the last continuation line are separators.
+ * - A continuation line is dropped when no record is open, which makes it orphaned, or when the target field is not
+ *   present in the record, is not text, or the record reached the byte limit.
+ * - Dropped lines of the same cause, one after the other, form a run. Blank lines inside a run neither end it nor
+ *   count in it. A header, a line with a decode error, a skipped line or an oversized line ends it, and so does the end
+ *   of the input and sealing the record by a driver.
+ * - Each run is one error, from its first to its last dropped line, pushed to the error list when the run ends. So the
+ *   errors of one driver are in the order of their first line.
  *
  * This is part of the parse module.
  */
@@ -14,9 +26,11 @@
 
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/key_index.hpp"
+#include "loglib/core/row_batch.hpp"
 #include "loglib/parse/internal/line_decoder.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <span>
 #include <string>
@@ -25,6 +39,13 @@
 
 namespace loglib::internal
 {
+
+/**
+ * @brief The error for a run of count orphaned continuation lines that start at firstLine and end at lastLine.
+ *
+ * The span can be longer than the count, because blank lines inside the run are not counted.
+ */
+ParseError MakeOrphanedContinuationError(size_t firstLine, size_t lastLine, size_t count);
 
 /**
  * @brief Adds continuation text, with a separator in front, to a field of a record.
@@ -47,25 +68,60 @@ ContinuationSpliceOutcome ExtendContinuationTarget(
  */
 ContinuationSpliceOutcome CheckContinuationTarget(std::span<const CompactLogValue> values, KeyId targetKey);
 
-/** @brief The record a driver holds open until the next header, the end of the input or its age limit seals it. */
+/**
+ * @brief Why continuation lines were dropped. Lines in one run have the same cause.
+ */
+enum class DropCause : uint8_t
+{
+    /** No record was open. */
+    Orphaned,
+    /** The target field is not in the record. */
+    MissingTarget,
+    /** The target field holds something other than text. */
+    NotText,
+    /** The record reached the byte limit. */
+    ByteLimit,
+};
+
+/**
+ * @brief The record a driver holds open until the next header, the end of the input or its age limit seals it, and the
+ * run of dropped continuation lines next to it.
+ *
+ * The driver owns the error list, which must outlive the assembler.
+ */
 class RecordAssembler
 {
 public:
     /**
-     * @brief Creates an assembler.
+     * @brief Creates an assembler that pushes the error of each finished run to errors.
      *
-     * With keepRawText it also keeps the lines of the continuation, with the blank lines between them, for a driver
-     * that stores the raw text of every row.
+     * A record stops taking continuation text when it would reach maxRecordBytes, which a stream sets to its line limit
+     * so that memory stays bounded. With keepRawText it also keeps the lines of the continuation, with the blank lines
+     * between them, for a driver that stores the raw text of every row.
      */
-    explicit RecordAssembler(bool keepRawText = false) noexcept;
+    explicit RecordAssembler(
+        std::vector<ParseError> &errors,
+        size_t maxRecordBytes = std::numeric_limits<size_t>::max(),
+        bool keepRawText = false
+    ) noexcept;
 
     /**
-     * @brief Opens a record and takes its values. The assembler must be closed.
+     * @brief Opens a record and takes its values. It ends the run of dropped lines that was open. The assembler must be
+     * closed.
      *
-     * target is the field that continuation lines extend. When it cannot take text, the continuation lines are counted
-     * and dropped, so memory stays bounded.
+     * target is the field that continuation lines extend. When it cannot take text, the continuation lines are dropped
+     * without keeping their bytes, so memory stays bounded.
      */
     void Open(std::vector<CompactLogValue> &values, size_t firstLine, KeyId target);
+
+    /**
+     * @brief Notes a header of a format that names no field for continuation lines, when the driver builds the row of
+     * the header itself.
+     *
+     * No record stays open, but the continuation lines after it are dropped because the target is missing, not as
+     * orphans. It ends the run of dropped lines that was open.
+     */
+    void NoteHeaderWithoutTarget();
 
     [[nodiscard]] bool IsOpen() const noexcept
     {
@@ -89,38 +145,23 @@ public:
         return mTarget;
     }
 
-    /** @brief Ok when continuation text can be kept, otherwise why it is dropped. Valid while the record is open. */
-    [[nodiscard]] ContinuationSpliceOutcome TargetStatus() const
-    {
-        EnsureTargetStatus();
-        return mTargetStatus;
-    }
-
-    /** @brief True when a continuation line would be kept. */
-    [[nodiscard]] bool AcceptsContinuation() const
-    {
-        EnsureTargetStatus();
-        return mAccepts;
-    }
-
     /** @brief Notes a blank line after the record. It joins the record only if another continuation follows. */
     void AddBlank();
 
     /**
-     * @brief Adds a continuation line.
+     * @brief Adds a continuation line to the open record, or drops it.
      *
-     * Returns false when the line is dropped, because the target cannot take text or because the text would reach
-     * maxContinuationBytes. From then on the record drops every further line.
+     * Returns true when the line is kept. A dropped line extends the run of dropped lines, or starts a new one.
      */
-    bool AddContinuation(
-        std::string_view line, size_t lineNumber, size_t maxContinuationBytes = std::numeric_limits<size_t>::max()
-    );
+    bool AddContinuation(std::string_view line, size_t lineNumber);
 
-    /** @brief How many continuation lines were dropped. */
-    [[nodiscard]] size_t DroppedContinuationLines() const noexcept
-    {
-        return mDropped;
-    }
+    /**
+     * @brief Ends the run of dropped lines and pushes its error.
+     *
+     * Call it for a line that is neither a header, a continuation nor blank, before the line is handled, so that the
+     * error of the run comes first. Call it at the end of the input too. It does nothing when no run is open.
+     */
+    void EndRun();
 
     /** @brief The text of the kept continuation lines, each with a newline in front. */
     [[nodiscard]] std::string_view ContinuationText() const noexcept
@@ -147,16 +188,37 @@ public:
      */
     ContinuationSpliceOutcome JoinContinuation(std::string &ownedBytes, std::string_view mmapBytes);
 
-    /** @brief Closes the record and gives its values to the caller, who gets the old vector back to reuse. */
+    /**
+     * @brief Closes the record and gives its values to the caller, who gets the old vector back to reuse.
+     *
+     * It ends the run of dropped lines, because a continuation line after this is orphaned and not dropped for the
+     * cause of the run.
+     */
     void Close(std::vector<CompactLogValue> &valuesOut);
 
 private:
+    /** The dropped lines of one cause that follow each other. */
+    struct Run
+    {
+        DropCause cause = DropCause::Orphaned;
+        size_t firstLine = 0;
+        size_t lastLine = 0;
+        size_t lines = 0;
+    };
+
     /** Looks at the target field the first time it is needed, so a record without continuation lines never pays for it.
      */
     void EnsureTargetStatus() const;
+    /** Adds a dropped line to the open run, or starts a new run when the cause differs. */
+    void Drop(DropCause cause, size_t lineNumber);
 
+    std::vector<ParseError> &mErrors;
+    size_t mMaxRecordBytes;
     bool mKeepRawText;
     bool mOpen = false;
+    /** True after a header that opened no record because its format names no target. */
+    bool mHeaderWithoutTarget = false;
+    bool mByteLimitReached = false;
     mutable bool mStatusKnown = false;
     mutable bool mAccepts = false;
     mutable ContinuationSpliceOutcome mTargetStatus = ContinuationSpliceOutcome::MissingTarget;
@@ -164,7 +226,7 @@ private:
     size_t mFirstLine = 0;
     size_t mLastLine = 0;
     size_t mPendingBlanks = 0;
-    size_t mDropped = 0;
+    Run mRun;
     std::vector<CompactLogValue> mValues;
     std::string mContinuation;
     std::string mRawText;
