@@ -121,8 +121,6 @@ public:
 private:
     /** Stores the open record as a row of the pending batch. */
     void CommitPending();
-    /** Reads the clock, or uses the reference time of the options when there is one. */
-    [[nodiscard]] std::chrono::system_clock::time_point ReadClock() const;
 
     StreamLineSource &mSource;
     const ParserOptions &mOptions;

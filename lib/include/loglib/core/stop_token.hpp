@@ -95,8 +95,8 @@ private:
 /**
  * @brief Reports how many rows an operation has handled out of a total.
  *
- * Used by exporting and bundle writing. The counts only grow. Cancellation goes through the StopToken, not through the
- * return value.
+ * Exporting and bundle writing take one in their request, next to a StopToken, which is why it lives here with the
+ * token. The counts only grow. Cancellation goes through the StopToken, not through the return value.
  */
 using RowProgressCallback = std::function<void(std::uint64_t rowsDone, std::uint64_t rowsTotal)>;
 

@@ -154,6 +154,24 @@ TEST_CASE("slp tail reads standard input to EOF", "[cli][tail][e2e]")
     CHECK(result.out.find("alpha") < result.out.find("delta"));
 }
 
+TEST_CASE("slp tail joins logfmt continuation lines unless told not to", "[cli][tail][e2e]")
+{
+    const std::string payload = "level=info msg=\"first record\"\n"
+                                "\tindented continuation\n"
+                                "level=warn msg=\"second record\"\n"
+                                "level=error msg=\"third record\"\n";
+
+    const auto joined = RunSlpWithStdin(TailArgs({"-"}), payload);
+    INFO(joined.err);
+    CHECK(joined.exitCode == 0);
+    CHECK(CountLines(joined.out) == 3);
+
+    const auto split = RunSlpWithStdin(TailArgs({"--no-multiline-logfmt", "-"}), payload);
+    INFO(split.err);
+    CHECK(split.exitCode == 0);
+    CHECK(CountLines(split.out) == 4);
+}
+
 TEST_CASE("slp tail applies filter, level, and invert flags per batch", "[cli][tail][e2e]")
 {
     const auto filtered = RunSlpWithStdin(TailArgs({"--filter", "level:error", "-"}), FourRows());

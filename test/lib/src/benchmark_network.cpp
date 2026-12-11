@@ -150,7 +150,7 @@ double RunOnce(const Payload &payload, Transport transport)
 
     const std::shared_ptr<const LogConfiguration> configuration = MakeTimestampConfiguration();
     LogTable table{ColumnLayout(configuration->columns)};
-    table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
+    table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
     auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("network"));
     StreamLineSource &source = *owned;
     table.AddSource(std::move(owned));
@@ -161,7 +161,7 @@ double RunOnce(const Payload &payload, Transport transport)
     ParserOptions options;
     options.stopToken = stop.GetToken();
     options.columns = configuration->columns;
-    options.defaultSourceTimeZone = table.TimeSettings().defaultSourceZone;
+    options.sourceTime.zone = table.TimeSettings().sourceTime.zone;
     std::thread parser([&] { ParseStream(*producer, source, LogfmtSpec(), sink, options); });
 
     // The client connects before the timer starts.

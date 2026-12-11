@@ -12,13 +12,7 @@
 namespace loglib::internal
 {
 
-TimeConversion BuildTimeConversion(
-    KeyIndex &keys,
-    std::span<const Column> columns,
-    std::span<const KeyId> declaredKeys,
-    const TimeZoneContext &timeZone,
-    std::chrono::system_clock::time_point referenceTime
-)
+TimeConversion BuildTimeConversion(KeyIndex &keys, std::span<const Column> columns, std::span<const KeyId> declaredKeys)
 {
     TimeConversion conversion;
     AutomaticTimeKeys &automatic = conversion.automatic;
@@ -33,8 +27,6 @@ TimeConversion BuildTimeConversion(
             continue;
         }
         TimeColumnSpec spec;
-        spec.timeZone = timeZone;
-        spec.referenceTime = referenceTime;
         spec.keyIds.reserve(column.keys.size());
         for (const std::string &key : column.keys)
         {
@@ -48,8 +40,6 @@ TimeConversion BuildTimeConversion(
         conversion.specs.push_back(std::move(spec));
     }
 
-    automatic.prototype.timeZone = timeZone;
-    automatic.prototype.referenceTime = referenceTime;
     for (const std::string &format : DefaultTimeParseFormats())
     {
         automatic.prototype.formats.emplace_back(format);

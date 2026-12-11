@@ -30,7 +30,12 @@ ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options)
 }
 
 FileBatchDelivery::FileBatchDelivery(
-    FileLineSource &source, BatchCoalescer &coalescer, size_t &nextLineNumber, const TimeConversion &timeConversion
+    FileLineSource &source,
+    BatchCoalescer &coalescer,
+    size_t &nextLineNumber,
+    const TimeConversion &timeConversion,
+    const TimeZoneContext &zone,
+    std::chrono::system_clock::time_point now
 )
     : mSource(source),
       mCoalescer(coalescer),
@@ -40,6 +45,8 @@ FileBatchDelivery::FileBatchDelivery(
 {
     mScratch.EnsureTimeColumnCapacity(timeConversion.specs.size());
     mScratch.keyCache.autoTime.plan = &timeConversion.automatic;
+    mScratch.zone = zone;
+    mScratch.now = now;
 }
 
 void FileBatchDelivery::LearnAutomaticTimeKeys(std::span<const KeyId> keys)

@@ -63,7 +63,7 @@ TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[jso
     const ParserOptions defaults;
     CHECK_FALSE(defaults.stopToken.StopRequested());
     CHECK(defaults.columns.empty());
-    CHECK_FALSE(defaults.referenceTime.has_value());
+    CHECK_FALSE(defaults.sourceTime.clock);
 
     CHECK(defaults.threads == 0u);
     CHECK(defaults.batchSizeBytes == 0u);

@@ -70,10 +70,16 @@ public:
     /**
      * @brief Creates a delivery that numbers lines from nextLineNumber, which it advances with every batch.
      *
-     * timeConversion converts the time columns of the sealed record, and must outlive the delivery.
+     * timeConversion converts the time columns of the sealed record, and must outlive the delivery. The record reads
+     * time text without an offset in zone, and now is the "now" for formats without a year.
      */
     FileBatchDelivery(
-        FileLineSource &source, BatchCoalescer &coalescer, size_t &nextLineNumber, const TimeConversion &timeConversion
+        FileLineSource &source,
+        BatchCoalescer &coalescer,
+        size_t &nextLineNumber,
+        const TimeConversion &timeConversion,
+        const TimeZoneContext &zone,
+        std::chrono::system_clock::time_point now
     );
 
     /** @brief Delivers the next batch in file order. */
@@ -131,9 +137,8 @@ void RunStaticParserPipelineBody(
 {
     KeyIndex &keys = sink.Keys();
 
-    const auto referenceTime = options.referenceTime.value_or(std::chrono::system_clock::now());
-    const TimeConversion timeConversion =
-        BuildTimeConversion(keys, options.columns, declaredKeys, options.defaultSourceTimeZone, referenceTime);
+    const auto now = options.sourceTime.Now();
+    const TimeConversion timeConversion = BuildTimeConversion(keys, options.columns, declaredKeys);
     const std::span<const TimeColumnSpec> timeSpecs(timeConversion.specs);
 
     coalescer.SetConvertedTimeKeys(ConvertedTimeKeys(timeSpecs));
@@ -165,9 +170,11 @@ void RunStaticParserPipelineBody(
     oneapi::tbb::enumerable_thread_specific<Worker> workers([&] {
         Worker worker{.scratch = {}, .decoder = makeDecoder()};
         worker.scratch.keyCache.autoTime.plan = &timeConversion.automatic;
+        worker.scratch.zone = options.sourceTime.zone;
+        worker.scratch.now = now;
         return worker;
     });
-    FileBatchDelivery delivery(source, coalescer, nextLineNumber, timeConversion);
+    FileBatchDelivery delivery(source, coalescer, nextLineNumber, timeConversion, options.sourceTime.zone, now);
     const StopToken stopToken = options.stopToken;
 
     // Cuts the file into line-aligned batches, in order. It stops cutting when the stop token fires.
