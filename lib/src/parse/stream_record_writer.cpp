@@ -53,18 +53,14 @@ StreamRecordWriter::StreamRecordWriter(
     : mSource(source),
       mOptions(options),
       mCoalescer(coalescer),
-      mTimeConversion(BuildTimeConversion(
-          keys,
-          options.columns,
-          declaredKeys,
-          options.defaultSourceTimeZone,
-          options.referenceTime.value_or(ReadClock())
-      )),
+      mTimeConversion(BuildTimeConversion(keys, options.columns, declaredKeys)),
       mAssembler(coalescer.Pending().errors, options.maxLineBytes, /*keepRawText=*/true)
 {
     mCoalescer.SetConvertedTimeKeys(ConvertedTimeKeys(mTimeConversion.specs));
     mScratch.EnsureTimeColumnCapacity(mTimeConversion.specs.size());
     mScratch.keyCache.autoTime.plan = &mTimeConversion.automatic;
+    mScratch.zone = options.defaultSourceTimeZone;
+    mScratch.now = options.referenceTime.value_or(ReadClock());
 }
 
 std::chrono::system_clock::time_point StreamRecordWriter::ReadClock() const
@@ -180,18 +176,8 @@ void StreamRecordWriter::CommitPending()
     if (!mOptions.referenceTime.has_value() && mCoalescer.Pending().lines.empty())
     {
         // Without a fixed reference time, every batch reads the clock again, so a stream that runs across New Year
-        // gives the rows after it the new year. The first row of a batch refreshes the reference time of the time
-        // columns.
-        const auto now = ReadClock();
-        for (TimeColumnSpec &spec : mTimeConversion.specs)
-        {
-            spec.referenceTime = now;
-        }
-        mTimeConversion.automatic.prototype.referenceTime = now;
-        for (TimeColumnSpec &spec : mScratch.keyCache.autoTime.specs)
-        {
-            spec.referenceTime = now;
-        }
+        // gives the rows after it the new year. The first row of a batch moves "now" forward for every time column.
+        mScratch.now = ReadClock();
     }
     // Promote only after all continuations have joined the record.
     mScratch.PromoteTimestamps(logLine, mTimeConversion.specs, std::string_view{});

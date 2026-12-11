@@ -14,6 +14,7 @@
 #include "loglib/core/log_line.hpp"
 #include "loglib/core/transparent_string_hash.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
+#include "loglib/time/time_zone_context.hpp"
 
 #include <tsl/robin_map.h>
 #include <tsl/robin_set.h>
@@ -36,14 +37,13 @@ namespace loglib::internal
  * @brief The keys that a parse converts by their name, and what a worker needs to convert them.
  *
  * A key is converted by name when IsTimeKeyName accepts it and nothing else handles it: no configured column uses it,
- * and no spec was built for it up front. The plan is built once for a parse, and workers only read it. The streaming
- * loop, which has a single worker, moves the reference time of the prototype forward as the clock advances.
+ * and no spec was built for it up front. The plan is built once for a parse, and workers only read it.
  */
 struct AutomaticTimeKeys
 {
     /** Keys that something else handles. A key in this set is never converted by name. */
     tsl::robin_set<std::string, TransparentStringHash, TransparentStringEqual> excluded;
-    /** What every automatic key starts from: the default formats, the zone and the reference time. */
+    /** What every automatic key starts from: the default formats. */
     TimeColumnSpec prototype;
 
     [[nodiscard]] bool Matches(std::string_view key) const
@@ -66,15 +66,11 @@ struct TimeConversion
 };
 
 /**
- * @brief Builds the time conversion of a parse. Every spec reads naive timestamps in timeZone and uses referenceTime
- * for formats without a year. Keys of the Time columns are interned in keys.
+ * @brief Builds the time conversion of a parse. Keys of the Time columns are interned in keys. The zone and the "now"
+ * of the parse belong to each worker's WorkerScratch.
  */
 TimeConversion BuildTimeConversion(
-    KeyIndex &keys,
-    std::span<const Column> columns,
-    std::span<const KeyId> declaredKeys,
-    const TimeZoneContext &timeZone,
-    std::chrono::system_clock::time_point referenceTime
+    KeyIndex &keys, std::span<const Column> columns, std::span<const KeyId> declaredKeys
 );
 
 /**
@@ -93,19 +89,21 @@ struct WorkerAutoTime
 {
     /** The plan of the parse. Null when the worker converts nothing by name. */
     const AutomaticTimeKeys *plan = nullptr;
-    std::vector<TimeColumnSpec> specs;
-    std::vector<std::optional<LastValidTimestampParse>> lastValid;
-    std::vector<LastTimestampBytesHit> bytesHits;
-    /** The key ids of specs, sorted. */
+    /** One converted key: its spec and what this worker remembers about it. */
+    struct Column
+    {
+        TimeColumnSpec spec;
+        TimeColumnState state;
+    };
+    std::vector<Column> columns;
+    /** The key ids of columns, sorted. */
     std::vector<KeyId> keyIds;
 
     void Add(KeyId id)
     {
-        TimeColumnSpec spec = plan->prototype;
-        spec.keyIds = {id};
-        specs.push_back(std::move(spec));
-        lastValid.emplace_back();
-        bytesHits.emplace_back();
+        Column column{.spec = plan->prototype, .state = {}};
+        column.spec.keyIds = {id};
+        columns.push_back(std::move(column));
         keyIds.insert(std::ranges::lower_bound(keyIds, id), id);
     }
 };
@@ -161,24 +159,26 @@ struct WorkerKeyCache
  * its own scratch in its decoder.
  *
  * It holds the key cache and, for each time column, what the last successful parse was, so time columns can be
- * converted while parsing.
+ * converted while parsing. The zone for text without an offset and the "now" for formats without a year are held here
+ * once, for every column. The owner sets them before the first line, and the streaming loop sets now again for each
+ * batch.
  */
 struct WorkerScratch
 {
     WorkerKeyCache keyCache;
-    std::vector<std::optional<LastValidTimestampParse>> lastValidTimestamps;
+    /** The state of each configured time column, in the order of the specs. */
+    std::vector<TimeColumnState> columnStates;
     TimestampParseScratch tsScratch;
-    std::vector<LastTimestampBytesHit> lastBytesHits;
+    /** The zone in which time text without an offset is read. UTC unless set. */
+    TimeZoneContext zone;
+    /** The "now" for time formats without a year. */
+    std::chrono::system_clock::time_point now{};
 
     void EnsureTimeColumnCapacity(size_t n)
     {
-        if (lastValidTimestamps.size() < n)
+        if (columnStates.size() < n)
         {
-            lastValidTimestamps.resize(n);
-        }
-        if (lastBytesHits.size() < n)
-        {
-            lastBytesHits.resize(n);
+            columnStates.resize(n);
         }
     }
 
@@ -193,14 +193,11 @@ struct WorkerScratch
     {
         if (!timeColumns.empty())
         {
-            PromoteLineTimestamps(line, timeColumns, lastValidTimestamps, lastBytesHits, tsScratch, ownedArena);
+            PromoteLineTimestamps(line, timeColumns, columnStates, zone, now, tsScratch, ownedArena);
         }
-        WorkerAutoTime &automatic = keyCache.autoTime;
-        if (!automatic.specs.empty())
+        for (WorkerAutoTime::Column &column : keyCache.autoTime.columns)
         {
-            PromoteLineTimestamps(
-                line, automatic.specs, automatic.lastValid, automatic.bytesHits, tsScratch, ownedArena
-            );
+            PromoteColumn(line, column.spec, column.state, zone, now, tsScratch, ownedArena);
         }
     }
 };

@@ -6,7 +6,6 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <iterator>
 #include <optional>
@@ -20,26 +19,9 @@ namespace loglib::internal
 namespace
 {
 
-/**
- * @brief Builds the scratch state for converting one column. Returns false when lines is empty, and then nothing else
- * is set.
- */
-bool MakeBackfillState(
-    const KeyIndex &keyIndex,
-    const Column &column,
-    std::span<LogLine> lines,
-    const TimeZoneContext &timeZone,
-    std::chrono::system_clock::time_point referenceTime,
-    std::array<internal::TimeColumnSpec, 1> &specsOut,
-    std::vector<std::optional<LastValidTimestampParse>> &lastValidOut,
-    std::vector<internal::LastTimestampBytesHit> &bytesHitsOut
-)
+/** @brief Builds the spec that converts one column. */
+internal::TimeColumnSpec MakeBackfillSpec(const KeyIndex &keyIndex, const Column &column)
 {
-    if (lines.empty())
-    {
-        return false;
-    }
-
     internal::TimeColumnSpec spec;
     spec.keyIds.reserve(column.keys.size());
     for (const std::string &key : column.keys)
@@ -51,19 +33,13 @@ bool MakeBackfillState(
     {
         spec.formats.emplace_back(format);
     }
-    spec.timeZone = timeZone;
-    spec.referenceTime = referenceTime;
-    specsOut[0] = std::move(spec);
-    lastValidOut.assign(1, std::nullopt);
-    bytesHitsOut.assign(1, internal::LastTimestampBytesHit{});
-    return true;
+    return spec;
 }
 
 /**
  * @brief Converts the column in every line. When errors is not null, adds one message per line that failed.
  *
- * The lines are already resolved through their own source, so the owned-bytes view passed to PromoteLineTimestamps is
- * empty.
+ * The lines are already resolved through their own source, so the owned-bytes view passed to PromoteColumn is empty.
  */
 void BackfillColumnLoop(
     const KeyIndex &keyIndex,
@@ -74,18 +50,17 @@ void BackfillColumnLoop(
     std::vector<std::string> *errors
 )
 {
-    std::array<internal::TimeColumnSpec, 1> specs;
-    std::vector<std::optional<LastValidTimestampParse>> lastValid;
-    std::vector<internal::LastTimestampBytesHit> bytesHits;
-    if (!MakeBackfillState(keyIndex, column, lines, timeZone, referenceTime, specs, lastValid, bytesHits))
+    if (lines.empty())
     {
         return;
     }
+    const internal::TimeColumnSpec spec = MakeBackfillSpec(keyIndex, column);
+    internal::TimeColumnState state;
 
     TimestampParseScratch scratch;
     for (auto &line : lines)
     {
-        if (!internal::PromoteLineTimestamps(line, specs, lastValid, bytesHits, scratch, std::string_view{}) &&
+        if (!internal::PromoteColumn(line, spec, state, timeZone, referenceTime, scratch, std::string_view{}) &&
             errors != nullptr)
         {
             errors->emplace_back(
