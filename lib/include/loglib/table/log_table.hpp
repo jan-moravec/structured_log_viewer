@@ -19,6 +19,7 @@
 #include "loglib/core/log_level.hpp"
 #include "loglib/core/row_batch.hpp"
 #include "loglib/table/column_type_health.hpp"
+#include "loglib/time/source_time.hpp"
 #include "loglib/time/time_zone_context.hpp"
 
 #include <chrono>
@@ -103,18 +104,12 @@ struct TableTimeSettings
     /** @brief The zone in which timestamp cells are formatted. UTC unless set. */
     TimeZoneContext displayZone;
 
-    /** @brief The zone in which the table reads time text without an offset when it converts a column. UTC unless set.
-     */
-    TimeZoneContext defaultSourceZone;
-
     /**
-     * @brief The "now" for time formats without a year. If empty, the table reads the clock: once for a file, and once
-     * per batch for a live stream, so a stream that runs across New Year gives the rows after it the new year.
+     * @brief How the table reads time text without an offset or a year when it converts a column. The table reads the
+     * clock when the first source is added, and then once per batch while a stream source is live, so a stream that
+     * runs across New Year gives the rows after it the new year.
      */
-    std::optional<std::chrono::system_clock::time_point> referenceTime;
-
-    /** @brief The clock read when referenceTime is empty. Empty means the system clock. Tests inject one. */
-    std::function<std::chrono::system_clock::time_point()> clock;
+    SourceTimeSettings sourceTime;
 };
 
 /**
@@ -506,9 +501,6 @@ private:
         uint16_t sizeBefore = 0;
         ColumnType typeBefore = ColumnType::Any;
     };
-
-    /** @brief The current time from the injected clock, or from the system clock. */
-    [[nodiscard]] std::chrono::system_clock::time_point ReadClock() const;
 
     /** @brief What the steps of one AppendBatch call hand to each other. */
     struct BatchInProgress;

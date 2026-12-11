@@ -99,27 +99,22 @@ ParserOptions ParserOptionsFor(const LogTable &table, StopToken stop)
     ParserOptions options;
     options.stopToken = std::move(stop);
     options.columns = table.Layout().Columns();
-    const TableTimeSettings &time = table.TimeSettings();
-    options.defaultSourceTimeZone = time.defaultSourceZone;
-    options.referenceTime = time.referenceTime;
-    options.clock = time.clock;
+    options.sourceTime = table.TimeSettings().sourceTime;
     return options;
 }
 
 ParseOutcome ParseIntoTable(
-    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, ParserOptions options
+    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, const ParserOptions &options
 )
 {
     FileLineSource &sourceRef = *source;
     table.AddSource(std::move(source));
-    // A file parse converts with one reference time. Taking the table's, which adding the source fixed, makes the
-    // rows the parser converts agree with the rows the table converts itself.
-    if (!options.referenceTime.has_value())
-    {
-        options.referenceTime = table.CurrentReferenceTime();
-    }
+    // A file parse converts with one "now". Taking the table's, which adding the source fixed, makes the rows the
+    // parser converts agree with the rows the table converts itself.
+    ParserOptions fileOptions = options;
+    fileOptions.sourceTime.clock = FixedClock(table.CurrentReferenceTime());
     TableSink sink(table);
-    ParseFile(sourceRef, format, sink, options);
+    ParseFile(sourceRef, format, sink, fileOptions);
     return OutcomeOf(sink);
 }
 

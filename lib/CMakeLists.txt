@@ -164,6 +164,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/input/tailing_bytes_producer.hpp
     include/loglib/input/tcp_server_producer.hpp
     include/loglib/support/theme.hpp
+    include/loglib/time/source_time.hpp
     include/loglib/time/time_zone_context.hpp
     include/loglib/core/transparent_string_hash.hpp
     include/loglib/input/udp_server_producer.hpp

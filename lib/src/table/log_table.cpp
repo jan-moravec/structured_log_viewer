@@ -136,10 +136,7 @@ void LogTable::AddSource(std::unique_ptr<LineSource> source)
 
     mInference->Reset();
     mLiveSource = live;
-    if (!mTimeSettings.referenceTime.has_value())
-    {
-        mReferenceTime = ReadClock();
-    }
+    mReferenceTime = mTimeSettings.sourceTime.Now();
     std::vector<LogLine> noLines;
     mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
     mTableConvertedTimeKeys.clear();
@@ -267,9 +264,9 @@ struct LogTable::BatchInProgress
 
 LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
 {
-    if (mLiveSource && !mTimeSettings.referenceTime.has_value())
+    if (mLiveSource)
     {
-        mReferenceTime = ReadClock();
+        mReferenceTime = mTimeSettings.sourceTime.Now();
     }
 
     AppendBatchResult result;
@@ -419,7 +416,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
                 mData.Keys(),
                 column,
                 std::span<LogLine>(mData.Lines()),
-                mTimeSettings.defaultSourceZone,
+                mTimeSettings.sourceTime.zone,
                 mReferenceTime,
                 internal::BackfillErrors::Discard
             );
@@ -441,7 +438,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
                 mData.Keys(),
                 column,
                 slice,
-                mTimeSettings.defaultSourceZone,
+                mTimeSettings.sourceTime.zone,
                 mReferenceTime,
                 internal::BackfillErrors::Discard
             );
@@ -794,14 +791,10 @@ const KeyIndex &LogTable::Keys() const
 void LogTable::SetTimeSettings(TableTimeSettings settings)
 {
     mTimeSettings = std::move(settings);
-    if (mTimeSettings.referenceTime.has_value())
-    {
-        mReferenceTime = *mTimeSettings.referenceTime;
-    }
-    else if (mData.Sources().empty())
+    if (mData.Sources().empty())
     {
         // A loaded file keeps the "now" it was converted with.
-        mReferenceTime = ReadClock();
+        mReferenceTime = mTimeSettings.sourceTime.Now();
     }
 }
 
@@ -813,11 +806,6 @@ const TableTimeSettings &LogTable::TimeSettings() const noexcept
 std::chrono::system_clock::time_point LogTable::CurrentReferenceTime() const noexcept
 {
     return mReferenceTime;
-}
-
-std::chrono::system_clock::time_point LogTable::ReadClock() const
-{
-    return mTimeSettings.clock ? mTimeSettings.clock() : std::chrono::system_clock::now();
 }
 
 const ColumnLayout &LogTable::Layout() const
@@ -1029,7 +1017,7 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
             mData.Keys(),
             mLayout.Columns()[columnIndex],
             std::span<LogLine>(mData.Lines()),
-            mTimeSettings.defaultSourceZone,
+            mTimeSettings.sourceTime.zone,
             mReferenceTime,
             internal::BackfillErrors::Discard
         );

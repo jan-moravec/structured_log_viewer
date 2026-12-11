@@ -93,11 +93,8 @@ struct LoadOptions
      */
     std::optional<LogConfiguration> configuration;
 
-    /** @brief How the table reads timestamps that name no zone. UTC by default. */
-    TimeZoneContext defaultSourceTimeZone;
-
-    /** @brief The zone in which the table formats timestamps. UTC by default. */
-    TimeZoneContext displayTimeZone;
+    /** @brief The zone in which the table formats timestamps, and how it reads time text that names no zone or year. */
+    TableTimeSettings time;
 
     /** @brief Cancels the load. LoadFile then throws OperationCancelled. */
     StopToken stopToken;

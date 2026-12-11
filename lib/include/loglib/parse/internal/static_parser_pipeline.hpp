@@ -137,7 +137,7 @@ void RunStaticParserPipelineBody(
 {
     KeyIndex &keys = sink.Keys();
 
-    const auto referenceTime = options.referenceTime.value_or(std::chrono::system_clock::now());
+    const auto referenceTime = options.sourceTime.Now();
     const TimeConversion timeConversion = BuildTimeConversion(keys, options.columns, declaredKeys);
     const std::span<const TimeColumnSpec> timeSpecs(timeConversion.specs);
 
@@ -170,12 +170,12 @@ void RunStaticParserPipelineBody(
     oneapi::tbb::enumerable_thread_specific<Worker> workers([&] {
         Worker worker{.scratch = {}, .decoder = makeDecoder()};
         worker.scratch.keyCache.autoTime.plan = &timeConversion.automatic;
-        worker.scratch.zone = options.defaultSourceTimeZone;
+        worker.scratch.zone = options.sourceTime.zone;
         worker.scratch.now = referenceTime;
         return worker;
     });
     FileBatchDelivery delivery(
-        source, coalescer, nextLineNumber, timeConversion, options.defaultSourceTimeZone, referenceTime
+        source, coalescer, nextLineNumber, timeConversion, options.sourceTime.zone, referenceTime
     );
     const StopToken stopToken = options.stopToken;
 

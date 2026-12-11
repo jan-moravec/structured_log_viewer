@@ -577,7 +577,7 @@ loglib::ParserOptions MakeParserOptionsFor(const loglib::ColumnLayout &layout, c
 {
     loglib::ParserOptions options;
     options.columns = layout.Columns();
-    options.defaultSourceTimeZone = timeZone;
+    options.sourceTime.zone = timeZone;
     return options;
 }
 

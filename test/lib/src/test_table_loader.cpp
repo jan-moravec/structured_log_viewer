@@ -428,7 +428,9 @@ TEST_CASE("A time column without a year uses the table's reference time in every
     }
     const TestLogFile file("table_loader_detected_syslog_time.jsonl");
     LogTable table;
-    table.SetTimeSettings({.referenceTime = std::chrono::sys_days{std::chrono::year{2020} / 6 / 15}});
+    table.SetTimeSettings(
+        {.sourceTime = {.clock = FixedClock(std::chrono::sys_days{std::chrono::year{2020} / 6 / 15})}}
+    );
     ParserOptions options = ParserOptionsFor(table);
     options.batchSizeBytes = 16 * 1024;
     const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(file, bytes), JsonSpec(), options);
