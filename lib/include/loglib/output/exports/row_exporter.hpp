@@ -68,27 +68,26 @@ struct ExportRequest
 
     /** @brief With true, CSV and Markdown start with a header row. Other formats ignore it. */
     bool includeHeaderRow = true;
+
+    /** @brief Cancels the export. It is checked every few rows, and ExportRows then throws OperationCancelled. */
+    StopToken stopToken;
+
+    /** @brief Called with the rows done and the total, in order and one call at a time. May be empty. */
+    RowProgressCallback progress;
 };
 
 /**
  * @brief Writes the rows of a request to the sink, in row order.
  *
  * Several threads turn the rows into text, so the cells are read from more than one thread, but the sink and the
- * progress callback are called by one thread at a time. The stop token is checked every few rows and OperationCancelled
- * is thrown when a stop is requested. Throws std::invalid_argument, before anything is written, for a format value that
- * is not one of the enumerators.
+ * progress callback of the request are called by one thread at a time. The stop token of the request is checked every
+ * few rows and OperationCancelled is thrown when a stop is requested. Throws std::invalid_argument, before anything is
+ * written, for a format value that is not one of the enumerators.
  *
  * Finish is not called on the sink. The caller does that after a successful export, so that an exception during the
  * export lets ~FileSink delete the temporary file.
- *
- * @param progress Called with the rows done and the total. May be empty.
  */
-void ExportRows(
-    const ExportRequest &request,
-    ExportSink &sink,
-    const StopToken &stopToken = {},
-    const RowProgressCallback &progress = {}
-);
+void ExportRows(const ExportRequest &request, ExportSink &sink);
 
 /**
  * @brief Adds one field to a CSV line, as RFC 4180 describes.

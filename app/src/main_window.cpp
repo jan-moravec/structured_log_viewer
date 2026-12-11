@@ -5505,6 +5505,12 @@ void MainWindow::BeginAsyncExport(
     // Share the request and sink so the worker capture cannot race the
     // finished-slot re-reading its members. Build the sink up-front
     // so open failures surface synchronously.
+    // The request carries the stop token and the progress callback, which publishes into the GUI atomic that the poll
+    // timer reads on the next tick.
+    request->stopToken = mSession->ExportStopSource().GetToken();
+    request->progress = [rowsWrittenAtomic = &mSession->MutableExportRowsWritten()](
+                            std::uint64_t rowsWritten, std::uint64_t /*total*/
+                        ) { rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(rowsWritten)); };
     const std::shared_ptr<const loglib::ExportRequest> sharedRequest(std::move(request));
     std::shared_ptr<loglib::FileSink> sink;
     try
@@ -5531,27 +5537,22 @@ void MainWindow::BeginAsyncExport(
         return;
     }
 
-    const auto stopToken = mSession->ExportStopSource().GetToken();
-    auto *rowsWrittenAtomic = &mSession->MutableExportRowsWritten();
-
     // Worker: drive the export into the sink synchronously.
     // Throws propagate out of `QtConcurrent::run` and land on
     // `waitForFinished()` in the finished slot; the progress
     // callback publishes into the GUI atomic that the poll timer
     // reads on the next tick.
     // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-    const auto future = QtConcurrent::run([sharedRequest, sink, stopToken, rowsWrittenAtomic] {
-        const auto progressCb = [rowsWrittenAtomic](std::uint64_t rowsWritten, std::uint64_t /*total*/) {
-            rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(rowsWritten));
-        };
-        loglib::ExportRows(*sharedRequest, *sink, stopToken, progressCb);
-        // `ExportRows` never calls `Finish`, so a mid-run throw
-        // unwinds through `~FileSink` and unlinks the temp file.
-        // Success path is exactly one `Finish` after it returns
-        // cleanly.
-        sink->Finish();
-        rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(sharedRequest->rows.size()));
-    });
+    const auto future =
+        QtConcurrent::run([sharedRequest, sink, rowsWrittenAtomic = &mSession->MutableExportRowsWritten()] {
+            loglib::ExportRows(*sharedRequest, *sink);
+            // `ExportRows` never calls `Finish`, so a mid-run throw
+            // unwinds through `~FileSink` and unlinks the temp file.
+            // Success path is exactly one `Finish` after it returns
+            // cleanly.
+            sink->Finish();
+            rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(sharedRequest->rows.size()));
+        });
 
     auto *watcher = mSession->EnsureExportWatcher();
     connect(watcher, &LogSession::ExportWatcher::finished, this, &MainWindow::OnExportFinished, Qt::UniqueConnection);

@@ -1123,7 +1123,7 @@ struct TableFacts
     };
     StringExportSink exportSink;
     rowSource.format = ExportFormat::JsonLines;
-    loglib::ExportRows(rowSource, exportSink, StopToken{});
+    loglib::ExportRows(rowSource, exportSink);
     facts.jsonLines = std::move(exportSink.text);
     return facts;
 }
