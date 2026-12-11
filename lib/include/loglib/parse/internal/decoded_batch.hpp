@@ -71,7 +71,7 @@ struct DecodedBatch
     {
         enum class Kind : uint8_t
         {
-            /** count blank lines, the first of them at line. */
+            /** A run of blank lines that starts at line. count says how many. */
             Blank,
             /** A continuation line whose text is count bytes at offset in the file. */
             Continuation,

@@ -2,6 +2,7 @@
 
 #include <fmt/format.h>
 
+#include <cassert>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -337,6 +338,7 @@ void RecordAssembler::Detach(State &state)
 
 void RecordAssembler::Adopt(State state, size_t lineOffset)
 {
+    assert(!mOpen && mRun.lines == 0);
     mOpen = state.open;
     mHeaderWithoutTarget = state.headerWithoutTarget;
     mByteLimitReached = false;

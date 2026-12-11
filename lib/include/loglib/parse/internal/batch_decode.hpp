@@ -118,7 +118,7 @@ void DecodeBatch(
         sealedValues.clear();
     };
 
-    // Notes a line before the first header. Blank lines next to each other are one event.
+    // Notes a line before the first header, for the delivery stage to replay.
     const auto addLeadingEvent = [&](DecodedBatch::LeadingEvent::Kind kind, size_t count, uint64_t offset) {
         parsed.leadingEvents.push_back(
             DecodedBatch::LeadingEvent{.kind = kind, .line = relativeLineNumber, .count = count, .offset = offset}
@@ -160,10 +160,10 @@ void DecodeBatch(
             }
             else if (
                 !parsed.leadingEvents.empty() &&
-                parsed.leadingEvents.back().kind == DecodedBatch::LeadingEvent::Kind::Blank &&
-                parsed.leadingEvents.back().line + parsed.leadingEvents.back().count == relativeLineNumber
+                parsed.leadingEvents.back().kind == DecodedBatch::LeadingEvent::Kind::Blank
             )
             {
+                // Every other line before the first header is an event too, so blank lines next to each other are one.
                 ++parsed.leadingEvents.back().count;
             }
             else
@@ -189,7 +189,7 @@ void DecodeBatch(
             else
             {
                 addLeadingEvent(DecodedBatch::LeadingEvent::Kind::Error, 0, 0);
-                parsed.leadingEvents.back().message = lineError;
+                parsed.leadingEvents.back().message = std::move(lineError);
             }
             lineError.clear();
         }
