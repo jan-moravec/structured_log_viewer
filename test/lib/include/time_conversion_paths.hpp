@@ -134,13 +134,11 @@ struct PathLoad
     }
     load.table = std::make_unique<loglib::LogTable>(std::move(layout));
     loglib::LogTable &table = *load.table;
-    table.SetTimeSettings(
-        {.displayZone = TestTimeZone(),
-         .sourceTime = {
-             .zone = TestTimeZone(),
-             .clock = loglib::FixedClock(FixedReferenceTime()),
-         }}
-    );
+    loglib::TableTimeSettings time;
+    time.displayZone = TestTimeZone();
+    time.sourceTime.zone = TestTimeZone();
+    time.sourceTime.clock = loglib::FixedClock(FixedReferenceTime());
+    table.SetTimeSettings(std::move(time));
 
     loglib::ParserOptions options = loglib::ParserOptionsFor(table);
     options.threads = threads;
