@@ -4830,7 +4830,7 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
         try
         {
             result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(
-                input, loglib::OpenFileOptions{.progress = std::move(progressCb), .stopToken = stopToken}
+                input, loglib::DecompressedFile::Options{.progress = std::move(progressCb), .stopToken = stopToken}
             ));
         }
         catch (const loglib::OperationCancelled &)

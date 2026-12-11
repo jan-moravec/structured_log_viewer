@@ -270,7 +270,8 @@ private:
             loglib::OpenedFile opened;
             try
             {
-                opened = loglib::OpenFileSource(displayPath, loglib::OpenFileOptions{.stopToken = mRuntime->stop});
+                opened =
+                    loglib::OpenFileSource(displayPath, loglib::DecompressedFile::Options{.stopToken = mRuntime->stop});
             }
             catch (const loglib::FormatError &ex)
             {

@@ -23,7 +23,7 @@ constexpr std::size_t MAX_METADATA_LINE_BYTES = std::size_t{64} << 20U;
 
 } // namespace
 
-OpenedFile OpenSessionBundle(const std::filesystem::path &path, const OpenFileOptions &options)
+OpenedFile OpenSessionBundle(const std::filesystem::path &path, const DecompressedFile::Options &options)
 {
     const InputInfo info = InspectInput(path);
     if (info.codec != DecompressedFile::Codec::Zstd)

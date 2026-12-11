@@ -1027,7 +1027,12 @@ ExitCode RunTail(
             *rawSource,
             sink,
             parserOptions,
-            loglib::StreamDetection{.templates = catalog, .logfmtMultiline = !options.input.noMultilineLogfmt}
+            loglib::StreamDetection{
+                .templates = catalog,
+                .onDetected = [&options](loglib::FormatSpec &detected) {
+                    detected.logfmtMultiline = !options.input.noMultilineLogfmt;
+                },
+            }
         ));
     }
     sink.Finish();

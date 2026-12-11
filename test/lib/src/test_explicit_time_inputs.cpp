@@ -383,7 +383,7 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
     CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 1);
     CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false}) == 2);
 
-    // Detection takes the switch from its settings.
+    // The detection callback may change the detected format, and the parse uses what it leaves.
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("logfmt.log"));
     CollectingSink sink;
@@ -392,7 +392,13 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
         source,
         sink,
         ParserOptions{},
-        StreamDetection{.peekTimeout = std::chrono::milliseconds{0}, .logfmtMultiline = false}
+        StreamDetection{
+            .peekTimeout = std::chrono::milliseconds{0},
+            .onDetected = [](FormatSpec &spec) {
+                CHECK(spec.logfmtMultiline);
+                spec.logfmtMultiline = false;
+            },
+        }
     );
     CHECK(detected.format == loglib::LogFormat::Logfmt);
     CHECK_FALSE(detected.logfmtMultiline);

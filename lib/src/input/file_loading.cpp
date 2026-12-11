@@ -19,21 +19,14 @@
 namespace loglib
 {
 
-OpenedFile OpenFileSource(const std::filesystem::path &path, const OpenFileOptions &options)
+OpenedFile OpenFileSource(const std::filesystem::path &path, const DecompressedFile::Options &options)
 {
     if (HasSessionBundleExtension(path))
     {
         return internal::OpenSessionBundle(path, options);
     }
 
-    auto file = std::make_shared<DecompressedFile>(DecompressedFile::Open(
-        path,
-        {
-            .maxDecompressedBytes = options.maxDecompressedBytes,
-            .progress = options.progress,
-            .stopToken = options.stopToken,
-        }
-    ));
+    auto file = std::make_shared<DecompressedFile>(DecompressedFile::Open(path, options));
 
     OpenedFile opened;
     opened.effectivePath = file->EffectivePath();
@@ -76,7 +69,7 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
         throw IoError(fmt::format("File '{}' is empty.", internal::PathToUtf8(file)));
     }
 
-    OpenedFile opened = OpenFileSource(file, OpenFileOptions{.stopToken = options.stopToken});
+    OpenedFile opened = OpenFileSource(file, DecompressedFile::Options{.stopToken = options.stopToken});
 
     LoadResult result;
     result.bundle = opened.bundle;
