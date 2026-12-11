@@ -5542,7 +5542,7 @@ void MainWindow::BeginAsyncExport(
     // `waitForFinished()` in the finished slot; the progress
     // callback publishes into the GUI atomic that the poll timer
     // reads on the next tick.
-    // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
+    // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
     const auto future =
         QtConcurrent::run([sharedRequest, sink, rowsWrittenAtomic = &mSession->MutableExportRowsWritten()] {
             loglib::ExportRows(*sharedRequest, *sink);
@@ -5553,6 +5553,7 @@ void MainWindow::BeginAsyncExport(
             sink->Finish();
             rowsWrittenAtomic->storeRelaxed(static_cast<qint64>(sharedRequest->rows.size()));
         });
+    // NOLINTEND(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
 
     auto *watcher = mSession->EnsureExportWatcher();
     connect(watcher, &LogSession::ExportWatcher::finished, this, &MainWindow::OnExportFinished, Qt::UniqueConnection);

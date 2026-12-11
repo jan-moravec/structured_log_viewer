@@ -136,7 +136,10 @@ struct PathLoad
     loglib::LogTable &table = *load.table;
     table.SetTimeSettings(
         {.displayZone = TestTimeZone(),
-         .sourceTime = {.zone = TestTimeZone(), .clock = loglib::FixedClock(FixedReferenceTime())}}
+         .sourceTime = {
+             .zone = TestTimeZone(),
+             .clock = loglib::FixedClock(FixedReferenceTime()),
+         }}
     );
 
     loglib::ParserOptions options = loglib::ParserOptionsFor(table);

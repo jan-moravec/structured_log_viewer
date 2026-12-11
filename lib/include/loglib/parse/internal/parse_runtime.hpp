@@ -172,7 +172,7 @@ struct WorkerScratch
     /** The zone in which time text without an offset is read. UTC unless set. */
     TimeZoneContext zone;
     /** The "now" for time formats without a year. */
-    std::chrono::system_clock::time_point now{};
+    std::chrono::system_clock::time_point now;
 
     void EnsureTimeColumnCapacity(size_t n)
     {
