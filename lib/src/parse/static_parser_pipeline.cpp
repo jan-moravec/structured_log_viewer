@@ -3,9 +3,12 @@
 #include "loglib/parse/parser_options.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <span>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -26,72 +29,103 @@ ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options)
     return out;
 }
 
-ContinuationSpliceOutcome SpliceCrossBatchContinuation(
-    LogLine &heldLine, FileLineSource &source, KeyId targetKey, std::string_view leadingContinuationBytes
+FileBatchDelivery::FileBatchDelivery(
+    FileLineSource &source, BatchCoalescer &coalescer, size_t &nextLineNumber, const TimeConversion &timeConversion
 )
+    : mSource(source),
+      mCoalescer(coalescer),
+      mNextLineNumber(nextLineNumber),
+      mTimeConversion(timeConversion),
+      mAssembler(coalescer.Pending().errors)
 {
-    if (targetKey == INVALID_KEY_ID)
-    {
-        return ContinuationSpliceOutcome::MissingTarget;
-    }
-    if (leadingContinuationBytes.empty())
-    {
-        return ContinuationSpliceOutcome::Ok;
-    }
-    CompactLogValue *slot = heldLine.FindCompactMutable(targetKey);
-    if (slot == nullptr)
-    {
-        return ContinuationSpliceOutcome::MissingTarget;
-    }
-    if (slot->tag != CompactTag::OwnedString && slot->tag != CompactTag::Slice && slot->tag != CompactTag::Monostate)
-    {
-        return ContinuationSpliceOutcome::NonStringTarget;
-    }
-
-    // Avoid repeatedly copying records that span several batches.
-    if (slot->tag == CompactTag::OwnedString)
-    {
-        std::string extension;
-        extension.reserve(1 + leadingContinuationBytes.size());
-        extension.push_back('\n');
-        extension.append(leadingContinuationBytes);
-        if (source.TryExtendOwnedString(slot->payload, slot->aux, extension))
-        {
-            slot->aux = static_cast<uint32_t>(static_cast<size_t>(slot->aux) + extension.size());
-            return ContinuationSpliceOutcome::Ok;
-        }
-    }
-
-    std::string joined;
-    std::string_view current{};
-    if (slot->tag != CompactTag::Monostate)
-    {
-        auto view = heldLine.PeekStringView(*slot);
-        if (!view.has_value())
-        {
-            return ContinuationSpliceOutcome::NonStringTarget;
-        }
-        current = *view;
-    }
-    joined.reserve(current.size() + 1 + leadingContinuationBytes.size());
-    joined.append(current);
-    // A bare key= has no preceding content to separate.
-    if (slot->tag != CompactTag::Monostate)
-    {
-        joined.push_back('\n');
-    }
-    joined.append(leadingContinuationBytes);
-
-    const uint64_t offset = source.AppendOwnedBytes(joined);
-    slot->tag = CompactTag::OwnedString;
-    slot->payload = offset;
-    slot->aux = static_cast<uint32_t>(joined.size());
-    return ContinuationSpliceOutcome::Ok;
+    mScratch.EnsureTimeColumnCapacity(timeConversion.specs.size());
+    mScratch.keyCache.autoTime.plan = &timeConversion.automatic;
 }
 
-FileBatchDelivery::FileBatchDelivery(FileLineSource &source, BatchCoalescer &coalescer, size_t &nextLineNumber) noexcept
-    : mSource(source), mCoalescer(coalescer), mNextLineNumber(nextLineNumber)
+void FileBatchDelivery::LearnAutomaticTimeKeys(std::span<const KeyId> keys)
 {
+    WorkerAutoTime &automatic = mScratch.keyCache.autoTime;
+    if (automatic.plan == nullptr)
+    {
+        return;
+    }
+    for (const KeyId id : keys)
+    {
+        if (!std::ranges::binary_search(automatic.keyIds, id))
+        {
+            automatic.Add(id);
+        }
+    }
+}
+
+void FileBatchDelivery::ReplayLeadingEvents(const DecodedBatch &parsed, size_t lineNumberDelta)
+{
+    if (parsed.leadingEvents.empty())
+    {
+        return;
+    }
+    const std::span<const char> fileBytes = mSource.StableBytes();
+    std::vector<ParseError> &errors = mCoalescer.Pending().errors;
+    for (const DecodedBatch::LeadingEvent &event : parsed.leadingEvents)
+    {
+        const size_t line = lineNumberDelta + event.line;
+        switch (event.kind)
+        {
+        case DecodedBatch::LeadingEvent::Kind::Blank:
+            for (size_t i = 0; i < event.count; ++i)
+            {
+                mAssembler.AddBlank();
+            }
+            break;
+        case DecodedBatch::LeadingEvent::Kind::Continuation:
+            mAssembler.AddContinuation(std::string_view(fileBytes.data() + event.offset, event.count), line);
+            break;
+        case DecodedBatch::LeadingEvent::Kind::Error:
+            mAssembler.EndRun();
+            errors.push_back(ParseError{.firstLine = line, .lastLine = line, .message = event.message});
+            break;
+        case DecodedBatch::LeadingEvent::Kind::Skip:
+            mAssembler.EndRun();
+            break;
+        }
+    }
+}
+
+void FileBatchDelivery::SealOpenRecord()
+{
+    if (!mAssembler.IsOpen())
+    {
+        return;
+    }
+    const std::span<const char> fileBytes = mSource.StableBytes();
+    // The assembler keeps continuation text only when the target field is text, so the join cannot fail.
+    [[maybe_unused]] const ContinuationSpliceOutcome outcome =
+        mAssembler.JoinContinuation(mOpenRecordBytes, std::string_view(fileBytes.data(), fileBytes.size()));
+    assert(outcome == ContinuationSpliceOutcome::Ok);
+    const size_t firstLine = mAssembler.FirstLine();
+    const size_t lastLine = mAssembler.LastLine();
+    std::vector<CompactLogValue> values;
+    mAssembler.Close(values);
+
+    if (!mOpenRecordBytes.empty())
+    {
+        const uint64_t delta = mSource.AppendOwnedBytes(mOpenRecordBytes);
+        RebaseOwnedStringOffsets(values.data(), values.size(), delta);
+        mOpenRecordBytes.clear();
+    }
+    LogLine line(std::move(values), mSource, firstLine - 1);
+    // Convert only after all continuation lines have joined the record.
+    mScratch.PromoteTimestamps(line, mTimeConversion.specs, std::string_view{});
+
+    RowBatch &pending = mCoalescer.Pending();
+    mCoalescer.Prime(firstLine);
+    pending.lines.push_back(std::move(line));
+    if (lastLine > firstLine)
+    {
+        pending.multiLineSpans.push_back(
+            MultiLineRecordSpan{.headerLineId = firstLine - 1, .lastLineId = lastLine - 1}
+        );
+    }
 }
 
 void FileBatchDelivery::Deliver(DecodedBatch parsed)
@@ -105,22 +139,10 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
         {
             line.ShiftLineId(lineNumberDelta);
         }
-    }
-
-    // Registration belongs to the sink thread and must follow AppendLineOffsets. Registering here would race readers
-    // and may reference a terminating offset that is not appended yet.
-    std::vector<MultiLineRecordSpan> spansThisBatch;
-    if (!parsed.completedMultiLineSpans.empty())
-    {
-        spansThisBatch.reserve(parsed.completedMultiLineSpans.size());
-        for (const auto &span : parsed.completedMultiLineSpans)
+        for (MultiLineRecordSpan &span : parsed.completedMultiLineSpans)
         {
-            spansThisBatch.push_back(
-                MultiLineRecordSpan{
-                    .headerLineId = lineNumberDelta + span.headerPhysicalLine,
-                    .lastLineId = lineNumberDelta + span.lastPhysicalLine,
-                }
-            );
+            span.headerLineId += lineNumberDelta;
+            span.lastLineId += lineNumberDelta;
         }
     }
 
@@ -135,135 +157,27 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
         }
     }
 
-    // The lines of the batch before its first header go to the held record when there is one, and are orphaned
-    // otherwise. The errors of orphan runs are collected here and merged with the errors of the batch below.
-    std::vector<ParseError> orphanErrors;
-    if (mHeld.has_value())
-    {
-        if (!parsed.leadingContinuationBytes.empty())
-        {
-            const ContinuationSpliceOutcome outcome = SpliceCrossBatchContinuation(
-                mHeld->line, mSource, mHeld->continuationTargetKeyId, parsed.leadingContinuationBytes
-            );
-            if (outcome != ContinuationSpliceOutcome::Ok)
-            {
-                // Preserve the record and report the dropped bytes.
-                parsed.errors.push_back(
-                    ParseError{
-                        .firstLine = 1,
-                        .lastLine = 1,
-                        .message = outcome == ContinuationSpliceOutcome::MissingTarget
-                                       ? "Continuation lines dropped: target field is not present in the record."
-                                       : "Continuation lines dropped: target field is not a string.",
-                    }
-                );
-            }
-            mHeld->lastLineIdx = lineNumberDelta + parsed.leadingContinuationLineCount - 1;
-        }
-    }
-    else
-    {
-        if (parsed.endsOpenOrphanRun)
-        {
-            EndOrphanRun(orphanErrors);
-        }
-        for (const DecodedBatch::LeadingRun &run : parsed.leadingRuns)
-        {
-            const size_t firstLine = lineNumberDelta + run.firstLine;
-            const size_t lastLine = lineNumberDelta + run.lastLine;
-            if (mOrphanRun.has_value())
-            {
-                mOrphanRun->lastLine = lastLine;
-                mOrphanRun->lines += run.lines;
-            }
-            else
-            {
-                mOrphanRun = OpenOrphanRun{.firstLine = firstLine, .lastLine = lastLine, .lines = run.lines};
-            }
-            if (run.endedInBatch)
-            {
-                EndOrphanRun(orphanErrors);
-            }
-        }
-    }
-
-    // A fresh record seals the held tail.
-    const bool batchHasNewRecords = !parsed.lines.empty();
-    std::optional<LogLine> heldLineToEmit;
-    std::optional<MultiLineRecordSpan> heldSpanToEmit;
-    size_t heldAbsoluteLineNumber = 0;
-    if (batchHasNewRecords && mHeld.has_value())
-    {
-        heldAbsoluteLineNumber = mHeld->absoluteLineNumber;
-        if (mHeld->lastLineIdx > mHeld->headerLineIdx)
-        {
-            heldSpanToEmit =
-                MultiLineRecordSpan{.headerLineId = mHeld->headerLineIdx, .lastLineId = mHeld->lastLineIdx};
-        }
-        heldLineToEmit = std::move(mHeld->line);
-        mHeld.reset();
-    }
-
-    // Errors are sent in the order of their first line. The errors of the batch are in that order already, and the
-    // errors of orphan runs and of a failed splice are merged in.
-    const auto moveErrorsInto = [&](std::vector<ParseError> &out) {
-        if (parsed.errors.empty() && orphanErrors.empty())
-        {
-            return;
-        }
-        const size_t sentBefore = out.size();
-        out.reserve(out.size() + parsed.errors.size() + orphanErrors.size());
-        std::ranges::move(orphanErrors, std::back_inserter(out));
-        for (ParseError &error : parsed.errors)
-        {
-            error.firstLine += lineNumberDelta;
-            error.lastLine += lineNumberDelta;
-            out.push_back(std::move(error));
-        }
-        parsed.errors.clear();
-        std::ranges::stable_sort(
-            out.begin() + static_cast<std::ptrdiff_t>(sentBefore), out.end(), {}, &ParseError::firstLine
-        );
-    };
-
-    // Remove an open final record from this batch until it is sealed.
-    std::optional<HeldTail> newHeld;
-    if (batchHasNewRecords && parsed.lastRecordOpenForContinuation)
-    {
-        LogLine tailLine = std::move(parsed.lines.back());
-        parsed.lines.pop_back();
-        const size_t absoluteLine = tailLine.LineId() + 1; // Prime is 1-based
-        const size_t headerAbs = lineNumberDelta + parsed.tailRecordHeaderPhysicalLine;
-        const size_t lastAbs = lineNumberDelta + parsed.tailRecordLastPhysicalLine;
-        newHeld = HeldTail{
-            .line = std::move(tailLine),
-            .continuationTargetKeyId = parsed.continuationTargetKeyId,
-            .absoluteLineNumber = absoluteLine,
-            .headerLineIdx = headerAbs,
-            .lastLineIdx = lastAbs,
-        };
-    }
-
-    RowBatch &pending = mCoalescer.Pending();
     mCoalescer.AddSeenKeys(parsed.firstSeenKeys);
     mCoalescer.AddConvertedTimeKeys(parsed.automaticTimeKeys);
+    LearnAutomaticTimeKeys(parsed.automaticTimeKeys);
 
-    // Prime with the earliest record represented in this output.
-    if (heldLineToEmit.has_value())
+    // The lines before the first header go to the open record of the previous batches, or are dropped.
+    ReplayLeadingEvents(parsed, lineNumberDelta);
+    if (parsed.hasHeader)
     {
-        mCoalescer.Prime(heldAbsoluteLineNumber);
-        pending.lines.push_back(std::move(*heldLineToEmit));
-        if (heldSpanToEmit.has_value())
-        {
-            pending.multiLineSpans.push_back(*heldSpanToEmit);
-        }
+        // The first header seals the record that was carried, and its row goes out before the rows of this batch.
+        mAssembler.EndRun();
+        SealOpenRecord();
+        mAssembler.Adopt(std::move(parsed.openRecord), lineNumberDelta);
+        mOpenRecordBytes = std::move(parsed.openRecordBytes);
     }
 
-    // Prime from the first emitted row, skipping leading errors, blanks, and continuations that emitted no row.
+    // Registration of the spans belongs to the sink thread and must follow AppendLineOffsets. Registering here would
+    // race readers and may reference a terminating offset that is not appended yet.
+    RowBatch &pending = mCoalescer.Pending();
     if (!parsed.lines.empty())
     {
-        const size_t firstAbsolute = mNextLineNumber + parsed.leadingContinuationLineCount;
-        mCoalescer.Prime(firstAbsolute);
+        mCoalescer.Prime(parsed.lines.front().LineId() + 1);
         pending.lines.insert(
             pending.lines.end(),
             std::make_move_iterator(parsed.lines.begin()),
@@ -278,56 +192,34 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
             std::make_move_iterator(parsed.localLineOffsets.end())
         );
     }
-    if (!spansThisBatch.empty())
+    if (!parsed.completedMultiLineSpans.empty())
     {
         pending.multiLineSpans.insert(
-            pending.multiLineSpans.end(),
-            std::make_move_iterator(spansThisBatch.begin()),
-            std::make_move_iterator(spansThisBatch.end())
+            pending.multiLineSpans.end(), parsed.completedMultiLineSpans.begin(), parsed.completedMultiLineSpans.end()
         );
     }
-    moveErrorsInto(pending.errors);
+    // The errors of the batch come after the errors of the replayed lines, because they are on later lines.
+    for (ParseError &error : parsed.errors)
+    {
+        error.firstLine += lineNumberDelta;
+        error.lastLine += lineNumberDelta;
+        pending.errors.push_back(std::move(error));
+    }
 
     mNextLineNumber += parsed.totalLineCount;
 
     mCoalescer.FlushIfDue(mNextLineNumber - 1);
-    if (batchHasNewRecords)
-    {
-        mHeld = std::move(newHeld);
-    }
 }
 
-void FileBatchDelivery::EndOrphanRun(std::vector<ParseError> &errors)
+void FileBatchDelivery::FlushOpenRecord()
 {
-    if (mOrphanRun.has_value())
-    {
-        errors.push_back(MakeOrphanedContinuationError(mOrphanRun->firstLine, mOrphanRun->lastLine, mOrphanRun->lines));
-        mOrphanRun.reset();
-    }
-}
-
-void FileBatchDelivery::FlushHeld()
-{
-    EndOrphanRun(mCoalescer.Pending().errors);
-    if (mHeld.has_value())
-    {
-        const MultiLineRecordSpan span{.headerLineId = mHeld->headerLineIdx, .lastLineId = mHeld->lastLineIdx};
-        const bool isMultiLine = span.lastLineId > span.headerLineId;
-
-        RowBatch &pending = mCoalescer.Pending();
-        mCoalescer.Prime(mHeld->absoluteLineNumber);
-        pending.lines.push_back(std::move(mHeld->line));
-        if (isMultiLine)
-        {
-            pending.multiLineSpans.push_back(span);
-        }
-        mHeld.reset();
-    }
+    mAssembler.EndRun();
+    SealOpenRecord();
 }
 
 void FileBatchDelivery::Finish(bool wasCancelled)
 {
-    FlushHeld();
+    FlushOpenRecord();
     mCoalescer.Finish(mNextLineNumber - 1, wasCancelled);
 }
 

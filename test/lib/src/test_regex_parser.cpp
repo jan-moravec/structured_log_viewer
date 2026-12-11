@@ -818,7 +818,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Regex format: file: cross-batch continuation splices tail record via ParseFile",
+    "Regex format: file: a continuation line in the next batch joins the open record via ParseFile",
     "[regex_parser][file_line_source][multiline]"
 )
 {
@@ -954,7 +954,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Regex format: file: leading blanks followed by a fresh header are not attached to the held tail",
+    "Regex format: file: leading blanks followed by a fresh header are not attached to the open record",
     "[regex_parser][file_line_source][multiline][cross_batch]"
 )
 {

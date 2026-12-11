@@ -50,16 +50,6 @@ struct GoldenCase
     std::vector<std::string> timeKeys;
 };
 
-/**
- * Cases whose file output changes when a batch holds a single line: a record held across a batch edge reports its
- * dropped continuation differently from one inside a batch. They run with batches of at least 64 bytes.
- */
-bool NeedsLargeBatches(const std::string &name)
-{
-    return name == "logfmt_orphan_after_error" || name == "logfmt_continuation_targets" ||
-           name == "regex_optional_last_group" || name == "logfmt_dropped_run_with_blank";
-}
-
 /** The input made of count blocks, each built from its index. */
 std::string Repeat(int count, const std::function<std::string(int)> &block)
 {
@@ -326,6 +316,14 @@ void AddLogfmtCases(std::vector<GoldenCase> &cases)
          {}}
     );
     cases.emplace_back("logfmt_dropped_run_with_blank", multiline, "a=1 n=5\n  one\n\n  two\nb=2\n");
+    // A record whose continuation lines span many single-line batches, followed by a record that drops its lines.
+    cases.emplace_back(
+        "logfmt_long_record_with_dropped_run",
+        multiline,
+        "a=1 msg=\"start\"\n" + Repeat(20, [](int i) { return std::format("  frame {}\n", i); }) +
+            "\n  after a blank\n" + "b=2 n=5\n  dropped 1\n\n  dropped 2\n  dropped 3\n" + "c=3 note=\"end\"\n" +
+            Repeat(20, [](int i) { return std::format("\tmore {}\n", i); })
+    );
     cases.push_back(
         {"logfmt_quotes_and_errors",
          multiline,
@@ -460,10 +458,6 @@ TEST_CASE("Parsers report the same output as the golden files through the file p
         for (const std::size_t batchBytes :
              {std::size_t{1}, std::size_t{7}, std::size_t{64}, std::size_t{4096}, std::size_t{0}})
         {
-            if (batchBytes != 0 && batchBytes < 64 && NeedsLargeBatches(testCase.name))
-            {
-                continue;
-            }
             for (const unsigned threads : {1U, 2U, 8U})
             {
                 const std::string dump = test_support::DumpFileParse(
@@ -501,18 +495,39 @@ TEST_CASE("Parsers report the same output as the golden files through the stream
     }
 }
 
-TEST_CASE("The file pipeline and the stream loop report the same errors for one batch", "[golden_output][errors]")
+TEST_CASE(
+    "The file pipeline and the stream loop report the same errors at every batch size and read size",
+    "[golden_output][errors]"
+)
 {
     InitializeTimezoneData();
     for (const GoldenCase &testCase : BuildCases())
     {
-        const std::string fileDump =
-            test_support::DumpFileParse(*testCase.format, testCase.input, testCase.timeKeys, 1, 0);
-        const std::string streamDump =
-            test_support::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, 4096);
-        INFO(testCase.name);
-        CHECK(ErrorsSection(fileDump) == ErrorsSection(streamDump));
-        // A parse without errors still has the heading, so an empty section means the helper found nothing.
-        CHECK_FALSE(ErrorsSection(fileDump).empty());
+        std::vector<std::string> streamErrors;
+        for (const std::size_t chunkBytes : {std::size_t{1}, std::size_t{7}, std::size_t{4096}})
+        {
+            streamErrors.push_back(ErrorsSection(
+                test_support::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes)
+            ));
+            // A parse without errors still has the heading, so an empty section means the helper found nothing.
+            REQUIRE_FALSE(streamErrors.back().empty());
+        }
+        for (const std::size_t batchBytes :
+             {std::size_t{1}, std::size_t{7}, std::size_t{64}, std::size_t{4096}, std::size_t{0}})
+        {
+            for (const unsigned threads : {1U, 2U, 8U})
+            {
+                const std::string fileErrors = ErrorsSection(
+                    test_support::DumpFileParse(
+                        *testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes
+                    )
+                );
+                INFO(testCase.name << " batch bytes " << batchBytes << " threads " << threads);
+                for (const std::string &expected : streamErrors)
+                {
+                    CHECK(fileErrors == expected);
+                }
+            }
+        }
     }
 }

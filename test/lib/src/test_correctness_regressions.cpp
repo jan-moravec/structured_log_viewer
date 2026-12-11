@@ -177,19 +177,6 @@ TEST_CASE("StableByteArena keeps appended bytes readable and in place", "[stable
     CHECK(firstView == "first");
 }
 
-TEST_CASE("StableByteArena extends only the most recent range", "[stable_byte_arena]")
-{
-    internal::StableByteArena arena;
-    const uint64_t first = arena.Append("ab");
-    CHECK(arena.TryExtend(first, 2, "cd"));
-    CHECK(arena.View(first, 4) == "abcd");
-
-    const uint64_t second = arena.Append("z");
-    CHECK_FALSE(arena.TryExtend(first, 4, "e"));
-    CHECK(arena.TryExtend(second, 1, "y"));
-    CHECK(arena.View(second, 2) == "zy");
-}
-
 TEST_CASE("StableByteArena serves readers while another thread appends", "[stable_byte_arena][threads]")
 {
     internal::StableByteArena arena;

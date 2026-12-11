@@ -171,20 +171,6 @@ TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[
     CHECK(source.ResolveOwned(1024, 1, /*lineId=*/0).empty());
 }
 
-TEST_CASE("FileLineSource: TryExtendOwnedString extends only the newest string", "[FileLineSource]")
-{
-    const TestLogFile testLogFile;
-    testLogFile.Write("x\n");
-
-    FileLineSource source(testLogFile.GetFilePath());
-    const auto first = source.AppendOwnedBytes("first");
-    const auto second = source.AppendOwnedBytes("second");
-
-    CHECK_FALSE(source.TryExtendOwnedString(first, 5, "!"));
-    CHECK(source.TryExtendOwnedString(second, 6, "!"));
-    CHECK(source.ResolveOwned(second, 7, /*lineId=*/0) == "second!");
-}
-
 // Regression: AttachLifetimeAnchor used to overwrite the previous anchor, dropping it before the mapping was released
 // (a silent temporary file leak on Windows). Anchors are composed and both survive until the source is destroyed.
 TEST_CASE("FileLineSource: AttachLifetimeAnchor composes multiple anchors", "[FileLineSource]")

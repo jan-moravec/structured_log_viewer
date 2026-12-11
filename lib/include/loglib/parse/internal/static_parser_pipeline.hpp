@@ -20,6 +20,7 @@
 #include "loglib/parse/internal/decoded_batch.hpp"
 #include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/parse_runtime.hpp"
+#include "loglib/parse/internal/record_assembler.hpp"
 #include "loglib/parse/parse_sink.hpp"
 #include "loglib/parse/parser_options.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
@@ -30,8 +31,8 @@
 
 #include <chrono>
 #include <cstddef>
-#include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -52,79 +53,62 @@ struct ResolvedPipelineSettings
 ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options);
 
 /**
- * @brief Adds continuation text from the next batch to a field of the held record.
- *
- * A value at the end of the arena is extended in place, which keeps the cost linear for records that span many batches.
- * Any other value is copied to the end of the arena and then extended.
- */
-ContinuationSpliceOutcome SpliceCrossBatchContinuation(
-    LogLine &heldLine, FileLineSource &source, KeyId targetKey, std::string_view leadingContinuationBytes
-);
-
-/**
  * @brief The delivery stage of the static pipeline: puts decoded batches back in file order and hands them to the
  * coalescer.
  *
- * It runs on one thread, once per batch and in file order. It moves the line ids of a batch to file positions, gives
- * the strings of the batch to the source, and joins continuation lines at the start of a batch to the record that the
- * previous batch left open. That record is held back, with the open run of orphaned continuation lines, until the next
- * batch shows whether more text follows. Nothing here depends on the format, so one compiled copy serves every decoder.
+ * It runs on one thread, once per batch and in file order. It moves the line ids of a batch to file positions and gives
+ * the strings of the batch to the source. It also holds the one RecordAssembler of the file. A worker decodes the lines
+ * of its batch from the first header on, and hands over the record that is still open. The lines before that header are
+ * replayed here as events, so the open record of the previous batch takes them, or they are dropped, as the
+ * continuation rules say. The record is sealed when the next header arrives or the file ends: its text is joined, its
+ * strings go to the arena of the source, its time columns are converted and its row goes out before the rows of that
+ * batch. Nothing here depends on the format, so one compiled copy serves every decoder.
  */
 class FileBatchDelivery
 {
 public:
-    /** @brief Creates a delivery that numbers lines from nextLineNumber, which it advances with every batch. */
-    FileBatchDelivery(FileLineSource &source, BatchCoalescer &coalescer, size_t &nextLineNumber) noexcept;
+    /**
+     * @brief Creates a delivery that numbers lines from nextLineNumber, which it advances with every batch.
+     *
+     * timeConversion converts the time columns of the sealed record, and must outlive the delivery.
+     */
+    FileBatchDelivery(
+        FileLineSource &source, BatchCoalescer &coalescer, size_t &nextLineNumber, const TimeConversion &timeConversion
+    );
 
     /** @brief Delivers the next batch in file order. */
     void Deliver(DecodedBatch parsed);
 
     /**
-     * @brief Moves the held record and the open orphan run into the pending batch, so that they are not lost.
+     * @brief Seals the open record into the pending batch and ends the open run of dropped lines, so that they are not
+     * lost.
      *
-     * Call it when the parse ends, or before an exception is reported, because the held record holds valid lines.
+     * Call it when the parse ends, or before an exception is reported, because the open record holds valid lines.
      */
-    void FlushHeld();
+    void FlushOpenRecord();
 
-    /** @brief Flushes what is held, sends the last batch and finishes the sink. */
+    /** @brief Flushes the open record, sends the last batch and finishes the sink. */
     void Finish(bool wasCancelled);
 
 private:
-    /** The last record of a batch, held until the next batch shows whether it goes on. */
-    struct HeldTail
-    {
-        LogLine line;
-        KeyId continuationTargetKeyId = INVALID_KEY_ID;
-        /** The line where the header is, counted from 1, for Prime. */
-        size_t absoluteLineNumber = 0;
-        /** The line index of the header in the file, counted from 0. */
-        size_t headerLineIdx = 0;
-        /** The line index of the last line of the record in the file, counted from 0. */
-        size_t lastLineIdx = 0;
-    };
+    /** Makes the open record into a row of the pending batch. Does nothing when no record is open. */
+    void SealOpenRecord();
+    /** Hands the lines before the first header of a batch to the assembler. */
+    void ReplayLeadingEvents(const DecodedBatch &parsed, size_t lineNumberDelta);
+    /** Teaches the scratch the time keys that the workers found by name. */
+    void LearnAutomaticTimeKeys(std::span<const KeyId> keys);
 
     // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     FileLineSource &mSource;
     BatchCoalescer &mCoalescer;
     size_t &mNextLineNumber;
+    const TimeConversion &mTimeConversion;
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
-    std::optional<HeldTail> mHeld;
-    /** A run of orphaned continuation lines that may go on in the next batch. Lines counts the lines without blanks. */
-    struct OpenOrphanRun
-    {
-        size_t firstLine = 0;
-        size_t lastLine = 0;
-        size_t lines = 0;
-    };
-
-    /** Pushes the error of the open orphan run to errors and closes the run. */
-    void EndOrphanRun(std::vector<ParseError> &errors);
-
-    /**
-     * A run of orphaned continuation lines that may span several batches. It is reported as one error when something
-     * else follows it, as the streaming loop does.
-     */
-    std::optional<OpenOrphanRun> mOrphanRun;
+    RecordAssembler mAssembler;
+    /** The strings of the open record. Its OwnedString values refer to this buffer until the record is sealed. */
+    std::string mOpenRecordBytes;
+    /** Converts the time columns of sealed records. It never interns keys. */
+    WorkerScratch mScratch;
 };
 
 /**
@@ -183,7 +167,7 @@ void RunStaticParserPipelineBody(
         worker.scratch.keyCache.autoTime.plan = &timeConversion.automatic;
         return worker;
     });
-    FileBatchDelivery delivery(source, coalescer, nextLineNumber);
+    FileBatchDelivery delivery(source, coalescer, nextLineNumber, timeConversion);
     const StopToken stopToken = options.stopToken;
 
     // Cuts the file into line-aligned batches, in order. It stops cutting when the stop token fires.
@@ -235,8 +219,8 @@ void RunStaticParserPipelineBody(
     }
     catch (...)
     {
-        // The held record holds the lines read so far and is a valid row. Send it before the failure is reported.
-        delivery.FlushHeld();
+        // The open record holds the lines read so far and is a valid row. Send it before the failure is reported.
+        delivery.FlushOpenRecord();
         throw;
     }
 
@@ -250,7 +234,8 @@ void RunStaticParserPipelineBody(
  * - The decode stage runs in parallel and decodes the batches with the line decoder that makeDecoder returns for each
  *   worker. It gives every row its source and a line id counted inside the batch, and converts the time columns.
  * - The delivery stage runs in order. It shifts the line ids to file positions, appends each batch's strings to the
- *   arena of the file, coalesces batches, announces the new keys and calls the sink.
+ *   arena of the file, carries the open record across batch edges, coalesces batches, announces the new keys and calls
+ *   the sink.
  *
  * The decode stage records the keys it meets first in each batch, and the delivery stage announces them in batch order,
  * so the new keys come in the order they first appear in the file, however the workers were scheduled. declaredKeys are

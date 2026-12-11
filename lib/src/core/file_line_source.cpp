@@ -258,11 +258,6 @@ void FileLineSource::RegisterMultiLineRecord(size_t headerLineId, size_t lastLin
     mMultiLineSpans[headerLineId] = lastLineId;
 }
 
-bool FileLineSource::TryExtendOwnedString(uint64_t offset, uint64_t length, std::string_view bytes)
-{
-    return mOwnedStrings->TryExtend(offset, length, bytes);
-}
-
 size_t FileLineSource::OwnedStringsMemoryBytes() const noexcept
 {
     return mOwnedStrings->CapacityBytes();

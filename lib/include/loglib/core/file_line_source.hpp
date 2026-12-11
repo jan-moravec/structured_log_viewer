@@ -139,13 +139,6 @@ public:
     }
 
     /**
-     * @brief Adds bytes to the end of an owned string, in place, when that string is the newest data in the arena.
-     *
-     * Returns false when it is not, and then the caller must append a full copy instead.
-     */
-    bool TryExtendOwnedString(uint64_t offset, uint64_t length, std::string_view bytes);
-
-    /**
      * @brief Keeps anchor alive until after the file is unmapped, for example the owner of an unpacked temporary file.
      *
      * Anchors are released in the reverse order of attaching.

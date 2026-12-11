@@ -196,6 +196,41 @@ public:
      */
     void Close(std::vector<CompactLogValue> &valuesOut);
 
+    /**
+     * @brief What an assembler holds between two lines: the open record with its continuation text and pending blank
+     * lines, the run of dropped lines, and whether the last header named no target.
+     *
+     * A worker of the file pipeline hands it to the delivery stage at the end of its batch, so the record can go on in
+     * the next batch. Line numbers are those of the assembler that gave it out. The byte limit and the raw text are
+     * not part of it, because only a stream uses them.
+     */
+    struct State
+    {
+        bool open = false;
+        bool headerWithoutTarget = false;
+        KeyId target = INVALID_KEY_ID;
+        size_t firstLine = 0;
+        size_t lastLine = 0;
+        size_t pendingBlanks = 0;
+        /** The run of dropped lines, empty when runLines is 0. */
+        DropCause runCause = DropCause::Orphaned;
+        size_t runFirstLine = 0;
+        size_t runLastLine = 0;
+        size_t runLines = 0;
+        std::vector<CompactLogValue> values;
+        std::string continuation;
+    };
+
+    /** @brief Moves everything the assembler holds into state and leaves the assembler closed, without a run. */
+    void Detach(State &state);
+
+    /**
+     * @brief Takes over a state that another assembler gave out. Its line numbers get lineOffset added.
+     *
+     * The assembler must be closed and have no run, as after Close and EndRun.
+     */
+    void Adopt(State state, size_t lineOffset);
+
 private:
     /** The dropped lines of one cause that follow each other. */
     struct Run

@@ -48,15 +48,6 @@ public:
     uint64_t Append(std::string_view bytes);
 
     /**
-     * @brief Adds bytes after a stored range, in place.
-     *
-     * It works only if the range ends at the end of the arena and the bytes fit in the current block. Readers never see
-     * a half-extended range, because they read only the lengths they were given. Returns whether the range was
-     * extended.
-     */
-    bool TryExtend(uint64_t offset, uint64_t length, std::string_view bytes);
-
-    /**
      * @brief Returns the bytes of a stored range, or an empty view if the range was never stored. The offset must come
      * from Append.
      */
