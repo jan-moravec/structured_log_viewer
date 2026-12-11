@@ -95,9 +95,8 @@ private:
 /**
  * @brief Reports how many rows an operation has handled out of a total.
  *
- * A StopToken and a RowProgressCallback are the two controls of a long operation, so they live together here, in the
- * module that input and output both include. Parsing, unpacking, exporting and bundle writing take them in their
- * options or request. The counts only grow. Cancellation goes through the StopToken, not through the return value.
+ * Exporting and bundle writing take one in their request, next to a StopToken, which is why it lives here with the
+ * token. The counts only grow. Cancellation goes through the StopToken, not through the return value.
  */
 using RowProgressCallback = std::function<void(std::uint64_t rowsDone, std::uint64_t rowsTotal)>;
 

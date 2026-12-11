@@ -5504,9 +5504,9 @@ void MainWindow::BeginAsyncExport(
 
     // Share the request and sink so the worker capture cannot race the
     // finished-slot re-reading its members. Build the sink up-front
-    // so open failures surface synchronously.
-    // The request carries the stop token and the progress callback, which publishes into the GUI atomic that the poll
-    // timer reads on the next tick.
+    // so open failures surface synchronously. The request carries the
+    // stop token and the progress callback, which publishes into the
+    // GUI atomic that the poll timer reads on the next tick.
     request->stopToken = mSession->ExportStopSource().GetToken();
     request->progress = [rowsWrittenAtomic = &mSession->MutableExportRowsWritten()](
                             std::uint64_t rowsWritten, std::uint64_t /*total*/
@@ -5539,9 +5539,7 @@ void MainWindow::BeginAsyncExport(
 
     // Worker: drive the export into the sink synchronously.
     // Throws propagate out of `QtConcurrent::run` and land on
-    // `waitForFinished()` in the finished slot; the progress
-    // callback publishes into the GUI atomic that the poll timer
-    // reads on the next tick.
+    // `waitForFinished()` in the finished slot.
     // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
     const auto future =
         QtConcurrent::run([sharedRequest, sink, rowsWrittenAtomic = &mSession->MutableExportRowsWritten()] {

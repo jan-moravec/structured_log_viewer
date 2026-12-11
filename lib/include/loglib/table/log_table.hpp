@@ -447,8 +447,8 @@ public:
     [[nodiscard]] const TableTimeSettings &TimeSettings() const noexcept;
 
     /**
-     * @brief The "now" the table is converting with: the reference time of the settings, or the last reading of the
-     * clock. Give it to the parse of a file, so the parser and the table agree.
+     * @brief The "now" the table is converting with: the last reading of the clock in the time settings. Give it to the
+     * parse of a file, so the parser and the table agree.
      */
     [[nodiscard]] std::chrono::system_clock::time_point CurrentReferenceTime() const noexcept;
 

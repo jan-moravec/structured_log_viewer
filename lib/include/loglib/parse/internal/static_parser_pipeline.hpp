@@ -137,7 +137,7 @@ void RunStaticParserPipelineBody(
 {
     KeyIndex &keys = sink.Keys();
 
-    const auto referenceTime = options.sourceTime.Now();
+    const auto now = options.sourceTime.Now();
     const TimeConversion timeConversion = BuildTimeConversion(keys, options.columns, declaredKeys);
     const std::span<const TimeColumnSpec> timeSpecs(timeConversion.specs);
 
@@ -171,12 +171,10 @@ void RunStaticParserPipelineBody(
         Worker worker{.scratch = {}, .decoder = makeDecoder()};
         worker.scratch.keyCache.autoTime.plan = &timeConversion.automatic;
         worker.scratch.zone = options.sourceTime.zone;
-        worker.scratch.now = referenceTime;
+        worker.scratch.now = now;
         return worker;
     });
-    FileBatchDelivery delivery(
-        source, coalescer, nextLineNumber, timeConversion, options.sourceTime.zone, referenceTime
-    );
+    FileBatchDelivery delivery(source, coalescer, nextLineNumber, timeConversion, options.sourceTime.zone, now);
     const StopToken stopToken = options.stopToken;
 
     // Cuts the file into line-aligned batches, in order. It stops cutting when the stop token fires.

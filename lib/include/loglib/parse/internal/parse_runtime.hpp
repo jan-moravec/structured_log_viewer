@@ -90,20 +90,20 @@ struct WorkerAutoTime
     /** The plan of the parse. Null when the worker converts nothing by name. */
     const AutomaticTimeKeys *plan = nullptr;
     /** One converted key: its spec and what this worker remembers about it. */
-    struct Column
+    struct ConvertedKey
     {
         TimeColumnSpec spec;
         TimeColumnState state;
     };
-    std::vector<Column> columns;
-    /** The key ids of columns, sorted. */
+    std::vector<ConvertedKey> converted;
+    /** The key ids of converted, sorted. */
     std::vector<KeyId> keyIds;
 
     void Add(KeyId id)
     {
-        Column column{.spec = plan->prototype, .state = {}};
-        column.spec.keyIds = {id};
-        columns.push_back(std::move(column));
+        ConvertedKey key{.spec = plan->prototype, .state = {}};
+        key.spec.keyIds = {id};
+        converted.push_back(std::move(key));
         keyIds.insert(std::ranges::lower_bound(keyIds, id), id);
     }
 };
@@ -195,9 +195,9 @@ struct WorkerScratch
         {
             PromoteLineTimestamps(line, timeColumns, columnStates, zone, now, tsScratch, ownedArena);
         }
-        for (WorkerAutoTime::Column &column : keyCache.autoTime.columns)
+        for (WorkerAutoTime::ConvertedKey &key : keyCache.autoTime.converted)
         {
-            PromoteColumn(line, column.spec, column.state, zone, now, tsScratch, ownedArena);
+            PromoteColumn(line, key.spec, key.state, zone, now, tsScratch, ownedArena);
         }
     }
 };
