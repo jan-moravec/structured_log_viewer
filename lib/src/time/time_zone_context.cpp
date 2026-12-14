@@ -300,9 +300,4 @@ std::optional<ZoneSpan> TimeZoneContext::ZoneSpanAt(std::int64_t utcMicroseconds
     }
 }
 
-std::string TimeZoneContext::FormatDateTime(TimeStamp timeStamp) const
-{
-    return Format(timeStamp, "%F %T");
-}
-
 } // namespace loglib

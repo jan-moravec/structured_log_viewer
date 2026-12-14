@@ -83,6 +83,83 @@ void AppendWithFmt(std::string &out, std::size_t start, const std::string &forma
     }
 }
 
+/** Appends the text of a value, formatted with a column's print format and the display zone. It does not throw for a
+ * print format that the value does not accept, which gives the value's plain text. */
+void AppendFormattedValue(
+    std::string &out, const TimeZoneContext &zone, const std::string &format, const LogValue &value
+)
+{
+    const std::size_t start = out.size();
+    std::visit(
+        [&](const auto &arg) {
+            using T = std::decay_t<decltype(arg)>;
+            if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>)
+            {
+                out.append(arg);
+            }
+            else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t>)
+            {
+                if (format == DEFAULT_PRINT_FORMAT)
+                {
+                    std::array<char, INTEGER_TEXT_CAPACITY> digits{};
+                    const auto result = std::to_chars(digits.data(), digits.data() + digits.size(), arg);
+                    out.append(digits.data(), result.ptr);
+                    return;
+                }
+                AppendWithFmt(out, start, format, arg);
+            }
+            else if constexpr (std::is_same_v<T, double>)
+            {
+                if (const std::optional<int> precision = FixedPrecisionOf(format);
+                    precision.has_value() && std::isfinite(arg))
+                {
+                    std::array<char, FIXED_DOUBLE_TEXT_CAPACITY> digits{};
+                    const auto result = std::to_chars(
+                        digits.data(), digits.data() + digits.size(), arg, std::chars_format::fixed, *precision
+                    );
+                    if (result.ec == std::errc{})
+                    {
+                        out.append(digits.data(), result.ptr);
+                        return;
+                    }
+                }
+                AppendWithFmt(out, start, format, arg);
+            }
+            else if constexpr (std::is_same_v<T, bool>)
+            {
+                AppendWithFmt(out, start, format, arg);
+            }
+            else if constexpr (std::is_same_v<T, TimeStamp>)
+            {
+                try
+                {
+                    zone.AppendFormatted(out, arg, format);
+                }
+                catch (const std::exception &)
+                {
+                    zone.AppendFormatted(out, arg, DEFAULT_TIME_PRINT_FORMAT);
+                }
+            }
+            else if constexpr (std::is_same_v<T, std::monostate>)
+            {
+            }
+            else
+            {
+                static_assert(std::is_same_v<T, void>, "non-exhaustive visitor!");
+            }
+        },
+        value
+    );
+}
+
+/** The text that AppendFormattedValue appends to an empty string. */
+std::string FormatLogValue(const TimeZoneContext &zone, const std::string &format, const LogValue &value)
+{
+    std::string text;
+    AppendFormattedValue(text, zone, format, value);
+    return text;
+}
+
 } // namespace
 
 LogTable::LogTable()
@@ -574,20 +651,37 @@ size_t LogTable::ColumnCount() const
     return mLayout.Columns().size();
 }
 
-LogValue LogTable::ValueAt(size_t row, size_t column) const
+std::optional<LogTable::PresentCell> LogTable::FindPresentCell(
+    size_t row, size_t column, size_t firstKey
+) const noexcept
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
-        return std::monostate{};
+        return std::nullopt;
     }
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
+    const LogLine &line = mData.Lines()[row];
+    const std::vector<KeyId> &keys = mColumnKeyIds[column];
+    for (size_t index = firstKey; index < keys.size(); ++index)
     {
-        if (id == INVALID_KEY_ID)
+        const KeyId key = keys[index];
+        if (key == INVALID_KEY_ID)
         {
             continue;
         }
-        LogValue value = line.Value(id);
+        const CompactLogValue *slot = line.FindCompact(key);
+        if (slot != nullptr && slot->tag != CompactTag::Monostate)
+        {
+            return PresentCell{.line = &line, .key = key, .slot = slot, .nextKey = index + 1};
+        }
+    }
+    return std::nullopt;
+}
+
+LogValue LogTable::ValueAt(size_t row, size_t column) const
+{
+    for (auto cell = FindPresentCell(row, column); cell; cell = FindPresentCell(row, column, cell->nextKey))
+    {
+        LogValue value = cell->slot->ToLogValue(cell->line->Source(), cell->line->LineId(), cell->key);
         if (!std::holds_alternative<std::monostate>(value))
         {
             return value;
@@ -598,72 +692,30 @@ LogValue LogTable::ValueAt(size_t row, size_t column) const
 
 const CompactLogValue *LogTable::FindCell(size_t row, size_t column) const noexcept
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
-    {
-        return nullptr;
-    }
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
-        {
-            continue;
-        }
-        const CompactLogValue *slot = line.FindCompact(id);
-        if (slot != nullptr && slot->tag != CompactTag::Monostate)
-        {
-            return slot;
-        }
-    }
-    return nullptr;
+    const auto cell = FindPresentCell(row, column);
+    return cell ? cell->slot : nullptr;
 }
 
 std::string LogTable::FormattedValueAt(size_t row, size_t column) const
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
+    const LogValue value = ValueAt(row, column);
+    if (std::holds_alternative<std::monostate>(value))
     {
-        return "";
+        return {};
     }
-    const std::string &printFormat = mLayout.Columns().at(column).printFormat;
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
-        {
-            continue;
-        }
-        const LogValue value = line.Value(id);
-        if (!std::holds_alternative<std::monostate>(value))
-        {
-            return FormatLogValue(printFormat, value);
-        }
-    }
-    return std::string{};
+    return FormatLogValue(mTimeSettings.displayZone, mLayout.Columns().at(column).printFormat, value);
 }
 
 std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer) const
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
+    for (auto cell = FindPresentCell(row, column); cell; cell = FindPresentCell(row, column, cell->nextKey))
     {
-        return {};
-    }
-    const auto &columns = mLayout.Columns();
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
+        const LogLine &line = *cell->line;
+        const CompactLogValue &slot = *cell->slot;
+        if (slot.tag == CompactTag::Slice || slot.tag == CompactTag::OwnedString)
         {
-            continue;
-        }
-        const CompactLogValue *slot = line.FindCompact(id);
-        if (slot == nullptr || slot->tag == CompactTag::Monostate)
-        {
-            continue;
-        }
-        if (slot->tag == CompactTag::Slice || slot->tag == CompactTag::OwnedString)
-        {
-            const std::optional<std::string_view> bytes = line.PeekStringView(*slot);
-            if (slot->tag == CompactTag::Slice)
+            const std::optional<std::string_view> bytes = line.PeekStringView(slot);
+            if (slot.tag == CompactTag::Slice)
             {
                 if (!bytes.has_value())
                 {
@@ -680,7 +732,7 @@ std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer
             buffer.assign(*bytes);
             return buffer;
         }
-        const LogValue value = slot->ToLogValue(line.Source(), line.LineId(), id);
+        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), cell->key);
         if (std::holds_alternative<std::monostate>(value))
         {
             continue;
@@ -690,7 +742,7 @@ std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer
             return *sv;
         }
         buffer.clear();
-        AppendFormattedValue(buffer, columns[column].printFormat, value);
+        AppendFormattedValue(buffer, mTimeSettings.displayZone, mLayout.Columns()[column].printFormat, value);
         return buffer;
     }
     return {};
@@ -855,20 +907,11 @@ uint32_t LogTable::EnumValueMaxLen() const noexcept
 
 std::optional<EnumValueId> LogTable::EnumValueIdAt(size_t row, size_t column) const noexcept
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
+    for (auto cell = FindPresentCell(row, column); cell; cell = FindPresentCell(row, column, cell->nextKey))
     {
-        return std::nullopt;
-    }
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
+        if (cell->slot->tag == CompactTag::DictRef)
         {
-            continue;
-        }
-        if (auto vid = line.EnumValueIdOf(id); vid.has_value())
-        {
-            return vid;
+            return static_cast<EnumValueId>(static_cast<uint16_t>(cell->slot->payload));
         }
     }
     return std::nullopt;
@@ -997,7 +1040,7 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
         // The print format of any other type is an fmt format, which a time format would print as literal text.
         if (column.printFormat.empty() || previousType != ColumnType::Time)
         {
-            mLayout.SetColumnPrintFormat(columnIndex, "%F %H:%M:%S");
+            mLayout.SetColumnPrintFormat(columnIndex, DEFAULT_TIME_PRINT_FORMAT);
         }
         if (mLayout.Columns()[columnIndex].parseFormats.empty())
         {
@@ -1015,7 +1058,7 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
         previousType == ColumnType::Time && column.type != ColumnType::Enumeration && column.type != ColumnType::Level
     )
     {
-        mLayout.SetColumnPrintFormat(columnIndex, "{}");
+        mLayout.SetColumnPrintFormat(columnIndex, DEFAULT_PRINT_FORMAT);
         mLayout.SetColumnParseFormats(columnIndex, {});
     }
 }
@@ -1094,78 +1137,6 @@ std::optional<LogLevel> LogTable::LevelOrUnknownAt(size_t row, size_t columnInde
 const std::vector<LogLevel> *LogTable::LevelRankCache(size_t columnIndex) const noexcept
 {
     return mInference->LevelRanks(mData, mLayout, columnIndex);
-}
-
-std::string LogTable::FormatLogValue(const std::string &format, const LogValue &value) const
-{
-    std::string text;
-    AppendFormattedValue(text, format, value);
-    return text;
-}
-
-void LogTable::AppendFormattedValue(std::string &out, const std::string &format, const LogValue &value) const
-{
-    const std::size_t start = out.size();
-    std::visit(
-        [&](const auto &arg) {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>)
-            {
-                out.append(arg);
-            }
-            else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t>)
-            {
-                if (format == "{}")
-                {
-                    std::array<char, INTEGER_TEXT_CAPACITY> digits{};
-                    const auto result = std::to_chars(digits.data(), digits.data() + digits.size(), arg);
-                    out.append(digits.data(), result.ptr);
-                    return;
-                }
-                AppendWithFmt(out, start, format, arg);
-            }
-            else if constexpr (std::is_same_v<T, double>)
-            {
-                if (const std::optional<int> precision = FixedPrecisionOf(format);
-                    precision.has_value() && std::isfinite(arg))
-                {
-                    std::array<char, FIXED_DOUBLE_TEXT_CAPACITY> digits{};
-                    const auto result = std::to_chars(
-                        digits.data(), digits.data() + digits.size(), arg, std::chars_format::fixed, *precision
-                    );
-                    if (result.ec == std::errc{})
-                    {
-                        out.append(digits.data(), result.ptr);
-                        return;
-                    }
-                }
-                AppendWithFmt(out, start, format, arg);
-            }
-            else if constexpr (std::is_same_v<T, bool>)
-            {
-                AppendWithFmt(out, start, format, arg);
-            }
-            else if constexpr (std::is_same_v<T, TimeStamp>)
-            {
-                try
-                {
-                    mTimeSettings.displayZone.AppendFormatted(out, arg, format);
-                }
-                catch (const std::exception &)
-                {
-                    mTimeSettings.displayZone.AppendFormatted(out, arg, "%F %T");
-                }
-            }
-            else if constexpr (std::is_same_v<T, std::monostate>)
-            {
-            }
-            else
-            {
-                static_assert(std::is_same_v<T, void>, "non-exhaustive visitor!");
-            }
-        },
-        value
-    );
 }
 
 } // namespace loglib

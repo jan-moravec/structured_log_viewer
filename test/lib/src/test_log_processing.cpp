@@ -848,14 +848,15 @@ TEST_CASE(
     CHECK(static_cast<int>(ymdDec.year()) == 2026);
 }
 
-TEST_CASE("TimeZoneContext::FormatDateTime formats local time", "[log_processing]")
+TEST_CASE("TimeZoneContext::Format writes local time with the default format", "[log_processing]")
 {
     InitializeTimezoneData();
 
     // 2023-05-15 10:30:45 UTC.
     const int64_t testMicroseconds = 1684146645000000;
 
-    std::string formattedDate = TestTimeZone().FormatDateTime(TimeStamp{std::chrono::microseconds{testMicroseconds}});
+    std::string formattedDate =
+        TestTimeZone().Format(TimeStamp{std::chrono::microseconds{testMicroseconds}}, DEFAULT_TIME_PRINT_FORMAT);
 
     const std::regex dateTimePattern(R"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}.000)");
     CHECK(std::regex_match(formattedDate, dateTimePattern));

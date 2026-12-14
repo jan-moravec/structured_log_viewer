@@ -1870,11 +1870,11 @@ private slots:
         // 2024-04-28 10:00:02 UTC.
         const loglib::TimeStamp stamp{std::chrono::microseconds{1'714'298'402'000'000}};
         QCOMPARE(
-            QString::fromStdString(tokyoModel.TimeZone().FormatDateTime(stamp)),
+            QString::fromStdString(tokyoModel.TimeZone().Format(stamp, loglib::DEFAULT_TIME_PRINT_FORMAT)),
             QStringLiteral("2024-04-28 19:00:02.000")
         );
         QCOMPARE(
-            QString::fromStdString(newYorkModel.TimeZone().FormatDateTime(stamp)),
+            QString::fromStdString(newYorkModel.TimeZone().Format(stamp, loglib::DEFAULT_TIME_PRINT_FORMAT)),
             QStringLiteral("2024-04-28 06:00:02.000")
         );
         QCOMPARE(tokyoModel.Table().TimeSettings().displayZone.IanaName(), std::string_view{"Asia/Tokyo"});

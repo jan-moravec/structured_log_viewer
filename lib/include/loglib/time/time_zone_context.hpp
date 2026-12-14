@@ -156,9 +156,6 @@ public:
      */
     [[nodiscard]] std::optional<ZoneSpan> ZoneSpanAt(std::int64_t utcMicroseconds) const;
 
-    /** @brief Formats a time as local time in this zone, as year-month-day hours:minutes:seconds. */
-    [[nodiscard]] std::string FormatDateTime(TimeStamp timeStamp) const;
-
 private:
     struct Impl;
 

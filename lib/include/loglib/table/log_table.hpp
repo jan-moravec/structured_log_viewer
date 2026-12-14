@@ -475,14 +475,26 @@ private:
     /** @brief The index of the column of each key, in the order of the keys. Keys without a column are left out. */
     [[nodiscard]] std::vector<size_t> FindColumnIndicesByKeys(std::span<const KeyId> keys) const;
 
-    /**
-     * @brief Formats a cell with the column's print format and the display zone. It does not throw: a print format that
-     * the value does not accept gives the value's plain text.
+    /** @brief A cell of a column that holds a value, and where the search for the next one of the same column goes on.
      */
-    [[nodiscard]] std::string FormatLogValue(const std::string &format, const LogValue &value) const;
+    struct PresentCell
+    {
+        const LogLine *line = nullptr;
+        KeyId key = INVALID_KEY_ID;
+        const CompactLogValue *slot = nullptr;
+        size_t nextKey = 0;
+    };
 
-    /** @brief Appends the text that FormatLogValue returns to out. Out keeps its text before the call. */
-    void AppendFormattedValue(std::string &out, const std::string &format, const LogValue &value) const;
+    /**
+     * @brief The first cell of a row that holds a value under one of the keys of a column, in key order, or nullopt. It
+     * is also nullopt if the row or column does not exist.
+     *
+     * A column with several keys can have more than one such cell. An accessor that cannot use a cell passes its
+     * nextKey as firstKey to get the following one.
+     */
+    [[nodiscard]] std::optional<PresentCell> FindPresentCell(
+        size_t row, size_t column, size_t firstKey = 0
+    ) const noexcept;
 
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);
