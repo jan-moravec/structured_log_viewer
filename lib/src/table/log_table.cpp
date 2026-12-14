@@ -184,15 +184,15 @@ void LogTable::Reset()
     mLiveSource = false;
     mTableConvertedTimeKeys.clear();
     mInference->Reset();
-    RefreshColumnKeyIds();
     mInference->Refresh(mData, mLayout);
+    RefreshColumnKeyIds();
 }
 
 void LogTable::SetLayout(ColumnLayout layout)
 {
     mLayout = std::move(layout);
-    RefreshColumnKeyIds();
     mInference->Refresh(mData, mLayout);
+    RefreshColumnKeyIds();
 }
 
 void LogTable::AddSource(std::unique_ptr<LineSource> source)
@@ -457,12 +457,14 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
         bool parserConverted = false;
         bool firstObservation = false;
         bool needsSliceBackfill = false;
-        std::vector<KeyId> columnKeyIds;
-        columnKeyIds.reserve(column.keys.size());
-        for (const std::string &key : column.keys)
+        // AppendRows has refreshed the ids for the keys that are new in this batch. A table without a source has none.
+        if (columnIndex >= mColumnKeyIds.size())
         {
-            const KeyId id = mData.Keys().Find(key);
-            columnKeyIds.push_back(id);
+            break;
+        }
+        const std::vector<KeyId> &columnKeyIds = mColumnKeyIds[columnIndex];
+        for (const KeyId id : columnKeyIds)
+        {
             if (id == INVALID_KEY_ID)
             {
                 continue;
@@ -490,7 +492,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
         if (firstObservation)
         {
             internal::BackfillTimestampColumn(
-                mData.Keys(), column, std::span<LogLine>(mData.Lines()), mTimeSettings.sourceTime.zone, mReferenceTime
+                columnKeyIds, column, std::span<LogLine>(mData.Lines()), mTimeSettings.sourceTime.zone, mReferenceTime
             );
             for (const KeyId id : columnKeyIds)
             {
@@ -507,7 +509,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
                 mData.Lines().data() + progress.oldRowCount, mData.Lines().size() - progress.oldRowCount
             );
             internal::BackfillTimestampColumn(
-                mData.Keys(), column, slice, mTimeSettings.sourceTime.zone, mReferenceTime
+                columnKeyIds, column, slice, mTimeSettings.sourceTime.zone, mReferenceTime
             );
         }
     }
@@ -515,7 +517,13 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
 
 void LogTable::InferColumnTypes(BatchInProgress &progress)
 {
+    const size_t keyCount = mData.Keys().Size();
     progress.changes = mInference->ObserveNewRows(mData, mLayout, mColumnKeyIds, progress.oldRowCount);
+    // Promoting a column interns those of its keys that no row has had yet, and the changes may name one of them.
+    if (mData.Keys().Size() != keyCount)
+    {
+        RefreshColumnKeyIds();
+    }
     if (const auto &rewritten = progress.changes.rewrittenColumns; rewritten.has_value())
     {
         WidenRange(progress.rewrittenColumns, rewritten->first, rewritten->second);
@@ -972,6 +980,8 @@ LogTable::FinishTypeDetectionResult LogTable::FinishTypeDetection()
     }
 
     internal::ColumnTypeInference::Changes changes = mInference->Finish(mData, mLayout);
+    // Promoting a column interns its keys, as in InferColumnTypes.
+    RefreshColumnKeyIds();
     result.errors = std::move(changes.errors);
 
     const auto &columnsAfter = mLayout.Columns();
@@ -1018,6 +1028,7 @@ ColumnType LogTable::SetColumnType(size_t columnIndex, ColumnType type, bool aut
     if (type == ColumnType::Any && autoDetect)
     {
         mInference->Redetect(mData, mLayout, mColumnKeyIds, columnIndex);
+        RefreshColumnKeyIds();
     }
     return mLayout.Columns()[columnIndex].type;
 }
@@ -1047,7 +1058,7 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
             mLayout.SetColumnParseFormats(columnIndex, DefaultTimeParseFormats());
         }
         internal::BackfillTimestampColumn(
-            mData.Keys(),
+            mColumnKeyIds[columnIndex],
             mLayout.Columns()[columnIndex],
             std::span<LogLine>(mData.Lines()),
             mTimeSettings.sourceTime.zone,
@@ -1090,16 +1101,11 @@ std::optional<size_t> LogTable::FindColumnIndexByKey(KeyId kid) const noexcept
     {
         return std::nullopt;
     }
-    const auto &columns = mLayout.Columns();
-    const auto &keys = mData.Keys();
-    for (size_t i = 0; i < columns.size(); ++i)
+    for (size_t i = 0; i < mColumnKeyIds.size(); ++i)
     {
-        for (const std::string &key : columns[i].keys)
+        if (std::ranges::contains(mColumnKeyIds[i], kid))
         {
-            if (keys.Find(key) == kid)
-            {
-                return i;
-            }
+            return i;
         }
     }
     return std::nullopt;

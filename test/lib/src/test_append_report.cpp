@@ -216,6 +216,39 @@ TEST_CASE("Level rank cache is found when the first configured key appears after
     CHECK(ranks->size() == 3);
 }
 
+TEST_CASE("A new Level column moves although its first key is in no row", "[append_report][placement]")
+{
+    // Promotion interns every key of the column, so the key the move is reported under is one no batch announced.
+    LogConfiguration configuration;
+    for (const auto &keys : std::vector<std::vector<std::string>>{{"msg"}, {"host"}, {"absent", "severity"}})
+    {
+        configuration.columns.push_back(
+            Column{.header = keys.front(), .keys = keys, .printFormat = "{}", .type = ColumnType::Any}
+        );
+    }
+
+    const TestLogFile testFile("append_report_absent_key.json");
+    testFile.Write("");
+    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    FileLineSource *sourcePtr = source.get();
+
+    LogTable table(ColumnLayout(configuration.columns));
+    table.AddSource(std::move(source));
+
+    const std::vector<Fields> rows = {
+        {{"severity", std::string("info")}},
+        {{"severity", std::string("warn")}},
+        {{"severity", std::string("info")}},
+        {{"severity", std::string("warn")}},
+    };
+    const LogTable::AppendBatchResult result = table.AppendBatch(MakeBatch(table.Keys(), *sourcePtr, rows, 1));
+
+    REQUIRE(table.Layout().Columns()[2].type == ColumnType::Level);
+    REQUIRE(result.columnMoves.size() == 1);
+    CHECK(result.columnMoves[0].from == 2);
+    CHECK(result.columnMoves[0].to == CANONICAL_LEVEL_COLUMN_INDEX);
+}
+
 TEST_CASE("The append report of a static-like load in two batch sizes", "[append_report][events]")
 {
     const size_t batchSize = GENERATE(size_t{1000}, size_t{4096});

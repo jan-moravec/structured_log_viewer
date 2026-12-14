@@ -14,14 +14,10 @@ namespace
 {
 
 /** @brief Builds the spec that converts one column. */
-internal::TimeColumnSpec MakeBackfillSpec(const KeyIndex &keyIndex, const Column &column)
+internal::TimeColumnSpec MakeBackfillSpec(std::span<const KeyId> keyIds, const Column &column)
 {
     internal::TimeColumnSpec spec;
-    spec.keyIds.reserve(column.keys.size());
-    for (const std::string &key : column.keys)
-    {
-        spec.keyIds.push_back(keyIndex.Find(key));
-    }
+    spec.keyIds.assign(keyIds.begin(), keyIds.end());
     spec.formats.reserve(column.parseFormats.size());
     for (const std::string &format : column.parseFormats)
     {
@@ -33,7 +29,7 @@ internal::TimeColumnSpec MakeBackfillSpec(const KeyIndex &keyIndex, const Column
 } // namespace
 
 void BackfillTimestampColumn(
-    const KeyIndex &keyIndex,
+    std::span<const KeyId> keyIds,
     const Column &column,
     std::span<LogLine> lines,
     const TimeZoneContext &timeZone,
@@ -44,7 +40,7 @@ void BackfillTimestampColumn(
     {
         return;
     }
-    const internal::TimeColumnSpec spec = MakeBackfillSpec(keyIndex, column);
+    const internal::TimeColumnSpec spec = MakeBackfillSpec(keyIds, column);
     internal::TimeColumnState state;
 
     TimestampParseScratch scratch;

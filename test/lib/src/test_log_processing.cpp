@@ -47,7 +47,12 @@ void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
     {
         if (column.type == ColumnType::Time)
         {
-            BackfillTimestampColumn(logData.Keys(), column, logData.Lines(), TimeZoneContext{}, ReferenceNow());
+            std::vector<KeyId> keyIds;
+            for (const std::string &key : column.keys)
+            {
+                keyIds.push_back(logData.Keys().Find(key));
+            }
+            BackfillTimestampColumn(keyIds, column, logData.Lines(), TimeZoneContext{}, ReferenceNow());
         }
     }
 }
