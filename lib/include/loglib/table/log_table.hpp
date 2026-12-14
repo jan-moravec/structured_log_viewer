@@ -474,8 +474,8 @@ private:
      */
     template <typename Accept>
     void VisitPresentCells(
-        size_t row, size_t column, Accept &&accept
-    ) const noexcept(std::is_nothrow_invocable_v<Accept &, const LogLine &, KeyId, const CompactLogValue &>);
+        size_t row, size_t column, const Accept &accept
+    ) const noexcept(std::is_nothrow_invocable_v<const Accept &, const LogLine &, KeyId, const CompactLogValue &>);
 
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);

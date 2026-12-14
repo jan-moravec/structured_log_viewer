@@ -154,6 +154,26 @@ void AppendFormattedValue(
     );
 }
 
+/** The text of a value: a string as it is, any other value formatted into buffer, and nothing for an empty value. It is
+ * apart from TextAt to keep the formatting out of the short path of the string cells, which text filters read once per
+ * row. */
+std::optional<std::string_view> TextOfValue(
+    const LogValue &value, const TimeZoneContext &zone, const std::string &format, std::string &buffer
+)
+{
+    if (std::holds_alternative<std::monostate>(value))
+    {
+        return std::nullopt;
+    }
+    if (const auto *text = std::get_if<std::string_view>(&value); text != nullptr)
+    {
+        return *text;
+    }
+    buffer.clear();
+    AppendFormattedValue(buffer, zone, format, value);
+    return buffer;
+}
+
 } // namespace
 
 LogTable::LogTable()
@@ -651,8 +671,8 @@ size_t LogTable::ColumnCount() const
 
 template <typename Accept>
 void LogTable::VisitPresentCells(
-    size_t row, size_t column, Accept &&accept
-) const noexcept(std::is_nothrow_invocable_v<Accept &, const LogLine &, KeyId, const CompactLogValue &>)
+    size_t row, size_t column, const Accept &accept
+) const noexcept(std::is_nothrow_invocable_v<const Accept &, const LogLine &, KeyId, const CompactLogValue &>)
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
@@ -733,20 +753,14 @@ std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer
             }
             return true;
         }
-        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), key);
-        if (std::holds_alternative<std::monostate>(value))
-        {
-            return false;
-        }
-        if (const auto *sv = std::get_if<std::string_view>(&value); sv != nullptr)
-        {
-            text = *sv;
-            return true;
-        }
-        buffer.clear();
-        AppendFormattedValue(buffer, mTimeSettings.displayZone, mLayout.Columns()[column].printFormat, value);
-        text = buffer;
-        return true;
+        const std::optional<std::string_view> formatted = TextOfValue(
+            slot.ToLogValue(line.Source(), line.LineId(), key),
+            mTimeSettings.displayZone,
+            mLayout.Columns()[column].printFormat,
+            buffer
+        );
+        text = formatted.value_or(std::string_view{});
+        return formatted.has_value();
     });
     return text;
 }
