@@ -1,10 +1,10 @@
-// The corpus expected flags are the Qt oracle (`apptest_log_string_matcher`).
-// The PCRE2 case below is `loglib::MakeStringMatcher`. `*` and `?` match
+// The corpus expected flags are the results of Qt 6.11.
+// The PCRE2 case below is `loglib::internal::MakeStringMatcher`. `*` and `?` match
 // `/` and `\`, which Qt's default wildcard conversion does not.
 
 #include "string_matcher_corpus.hpp"
 
-#include <loglib/query/log_string_matcher.hpp>
+#include <loglib/query/internal/log_string_matcher.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -95,7 +95,7 @@ TEST_CASE("PCRE2 string matcher matches the Qt corpus except separator wildcards
     for (const StringMatcherCase &entry : StringMatcherCorpus())
     {
         INFO(entry.id);
-        const auto matcher = loglib::MakeStringMatcher(entry.pattern, entry.match);
+        const auto matcher = loglib::internal::MakeStringMatcher(entry.pattern, entry.match);
         const bool actual = matcher(entry.haystack);
         if (entry.id == "wildcard-star-not-slash" || entry.id == "wildcard-star-not-backslash" ||
             entry.id == "wildcard-question-not-slash")
@@ -113,7 +113,7 @@ namespace
 // before Contains, Exactly and star-text wildcards got their own paths.
 bool ReferenceMatch(std::string_view regex, std::string_view haystack)
 {
-    return loglib::MakeStringMatcher(regex, loglib::TextMatch::RegularExpression)(haystack);
+    return loglib::internal::MakeStringMatcher(regex, loglib::TextMatch::RegularExpression)(haystack);
 }
 
 // The text as a regular expression that matches it literally: every ASCII punctuation or space byte gets a backslash.
@@ -205,10 +205,10 @@ TEST_CASE(
     for (const std::string &needle : needles)
     {
         const std::string quoted = EscapeLiteral(needle);
-        const auto contains = loglib::MakeStringMatcher(needle, Match::Contains);
+        const auto contains = loglib::internal::MakeStringMatcher(needle, Match::Contains);
         const bool hasEdgeSpace = !needle.empty() && (needle.front() == ' ' || needle.back() == ' ');
-        const auto exactly = loglib::MakeStringMatcher(needle, Match::Exactly);
-        const auto wildcard = loglib::MakeStringMatcher("*" + needle + "*", Match::Wildcard);
+        const auto exactly = loglib::internal::MakeStringMatcher(needle, Match::Exactly);
+        const auto wildcard = loglib::internal::MakeStringMatcher("*" + needle + "*", Match::Wildcard);
         const bool plain = needle.find_first_of("*?[") == std::string::npos;
         for (const std::string &haystack : haystacks)
         {

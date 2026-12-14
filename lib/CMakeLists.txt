@@ -138,7 +138,6 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/core/log_level.hpp
     include/loglib/core/log_line.hpp
     include/loglib/core/row_batch.hpp
-    include/loglib/query/log_string_matcher.hpp
     include/loglib/input/file_loading.hpp
     include/loglib/config/session_bundle_format.hpp
     include/loglib/table/log_table.hpp
@@ -151,7 +150,6 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/query/query_format.hpp
     include/loglib/query/query_parser.hpp
     include/loglib/parse/regex_templates.hpp
-    include/loglib/input/rotation_siblings.hpp
     include/loglib/query/row_ordering.hpp
     include/loglib/output/session_bundle.hpp
     include/loglib/config/session_view.hpp

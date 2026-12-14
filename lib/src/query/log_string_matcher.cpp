@@ -1,4 +1,4 @@
-#include "loglib/query/log_string_matcher.hpp"
+#include "loglib/query/internal/log_string_matcher.hpp"
 
 #include "loglib/core/internal/pcre2_support.hpp"
 
@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace loglib
+namespace loglib::internal
 {
 namespace
 {
@@ -552,4 +552,4 @@ TextRowPredicate::MatchFn MakeStringMatcher(std::string_view pattern, TextMatch 
     return [](std::string_view) { return false; };
 }
 
-} // namespace loglib
+} // namespace loglib::internal

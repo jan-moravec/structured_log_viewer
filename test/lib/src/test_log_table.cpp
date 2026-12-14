@@ -1222,7 +1222,7 @@ TEST_CASE(
     REQUIRE(tierKey != INVALID_KEY_ID);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(tierKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(tierKey).has_value());
     }
 
     // Subsequent batches encode incrementally; no back-fill or type change.
@@ -1235,7 +1235,7 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(tierKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(tierKey).has_value());
     }
     const EnumDictionary *dict = table.EnumDictionaries().Find(tierKey);
     REQUIRE(dict != nullptr);
@@ -1343,7 +1343,7 @@ TEST_CASE(
     // the column was already configured.
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(categoryKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(categoryKey).has_value());
     }
     const EnumDictionary *dict = table.EnumDictionaries().Find(categoryKey);
     REQUIRE(dict != nullptr);
@@ -1389,7 +1389,7 @@ TEST_CASE(
     REQUIRE(table.EnumDictionaries().Contains(tagKey));
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(tagKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(tagKey).has_value());
     }
 
     // (cap+1)th distinct value forces demotion: prior `DictRef`s become
@@ -1407,12 +1407,12 @@ TEST_CASE(
         const auto sv = AsStringView(v);
         REQUIRE(sv.has_value());
         CHECK(*sv == capValues[i]);
-        CHECK_FALSE(table.Data().Lines()[i].IsDictRef(tagKey));
+        CHECK_FALSE(table.Data().Lines()[i].EnumValueIdOf(tagKey).has_value());
     }
     const LogValue lastValue = table.ValueAt(TEST_CAP, 0);
     REQUIRE(AsStringView(lastValue).has_value());
     CHECK(*AsStringView(lastValue) == "never-seen");
-    CHECK_FALSE(table.Data().Lines()[TEST_CAP].IsDictRef(tagKey));
+    CHECK_FALSE(table.Data().Lines()[TEST_CAP].EnumValueIdOf(tagKey).has_value());
 
     const auto backfillRangeOpt = RewrittenColumns(appendResult8);
     REQUIRE(backfillRangeOpt.has_value());
@@ -1660,8 +1660,8 @@ TEST_CASE(
 
     // Exactly one slot becomes `DictRef`; the encode loop breaks on the first match.
     const auto &line = table.Data().Lines()[0];
-    const bool levelDict = line.IsDictRef(levelKey);
-    const bool severityDict = line.IsDictRef(severityKey);
+    const bool levelDict = line.EnumValueIdOf(levelKey).has_value();
+    const bool severityDict = line.EnumValueIdOf(severityKey).has_value();
     CHECK((levelDict ^ severityDict));
 
     // Only the encoded value enters the dictionary.
@@ -1708,7 +1708,7 @@ TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged Ke
     CHECK(dict->Size() == 3);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(levelKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(levelKey).has_value());
     }
 }
 
@@ -2109,7 +2109,7 @@ TEST_CASE(
     REQUIRE(table.EnumDictionaries().Contains(categoryKey));
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(categoryKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(categoryKey).has_value());
     }
 }
 
@@ -2401,7 +2401,7 @@ TEST_CASE(
     REQUIRE(table.EnumDictionaries().Contains(tierKey));
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(tierKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(tierKey).has_value());
     }
 }
 
@@ -3332,7 +3332,7 @@ TEST_CASE(
     REQUIRE(tierKey != INVALID_KEY_ID);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        CHECK(table.Data().Lines()[row].IsDictRef(tierKey));
+        CHECK(table.Data().Lines()[row].EnumValueIdOf(tierKey).has_value());
     }
 }
 

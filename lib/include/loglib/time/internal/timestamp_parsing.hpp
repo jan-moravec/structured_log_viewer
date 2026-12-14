@@ -173,6 +173,14 @@ bool TryParseSyslogRfc3164Timestamp(
     std::string_view sv, TimeStamp &out, std::chrono::system_clock::time_point referenceNow
 );
 
+/**
+ * @brief True if a date::parse format contains a zone specifier, so a parse with it gives UTC.
+ *
+ * The specifiers are %z, %Z, %Ez and %Oz. A %% is a literal percent sign. A malformed start such as %E%z still counts
+ * for its %z.
+ */
+[[nodiscard]] bool FormatHasZoneSpecifier(std::string_view format) noexcept;
+
 /** @brief True if neither the prepared format nor a trailing Z in the text that it parsed gives a zone. */
 [[nodiscard]] bool IsNaiveTimestamp(std::string_view text, const TimestampFormat &format) noexcept;
 

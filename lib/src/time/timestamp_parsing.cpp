@@ -1,8 +1,6 @@
 #include "loglib/time/internal/timestamp_parsing.hpp"
 #include "loglib/time/internal/generic_timestamp_parsing.hpp"
 
-#include "loglib/time/time_input.hpp"
-
 #include <date/date.h>
 #include <date/tz.h>
 #include <fmt/format.h>
@@ -1069,6 +1067,37 @@ bool FieldsToTimestamp(const ParsedFields &fields, TimeStamp &out)
 }
 
 } // namespace
+
+bool FormatHasZoneSpecifier(std::string_view format) noexcept
+{
+    for (std::size_t i = 0; i < format.size(); ++i)
+    {
+        if (format[i] != '%')
+        {
+            continue;
+        }
+        const std::size_t next = i + 1;
+        if (next >= format.size())
+        {
+            break;
+        }
+        if (format[next] == '%')
+        {
+            ++i;
+            continue;
+        }
+        std::size_t specifier = next;
+        if ((format[specifier] == 'E' || format[specifier] == 'O') && specifier + 1 < format.size())
+        {
+            ++specifier;
+        }
+        if (format[specifier] == 'z' || format[specifier] == 'Z')
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 TimestampFormat::TimestampFormat(std::string format)
     : mText(std::move(format)), mKind(FastPathKind(mText)), mHasZone(FormatHasZoneSpecifier(mText))

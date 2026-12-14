@@ -1,10 +1,13 @@
 /**
- * @brief The parse functions of each built-in format, which ParseFile and ParseStream dispatch to.
+ * @brief The parse functions of each built-in format, which ParseFile and ParseStream dispatch to, and the checks that
+ * detection uses.
  *
  * Each format has one line decoder and two short functions that run it: one over a whole file through the static
  * pipeline, and one over a live stream through the streaming loop. ParseFile and ParseStream in parse/parse.hpp pick
  * the pair that matches the LogFormat of a FormatSpec with a switch, so a parse makes no virtual call. The set of
- * formats is closed; a new built-in format adds its decoder, its two functions here and a LogFormat value.
+ * formats is closed; a new built-in format adds its decoder, its two functions here and a LogFormat value. A format
+ * that can be recognized from its content also declares a LooksLike check here, which DetectFormat and SampleFitsFormat
+ * call.
  *
  * This is part of the parse module.
  */
@@ -14,6 +17,7 @@
 #include "loglib/parse/parser_options.hpp"
 
 #include <string>
+#include <string_view>
 
 namespace loglib
 {
@@ -25,6 +29,16 @@ class StreamLineSource;
 
 namespace internal
 {
+
+/** @brief True if the first non-blank line of the sample is a JSON object. */
+[[nodiscard]] bool LooksLikeJson(std::string_view sample);
+
+/** @brief True if the first non-blank line of the sample looks like key=value pairs. */
+[[nodiscard]] bool LooksLikeLogfmt(std::string_view sample);
+
+/** @brief True if the sample starts with a line that looks like a CSV header and has a second line with as many cells.
+ */
+[[nodiscard]] bool LooksLikeCsv(std::string_view sample);
 
 void ParseJsonFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options);
 void ParseJsonStream(

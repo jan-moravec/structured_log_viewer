@@ -46,7 +46,6 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
-#include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>

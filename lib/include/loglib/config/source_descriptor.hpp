@@ -95,12 +95,6 @@ inline void AppendLocator(SourceDescriptor &target, std::string path)
     target.locators.push_back({.path = std::move(path), .key = std::move(key)});
 }
 
-/** @brief Removes all locators. */
-inline void ClearLocators(SourceDescriptor &target)
-{
-    target.locators.clear();
-}
-
 /** @brief True if the key is the key of any locator. */
 [[nodiscard]] inline bool ContainsPathKey(const SourceDescriptor &source, std::string_view key) noexcept
 {

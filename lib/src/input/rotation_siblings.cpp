@@ -1,4 +1,4 @@
-#include "loglib/input/rotation_siblings.hpp"
+#include "loglib/input/internal/rotation_siblings.hpp"
 
 #include "loglib/core/path_key.hpp"
 
@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace loglib
+namespace loglib::internal
 {
 
 namespace
@@ -546,4 +546,4 @@ PartitionedSelection PartitionAsRotationSeries(std::span<const std::filesystem::
     return out;
 }
 
-} // namespace loglib
+} // namespace loglib::internal

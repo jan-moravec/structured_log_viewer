@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-namespace loglib
+namespace loglib::internal
 {
 
 /**
@@ -42,4 +42,4 @@ namespace loglib
 /** @brief Says why MakeStringMatcher would match nothing for this pattern. Returns nullopt if the pattern compiles. */
 [[nodiscard]] std::optional<std::string> StringPatternProblem(std::string_view pattern, TextMatch match);
 
-} // namespace loglib
+} // namespace loglib::internal

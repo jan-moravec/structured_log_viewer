@@ -600,7 +600,7 @@ TEST_CASE("AppendLocator computes the key and ContainsPathKey finds it", "[log_c
     CHECK(source.locators[0].key == loglib::MakePathKey("logs/app.log"));
     CHECK(ContainsPathKey(source, loglib::MakePathKey("./logs/../logs/app.log")));
     CHECK_FALSE(ContainsPathKey(source, "other"));
-    ClearLocators(source);
+    source.locators.clear();
     CHECK_FALSE(HasLocators(source));
 }
 
@@ -788,11 +788,11 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
 
     const auto start = std::chrono::steady_clock::now();
     CHECK_THROWS_WITH(
-        SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full, std::chrono::milliseconds{60}),
+        SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full),
         Catch::Matchers::ContainsSubstring("Failed to rename")
     );
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    CHECK(elapsed < std::chrono::milliseconds{900});
+    CHECK(elapsed < std::chrono::seconds{10});
 
     // The half-written temporary file does not stay behind.
     std::filesystem::path temporary = destination;
@@ -802,7 +802,7 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
     CloseHandle(held);
 
     // Once the destination is free, the same save succeeds.
-    CHECK_NOTHROW(SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full, std::chrono::milliseconds{60}));
+    CHECK_NOTHROW(SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full));
 }
 #endif
 

@@ -10,6 +10,7 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/parse/parse_sink.hpp>
+#include <loglib/query/internal/row_filter_cost.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
 
@@ -1200,10 +1201,10 @@ TEST_CASE("EstimatedLeafCost: cheaper predicates rank below string predicates", 
         TextRowPredicate::MatchFn{[](std::string_view) { return true; }},
     };
 
-    const int boolCost = EstimatedLeafCost(boolPred);
-    const int timeCost = EstimatedLeafCost(timePred);
-    const int numericCost = EstimatedLeafCost(numericPred);
-    const int stringCost = EstimatedLeafCost(stringPred);
+    const int boolCost = loglib::internal::EstimatedLeafCost(boolPred);
+    const int timeCost = loglib::internal::EstimatedLeafCost(timePred);
+    const int numericCost = loglib::internal::EstimatedLeafCost(numericPred);
+    const int stringCost = loglib::internal::EstimatedLeafCost(stringPred);
 
     CHECK(boolCost < timeCost);
     CHECK(timeCost < numericCost);

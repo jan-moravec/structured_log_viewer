@@ -59,7 +59,7 @@ public:
     {
         for (const LogLine &line : batch.lines)
         {
-            for (const auto &[key, value] : line.IndexedValues())
+            for (const auto &[key, value] : test_common::IndexedValues(line))
             {
                 mChecksum += key;
                 if (const auto *view = std::get_if<std::string_view>(&value))

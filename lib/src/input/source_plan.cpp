@@ -1,7 +1,7 @@
 #include "loglib/input/source_plan.hpp"
 
 #include "loglib/core/path_key.hpp"
-#include "loglib/input/rotation_siblings.hpp"
+#include "loglib/input/internal/rotation_siblings.hpp"
 
 #include <unordered_set>
 #include <utility>
@@ -17,9 +17,10 @@ namespace
     return keys.contains(key);
 }
 
-[[nodiscard]] bool IsAutoDiscoveredSibling(RotatedFile::Origin origin) noexcept
+[[nodiscard]] bool IsAutoDiscoveredSibling(internal::RotatedFile::Origin origin) noexcept
 {
-    return origin == RotatedFile::Origin::NumberedSuffix || origin == RotatedFile::Origin::DatedSuffix;
+    return origin == internal::RotatedFile::Origin::NumberedSuffix ||
+           origin == internal::RotatedFile::Origin::DatedSuffix;
 }
 
 } // namespace
@@ -58,13 +59,13 @@ std::vector<PlannedFile> PlanFiles(std::span<const std::filesystem::path> paths,
         callerKeys.insert(MakePathKey(path));
     }
 
-    const PartitionedSelection partitioned = PartitionAsRotationSeries(paths);
+    const internal::PartitionedSelection partitioned = internal::PartitionAsRotationSeries(paths);
     std::unordered_set<std::string> emitted;
     emitted.reserve(paths.size());
 
-    for (const RotationSeries &series : partitioned.series)
+    for (const internal::RotationSeries &series : partitioned.series)
     {
-        for (const RotatedFile &file : series.files)
+        for (const internal::RotatedFile &file : series.files)
         {
             if (IsSuppressed(suppressed, file.pathKey) || !emitted.insert(file.pathKey).second)
             {

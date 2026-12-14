@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace loglib
+namespace loglib::internal
 {
 
 /** @brief One file of a rotation series. */
@@ -37,7 +37,7 @@ struct RotatedFile
     /** @brief The path as it should be opened. */
     std::filesystem::path path;
 
-    /** @brief The key that identifies the file when removing duplicates. See MakePathKey. */
+    /** @brief The key that identifies the file when removing duplicates. See MakePathKey in core/path_key.hpp. */
     std::string pathKey;
 
     Origin origin = Origin::Primary;
@@ -83,4 +83,4 @@ struct PartitionedSelection
  */
 [[nodiscard]] PartitionedSelection PartitionAsRotationSeries(std::span<const std::filesystem::path> paths);
 
-} // namespace loglib
+} // namespace loglib::internal

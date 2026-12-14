@@ -289,18 +289,6 @@ void LogLine::SetCompact(KeyId id, loglib::CompactLogValue compact)
     mValues.Insert(lo, compact);
 }
 
-std::vector<std::pair<KeyId, LogValue>> LogLine::IndexedValues() const
-{
-    std::vector<std::pair<KeyId, LogValue>> result;
-    result.reserve(mValues.Size());
-    for (uint32_t i = 0; i < mValues.Size(); ++i)
-    {
-        const auto &entry = mValues.Data()[i];
-        result.emplace_back(entry.Key(), entry.ToLogValue(mSource, LineId(), entry.Key()));
-    }
-    return result;
-}
-
 std::span<const loglib::CompactLogValue> LogLine::CompactValues() const noexcept
 {
     return {mValues.Data(), mValues.Size()};
@@ -343,12 +331,6 @@ void LogLine::RebaseOwnedStringOffsets(uint64_t delta) noexcept
         return;
     }
     loglib::RebaseOwnedStringOffsets(mValues.Data(), mValues.Size(), delta);
-}
-
-bool LogLine::IsDictRef(KeyId id) const noexcept
-{
-    const loglib::CompactLogValue *compact = FindCompact(id);
-    return compact != nullptr && compact->tag == loglib::CompactTag::DictRef;
 }
 
 std::optional<EnumValueId> LogLine::EnumValueIdOf(KeyId id) const noexcept

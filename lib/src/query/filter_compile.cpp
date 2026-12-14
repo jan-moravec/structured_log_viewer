@@ -4,7 +4,7 @@
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/enum_dictionary.hpp"
 #include "loglib/core/log_level.hpp"
-#include "loglib/query/log_string_matcher.hpp"
+#include "loglib/query/internal/log_string_matcher.hpp"
 #include "loglib/query/row_filter.hpp"
 #include "loglib/table/log_table.hpp"
 
@@ -164,7 +164,9 @@ std::optional<loglib::RowPredicate> CompileTest(const loglib::TextCondition &tes
         return std::nullopt;
     }
     return loglib::RowPredicate{
-        std::in_place_type<loglib::TextRowPredicate>, column.index, MakeStringMatcher(test.pattern, test.match)
+        std::in_place_type<loglib::TextRowPredicate>,
+        column.index,
+        internal::MakeStringMatcher(test.pattern, test.match)
     };
 }
 
@@ -192,7 +194,7 @@ void CollectFilterProblems(
                 }
                 if (const auto *text = std::get_if<loglib::TextCondition>(&n.condition.test))
                 {
-                    if (auto problem = StringPatternProblem(text->pattern, text->match))
+                    if (auto problem = internal::StringPatternProblem(text->pattern, text->match))
                     {
                         out.push_back(std::move(*problem));
                     }

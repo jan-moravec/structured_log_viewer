@@ -75,7 +75,7 @@ void InstallSignalHandlers(loglib::StopSource &source);
  */
 struct TimeZoneSetup
 {
-    loglib::TimeZoneContext context = loglib::TimeZoneContext::Utc();
+    loglib::TimeZoneContext context = loglib::TimeZoneContext{};
     std::string warning;
     std::string error;
 };

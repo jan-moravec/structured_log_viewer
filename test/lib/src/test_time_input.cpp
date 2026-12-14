@@ -1,5 +1,6 @@
 #include "common.hpp"
 
+#include <loglib/time/internal/timestamp_parsing.hpp>
 #include <loglib/time/time_input.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -12,8 +13,8 @@
 #include <string>
 #include <vector>
 
-using loglib::FormatHasZoneSpecifier;
 using loglib::ParseTimeInput;
+using loglib::internal::FormatHasZoneSpecifier;
 
 namespace
 {

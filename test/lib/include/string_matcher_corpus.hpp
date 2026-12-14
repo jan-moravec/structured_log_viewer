@@ -1,7 +1,7 @@
 #pragma once
 
 // Differential corpus for `MakeStringMatcher`. Expected flags are the
-// Qt 6.11 `QRegularExpression` oracle (see `apptest_log_string_matcher`).
+// results of Qt 6.11 `QRegularExpression`.
 // `Wildcard` uses Qt's default conversion: anchored, and `*` / `?` do
 // not cross `/` or `\`. Haystacks are judged after the GUI's
 // `simplified()` normalisation. So are `Exactly` and `Wildcard` patterns;

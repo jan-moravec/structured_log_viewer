@@ -381,7 +381,7 @@ To teach the viewer a new format (syslog, alternative-delimiter CSV, ...). The s
 
    - Add a value to `LogFormat` (`lib/include/loglib/config/format_spec.hpp`), and any settings the format needs to `FormatSpec`.
    - Add a `case` for it to the `switch` in `ParseFile` and `ParseStream` (`lib/src/parse/parse.cpp`).
-   - Add a `LooksLike<Format>(std::string_view)` check, a bounded content probe, and call it from `DetectFormat` and `SampleFitsFormat` in the intended probe order.
+   - Declare a `LooksLike<Format>(std::string_view)` check, a bounded content probe, in `lib/include/loglib/parse/internal/format_parsers.hpp`, and call it from `DetectFormat` and `SampleFitsFormat` in the intended probe order.
 
 1. **GUI affordance.** Static files, live-tail files, stdin, and network streams all resolve a `FormatSpec` at open time. File paths call `loglib::DetectFormat` on `loglib::ReadProbeHead`; stdin peeks with `PeekStdin` and calls `DetectFormat`; every detection takes the `RegexTemplateCatalog` of the `RegexTemplateRegistry`; network Auto-detect passes no format to `LogModel::BeginStreaming`, which then runs `loglib::DetectAndParseStream`. Adding a format requires a `LogFormat` value, Glaze metadata, the `switch` cases, and any relevant dialog entry.
 

@@ -267,7 +267,7 @@ TimeZoneSetup ResolveTimeZone(std::string_view zoneName, const std::filesystem::
     if (!loaded)
     {
         setup.warning = "timezone data at '" + tzdataDirectory.string() + "' could not be loaded; times use UTC.";
-        setup.context = loglib::TimeZoneContext::Utc();
+        setup.context = loglib::TimeZoneContext{};
     }
     return setup;
 }

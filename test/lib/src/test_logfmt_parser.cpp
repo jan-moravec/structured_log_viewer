@@ -6,6 +6,7 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/internal/format_parsers.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
@@ -36,13 +37,13 @@
 
 TEST_CASE("Validate non-existent file [logfmt]", "[logfmt_parser]")
 {
-    CHECK_FALSE(loglib::LooksLikeLogfmt(loglib::ReadProbeHead("non_existent_file.logfmt")));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead("non_existent_file.logfmt")));
 }
 
 TEST_CASE("Validate empty file [logfmt]", "[logfmt_parser]")
 {
     const TestLogFile file;
-    CHECK_FALSE(loglib::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
 TEST_CASE("Validate JSON-shaped first line [logfmt]", "[logfmt_parser]")
@@ -54,21 +55,21 @@ TEST_CASE("Validate JSON-shaped first line [logfmt]", "[logfmt_parser]")
         R"({"key": "value"})"
         "\n"
     );
-    CHECK_FALSE(loglib::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
 TEST_CASE("Validate logfmt-shaped first line [logfmt]", "[logfmt_parser]")
 {
     const TestLogFile file;
     file.Write("level=info msg=\"hello world\"\n");
-    CHECK(loglib::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
 TEST_CASE("Validate file with no key=value pair [logfmt]", "[logfmt_parser]")
 {
     const TestLogFile file;
     file.Write("just some plain text without equals\n");
-    CHECK_FALSE(loglib::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
 TEST_CASE("Parse single bare key/value pair [logfmt]", "[logfmt_parser]")
