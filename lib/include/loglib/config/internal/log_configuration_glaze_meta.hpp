@@ -10,6 +10,7 @@
 #pragma once
 
 #include "loglib/config/filter_expression.hpp"
+#include "loglib/config/highlight_rule.hpp"
 #include "loglib/config/log_configuration.hpp"
 
 #include <fmt/format.h>
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace loglib::internal
@@ -126,6 +128,39 @@ struct ConfigurationDocument
 }
 
 /**
+ * @brief The key that an unknown key error is about. The position is the one glaze reports: the first character of the
+ * key in a plain object, and the character after its closing quote in an object that is read as one of several kinds
+ * and whose kind is not known yet.
+ */
+[[nodiscard]] inline std::string_view UnknownKeyAt(std::string_view content, size_t position)
+{
+    if (position >= content.size())
+    {
+        return {};
+    }
+    // Walk the strings of the document up to the one that holds the position or ends right before it.
+    size_t begin = 0;
+    bool inString = false;
+    for (size_t i = 0; i < content.size(); ++i)
+    {
+        if (inString && content[i] == '\\')
+        {
+            ++i;
+        }
+        else if (content[i] == '"')
+        {
+            if (inString && i + 1 >= position)
+            {
+                return content.substr(begin, i - begin);
+            }
+            inString = !inString;
+            begin = i + 1;
+        }
+    }
+    return {};
+}
+
+/**
  * @brief Describes a read error of a configuration document. For an unknown or missing key the first line names the
  * key, because callers often show only that line. The lines after it point at the place in the content.
  */
@@ -133,14 +168,9 @@ struct ConfigurationDocument
 {
     if (error.ec == glz::error_code::unknown_key)
     {
-        std::string key;
-        if (error.count < content.size())
-        {
-            const size_t end = content.find('"', error.count);
-            key =
-                content.substr(error.count, end == std::string_view::npos ? std::string_view::npos : end - error.count);
-        }
-        return fmt::format("unknown key '{}'.\n{}", key, glz::format_error(error, content));
+        return fmt::format(
+            "unknown key '{}'.\n{}", UnknownKeyAt(content, error.count), glz::format_error(error, content)
+        );
     }
     if (error.ec == glz::error_code::missing_key)
     {
@@ -150,6 +180,50 @@ struct ConfigurationDocument
     }
     return glz::format_error(error, content);
 }
+
+/** @brief A condition of one kind as a file holds it, with the column keys beside the values of the kind. */
+template <class Test> struct ConditionDocument
+{
+    std::vector<std::string> columnKeys;
+    Test test;
+};
+
+/** @brief A condition of any kind as a file holds it. The alternatives are in the order of FilterCondition::test. */
+using AnyConditionDocument = std::variant<
+    ConditionDocument<TextCondition>,
+    ConditionDocument<TimeCondition>,
+    ConditionDocument<NumberCondition>,
+    ConditionDocument<EnumerationCondition>,
+    ConditionDocument<BooleanCondition>>;
+
+/** @brief The document to write for a condition. */
+[[nodiscard]] inline AnyConditionDocument MakeConditionDocument(const FilterCondition &condition)
+{
+    return std::visit(
+        [&condition]<class Test>(const Test &test) -> AnyConditionDocument {
+            return ConditionDocument<Test>{condition.columnKeys, test};
+        },
+        condition.test
+    );
+}
+
+/** @brief The condition that a document describes. */
+[[nodiscard]] inline FilterCondition MakeCondition(AnyConditionDocument document)
+{
+    return std::visit(
+        [](auto &&kind) { return FilterCondition{std::move(kind.columnKeys), std::move(kind.test)}; },
+        std::move(document)
+    );
+}
+
+/** @brief Reads the condition member of an owner from its document form. */
+template <class Owner>
+inline constexpr auto READ_CONDITION =
+    [](Owner &self, AnyConditionDocument document) { self.condition = MakeCondition(std::move(document)); };
+
+/** @brief Writes the condition member of an owner in its document form. */
+template <class Owner>
+inline constexpr auto WRITE_CONDITION = [](const Owner &self) { return MakeConditionDocument(self.condition); };
 
 /** @brief A base for the metas of types whose keys may all be missing. They then keep the default of their member. */
 struct AllKeysOptional
@@ -179,16 +253,9 @@ template <> struct glz::meta<loglib::ColumnType>
     static constexpr std::array value{Any, String, Boolean, Integer, Floating, Number, Time, Enumeration, Level};
 };
 
-template <> struct glz::meta<loglib::FilterCondition::Type>
+template <> struct glz::meta<loglib::TextMatch>
 {
-    using enum loglib::FilterCondition::Type;
-    static constexpr std::array keys{"string", "time", "enumeration", "number", "boolean"};
-    static constexpr std::array value{String, Time, Enumeration, Number, Boolean};
-};
-
-template <> struct glz::meta<loglib::FilterCondition::Match>
-{
-    using enum loglib::FilterCondition::Match;
+    using enum loglib::TextMatch;
     static constexpr std::array keys{"exactly", "contains", "regularExpression", "wildcard"};
     static constexpr std::array value{Exactly, Contains, RegularExpression, Wildcard};
 };
@@ -314,30 +381,78 @@ template <> struct glz::meta<loglib::SessionView> : loglib::internal::AllKeysOpt
     );
 };
 
-// A condition of a filter or a highlight rule. It finds its column by matching its keys against Column::keys.
-template <> struct glz::meta<loglib::FilterCondition> : loglib::internal::AllKeysOptional
+// The saved form of a condition is one object with the column keys, a kind field and the fields of that kind:
+//   { "columnKeys": ["msg"], "kind": "text", "match": "contains", "pattern": "timeout" }
+// A missing field keeps the default of its member, and a field of another kind is an unknown key.
+template <>
+struct glz::meta<loglib::internal::ConditionDocument<loglib::TextCondition>> : loglib::internal::AllKeysOptional
 {
-    using T = loglib::FilterCondition;
+    using T = loglib::internal::ConditionDocument<loglib::TextCondition>;
     static constexpr auto value = object(
-        "type",
-        &T::type,
         "columnKeys",
         &T::columnKeys,
-        "matchType",
-        &T::matchType,
-        "filterString",
-        &T::filterString,
-        "filterBegin",
-        &T::filterBegin,
-        "filterEnd",
-        &T::filterEnd,
-        "filterMinValue",
-        &T::filterMinValue,
-        "filterMaxValue",
-        &T::filterMaxValue,
-        "filterValues",
-        &T::filterValues
+        "match",
+        [](auto &&self) -> auto & { return self.test.match; },
+        "pattern",
+        [](auto &&self) -> auto & { return self.test.pattern; }
     );
+};
+
+template <>
+struct glz::meta<loglib::internal::ConditionDocument<loglib::TimeCondition>> : loglib::internal::AllKeysOptional
+{
+    using T = loglib::internal::ConditionDocument<loglib::TimeCondition>;
+    static constexpr auto value = object(
+        "columnKeys",
+        &T::columnKeys,
+        "begin",
+        [](auto &&self) -> auto & { return self.test.begin; },
+        "end",
+        [](auto &&self) -> auto & { return self.test.end; }
+    );
+};
+
+template <>
+struct glz::meta<loglib::internal::ConditionDocument<loglib::NumberCondition>> : loglib::internal::AllKeysOptional
+{
+    using T = loglib::internal::ConditionDocument<loglib::NumberCondition>;
+    static constexpr auto value = object(
+        "columnKeys",
+        &T::columnKeys,
+        "min",
+        [](auto &&self) -> auto & { return self.test.min; },
+        "max",
+        [](auto &&self) -> auto & { return self.test.max; }
+    );
+};
+
+template <>
+struct glz::meta<loglib::internal::ConditionDocument<loglib::EnumerationCondition>> : loglib::internal::AllKeysOptional
+{
+    using T = loglib::internal::ConditionDocument<loglib::EnumerationCondition>;
+    static constexpr auto value =
+        object("columnKeys", &T::columnKeys, "values", [](auto &&self) -> auto & { return self.test.values; });
+};
+
+template <>
+struct glz::meta<loglib::internal::ConditionDocument<loglib::BooleanCondition>> : loglib::internal::AllKeysOptional
+{
+    using T = loglib::internal::ConditionDocument<loglib::BooleanCondition>;
+    static constexpr auto value = object(
+        "columnKeys",
+        &T::columnKeys,
+        "includeTrue",
+        [](auto &&self) -> auto & { return self.test.includeTrue; },
+        "includeFalse",
+        [](auto &&self) -> auto & { return self.test.includeFalse; }
+    );
+};
+
+// The kind names are part of the saved format. They pair with the alternatives by position.
+template <> struct glz::meta<loglib::internal::AnyConditionDocument>
+{
+    static constexpr std::string_view tag = "kind";
+    static constexpr auto ids = std::array{"text", "time", "number", "enumeration", "boolean"};
 };
 
 // The saved form of the filter tree. Each node is an object with a kind field next to its payload:
@@ -349,7 +464,8 @@ template <> struct glz::meta<loglib::FilterCondition> : loglib::internal::AllKey
 template <> struct glz::meta<loglib::FilterExpression::Leaf> : loglib::internal::AllKeysOptional
 {
     using T = loglib::FilterExpression::Leaf;
-    static constexpr auto value = object("condition", &T::condition);
+    static constexpr auto value =
+        object("condition", glz::custom<loglib::internal::READ_CONDITION<T>, loglib::internal::WRITE_CONDITION<T>>);
 };
 
 template <> struct glz::meta<loglib::FilterExpression::And> : loglib::internal::AllKeysOptional
@@ -435,7 +551,15 @@ template <> struct glz::meta<loglib::HighlightStyle> : loglib::internal::AllKeys
 template <> struct glz::meta<loglib::HighlightRule> : loglib::internal::AllKeysOptional
 {
     using T = loglib::HighlightRule;
-    static constexpr auto value =
-        object("name", &T::name, "enabled", &T::enabled, "condition", &T::condition, "style", &T::style);
+    static constexpr auto value = object(
+        "name",
+        &T::name,
+        "enabled",
+        &T::enabled,
+        "condition",
+        glz::custom<loglib::internal::READ_CONDITION<T>, loglib::internal::WRITE_CONDITION<T>>,
+        "style",
+        &T::style
+    );
 };
 // NOLINTEND(readability-identifier-naming)

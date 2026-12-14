@@ -1,5 +1,5 @@
 #include <loglib/core/path_key.hpp>
-#include <loglib/input/rotation_siblings.hpp>
+#include <loglib/input/internal/rotation_siblings.hpp>
 #include <loglib/input/source_plan.hpp>
 
 #include <test_common/temp_dir.hpp>

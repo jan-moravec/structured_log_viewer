@@ -17,7 +17,6 @@
 #include "loglib/config/session_view.hpp"
 #include "loglib/config/source_descriptor.hpp"
 
-#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -58,9 +57,6 @@ enum class ConfigurationLayout
     Compact,
 };
 
-/** @brief How long SaveConfiguration retries a busy destination when the caller gives no timeout. */
-inline constexpr std::chrono::milliseconds DEFAULT_SAVE_BUSY_TIMEOUT{1000};
-
 /**
  * @brief Reads a configuration file.
  *
@@ -88,13 +84,8 @@ inline constexpr std::chrono::milliseconds DEFAULT_SAVE_BUSY_TIMEOUT{1000};
  *
  * The scope has no default, so a caller must choose between columns only and everything, and cannot be caught out when
  * the configuration grows. The file is replaced by a rename. If the destination stays busy, for example held open by
- * another program, the rename is retried for up to busyRetryTimeout and then the save throws.
+ * another program, the rename is retried for about a second and then the save throws.
  */
-void SaveConfiguration(
-    const LogConfiguration &configuration,
-    const std::filesystem::path &path,
-    SaveScope scope,
-    std::chrono::milliseconds busyRetryTimeout = DEFAULT_SAVE_BUSY_TIMEOUT
-);
+void SaveConfiguration(const LogConfiguration &configuration, const std::filesystem::path &path, SaveScope scope);
 
 } // namespace loglib

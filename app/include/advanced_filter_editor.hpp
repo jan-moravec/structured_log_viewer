@@ -56,7 +56,7 @@ private:
     /// `textChanged` slot: reparse and refresh status label + OK button.
     void ReparseAndUpdate();
     /// Wavy-underline the character at @p byteOffset (a
-    /// `QueryParseError::offset`) so the offender is visible in the
+    /// `ValidationError::offset`) so the offender is visible in the
     /// text field, not just the status line.
     void HighlightErrorAt(const QString &queryText, std::size_t byteOffset);
     void ClearErrorHighlight();

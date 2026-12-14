@@ -601,7 +601,7 @@ void CheckLevelCells(const LogTable &table, const std::vector<std::string> &leve
         }
     }
     REQUIRE(levelColumn < table.ColumnCount());
-    REQUIRE(table.Data().Lines()[0].IsDictRef(levelKey));
+    REQUIRE(table.Data().Lines()[0].EnumValueIdOf(levelKey).has_value());
     for (size_t row = 0; row < rows; ++row)
     {
         const std::string &expected = levels[row % levels.size()];

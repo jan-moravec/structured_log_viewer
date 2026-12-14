@@ -157,12 +157,10 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
         mRowComboBox->addItem(QString::fromStdString(column.header));
     }
 
-    mMatchTypeComboBox->addItem("Exactly", static_cast<int>(loglib::FilterCondition::Match::Exactly));
-    mMatchTypeComboBox->addItem("Contains", static_cast<int>(loglib::FilterCondition::Match::Contains));
-    mMatchTypeComboBox->addItem(
-        "Regular Expression", static_cast<int>(loglib::FilterCondition::Match::RegularExpression)
-    );
-    mMatchTypeComboBox->addItem("Wildcards", static_cast<int>(loglib::FilterCondition::Match::Wildcard));
+    mMatchTypeComboBox->addItem("Exactly", static_cast<int>(loglib::TextMatch::Exactly));
+    mMatchTypeComboBox->addItem("Contains", static_cast<int>(loglib::TextMatch::Contains));
+    mMatchTypeComboBox->addItem("Regular Expression", static_cast<int>(loglib::TextMatch::RegularExpression));
+    mMatchTypeComboBox->addItem("Wildcards", static_cast<int>(loglib::TextMatch::Wildcard));
 
     SetupLayout();
 

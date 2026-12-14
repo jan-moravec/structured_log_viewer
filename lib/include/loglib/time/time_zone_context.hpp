@@ -96,9 +96,6 @@ public:
      */
     [[nodiscard]] static TimeZoneContext Load(const std::filesystem::path &tzdataPath, std::string_view zoneName);
 
-    /** @brief Creates a UTC context, which needs no time zone data. */
-    [[nodiscard]] static TimeZoneContext Utc();
-
     TimeZoneContext(const TimeZoneContext &) = default;
     TimeZoneContext &operator=(const TimeZoneContext &) = default;
     TimeZoneContext(TimeZoneContext &&) noexcept = default;

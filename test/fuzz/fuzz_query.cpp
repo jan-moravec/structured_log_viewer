@@ -17,7 +17,7 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
 {
-    static const loglib::TimeZoneContext ZONE = loglib::TimeZoneContext::Utc();
+    static const loglib::TimeZoneContext ZONE = loglib::TimeZoneContext{};
 
     const std::string_view input = loglib::fuzz::AsText(data, size);
     const auto parsed = loglib::ParseQuery(input, ZONE);

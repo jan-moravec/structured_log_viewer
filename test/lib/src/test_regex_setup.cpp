@@ -25,14 +25,15 @@ TEST_CASE("CompileRegexPattern refuses an empty pattern", "[regex_setup]")
 {
     const auto compiled = CompileRegexPattern("");
     REQUIRE_FALSE(compiled.has_value());
-    CHECK(compiled.error() == "Regex parser requires a non-empty pattern.");
+    CHECK(compiled.error().message == "Regex parser requires a non-empty pattern.");
 }
 
 TEST_CASE("CompileRegexPattern refuses a pattern that does not compile", "[regex_setup]")
 {
     const auto compiled = CompileRegexPattern(BROKEN_PATTERN);
     REQUIRE_FALSE(compiled.has_value());
-    CHECK(compiled.error().starts_with("Pattern compile failed at offset"));
+    CHECK(compiled.error().message.starts_with("Pattern compile failed at offset"));
+    CHECK(compiled.error().offset.has_value());
 }
 
 TEST_CASE("CompileRegexPattern refuses a pattern without named groups", "[regex_setup]")
@@ -40,7 +41,8 @@ TEST_CASE("CompileRegexPattern refuses a pattern without named groups", "[regex_
     const auto compiled = CompileRegexPattern(NO_GROUPS_PATTERN);
     REQUIRE_FALSE(compiled.has_value());
     CHECK(
-        compiled.error() == "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`."
+        compiled.error().message ==
+        "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`."
     );
 }
 
@@ -65,7 +67,7 @@ TEST_CASE("CompileHeaderAnchor refuses an anchor that does not compile", "[regex
 {
     const auto anchor = CompileHeaderAnchor(BROKEN_PATTERN);
     REQUIRE_FALSE(anchor.has_value());
-    CHECK(anchor.error().starts_with("Header anchor compile failed: Pattern compile failed at offset"));
+    CHECK(anchor.error().message.starts_with("Header anchor compile failed: Pattern compile failed at offset"));
 }
 
 TEST_CASE("CompileHeaderAnchor accepts an anchor without named groups", "[regex_setup]")
@@ -82,11 +84,12 @@ TEST_CASE("The validators report what the setup reports", "[regex_setup]")
     {
         INFO("pattern: " << pattern);
         const auto compiled = CompileRegexPattern(pattern);
-        std::string error;
-        CHECK(ValidateRegexPattern(pattern, error) == compiled.has_value());
+        const auto checked = ValidateRegexPattern(pattern);
+        REQUIRE(checked.has_value() == compiled.has_value());
         if (!compiled.has_value())
         {
-            CHECK(error == compiled.error());
+            CHECK(checked.error().message == compiled.error().message);
+            CHECK(checked.error().offset == compiled.error().offset);
         }
     }
 
@@ -94,15 +97,12 @@ TEST_CASE("The validators report what the setup reports", "[regex_setup]")
     {
         INFO("anchor: " << anchor);
         const auto compiled = CompileHeaderAnchor(anchor);
-        std::string error = "stale";
-        CHECK(ValidateHeaderAnchor(anchor, error) == compiled.has_value());
-        if (compiled.has_value())
+        const auto checked = ValidateHeaderAnchor(anchor);
+        REQUIRE(checked.has_value() == compiled.has_value());
+        if (!compiled.has_value())
         {
-            CHECK(error.empty());
-        }
-        else
-        {
-            CHECK(error == compiled.error());
+            CHECK(checked.error().message == compiled.error().message);
+            CHECK(checked.error().offset == compiled.error().offset);
         }
     }
 }

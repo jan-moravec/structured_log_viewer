@@ -22,7 +22,7 @@ class Console;
 struct RuntimeContext
 {
     loglib::StopToken stop;
-    loglib::TimeZoneContext timeZone = loglib::TimeZoneContext::Utc();
+    loglib::TimeZoneContext timeZone;
 };
 
 /**

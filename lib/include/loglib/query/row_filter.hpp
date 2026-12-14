@@ -248,13 +248,6 @@ using RowPredicate =
 }
 
 /**
- * @brief A relative cost for testing one row with this predicate, used to try cheap tests first.
- *
- * The numbers have no unit and only their order matters: Boolean 1, Enumeration 2, Time 3, Numeric 4 and String 10.
- */
-[[nodiscard]] int EstimatedLeafCost(const RowPredicate &predicate) noexcept;
-
-/**
  * @brief A filter expression with its predicates already built, ready to test rows.
  *
  * It mirrors FilterExpression. Leaves hold a row predicate, and And, Or and Not nodes own their children. Each node

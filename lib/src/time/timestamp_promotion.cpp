@@ -3,7 +3,6 @@
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/line_source.hpp"
 #include "loglib/core/log_line.hpp"
-#include "loglib/time/time_input.hpp"
 
 #include <algorithm>
 #include <chrono>

@@ -11,6 +11,7 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/internal/format_parsers.hpp>
 #include <loglib/parse/internal/parse_runtime.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
@@ -73,20 +74,20 @@ TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[jso
 
 TEST_CASE("Validate non-existent file", "[json_parser]")
 {
-    CHECK_FALSE(loglib::LooksLikeJson(loglib::ReadProbeHead("non_existent_file.json")));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead("non_existent_file.json")));
 }
 
 TEST_CASE("Validate empty file", "[json_parser]")
 {
     const TestLogFile testFile;
-    CHECK_FALSE(loglib::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
 }
 
 TEST_CASE("Validate file with empty lines", "[json_parser]")
 {
     const TestLogFile testFile;
     testFile.Write("\n\n\n");
-    CHECK_FALSE(loglib::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
 }
 
 TEST_CASE("Validate file with leading blank line", "[json_parser]")
@@ -98,21 +99,21 @@ TEST_CASE("Validate file with leading blank line", "[json_parser]")
         R"({"key": "value"})"
         "\n"
     );
-    CHECK(loglib::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
 }
 
 TEST_CASE("Validate file with invalid line", "[json_parser]")
 {
     const TestLogFile testFile;
     testFile.Write("invalid json\n");
-    CHECK_FALSE(loglib::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
 }
 
 TEST_CASE("Validate file with empty JSON object", "[json_parser]")
 {
     const TestLogFile testFile;
     testFile.Write("{}\n");
-    CHECK(loglib::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
 }
 
 TEST_CASE("Validate file with JSON line", "[json_parser]")
@@ -122,7 +123,7 @@ TEST_CASE("Validate file with JSON line", "[json_parser]")
         R"({"key": "value"})"
         "\n"
     );
-    CHECK(loglib::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
 }
 
 TEST_CASE("Parse non-existent file", "[json_parser]")
@@ -247,7 +248,7 @@ TEST_CASE("Parse file with empty JSON object", "[json_parser]")
     auto result = ParseSource(format, MemorySource("{}\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(result.data.Lines()[0].IndexedValues().empty());
+    CHECK(test_common::IndexedValues(result.data.Lines()[0]).empty());
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
     CHECK(result.FileSource()->Path() == "memory.log");
@@ -266,7 +267,7 @@ TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
     CHECK(result.FileSource()->Path() == "memory.log");
     for (size_t i = 0; i < result.data.Lines().size(); i++)
     {
-        CHECK(result.data.Lines()[i].IndexedValues().empty());
+        CHECK(test_common::IndexedValues(result.data.Lines()[i]).empty());
         CHECK(result.FileSource()->RawLine(i) == "{}");
     }
 }
@@ -688,7 +689,7 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
     // Walk both line vectors in lockstep. Each line stores values sorted by KeyId, but the
     // KeyId assignment is a function of insertion order — which can differ between runs because
     // Stage B workers race on `KeyIndex::GetOrInsert`. So compare via the string key surface,
-    // not via positional pair equality on `IndexedValues()`.
+    // not via positional pair equality on `IndexedValues`.
     const size_t lineCount = singleResult.data.Lines().size();
     for (size_t row = 0; row < lineCount; ++row)
     {
@@ -1342,6 +1343,6 @@ TEST_CASE(
 TEST_CASE("LooksLikeJson reads a line that ends in a lot of whitespace", "[json_parser][fuzz]")
 {
     // Under AddressSanitizer this fails if the probe lets simdjson read past the end of its copy of the line.
-    CHECK(loglib::LooksLikeJson("{\"a\":1}" + std::string(100, ' ')));
-    CHECK_FALSE(loglib::LooksLikeJson("[1,2]" + std::string(100, '\t')));
+    CHECK(loglib::internal::LooksLikeJson("{\"a\":1}" + std::string(100, ' ')));
+    CHECK_FALSE(loglib::internal::LooksLikeJson("[1,2]" + std::string(100, '\t')));
 }

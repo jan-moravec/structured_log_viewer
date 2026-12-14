@@ -357,7 +357,7 @@ void RegisterAllocationBenchmark()
                         ++ownedStringValues;
                         ++totalValues;
                     }
-                    else if (line.IsDictRef(id))
+                    else if (line.EnumValueIdOf(id).has_value())
                     {
                         ++dictRefValues;
                         ++totalValues;
@@ -441,7 +441,7 @@ void RegisterEnumBenchmark()
         {
             for (const LogLine &line : table.Data().Lines())
             {
-                dictRefValues += line.IsDictRef(levelKey) ? 1 : 0;
+                dictRefValues += line.EnumValueIdOf(levelKey).has_value() ? 1 : 0;
             }
         }
         if (table.RowCount() != fixture.file->RecordCount() || !levelIsEnumeration || dictRefValues != table.RowCount())

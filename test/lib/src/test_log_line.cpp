@@ -354,7 +354,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     *line.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
     line.SetValue(messageKey, LogValue{std::string("hello")});
 
-    REQUIRE(line.IsDictRef(levelKey));
+    REQUIRE(line.EnumValueIdOf(levelKey).has_value());
     const LogValue resolved = line.Value(levelKey);
     const auto sv = AsStringView(resolved);
     REQUIRE(sv.has_value());
@@ -371,7 +371,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     CHECK(std::holds_alternative<std::monostate>(looseLine.Value(levelKey)));
 }
 
-TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
+TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
 {
     const TestLogFile testFile;
     LogData data;
@@ -387,8 +387,8 @@ TEST_CASE("LogLine::IsDictRef discriminates DictRef slots from Slice / OwnedStri
     *line.FindCompactMutable(enumKey) = CompactLogValue::MakeDictRef(vid).WithKey(enumKey);
     line.SetValue(stringKey, LogValue{std::string("hello")});
 
-    CHECK(line.IsDictRef(enumKey));
-    CHECK_FALSE(line.IsDictRef(stringKey));
+    CHECK(line.EnumValueIdOf(enumKey).has_value());
+    CHECK_FALSE(line.EnumValueIdOf(stringKey).has_value());
     CHECK(line.FindCompact(enumKey)->tag == CompactTag::DictRef);
     CHECK(line.FindCompact(stringKey)->tag == CompactTag::OwnedString);
 }

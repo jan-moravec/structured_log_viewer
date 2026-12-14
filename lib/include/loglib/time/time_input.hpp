@@ -34,17 +34,6 @@ struct TimeInput
 };
 
 /**
- * @brief True if a date::parse format contains a zone specifier, so a parse with it gives UTC.
- *
- * The specifiers are %z, %Z, %Ez and %Oz. A %% is a literal percent sign. A malformed start such as %E%z still counts
- * for its %z.
- */
-[[nodiscard]] bool FormatHasZoneSpecifier(std::string_view format) noexcept;
-
-/** @brief True if neither the format nor a trailing Z in the text that it parsed gives a zone. */
-[[nodiscard]] bool IsNaiveTimestamp(std::string_view text, std::string_view format) noexcept;
-
-/**
  * @brief Parses time text that a person typed, either absolute or relative.
  *
  * The word now, in any case, gives the reference time. It tries a relative form next: an optional sign, a number, and

@@ -95,6 +95,12 @@ public:
     /// Built-ins and unknown names return false.
     [[nodiscard]] bool IsUserTemplate(const QString &name) const;
 
+    /// True iff saving a template as @p name would replace a user
+    /// template or its file. A file that `Discover` skipped, for
+    /// example because its pattern does not compile, counts too:
+    /// the index does not list it, but a save would still destroy it.
+    [[nodiscard]] bool WouldReplaceUserTemplate(const QString &name) const;
+
     /// Validate @p name as a safe filename basename: rejects path
     /// separators, `..`, control chars, leading/trailing
     /// whitespace, trailing dot or space, and reserved Win32

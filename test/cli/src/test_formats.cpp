@@ -77,7 +77,7 @@ TEST_CASE("formats --user marks a shadowing template", "[cli][formats]")
     const test_common::TempDir dir("formats");
     {
         std::ofstream out(dir.Path() / "mine.json", std::ios::binary);
-        out << R"({"name":"Apache/nginx Combined Log Format","pattern":"x","description":"user copy"})";
+        out << R"({"name":"Apache/nginx Combined Log Format","pattern":"^(?<message>x)$","description":"user copy"})";
     }
     const auto parsed =
         Parse({"slp", "--template-dir", dir.Path().string(), "formats", "--user", "--output-format", "text"});

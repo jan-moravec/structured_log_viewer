@@ -46,7 +46,6 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
-#include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -3734,12 +3733,12 @@ private slots:
         const auto it = mWindow->Filters().find(preSeededId.toStdString());
         QVERIFY2(it != mWindow->Filters().end(), "pre-seeded filter must survive the menu trigger");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
-        QCOMPARE(it->second.type, loglib::FilterCondition::Type::Time);
-        QVERIFY(it->second.filterBegin.has_value());
-        QVERIFY(it->second.filterEnd.has_value());
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
         // NOLINTBEGIN(bugprone-unchecked-optional-access)
-        QCOMPARE(*it->second.filterBegin, *preBegin);
-        QCOMPARE(*it->second.filterEnd, *preEnd);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).begin, *preBegin);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, *preEnd);
         // NOLINTEND(bugprone-unchecked-optional-access)
     }
 
@@ -3770,7 +3769,7 @@ private slots:
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
         const QString filterId = QString::fromStdString(mWindow->Filters().begin()->first);
         QVERIFY2(
-            !mWindow->Filters().begin()->second.filterBegin.has_value(),
+            !std::get<loglib::TimeCondition>(mWindow->Filters().begin()->second.test).begin.has_value(),
             "installed filter must carry an open lower bound (nullopt)"
         );
 
@@ -3859,12 +3858,15 @@ private slots:
         const auto it = mWindow->Filters().find(filterId.toStdString());
         QVERIFY2(it != mWindow->Filters().end(), "filter id must survive Edit -> OK");
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on .end().
-        QCOMPARE(it->second.type, loglib::FilterCondition::Type::Time);
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(it->second.columnKeys, model->Layout().Columns()[static_cast<size_t>(timeCol)].keys);
-        QVERIFY2(it->second.filterBegin.has_value(), "uncheck must promote begin from nullopt to the seed value");
-        QVERIFY(it->second.filterEnd.has_value());
+        QVERIFY2(
+            std::get<loglib::TimeCondition>(it->second.test).begin.has_value(),
+            "uncheck must promote begin from nullopt to the seed value"
+        );
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        QCOMPARE(*it->second.filterEnd, row2Micros);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, row2Micros);
 
         QCoreApplication::processEvents();
     }
@@ -3912,10 +3914,8 @@ private slots:
         loglib::FilterExpression advancedTree = loglib::MakeNot(
             loglib::MakeLeaf(
                 loglib::FilterCondition{
-                    .type = loglib::FilterCondition::Type::String,
                     .columnKeys = msgKeys,
-                    .matchType = loglib::FilterCondition::Match::Contains,
-                    .filterString = std::string("m1"),
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );

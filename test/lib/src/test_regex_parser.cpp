@@ -1004,9 +1004,10 @@ TEST_CASE("ValidateRegexPattern rejects empty pattern [regex]", "[regex_parser]"
     // pattern" error next to the field, not on the first inbound
     // byte. Message must match the parser's runtime error so both
     // surfaces read identically.
-    std::string err;
-    CHECK_FALSE(ValidateRegexPattern("", err));
-    CHECK(err.contains("non-empty pattern"));
+    const auto checked = ValidateRegexPattern("");
+    REQUIRE_FALSE(checked.has_value());
+    CHECK_FALSE(checked.error().offset.has_value());
+    CHECK(checked.error().message.contains("non-empty pattern"));
 }
 
 TEST_CASE("ValidateRegexPattern rejects patterns that fail to compile [regex]", "[regex_parser]")
@@ -1016,9 +1017,10 @@ TEST_CASE("ValidateRegexPattern rejects patterns that fail to compile [regex]", 
     // "Pattern compile failed" prefix `CompiledPattern::Compile`
     // produces so error text stays uniform across the parse-time
     // and pre-flight surfaces.
-    std::string err;
-    CHECK_FALSE(ValidateRegexPattern(R"((?<a)", err));
-    CHECK(err.contains("Pattern compile failed"));
+    const auto checked = ValidateRegexPattern(R"((?<a)");
+    REQUIRE_FALSE(checked.has_value());
+    CHECK(checked.error().offset.has_value());
+    CHECK(checked.error().message.contains("Pattern compile failed"));
 }
 
 TEST_CASE("ValidateRegexPattern rejects patterns without named groups [regex]", "[regex_parser]")
@@ -1027,18 +1029,15 @@ TEST_CASE("ValidateRegexPattern rejects patterns without named groups [regex]", 
     // uses the same "no named groups" guard the parser does. The
     // editor blocks Save on this before the user gets to run the
     // template through a real file.
-    std::string err;
-    CHECK_FALSE(ValidateRegexPattern(R"(^(\w+)\s+(.*)$)", err));
-    CHECK(err.contains("named capture groups"));
+    const auto checked = ValidateRegexPattern(R"(^(\w+)\s+(.*)$)");
+    REQUIRE_FALSE(checked.has_value());
+    CHECK_FALSE(checked.error().offset.has_value());
+    CHECK(checked.error().message.contains("named capture groups"));
 }
 
 TEST_CASE("ValidateRegexPattern accepts valid patterns [regex]", "[regex_parser]")
 {
-    // Happy path: valid PCRE2 with at least one `(?<Name>...)` -
-    // the pre-flight check must clear @p errorOut so callers can
-    // key their UI off "empty error means OK".
-    std::string err = "stale";
-    CHECK(ValidateRegexPattern(R"(^(?<level>\w+)\s+(?<message>.*)$)", err));
+    CHECK(ValidateRegexPattern(R"(^(?<level>\w+)\s+(?<message>.*)$)").has_value());
 }
 
 TEST_CASE("PatternMatchesLine returns false for empty pattern [regex]", "[regex_parser]")
@@ -1360,23 +1359,20 @@ TEST_CASE(
 
 TEST_CASE("ValidateHeaderAnchor accepts empty [regex]", "[regex_parser][header_anchor]")
 {
-    std::string err = "stale";
-    CHECK(ValidateHeaderAnchor("", err));
-    CHECK(err.empty());
+    CHECK(ValidateHeaderAnchor("").has_value());
 }
 
 TEST_CASE("ValidateHeaderAnchor rejects patterns that fail to compile [regex]", "[regex_parser][header_anchor]")
 {
-    std::string err;
-    CHECK_FALSE(ValidateHeaderAnchor(R"((?<a)", err));
-    CHECK(err.contains("Header anchor compile failed"));
+    const auto checked = ValidateHeaderAnchor(R"((?<a)");
+    REQUIRE_FALSE(checked.has_value());
+    CHECK(checked.error().message.contains("Header anchor compile failed"));
+    CHECK(checked.error().offset.has_value());
 }
 
 TEST_CASE("ValidateHeaderAnchor accepts patterns without named groups [regex]", "[regex_parser][header_anchor]")
 {
-    std::string err = "stale";
-    CHECK(ValidateHeaderAnchor(R"(^\d{4}-)", err));
-    CHECK(err.empty());
+    CHECK(ValidateHeaderAnchor(R"(^\d{4}-)").has_value());
 }
 
 TEST_CASE("Regex format: handles empty file cleanly [regex]", "[regex_parser]")

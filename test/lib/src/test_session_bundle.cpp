@@ -300,15 +300,8 @@ TEST_CASE("session bundle metadata preserves investigation configuration and fla
         },
     };
     const loglib::FilterCondition filter{
-        .type = loglib::FilterCondition::Type::String,
         .columnKeys = {"service"},
-        .matchType = loglib::FilterCondition::Match::Exactly,
-        .filterString = "auth",
-        .filterBegin = std::nullopt,
-        .filterEnd = std::nullopt,
-        .filterMinValue = std::nullopt,
-        .filterMaxValue = std::nullopt,
-        .filterValues = {},
+        .test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "auth"},
     };
     configuration.view.expression = SingleLeafExpression(filter);
     configuration.view.sort = {.columnKeys = {"service"}, .direction = loglib::SortDirection::Descending};
@@ -323,10 +316,8 @@ TEST_CASE("session bundle metadata preserves investigation configuration and fla
             .enabled = true,
             .condition =
                 {
-                    .type = loglib::FilterCondition::Type::String,
                     .columnKeys = {"service"},
-                    .matchType = loglib::FilterCondition::Match::Contains,
-                    .filterString = "auth",
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "auth"},
                 },
             .style = {.foregroundIndex = 2, .backgroundIndex = 3, .bold = true, .italic = false},
         },

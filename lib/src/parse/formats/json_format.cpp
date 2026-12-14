@@ -490,6 +490,9 @@ void ParseJsonLine(
 
 } // namespace
 
+namespace internal
+{
+
 bool LooksLikeJson(std::string_view sniffBuffer)
 {
     std::size_t cursor = 0;
@@ -510,6 +513,8 @@ bool LooksLikeJson(std::string_view sniffBuffer)
     }
     return false;
 }
+
+} // namespace internal
 
 namespace
 {

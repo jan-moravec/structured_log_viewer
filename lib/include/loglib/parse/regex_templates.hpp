@@ -96,8 +96,9 @@ struct RegexTemplate
 /**
  * @brief Reads one template from its JSON text. Fields the text leaves out keep their default.
  *
- * Throws FormatError if the text is not valid JSON or has a key the template does not define. The message names the key
- * or the position of the problem.
+ * Throws FormatError if the text is not valid JSON or has a key the template does not define, and the message then
+ * names the key or the position of the problem. It also throws FormatError if ValidateRegexPattern refuses the pattern
+ * or ValidateHeaderAnchor refuses the header anchor, and the message then names the template and says why.
  */
 [[nodiscard]] RegexTemplate ParseRegexTemplate(std::string_view content);
 
@@ -125,6 +126,7 @@ public:
     /**
      * @brief Returns a catalog with the built-in templates followed by extras.
      *
+     * Each extra must have a pattern that ValidateRegexPattern accepts, as every template that was read from text does.
      * The extras are sorted by priority, and templates with equal priority keep their order. This catalog is not
      * changed. A catalog made from a catalog that already has extras replaces them.
      */

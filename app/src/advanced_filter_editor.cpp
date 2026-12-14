@@ -85,13 +85,12 @@ struct RegexIssue
             if constexpr (std::is_same_v<T, loglib::FilterExpression::Leaf>)
             {
                 const auto &rule = node.condition;
-                if (rule.type != loglib::FilterCondition::Type::String ||
-                    rule.matchType != loglib::FilterCondition::Match::RegularExpression ||
-                    !rule.filterString.has_value())
+                const auto *text = std::get_if<loglib::TextCondition>(&rule.test);
+                if (text == nullptr || text->match != loglib::TextMatch::RegularExpression)
                 {
                     return std::nullopt;
                 }
-                const QString pattern = QString::fromStdString(*rule.filterString);
+                const QString pattern = QString::fromStdString(text->pattern);
                 const QRegularExpression probe(pattern);
                 if (probe.isValid())
                 {
@@ -289,12 +288,12 @@ void AdvancedFilterEditor::ReparseAndUpdate()
         const auto &err = parsed.error();
         // Display column is 1-based; the raw offset is 0-based and
         // stays 0-based for the underline call below.
-        const auto displayOffset = static_cast<qsizetype>(err.offset) + 1;
+        const auto displayOffset = static_cast<qsizetype>(err.offset.value_or(0)) + 1;
         mStatusLabel->setText(
             tr("Parse error at position %1: %2").arg(displayOffset).arg(QString::fromStdString(err.message))
         );
         mStatusLabel->setStyleSheet(QStringLiteral("color: %1;").arg(ErrorColorHex(this)));
-        HighlightErrorAt(queryText, static_cast<std::size_t>(err.offset));
+        HighlightErrorAt(queryText, err.offset.value_or(0));
         mOkButton->setEnabled(false);
     }
 }

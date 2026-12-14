@@ -768,20 +768,20 @@ private slots:
         const auto &filters = window.Filters();
         const auto it = filters.find("histogram-time-range");
         QVERIFY2(it != filters.end(), "sentinel filter ID must be installed");
-        QCOMPARE(it->second.type, loglib::FilterCondition::Type::Time);
+        QVERIFY(std::holds_alternative<loglib::TimeCondition>(it->second.test));
         QCOMPARE(
             it->second.columnKeys, window.Model()->Layout().Columns()[static_cast<size_t>(hm->TimeColumnIndex())].keys
         );
-        QVERIFY(it->second.filterBegin.has_value());
-        QVERIFY(it->second.filterEnd.has_value());
-        QCOMPARE(*it->second.filterBegin, from);
-        QCOMPARE(*it->second.filterEnd, to);
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).begin.has_value());
+        QVERIFY(std::get<loglib::TimeCondition>(it->second.test).end.has_value());
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).begin, from);
+        QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, to);
 
         // A second drag must replace the filter, not stack a second.
         window.AddTimeRangeFilterFromHistogram(from, from);
         const auto &filters2 = window.Filters();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
-        QCOMPARE(*filters2.at("histogram-time-range").filterEnd, from);
+        QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").test).end, from);
     }
 
     /// End-to-end: `JumpToFirstRowInBucket` moves the table's

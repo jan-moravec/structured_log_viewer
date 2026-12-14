@@ -45,7 +45,6 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
-#include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -886,7 +885,7 @@ private slots:
                 Q_ARG(QString, QStringLiteral("survives-failed-probe")),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("alpha")),
-                Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
             ),
             "FilterSubmitted slot must be invocable via meta-object"
         );

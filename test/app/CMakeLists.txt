@@ -159,24 +159,6 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_highlight_rules>
 )
 
-# Re-runs the string-matcher corpus against loglib. Expected flags are the
-# Qt 6.11 oracle except the three separator wildcards, which PCRE2 matches.
-
-qt_add_executable(apptest_log_string_matcher src/test_log_string_matcher.cpp)
-
-target_link_libraries(apptest_log_string_matcher PRIVATE Qt6::Test loglib)
-
-target_include_directories(
-    apptest_log_string_matcher
-    PRIVATE ${CMAKE_SOURCE_DIR}/lib/include ${CMAKE_SOURCE_DIR}/test/lib/include
-)
-
-add_test(
-    NAME apptest_log_string_matcher
-    COMMAND apptest_log_string_matcher
-    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_string_matcher>
-)
-
 # ScopedConnections RAII helper (task 1.4). Pure QObject / signal
 # plumbing so no widgets, tzdata, or resources are required.
 qt_add_executable(apptest_scoped_connections src/test_scoped_connections.cpp)

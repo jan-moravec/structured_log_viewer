@@ -2,6 +2,7 @@
 
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/log_value.hpp"
+#include "loglib/query/internal/row_filter_cost.hpp"
 #include "loglib/table/log_table.hpp"
 
 #include <oneapi/tbb/blocked_range.h>
@@ -257,6 +258,9 @@ bool TextRowPredicate::MatchesRow(const LogTable &table, size_t row) const
     return mMatch(bytes);
 }
 
+namespace internal
+{
+
 // The relative cost of a string leaf, which is the most expensive kind.
 constexpr int STRING_LEAF_COST = 10;
 
@@ -264,8 +268,8 @@ constexpr int STRING_LEAF_COST = 10;
 // NOLINTNEXTLINE(bugprone-exception-escape)
 int EstimatedLeafCost(const RowPredicate &predicate) noexcept
 {
-    // Relative weights, described in the header. A boolean leaf is cheapest, so it runs first in an And, and a string
-    // leaf runs last.
+    // Relative weights, described in query/internal/row_filter_cost.hpp. A boolean leaf is cheapest, so it runs first
+    // in an And, and a string leaf runs last.
     return std::visit(
         [](const auto &concrete) noexcept -> int {
             using T = std::decay_t<decltype(concrete)>;
@@ -295,8 +299,10 @@ int EstimatedLeafCost(const RowPredicate &predicate) noexcept
     );
 }
 
+} // namespace internal
+
 CompiledFilterExpression::Leaf::Leaf(RowPredicate p)
-    : predicate(std::move(p)), estimatedCost(EstimatedLeafCost(predicate))
+    : predicate(std::move(p)), estimatedCost(internal::EstimatedLeafCost(predicate))
 {
 }
 

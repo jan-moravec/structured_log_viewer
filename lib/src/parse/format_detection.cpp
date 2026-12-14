@@ -1,5 +1,6 @@
 #include "loglib/parse/format_detection.hpp"
 
+#include "loglib/parse/internal/format_parsers.hpp"
 #include "loglib/parse/internal/regex_compiled_pattern.hpp"
 #include "loglib/parse/internal/regex_probe.hpp"
 
@@ -44,11 +45,11 @@ std::optional<FormatSpec> DetectFormat(std::string_view sample, const RegexTempl
     }
 
     // Probe specific formats before generic CSV: JSON, logfmt, regex templates, then CSV.
-    if (LooksLikeJson(sample))
+    if (internal::LooksLikeJson(sample))
     {
         return FormatSpec{.format = LogFormat::Json};
     }
-    if (LooksLikeLogfmt(sample))
+    if (internal::LooksLikeLogfmt(sample))
     {
         return FormatSpec{.format = LogFormat::Logfmt};
     }
@@ -56,7 +57,7 @@ std::optional<FormatSpec> DetectFormat(std::string_view sample, const RegexTempl
     {
         return FormatSpec{.format = LogFormat::Regex, .regex = tmpl->regex};
     }
-    if (LooksLikeCsv(sample))
+    if (internal::LooksLikeCsv(sample))
     {
         return FormatSpec{.format = LogFormat::Csv};
     }
@@ -68,11 +69,11 @@ bool SampleFitsFormat(std::string_view sample, const FormatSpec &spec)
     switch (spec.format)
     {
     case LogFormat::Json:
-        return LooksLikeJson(sample);
+        return internal::LooksLikeJson(sample);
     case LogFormat::Logfmt:
-        return LooksLikeLogfmt(sample);
+        return internal::LooksLikeLogfmt(sample);
     case LogFormat::Csv:
-        return LooksLikeCsv(sample);
+        return internal::LooksLikeCsv(sample);
     case LogFormat::Regex:
     {
         if (spec.regex.pattern.empty())
@@ -80,7 +81,7 @@ bool SampleFitsFormat(std::string_view sample, const FormatSpec &spec)
             return false;
         }
         internal::CompiledPattern compiled;
-        std::string error;
+        ValidationError error;
         if (!compiled.Compile(spec.regex.pattern, error))
         {
             return false;

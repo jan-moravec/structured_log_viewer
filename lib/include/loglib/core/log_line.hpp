@@ -92,9 +92,6 @@ public:
      */
     void SetValue(KeyId id, const LogValue &value, ViewOutlivesRow trust);
 
-    /** @brief All fields as key and value pairs, sorted by key. Slow. */
-    std::vector<std::pair<KeyId, LogValue>> IndexedValues() const;
-
     /** @brief The compact storage itself, for code that walks every field on a hot path. */
     std::span<const loglib::CompactLogValue> CompactValues() const noexcept;
 
@@ -115,9 +112,6 @@ public:
 
     /** @brief Adds delta to every OwnedString offset, after the row's strings moved within the source's arena. */
     void RebaseOwnedStringOffsets(uint64_t delta) noexcept;
-
-    /** @brief True if the field for the key is an enumeration cell. */
-    bool IsDictRef(KeyId id) const noexcept;
 
     /** @brief The enumeration value id if the field is a DictRef cell, otherwise nullopt. */
     [[nodiscard]] std::optional<EnumValueId> EnumValueIdOf(KeyId id) const noexcept;

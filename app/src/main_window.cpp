@@ -30,7 +30,6 @@
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
-#include <loglib/core/ascii_case.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/enum_dictionary.hpp>
 #include <loglib/core/error.hpp>
@@ -361,30 +360,6 @@ bool FileLooksLikeConfiguration(const QString &file)
     }
 }
 
-// Decode persisted boolean values case-insensitively for hand-edited files.
-struct BooleanFilterSides
-{
-    bool includeTrue = false;
-    bool includeFalse = false;
-};
-
-BooleanFilterSides DecodeBooleanFilterSides(const std::vector<std::string> &filterValues) noexcept
-{
-    BooleanFilterSides sides;
-    for (const std::string &v : filterValues)
-    {
-        if (loglib::EqualsIgnoreCaseAscii(v, "true"))
-        {
-            sides.includeTrue = true;
-        }
-        else if (loglib::EqualsIgnoreCaseAscii(v, "false"))
-        {
-            sides.includeFalse = true;
-        }
-    }
-    return sides;
-}
-
 // Categorize dropped filters for one load summary.
 enum class FilterValidationReason
 {
@@ -393,7 +368,6 @@ enum class FilterValidationReason
     TypeMismatch,
     MissingTimeRange,
     MissingNumericRange,
-    MissingStringMatch,
     MissingBooleanSelection,
 };
 
@@ -419,8 +393,6 @@ QString FilterValidationReasonString(FilterValidationReason reason)
         return QStringLiteral("time range is missing");
     case FilterValidationReason::MissingNumericRange:
         return QStringLiteral("numeric range is missing");
-    case FilterValidationReason::MissingStringMatch:
-        return QStringLiteral("string match is missing");
     case FilterValidationReason::MissingBooleanSelection:
         return QStringLiteral("no boolean side selected");
     }
@@ -433,7 +405,6 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
 )
 {
     const std::vector<loglib::Column> &columns = table.Layout().Columns();
-    using LeafType = loglib::FilterCondition::Type;
     using ColumnType = loglib::ColumnType;
 
     const std::optional<size_t> resolvedColumn = loglib::FindColumnByKeys(filter.columnKeys, columns);
@@ -447,7 +418,8 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
 
     const auto &column = columns[static_cast<size_t>(resolvedRow)];
 
-    if (filter.type == LeafType::Enumeration && filter.filterValues.empty())
+    const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
+    if (selection != nullptr && selection->values.empty())
     {
         return FilterValidationFailure{
             .reason = FilterValidationReason::EmptyEnumSelection, .row = resolvedRow, .columnHeader = column.header
@@ -460,13 +432,14 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     // A saved configuration holds the type of a column only when the user chose it. A column still waiting for the
     // detector has no type yet, so a filter that needs one is kept, and it takes effect when the type is known.
     const bool awaitsDetection = table.IsAwaitingDetection(*resolvedColumn);
-    const bool typesMatch = (awaitsDetection && filter.type != LeafType::Time) ||
-                            (filter.type == LeafType::Time && column.type == ColumnType::Time) ||
-                            (filter.type == LeafType::Enumeration && isEnumLikeColumn) ||
-                            (filter.type == LeafType::Boolean && column.type == ColumnType::Boolean) ||
-                            (filter.type == LeafType::Number && isNumericColumn) ||
-                            (filter.type == LeafType::String && column.type != ColumnType::Time && !isEnumLikeColumn &&
-                             column.type != ColumnType::Boolean && !isNumericColumn);
+    const bool isTime = std::holds_alternative<loglib::TimeCondition>(filter.test);
+    const bool typesMatch =
+        (awaitsDetection && !isTime) || (isTime && column.type == ColumnType::Time) ||
+        (selection != nullptr && isEnumLikeColumn) ||
+        (std::holds_alternative<loglib::BooleanCondition>(filter.test) && column.type == ColumnType::Boolean) ||
+        (std::holds_alternative<loglib::NumberCondition>(filter.test) && isNumericColumn) ||
+        (std::holds_alternative<loglib::TextCondition>(filter.test) && column.type != ColumnType::Time &&
+         !isEnumLikeColumn && column.type != ColumnType::Boolean && !isNumericColumn);
     if (!typesMatch)
     {
         return FilterValidationFailure{
@@ -474,50 +447,34 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
         };
     }
 
-    switch (filter.type)
+    // An empty enumeration selection is already handled above.
+    std::optional<FilterValidationReason> missing;
+    if (const auto *time = std::get_if<loglib::TimeCondition>(&filter.test))
     {
-    case LeafType::Time:
-        // At least one bound must be set; `nullopt` on the other side is
-        // fed to the predicate as INT64_MIN / INT64_MAX at construction.
-        if (!filter.filterBegin.has_value() && !filter.filterEnd.has_value())
+        // At least one bound must be set; `nullopt` on the other side is fed to the predicate as INT64_MIN /
+        // INT64_MAX at construction.
+        if (!time->begin.has_value() && !time->end.has_value())
         {
-            return FilterValidationFailure{
-                .reason = FilterValidationReason::MissingTimeRange, .row = resolvedRow, .columnHeader = column.header
-            };
+            missing = FilterValidationReason::MissingTimeRange;
         }
-        break;
-    case LeafType::Number:
-        if (!filter.filterMinValue.has_value() && !filter.filterMaxValue.has_value())
-        {
-            return FilterValidationFailure{
-                .reason = FilterValidationReason::MissingNumericRange, .row = resolvedRow, .columnHeader = column.header
-            };
-        }
-        break;
-    case LeafType::Boolean:
-    {
-        const BooleanFilterSides sides = DecodeBooleanFilterSides(filter.filterValues);
-        if (!sides.includeTrue && !sides.includeFalse)
-        {
-            return FilterValidationFailure{
-                .reason = FilterValidationReason::MissingBooleanSelection,
-                .row = resolvedRow,
-                .columnHeader = column.header
-            };
-        }
-        break;
     }
-    case LeafType::String:
-        if (!filter.filterString.has_value() || !filter.matchType.has_value())
+    else if (const auto *number = std::get_if<loglib::NumberCondition>(&filter.test))
+    {
+        if (!number->min.has_value() && !number->max.has_value())
         {
-            return FilterValidationFailure{
-                .reason = FilterValidationReason::MissingStringMatch, .row = resolvedRow, .columnHeader = column.header
-            };
+            missing = FilterValidationReason::MissingNumericRange;
         }
-        break;
-    case LeafType::Enumeration:
-        // Empty-selection already handled above.
-        break;
+    }
+    else if (
+        const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test);
+        boolean != nullptr && !boolean->includeTrue && !boolean->includeFalse
+    )
+    {
+        missing = FilterValidationReason::MissingBooleanSelection;
+    }
+    if (missing.has_value())
+    {
+        return FilterValidationFailure{.reason = *missing, .row = resolvedRow, .columnHeader = column.header};
     }
 
     return std::nullopt;
@@ -9894,12 +9851,13 @@ void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(EnumColumnsChangeReason 
                     {
                         continue;
                     }
-                    if (filter.type != loglib::FilterCondition::Type::Enumeration)
+                    auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
+                    if (selection == nullptr)
                     {
                         continue;
                     }
                     std::vector<std::string> expanded;
-                    for (const std::string &name : filter.filterValues)
+                    for (const std::string &name : selection->values)
                     {
                         std::optional<loglib::LogLevel> level;
                         if (demotedColumn != nullptr)
@@ -9927,7 +9885,7 @@ void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(EnumColumnsChangeReason 
                     std::ranges::sort(expanded);
                     const auto dupTail = std::ranges::unique(expanded);
                     expanded.erase(dupTail.begin(), dupTail.end());
-                    filter.filterValues = std::move(expanded);
+                    selection->values = std::move(expanded);
                 }
                 SyncSessionView();
                 SyncColumnFilterIndicators();
@@ -9950,17 +9908,17 @@ void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(EnumColumnsChangeReason 
     {
     case EnumColumnsChangeReason::Demoted:
         rebuild = std::ranges::any_of(Filters(), [&matchesAffectedColumn](const auto &kv) {
-            return kv.second.type == loglib::FilterCondition::Type::Enumeration && matchesAffectedColumn(kv);
+            return std::holds_alternative<loglib::EnumerationCondition>(kv.second.test) && matchesAffectedColumn(kv);
         });
         break;
     case EnumColumnsChangeReason::Promoted:
         rebuild = std::ranges::any_of(Filters(), [&matchesAffectedColumn](const auto &kv) {
-            return kv.second.type == loglib::FilterCondition::Type::Enumeration && matchesAffectedColumn(kv);
+            return std::holds_alternative<loglib::EnumerationCondition>(kv.second.test) && matchesAffectedColumn(kv);
         });
         break;
     case EnumColumnsChangeReason::Grew:
         rebuild = std::ranges::any_of(Filters(), [this, &matchesAffectedColumn](const auto &kv) {
-            return kv.second.type == loglib::FilterCondition::Type::Enumeration && matchesAffectedColumn(kv) &&
+            return std::holds_alternative<loglib::EnumerationCondition>(kv.second.test) && matchesAffectedColumn(kv) &&
                    !EnumFilterFullyResolved(kv.second);
         });
         break;
@@ -10630,7 +10588,6 @@ void MainWindow::AddFilter(
                 break;
             case FilterValidationReason::MissingTimeRange:
             case FilterValidationReason::MissingNumericRange:
-            case FilterValidationReason::MissingStringMatch:
             case FilterValidationReason::MissingBooleanSelection:
                 // Missing-payload reasons fall through to the
                 // post-editor inline guards below (they need to
@@ -10678,11 +10635,11 @@ void MainWindow::AddFilter(
             loglib::FindColumnByKeys(resolvedFilter->columnKeys, mModel->Layout().Columns());
         // The editor takes a Qt row and uses -1 for a filter whose column is gone.
         const int editorRow = editorColumn.has_value() ? static_cast<int>(*editorColumn) : -1;
-        if (resolvedFilter->type == loglib::FilterCondition::Type::Time)
+        if (const auto *time = std::get_if<loglib::TimeCondition>(&resolvedFilter->test))
         {
             // At least one bound must be set; the other side may be
             // `nullopt` (shown as "No begin/end limit" in the editor).
-            if (!resolvedFilter->filterBegin.has_value() && !resolvedFilter->filterEnd.has_value())
+            if (!time->begin.has_value() && !time->end.has_value())
             {
                 statusBar()->showMessage(
                     QString("Filter '%1' was dropped because its time range is missing").arg(filterId),
@@ -10693,28 +10650,24 @@ void MainWindow::AddFilter(
                 return;
             }
             const std::optional<qint64> begin =
-                resolvedFilter->filterBegin.has_value()
-                    ? std::optional<qint64>{static_cast<qint64>(*resolvedFilter->filterBegin)}
-                    : std::nullopt;
+                time->begin.has_value() ? std::optional<qint64>{static_cast<qint64>(*time->begin)} : std::nullopt;
             const std::optional<qint64> end =
-                resolvedFilter->filterEnd.has_value()
-                    ? std::optional<qint64>{static_cast<qint64>(*resolvedFilter->filterEnd)}
-                    : std::nullopt;
+                time->end.has_value() ? std::optional<qint64>{static_cast<qint64>(*time->end)} : std::nullopt;
             filterEditor->Load(editorRow, begin, end);
         }
-        else if (resolvedFilter->type == loglib::FilterCondition::Type::Enumeration)
+        else if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&resolvedFilter->test))
         {
             QStringList values;
-            values.reserve(static_cast<qsizetype>(resolvedFilter->filterValues.size()));
-            for (const std::string &v : resolvedFilter->filterValues)
+            values.reserve(static_cast<qsizetype>(selection->values.size()));
+            for (const std::string &v : selection->values)
             {
                 values.append(QString::fromStdString(v));
             }
             filterEditor->Load(editorRow, values);
         }
-        else if (resolvedFilter->type == loglib::FilterCondition::Type::Number)
+        else if (const auto *number = std::get_if<loglib::NumberCondition>(&resolvedFilter->test))
         {
-            if (!resolvedFilter->filterMinValue.has_value() && !resolvedFilter->filterMaxValue.has_value())
+            if (!number->min.has_value() && !number->max.has_value())
             {
                 statusBar()->showMessage(
                     QString("Filter '%1' was dropped because its numeric range is missing").arg(filterId),
@@ -10724,12 +10677,11 @@ void MainWindow::AddFilter(
                 delete filterEditor;
                 return;
             }
-            filterEditor->Load(editorRow, resolvedFilter->filterMinValue, resolvedFilter->filterMaxValue);
+            filterEditor->Load(editorRow, number->min, number->max);
         }
-        else if (resolvedFilter->type == loglib::FilterCondition::Type::Boolean)
+        else if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&resolvedFilter->test))
         {
-            const BooleanFilterSides sides = DecodeBooleanFilterSides(resolvedFilter->filterValues);
-            if (!sides.includeTrue && !sides.includeFalse)
+            if (!boolean->includeTrue && !boolean->includeFalse)
             {
                 statusBar()->showMessage(
                     QString("Filter '%1' was dropped because no boolean side was selected").arg(filterId),
@@ -10739,25 +10691,11 @@ void MainWindow::AddFilter(
                 delete filterEditor;
                 return;
             }
-            filterEditor->Load(editorRow, sides.includeTrue, sides.includeFalse);
+            filterEditor->Load(editorRow, boolean->includeTrue, boolean->includeFalse);
         }
-        else
+        else if (const auto *text = std::get_if<loglib::TextCondition>(&resolvedFilter->test))
         {
-            if (!resolvedFilter->filterString.has_value() || !resolvedFilter->matchType.has_value())
-            {
-                statusBar()->showMessage(
-                    QString("Filter '%1' was dropped because its string match is missing").arg(filterId),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
-                );
-                ClearFilter(filterId);
-                delete filterEditor;
-                return;
-            }
-            filterEditor->Load(
-                editorRow,
-                QString::fromStdString(*resolvedFilter->filterString),
-                static_cast<int>(*resolvedFilter->matchType)
-            );
+            filterEditor->Load(editorRow, QString::fromStdString(text->pattern), static_cast<int>(text->match));
         }
     }
     filterEditor->show();
@@ -10999,12 +10937,12 @@ void MainWindow::ClearFilter(const QString &filterID, bool deferSync)
 
 void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString &filterString, int matchType)
 {
-    const auto match = static_cast<loglib::FilterCondition::Match>(matchType);
+    const auto match = static_cast<loglib::TextMatch>(matchType);
 
     // Reject an invalid regex up front; the downstream
     // `QRegularExpression` would otherwise compile to an invalid
     // object and silently hide every row. Wildcards always compile.
-    if (match == loglib::FilterCondition::Match::RegularExpression)
+    if (match == loglib::TextMatch::RegularExpression)
     {
         const QRegularExpression probe(filterString);
         if (!probe.isValid())
@@ -11022,11 +10960,10 @@ void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString
     // (pathological on large logs).
     ClearFilter(filterID, /*deferSync=*/true);
 
-    loglib::FilterCondition filter;
-    filter.type = loglib::FilterCondition::Type::String;
-    filter.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns());
-    filter.filterString = filterString.toStdString();
-    filter.matchType = match;
+    const loglib::FilterCondition filter{
+        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .test = loglib::TextCondition{.match = match, .pattern = filterString.toStdString()},
+    };
 
     AddLogFilter(filterID, filter);
 }
@@ -11070,11 +11007,10 @@ void MainWindow::FilterTimeStampSubmitted(
 
     ClearFilter(filterID, /*deferSync=*/true);
 
-    loglib::FilterCondition filter;
-    filter.type = loglib::FilterCondition::Type::Time;
-    filter.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns());
-    filter.filterBegin = beginTimeStamp;
-    filter.filterEnd = endTimeStamp;
+    const loglib::FilterCondition filter{
+        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .test = loglib::TimeCondition{.begin = beginTimeStamp, .end = endTimeStamp},
+    };
 
     AddLogFilter(filterID, filter);
 }
@@ -11083,16 +11019,16 @@ void MainWindow::FilterEnumSubmitted(const QString &filterID, int row, const QSt
 {
     ClearFilter(filterID, /*deferSync=*/true);
 
-    loglib::FilterCondition filter;
-    filter.type = loglib::FilterCondition::Type::Enumeration;
-    filter.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns());
-    filter.filterValues.reserve(static_cast<size_t>(selectedValues.size()));
+    loglib::EnumerationCondition selection;
+    selection.values.reserve(static_cast<size_t>(selectedValues.size()));
     for (const QString &v : selectedValues)
     {
-        filter.filterValues.push_back(v.toStdString());
+        selection.values.push_back(v.toStdString());
     }
 
-    AddLogFilter(filterID, filter);
+    AddLogFilter(
+        filterID, {.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()), .test = std::move(selection)}
+    );
 }
 
 void MainWindow::FilterNumericRangeSubmitted(
@@ -11128,11 +11064,10 @@ void MainWindow::FilterNumericRangeSubmitted(
 
     ClearFilter(filterID, /*deferSync=*/true);
 
-    loglib::FilterCondition filter;
-    filter.type = loglib::FilterCondition::Type::Number;
-    filter.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns());
-    filter.filterMinValue = minValue;
-    filter.filterMaxValue = maxValue;
+    const loglib::FilterCondition filter{
+        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .test = loglib::NumberCondition{.min = minValue, .max = maxValue},
+    };
 
     AddLogFilter(filterID, filter);
 }
@@ -11151,130 +11086,94 @@ void MainWindow::FilterBooleanSubmitted(const QString &filterID, int row, bool i
 
     ClearFilter(filterID, /*deferSync=*/true);
 
-    loglib::FilterCondition filter;
-    filter.type = loglib::FilterCondition::Type::Boolean;
-    filter.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns());
-    if (includeTrue)
-    {
-        filter.filterValues.emplace_back("true");
-    }
-    if (includeFalse)
-    {
-        filter.filterValues.emplace_back("false");
-    }
+    const loglib::FilterCondition filter{
+        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse},
+    };
 
     AddLogFilter(filterID, filter);
 }
 
 QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) const
 {
-    // No `default:`: a new `FilterCondition::Type` must trip `-Wswitch`
-    // rather than silently fall through and deref a `nullopt`.
-    //
-    // Every leaf in `mSimpleLeaves` is supposed to carry a fully
-    // populated payload -- `ValidateFilterAgainstColumns` gates both
-    // the load path and the Advanced-commit path. An empty payload
-    // therefore means something upstream is wrong, but this is a
-    // *display* helper reached while building menus and tooltips, so
-    // it renders a visible placeholder rather than asserting: a
-    // hand-edited config should not take the Debug build down, and
-    // "(unset)" in the Filters menu points at the problem far better
-    // than a crash. (The `Time` case has always worked this way; the
-    // other branches used to `Q_ASSERT`.) The placeholder is spelled
-    // out at each site rather than hoisted into a local so the return
-    // can move it; `lupdate` folds the identical literals into one
-    // translatable entry.
-    switch (filter.type)
+    // Every leaf in `mSimpleLeaves` is supposed to carry a fully populated payload --
+    // `ValidateFilterAgainstColumns` gates both the load path and the Advanced-commit path. An empty payload therefore
+    // means something upstream is wrong, but this is a *display* helper reached while building menus and tooltips, so
+    // it renders a visible placeholder rather than asserting: a hand-edited config should not take the Debug build
+    // down, and "(unset)" in the Filters menu points at the problem far better than a crash. The placeholder is spelled
+    // out at each site rather than hoisted into a local so the return can move it; `lupdate` folds the identical
+    // literals into one translatable entry.
+    if (const auto *time = std::get_if<loglib::TimeCondition>(&filter.test))
     {
-    case loglib::FilterCondition::Type::Time:
-    {
-        // `nullopt` renders as "any" rather than formatting the INT64
-        // sentinels (which produced absurd 294247 AD / 292277 BC dates).
-        // Validation rejects both-nullopt upstream, but render it as
-        // "any - any" rather than asserting so a hand-edited config
-        // surfaces visibly instead of crashing in Debug.
+        // `nullopt` renders as "any" rather than formatting the INT64 sentinels (which produced absurd 294247 AD /
+        // 292277 BC dates).
         const std::string beginStr =
-            filter.filterBegin.has_value()
-                ? mTimeZone.FormatDateTime(loglib::TimeStamp{std::chrono::microseconds{*filter.filterBegin}})
+            time->begin.has_value()
+                ? mTimeZone.FormatDateTime(loglib::TimeStamp{std::chrono::microseconds{*time->begin}})
                 : "any";
         const std::string endStr =
-            filter.filterEnd.has_value()
-                ? mTimeZone.FormatDateTime(loglib::TimeStamp{std::chrono::microseconds{*filter.filterEnd}})
-                : "any";
+            time->end.has_value() ? mTimeZone.FormatDateTime(loglib::TimeStamp{std::chrono::microseconds{*time->end}})
+                                  : "any";
         return QString::fromStdString(beginStr + " - " + endStr);
     }
-    case loglib::FilterCondition::Type::Enumeration:
+    if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test))
     {
-        if (filter.filterValues.empty())
+        if (selection->values.empty())
         {
             return tr("(unset)");
         }
         QStringList values;
-        values.reserve(static_cast<qsizetype>(filter.filterValues.size()));
-        for (const std::string &v : filter.filterValues)
+        values.reserve(static_cast<qsizetype>(selection->values.size()));
+        for (const std::string &v : selection->values)
         {
             values.append(QString::fromStdString(v));
         }
         return values.join(QStringLiteral(", "));
     }
-    case loglib::FilterCondition::Type::Number:
+    if (const auto *number = std::get_if<loglib::NumberCondition>(&filter.test))
     {
-        // Unbounded on both sides renders as `[-inf, +inf]` below,
-        // which reads as "matches anything" -- accurate, and the same
-        // treatment the `Time` case gives `any - any`.
-        // Same C-locale, max-digits10 formatting as
-        // `FilterEditor::Load` so the menu title and reopened editor
-        // bounds match byte-for-byte. Default precision-6 would
-        // silently truncate values like `12345.6789`.
+        // Unbounded on both sides renders as `[-inf, +inf]` below, which reads as "matches anything" -- accurate, and
+        // the same treatment the time case gives `any - any`. Same C-locale, max-digits10 formatting as
+        // `FilterEditor::Load` so the menu title and reopened editor bounds match byte-for-byte. Default precision-6
+        // would silently truncate values like `12345.6789`.
         const QLocale cLocale = QLocale::c();
-        const QString minStr =
-            filter.filterMinValue.has_value()
-                ? cLocale.toString(*filter.filterMinValue, 'g', std::numeric_limits<double>::max_digits10)
-                : QStringLiteral("-inf");
-        const QString maxStr =
-            filter.filterMaxValue.has_value()
-                ? cLocale.toString(*filter.filterMaxValue, 'g', std::numeric_limits<double>::max_digits10)
-                : QStringLiteral("+inf");
+        const QString minStr = number->min.has_value()
+                                   ? cLocale.toString(*number->min, 'g', std::numeric_limits<double>::max_digits10)
+                                   : QStringLiteral("-inf");
+        const QString maxStr = number->max.has_value()
+                                   ? cLocale.toString(*number->max, 'g', std::numeric_limits<double>::max_digits10)
+                                   : QStringLiteral("+inf");
         return QStringLiteral("[%1, %2]").arg(minStr, maxStr);
     }
-    case loglib::FilterCondition::Type::Boolean:
+    if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test))
     {
-        // Canonicalise to "true, false" order regardless of how
-        // `filter.filterValues` is laid out (the submit slot always
-        // writes "true" first, but a hand-edited config might not).
-        const BooleanFilterSides sides = DecodeBooleanFilterSides(filter.filterValues);
-        if (!sides.includeTrue && !sides.includeFalse)
+        if (!boolean->includeTrue && !boolean->includeFalse)
         {
             return tr("(unset)");
         }
         QStringList values;
-        if (sides.includeTrue)
+        if (boolean->includeTrue)
         {
             values.append(QStringLiteral("true"));
         }
-        if (sides.includeFalse)
+        if (boolean->includeFalse)
         {
             values.append(QStringLiteral("false"));
         }
         return values.join(QStringLiteral(", "));
     }
-    case loglib::FilterCondition::Type::String:
-        if (!filter.filterString.has_value())
-        {
-            return tr("(unset)");
-        }
-        // `Exactly ""` is a valid query that matches genuinely empty
-        // values. Keep it distinct from a missing payload in menus and
-        // column tooltips. Other empty string match kinds are rejected by
-        // validation before they can reach the simple-mode surface.
-        if (filter.filterString->empty())
-        {
-            return filter.matchType == loglib::FilterCondition::Match::Exactly ? QStringLiteral("\"\"") : tr("(unset)");
-        }
-        return QString::fromStdString(*filter.filterString);
+    const auto *text = std::get_if<loglib::TextCondition>(&filter.test);
+    if (text == nullptr)
+    {
+        return tr("(unset)");
     }
-    Q_ASSERT_X(false, "MainWindow::BuildFilterTitle", "unhandled FilterCondition::Type");
-    return tr("(unset)");
+    // `Exactly ""` is a valid query that matches genuinely empty values. Keep it distinct from a missing payload in
+    // menus and column tooltips. Other empty string match kinds are inert.
+    if (text->pattern.empty())
+    {
+        return text->match == loglib::TextMatch::Exactly ? QStringLiteral("\"\"") : tr("(unset)");
+    }
+    return QString::fromStdString(text->pattern);
 }
 
 void MainWindow::AddLogFilter(const QString &id, const loglib::FilterCondition &filter, bool deferSync)
@@ -11582,7 +11481,8 @@ void MainWindow::ApplyDeferredSortFromConfig(LogSession *session, LogSessionView
 
 bool MainWindow::EnumFilterFullyResolved(const loglib::FilterCondition &filter) const
 {
-    if (filter.type != loglib::FilterCondition::Type::Enumeration)
+    const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
+    if (selection == nullptr)
     {
         return true;
     }
@@ -11601,7 +11501,7 @@ bool MainWindow::EnumFilterFullyResolved(const loglib::FilterCondition &filter) 
         // Column not yet promoted: defer resolution until first growth.
         return false;
     }
-    // Level columns hold canonical names in `filter.filterValues` and
+    // Level columns hold canonical names in the selection and
     // expand them to raw entries at predicate-build time. Dictionary
     // growth can surface entries matching a selected level, so treat
     // these as never fully resolved and rebuild on every `Grew`.
@@ -11609,7 +11509,7 @@ bool MainWindow::EnumFilterFullyResolved(const loglib::FilterCondition &filter) 
     {
         return false;
     }
-    return std::ranges::all_of(filter.filterValues, [dictionary](const std::string &value) {
+    return std::ranges::all_of(selection->values, [dictionary](const std::string &value) {
         return dictionary->Find(value) != loglib::INVALID_ENUM_VALUE_ID;
     });
 }
@@ -11939,7 +11839,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
     {
         std::string id;
         QString title;
-        loglib::FilterCondition::Type type;
+        std::size_t kind;
     };
     std::vector<FilterEntry> filtersForColumn;
     filtersForColumn.reserve(Filters().size());
@@ -11950,7 +11850,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
             resolved.has_value() && std::cmp_equal(*resolved, logicalColumn))
         {
             filtersForColumn.push_back(
-                {.id = entry.first, .title = BuildFilterTitle(entry.second), .type = entry.second.type}
+                {.id = entry.first, .title = BuildFilterTitle(entry.second), .kind = entry.second.test.index()}
             );
         }
     }
@@ -11960,11 +11860,10 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
         {
             return compare < 0;
         }
-        // Tie-break: type first (so a String `true, false` and a
-        // Boolean filter group together), then UUID for determinism.
-        if (a.type != b.type)
+        // Tie-break: kind first, then UUID, for determinism.
+        if (a.kind != b.kind)
         {
-            return a.type < b.type;
+            return a.kind < b.kind;
         }
         return a.id < b.id;
     });

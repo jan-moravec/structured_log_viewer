@@ -36,16 +36,6 @@ inline constexpr std::size_t PROBE_BYTES_BUDGET = 16 * 1024;
  */
 [[nodiscard]] std::string ReadProbeHead(const std::filesystem::path &file, std::size_t budget = PROBE_BYTES_BUDGET);
 
-/** @brief True if the first non-blank line of the sample is a JSON object. */
-[[nodiscard]] bool LooksLikeJson(std::string_view sample);
-
-/** @brief True if the first non-blank line of the sample looks like key=value pairs. */
-[[nodiscard]] bool LooksLikeLogfmt(std::string_view sample);
-
-/** @brief True if the sample starts with a line that looks like a CSV header and has a second line with as many cells.
- */
-[[nodiscard]] bool LooksLikeCsv(std::string_view sample);
-
 /**
  * @brief Detects the format of a sample.
  *
@@ -65,7 +55,7 @@ inline constexpr std::size_t PROBE_BYTES_BUDGET = 16 * 1024;
 /**
  * @brief Says whether a sample fits a format that the caller has already chosen.
  *
- * JSON, logfmt and CSV use the LooksLike function of the format. Regex checks the pattern in spec, and not the
+ * JSON, logfmt and CSV use the check that each format gives detection. Regex checks the pattern in spec, and not the
  * templates of a catalog, against the first non-blank lines of the sample with the same rule detection uses. An empty
  * pattern or one that does not compile does not fit. Use it to warn that a pinned format does not suit the input.
  */

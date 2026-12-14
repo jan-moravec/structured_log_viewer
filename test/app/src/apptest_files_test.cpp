@@ -45,7 +45,6 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
-#include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -2533,10 +2532,7 @@ private slots:
         QVERIFY(probe.view.sort.columnKeys.empty());
     }
 
-    // Regression: a Boolean filter with both sides selected renders
-    // its menu title in canonical `"true, false"` order, even when
-    // `filter.filterValues` is in non-canonical order (e.g. a hand-
-    // edited `["false", "true"]` payload).
+    // A Boolean filter with both sides selected renders its menu title as `"true, false"`.
     void TestBooleanFilterMenuTitleCanonicalOrder()
     {
         QStringList lines;

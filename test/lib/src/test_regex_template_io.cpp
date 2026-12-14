@@ -148,3 +148,32 @@ TEST_CASE("A regex template file keeps its flat keys", "[regex_templates][io]")
     const RegexTemplate parsed = ParseRegexTemplate(json);
     CHECK(parsed.regex == tmpl.regex);
 }
+
+TEST_CASE("RegexTemplate JSON parse rejects a pattern or header anchor that the checks refuse", "[regex_templates][io]")
+{
+    struct Refused
+    {
+        std::string_view json;
+        std::string_view reason;
+    };
+    for (const Refused &refused : {
+             Refused{.json = R"({"name": "Broken", "pattern": "(?<a"})", .reason = "Pattern compile failed"},
+             Refused{.json = R"({"name": "Broken", "pattern": "^(.*)$"})", .reason = "named capture groups"},
+             Refused{.json = R"({"name": "Broken"})", .reason = "non-empty pattern"},
+             Refused{
+                 .json = R"({"name": "Broken", "pattern": "^(?<a>.*)$", "headerAnchor": "("})",
+                 .reason = "Header anchor compile failed",
+             },
+         })
+    {
+        INFO("json: " << refused.json);
+        CHECK_THROWS_MATCHES(
+            ParseRegexTemplate(refused.json),
+            FormatError,
+            Catch::Matchers::MessageMatches(
+                Catch::Matchers::ContainsSubstring("'Broken'") &&
+                Catch::Matchers::ContainsSubstring(std::string(refused.reason))
+            )
+        );
+    }
+}

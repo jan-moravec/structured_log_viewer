@@ -26,9 +26,12 @@ namespace
     return MakeFailure(ExitCode::Usage, command, sentence);
 }
 
-[[nodiscard]] Failure FilterSyntaxFailure(std::string_view query, const loglib::QueryParseError &error)
+[[nodiscard]] Failure FilterSyntaxFailure(std::string_view query, const loglib::ValidationError &error)
 {
-    Failure failure{.code = ExitCode::Usage, .text = FormatFilterParseDiagnostic(query, error.offset, error.message)};
+    Failure failure{
+        .code = ExitCode::Usage,
+        .text = FormatFilterParseDiagnostic(query, error.offset.value_or(0), error.message),
+    };
     failure.text.push_back('\n');
     return failure;
 }
@@ -180,11 +183,10 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
         {
             return std::unexpected(FilterFail(command, "'--until' must not be earlier than '--since'."));
         }
-        loglib::FilterCondition rule;
-        rule.type = loglib::FilterCondition::Type::Time;
-        rule.columnKeys = timeColumn.keys;
-        rule.filterBegin = begin;
-        rule.filterEnd = end;
+        loglib::FilterCondition rule{
+            .columnKeys = timeColumn.keys,
+            .test = loglib::TimeCondition{.begin = begin, .end = end},
+        };
         combined.children.push_back(loglib::FilterExpression{loglib::FilterExpression::Leaf{std::move(rule)}});
     }
 
@@ -210,13 +212,15 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
                 )
             ));
         }
-        loglib::FilterCondition rule;
-        rule.type = loglib::FilterCondition::Type::Enumeration;
-        rule.columnKeys = columns[static_cast<std::size_t>(levelIndex)].keys;
+        loglib::EnumerationCondition selected;
         for (int value = static_cast<int>(*level); value <= static_cast<int>(loglib::LogLevel::Fatal); ++value)
         {
-            rule.filterValues.emplace_back(loglib::CanonicalLevelName(static_cast<loglib::LogLevel>(value)));
+            selected.values.emplace_back(loglib::CanonicalLevelName(static_cast<loglib::LogLevel>(value)));
         }
+        loglib::FilterCondition rule{
+            .columnKeys = columns[static_cast<std::size_t>(levelIndex)].keys,
+            .test = std::move(selected),
+        };
         combined.children.push_back(loglib::FilterExpression{loglib::FilterExpression::Leaf{std::move(rule)}});
     }
 

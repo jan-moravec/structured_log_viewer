@@ -10,11 +10,11 @@
 #pragma once
 
 #include "loglib/config/filter_expression.hpp"
+#include "loglib/core/error.hpp"
 #include "loglib/time/time_zone_context.hpp"
 
 #include <cstddef>
 #include <expected>
-#include <string>
 #include <string_view>
 
 namespace loglib
@@ -22,16 +22,6 @@ namespace loglib
 
 /** @brief Deepest group and NOT nesting ParseQuery accepts. */
 inline constexpr std::size_t MAX_QUERY_NESTING = 64;
-
-/**
- * @brief A syntax error from ParseQuery: the byte position in the input, which is the size of the input at its end,
- * and a one-line message.
- */
-struct QueryParseError
-{
-    std::size_t offset = 0;
-    std::string message;
-};
 
 /**
  * @brief Parses query text into a FilterExpression.
@@ -74,8 +64,10 @@ struct QueryParseError
  * AND, OR, NOT and IN can be written in any case, and FormatExpression writes them in upper case. The column name is
  * stored as written, as the only element of FilterCondition::columnKeys. Empty text, or text with only whitespace,
  * gives a match-all expression.
+ *
+ * An error always has an offset, which is the size of the input when the problem is at its end.
  */
-[[nodiscard]] std::expected<FilterExpression, QueryParseError> ParseQuery(
+[[nodiscard]] std::expected<FilterExpression, ValidationError> ParseQuery(
     std::string_view input, const TimeZoneContext &timeZone
 );
 

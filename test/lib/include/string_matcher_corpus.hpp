@@ -1,7 +1,7 @@
 #pragma once
 
 // Differential corpus for `MakeStringMatcher`. Expected flags are the
-// Qt 6.11 `QRegularExpression` oracle (see `apptest_log_string_matcher`).
+// results of Qt 6.11 `QRegularExpression`.
 // `Wildcard` uses Qt's default conversion: anchored, and `*` / `?` do
 // not cross `/` or `\`. Haystacks are judged after the GUI's
 // `simplified()` normalisation. So are `Exactly` and `Wildcard` patterns;
@@ -15,7 +15,7 @@
 struct StringMatcherCase
 {
     std::string_view id;
-    loglib::FilterCondition::Match match;
+    loglib::TextMatch match;
     std::string_view pattern;
     std::string_view haystack;
     bool expected;
@@ -23,7 +23,7 @@ struct StringMatcherCase
 
 [[nodiscard]] inline const std::vector<StringMatcherCase> &StringMatcherCorpus()
 {
-    using Match = loglib::FilterCondition::Match;
+    using Match = loglib::TextMatch;
     static const std::vector<StringMatcherCase> CASES = {
         // Exactly — ASCII, case, empty.
         {.id = "exactly-ascii-equal",

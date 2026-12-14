@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "loglib/core/error.hpp"
 #include "loglib/core/internal/pcre2_support.hpp"
 
 #include <fmt/format.h>
@@ -59,12 +60,12 @@ public:
 
     /**
      * @brief Compiles the pattern. Returns true on success. Otherwise errorOut gets a message for the parse error
-     * report.
+     * report and, when PCRE2 gives one, the position of the problem in the pattern.
      *
      * A compiled pattern is ready to use. It is JIT-compiled where the platform allows and otherwise uses the
      * interpreter, and it has a match context with the match and depth limits.
      */
-    bool Compile(std::string_view pattern, std::string &errorOut)
+    bool Compile(std::string_view pattern, ValidationError &errorOut)
     {
         mPatternString.assign(pattern);
 
@@ -73,7 +74,9 @@ public:
         mCode = internal::CompilePcre2(pattern, /*options*/ 0, errcode, erroffset);
         if (mCode == nullptr)
         {
-            errorOut = fmt::format("Pattern compile failed at offset {}: {}", erroffset, FormatPcre2Error(errcode));
+            errorOut.message =
+                fmt::format("Pattern compile failed at offset {}: {}", erroffset, FormatPcre2Error(errcode));
+            errorOut.offset = erroffset;
             return false;
         }
 
@@ -95,7 +98,7 @@ public:
         pcre2_match_context *ctxRaw = pcre2_match_context_create(/*gcontext*/ nullptr);
         if (ctxRaw == nullptr)
         {
-            errorOut = "Failed to allocate PCRE2 match context.";
+            errorOut.message = "Failed to allocate PCRE2 match context.";
             mCode.reset();
             return false;
         }

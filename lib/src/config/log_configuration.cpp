@@ -9,6 +9,7 @@
 #include <glaze/glaze.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -19,6 +20,14 @@
 
 namespace loglib
 {
+
+namespace
+{
+
+/** @brief How long SaveConfiguration retries the rename while the destination is busy. */
+constexpr std::chrono::milliseconds SAVE_BUSY_TIMEOUT{1000};
+
+} // namespace
 
 LogConfiguration LoadConfiguration(const std::filesystem::path &path)
 {
@@ -75,12 +84,7 @@ std::string SerializeConfiguration(const LogConfiguration &configuration, SaveSc
     return json;
 }
 
-void SaveConfiguration(
-    const LogConfiguration &configuration,
-    const std::filesystem::path &path,
-    SaveScope scope,
-    std::chrono::milliseconds busyRetryTimeout
-)
+void SaveConfiguration(const LogConfiguration &configuration, const std::filesystem::path &path, SaveScope scope)
 {
     const std::string json = SerializeConfiguration(configuration, scope);
 
@@ -112,7 +116,7 @@ void SaveConfiguration(
             throw IoError("Failed to close file '" + internal::PathToUtf8(tempPath) + "'.");
         }
     }
-    const std::error_code ec = internal::RenameRetryingWhileFileBusy(tempPath, path, busyRetryTimeout);
+    const std::error_code ec = internal::RenameRetryingWhileFileBusy(tempPath, path, SAVE_BUSY_TIMEOUT);
     if (ec)
     {
         std::error_code cleanupEc;

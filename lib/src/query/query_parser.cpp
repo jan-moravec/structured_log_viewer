@@ -1,12 +1,12 @@
 #include "loglib/query/query_parser.hpp"
 
 #include "loglib/config/filter_expression.hpp"
+#include "loglib/core/ascii_case.hpp"
 #include "loglib/query/internal/query_lexer.hpp"
 #include "loglib/time/time_zone_context.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -46,7 +46,7 @@ public:
     {
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> Parse()
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> Parse()
     {
         if (auto first = mLexer.Next(); first.has_value())
         {
@@ -68,7 +68,7 @@ public:
         }
         if (mLookahead.kind != TokenKind::End)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "unexpected trailing tokens after expression";
             return std::unexpected(err);
@@ -78,7 +78,7 @@ public:
 
 private:
     /** Advance one token; the just-consumed token is returned. */
-    [[nodiscard]] std::expected<Token, QueryParseError> Advance()
+    [[nodiscard]] std::expected<Token, ValidationError> Advance()
     {
         Token consumed = std::move(mLookahead);
         auto next = mLexer.Next();
@@ -90,7 +90,7 @@ private:
         return consumed;
     }
 
-    [[nodiscard]] std::expected<Token, QueryParseError> AdvanceRegex()
+    [[nodiscard]] std::expected<Token, ValidationError> AdvanceRegex()
     {
         Token consumed = std::move(mLookahead);
         auto next = mLexer.NextRegex();
@@ -112,7 +112,7 @@ private:
      * grammar shape stays obvious.
      */
     // NOLINTNEXTLINE(misc-no-recursion)
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> ParseOr()
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseOr()
     {
         auto first = ParseAnd();
         if (!first.has_value())
@@ -146,7 +146,7 @@ private:
      * Implicit-AND fires when the next token can start a new atom.
      */
     // NOLINTNEXTLINE(misc-no-recursion)
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> ParseAnd()
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseAnd()
     {
         auto first = ParseNot();
         if (!first.has_value())
@@ -222,9 +222,9 @@ private:
         std::size_t &mDepth;
     };
 
-    [[nodiscard]] QueryParseError NestingError() const
+    [[nodiscard]] ValidationError NestingError() const
     {
-        QueryParseError err;
+        ValidationError err;
         err.offset = mLookahead.offset;
         err.message = "expression is nested too deeply";
         return err;
@@ -232,7 +232,7 @@ private:
 
     /** not_expr := 'NOT' not_expr | atom */
     // NOLINTNEXTLINE(misc-no-recursion)
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> ParseNot()
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseNot()
     {
         if (mLookahead.kind == TokenKind::KwNot)
         {
@@ -257,7 +257,7 @@ private:
 
     /** atom := '(' or_expr ')' | leaf */
     // NOLINTNEXTLINE(misc-no-recursion)
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> ParseAtom()
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseAtom()
     {
         if (mLookahead.kind == TokenKind::LParen)
         {
@@ -277,7 +277,7 @@ private:
             }
             if (mLookahead.kind != TokenKind::RParen)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = mLookahead.offset;
                 err.message = "expected ')' to close group";
                 return std::unexpected(err);
@@ -292,12 +292,12 @@ private:
     }
 
     /** leaf := column op value | column 'in' value_list */
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> ParseLeaf()
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseLeaf()
     {
         // Column: bareword or quoted string.
         if (mLookahead.kind != TokenKind::Ident && mLookahead.kind != TokenKind::Quoted)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected a column name to start the leaf";
             return std::unexpected(err);
@@ -319,7 +319,7 @@ private:
             {
                 return std::unexpected(ok.error());
             }
-            return FinishStringLeaf(std::move(rule), FilterCondition::Match::Contains);
+            return FinishStringLeaf(std::move(rule), TextMatch::Contains);
         case TokenKind::Eq:
             if (auto ok = Advance(); !ok.has_value())
             {
@@ -334,14 +334,12 @@ private:
             }
             if (mLookahead.kind != TokenKind::Regex)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = mLookahead.offset;
                 err.message = "expected a regex literal '/.../' after '~'";
                 return std::unexpected(err);
             }
-            rule.type = FilterCondition::Type::String;
-            rule.matchType = FilterCondition::Match::RegularExpression;
-            rule.filterString = mLookahead.text;
+            rule.test = TextCondition{.match = TextMatch::RegularExpression, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -356,14 +354,12 @@ private:
             }
             if (mLookahead.kind != TokenKind::Quoted && mLookahead.kind != TokenKind::Ident)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = mLookahead.offset;
                 err.message = "expected a pattern after '%' (wildcard operator)";
                 return std::unexpected(err);
             }
-            rule.type = FilterCondition::Type::String;
-            rule.matchType = FilterCondition::Match::Wildcard;
-            rule.filterString = mLookahead.text;
+            rule.test = TextCondition{.match = TextMatch::Wildcard, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -396,7 +392,7 @@ private:
             }
             if (mLookahead.kind != TokenKind::KwIn)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = mLookahead.offset;
                 err.message = "expected 'IN' after 'NOT' in leaf position";
                 return std::unexpected(err);
@@ -414,7 +410,7 @@ private:
         }
         default:
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = opTok.offset;
             err.message = "expected an operator after the column name (':', '=', '~', '%', '<', '>', 'in')";
             return std::unexpected(err);
@@ -422,22 +418,20 @@ private:
         }
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishStringLeaf(
-        FilterCondition rule, FilterCondition::Match matchType
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> FinishStringLeaf(
+        FilterCondition rule, TextMatch match
     )
     {
         if (mLookahead.kind != TokenKind::Quoted && mLookahead.kind != TokenKind::Ident &&
             mLookahead.kind != TokenKind::Number && mLookahead.kind != TokenKind::True &&
             mLookahead.kind != TokenKind::False)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected a value after ':' operator";
             return std::unexpected(err);
         }
-        rule.type = FilterCondition::Type::String;
-        rule.matchType = matchType;
-        rule.filterString = mLookahead.text;
+        rule.test = TextCondition{.match = match, .pattern = mLookahead.text};
         if (auto ok = Advance(); !ok.has_value())
         {
             return std::unexpected(ok.error());
@@ -445,7 +439,7 @@ private:
         return MakeLeaf(std::move(rule));
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishEqLeaf(FilterCondition rule)
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> FinishEqLeaf(FilterCondition rule)
     {
         // Payload picks the concrete leaf type:
         //   "text"    -> String Exactly    (also bareword ident)
@@ -455,9 +449,7 @@ private:
         {
         case TokenKind::Quoted:
         case TokenKind::Ident:
-            rule.type = FilterCondition::Type::String;
-            rule.matchType = FilterCondition::Match::Exactly;
-            rule.filterString = mLookahead.text;
+            rule.test = TextCondition{.match = TextMatch::Exactly, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -468,14 +460,12 @@ private:
             const auto value = ParseDouble(mLookahead.text);
             if (!value.has_value())
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = mLookahead.offset;
                 err.message = "invalid numeric literal";
                 return std::unexpected(err);
             }
-            rule.type = FilterCondition::Type::Number;
-            rule.filterMinValue = value;
-            rule.filterMaxValue = value;
+            rule.test = NumberCondition{.min = value, .max = value};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -483,16 +473,14 @@ private:
             return MakeLeaf(std::move(rule));
         }
         case TokenKind::True:
-            rule.type = FilterCondition::Type::Boolean;
-            rule.filterValues.emplace_back("true");
+            rule.test = BooleanCondition{.includeTrue = true, .includeFalse = false};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
             }
             return MakeLeaf(std::move(rule));
         case TokenKind::False:
-            rule.type = FilterCondition::Type::Boolean;
-            rule.filterValues.emplace_back("false");
+            rule.test = BooleanCondition{.includeTrue = false, .includeFalse = true};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -500,7 +488,7 @@ private:
             return MakeLeaf(std::move(rule));
         default:
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected a value after '=' operator";
             return std::unexpected(err);
@@ -508,7 +496,7 @@ private:
         }
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishCompareLeaf(
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> FinishCompareLeaf(
         FilterCondition rule, const Token &opTok
     )
     {
@@ -526,7 +514,7 @@ private:
         }
         else
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected a value after comparison operator";
             return std::unexpected(err);
@@ -536,72 +524,72 @@ private:
         const auto asNumber = asTimestamp.has_value() ? std::nullopt : ParseDouble(valueText);
         if (!asTimestamp.has_value() && !asNumber.has_value())
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = opTok.offset;
             err.message = "comparison operator expects a number or ISO timestamp";
             return std::unexpected(err);
         }
-        const bool isTimestamp = asTimestamp.has_value();
-        if (isTimestamp)
+        if (asTimestamp.has_value())
         {
-            rule.type = FilterCondition::Type::Time;
+            TimeCondition time;
             switch (opTok.kind)
             {
             case TokenKind::Gt:
-                rule.filterBegin = *asTimestamp + 1;
+                time.begin = *asTimestamp + 1;
                 break;
             case TokenKind::GtEq:
-                rule.filterBegin = asTimestamp;
+                time.begin = asTimestamp;
                 break;
             case TokenKind::Lt:
-                rule.filterEnd = *asTimestamp - 1;
+                time.end = *asTimestamp - 1;
                 break;
             case TokenKind::LtEq:
-                rule.filterEnd = asTimestamp;
+                time.end = asTimestamp;
                 break;
             default:
                 break;
             }
-            if (rule.filterEnd.has_value() && *rule.filterEnd < 0)
+            if (time.end.has_value() && *time.end < 0)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = opTok.offset;
                 err.message = "time range must not end before the epoch";
                 return std::unexpected(err);
             }
+            rule.test = time;
         }
         else
         {
-            rule.type = FilterCondition::Type::Number;
-            // Strict >/< -> use the ULP-adjacent double via
-            // nextafter so the inclusive-range predicate still
-            // expresses "strictly greater / less".
+            NumberCondition number;
+            // Strict >/< -> use the ULP-adjacent double via nextafter so the inclusive-range predicate still expresses
+            // "strictly greater / less".
             switch (opTok.kind)
             {
             case TokenKind::Gt:
-                rule.filterMinValue = std::nextafter(*asNumber, std::numeric_limits<double>::infinity());
+                number.min = std::nextafter(*asNumber, std::numeric_limits<double>::infinity());
                 break;
             case TokenKind::GtEq:
-                rule.filterMinValue = asNumber;
+                number.min = asNumber;
                 break;
             case TokenKind::Lt:
-                rule.filterMaxValue = std::nextafter(*asNumber, -std::numeric_limits<double>::infinity());
+                number.max = std::nextafter(*asNumber, -std::numeric_limits<double>::infinity());
                 break;
             case TokenKind::LtEq:
-                rule.filterMaxValue = asNumber;
+                number.max = asNumber;
                 break;
             default:
                 break;
             }
+            rule.test = number;
         }
         return MakeLeaf(std::move(rule));
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishInLeaf(FilterCondition rule)
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> FinishInLeaf(FilterCondition rule)
     {
         if (mLookahead.kind != TokenKind::LBracket)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected '[' to open value list after 'in'";
             return std::unexpected(err);
@@ -642,14 +630,14 @@ private:
         {
             // Reject col in []: an empty list would compile to nothing, which matches every row. Report it as a parse
             // error instead.
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "value list cannot be empty";
             return std::unexpected(err);
         }
         else
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected a value or ']' inside 'in [...]'";
             return std::unexpected(err);
@@ -668,7 +656,7 @@ private:
         return FinishListLeaf(std::move(rule), firstTok);
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishRangeUpper(
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> FinishRangeUpper(
         FilterCondition rule, std::optional<Token> firstTok
     )
     {
@@ -684,7 +672,7 @@ private:
         }
         if (mLookahead.kind != TokenKind::RBracket)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected ']' to close range";
             return std::unexpected(err);
@@ -692,7 +680,7 @@ private:
         // Reject col in [..] for the same reason as [].
         if (!firstTok.has_value() && !secondTok.has_value())
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "range needs at least a lower or an upper bound";
             return std::unexpected(err);
@@ -725,14 +713,14 @@ private:
         };
         if (firstTok.has_value() && !classify(*firstTok, tsMin, numMin))
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = firstTok->offset;
             err.message = "range lower bound must be a number or ISO timestamp";
             return std::unexpected(err);
         }
         if (secondTok.has_value() && !classify(*secondTok, tsMax, numMax))
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = secondTok->offset;
             err.message = "range upper bound must be a number or ISO timestamp";
             return std::unexpected(err);
@@ -749,7 +737,7 @@ private:
         // numeric bound (a hidden half-open range).
         if ((tsMin.has_value() && numMax.has_value()) || (numMin.has_value() && tsMax.has_value()))
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = secondOffset;
             err.message = "range bounds must both be numeric or both be ISO timestamps";
             return std::unexpected(err);
@@ -760,43 +748,39 @@ private:
         const bool invertedNumber = numMin.has_value() && numMax.has_value() && *numMin > *numMax;
         if (invertedTime || invertedNumber)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = secondOffset;
             err.message = "range upper bound is below the lower bound";
             return std::unexpected(err);
         }
         if (tsMax.has_value() && *tsMax < 0)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = secondOffset;
             err.message = "time range must not end before the epoch";
             return std::unexpected(err);
         }
         if (tsMin.has_value() || tsMax.has_value())
         {
-            rule.type = FilterCondition::Type::Time;
-            rule.filterBegin = tsMin;
-            rule.filterEnd = tsMax;
+            rule.test = TimeCondition{.begin = tsMin, .end = tsMax};
         }
         else
         {
-            rule.type = FilterCondition::Type::Number;
-            rule.filterMinValue = numMin;
-            rule.filterMaxValue = numMax;
+            rule.test = NumberCondition{.min = numMin, .max = numMax};
         }
         return MakeLeaf(std::move(rule));
     }
 
-    [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishListLeaf(
+    [[nodiscard]] std::expected<FilterExpression, ValidationError> FinishListLeaf(
         FilterCondition rule, const Token &firstTok
     )
     {
         // All-boolean list ([true, false]) is the printer's wire
-        // form for Type::Boolean; detect that so the round-trip
-        // preserves the type. Mixed lists stay Enumeration.
+        // form for a BooleanCondition; detect that so the round-trip
+        // preserves the kind. Mixed lists stay Enumeration.
         const auto isBoolKind = [](TokenKind k) { return k == TokenKind::True || k == TokenKind::False; };
         bool allBool = isBoolKind(firstTok.kind);
-        rule.filterValues.push_back(firstTok.text);
+        std::vector<std::string> values{firstTok.text};
         while (mLookahead.kind == TokenKind::Comma)
         {
             if (auto ok = Advance(); !ok.has_value())
@@ -807,13 +791,13 @@ private:
                 mLookahead.kind != TokenKind::Number && mLookahead.kind != TokenKind::True &&
                 mLookahead.kind != TokenKind::False)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = mLookahead.offset;
                 err.message = "expected a value after ','";
                 return std::unexpected(err);
             }
             allBool = allBool && isBoolKind(mLookahead.kind);
-            rule.filterValues.push_back(mLookahead.text);
+            values.push_back(mLookahead.text);
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -821,7 +805,7 @@ private:
         }
         if (mLookahead.kind != TokenKind::RBracket)
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mLookahead.offset;
             err.message = "expected ']' or ',' to continue 'in [...]' list";
             return std::unexpected(err);
@@ -832,66 +816,45 @@ private:
         }
         if (allBool)
         {
-            rule.type = FilterCondition::Type::Boolean;
-            // A boolean list is a set of at most two values. Keep it in the printer's form, true before false and
-            // each value once, so a printed list parses back to the same rule.
-            bool hasTrue = false;
-            bool hasFalse = false;
-            for (std::string &v : rule.filterValues)
+            // A boolean list is a set of at most two values.
+            BooleanCondition boolean{.includeTrue = false, .includeFalse = false};
+            for (const std::string &v : values)
             {
-                std::ranges::transform(v, v.begin(), [](unsigned char ch) {
-                    return static_cast<char>(std::tolower(ch));
-                });
-                hasTrue = hasTrue || v == "true";
-                hasFalse = hasFalse || v == "false";
+                const bool isTrue = EqualsIgnoreCaseAscii(v, "true");
+                boolean.includeTrue = boolean.includeTrue || isTrue;
+                boolean.includeFalse = boolean.includeFalse || !isTrue;
             }
-            rule.filterValues.clear();
-            if (hasTrue)
-            {
-                rule.filterValues.emplace_back("true");
-            }
-            if (hasFalse)
-            {
-                rule.filterValues.emplace_back("false");
-            }
+            rule.test = boolean;
         }
-        else if (rule.filterValues.size() == 1)
+        else if (values.size() == 1)
         {
-            // Single-item list: if the value parses as a number,
-            // demote to Type::Number (min==max) so col IN [42]
-            // behaves like col = 42 on numeric columns instead of
-            // silently matching zero rows via the enum fallback.
+            // Single-item list: if the value parses as a number, demote to a NumberCondition (min==max) so col IN [42]
+            // behaves like col = 42 on numeric columns instead of silently matching zero rows via the enum fallback.
             // ISO timestamps get the same treatment for symmetry.
-            const std::string &only = rule.filterValues.front();
+            const std::string &only = values.front();
             if (const auto asTs = ParseIsoTimestamp(only, mTimeZone); asTs.has_value())
             {
                 if (*asTs < 0)
                 {
-                    QueryParseError err;
+                    ValidationError err;
                     err.offset = firstTok.offset;
                     err.message = "time range must not end before the epoch";
                     return std::unexpected(err);
                 }
-                rule.type = FilterCondition::Type::Time;
-                rule.filterBegin = asTs;
-                rule.filterEnd = asTs;
-                rule.filterValues.clear();
+                rule.test = TimeCondition{.begin = asTs, .end = asTs};
             }
             else if (const auto asNum = ParseDouble(only); asNum.has_value())
             {
-                rule.type = FilterCondition::Type::Number;
-                rule.filterMinValue = asNum;
-                rule.filterMaxValue = asNum;
-                rule.filterValues.clear();
+                rule.test = NumberCondition{.min = asNum, .max = asNum};
             }
             else
             {
-                rule.type = FilterCondition::Type::Enumeration;
+                rule.test = EnumerationCondition{.values = std::move(values)};
             }
         }
         else
         {
-            rule.type = FilterCondition::Type::Enumeration;
+            rule.test = EnumerationCondition{.values = std::move(values)};
         }
         return MakeLeaf(std::move(rule));
     }
@@ -905,7 +868,7 @@ private:
 
 } // namespace
 
-std::expected<FilterExpression, QueryParseError> ParseQuery(std::string_view input, const TimeZoneContext &timeZone)
+std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view input, const TimeZoneContext &timeZone)
 {
     Parser parser(input, timeZone);
     return parser.Parse();

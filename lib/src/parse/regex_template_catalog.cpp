@@ -7,6 +7,7 @@
 #include "loglib/parse/internal/regex_probe.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <exception>
 #include <iterator>
@@ -78,11 +79,11 @@ struct RegexTemplateCatalog::Data
                 }
                 CompiledProbe probe;
                 probe.source = &tmpl;
-                std::string error;
-                (void)probe.compiled.Compile(tmpl.regex.pattern, error);
-                // A pattern that does not compile cannot match anything. Dropping it keeps detection working for the
-                // rest.
-                if (probe.compiled.IsReady())
+                // Every template was checked when it was read, and WithExtras requires the same of its callers.
+                ValidationError error;
+                const bool compiled = probe.compiled.Compile(tmpl.regex.pattern, error);
+                assert(compiled);
+                if (compiled)
                 {
                     probes.push_back(std::move(probe));
                 }
@@ -117,10 +118,11 @@ const RegexTemplateCatalog &RegexTemplateCatalog::Builtin()
                                        : std::string(source);
                 entries.push_back(Entry{.slug = std::move(slug), .tmpl = ParseEmbeddedOrThrow(embedded)});
             }
-            catch (const std::exception &) // NOLINT(bugprone-empty-catch)
+            catch (const std::exception &)
             {
-                // A shipped file that does not parse is a programmer error, which the tests of the embedded data catch
-                // in CI. The other templates stay usable.
+                // A shipped file that does not load is a programmer error, which the tests of the embedded data catch.
+                // A release build leaves that template out and keeps the others usable.
+                assert(false && "a built-in regex template does not load");
             }
         }
         std::ranges::stable_sort(entries, [](const Entry &a, const Entry &b) {

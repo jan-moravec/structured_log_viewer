@@ -4,34 +4,30 @@
 #include "loglib/parse/internal/regex_probe.hpp"
 #include "loglib/parse/internal/regex_setup.hpp"
 
-#include <string>
 #include <string_view>
+#include <utility>
 
 namespace loglib
 {
 
-bool ValidateRegexPattern(std::string_view pattern, std::string &errorOut)
+std::expected<void, ValidationError> ValidateRegexPattern(std::string_view pattern)
 {
-    const auto compiled = internal::CompileRegexPattern(pattern);
+    auto compiled = internal::CompileRegexPattern(pattern);
     if (!compiled)
     {
-        errorOut = compiled.error();
-        return false;
+        return std::unexpected(std::move(compiled.error()));
     }
-    return true;
+    return {};
 }
 
-bool ValidateHeaderAnchor(std::string_view anchor, std::string &errorOut)
+std::expected<void, ValidationError> ValidateHeaderAnchor(std::string_view anchor)
 {
-    // Success is represented by an empty error string.
-    errorOut.clear();
-    const auto compiled = internal::CompileHeaderAnchor(anchor);
+    auto compiled = internal::CompileHeaderAnchor(anchor);
     if (!compiled)
     {
-        errorOut = compiled.error();
-        return false;
+        return std::unexpected(std::move(compiled.error()));
     }
-    return true;
+    return {};
 }
 
 bool PatternMatchesLine(std::string_view pattern, std::string_view line)
@@ -41,7 +37,7 @@ bool PatternMatchesLine(std::string_view pattern, std::string_view line)
         return false;
     }
     internal::CompiledPattern compiled;
-    std::string ignoredError;
+    ValidationError ignoredError;
     if (!compiled.Compile(pattern, ignoredError))
     {
         return false;

@@ -1,4 +1,4 @@
-#include <loglib/input/rotation_siblings.hpp>
+#include <loglib/input/internal/rotation_siblings.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
-using loglib::EnumerateRotatedSiblings;
-using loglib::PartitionAsRotationSeries;
-using loglib::RotatedFile;
-using loglib::RotationSeries;
+using loglib::internal::EnumerateRotatedSiblings;
+using loglib::internal::PartitionAsRotationSeries;
+using loglib::internal::RotatedFile;
+using loglib::internal::RotationSeries;
 using test_common::TempDir;
 
 namespace

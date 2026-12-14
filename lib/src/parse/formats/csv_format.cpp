@@ -335,6 +335,9 @@ static_assert(internal::LineDecoder<CsvLineDecoder>, "CsvLineDecoder must satisf
 
 } // namespace
 
+namespace internal
+{
+
 bool LooksLikeCsv(std::string_view sniffBuffer)
 {
     // Callers cap sniffBuffer at PROBE_BYTES_BUDGET, so the
@@ -393,6 +396,8 @@ bool LooksLikeCsv(std::string_view sniffBuffer)
 
     return false;
 }
+
+} // namespace internal
 
 void internal::ParseCsvStream(
     BytesProducer &producer,

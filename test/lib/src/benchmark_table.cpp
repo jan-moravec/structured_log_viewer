@@ -393,11 +393,10 @@ void RegisterRegexFilter(const Tier &tier, const SharedMixed &table, const char 
             const MixedTable &fixture = table->Get();
             const LogTable &logTable = *fixture.table;
             FilterExpression expression;
-            FilterCondition rule;
-            rule.type = FilterCondition::Type::String;
-            rule.columnKeys = {"message"};
-            rule.matchType = FilterCondition::Match::RegularExpression;
-            rule.filterString = pattern;
+            const FilterCondition rule{
+                .columnKeys = {"message"},
+                .test = TextCondition{.match = TextMatch::RegularExpression, .pattern = pattern},
+            };
             expression.node = FilterExpression::Leaf{rule};
             const CompiledFilterExpression compiled = CompileFilter(expression, logTable);
             std::size_t accepted = 0;
@@ -632,11 +631,10 @@ void RegisterTableBenchmarks()
 
     // Contains on the column with doubled spaces: the filter must still find the timeout rows. Half of the cells need
     // their whitespace collapsed first.
-    FilterCondition contains;
-    contains.type = FilterCondition::Type::String;
-    contains.columnKeys = {"spaced"};
-    contains.matchType = FilterCondition::Match::Contains;
-    contains.filterString = "timeout after";
+    const FilterCondition contains{
+        .columnKeys = {"spaced"},
+        .test = TextCondition{.match = TextMatch::Contains, .pattern = "timeout after"},
+    };
     RegisterLeafFilter(
         FULL_TIER, text, "Contains filter on cells with doubled spaces", contains, [](const MixedTable &fixture) {
             return fixture.timeoutRows;
@@ -644,11 +642,10 @@ void RegisterTableBenchmarks()
     );
 
     // The same Contains filter on rows of a live stream, whose cells resolve through the stream source.
-    FilterCondition streamContains;
-    streamContains.type = FilterCondition::Type::String;
-    streamContains.columnKeys = {"message"};
-    streamContains.matchType = FilterCondition::Match::Contains;
-    streamContains.filterString = "timeout after";
+    const FilterCondition streamContains{
+        .columnKeys = {"message"},
+        .test = TextCondition{.match = TextMatch::Contains, .pattern = "timeout after"},
+    };
     RegisterLeafFilter(
         FULL_TIER,
         MakeSharedStreamMessages(FULL_TIER),
@@ -660,27 +657,27 @@ void RegisterTableBenchmarks()
     // The Time range covers the middle quarter of the day the times are spread over. The counts come from plain reads.
     constexpr std::int64_t DAY_START_MICROS = std::int64_t{1767225600} * 1'000'000;
     constexpr std::int64_t HOUR_MICROS = std::int64_t{3600} * 1'000'000;
-    FilterCondition timeRange;
-    timeRange.type = FilterCondition::Type::Time;
-    timeRange.columnKeys = {"time"};
-    timeRange.filterBegin = DAY_START_MICROS + (6 * HOUR_MICROS);
-    timeRange.filterEnd = DAY_START_MICROS + (12 * HOUR_MICROS);
-    RegisterLeafFilter(FULL_TIER, full, "Time range filter", timeRange, [timeRange](const MixedTable &fixture) {
+    constexpr std::int64_t RANGE_BEGIN_MICROS = DAY_START_MICROS + (6 * HOUR_MICROS);
+    constexpr std::int64_t RANGE_END_MICROS = DAY_START_MICROS + (12 * HOUR_MICROS);
+    const FilterCondition timeRange{
+        .columnKeys = {"time"},
+        .test = TimeCondition{.begin = RANGE_BEGIN_MICROS, .end = RANGE_END_MICROS},
+    };
+    RegisterLeafFilter(FULL_TIER, full, "Time range filter", timeRange, [](const MixedTable &fixture) {
         std::size_t count = 0;
         for (std::size_t row = 0; row < fixture.rows; ++row)
         {
             const auto &value = std::get<TimeStamp>(fixture.table->ValueAt(row, TIME_COLUMN));
             const std::int64_t micros = value.time_since_epoch().count();
-            count += micros >= *timeRange.filterBegin && micros <= *timeRange.filterEnd ? 1U : 0U;
+            count += micros >= RANGE_BEGIN_MICROS && micros <= RANGE_END_MICROS ? 1U : 0U;
         }
         return count;
     });
 
-    FilterCondition integerRange;
-    integerRange.type = FilterCondition::Type::Number;
-    integerRange.columnKeys = {"count"};
-    integerRange.filterMinValue = 250'000.0;
-    integerRange.filterMaxValue = 500'000.0;
+    const FilterCondition integerRange{
+        .columnKeys = {"count"},
+        .test = NumberCondition{.min = 250'000.0, .max = 500'000.0},
+    };
     RegisterLeafFilter(FULL_TIER, full, "Integer range filter", integerRange, [](const MixedTable &fixture) {
         std::size_t count = 0;
         for (std::size_t row = 0; row < fixture.rows; ++row)
@@ -691,11 +688,7 @@ void RegisterTableBenchmarks()
         return count;
     });
 
-    FilterCondition doubleRange;
-    doubleRange.type = FilterCondition::Type::Number;
-    doubleRange.columnKeys = {"ratio"};
-    doubleRange.filterMinValue = 100.0;
-    doubleRange.filterMaxValue = 400.0;
+    const FilterCondition doubleRange{.columnKeys = {"ratio"}, .test = NumberCondition{.min = 100.0, .max = 400.0}};
     RegisterLeafFilter(FULL_TIER, full, "Double range filter", doubleRange, [](const MixedTable &fixture) {
         std::size_t count = 0;
         for (std::size_t row = 0; row < fixture.rows; ++row)

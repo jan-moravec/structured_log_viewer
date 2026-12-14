@@ -58,11 +58,23 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
     return line.Value(id);
 }
 
+/** All fields of the row as key id and value pairs, sorted by key id. */
+[[nodiscard]] inline std::vector<std::pair<loglib::KeyId, loglib::LogValue>> IndexedValues(const loglib::LogLine &line)
+{
+    std::vector<std::pair<loglib::KeyId, loglib::LogValue>> result;
+    result.reserve(line.ValueCount());
+    for (const auto &entry : line.CompactValues())
+    {
+        result.emplace_back(entry.Key(), entry.ToLogValue(line.Source(), line.LineId(), entry.Key()));
+    }
+    return result;
+}
+
 /** The names of the fields of the row, sorted by key id. */
 [[nodiscard]] inline std::vector<std::string> KeyNames(const loglib::LogLine &line, const loglib::KeyIndex &keys)
 {
     std::vector<std::string> names;
-    for (const auto &[id, value] : line.IndexedValues())
+    for (const auto &[id, value] : IndexedValues(line))
     {
         names.emplace_back(keys.KeyOf(id));
     }
@@ -73,7 +85,7 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
 [[nodiscard]] inline LogMap ToMap(const loglib::LogLine &line, const loglib::KeyIndex &keys)
 {
     LogMap map;
-    for (auto &[id, value] : line.IndexedValues())
+    for (auto &[id, value] : IndexedValues(line))
     {
         map.emplace(std::string(keys.KeyOf(id)), std::move(value));
     }

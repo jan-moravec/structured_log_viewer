@@ -93,15 +93,17 @@ namespace
     hidden.autoDetect = false;
     configuration.columns.push_back(hidden);
 
-    FilterCondition leaf;
-    leaf.type = FilterCondition::Type::String;
-    leaf.columnKeys = {"msg", "message"};
-    leaf.matchType = FilterCondition::Match::Contains;
-    leaf.filterString = "boot";
+    const FilterCondition leaf{
+        .columnKeys = {"msg", "message"},
+        .test = TextCondition{.match = TextMatch::Contains, .pattern = "boot"},
+    };
     configuration.view.expression = LeavesAsExpression({leaf});
     configuration.view.sort = Sort{.columnKeys = {"ts"}, .direction = loglib::SortDirection::Descending};
     configuration.view.highlightRules.push_back(
-        HighlightRule{.name = "errors", .condition = {.columnKeys = {"level"}, .filterString = std::string{"error"}}}
+        HighlightRule{
+            .name = "errors",
+            .condition = {.columnKeys = {"level"}, .test = TextCondition{.pattern = "error"}},
+        }
     );
     configuration.view.anchors.push_back(
         AnchorEntry{.pathKey = "c:/logs/app.json", .lineId = 7, .colorIndex = 2, .note = "start"}
@@ -426,10 +428,34 @@ TEST_CASE("An unknown key is a FormatError that names the key and the file", "[l
     }
     SECTION("in the condition and the style of a highlight rule")
     {
-        CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"extraConditionKey":1}}]}})")
-                  .contains("extraConditionKey"));
+        CHECK(
+            ErrorOf(
+                R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"kind":"text","extraConditionKey":1}}]}})"
+            )
+                .contains("extraConditionKey")
+        );
         CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"highlightRules":[{"style":{"extraStyleKey":1}}]}})")
                   .contains("extraStyleKey"));
+    }
+    SECTION("in a condition or a filter node, before or after its kind")
+    {
+        for (const std::string_view condition : {
+                 R"({"extraConditionKey":1})",
+                 R"({"extraConditionKey" : 1, "kind":"text"})",
+                 R"({"columnKeys":["a\"b"],"extraConditionKey":1,"kind":"text"})",
+                 R"({"kind":"text","columnKeys":["a\"b"],"extraConditionKey":1})",
+             })
+        {
+            INFO("condition: " << condition);
+            const std::string rule = R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":)" +
+                                     std::string(condition) + "}]}}";
+            CHECK(ErrorOf(rule).contains("unknown key 'extraConditionKey'."));
+            const std::string leaf = R"({"version":1,"columns":[],"view":{"expression":{"kind":"leaf","condition":)" +
+                                     std::string(condition) + "}}}";
+            CHECK(ErrorOf(leaf).contains("unknown key 'extraConditionKey'."));
+        }
+        CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"expression":{"extraNodeKey":1,"kind":"and"}}})")
+                  .contains("unknown key 'extraNodeKey'."));
     }
     SECTION("the old autoDetect key is not known")
     {
@@ -595,7 +621,7 @@ TEST_CASE("AppendLocator computes the key and ContainsPathKey finds it", "[log_c
     CHECK(source.locators[0].key == loglib::MakePathKey("logs/app.log"));
     CHECK(ContainsPathKey(source, loglib::MakePathKey("./logs/../logs/app.log")));
     CHECK_FALSE(ContainsPathKey(source, "other"));
-    ClearLocators(source);
+    source.locators.clear();
     CHECK_FALSE(HasLocators(source));
 }
 
@@ -636,50 +662,30 @@ TEST_CASE(
     configuration.view.highlightRules = {
         {
             .name = "text",
-            .condition =
-                {
-                    .type = FilterCondition::Type::String,
-                    .columnKeys = {"msg"},
-                    .matchType = FilterCondition::Match::Wildcard,
-                    .filterString = "a*",
-                },
+            .condition = {.columnKeys = {"msg"}, .test = TextCondition{.match = TextMatch::Wildcard, .pattern = "a*"}},
             .style = {.foregroundIndex = 1, .backgroundIndex = 2, .bold = true, .italic = true},
         },
         {
             .name = "time",
-            .condition =
-                {.type = FilterCondition::Type::Time, .columnKeys = {"ts"}, .filterBegin = 10, .filterEnd = 20},
+            .condition = {.columnKeys = {"ts"}, .test = TimeCondition{.begin = 10, .end = 20}},
         },
         {
             .name = "level",
-            .condition =
-                {
-                    .type = FilterCondition::Type::Enumeration,
-                    .columnKeys = {"level"},
-                    .filterValues = {"Error", "Warn"},
-                },
+            .condition = {.columnKeys = {"level"}, .test = EnumerationCondition{.values = {"Error", "Warn"}}},
         },
         {
             .name = "latency",
-            .condition =
-                {
-                    .type = FilterCondition::Type::Number,
-                    .columnKeys = {"latency"},
-                    .filterMinValue = 1.5,
-                    .filterMaxValue = 9.0,
-                },
+            .condition = {.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5, .max = 9.0}},
         },
         {
             .name = "flag",
-            .condition = {.type = FilterCondition::Type::Boolean, .columnKeys = {"ok"}, .filterValues = {"false"}},
+            .condition = {.columnKeys = {"ok"}, .test = BooleanCondition{.includeTrue = false, .includeFalse = true}},
         },
     };
 
     const std::string json = SerializeConfiguration(configuration, SaveScope::Full, ConfigurationLayout::Compact);
     CHECK(ParseConfiguration(json).view.highlightRules == configuration.view.highlightRules);
-    CHECK(
-        json.contains(R"("condition":{"type":"string","columnKeys":["msg"],"matchType":"wildcard","filterString":"a*")")
-    );
+    CHECK(json.contains(R"("condition":{"kind":"text","columnKeys":["msg"],"match":"wildcard","pattern":"a*"})"));
     CHECK(json.contains(R"("style":{"foregroundIndex":1,"backgroundIndex":2,"bold":true,"italic":true})"));
 }
 
@@ -694,21 +700,15 @@ TEST_CASE("An anchor without a note loads with an empty note", "[log_configurati
 
 TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
 {
-    FilterCondition number;
-    number.type = FilterCondition::Type::Number;
-    number.columnKeys = {"latency"};
-    number.filterMinValue = 1.5;
-    number.filterMaxValue = 9.0;
-
-    FilterCondition boolean;
-    boolean.type = FilterCondition::Type::Boolean;
-    boolean.columnKeys = {"ok"};
-    boolean.filterValues = {"true"};
-
-    FilterCondition enumeration;
-    enumeration.type = FilterCondition::Type::Enumeration;
-    enumeration.columnKeys = {"level"};
-    enumeration.filterValues = {"Warn", "Error"};
+    const FilterCondition number{.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5, .max = 9.0}};
+    const FilterCondition boolean{
+        .columnKeys = {"ok"},
+        .test = BooleanCondition{.includeTrue = true, .includeFalse = false},
+    };
+    const FilterCondition enumeration{
+        .columnKeys = {"level"},
+        .test = EnumerationCondition{.values = {"Warn", "Error"}},
+    };
 
     FilterExpression::Not negated;
     negated.child = std::make_unique<FilterExpression>(LeavesAsExpression({boolean}));
@@ -728,6 +728,53 @@ TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
 
     const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
     CHECK(loaded.view.expression == configuration.view.expression);
+}
+
+TEST_CASE("A condition of each kind is read from its documented form", "[log_configuration][view]")
+{
+    const auto read = [](std::string_view condition) {
+        const LogConfiguration loaded = ParseConfiguration(
+            R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":)" + std::string(condition) + "}]}}"
+        );
+        REQUIRE(loaded.view.highlightRules.size() == 1);
+        return loaded.view.highlightRules.front().condition;
+    };
+
+    CHECK(
+        read(R"({"columnKeys":["msg"],"kind":"text","match":"contains","pattern":"timeout"})") ==
+        FilterCondition{.columnKeys = {"msg"}, .test = TextCondition{.pattern = "timeout"}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["ts"],"kind":"time","begin":1704067200000000,"end":1704070800000000})") ==
+        FilterCondition{.columnKeys = {"ts"}, .test = TimeCondition{.begin = 1704067200000000, .end = 1704070800000000}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["latency"],"kind":"number","min":10,"max":20})") ==
+        FilterCondition{.columnKeys = {"latency"}, .test = NumberCondition{.min = 10.0, .max = 20.0}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["level"],"kind":"enumeration","values":["error","warn"]})") ==
+        FilterCondition{.columnKeys = {"level"}, .test = EnumerationCondition{.values = {"error", "warn"}}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["ok"],"kind":"boolean","includeTrue":true,"includeFalse":false})") ==
+        FilterCondition{.columnKeys = {"ok"}, .test = BooleanCondition{.includeTrue = true, .includeFalse = false}}
+    );
+    // A missing field keeps the default of its member.
+    CHECK(
+        read(R"({"kind":"boolean","columnKeys":["ok"]})") ==
+        FilterCondition{.columnKeys = {"ok"}, .test = BooleanCondition{}}
+    );
+}
+
+TEST_CASE("A condition of an unknown kind fails to read", "[log_configuration][view]")
+{
+    CHECK_THROWS_AS(
+        ParseConfiguration(
+            R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"kind":"range","columnKeys":["n"]}}]}})"
+        ),
+        loglib::FormatError
+    );
 }
 
 TEST_CASE("SaveConfiguration waits for a briefly busy destination", "[log_configuration]")
@@ -764,11 +811,11 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
 
     const auto start = std::chrono::steady_clock::now();
     CHECK_THROWS_WITH(
-        SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full, std::chrono::milliseconds{60}),
+        SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full),
         Catch::Matchers::ContainsSubstring("Failed to rename")
     );
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    CHECK(elapsed < std::chrono::milliseconds{900});
+    CHECK(elapsed < std::chrono::seconds{10});
 
     // The half-written temporary file does not stay behind.
     std::filesystem::path temporary = destination;
@@ -778,7 +825,7 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
     CloseHandle(held);
 
     // Once the destination is free, the same save succeeds.
-    CHECK_NOTHROW(SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full, std::chrono::milliseconds{60}));
+    CHECK_NOTHROW(SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full));
 }
 #endif
 

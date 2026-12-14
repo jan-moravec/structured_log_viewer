@@ -705,7 +705,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc undoes UtcToLocal outside daylight saving
         CHECK(berlin.UtcToLocal(utc) != utc);
         CHECK(berlin.LocalToUtc(berlin.UtcToLocal(utc)) == utc);
     }
-    CHECK(TimeZoneContext::Utc().UtcToLocal(1672574400000000LL) == 1672574400000000LL);
+    CHECK(TimeZoneContext{}.UtcToLocal(1672574400000000LL) == 1672574400000000LL);
 }
 
 // `TimeZoneContext::LocalToUtc` under `Europe/Berlin` (a
@@ -764,7 +764,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[log_processin
     SECTION("UTC context passes the value through unchanged")
     {
         const int64_t localMicros = naiveLocalMicros(2024, 4, 1, 12, 0, 0);
-        const int64_t got = TimeZoneContext::Utc().LocalToUtc(localMicros);
+        const int64_t got = TimeZoneContext{}.LocalToUtc(localMicros);
         CHECK(got == localMicros);
     }
 
@@ -826,7 +826,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc gives time stamps for DST transitions", "
     SECTION("UTC context passes the value through unchanged")
     {
         const int64_t localMicros = naiveLocalMicros(2024, 4, 1, 12, 0, 0);
-        CHECK(TimeZoneContext::Utc().LocalToUtc(localMicros) == localMicros);
+        CHECK(TimeZoneContext{}.LocalToUtc(localMicros) == localMicros);
     }
 }
 
@@ -932,10 +932,10 @@ TEST_CASE("Generic timestamps never read fraction digits as an offset", "[timest
 
 TEST_CASE("IsNaiveTimestamp finds values that name no zone", "[timestamp][naive]")
 {
-    CHECK(IsNaiveTimestamp("2024-01-01T10:00:00", "%FT%T"));
-    CHECK_FALSE(IsNaiveTimestamp("2024-01-01T10:00:00Z", "%FT%T"));
-    CHECK_FALSE(IsNaiveTimestamp("2024-01-01T10:00:00+01:00", "%FT%T%Ez"));
-    CHECK(IsNaiveTimestamp("Jan  1 10:00:00", "%b %e %H:%M:%S"));
+    CHECK(IsNaiveTimestamp("2024-01-01T10:00:00", TimestampFormat("%FT%T")));
+    CHECK_FALSE(IsNaiveTimestamp("2024-01-01T10:00:00Z", TimestampFormat("%FT%T")));
+    CHECK_FALSE(IsNaiveTimestamp("2024-01-01T10:00:00+01:00", TimestampFormat("%FT%T%Ez")));
+    CHECK(IsNaiveTimestamp("Jan  1 10:00:00", TimestampFormat("%b %e %H:%M:%S")));
 }
 
 TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given", "[query_parser][naive]")
@@ -945,7 +945,7 @@ TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given",
     const auto bound = [](std::string_view text, const TimeZoneContext &zone) -> std::optional<std::int64_t> {
         const auto parsed = ParseQuery("ts IN [" + std::string(text) + "..]", zone);
         REQUIRE(parsed.has_value());
-        return std::get<FilterExpression::Leaf>(parsed->node).condition.filterBegin;
+        return std::get<TimeCondition>(std::get<FilterExpression::Leaf>(parsed->node).condition.test).begin;
     };
     const auto utcBound = bound("2024-01-01T01:00:00Z", TimeZoneContext{});
 

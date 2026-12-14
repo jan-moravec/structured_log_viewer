@@ -101,9 +101,7 @@ void StreamJsonPathInto(LogModel &model, const QString &path)
     r.name = name.toStdString();
     r.enabled = true;
     r.condition.columnKeys = {key};
-    r.condition.type = loglib::FilterCondition::Type::String;
-    r.condition.matchType = loglib::FilterCondition::Match::Contains;
-    r.condition.filterString = needle;
+    r.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = needle};
     return r;
 }
 
@@ -333,7 +331,7 @@ private slots:
         }
     }
 
-    /// A Boolean rule with `filterValues = {"true"}` accepts only
+    /// A Boolean rule that selects only true accepts only
     /// the rows whose bool column decodes to `true`. Guards
     /// `CompileRule`'s Boolean branch.
     void BooleanRuleMatchesTrueRows()
@@ -358,8 +356,7 @@ private slots:
         boolRule.name = "handled=true";
         boolRule.enabled = true;
         boolRule.condition.columnKeys = {"handled"};
-        boolRule.condition.type = loglib::FilterCondition::Type::Boolean;
-        boolRule.condition.filterValues = {"true"};
+        boolRule.condition.test = loglib::BooleanCondition{.includeTrue = true, .includeFalse = false};
         std::vector<Rule> ruleSet;
         ruleSet.push_back(std::move(boolRule));
         rules.SetRules(std::move(ruleSet), model.Layout().Columns(), &model.Table());
@@ -372,7 +369,7 @@ private slots:
         QCOMPARE(rules.LastMatchFor(3), std::optional<std::size_t>{});
     }
 
-    /// Regression: an empty `filterString` on `Contains` /
+    /// Regression: an empty pattern on `Contains` /
     /// `RegularExpression` / `Wildcard` used to compile into a
     /// matcher that returned true for every row -- the whole table
     /// lit up on a fresh rule the user hadn't finished typing.
@@ -390,19 +387,17 @@ private slots:
         std::vector<Rule> ruleSet;
         // Empty needle across all four string match types.
         for (const auto matchType : {
-                 loglib::FilterCondition::Match::Exactly,
-                 loglib::FilterCondition::Match::Contains,
-                 loglib::FilterCondition::Match::RegularExpression,
-                 loglib::FilterCondition::Match::Wildcard,
+                 loglib::TextMatch::Exactly,
+                 loglib::TextMatch::Contains,
+                 loglib::TextMatch::RegularExpression,
+                 loglib::TextMatch::Wildcard,
              })
         {
             Rule r;
             r.name = "empty";
             r.enabled = true;
             r.condition.columnKeys = {"level"};
-            r.condition.type = loglib::FilterCondition::Type::String;
-            r.condition.matchType = matchType;
-            r.condition.filterString = std::string{};
+            r.condition.test = loglib::TextCondition{.match = matchType, .pattern = ""};
             ruleSet.push_back(std::move(r));
         }
         rules.SetRules(std::move(ruleSet), model.Layout().Columns(), &model.Table());
@@ -445,9 +440,7 @@ private slots:
         r.name = "blank-note";
         r.enabled = true;
         r.condition.columnKeys = {"note"};
-        r.condition.type = loglib::FilterCondition::Type::String;
-        r.condition.matchType = loglib::FilterCondition::Match::Exactly;
-        r.condition.filterString = std::string{};
+        r.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = ""};
         std::vector<Rule> ruleSet;
         ruleSet.push_back(std::move(r));
         rules.SetRules(std::move(ruleSet), model.Layout().Columns(), &model.Table());
@@ -485,15 +478,14 @@ private slots:
         minOnly.name = "slow";
         minOnly.enabled = true;
         minOnly.condition.columnKeys = {"latency_ms"};
-        minOnly.condition.type = loglib::FilterCondition::Type::Number;
-        minOnly.condition.filterMinValue = 200.0;
+        minOnly.condition.test = loglib::NumberCondition{.min = 200.0};
 
         // Bounds-less: rejected at compile time (no min, no max).
         Rule empty;
         empty.name = "no-bounds";
         empty.enabled = true;
         empty.condition.columnKeys = {"latency_ms"};
-        empty.condition.type = loglib::FilterCondition::Type::Number;
+        empty.condition.test = loglib::NumberCondition{};
 
         std::vector<Rule> ruleSet;
         ruleSet.push_back(std::move(minOnly));
@@ -564,15 +556,11 @@ private slots:
         // `NOT (missing:x AND other_missing:y)` -- both leaves
         // reference unknown columns, so both compile absent.
         loglib::FilterCondition leftLeaf;
-        leftLeaf.type = loglib::FilterCondition::Type::String;
-        leftLeaf.matchType = loglib::FilterCondition::Match::Contains;
+        leftLeaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "x"};
         leftLeaf.columnKeys = {"missing"};
-        leftLeaf.filterString = "x";
         loglib::FilterCondition rightLeaf;
-        rightLeaf.type = loglib::FilterCondition::Type::String;
-        rightLeaf.matchType = loglib::FilterCondition::Match::Contains;
+        rightLeaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "y"};
         rightLeaf.columnKeys = {"other_missing"};
-        rightLeaf.filterString = "y";
         std::vector<loglib::FilterExpression> andChildren;
         andChildren.push_back(loglib::MakeLeaf(std::move(leftLeaf)));
         andChildren.push_back(loglib::MakeLeaf(std::move(rightLeaf)));
@@ -600,16 +588,12 @@ private slots:
         const std::vector<loglib::Column> columns{svcCol};
 
         loglib::FilterCondition svcLeaf;
-        svcLeaf.type = loglib::FilterCondition::Type::String;
-        svcLeaf.matchType = loglib::FilterCondition::Match::Contains;
+        svcLeaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "auth"};
         svcLeaf.columnKeys = {"svc"};
-        svcLeaf.filterString = "auth";
 
         loglib::FilterCondition missingA;
-        missingA.type = loglib::FilterCondition::Type::String;
-        missingA.matchType = loglib::FilterCondition::Match::Contains;
+        missingA.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "x"};
         missingA.columnKeys = {"missing_a"};
-        missingA.filterString = "x";
         loglib::FilterCondition missingB = missingA;
         missingB.columnKeys = {"missing_b"};
         std::vector<loglib::FilterExpression> notInner;
@@ -667,10 +651,8 @@ private slots:
         // match-all too (Not{null} = match-all short-circuits the
         // Or), not to just the surviving leaf.
         loglib::FilterCondition svcLeaf;
-        svcLeaf.type = loglib::FilterCondition::Type::String;
-        svcLeaf.matchType = loglib::FilterCondition::Match::Contains;
+        svcLeaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "auth"};
         svcLeaf.columnKeys = {"svc"};
-        svcLeaf.filterString = "auth";
 
         std::vector<loglib::FilterExpression> orChildren;
         loglib::FilterExpression innerNullNot;

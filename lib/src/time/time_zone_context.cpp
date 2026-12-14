@@ -83,11 +83,6 @@ TimeZoneContext::TimeZoneContext(std::shared_ptr<const Impl> impl)
 {
 }
 
-TimeZoneContext TimeZoneContext::Utc()
-{
-    return TimeZoneContext{};
-}
-
 TimeZoneContext TimeZoneContext::Load(const std::filesystem::path &tzdataPath)
 {
     InstallTzdata(tzdataPath);

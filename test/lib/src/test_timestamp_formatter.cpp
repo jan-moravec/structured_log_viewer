@@ -114,7 +114,7 @@ TEST_CASE("The timestamp formatter writes the same text as the general formatter
 {
     InitializeTimezoneData();
     const std::vector<std::pair<std::string, TimeZoneContext>> zones{
-        {"UTC", TimeZoneContext::Utc()},
+        {"UTC", TimeZoneContext{}},
         {"Europe/Berlin", TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin")},
         {"America/New_York", TimeZoneContext::Load(FindTestTzdata(), "America/New_York")},
         {"Asia/Kolkata", TimeZoneContext::Load(FindTestTzdata(), "Asia/Kolkata")},
@@ -222,7 +222,7 @@ TEST_CASE("The timestamp formatter is right when times arrive out of order", "[t
 
 TEST_CASE("The timestamp formatter appends to the text it is given", "[timestamp_formatter]")
 {
-    TimestampFormatter formatter(TimeZoneContext::Utc(), "%FT%T", FractionPrecision::Microseconds);
+    TimestampFormatter formatter(TimeZoneContext{}, "%FT%T", FractionPrecision::Microseconds);
     std::string text = "time=";
     formatter.Append(text, TimeStamp{std::chrono::microseconds{1'767'225'600'123'456}});
     formatter.Append(text, TimeStamp{});
@@ -233,7 +233,7 @@ TEST_CASE("Time zone context formatting uses the same text as the general format
 {
     InitializeTimezoneData();
     const TimeZoneContext berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
-    const TimeZoneContext utc = TimeZoneContext::Utc();
+    const TimeZoneContext utc = TimeZoneContext{};
     // A fixed seed keeps the run repeatable.
     // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
     std::mt19937_64 generator(11);

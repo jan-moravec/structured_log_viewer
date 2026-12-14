@@ -142,7 +142,7 @@ NormalizedJsonRowWriter::NormalizedJsonRowWriter(const LogTable &table)
     : mKeys(&table.Data().Keys()),
       mRankByKey(mKeys->Size(), UNRANKED),
       mKeyPrefix(mKeys->Size()),
-      mTimestampFormatter(TimeZoneContext::Utc(), "%FT%T", FractionPrecision::Microseconds)
+      mTimestampFormatter(TimeZoneContext{}, "%FT%T", FractionPrecision::Microseconds)
 {
     std::vector<std::size_t> all(table.Layout().Columns().size());
     std::iota(all.begin(), all.end(), std::size_t{0});
@@ -154,7 +154,7 @@ NormalizedJsonRowWriter::NormalizedJsonRowWriter(const LogTable &table, std::spa
       mRankByKey(mKeys->Size(), UNRANKED),
       mRankedOnly(true),
       mKeyPrefix(mKeys->Size()),
-      mTimestampFormatter(TimeZoneContext::Utc(), "%FT%T", FractionPrecision::Microseconds)
+      mTimestampFormatter(TimeZoneContext{}, "%FT%T", FractionPrecision::Microseconds)
 {
     RankColumnKeys(table, columns);
 }

@@ -4,12 +4,11 @@
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/enum_dictionary.hpp"
 #include "loglib/core/log_level.hpp"
-#include "loglib/query/log_string_matcher.hpp"
+#include "loglib/query/internal/log_string_matcher.hpp"
 #include "loglib/query/row_filter.hpp"
 #include "loglib/table/log_table.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -19,6 +18,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace loglib
@@ -50,167 +50,131 @@ std::optional<std::size_t> FindColumnByKeys(
 namespace
 {
 
-/**
- * Builds the predicate of a condition whose column is already found. The columns are those of the table.
- */
-std::optional<loglib::RowPredicate> CompileResolved(
-    const loglib::FilterCondition &rule,
-    std::size_t column,
-    const std::vector<loglib::Column> &columns,
-    const loglib::LogTable &table
-)
+/** What building a predicate needs besides the condition. The column is already found. */
+struct ResolvedColumn
 {
-    using T = loglib::FilterCondition::Type;
-    switch (rule.type)
+    std::size_t index;
+    const std::vector<loglib::Column> *columns;
+    const loglib::LogTable *table;
+};
+
+std::optional<loglib::RowPredicate> CompileTest(const loglib::TimeCondition &test, const ResolvedColumn &column)
+{
+    // At least one bound required; INT64 sentinels fill the open side so the visitor stays a simple >= / <= pair.
+    if (!test.begin.has_value() && !test.end.has_value())
     {
-    case T::Time:
-    {
-        // At least one bound required; INT64 sentinels fill the
-        // open side so the visitor stays a simple >= / <= pair.
-        if (!rule.filterBegin.has_value() && !rule.filterEnd.has_value())
-        {
-            return std::nullopt;
-        }
-        const std::int64_t begin = rule.filterBegin.value_or(std::numeric_limits<std::int64_t>::min());
-        const std::int64_t end = rule.filterEnd.value_or(std::numeric_limits<std::int64_t>::max());
-        // A range that ends before the epoch or before it begins can never match, and the time predicate does not take
-        // it. A saved filter can still hold one, so it gets a predicate that rejects every row. Dropping the leaf
-        // instead would make it match every row.
-        if (end < 0 || begin > end)
-        {
-            return loglib::RowPredicate{
-                std::in_place_type<loglib::BoolRowPredicate>, column, /*includeTrue=*/false, /*includeFalse=*/false
-            };
-        }
-        return loglib::RowPredicate{std::in_place_type<loglib::TimeRangeRowPredicate>, column, begin, end};
+        return std::nullopt;
     }
-    case T::Number:
+    const std::int64_t begin = test.begin.value_or(std::numeric_limits<std::int64_t>::min());
+    const std::int64_t end = test.end.value_or(std::numeric_limits<std::int64_t>::max());
+    // A range that ends before the epoch or before it begins can never match, and the time predicate does not take it.
+    // A saved filter can still hold one, so it gets a predicate that rejects every row. Dropping the leaf instead would
+    // make it match every row.
+    if (end < 0 || begin > end)
     {
-        if (!rule.filterMinValue.has_value() && !rule.filterMaxValue.has_value())
-        {
-            return std::nullopt;
-        }
         return loglib::RowPredicate{
-            std::in_place_type<loglib::NumericRangeRowPredicate>, column, rule.filterMinValue, rule.filterMaxValue
+            std::in_place_type<loglib::BoolRowPredicate>, column.index, /*includeTrue=*/false, /*includeFalse=*/false
         };
     }
-    case T::Boolean:
+    return loglib::RowPredicate{std::in_place_type<loglib::TimeRangeRowPredicate>, column.index, begin, end};
+}
+
+std::optional<loglib::RowPredicate> CompileTest(const loglib::NumberCondition &test, const ResolvedColumn &column)
+{
+    if (!test.min.has_value() && !test.max.has_value())
     {
-        if (rule.filterValues.empty())
-        {
-            return std::nullopt;
-        }
-        // Case-insensitive decode tolerates hand-edited "True" / "FALSE".
-        bool includeTrue = false;
-        bool includeFalse = false;
-        for (const std::string &v : rule.filterValues)
-        {
-            std::string lower = v;
-            std::ranges::transform(lower, lower.begin(), [](unsigned char ch) {
-                return static_cast<char>(std::tolower(ch));
-            });
-            if (lower == "true")
-            {
-                includeTrue = true;
-            }
-            else if (lower == "false")
-            {
-                includeFalse = true;
-            }
-        }
-        if (!includeTrue && !includeFalse)
-        {
-            return std::nullopt;
-        }
-        return loglib::RowPredicate{std::in_place_type<loglib::BoolRowPredicate>, column, includeTrue, includeFalse};
+        return std::nullopt;
     }
-    case T::Enumeration:
+    return loglib::RowPredicate{std::in_place_type<loglib::NumericRangeRowPredicate>, column.index, test.min, test.max};
+}
+
+std::optional<loglib::RowPredicate> CompileTest(const loglib::BooleanCondition &test, const ResolvedColumn &column)
+{
+    if (!test.includeTrue && !test.includeFalse)
     {
-        if (rule.filterValues.empty())
-        {
-            return std::nullopt;
-        }
-        const loglib::EnumDictionary *dictionary = table.ResolveEnumColumn(column).dictionary;
-        // Level columns store canonical names ("Info", ...); expand
-        // via LevelRankCache so a rule saved as Info matches
-        // INFO, warning, or any levelMapping alias.
-        // EnumRowPredicate deep-copies the views before these
-        // scaffolding vectors go out of scope.
-        std::vector<std::string> expandedStorage;
-        std::vector<std::string_view> selectedViews;
-        const bool isLevelColumn = column < columns.size() && columns[column].type == loglib::ColumnType::Level;
-        if (isLevelColumn)
-        {
-            const std::vector<loglib::LogLevel> *ranks = table.LevelRankCache(column);
-            if (ranks == nullptr || dictionary == nullptr)
-            {
-                // Column not promoted yet; rebuild on next Grew.
-                return std::nullopt;
-            }
-            std::unordered_set<loglib::LogLevel> selectedLevels;
-            selectedLevels.reserve(rule.filterValues.size());
-            for (const std::string &name : rule.filterValues)
-            {
-                if (auto level = loglib::ResolveLevel(name, columns[column].levelMapping); level.has_value())
-                {
-                    selectedLevels.insert(*level);
-                }
-            }
-            expandedStorage.reserve(ranks->size());
-            for (std::size_t valueId = 0; valueId < ranks->size(); ++valueId)
-            {
-                if (selectedLevels.contains((*ranks)[valueId]))
-                {
-                    expandedStorage.emplace_back(dictionary->Resolve(static_cast<loglib::EnumValueId>(valueId)));
-                }
-            }
-            // With no matching dictionary entry (a rule for Trace when the
-            // data has only Info/Warn) the selection is empty, which
-            // rejects every row until a later rebuild sees that level.
-            selectedViews.reserve(expandedStorage.size());
-            for (const std::string &v : expandedStorage)
-            {
-                selectedViews.emplace_back(v);
-            }
-        }
-        else
-        {
-            selectedViews.reserve(rule.filterValues.size());
-            for (const std::string &v : rule.filterValues)
-            {
-                selectedViews.emplace_back(v);
-            }
-        }
-        return loglib::RowPredicate{
-            std::in_place_type<loglib::EnumRowPredicate>,
-            column,
-            std::span<const std::string_view>(selectedViews),
-            dictionary
-        };
+        return std::nullopt;
     }
-    case T::String:
+    return loglib::RowPredicate{
+        std::in_place_type<loglib::BoolRowPredicate>, column.index, test.includeTrue, test.includeFalse
+    };
+}
+
+std::optional<loglib::RowPredicate> CompileTest(const loglib::EnumerationCondition &test, const ResolvedColumn &column)
+{
+    if (test.values.empty())
     {
-        if (!rule.filterString.has_value() || !rule.matchType.has_value())
+        return std::nullopt;
+    }
+    const loglib::EnumDictionary *dictionary = column.table->ResolveEnumColumn(column.index).dictionary;
+    // Level columns store canonical names ("Info", ...); expand via LevelRankCache so a rule saved as Info matches
+    // INFO, warning, or any levelMapping alias. EnumRowPredicate deep-copies the views before these scaffolding
+    // vectors go out of scope.
+    std::vector<std::string> expandedStorage;
+    std::vector<std::string_view> selectedViews;
+    const bool isLevelColumn =
+        column.index < column.columns->size() && (*column.columns)[column.index].type == loglib::ColumnType::Level;
+    if (isLevelColumn)
+    {
+        const std::vector<loglib::LogLevel> *ranks = column.table->LevelRankCache(column.index);
+        if (ranks == nullptr || dictionary == nullptr)
         {
+            // Column not promoted yet; rebuild on next Grew.
             return std::nullopt;
         }
-        // Reject empty needles for non-Exactly match kinds: an
-        // empty Contains / Wildcard / RegularExpression
-        // matches every row and would silently blank / paint the
-        // whole view. Exactly "" is genuinely useful (match
-        // empty column values), so allow it.
-        if (rule.filterString->empty() && *rule.matchType != loglib::FilterCondition::Match::Exactly)
+        std::unordered_set<loglib::LogLevel> selectedLevels;
+        selectedLevels.reserve(test.values.size());
+        for (const std::string &name : test.values)
         {
-            return std::nullopt;
+            if (auto level = loglib::ResolveLevel(name, (*column.columns)[column.index].levelMapping);
+                level.has_value())
+            {
+                selectedLevels.insert(*level);
+            }
         }
-        return loglib::RowPredicate{
-            std::in_place_type<loglib::TextRowPredicate>, column, MakeStringMatcher(*rule.filterString, *rule.matchType)
-        };
+        expandedStorage.reserve(ranks->size());
+        for (std::size_t valueId = 0; valueId < ranks->size(); ++valueId)
+        {
+            if (selectedLevels.contains((*ranks)[valueId]))
+            {
+                expandedStorage.emplace_back(dictionary->Resolve(static_cast<loglib::EnumValueId>(valueId)));
+            }
+        }
+        // With no matching dictionary entry (a rule for Trace when the data has only Info/Warn) the selection is
+        // empty, which rejects every row until a later rebuild sees that level.
+        selectedViews.assign(expandedStorage.begin(), expandedStorage.end());
     }
+    else
+    {
+        selectedViews.assign(test.values.begin(), test.values.end());
     }
-    // Unreachable: switch is exhaustive with no default, so a
-    // new FilterCondition::Type triggers -Wswitch here.
-    return std::nullopt;
+    return loglib::RowPredicate{
+        std::in_place_type<loglib::EnumRowPredicate>,
+        column.index,
+        std::span<const std::string_view>(selectedViews),
+        dictionary
+    };
+}
+
+std::optional<loglib::RowPredicate> CompileTest(const loglib::TextCondition &test, const ResolvedColumn &column)
+{
+    // Reject empty needles for non-Exactly match kinds: an empty Contains / Wildcard / RegularExpression matches every
+    // row and would silently blank / paint the whole view. Exactly "" is genuinely useful (match empty column values),
+    // so allow it.
+    if (test.pattern.empty() && test.match != loglib::TextMatch::Exactly)
+    {
+        return std::nullopt;
+    }
+    return loglib::RowPredicate{
+        std::in_place_type<loglib::TextRowPredicate>,
+        column.index,
+        internal::MakeStringMatcher(test.pattern, test.match)
+    };
+}
+
+/** Builds the predicate of a condition whose column is already found. */
+std::optional<loglib::RowPredicate> CompileResolved(const loglib::FilterCondition &rule, const ResolvedColumn &column)
+{
+    return std::visit([&column](const auto &test) { return CompileTest(test, column); }, rule.test);
 }
 
 // NOLINTNEXTLINE(misc-no-recursion)
@@ -229,10 +193,9 @@ void CollectFilterProblems(
                 {
                     out.push_back("unknown column '" + n.condition.columnKeys.front() + "'");
                 }
-                if (n.condition.type == loglib::FilterCondition::Type::String && n.condition.filterString.has_value() &&
-                    n.condition.matchType.has_value())
+                if (const auto *text = std::get_if<loglib::TextCondition>(&n.condition.test))
                 {
-                    if (auto problem = StringPatternProblem(*n.condition.filterString, *n.condition.matchType))
+                    if (auto problem = internal::StringPatternProblem(text->pattern, text->match))
                     {
                         out.push_back(std::move(*problem));
                     }
@@ -296,7 +259,8 @@ std::optional<loglib::CompiledFilterExpression> CompileNode(
                 {
                     return std::nullopt;
                 }
-                auto predicate = CompileResolved(n.condition, *resolved, columns, table);
+                auto predicate =
+                    CompileResolved(n.condition, {.index = *resolved, .columns = &columns, .table = &table});
                 if (!predicate.has_value())
                 {
                     return std::nullopt;
@@ -439,7 +403,7 @@ std::optional<loglib::RowPredicate> CompileCondition(
     {
         return std::nullopt;
     }
-    return CompileResolved(condition, *column, columns, table);
+    return CompileResolved(condition, {.index = *column, .columns = &columns, .table = &table});
 }
 
 std::vector<std::string> FindFilterProblems(

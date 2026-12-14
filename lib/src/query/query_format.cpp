@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -236,6 +235,136 @@ enum class Precedence : std::uint8_t
 
 void AppendExpression(const FilterExpression &expr, Precedence parent, std::string &out);
 
+void AppendTest(const TextCondition &test, std::string &out)
+{
+    switch (test.match)
+    {
+    case TextMatch::Contains:
+        out.push_back(':');
+        out.append(FormatIdent(test.pattern));
+        break;
+    case TextMatch::Exactly:
+        out.push_back('=');
+        // Always quoted so the round-trip stays unambiguous vs. numeric / boolean = literals.
+        out.append(QuoteString(test.pattern));
+        break;
+    case TextMatch::RegularExpression:
+        out.push_back('~');
+        out.push_back('/');
+        for (const char ch : test.pattern)
+        {
+            if (ch == '/')
+            {
+                out.append("\\/");
+            }
+            else
+            {
+                out.push_back(ch);
+            }
+        }
+        out.push_back('/');
+        break;
+    case TextMatch::Wildcard:
+        out.push_back('%');
+        out.append(QuoteString(test.pattern));
+        break;
+    }
+}
+
+void AppendTest(const NumberCondition &test, std::string &out)
+{
+    // Single value -> =N; one-sided -> >=N / <=N; both sides -> IN [min..max].
+    if (test.min && test.max && *test.min == *test.max)
+    {
+        out.push_back('=');
+        out.append(FormatNumber(*test.min));
+    }
+    else if (test.min && test.max)
+    {
+        out.append(" IN [");
+        out.append(FormatNumber(*test.min));
+        out.append("..");
+        out.append(FormatNumber(*test.max));
+        out.push_back(']');
+    }
+    else if (test.min)
+    {
+        out.append(">=");
+        out.append(FormatNumber(*test.min));
+    }
+    else if (test.max)
+    {
+        out.append("<=");
+        out.append(FormatNumber(*test.max));
+    }
+    else
+    {
+        // No bounds -> inert. Debug placeholder only: the parser rejects an empty list.
+        out.append(" IN []");
+    }
+}
+
+void AppendTest(const TimeCondition &test, std::string &out)
+{
+    if (test.begin && test.end)
+    {
+        out.append(" IN [");
+        out.append(FormatTimestampMicros(*test.begin));
+        out.append("..");
+        out.append(FormatTimestampMicros(*test.end));
+        out.push_back(']');
+    }
+    else if (test.begin)
+    {
+        out.append(">=");
+        out.append(FormatTimestampMicros(*test.begin));
+    }
+    else if (test.end)
+    {
+        out.append("<=");
+        out.append(FormatTimestampMicros(*test.end));
+    }
+    else
+    {
+        out.append(" IN []");
+    }
+}
+
+void AppendTest(const BooleanCondition &test, std::string &out)
+{
+    // Collapse to =true / =false / IN [true, false].
+    if (test.includeTrue && test.includeFalse)
+    {
+        out.append(" IN [true, false]");
+    }
+    else if (test.includeTrue)
+    {
+        out.append("=true");
+    }
+    else if (test.includeFalse)
+    {
+        out.append("=false");
+    }
+    else
+    {
+        out.append(" IN []");
+    }
+}
+
+void AppendTest(const EnumerationCondition &test, std::string &out)
+{
+    out.append(" IN [");
+    for (std::size_t i = 0; i < test.values.size(); ++i)
+    {
+        if (i != 0)
+        {
+            out.append(", ");
+        }
+        out.append(FormatIdent(test.values[i]));
+    }
+    out.push_back(']');
+}
+
 /**
  * Emit one leaf. Barewords for common cases; quoted forms when the payload would collide with a keyword / operator /
  * number.
@@ -244,165 +373,7 @@ void AppendLeaf(const FilterCondition &rule, std::string &out)
 {
     const std::string columnText = rule.columnKeys.empty() ? std::string() : FormatIdent(rule.columnKeys.front());
     out.append(columnText);
-    switch (rule.type)
-    {
-    case FilterCondition::Type::String:
-    {
-        const FilterCondition::Match match = rule.matchType.value_or(FilterCondition::Match::Contains);
-        const std::string value = rule.filterString.value_or(std::string{});
-        switch (match)
-        {
-        case FilterCondition::Match::Contains:
-            out.push_back(':');
-            out.append(FormatIdent(value));
-            break;
-        case FilterCondition::Match::Exactly:
-            out.push_back('=');
-            // Always quoted so the round-trip stays unambiguous
-            // vs. numeric / boolean = literals.
-            out.append(QuoteString(value));
-            break;
-        case FilterCondition::Match::RegularExpression:
-            out.push_back('~');
-            out.push_back('/');
-            for (const char ch : value)
-            {
-                if (ch == '/')
-                {
-                    out.append("\\/");
-                }
-                else
-                {
-                    out.push_back(ch);
-                }
-            }
-            out.push_back('/');
-            break;
-        case FilterCondition::Match::Wildcard:
-            out.push_back('%');
-            out.append(QuoteString(value));
-            break;
-        }
-        break;
-    }
-    case FilterCondition::Type::Number:
-    {
-        // Single value -> =N; one-sided -> >=N / <=N;
-        // both sides -> IN [min..max].
-        const bool hasMin = rule.filterMinValue.has_value();
-        const bool hasMax = rule.filterMaxValue.has_value();
-        if (hasMin && hasMax && *rule.filterMinValue == *rule.filterMaxValue)
-        {
-            out.push_back('=');
-            out.append(FormatNumber(*rule.filterMinValue));
-        }
-        else if (hasMin && hasMax)
-        {
-            out.append(" IN [");
-            out.append(FormatNumber(*rule.filterMinValue));
-            out.append("..");
-            out.append(FormatNumber(*rule.filterMaxValue));
-            out.push_back(']');
-        }
-        else if (hasMin)
-        {
-            out.append(">=");
-            out.append(FormatNumber(*rule.filterMinValue));
-        }
-        else if (hasMax)
-        {
-            out.append("<=");
-            out.append(FormatNumber(*rule.filterMaxValue));
-        }
-        else
-        {
-            // No bounds -> inert. Debug placeholder only: the parser
-            // rejects an empty list.
-            out.append(" IN []");
-        }
-        break;
-    }
-    case FilterCondition::Type::Time:
-    {
-        const bool hasBegin = rule.filterBegin.has_value();
-        const bool hasEnd = rule.filterEnd.has_value();
-        if (hasBegin && hasEnd)
-        {
-            out.append(" IN [");
-            out.append(FormatTimestampMicros(*rule.filterBegin));
-            out.append("..");
-            out.append(FormatTimestampMicros(*rule.filterEnd));
-            out.push_back(']');
-        }
-        else if (hasBegin)
-        {
-            out.append(">=");
-            out.append(FormatTimestampMicros(*rule.filterBegin));
-        }
-        else if (hasEnd)
-        {
-            out.append("<=");
-            out.append(FormatTimestampMicros(*rule.filterEnd));
-        }
-        else
-        {
-            out.append(" IN []");
-        }
-        break;
-    }
-    case FilterCondition::Type::Boolean:
-    {
-        // Collapse to =true / =false / IN [true, false].
-        bool hasTrue = false;
-        bool hasFalse = false;
-        for (const std::string &v : rule.filterValues)
-        {
-            std::string lower;
-            lower.reserve(v.size());
-            for (const char ch : v)
-            {
-                lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
-            }
-            if (lower == "true")
-            {
-                hasTrue = true;
-            }
-            else if (lower == "false")
-            {
-                hasFalse = true;
-            }
-        }
-        if (hasTrue && hasFalse)
-        {
-            out.append(" IN [true, false]");
-        }
-        else if (hasTrue)
-        {
-            out.append("=true");
-        }
-        else if (hasFalse)
-        {
-            out.append("=false");
-        }
-        else
-        {
-            out.append(" IN []");
-        }
-        break;
-    }
-    case FilterCondition::Type::Enumeration:
-        out.append(" IN [");
-        for (std::size_t i = 0; i < rule.filterValues.size(); ++i)
-        {
-            if (i != 0)
-            {
-                out.append(", ");
-            }
-            out.append(FormatIdent(rule.filterValues[i]));
-        }
-        out.push_back(']');
-        break;
-    }
+    std::visit([&out](const auto &test) { AppendTest(test, out); }, rule.test);
 }
 
 // AppendAnd / AppendOr / AppendNot / AppendExpression form

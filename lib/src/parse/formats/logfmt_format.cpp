@@ -458,6 +458,9 @@ static_assert(internal::LineDecoder<LogfmtLineDecoder>, "LogfmtLineDecoder must 
 
 } // namespace
 
+namespace internal
+{
+
 bool LooksLikeLogfmt(std::string_view sniffBuffer)
 {
     // Callers cap sniffBuffer at PROBE_BYTES_BUDGET, so the
@@ -475,6 +478,8 @@ bool LooksLikeLogfmt(std::string_view sniffBuffer)
     }
     return false;
 }
+
+} // namespace internal
 
 void internal::ParseLogfmtStream(
     BytesProducer &producer,

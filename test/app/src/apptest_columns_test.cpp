@@ -46,7 +46,6 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
-#include <loglib/input/rotation_siblings.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -1150,9 +1149,8 @@ private slots:
         QVERIFY2(tooltip.contains(QStringLiteral("type: Any (mixed values)")), qPrintable(tooltip));
 
         loglib::FilterCondition savedFilter;
-        savedFilter.type = loglib::FilterCondition::Type::Number;
+        savedFilter.test = loglib::NumberCondition{.min = 0.0};
         savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
-        savedFilter.filterMinValue = 0.0;
 
         mWindow->statusBar()->clearMessage();
         QVERIFY(
@@ -1249,7 +1247,7 @@ private slots:
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QString, QStringLiteral("info")),
-                Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Exactly))
+                Q_ARG(int, static_cast<int>(loglib::TextMatch::Exactly))
             ),
             "FilterSubmitted slot must be invocable via meta-object"
         );
@@ -1271,10 +1269,8 @@ private slots:
         // Stage 2: replay the saved string filter against the now-enum
         // column. The type-mismatch guard must drop the active rule.
         loglib::FilterCondition savedFilter;
-        savedFilter.type = loglib::FilterCondition::Type::String;
+        savedFilter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "info"};
         savedFilter.columnKeys = mWindow->Model()->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-        savedFilter.filterString = std::string("info");
-        savedFilter.matchType = loglib::FilterCondition::Match::Exactly;
 
         mWindow->statusBar()->clearMessage();
         // `AddFilter` is private; invoke via the meta-object system.
@@ -1638,7 +1634,7 @@ private slots:
     // (`"Info"`, ...), but the demoted column carries raw bytes --
     // `LogModel::AppendBatch` snapshots the level -> raw-bytes
     // mapping pre-demote and `MainWindow`'s `Demoted` handler
-    // rewrites `filterValues` to the raw bytes.
+    // rewrites the selection to the raw bytes.
     void TestLevelFilterTranslatesOnDemoteToString()
     {
         auto *model = mWindow->findChild<LogModel *>();
@@ -2102,7 +2098,7 @@ private slots:
                 Q_ARG(QString, msgFilter),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("m1")),
-                Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
             ),
             "FilterSubmitted slot must be invocable via meta-object"
         );
@@ -2354,17 +2350,9 @@ private slots:
         const std::vector<std::string> levelKeys = configuration.columns[static_cast<size_t>(levelCol)].keys;
         loglib::FilterExpression::And andRoot;
         loglib::FilterExpression leafExpr;
-        leafExpr.node = loglib::FilterExpression::Leaf{loglib::FilterCondition{
-            .type = loglib::FilterCondition::Type::Enumeration,
-            .columnKeys = levelKeys,
-            .matchType = std::nullopt,
-            .filterString = std::nullopt,
-            .filterBegin = std::nullopt,
-            .filterEnd = std::nullopt,
-            .filterMinValue = std::nullopt,
-            .filterMaxValue = std::nullopt,
-            .filterValues = {"info"},
-        }};
+        leafExpr.node = loglib::FilterExpression::Leaf{
+            loglib::FilterCondition{.columnKeys = levelKeys, .test = loglib::EnumerationCondition{.values = {"info"}}},
+        };
         andRoot.children.push_back(std::move(leafExpr));
         configuration.view.expression.node = std::move(andRoot);
 
@@ -2495,9 +2483,7 @@ private slots:
         rule.name = "hl-category-info";
         rule.enabled = true;
         rule.condition.columnKeys = {"category"};
-        rule.condition.type = loglib::FilterCondition::Type::String;
-        rule.condition.matchType = loglib::FilterCondition::Match::Contains;
-        rule.condition.filterString = "info";
+        rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "info"};
         rule.style.backgroundIndex = 1;
         highlights->SetRules({rule}, model->Layout().Columns(), &model->Table());
 
@@ -2866,20 +2852,16 @@ private slots:
         andChildren.push_back(
             loglib::MakeLeaf(
                 loglib::FilterCondition{
-                    .type = loglib::FilterCondition::Type::String,
                     .columnKeys = levelKeys,
-                    .matchType = loglib::FilterCondition::Match::Contains,
-                    .filterString = std::string("info"),
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "info"},
                 }
             )
         );
         andChildren.push_back(
             loglib::MakeLeaf(
                 loglib::FilterCondition{
-                    .type = loglib::FilterCondition::Type::String,
                     .columnKeys = msgKeys,
-                    .matchType = loglib::FilterCondition::Match::Contains,
-                    .filterString = std::string("m1"),
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );
@@ -2893,8 +2875,8 @@ private slots:
         const auto findEnumStringLeaf = [&levelKeys](const loglib::FilterExpression &expression) {
             const auto leaves = AllLeavesOf(expression);
             return std::ranges::any_of(leaves, [&levelKeys](const loglib::FilterCondition &rule) {
-                return rule.type == loglib::FilterCondition::Type::String && rule.columnKeys == levelKeys &&
-                       rule.filterString.has_value() && *rule.filterString == "info";
+                const auto *text = std::get_if<loglib::TextCondition>(&rule.test);
+                return text != nullptr && rule.columnKeys == levelKeys && text->pattern == "info";
             });
         };
         QVERIFY2(
@@ -3072,7 +3054,7 @@ private slots:
             Q_ARG(QString, QStringLiteral("hf-rename")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, needle),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
@@ -3115,7 +3097,7 @@ private slots:
             Q_ARG(QString, QStringLiteral("hf-visibility")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m4")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");
@@ -4498,10 +4480,8 @@ private slots:
         QVERIFY(label->isHidden());
 
         loglib::FilterCondition leaf;
-        leaf.type = loglib::FilterCondition::Type::String;
+        leaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "x"};
         leaf.columnKeys = {"no_such_column"};
-        leaf.matchType = loglib::FilterCondition::Match::Contains;
-        leaf.filterString = "x";
         mWindow->CommitAdvancedFilterForTest(WireLeavesAsExpression({leaf}));
         QVERIFY(!label->isHidden());
         QVERIFY(label->text().contains(QStringLiteral("no_such_column")));
@@ -4946,7 +4926,7 @@ private slots:
         QVERIFY2(!placeholder->isHidden(), "placeholder must not be explicitly hidden when the picker is empty");
     }
 
-    // A saved enum filter with empty `filterValues` is "hide everything";
+    // A saved enum filter with no values is "hide everything";
     // drop it at AddFilter time rather than opening a doomed editor.
     void TestSavedEmptyEnumFilterIsDropped()
     {
@@ -4987,7 +4967,7 @@ private slots:
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
 
         loglib::FilterCondition savedFilter;
-        savedFilter.type = loglib::FilterCondition::Type::Enumeration;
+        savedFilter.test = loglib::EnumerationCondition{};
         savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
 
         mWindow->statusBar()->clearMessage();
@@ -5125,10 +5105,8 @@ private slots:
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Boolean);
 
         loglib::FilterCondition savedFilter;
-        savedFilter.type = loglib::FilterCondition::Type::String;
+        savedFilter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "true"};
         savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
-        savedFilter.filterString = "true";
-        savedFilter.matchType = loglib::FilterCondition::Match::Exactly;
 
         mWindow->statusBar()->clearMessage();
         const QString filterId = QStringLiteral("saved-string-on-bool");
@@ -5202,10 +5180,8 @@ private slots:
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(valueCol)].type, loglib::ColumnType::Integer);
 
         loglib::FilterCondition savedFilter;
-        savedFilter.type = loglib::FilterCondition::Type::String;
+        savedFilter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "42"};
         savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(valueCol)].keys;
-        savedFilter.filterString = "42";
-        savedFilter.matchType = loglib::FilterCondition::Match::Exactly;
 
         mWindow->statusBar()->clearMessage();
         const QString filterId = QStringLiteral("saved-string-on-numeric");
