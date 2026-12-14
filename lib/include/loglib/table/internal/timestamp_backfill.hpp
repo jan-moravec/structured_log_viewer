@@ -23,10 +23,10 @@ namespace loglib::internal
 /**
  * @brief Converts the text of one time column into timestamps, in place.
  *
- * The column must have type Type::Time. keyIds are the ids of its keys, in the order of the column, and INVALID_KEY_ID
- * for a key that no row has. Pass a sub-span of the rows to convert only a slice, for example the rows of a streamed
- * batch. Text without an offset is read in timeZone, and a format without a year takes it from referenceTime. A value
- * that does not parse stays as it is, which is not an error.
+ * The column must have type Type::Time. keyIds are the ids of its keys, in the order of the column, with INVALID_KEY_ID
+ * for a key that is not interned yet. Pass a sub-span of the rows to convert only a slice, for example the rows of a
+ * streamed batch. Text without an offset is read in timeZone, and a format without a year takes it from referenceTime.
+ * A value that does not parse stays as it is, which is not an error.
  */
 void BackfillTimestampColumn(
     std::span<const KeyId> keyIds,

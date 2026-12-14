@@ -1031,7 +1031,7 @@ struct FileAndTwoStreams
         auto fileSource = std::make_unique<FileLineSource>(file.GetFilePath());
         FileLineSource &fileRef = *fileSource;
         table.AddSource(std::move(fileSource));
-        const KeyId valueKey = table.Keys().GetOrInsert(std::string("value"));
+        const KeyId valueKey = table.Keys().GetOrInsert("value");
 
         RowBatch fileBatch;
         fileBatch.newKeys.emplace_back("value");
@@ -1111,7 +1111,7 @@ TEST_CASE("LogTable::EvictPrefixRows trims only the stream that owns the evicted
 
 TEST_CASE("LogTable::LockStreamsForReading locks every stream source", "[log_table]")
 {
-    FileAndTwoStreams fixture;
+    const FileAndTwoStreams fixture;
 
     std::atomic<int> appended{0};
     std::vector<std::thread> writers;

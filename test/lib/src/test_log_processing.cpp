@@ -48,6 +48,7 @@ void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
         if (column.type == ColumnType::Time)
         {
             std::vector<KeyId> keyIds;
+            keyIds.reserve(column.keys.size());
             for (const std::string &key : column.keys)
             {
                 keyIds.push_back(logData.Keys().Find(key));

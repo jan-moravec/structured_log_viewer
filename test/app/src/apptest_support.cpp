@@ -228,9 +228,8 @@ void AppTestBase::AssertTimestampFixture(StreamingRun &run, qint64 expectedFirst
     QVERIFY(static_cast<size_t>(tsCol) < columns.size());
     QCOMPARE(columns[static_cast<size_t>(tsCol)].type, loglib::ColumnType::Time);
 
-    // The table rounds to milliseconds before formatting, so the
-    // date library always emits a `.fff` fractional suffix even with the
-    // `%F %H:%M:%S` printFormat — accept the optional fraction here.
+    // The table rounds to milliseconds before formatting, so the default print format always writes three digits of a
+    // second. The fraction is optional here.
     const QRegularExpression dateTimeRe(QStringLiteral("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?$"));
     for (int row = 0; row < rowCount; ++row)
     {

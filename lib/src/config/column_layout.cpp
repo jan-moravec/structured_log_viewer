@@ -124,7 +124,7 @@ void ColumnLayout::AppendKeys(const std::vector<std::string> &newKeys)
                     .keys = {key},
                     .printFormat = DEFAULT_PRINT_FORMAT,
                     .type = ColumnType::Any,
-                    .parseFormats = {}
+                    .parseFormats = {},
                 }
             );
         }
