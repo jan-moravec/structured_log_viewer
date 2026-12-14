@@ -38,6 +38,9 @@ constexpr std::size_t INTEGER_TEXT_CAPACITY = 24;
 /** Room for a double in fixed notation with up to 99 digits after the point. Longer text uses the general formatter. */
 constexpr std::size_t FIXED_DOUBLE_TEXT_CAPACITY = 400;
 
+/** DEFAULT_PRINT_FORMAT with its length known at compile time, for the comparison that every integer cell makes. */
+constexpr std::string_view PLAIN_PRINT_FORMAT = DEFAULT_PRINT_FORMAT;
+
 /** The number of digits after the point when a print format is a fixed-precision one such as {:.2f}. */
 std::optional<int> FixedPrecisionOf(std::string_view format) noexcept
 {
@@ -98,7 +101,7 @@ void AppendFormattedValue(
             }
             else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t>)
             {
-                if (format == DEFAULT_PRINT_FORMAT)
+                if (format == PLAIN_PRINT_FORMAT)
                 {
                     std::array<char, INTEGER_TEXT_CAPACITY> digits{};
                     const auto result = std::to_chars(digits.data(), digits.data() + digits.size(), arg);
@@ -149,14 +152,6 @@ void AppendFormattedValue(
         },
         value
     );
-}
-
-/** The text that AppendFormattedValue appends to an empty string. */
-std::string FormatLogValue(const TimeZoneContext &zone, const std::string &format, const LogValue &value)
-{
-    std::string text;
-    AppendFormattedValue(text, zone, format, value);
-    return text;
 }
 
 } // namespace
@@ -654,67 +649,69 @@ size_t LogTable::ColumnCount() const
     return mLayout.Columns().size();
 }
 
-std::optional<LogTable::PresentCell> LogTable::FindPresentCell(
-    size_t row, size_t column, size_t firstKey
-) const noexcept
+template <typename Accept>
+void LogTable::VisitPresentCells(
+    size_t row, size_t column, Accept &&accept
+) const noexcept(std::is_nothrow_invocable_v<Accept &, const LogLine &, KeyId, const CompactLogValue &>)
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
-        return std::nullopt;
+        return;
     }
     const LogLine &line = mData.Lines()[row];
-    const std::vector<KeyId> &keys = mColumnKeyIds[column];
-    for (size_t index = firstKey; index < keys.size(); ++index)
+    for (const KeyId key : mColumnKeyIds[column])
     {
-        const KeyId key = keys[index];
         if (key == INVALID_KEY_ID)
         {
             continue;
         }
         const CompactLogValue *slot = line.FindCompact(key);
-        if (slot != nullptr && slot->tag != CompactTag::Monostate)
+        if (slot != nullptr && slot->tag != CompactTag::Monostate && accept(line, key, *slot))
         {
-            return PresentCell{.line = &line, .key = key, .slot = slot, .nextKey = index + 1};
+            return;
         }
     }
-    return std::nullopt;
 }
 
 LogValue LogTable::ValueAt(size_t row, size_t column) const
 {
-    for (auto cell = FindPresentCell(row, column); cell; cell = FindPresentCell(row, column, cell->nextKey))
-    {
-        LogValue value = cell->slot->ToLogValue(cell->line->Source(), cell->line->LineId(), cell->key);
-        if (!std::holds_alternative<std::monostate>(value))
-        {
-            return value;
-        }
-    }
-    return std::monostate{};
+    LogValue value{std::monostate{}};
+    VisitPresentCells(row, column, [&value](const LogLine &line, KeyId key, const CompactLogValue &slot) {
+        value = slot.ToLogValue(line.Source(), line.LineId(), key);
+        return !std::holds_alternative<std::monostate>(value);
+    });
+    return value;
 }
 
 const CompactLogValue *LogTable::FindCell(size_t row, size_t column) const noexcept
 {
-    const auto cell = FindPresentCell(row, column);
-    return cell ? cell->slot : nullptr;
+    const CompactLogValue *cell = nullptr;
+    VisitPresentCells(row, column, [&cell](const LogLine &, KeyId, const CompactLogValue &slot) noexcept {
+        cell = &slot;
+        return true;
+    });
+    return cell;
 }
 
 std::string LogTable::FormattedValueAt(size_t row, size_t column) const
 {
-    const LogValue value = ValueAt(row, column);
-    if (std::holds_alternative<std::monostate>(value))
-    {
-        return {};
-    }
-    return FormatLogValue(mTimeSettings.displayZone, mLayout.Columns().at(column).printFormat, value);
+    std::string text;
+    VisitPresentCells(row, column, [&](const LogLine &line, KeyId key, const CompactLogValue &slot) {
+        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), key);
+        if (std::holds_alternative<std::monostate>(value))
+        {
+            return false;
+        }
+        AppendFormattedValue(text, mTimeSettings.displayZone, mLayout.Columns().at(column).printFormat, value);
+        return true;
+    });
+    return text;
 }
 
 std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer) const
 {
-    for (auto cell = FindPresentCell(row, column); cell; cell = FindPresentCell(row, column, cell->nextKey))
-    {
-        const LogLine &line = *cell->line;
-        const CompactLogValue &slot = *cell->slot;
+    std::string_view text;
+    VisitPresentCells(row, column, [&](const LogLine &line, KeyId key, const CompactLogValue &slot) {
         if (slot.tag == CompactTag::Slice || slot.tag == CompactTag::OwnedString)
         {
             const std::optional<std::string_view> bytes = line.PeekStringView(slot);
@@ -722,33 +719,36 @@ std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer
             {
                 if (!bytes.has_value())
                 {
-                    continue;
+                    return false;
                 }
-                return *bytes;
+                text = *bytes;
+                return true;
             }
             // An owned string without a source reads as an empty cell, as ValueAt gives it.
-            if (!bytes.has_value())
+            if (bytes.has_value())
             {
-                return {};
+                // Stream bytes can be evicted later, so the caller gets a copy in its own buffer.
+                buffer.assign(*bytes);
+                text = buffer;
             }
-            // Stream bytes can be evicted later, so the caller gets a copy in its own buffer.
-            buffer.assign(*bytes);
-            return buffer;
+            return true;
         }
-        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), cell->key);
+        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), key);
         if (std::holds_alternative<std::monostate>(value))
         {
-            continue;
+            return false;
         }
         if (const auto *sv = std::get_if<std::string_view>(&value); sv != nullptr)
         {
-            return *sv;
+            text = *sv;
+            return true;
         }
         buffer.clear();
         AppendFormattedValue(buffer, mTimeSettings.displayZone, mLayout.Columns()[column].printFormat, value);
-        return buffer;
-    }
-    return {};
+        text = buffer;
+        return true;
+    });
+    return text;
 }
 
 size_t LogTable::RowCount() const
@@ -888,14 +888,16 @@ void LogTable::SetEnumValueCap(uint16_t cap) noexcept
 
 std::optional<EnumValueId> LogTable::EnumValueIdAt(size_t row, size_t column) const noexcept
 {
-    for (auto cell = FindPresentCell(row, column); cell; cell = FindPresentCell(row, column, cell->nextKey))
-    {
-        if (cell->slot->tag == CompactTag::DictRef)
+    std::optional<EnumValueId> id;
+    VisitPresentCells(row, column, [&id](const LogLine &, KeyId, const CompactLogValue &slot) noexcept {
+        if (slot.tag != CompactTag::DictRef)
         {
-            return static_cast<EnumValueId>(static_cast<uint16_t>(cell->slot->payload));
+            return false;
         }
-    }
-    return std::nullopt;
+        id = static_cast<EnumValueId>(static_cast<uint16_t>(slot.payload));
+        return true;
+    });
+    return id;
 }
 
 LogTable::EnumColumnLookup LogTable::ResolveEnumColumn(size_t columnIndex) const noexcept

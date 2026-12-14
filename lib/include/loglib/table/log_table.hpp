@@ -29,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -463,26 +464,18 @@ private:
     /** @brief The index of the column of each key, in the order of the keys. Keys without a column are left out. */
     [[nodiscard]] std::vector<size_t> FindColumnIndicesByKeys(std::span<const KeyId> keys) const;
 
-    /** @brief A cell of a column that holds a value, and where the search for the next one of the same column goes on.
-     */
-    struct PresentCell
-    {
-        const LogLine *line = nullptr;
-        KeyId key = INVALID_KEY_ID;
-        const CompactLogValue *slot = nullptr;
-        size_t nextKey = 0;
-    };
-
     /**
-     * @brief The first cell of a row that holds a value under one of the keys of a column, in key order, or nullopt. It
-     * is also nullopt if the row or column does not exist.
+     * @brief Calls accept with the line, the key id and the cell for each cell of a row that holds a value under one of
+     * the keys of a column, in key order, until accept returns true. It calls nothing if the row or column does not
+     * exist.
      *
-     * A column with several keys can have more than one such cell. An accessor that cannot use a cell passes its
-     * nextKey as firstKey to get the following one.
+     * Every cell accessor is built on it. It is a template, and hands the cell to the caller instead of returning it,
+     * so that it inlines into the accessors, which filters and sorts call once per row.
      */
-    [[nodiscard]] std::optional<PresentCell> FindPresentCell(
-        size_t row, size_t column, size_t firstKey = 0
-    ) const noexcept;
+    template <typename Accept>
+    void VisitPresentCells(
+        size_t row, size_t column, Accept &&accept
+    ) const noexcept(std::is_nothrow_invocable_v<Accept &, const LogLine &, KeyId, const CompactLogValue &>);
 
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);
