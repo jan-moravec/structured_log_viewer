@@ -883,22 +883,7 @@ const EnumDictionaryRegistry &LogTable::EnumDictionaries() const noexcept
 
 void LogTable::SetEnumValueCap(uint16_t cap) noexcept
 {
-    mInference->SetLimits(cap, mInference->ValueMaxLen());
-}
-
-uint16_t LogTable::EnumValueCap() const noexcept
-{
-    return mInference->ValueCap();
-}
-
-void LogTable::SetEnumValueMaxLen(uint32_t maxLen) noexcept
-{
-    mInference->SetLimits(mInference->ValueCap(), maxLen);
-}
-
-uint32_t LogTable::EnumValueMaxLen() const noexcept
-{
-    return mInference->ValueMaxLen();
+    mInference->SetValueCap(cap);
 }
 
 std::optional<EnumValueId> LogTable::EnumValueIdAt(size_t row, size_t column) const noexcept

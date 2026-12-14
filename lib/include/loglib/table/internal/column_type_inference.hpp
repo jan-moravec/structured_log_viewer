@@ -70,15 +70,10 @@ inline constexpr size_t LEVEL_DICT_TOLERANCE_RATIO = 4;
 struct ColumnEvidence
 {
     // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
-    /** @brief The distinct values seen so far, in insertion order, up to the cap. */
-    std::vector<std::string> values;
-    /**
-     * @brief Fast membership test for values. It hashes transparently so a string_view can be looked up without making
-     * a string.
-     */
+    /** @brief The distinct values seen so far, up to the cap. It hashes transparently, so a string_view can be looked
+     * up without making a string. */
     std::unordered_set<std::string, TransparentStringHash, TransparentStringEqual> seen;
     uint32_t valueMaxLen = 0;
-    uint16_t size = 0;
     uint16_t cap = DEFAULT_ENUM_VALUE_CAP;
     size_t rowsObserved = 0;
     size_t presenceCount = 0;
@@ -94,7 +89,6 @@ struct ColumnEvidence
     ColumnEvidence(uint16_t capValue, uint32_t valueMaxLenValue) noexcept
         : valueMaxLen(valueMaxLenValue), cap(capValue)
     {
-        values.reserve(capValue);
         seen.reserve(capValue);
     }
 
@@ -207,15 +201,12 @@ public:
 
     ~ColumnTypeInference() = default;
 
-    /** @brief Drops all evidence, decisions, health counts, the level cache and unreported problems. The limits stay,
-     * and the dictionaries go with the LogData. */
+    /** @brief Drops all evidence, decisions, health counts, the level cache and unreported problems. The value cap
+     * stays, and the dictionaries go with the LogData. */
     void Reset();
 
-    /** @brief Sets the limits of an enumeration. The cap is clamped to 1 through MAX_ENUM_VALUES. A value length of
-     * zero means no limit. */
-    void SetLimits(uint16_t valueCap, uint32_t valueMaxLen) noexcept;
-    [[nodiscard]] uint16_t ValueCap() const noexcept;
-    [[nodiscard]] uint32_t ValueMaxLen() const noexcept;
+    /** @brief Sets how many distinct values an enumeration may hold, clamped to 1 through MAX_ENUM_VALUES. */
+    void SetValueCap(uint16_t valueCap) noexcept;
 
     /**
      * @brief Takes in the rows added from firstNewRow on.
@@ -323,7 +314,6 @@ private:
     ) const;
 
     uint16_t mValueCap = DEFAULT_ENUM_VALUE_CAP;
-    uint32_t mValueMaxLen = MAX_ENUM_CANDIDATE_LEN;
     std::unordered_map<KeyId, ColumnEvidence> mEvidence;
     /** @brief The canonical keys of the columns whose type detection is settled. Only matters while their type is Any.
      */

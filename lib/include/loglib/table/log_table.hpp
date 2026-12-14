@@ -315,18 +315,6 @@ public:
      */
     void SetEnumValueCap(uint16_t cap) noexcept;
 
-    /** @brief The cap that new enumeration dictionaries get, as set by SetEnumValueCap. */
-    [[nodiscard]] uint16_t EnumValueCap() const noexcept;
-
-    /**
-     * @brief Sets the longest value that still looks like an enumeration value. Zero turns the limit off. Longer
-     * values count against the column's health. For tests and tuning.
-     */
-    void SetEnumValueMaxLen(uint32_t maxLen) noexcept;
-
-    /** @brief The longest value that still looks like an enumeration value, as set by SetEnumValueMaxLen. */
-    [[nodiscard]] uint32_t EnumValueMaxLen() const noexcept;
-
     /**
      * @brief The enumeration value id of a cell, or nullopt if the cell is not a DictRef. Lets filters compare ids
      * instead of text.
