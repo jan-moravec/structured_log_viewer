@@ -54,8 +54,8 @@ namespace
 struct ResolvedColumn
 {
     std::size_t index;
-    const std::vector<loglib::Column> &columns;
-    const loglib::LogTable &table;
+    const std::vector<loglib::Column> *columns;
+    const loglib::LogTable *table;
 };
 
 std::optional<loglib::RowPredicate> CompileTest(const loglib::TimeCondition &test, const ResolvedColumn &column)
@@ -105,17 +105,17 @@ std::optional<loglib::RowPredicate> CompileTest(const loglib::EnumerationConditi
     {
         return std::nullopt;
     }
-    const loglib::EnumDictionary *dictionary = column.table.ResolveEnumColumn(column.index).dictionary;
+    const loglib::EnumDictionary *dictionary = column.table->ResolveEnumColumn(column.index).dictionary;
     // Level columns store canonical names ("Info", ...); expand via LevelRankCache so a rule saved as Info matches
     // INFO, warning, or any levelMapping alias. EnumRowPredicate deep-copies the views before these scaffolding
     // vectors go out of scope.
     std::vector<std::string> expandedStorage;
     std::vector<std::string_view> selectedViews;
     const bool isLevelColumn =
-        column.index < column.columns.size() && column.columns[column.index].type == loglib::ColumnType::Level;
+        column.index < column.columns->size() && (*column.columns)[column.index].type == loglib::ColumnType::Level;
     if (isLevelColumn)
     {
-        const std::vector<loglib::LogLevel> *ranks = column.table.LevelRankCache(column.index);
+        const std::vector<loglib::LogLevel> *ranks = column.table->LevelRankCache(column.index);
         if (ranks == nullptr || dictionary == nullptr)
         {
             // Column not promoted yet; rebuild on next Grew.
@@ -125,7 +125,8 @@ std::optional<loglib::RowPredicate> CompileTest(const loglib::EnumerationConditi
         selectedLevels.reserve(test.values.size());
         for (const std::string &name : test.values)
         {
-            if (auto level = loglib::ResolveLevel(name, column.columns[column.index].levelMapping); level.has_value())
+            if (auto level = loglib::ResolveLevel(name, (*column.columns)[column.index].levelMapping);
+                level.has_value())
             {
                 selectedLevels.insert(*level);
             }
@@ -258,7 +259,8 @@ std::optional<loglib::CompiledFilterExpression> CompileNode(
                 {
                     return std::nullopt;
                 }
-                auto predicate = CompileResolved(n.condition, {.index = *resolved, .columns = columns, .table = table});
+                auto predicate =
+                    CompileResolved(n.condition, {.index = *resolved, .columns = &columns, .table = &table});
                 if (!predicate.has_value())
                 {
                     return std::nullopt;
@@ -401,7 +403,7 @@ std::optional<loglib::RowPredicate> CompileCondition(
     {
         return std::nullopt;
     }
-    return CompileResolved(condition, {.index = *column, .columns = columns, .table = table});
+    return CompileResolved(condition, {.index = *column, .columns = &columns, .table = &table});
 }
 
 std::vector<std::string> FindFilterProblems(

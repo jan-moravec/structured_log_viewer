@@ -466,12 +466,12 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
             missing = FilterValidationReason::MissingNumericRange;
         }
     }
-    else if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test))
+    else if (
+        const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test);
+        boolean != nullptr && !boolean->includeTrue && !boolean->includeFalse
+    )
     {
-        if (!boolean->includeTrue && !boolean->includeFalse)
-        {
-            missing = FilterValidationReason::MissingBooleanSelection;
-        }
+        missing = FilterValidationReason::MissingBooleanSelection;
     }
     if (missing.has_value())
     {
@@ -10963,7 +10963,7 @@ void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString
 
     const loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
-        .test = loglib::TextCondition{.match = match, .pattern = filterString.toStdString()}
+        .test = loglib::TextCondition{.match = match, .pattern = filterString.toStdString()},
     };
 
     AddLogFilter(filterID, filter);
@@ -11010,7 +11010,7 @@ void MainWindow::FilterTimeStampSubmitted(
 
     const loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
-        .test = loglib::TimeCondition{.begin = beginTimeStamp, .end = endTimeStamp}
+        .test = loglib::TimeCondition{.begin = beginTimeStamp, .end = endTimeStamp},
     };
 
     AddLogFilter(filterID, filter);
@@ -11067,7 +11067,7 @@ void MainWindow::FilterNumericRangeSubmitted(
 
     const loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
-        .test = loglib::NumberCondition{.min = minValue, .max = maxValue}
+        .test = loglib::NumberCondition{.min = minValue, .max = maxValue},
     };
 
     AddLogFilter(filterID, filter);
@@ -11089,7 +11089,7 @@ void MainWindow::FilterBooleanSubmitted(const QString &filterID, int row, bool i
 
     const loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
-        .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse}
+        .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse},
     };
 
     AddLogFilter(filterID, filter);

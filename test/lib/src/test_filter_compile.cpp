@@ -40,7 +40,8 @@ using Leaf = loglib::FilterCondition;
 [[nodiscard]] Leaf MakeStringLeaf(std::string key, loglib::TextMatch match, std::string needle)
 {
     return {
-        .columnKeys = {std::move(key)}, .test = loglib::TextCondition{.match = match, .pattern = std::move(needle)}
+        .columnKeys = {std::move(key)},
+        .test = loglib::TextCondition{.match = match, .pattern = std::move(needle)},
     };
 }
 
@@ -58,7 +59,7 @@ using Leaf = loglib::FilterCondition;
 {
     return {
         .columnKeys = {std::move(key)},
-        .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse}
+        .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse},
     };
 }
 

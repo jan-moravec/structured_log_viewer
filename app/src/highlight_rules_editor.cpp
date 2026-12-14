@@ -863,12 +863,12 @@ QString HighlightRulesEditor::ValidateRule(const loglib::HighlightRule &rule) co
             return tr("Time rules need begin or end bounds (edit via config file in v1).");
         }
     }
-    else if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&rule.condition.test))
+    else if (
+        const auto *selection = std::get_if<loglib::EnumerationCondition>(&rule.condition.test);
+        selection != nullptr && selection->values.empty()
+    )
     {
-        if (selection->values.empty())
-        {
-            return tr("Enumeration rules need at least one value (edit via config file in v1).");
-        }
+        return tr("Enumeration rules need at least one value (edit via config file in v1).");
     }
     return {};
 }
@@ -987,7 +987,7 @@ void HighlightRulesEditor::GatherForm()
     case RuleKind::Text:
         rule.condition.test = loglib::TextCondition{
             .match = static_cast<loglib::TextMatch>(mStringMatchCombo->currentIndex()),
-            .pattern = mStringNeedleEdit->text().toStdString()
+            .pattern = mStringNeedleEdit->text().toStdString(),
         };
         break;
     case RuleKind::Number:
@@ -1006,7 +1006,8 @@ void HighlightRulesEditor::GatherForm()
     }
     case RuleKind::Boolean:
         rule.condition.test = loglib::BooleanCondition{
-            .includeTrue = mBoolIncludeTrue->isChecked(), .includeFalse = mBoolIncludeFalse->isChecked()
+            .includeTrue = mBoolIncludeTrue->isChecked(),
+            .includeFalse = mBoolIncludeFalse->isChecked(),
         };
         break;
     case RuleKind::Time:

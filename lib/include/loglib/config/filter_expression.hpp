@@ -26,7 +26,7 @@ enum class TextMatch
     Exactly,
     Contains,
     RegularExpression,
-    Wildcard
+    Wildcard,
 };
 
 /** @brief Compares the text of a cell with a pattern. An empty pattern makes the condition do nothing, except for

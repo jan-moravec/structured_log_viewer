@@ -2835,7 +2835,7 @@ private slots:
         const loglib::FilterExpression bareLeaf = loglib::MakeLeaf(
             loglib::FilterCondition{
                 .columnKeys = msgKeys,
-                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
             }
         );
         mWindow->CommitAdvancedFilterForTest(bareLeaf);

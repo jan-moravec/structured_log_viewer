@@ -61,7 +61,7 @@ TimeColumnSpec MakeSpec(KeyIndex &keys, const std::vector<std::string> &keyNames
 struct PromotionState
 {
     std::vector<TimeColumnState> columns;
-    TimeZoneContext zone = TimeZoneContext{};
+    TimeZoneContext zone;
     std::chrono::system_clock::time_point now{std::chrono::seconds{Micros(2024, 6, 1, 0, 0, 0) / MICROS_PER_SECOND}};
     TimestampParseScratch scratch;
 

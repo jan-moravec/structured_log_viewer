@@ -829,7 +829,8 @@ TEST_CASE(
     // in microseconds sits ~146'000 years past the epoch, well
     // outside anything `gmtime` accepts.
     const FilterCondition rule{
-        .columnKeys = {"ts"}, .test = TimeCondition{.begin = std::numeric_limits<std::int64_t>::max() / 2, .end = {}}
+        .columnKeys = {"ts"},
+        .test = TimeCondition{.begin = std::numeric_limits<std::int64_t>::max() / 2, .end = {}},
     };
     source.node = FilterExpression::Leaf{rule};
 
@@ -1678,7 +1679,8 @@ TEST_CASE("FormatExpression: boolean leaf shapes", "[query_parser][pretty]")
         // configs.
         FilterExpression expr;
         const FilterCondition rule{
-            .columnKeys = {"succeeded"}, .test = BooleanCondition{.includeTrue = false, .includeFalse = false}
+            .columnKeys = {"succeeded"},
+            .test = BooleanCondition{.includeTrue = false, .includeFalse = false},
         };
         expr.node = FilterExpression::Leaf{rule};
         const std::string formatted = FormatExpression(expr);

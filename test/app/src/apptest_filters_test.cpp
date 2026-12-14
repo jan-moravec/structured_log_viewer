@@ -1998,7 +1998,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );
@@ -2006,7 +2006,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"},
                 }
             )
         );
@@ -2070,7 +2070,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );
@@ -2178,13 +2178,13 @@ private slots:
         loglib::FilterExpression leafM1 = loglib::MakeLeaf(
             loglib::FilterCondition{
                 .columnKeys = msgKeys,
-                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
             }
         );
         loglib::FilterExpression leafM2 = loglib::MakeLeaf(
             loglib::FilterCondition{
                 .columnKeys = msgKeys,
-                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"},
             }
         );
         std::vector<loglib::FilterExpression> orChildren;
@@ -2192,7 +2192,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m3"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m3"},
                 }
             )
         );
@@ -2200,7 +2200,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m4"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m4"},
                 }
             )
         );
@@ -2270,7 +2270,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"},
                 }
             )
         );
@@ -2278,7 +2278,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m3"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m3"},
                 }
             )
         );
@@ -2287,7 +2287,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );
@@ -2348,7 +2348,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );

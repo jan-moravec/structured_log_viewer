@@ -3915,7 +3915,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );

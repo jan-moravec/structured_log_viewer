@@ -94,7 +94,8 @@ namespace
     configuration.columns.push_back(hidden);
 
     const FilterCondition leaf{
-        .columnKeys = {"msg", "message"}, .test = TextCondition{.match = TextMatch::Contains, .pattern = "boot"}
+        .columnKeys = {"msg", "message"},
+        .test = TextCondition{.match = TextMatch::Contains, .pattern = "boot"},
     };
     configuration.view.expression = LeavesAsExpression({leaf});
     configuration.view.sort = Sort{.columnKeys = {"ts"}, .direction = loglib::SortDirection::Descending};
@@ -681,10 +682,12 @@ TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
 {
     const FilterCondition number{.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5, .max = 9.0}};
     const FilterCondition boolean{
-        .columnKeys = {"ok"}, .test = BooleanCondition{.includeTrue = true, .includeFalse = false}
+        .columnKeys = {"ok"},
+        .test = BooleanCondition{.includeTrue = true, .includeFalse = false},
     };
     const FilterCondition enumeration{
-        .columnKeys = {"level"}, .test = EnumerationCondition{.values = {"Warn", "Error"}}
+        .columnKeys = {"level"},
+        .test = EnumerationCondition{.values = {"Warn", "Error"}},
     };
 
     FilterExpression::Not negated;

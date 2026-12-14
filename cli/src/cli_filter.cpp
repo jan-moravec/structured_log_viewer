@@ -29,7 +29,8 @@ namespace
 [[nodiscard]] Failure FilterSyntaxFailure(std::string_view query, const loglib::ValidationError &error)
 {
     Failure failure{
-        .code = ExitCode::Usage, .text = FormatFilterParseDiagnostic(query, error.offset.value_or(0), error.message)
+        .code = ExitCode::Usage,
+        .text = FormatFilterParseDiagnostic(query, error.offset.value_or(0), error.message),
     };
     failure.text.push_back('\n');
     return failure;
@@ -183,7 +184,8 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
             return std::unexpected(FilterFail(command, "'--until' must not be earlier than '--since'."));
         }
         loglib::FilterCondition rule{
-            .columnKeys = timeColumn.keys, .test = loglib::TimeCondition{.begin = begin, .end = end}
+            .columnKeys = timeColumn.keys,
+            .test = loglib::TimeCondition{.begin = begin, .end = end},
         };
         combined.children.push_back(loglib::FilterExpression{loglib::FilterExpression::Leaf{std::move(rule)}});
     }
@@ -216,7 +218,8 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
             selected.values.emplace_back(loglib::CanonicalLevelName(static_cast<loglib::LogLevel>(value)));
         }
         loglib::FilterCondition rule{
-            .columnKeys = columns[static_cast<std::size_t>(levelIndex)].keys, .test = std::move(selected)
+            .columnKeys = columns[static_cast<std::size_t>(levelIndex)].keys,
+            .test = std::move(selected),
         };
         combined.children.push_back(loglib::FilterExpression{loglib::FilterExpression::Leaf{std::move(rule)}});
     }

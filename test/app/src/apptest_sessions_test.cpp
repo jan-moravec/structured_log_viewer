@@ -477,7 +477,7 @@ private slots:
             loglib::FilterCondition{.columnKeys = levelKeys, .test = loglib::EnumerationCondition{.values = {"info"}}},
             loglib::FilterCondition{
                 .columnKeys = {"__does_not_exist__"},
-                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "nope"}
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "nope"},
             },
         });
 
@@ -600,7 +600,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );

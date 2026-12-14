@@ -2351,7 +2351,7 @@ private slots:
         loglib::FilterExpression::And andRoot;
         loglib::FilterExpression leafExpr;
         leafExpr.node = loglib::FilterExpression::Leaf{
-            loglib::FilterCondition{.columnKeys = levelKeys, .test = loglib::EnumerationCondition{.values = {"info"}}}
+            loglib::FilterCondition{.columnKeys = levelKeys, .test = loglib::EnumerationCondition{.values = {"info"}}},
         };
         andRoot.children.push_back(std::move(leafExpr));
         configuration.view.expression.node = std::move(andRoot);
@@ -2853,7 +2853,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = levelKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "info"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "info"},
                 }
             )
         );
@@ -2861,7 +2861,7 @@ private slots:
             loglib::MakeLeaf(
                 loglib::FilterCondition{
                     .columnKeys = msgKeys,
-                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
                 }
             )
         );

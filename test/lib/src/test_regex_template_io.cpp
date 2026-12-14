@@ -162,7 +162,7 @@ TEST_CASE("RegexTemplate JSON parse rejects a pattern or header anchor that the 
              Refused{.json = R"({"name": "Broken"})", .reason = "non-empty pattern"},
              Refused{
                  .json = R"({"name": "Broken", "pattern": "^(?<a>.*)$", "headerAnchor": "("})",
-                 .reason = "Header anchor compile failed"
+                 .reason = "Header anchor compile failed",
              },
          })
     {
