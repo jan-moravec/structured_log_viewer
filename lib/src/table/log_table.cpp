@@ -413,12 +413,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
         if (firstObservation)
         {
             internal::BackfillTimestampColumn(
-                mData.Keys(),
-                column,
-                std::span<LogLine>(mData.Lines()),
-                mTimeSettings.sourceTime.zone,
-                mReferenceTime,
-                internal::BackfillErrors::Discard
+                mData.Keys(), column, std::span<LogLine>(mData.Lines()), mTimeSettings.sourceTime.zone, mReferenceTime
             );
             for (const KeyId id : columnKeyIds)
             {
@@ -435,12 +430,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
                 mData.Lines().data() + progress.oldRowCount, mData.Lines().size() - progress.oldRowCount
             );
             internal::BackfillTimestampColumn(
-                mData.Keys(),
-                column,
-                slice,
-                mTimeSettings.sourceTime.zone,
-                mReferenceTime,
-                internal::BackfillErrors::Discard
+                mData.Keys(), column, slice, mTimeSettings.sourceTime.zone, mReferenceTime
             );
         }
     }
@@ -1018,8 +1008,7 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
             mLayout.Columns()[columnIndex],
             std::span<LogLine>(mData.Lines()),
             mTimeSettings.sourceTime.zone,
-            mReferenceTime,
-            internal::BackfillErrors::Discard
+            mReferenceTime
         );
     }
     else if (

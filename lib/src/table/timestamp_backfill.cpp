@@ -3,15 +3,9 @@
 #include "loglib/time/internal/timestamp_parsing.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
-#include <fmt/format.h>
-
-#include <algorithm>
 #include <chrono>
-#include <iterator>
-#include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace loglib::internal
 {
@@ -36,18 +30,14 @@ internal::TimeColumnSpec MakeBackfillSpec(const KeyIndex &keyIndex, const Column
     return spec;
 }
 
-/**
- * @brief Converts the column in every line. When errors is not null, adds one message per line that failed.
- *
- * The lines are already resolved through their own source, so the owned-bytes view passed to PromoteColumn is empty.
- */
-void BackfillColumnLoop(
+} // namespace
+
+void BackfillTimestampColumn(
     const KeyIndex &keyIndex,
     const Column &column,
     std::span<LogLine> lines,
     const TimeZoneContext &timeZone,
-    std::chrono::system_clock::time_point referenceTime,
-    std::vector<std::string> *errors
+    std::chrono::system_clock::time_point referenceTime
 )
 {
     if (lines.empty())
@@ -60,44 +50,9 @@ void BackfillColumnLoop(
     TimestampParseScratch scratch;
     for (auto &line : lines)
     {
-        if (!internal::PromoteColumn(line, spec, state, timeZone, referenceTime, scratch, std::string_view{}) &&
-            errors != nullptr)
-        {
-            errors->emplace_back(
-                fmt::format(
-                    "Failed to parse a timestamp for column '{}' from line number {}", column.header, line.LineId()
-                )
-            );
-        }
+        // The lines are already resolved through their own source, so the owned-bytes view is empty.
+        internal::PromoteColumn(line, spec, state, timeZone, referenceTime, scratch, std::string_view{});
     }
-}
-
-} // namespace
-
-std::vector<std::string> BackfillTimestampColumn(
-    const KeyIndex &keyIndex,
-    const Column &column,
-    std::span<LogLine> lines,
-    const TimeZoneContext &timeZone,
-    std::chrono::system_clock::time_point referenceTime
-)
-{
-    std::vector<std::string> errors;
-    BackfillColumnLoop(keyIndex, column, lines, timeZone, referenceTime, &errors);
-    return errors;
-}
-
-void BackfillTimestampColumn(
-    const KeyIndex &keyIndex,
-    const Column &column,
-    std::span<LogLine> lines,
-    const TimeZoneContext &timeZone,
-    std::chrono::system_clock::time_point referenceTime,
-    BackfillErrors discardErrors
-)
-{
-    static_cast<void>(discardErrors);
-    BackfillColumnLoop(keyIndex, column, lines, timeZone, referenceTime, nullptr);
 }
 
 } // namespace loglib::internal

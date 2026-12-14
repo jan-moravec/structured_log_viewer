@@ -551,10 +551,8 @@ private:
      */
     std::unordered_set<KeyId> mTableConvertedTimeKeys;
 
-    /**
-     * @brief Type inference, enumeration encoding and the level cache. It owns the dictionaries, which LineSources
-     * borrow.
-     */
+    /** @brief Type inference, enumeration encoding and the level cache. It fills and reads the dictionaries that mData
+     * owns. */
     std::unique_ptr<internal::ColumnTypeInference> mInference;
 
     /** @brief The snapshot of the running AppendBatch call. It is kept between calls so a steady stream does not

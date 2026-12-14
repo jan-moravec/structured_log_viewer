@@ -85,7 +85,7 @@ public:
     }
 
     /**
-     * @brief Drops the first count rows and frees their fields. The rows are not moved at once: the table keeps a head
+     * @brief Drops the first count rows and frees their fields. The rows are not moved at once: LogData keeps a head
      * offset and moves the remaining rows only when the dropped ones are half of the storage, so a stream that evicts
      * after every batch does not move every row every time. The line sources are not told; the caller trims them.
      */
