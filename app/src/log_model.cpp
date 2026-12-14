@@ -94,7 +94,7 @@ LogModel::LogModel(
 void LogModel::SetTimeZone(loglib::TimeZoneContext timeZone)
 {
     loglib::TableTimeSettings settings = mLogTable.TimeSettings();
-    settings.defaultSourceZone = timeZone;
+    settings.sourceTime.zone = timeZone;
     settings.displayZone = std::move(timeZone);
     mLogTable.SetTimeSettings(std::move(settings));
 }

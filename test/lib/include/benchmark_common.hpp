@@ -441,7 +441,7 @@ inline StreamingRunResult RunStreamingFlow(
     {
         loglib::LogTable table{loglib::ColumnLayout(configuration->columns)};
         // The benchmarks measure parsing in the machine's zone, as the application does.
-        table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
+        table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
 
         // Mirror MainWindow::OpenJsonStreaming: the parser borrows the
         // same FileLineSource the table owns, so the delivery stage's offsets and
@@ -457,7 +457,7 @@ inline StreamingRunResult RunStreamingFlow(
 
         loglib::ParserOptions opts;
         opts.columns = configuration->columns;
-        opts.defaultSourceTimeZone = table.TimeSettings().defaultSourceZone;
+        opts.sourceTime.zone = table.TimeSettings().sourceTime.zone;
 
         parserStream(*parseSource, sink, opts);
 

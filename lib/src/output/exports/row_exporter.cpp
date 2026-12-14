@@ -46,16 +46,12 @@ void PollStop(const loglib::StopToken &token)
  */
 template <typename Worker, typename MakeWorker, typename WriteRow>
 void WriteRows(
-    const ExportRequest &request,
-    size_t lineCount,
-    ExportSink &sink,
-    const loglib::StopToken &stopToken,
-    const RowProgressCallback &progress,
-    MakeWorker makeWorker,
-    WriteRow writeRow
+    const ExportRequest &request, size_t lineCount, ExportSink &sink, MakeWorker makeWorker, WriteRow writeRow
 )
 {
     const size_t total = request.rows.size();
+    const loglib::StopToken &stopToken = request.stopToken;
+    const RowProgressCallback &progress = request.progress;
     loglib::internal::WriteInOrderedChunks<Worker>(
         total,
         STOP_POLL_INTERVAL_ROWS,
@@ -94,9 +90,7 @@ void WriteRows(
 // JSON Lines
 // -----------------------------------------------------------------
 
-void WriteJsonLines(
-    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
-)
+void WriteJsonLines(const ExportRequest &request, ExportSink &sink)
 {
     assert(request.table != nullptr);
     const auto &table = *request.table;
@@ -107,8 +101,6 @@ void WriteJsonLines(
         request,
         lines.size(),
         sink,
-        stopToken,
-        progress,
         [&] {
             return request.includeAllFieldsForJson ? loglib::internal::NormalizedJsonRowWriter(table)
                                                    : loglib::internal::NormalizedJsonRowWriter(table, request.columns);
@@ -163,9 +155,7 @@ void AppendCsvField(std::string &out, std::string_view cell)
 namespace
 {
 
-void WriteCsv(
-    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
-)
+void WriteCsv(const ExportRequest &request, ExportSink &sink)
 {
     assert(request.table != nullptr);
     const auto &table = *request.table;
@@ -197,8 +187,6 @@ void WriteCsv(
         request,
         lines.size(),
         sink,
-        stopToken,
-        progress,
         [] { return std::string{}; },
         [&](std::string &cellBuffer, size_t sourceRow, std::string &text) {
             bool first = true;
@@ -222,9 +210,7 @@ void WriteCsv(
 // Raw lines
 // -----------------------------------------------------------------
 
-void WriteRawLines(
-    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
-)
+void WriteRawLines(const ExportRequest &request, ExportSink &sink)
 {
     assert(request.table != nullptr);
     const auto &lines = request.table->Data().Lines();
@@ -233,8 +219,6 @@ void WriteRawLines(
         request,
         lines.size(),
         sink,
-        stopToken,
-        progress,
         [] { return std::monostate{}; },
         [&](std::monostate &, size_t sourceRow, std::string &text) {
             const auto &line = lines[sourceRow];
@@ -293,9 +277,7 @@ void AppendMarkdownCell(std::string &out, std::string_view cell)
     out.append(cell.data() + runStart, cell.size() - runStart);
 }
 
-void WriteMarkdown(
-    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
-)
+void WriteMarkdown(const ExportRequest &request, ExportSink &sink)
 {
     assert(request.table != nullptr);
     const auto &table = *request.table;
@@ -331,8 +313,6 @@ void WriteMarkdown(
         request,
         lines.size(),
         sink,
-        stopToken,
-        progress,
         [] { return std::string{}; },
         [&](std::string &cellBuffer, size_t sourceRow, std::string &text) {
             text.push_back('|');
@@ -369,23 +349,21 @@ std::string_view FileExtension(ExportFormat format) noexcept
     return "jsonl";
 }
 
-void ExportRows(
-    const ExportRequest &request, ExportSink &sink, const StopToken &stopToken, const RowProgressCallback &progress
-)
+void ExportRows(const ExportRequest &request, ExportSink &sink)
 {
     switch (request.format)
     {
     case ExportFormat::JsonLines:
-        WriteJsonLines(request, sink, stopToken, progress);
+        WriteJsonLines(request, sink);
         return;
     case ExportFormat::Csv:
-        WriteCsv(request, sink, stopToken, progress);
+        WriteCsv(request, sink);
         return;
     case ExportFormat::RawLines:
-        WriteRawLines(request, sink, stopToken, progress);
+        WriteRawLines(request, sink);
         return;
     case ExportFormat::Markdown:
-        WriteMarkdown(request, sink, stopToken, progress);
+        WriteMarkdown(request, sink);
         return;
     }
     throw std::invalid_argument("ExportRows: unknown export format");

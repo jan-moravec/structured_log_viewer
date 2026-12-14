@@ -101,11 +101,80 @@ std::int64_t LocalToUtc(std::int64_t localMicros, const TimeZoneContext &timeZon
 
 } // namespace
 
+bool PromoteColumn(
+    LogLine &line,
+    const TimeColumnSpec &spec,
+    TimeColumnState &state,
+    const TimeZoneContext &zone,
+    std::chrono::system_clock::time_point now,
+    TimestampParseScratch &tsScratch,
+    std::string_view ownedArena
+)
+{
+    std::optional<LastValidTimestampParse> &lv = state.lastValid;
+    LastTimestampBytesHit &bytesHit = state.bytesHit;
+
+    const auto tryPromote = [&](KeyId keyId, const TimestampFormat &format, std::string_view sv) -> bool {
+        if (bytesHit.valid && bytesHit.keyId == keyId && bytesHit.bytes.size() == sv.size() &&
+            std::memcmp(bytesHit.bytes.data(), sv.data(), sv.size()) == 0)
+        {
+            line.SetValue(keyId, bytesHit.parsed);
+            return true;
+        }
+        TimeStamp parsed;
+        if (!format.Parse(sv, tsScratch, now, parsed))
+        {
+            return false;
+        }
+        if (IsNaiveTimestamp(sv, format))
+        {
+            parsed = TimeStamp{
+                std::chrono::microseconds{LocalToUtc(parsed.time_since_epoch().count(), zone, bytesHit.offsetWindow)}
+            };
+        }
+        line.SetValue(keyId, parsed);
+        bytesHit.keyId = keyId;
+        bytesHit.bytes.assign(sv.data(), sv.size());
+        bytesHit.parsed = parsed;
+        bytesHit.valid = true;
+        return true;
+    };
+
+    if (lv.has_value() && lv->formatIndex < spec.formats.size())
+    {
+        if (auto sv = ExtractStringBytes(line, lv->keyId, ownedArena);
+            sv.has_value() && tryPromote(lv->keyId, spec.formats[lv->formatIndex], *sv))
+        {
+            return true;
+        }
+    }
+
+    for (size_t k = 0; k < spec.keyIds.size(); ++k)
+    {
+        const KeyId keyId = spec.keyIds[k];
+        const auto sv = ExtractStringBytes(line, keyId, ownedArena);
+        if (!sv.has_value())
+        {
+            continue;
+        }
+        for (size_t f = 0; f < spec.formats.size(); ++f)
+        {
+            if (tryPromote(keyId, spec.formats[f], *sv))
+            {
+                lv = LastValidTimestampParse{.keyId = keyId, .formatIndex = f};
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool PromoteLineTimestamps(
     LogLine &line,
     std::span<const TimeColumnSpec> timeColumns,
-    std::vector<std::optional<LastValidTimestampParse>> &lastValid,
-    std::vector<LastTimestampBytesHit> &bytesHits,
+    std::span<TimeColumnState> states,
+    const TimeZoneContext &zone,
+    std::chrono::system_clock::time_point now,
     TimestampParseScratch &tsScratch,
     std::string_view ownedArena
 )
@@ -113,69 +182,7 @@ bool PromoteLineTimestamps(
     bool anyPromoted = false;
     for (size_t i = 0; i < timeColumns.size(); ++i)
     {
-        const TimeColumnSpec &spec = timeColumns[i];
-        std::optional<LastValidTimestampParse> &lv = lastValid[i];
-        LastTimestampBytesHit &bytesHit = bytesHits[i];
-
-        const auto tryPromote = [&](KeyId keyId, const TimestampFormat &format, std::string_view sv) -> bool {
-            if (bytesHit.valid && bytesHit.keyId == keyId && bytesHit.bytes.size() == sv.size() &&
-                std::memcmp(bytesHit.bytes.data(), sv.data(), sv.size()) == 0)
-            {
-                line.SetValue(keyId, bytesHit.parsed);
-                return true;
-            }
-            TimeStamp parsed;
-            if (!format.Parse(sv, tsScratch, spec.referenceTime, parsed))
-            {
-                return false;
-            }
-            if (IsNaiveTimestamp(sv, format))
-            {
-                parsed = TimeStamp{std::chrono::microseconds{
-                    LocalToUtc(parsed.time_since_epoch().count(), spec.timeZone, bytesHit.offsetWindow)
-                }};
-            }
-            line.SetValue(keyId, parsed);
-            bytesHit.keyId = keyId;
-            bytesHit.bytes.assign(sv.data(), sv.size());
-            bytesHit.parsed = parsed;
-            bytesHit.valid = true;
-            return true;
-        };
-
-        bool promoted = false;
-        if (lv.has_value() && lv->formatIndex < spec.formats.size())
-        {
-            if (auto sv = ExtractStringBytes(line, lv->keyId, ownedArena);
-                sv.has_value() && tryPromote(lv->keyId, spec.formats[lv->formatIndex], *sv))
-            {
-                promoted = true;
-            }
-        }
-
-        if (!promoted)
-        {
-            for (size_t k = 0; !promoted && k < spec.keyIds.size(); ++k)
-            {
-                const KeyId keyId = spec.keyIds[k];
-                const auto sv = ExtractStringBytes(line, keyId, ownedArena);
-                if (!sv.has_value())
-                {
-                    continue;
-                }
-                for (size_t f = 0; f < spec.formats.size(); ++f)
-                {
-                    if (tryPromote(keyId, spec.formats[f], *sv))
-                    {
-                        lv = LastValidTimestampParse{.keyId = keyId, .formatIndex = f};
-                        promoted = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        anyPromoted = anyPromoted || promoted;
+        anyPromoted = PromoteColumn(line, timeColumns[i], states[i], zone, now, tsScratch, ownedArena) || anyPromoted;
     }
     return anyPromoted;
 }

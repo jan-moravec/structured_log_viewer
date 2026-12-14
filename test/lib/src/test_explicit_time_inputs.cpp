@@ -25,6 +25,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -177,32 +178,32 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
 
     SECTION("A move keeps both zones")
     {
-        berlinTable.SetTimeSettings({.displayZone = berlin, .defaultSourceZone = newYork});
+        berlinTable.SetTimeSettings({.displayZone = berlin, .sourceTime = {.zone = newYork}});
         LogTable moved(std::move(berlinTable));
         CHECK(moved.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
-        CHECK(moved.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
+        CHECK(moved.TimeSettings().sourceTime.zone.IanaName() == "America/New_York");
         CHECK(moved.FormattedValueAt(0, 0) == "2026-01-15 13:00:00.000");
 
         LogTable assigned;
         assigned = std::move(moved);
         CHECK(assigned.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
-        CHECK(assigned.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
+        CHECK(assigned.TimeSettings().sourceTime.zone.IanaName() == "America/New_York");
     }
 
     SECTION("Reset keeps both zones")
     {
         LogTable table = makeTable();
-        table.SetTimeSettings({.displayZone = berlin, .defaultSourceZone = newYork});
+        table.SetTimeSettings({.displayZone = berlin, .sourceTime = {.zone = newYork}});
         table.Reset();
         CHECK(table.TimeSettings().displayZone.IanaName() == "Europe/Berlin");
-        CHECK(table.TimeSettings().defaultSourceZone.IanaName() == "America/New_York");
+        CHECK(table.TimeSettings().sourceTime.zone.IanaName() == "America/New_York");
     }
 
     SECTION("A new table is UTC until a zone is set")
     {
         const LogTable fresh{};
         CHECK(fresh.TimeSettings().displayZone.IanaName() == TimeZoneContext{}.IanaName());
-        CHECK(fresh.TimeSettings().defaultSourceZone.IanaName() == TimeZoneContext{}.IanaName());
+        CHECK(fresh.TimeSettings().sourceTime.zone.IanaName() == TimeZoneContext{}.IanaName());
     }
 }
 
@@ -216,7 +217,7 @@ TEST_CASE("A parse reads timestamps without an offset in the zone it is given", 
 
     ParserOptions berlinOptions;
     berlinOptions.columns = {TimeColumn("ts", "%F %T")};
-    berlinOptions.defaultSourceTimeZone = berlin;
+    berlinOptions.sourceTime.zone = berlin;
 
     ParserOptions defaultOptions;
     defaultOptions.columns = {TimeColumn("ts", "%F %T")};
@@ -227,6 +228,32 @@ TEST_CASE("A parse reads timestamps without an offset in the zone it is given", 
 
     // A default ParserOptions reads the text as UTC.
     CHECK(ParsedTimestampMicros(content, defaultOptions) == wallClock);
+}
+
+TEST_CASE("A file parse reads the clock once, however many lines and batches it has", "[explicit_time_inputs]")
+{
+    std::string content;
+    for (int i = 0; i < 2000; ++i)
+    {
+        content += "{\"ts\":\"Jan 10 10:00:00\"}\n";
+    }
+    const TestLogFile file("explicit_time_clock_reads.json");
+    file.Write(content);
+    auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+    FileLineSource *sourcePtr = source.get();
+    internal::BufferingSink sink(std::move(source));
+
+    std::atomic<int> reads = 0;
+    ParserOptions options;
+    options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
+    options.batchSizeBytes = 4 * 1024;
+    options.sourceTime.clock = [&reads] {
+        ++reads;
+        return std::chrono::system_clock::time_point{std::chrono::sys_days{std::chrono::year{2026} / 1 / 15}};
+    };
+    ParseFile(*sourcePtr, JsonSpec(), sink, options);
+    CHECK(sink.TakeData().Lines().size() == 2000);
+    CHECK(reads == 1);
 }
 
 TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole parse", "[explicit_time_inputs]")
@@ -242,7 +269,7 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         internal::BufferingSink sink(std::move(source));
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
-        options.referenceTime = reference;
+        options.sourceTime.clock = FixedClock(reference);
         ParseFile(*sourcePtr, JsonSpec(), sink, options);
         const LogData data = sink.TakeData();
         std::vector<std::int64_t> micros;
@@ -356,7 +383,7 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
     CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 1);
     CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false}) == 2);
 
-    // Detection takes the switch from its settings.
+    // The detection callback may change the detected format, and the parse uses what it leaves.
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("logfmt.log"));
     CollectingSink sink;
@@ -365,7 +392,13 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
         source,
         sink,
         ParserOptions{},
-        StreamDetection{.peekTimeout = std::chrono::milliseconds{0}, .logfmtMultiline = false}
+        StreamDetection{
+            .peekTimeout = std::chrono::milliseconds{0},
+            .onDetected = [](FormatSpec &spec) {
+                CHECK(spec.logfmtMultiline);
+                spec.logfmtMultiline = false;
+            },
+        }
     );
     CHECK(detected.format == loglib::LogFormat::Logfmt);
     CHECK_FALSE(detected.logfmtMultiline);
@@ -603,7 +636,7 @@ TEST_CASE(
 
     ParserOptions options;
     options.columns = {TimeColumn("logged", "%b %e %H:%M:%S")};
-    options.clock = [&stream] { return stream.now; };
+    options.sourceTime.clock = [&stream] { return stream.now; };
     ParseStream(*producer, *source, JsonSpec(), sink, options);
 
     REQUIRE(sink.batches.size() >= 2);
@@ -636,7 +669,7 @@ TEST_CASE(
         .parseFormats = {"%b %e %H:%M:%S"},
     });
     LogTable table(ColumnLayout(configuration.columns));
-    table.SetTimeSettings({.clock = [&stream] { return stream.now; }});
+    table.SetTimeSettings({.sourceTime = {.clock = [&stream] { return stream.now; }}});
     StreamLineSource *sourcePtr = source.get();
     table.AddSource(std::move(source));
 
@@ -658,7 +691,7 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     };
 
     LogTable stream;
-    stream.SetTimeSettings({.clock = clock});
+    stream.SetTimeSettings({.sourceTime = {.clock = clock}});
     reads = 0;
     stream.AddSource(std::make_unique<StreamLineSource>(std::filesystem::path("clock.log")));
     (void)stream.AppendBatch(RowBatch{});
@@ -668,7 +701,7 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     const TestLogFile file("explicit_time_clock.json");
     file.Write("{}\n");
     LogTable fixed;
-    fixed.SetTimeSettings({.clock = clock});
+    fixed.SetTimeSettings({.sourceTime = {.clock = clock}});
     reads = 0;
     fixed.AddSource(file.CreateFileLineSource());
     (void)fixed.AppendBatch(RowBatch{});

@@ -221,7 +221,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     SECTION("LimitError for the decompression size cap")
     {
         const auto path = dir.Write("big.jsonl.gz", Gzip(JsonRows(500)));
-        OpenFileOptions options;
+        DecompressedFile::Options options;
         options.maxDecompressedBytes = 100;
         CHECK_THROWS_AS(OpenFileSource(path, options), LimitError);
     }
@@ -230,7 +230,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
         StopSource stopSource;
         stopSource.RequestStop();
         const auto path = dir.Write("cancel.jsonl.gz", Gzip(JsonRows(500)));
-        OpenFileOptions options;
+        DecompressedFile::Options options;
         options.stopToken = stopSource.GetToken();
         CHECK_THROWS_AS(OpenFileSource(path, options), OperationCancelled);
 

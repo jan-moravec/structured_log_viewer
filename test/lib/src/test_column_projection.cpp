@@ -109,7 +109,7 @@ std::string ExportFormatBytes(
     };
     MemorySink sink;
     source.format = format;
-    loglib::ExportRows(source, sink, loglib::StopToken{});
+    loglib::ExportRows(source, sink);
     return sink.Bytes();
 }
 

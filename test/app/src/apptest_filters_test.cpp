@@ -194,8 +194,7 @@ private slots:
         {
             const auto model = RunStaticLoadInModel(testCase.path, testCase.format);
             loglib::LoadOptions loadOptions;
-            loadOptions.displayTimeZone = model->Table().TimeSettings().displayZone;
-            loadOptions.defaultSourceTimeZone = model->Table().TimeSettings().defaultSourceZone;
+            loadOptions.time = model->Table().TimeSettings();
             const loglib::LoadResult loaded = loglib::LoadFile(logapp::QStringToFsPath(testCase.path), loadOptions);
             const loglib::LogTable &fromModel = model->Table();
             const loglib::LogTable &fromLibrary = loaded.table;

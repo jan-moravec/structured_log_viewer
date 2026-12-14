@@ -141,7 +141,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
             };
 
             LogTable table;
-            table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
+            table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
             auto source = file.CreateFileLineSource();
             FileLineSource &sourceRef = *source;
             table.AddSource(std::move(source));
@@ -231,7 +231,7 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     }
 
     LogTable table;
-    table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
+    table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
     auto producer = std::make_unique<InMemoryBytesProducer>(bytes, 4096);
     auto source = std::make_unique<StreamLineSource>("memory.log");
     const ParseOutcome outcome =

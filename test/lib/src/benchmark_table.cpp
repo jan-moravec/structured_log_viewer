@@ -115,7 +115,7 @@ std::unique_ptr<MixedTable> BuildMixedTable(std::size_t rows, const char *fileNa
     const ColumnLayout manager(configuration.columns);
     result->table = std::make_unique<LogTable>(manager);
     LogTable &table = *result->table;
-    table.SetTimeSettings({.displayZone = TestTimeZone(), .defaultSourceZone = TestTimeZone()});
+    table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
     auto source = std::make_unique<FileLineSource>(result->file->GetFilePath());
     FileLineSource &sourceRef = *source;
     table.AddSource(std::move(source));

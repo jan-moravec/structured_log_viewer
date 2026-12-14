@@ -101,10 +101,7 @@ void SortRows(
 
 /** @brief Exports @p request to the output option's file or to stdout. A failed write is an output failure. */
 [[nodiscard]] std::optional<Failure> WriteRows(
-    const QueryOptions &options,
-    const Console &console,
-    const RuntimeContext &runtime,
-    const loglib::ExportRequest &request
+    const QueryOptions &options, const Console &console, const loglib::ExportRequest &request
 )
 {
     const bool toStdout = options.output == "-" || options.output.empty();
@@ -124,13 +121,13 @@ void SortRows(
         {
             // A closed pipe gives BrokenPipe, which main treats as success.
             loglib::StreamSink sink(console.Out());
-            loglib::ExportRows(request, sink, runtime.stop);
+            loglib::ExportRows(request, sink);
             sink.Finish();
         }
         else
         {
             loglib::FileSink sink(options.output);
-            loglib::ExportRows(request, sink, runtime.stop);
+            loglib::ExportRows(request, sink);
             sink.Finish();
         }
     }
@@ -216,9 +213,10 @@ ExitCode RunQuery(
         request.includeAllFieldsForJson = !options.jsonVisibleOnly;
         request.includeHeaderRow = !options.noHeader;
         request.table = &table;
+        request.stopToken = runtime.stop;
         const auto exportStarted = std::chrono::steady_clock::now();
         const std::size_t exportRows = request.rows.size();
-        if (auto failure = WriteRows(options, console, runtime, request))
+        if (auto failure = WriteRows(options, console, request))
         {
             return console.Report(*failure);
         }

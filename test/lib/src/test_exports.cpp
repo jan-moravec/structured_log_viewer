@@ -342,7 +342,7 @@ TEST_CASE("exports: JSON Lines emits typed values per row", "[exports][row_expor
 
     MemorySink sink;
     source.format = ExportFormat::JsonLines;
-    loglib::ExportRows(source, sink, loglib::StopToken{});
+    loglib::ExportRows(source, sink);
 
     const auto lines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(lines.size() == 2);
@@ -374,7 +374,7 @@ TEST_CASE("exports: JSON Lines writes fields in column order", "[exports][row_ex
         };
         MemorySink sink;
         source.format = ExportFormat::JsonLines;
-        loglib::ExportRows(source, sink, loglib::StopToken{});
+        loglib::ExportRows(source, sink);
         const auto lines = SplitNonEmptyLines(sink.Bytes());
         REQUIRE(lines.size() == 1);
         // The keys of the fields, in the order they were written.
@@ -436,7 +436,7 @@ TEST_CASE("exports: JSON Lines round-trips synthetic rows", "[exports][row_expor
 
     MemorySink sink;
     source.format = ExportFormat::JsonLines;
-    loglib::ExportRows(source, sink, loglib::StopToken{});
+    loglib::ExportRows(source, sink);
 
     const auto &full = sink.Bytes();
     const auto lineCount = static_cast<std::size_t>(std::count(full.begin(), full.end(), '\n'));
@@ -469,7 +469,7 @@ TEST_CASE("exports: CSV quoting follows RFC 4180", "[exports][row_exporter]")
     };
     MemorySink sink;
     source.format = ExportFormat::Csv;
-    loglib::ExportRows(source, sink, loglib::StopToken{});
+    loglib::ExportRows(source, sink);
 
     REQUIRE(sink.Bytes().contains("info,\"hello, \"\"world\"\""));
 }
@@ -492,7 +492,7 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
         };
         MemorySink sink;
         src.format = ExportFormat::Csv;
-        loglib::ExportRows(src, sink, loglib::StopToken{});
+        loglib::ExportRows(src, sink);
         REQUIRE(sink.Bytes().starts_with("Level,Count\n"));
     }
     {
@@ -505,7 +505,7 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
         };
         MemorySink sink;
         src.format = ExportFormat::Csv;
-        loglib::ExportRows(src, sink, loglib::StopToken{});
+        loglib::ExportRows(src, sink);
         REQUIRE_FALSE(sink.Bytes().starts_with("Level,"));
     }
 }
@@ -556,7 +556,7 @@ TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[expo
 
     MemorySink sink;
     src.format = ExportFormat::Csv;
-    loglib::ExportRows(src, sink, loglib::StopToken{});
+    loglib::ExportRows(src, sink);
 
     const auto outLines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(outLines.size() == 4);
@@ -607,7 +607,7 @@ TEST_CASE("exports: JSON Lines keeps a trailing .0 on whole-valued doubles", "[e
 
     MemorySink sink;
     src.format = ExportFormat::JsonLines;
-    loglib::ExportRows(src, sink, loglib::StopToken{});
+    loglib::ExportRows(src, sink);
 
     const auto outLines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(outLines.size() == 4);
@@ -717,7 +717,7 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
 
     MemorySink sink;
     src.format = ExportFormat::JsonLines;
-    loglib::ExportRows(src, sink, loglib::StopToken{});
+    loglib::ExportRows(src, sink);
 
     const auto outLines = SplitNonEmptyLines(sink.Bytes());
     REQUIRE(outLines.size() == texts.size());
@@ -766,7 +766,7 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
 
     MemorySink sink;
     src.format = ExportFormat::Markdown;
-    loglib::ExportRows(src, sink, loglib::StopToken{});
+    loglib::ExportRows(src, sink);
 
     const auto &out = sink.Bytes();
     REQUIRE(out.contains("a \\| b newline"));
@@ -785,7 +785,7 @@ TEST_CASE("exports: RawLines echoes raw source bytes", "[exports][row_exporter]"
 
     MemorySink sink;
     src.format = ExportFormat::RawLines;
-    loglib::ExportRows(src, sink, loglib::StopToken{});
+    loglib::ExportRows(src, sink);
 
     REQUIRE(sink.Bytes() == "line one\nline two\n");
 }
@@ -823,7 +823,7 @@ TEST_CASE("exports: RawLines skips unavailable source rows", "[exports][row_expo
 
     MemorySink sink;
     src.format = ExportFormat::RawLines;
-    loglib::ExportRows(src, sink, loglib::StopToken{});
+    loglib::ExportRows(src, sink);
 
     REQUIRE(sink.Bytes() == "line 1\nline 4\n");
 }
@@ -857,7 +857,7 @@ TEST_CASE("exports: sink write failures propagate from every format", "[exports]
         bool threw = false;
         try
         {
-            loglib::ExportRows(src, sink, loglib::StopToken{});
+            loglib::ExportRows(src, sink);
         }
         catch (const loglib::OperationCancelled &)
         {
@@ -907,7 +907,8 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
         bool threw = false;
         try
         {
-            loglib::ExportRows(src, sink, stopSource.GetToken());
+            src.stopToken = stopSource.GetToken();
+            loglib::ExportRows(src, sink);
         }
         catch (const loglib::OperationCancelled &)
         {
@@ -950,7 +951,7 @@ TEST_CASE(
         };
         MemorySink sink;
         src.format = format;
-        loglib::ExportRows(src, sink, loglib::StopToken{});
+        loglib::ExportRows(src, sink);
         return sink.Bytes();
     };
 
@@ -976,9 +977,8 @@ TEST_CASE(
         };
         MemorySink sink;
         src.format = format;
-        loglib::ExportRows(src, sink, loglib::StopToken{}, [&](std::uint64_t done, std::uint64_t total) {
-            reports.emplace_back(done, total);
-        });
+        src.progress = [&](std::uint64_t done, std::uint64_t total) { reports.emplace_back(done, total); };
+        loglib::ExportRows(src, sink);
         CHECK(sink.Bytes() == expected);
 
         REQUIRE_FALSE(reports.empty());
@@ -1011,7 +1011,7 @@ TEST_CASE(
 
     MemorySink full;
     src.format = ExportFormat::Csv;
-    loglib::ExportRows(src, full, loglib::StopToken{});
+    loglib::ExportRows(src, full);
 
     // Two threads allow only a few chunks under way at once, so most chunks are still to be cut when the stop comes.
     loglib::StopSource stopSource;
@@ -1022,9 +1022,9 @@ TEST_CASE(
         try
         {
             src.format = ExportFormat::Csv;
-            loglib::ExportRows(src, partial, stopSource.GetToken(), [&](std::uint64_t, std::uint64_t) {
-                stopSource.RequestStop();
-            });
+            src.stopToken = stopSource.GetToken();
+            src.progress = [&](std::uint64_t, std::uint64_t) { stopSource.RequestStop(); };
+            loglib::ExportRows(src, partial);
         }
         catch (const loglib::OperationCancelled &)
         {
@@ -1151,19 +1151,19 @@ TEST_CASE(
         src.format = format;
 
         CountingBytesSink counting;
-        loglib::ExportRows(src, counting, loglib::StopToken{});
+        loglib::ExportRows(src, counting);
         REQUIRE(counting.total > 4);
 
         for (const std::size_t limit : {std::size_t{0}, std::size_t{1}, counting.total / 2, counting.total - 1})
         {
             INFO("format " << loglib::FileExtension(format) << ", fails after " << limit << " of " << counting.total);
             FailAfterBytesSink sink(limit);
-            CHECK_THROWS_AS(loglib::ExportRows(src, sink, loglib::StopToken{}), std::runtime_error);
+            CHECK_THROWS_AS(loglib::ExportRows(src, sink), std::runtime_error);
             CHECK_FALSE(sink.Finished());
         }
 
         // A limit of the full size lets the export finish.
         FailAfterBytesSink roomy(counting.total);
-        CHECK_NOTHROW(loglib::ExportRows(src, roomy, loglib::StopToken{}));
+        CHECK_NOTHROW(loglib::ExportRows(src, roomy));
     }
 }

@@ -180,7 +180,6 @@ FormatSpec DetectAndParseStream(
     // usual calls.
     FormatSpec detected =
         sample.empty() ? FormatSpec{} : DetectFormat(sample, detection.templates).value_or(FormatSpec{});
-    detected.logfmtMultiline = detection.logfmtMultiline;
     if (detection.onDetected)
     {
         detection.onDetected(detected);

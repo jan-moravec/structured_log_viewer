@@ -21,6 +21,6 @@ namespace loglib::internal
  * Throws what OpenFileSource throws. A file that is not zstd, has no complete metadata line, or whose metadata line is
  * longer than 64 MiB gives FormatError.
  */
-[[nodiscard]] OpenedFile OpenSessionBundle(const std::filesystem::path &path, const OpenFileOptions &options);
+[[nodiscard]] OpenedFile OpenSessionBundle(const std::filesystem::path &path, const DecompressedFile::Options &options);
 
 } // namespace loglib::internal

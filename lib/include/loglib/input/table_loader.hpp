@@ -126,9 +126,12 @@ struct ParseOutcome
  * The source is added with LogTable::AddSource, so a table that already holds sources appends to them. The table owns
  * the source from here on. Errors in the data are returned in the outcome. Resource failures and OperationCancelled
  * propagate. A parse that throws has already finished its sink, and the table holds the rows that arrived.
+ *
+ * The parse reads the zone from options and the "now" from the table, not from the clock in options, so the rows the
+ * parser converts and the rows the table converts agree.
  */
 ParseOutcome ParseIntoTable(
-    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, ParserOptions options
+    LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, const ParserOptions &options
 );
 
 /**

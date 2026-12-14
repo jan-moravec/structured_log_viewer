@@ -74,14 +74,12 @@ struct StreamDetection
     /** @brief The time limit for reading, counted from the first byte. Zero or less turns it off. */
     std::chrono::milliseconds peekTimeout = DEFAULT_PEEK_TIMEOUT;
 
-    /** @brief Whether a detected logfmt stream joins indented continuation lines. */
-    bool logfmtMultiline = true;
-
     /**
-     * @brief Called once on the parsing thread with the chosen format, before the parse starts, so a caller can record
-     * the format while the stream is still running. May be empty.
+     * @brief Called once on the parsing thread with the chosen format, before the parse starts. The caller may change
+     * the format, for example to turn off logfmt continuation lines, and the parse uses what it leaves. It may also
+     * record the format while the stream is still running. May be empty.
      */
-    std::function<void(const FormatSpec &)> onDetected;
+    std::function<void(FormatSpec &)> onDetected;
 };
 
 /**
@@ -91,7 +89,8 @@ struct StreamDetection
  * The readAhead bytes and up to detection.peekBytes bytes from the producer form the sample, and the parse starts with
  * all of them, so no byte is lost or read twice. Reading follows the producer's WaitForBytes and stops when
  * options.stopToken fires; it waits for the first byte without a time limit. When nothing matches, or the stream ends
- * or stops before any byte arrives, the stream is parsed as JSON and that is returned.
+ * or stops before any byte arrives, the stream is parsed as JSON. The returned format is the one that was parsed, as
+ * detection.onDetected left it.
  */
 FormatSpec DetectAndParseStream(
     BytesProducer &producer,

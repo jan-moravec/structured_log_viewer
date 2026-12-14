@@ -1,10 +1,11 @@
 /**
  * @brief Converts timestamp text in a row to real timestamps.
  *
- * A TimeColumnSpec describes one Time column: its key ids, its formats, the zone for values that name none, and the
- * reference time for formats without a year. The parsers and the table use PromoteLineTimestamps to parse that text
- * with the configured formats and replace it with a timestamp. The helpers remember the last successful format and text
- * per column to skip work.
+ * A TimeColumnSpec describes one Time column: its key ids and its formats. A TimeColumnState is what one worker
+ * remembers about one column: the last successful format and the last text, which let it skip work. The zone for values
+ * that name none and the "now" for formats without a year are the same for every column of a parse, so the caller holds
+ * them once and passes them to PromoteLineTimestamps, which parses the text with the configured formats and replaces it
+ * with a timestamp.
  *
  * This is part of the time module. It needs only LogLine and the timestamp parsing functions, so building the specs
  * from a configuration is left to the callers.
@@ -46,11 +47,29 @@ struct TimeColumnSpec
 {
     std::vector<KeyId> keyIds;
     std::vector<TimestampFormat> formats;
-    /** @brief The zone in which values that name no zone are read. */
-    TimeZoneContext timeZone;
-    /** @brief The "now" for formats that carry no year, fixed once per parse. */
-    std::chrono::system_clock::time_point referenceTime;
 };
+
+/** @brief What one worker remembers about one time column: the last format that worked and the last text it parsed. */
+struct TimeColumnState
+{
+    std::optional<LastValidTimestampParse> lastValid;
+    LastTimestampBytesHit bytesHit;
+};
+
+/**
+ * @brief Converts one time column of a line, in place. Returns true if the column was converted.
+ *
+ * Text that names no zone is read in zone, and now is the "now" for formats without a year.
+ */
+bool PromoteColumn(
+    LogLine &line,
+    const TimeColumnSpec &spec,
+    TimeColumnState &state,
+    const TimeZoneContext &zone,
+    std::chrono::system_clock::time_point now,
+    TimestampParseScratch &tsScratch,
+    std::string_view ownedArena
+);
 
 /**
  * @brief Converts the time columns of one line to timestamps, in place. Returns true if at least one column was
@@ -58,13 +77,14 @@ struct TimeColumnSpec
  *
  * A line that matches none of the keys and formats is left alone, and LogTable converts it later. ownedArena holds the
  * bytes behind the line's OwnedString values: while parsing a batch it is the batch's staging buffer, and an empty one
- * means the line's source resolves them.
+ * means the line's source resolves them. states holds one entry for each column.
  */
 bool PromoteLineTimestamps(
     LogLine &line,
     std::span<const TimeColumnSpec> timeColumns,
-    std::vector<std::optional<LastValidTimestampParse>> &lastValid,
-    std::vector<LastTimestampBytesHit> &bytesHits,
+    std::span<TimeColumnState> states,
+    const TimeZoneContext &zone,
+    std::chrono::system_clock::time_point now,
     TimestampParseScratch &tsScratch,
     std::string_view ownedArena
 );

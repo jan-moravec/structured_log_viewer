@@ -103,7 +103,7 @@ int AppTestBase::StreamFixtureForColumnTests()
 
     loglib::ParserOptions options;
     options.stopToken = stopToken;
-    options.defaultSourceTimeZone = TestTimeZone();
+    options.sourceTime.zone = TestTimeZone();
     options.threads = 1;
     const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
     loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
@@ -142,7 +142,7 @@ int AppTestBase::StreamFixtureWithTimeColumnForRowMenuTests()
 
     loglib::ParserOptions options;
     options.stopToken = stopToken;
-    options.defaultSourceTimeZone = TestTimeZone();
+    options.sourceTime.zone = TestTimeZone();
     options.threads = 1;
     const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
     loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
@@ -377,7 +377,7 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme)
     {
         loglib::ParserOptions options;
         options.stopToken = stopToken;
-        options.defaultSourceTimeZone = TestTimeZone();
+        options.sourceTime.zone = TestTimeZone();
         options.threads = 1;
 
         const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
@@ -411,7 +411,7 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
     {
         loglib::ParserOptions options;
         options.stopToken = stopToken;
-        options.defaultSourceTimeZone = TestTimeZone();
+        options.sourceTime.zone = TestTimeZone();
         options.threads = 1;
 
         loglib::ParseFile(
@@ -444,7 +444,7 @@ std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const
 
     loglib::ParserOptions options;
     options.stopToken = stopToken;
-    options.defaultSourceTimeZone = TestTimeZone();
+    options.sourceTime.zone = TestTimeZone();
     loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
 
     if (finishedSpy.count() == 0)

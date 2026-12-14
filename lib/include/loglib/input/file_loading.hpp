@@ -36,19 +36,6 @@
 namespace loglib
 {
 
-/** @brief Settings for OpenFileSource. */
-struct OpenFileOptions
-{
-    /** @brief Called between input chunks while a compressed file is unpacked. May be empty. */
-    DecompressedFile::ProgressCallback progress;
-
-    /** @brief Cancels unpacking. OpenFileSource then throws OperationCancelled. */
-    StopToken stopToken;
-
-    /** @brief The most decompressed bytes allowed. Going past it throws LimitError. Zero turns the cap off. */
-    std::size_t maxDecompressedBytes = DecompressedFile::DEFAULT_MAX_DECOMPRESSED_BYTES;
-};
-
 /** @brief A file that is ready to parse. */
 struct OpenedFile
 {
@@ -79,9 +66,12 @@ struct OpenedFile
  *
  * Throws IoError when the file is missing or cannot be read or unpacked, FormatError when compressed data is corrupt or
  * a bundle cannot be read, LimitError when the unpacked size passes the cap, and OperationCancelled when the stop token
- * fires. A bundle is recognized by its extension only, see the file comment.
+ * fires. A bundle is recognized by its extension only, see the file comment. The options are those of the
+ * decompression: the size cap, the progress callback and the stop token.
  */
-[[nodiscard]] OpenedFile OpenFileSource(const std::filesystem::path &path, const OpenFileOptions &options = {});
+[[nodiscard]] OpenedFile OpenFileSource(
+    const std::filesystem::path &path, const DecompressedFile::Options &options = {}
+);
 
 /** @brief Settings for LoadFile. */
 struct LoadOptions
@@ -93,11 +83,8 @@ struct LoadOptions
      */
     std::optional<LogConfiguration> configuration;
 
-    /** @brief How the table reads timestamps that name no zone. UTC by default. */
-    TimeZoneContext defaultSourceTimeZone;
-
-    /** @brief The zone in which the table formats timestamps. UTC by default. */
-    TimeZoneContext displayTimeZone;
+    /** @brief The zone in which the table formats timestamps, and how it reads time text that names no zone or year. */
+    TableTimeSettings time;
 
     /** @brief Cancels the load. LoadFile then throws OperationCancelled. */
     StopToken stopToken;
