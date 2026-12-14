@@ -466,7 +466,7 @@ The folder is created on first launch and lives under:
 - **Linux:** `~/.local/share/StructuredLogViewer/regex_templates/`
 - **macOS:** `~/Library/Application Support/StructuredLogViewer/regex_templates/`
 
-User files use the same schema as built-ins and shadow a same-`name` built-in in the picker.
+User files use the same schema as built-ins and shadow a same-`name` built-in in the picker. A file that is not valid JSON, or whose `pattern` or `headerAnchor` fails the checks that `Save` runs, is skipped with a warning in the log: it is not listed in the editor and takes no part in detection. Fix it by hand and use `Reload from disk`. Saving a template under its name asks before replacing the file.
 
 User templates join auto-detection through `loglib::RegexTemplateCatalog::WithExtras(...)`: `RegexTemplateRegistry::Discover()` and `Reload()` rebuild its catalog, and callers pass `RegexTemplateRegistry::Catalog()` to `loglib::DetectFormat`, `loglib::StreamDetection::templates` and `loglib::LoadOptions::regexTemplates`. Built-ins probe before user templates; each tier is sorted by ascending `priority`. A user template therefore cannot steal a match from a shipped template.
 

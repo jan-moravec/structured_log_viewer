@@ -398,7 +398,7 @@ TEST_CASE("FormatExpression: numeric range renders as IN [..]", "[query_parser][
 }
 
 // Regression: `col in [true, false]` is the wire form the pretty
-// printer emits for `FilterCondition::BooleanCondition` (multi-value bool).
+// printer emits for `BooleanCondition` (multi-value bool).
 // Before the fix `FinishListLeaf` unconditionally stamped the leaf
 // as `Enumeration`, so the compiled predicate walked the string-set
 // fallback against a `Boolean` column and matched zero rows.

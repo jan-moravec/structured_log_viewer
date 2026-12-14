@@ -128,6 +128,39 @@ struct ConfigurationDocument
 }
 
 /**
+ * @brief The key that an unknown key error is about. The position is the one glaze reports: the first character of the
+ * key in a plain object, and the character after its closing quote in an object that is read as one of several kinds
+ * and whose kind is not known yet.
+ */
+[[nodiscard]] inline std::string_view UnknownKeyAt(std::string_view content, size_t position)
+{
+    if (position >= content.size())
+    {
+        return {};
+    }
+    // Walk the strings of the document up to the one that holds the position or ends right before it.
+    size_t begin = 0;
+    bool inString = false;
+    for (size_t i = 0; i < content.size(); ++i)
+    {
+        if (inString && content[i] == '\\')
+        {
+            ++i;
+        }
+        else if (content[i] == '"')
+        {
+            if (inString && i + 1 >= position)
+            {
+                return content.substr(begin, i - begin);
+            }
+            inString = !inString;
+            begin = i + 1;
+        }
+    }
+    return {};
+}
+
+/**
  * @brief Describes a read error of a configuration document. For an unknown or missing key the first line names the
  * key, because callers often show only that line. The lines after it point at the place in the content.
  */
@@ -135,14 +168,9 @@ struct ConfigurationDocument
 {
     if (error.ec == glz::error_code::unknown_key)
     {
-        std::string key;
-        if (error.count < content.size())
-        {
-            const size_t end = content.find('"', error.count);
-            key =
-                content.substr(error.count, end == std::string_view::npos ? std::string_view::npos : end - error.count);
-        }
-        return fmt::format("unknown key '{}'.\n{}", key, glz::format_error(error, content));
+        return fmt::format(
+            "unknown key '{}'.\n{}", UnknownKeyAt(content, error.count), glz::format_error(error, content)
+        );
     }
     if (error.ec == glz::error_code::missing_key)
     {

@@ -437,6 +437,26 @@ TEST_CASE("An unknown key is a FormatError that names the key and the file", "[l
         CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"highlightRules":[{"style":{"extraStyleKey":1}}]}})")
                   .contains("extraStyleKey"));
     }
+    SECTION("in a condition or a filter node, before or after its kind")
+    {
+        for (const std::string_view condition : {
+                 R"({"extraConditionKey":1})",
+                 R"({"extraConditionKey" : 1, "kind":"text"})",
+                 R"({"columnKeys":["a\"b"],"extraConditionKey":1,"kind":"text"})",
+                 R"({"kind":"text","columnKeys":["a\"b"],"extraConditionKey":1})",
+             })
+        {
+            INFO("condition: " << condition);
+            const std::string rule = R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":)" +
+                                     std::string(condition) + "}]}}";
+            CHECK(ErrorOf(rule).contains("unknown key 'extraConditionKey'."));
+            const std::string leaf = R"({"version":1,"columns":[],"view":{"expression":{"kind":"leaf","condition":)" +
+                                     std::string(condition) + "}}}";
+            CHECK(ErrorOf(leaf).contains("unknown key 'extraConditionKey'."));
+        }
+        CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"expression":{"extraNodeKey":1,"kind":"and"}}})")
+                  .contains("unknown key 'extraNodeKey'."));
+    }
     SECTION("the old autoDetect key is not known")
     {
         CHECK(ErrorOf(R"({"version":1,"columns":[{"header":"a","keys":["a"],"autoDetect":false}]})")

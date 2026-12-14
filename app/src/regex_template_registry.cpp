@@ -293,6 +293,11 @@ bool RegexTemplateRegistry::IsUserTemplate(const QString &name) const
     return it != mIndex.end() && it->second.fromUser;
 }
 
+bool RegexTemplateRegistry::WouldReplaceUserTemplate(const QString &name) const
+{
+    return IsUserTemplate(name) || QFile::exists(UserTemplatesDir().filePath(name + QStringLiteral(".json")));
+}
+
 void RegexTemplateRegistry::Discover()
 {
     mIndex.clear();

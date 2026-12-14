@@ -104,7 +104,7 @@ namespace
             {
                 return std::unexpected(LoadFail(
                     ExitCode::Usage,
-                    std::format("could not parse regex template '{}': {}.", candidate.string(), ex.what())
+                    std::format("could not parse regex template '{}': {}", candidate.string(), ex.what())
                 ));
             }
         }

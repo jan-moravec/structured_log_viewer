@@ -672,11 +672,12 @@ void RegexTemplatesEditor::OnSaveClicked()
         return;
     }
 
-    // Collision check for new drafts: refuse to silently overwrite
-    // an existing user template. Editing an existing user template
-    // is fine (that's the edit flow), and overwriting a built-in
-    // name intentionally shadows it.
-    if (mIsNewDraft && mRegistry->IsUserTemplate(name))
+    // Collision check for new drafts and renames: refuse to silently
+    // overwrite another user template, or a file the registry skipped
+    // because it is broken. Saving a template under its own name is
+    // fine (that's the edit flow), and overwriting a built-in name
+    // intentionally shadows it.
+    if ((mIsNewDraft || name != mCurrentName) && mRegistry->WouldReplaceUserTemplate(name))
     {
         const auto reply = QMessageBox::question(
             this,

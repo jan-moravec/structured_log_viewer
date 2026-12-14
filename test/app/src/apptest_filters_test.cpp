@@ -24,6 +24,7 @@
 #include "record_detail_dock.hpp"
 #include "record_detail_widget.hpp"
 #include "record_detail_window.hpp"
+#include "regex_template_registry.hpp"
 #include "row_order_proxy_model.hpp"
 #include "session_bundle_dialog.hpp"
 #include "session_history_manager.hpp"
@@ -548,6 +549,29 @@ private slots:
         QCOMPARE(custom.regex.pattern.toStdString(), withContinuation->regex.pattern);
         QCOMPARE(custom.regex.continuationMode, loglib::ContinuationMode::None);
         QVERIFY(custom.regex.headerAnchor.isEmpty());
+    }
+
+    // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
+    // the file, so the editor must know to ask first.
+    void TestSkippedRegexTemplateFileCountsAsReplaced()
+    {
+        const QString name = QStringLiteral("apptest-broken-template");
+        const QString path = RegexTemplateRegistry::UserTemplatesDir().filePath(name + QStringLiteral(".json"));
+        QFile file(path);
+        QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(file.errorString()));
+        const auto removeFile = qScopeGuard([&path] { QFile::remove(path); });
+        file.write("{\"name\": \"apptest-broken-template\", \"pattern\": \"(?<a\"}");
+        file.close();
+
+        const RegexTemplateRegistry registry;
+        QVERIFY2(!registry.Load(name).has_value(), "a template with a broken pattern must not be listed");
+        QVERIFY(!registry.IsUserTemplate(name));
+        QVERIFY(registry.WouldReplaceUserTemplate(name));
+        QVERIFY(!registry.WouldReplaceUserTemplate(QStringLiteral("apptest-no-such-template")));
+
+        // Saving under the name of a built-in shadows it and replaces no file of the user.
+        const std::string &builtin = loglib::RegexTemplateCatalog::Builtin().Builtins().front().name;
+        QVERIFY(!registry.WouldReplaceUserTemplate(QString::fromStdString(builtin)));
     }
 
     // A network session keeps the continuation settings of the dialog's value. A custom pattern equal to a built-in
