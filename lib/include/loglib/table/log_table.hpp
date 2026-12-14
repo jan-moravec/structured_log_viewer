@@ -551,8 +551,6 @@ private:
     TableTimeSettings mTimeSettings;
     /** @brief The "now" the table converts with. */
     std::chrono::system_clock::time_point mReferenceTime = std::chrono::system_clock::now();
-    /** @brief True while the table holds a live stream, whose batches read the clock again. */
-    bool mLiveSource = false;
 
     /** @brief The key ids of each column, indexed by column. */
     std::vector<std::vector<KeyId>> mColumnKeyIds;

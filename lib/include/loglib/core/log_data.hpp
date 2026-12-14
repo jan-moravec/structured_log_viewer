@@ -35,7 +35,8 @@ struct LogDataTestAccess;
  * It owns the canonical KeyIndex, and the key ids in every LogLine refer to it. It also owns the registry that turns
  * enumeration cells into text. The registry lives on the heap, so its address survives every move, and LogData points
  * each source at it when the source is added. The sources are FileLineSources for static files and StreamLineSources
- * for live streams. Sources lists them; code that needs the source behind one row asks the row.
+ * for live streams. Sources lists them all and StreamSources the live ones; code that needs the source behind one row
+ * asks the row.
  */
 class LogData
 {
@@ -58,6 +59,10 @@ public:
 
     /** @brief The sources in load order. The first one is the primary source. */
     [[nodiscard]] const std::vector<std::unique_ptr<LineSource>> &Sources() const noexcept;
+
+    /** @brief The StreamLineSources among Sources, in load order. A loaded file has none, so a table is live exactly
+     * when this is not empty. */
+    [[nodiscard]] const std::vector<StreamLineSource *> &StreamSources() const noexcept;
 
     /** @brief Adds a source after the others, points it at the registry and returns it. The source stays at its
      * address. */
@@ -115,6 +120,9 @@ private:
     friend struct internal::LogDataTestAccess;
 
     std::vector<std::unique_ptr<LineSource>> mSources;
+    /** @brief The stream sources among mSources, so that locking and eviction do not have to ask each source for its
+     * type. */
+    std::vector<StreamLineSource *> mStreamSources;
     /** @brief The file source added last, which AppendBatch fills. Null until a file source is added. */
     FileLineSource *mFileBeingFilled = nullptr;
     /** @brief On the heap, so the sources' pointers to it survive a move of the LogData. */

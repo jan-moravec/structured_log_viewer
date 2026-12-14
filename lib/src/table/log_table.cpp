@@ -1,7 +1,6 @@
 #include "loglib/table/log_table.hpp"
 
 #include "loglib/core/compact_log_value.hpp"
-#include "loglib/core/file_line_source.hpp"
 #include "loglib/table/internal/column_key_id_cache.hpp"
 #include "loglib/table/internal/column_type_inference.hpp"
 #include "loglib/table/internal/timestamp_backfill.hpp"
@@ -181,7 +180,6 @@ LogTable::~LogTable() = default;
 void LogTable::Reset()
 {
     mData = LogData{};
-    mLiveSource = false;
     mTableConvertedTimeKeys.clear();
     mInference->Reset();
     mInference->Refresh(mData, mLayout);
@@ -202,17 +200,13 @@ void LogTable::AddSource(std::unique_ptr<LineSource> source)
     {
         return;
     }
-    const bool live = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
     if (!mData.Sources().empty())
     {
-        // A stream that follows a loaded file, such as its tail, makes the table live from here on.
-        mLiveSource = mLiveSource || live;
         mData.AddSource(std::move(source));
         return;
     }
 
     mInference->Reset();
-    mLiveSource = live;
     mReferenceTime = mTimeSettings.sourceTime.Now();
     std::vector<LogLine> noLines;
     mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
@@ -341,7 +335,8 @@ struct LogTable::BatchInProgress
 
 LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
 {
-    if (mLiveSource)
+    // A table with a stream is live, also when the stream follows a loaded file as its tail.
+    if (!mData.StreamSources().empty())
     {
         mReferenceTime = mTimeSettings.sourceTime.Now();
     }
@@ -777,12 +772,9 @@ LogTable::StreamReadScope::~StreamReadScope()
 LogTable::StreamReadScope LogTable::LockStreamsForReading() const
 {
     StreamReadScope scope;
-    for (const auto &source : mData.Sources())
+    for (const StreamLineSource *stream : mData.StreamSources())
     {
-        if (const auto *stream = dynamic_cast<const StreamLineSource *>(source.get()); stream != nullptr)
-        {
-            scope.mBatches.push_back(std::make_unique<StreamLineSource::ReadBatch>(stream));
-        }
+        scope.mBatches.push_back(std::make_unique<StreamLineSource::ReadBatch>(stream));
     }
     return scope;
 }
@@ -795,35 +787,31 @@ void LogTable::EvictPrefixRows(size_t count)
     }
     const auto lines = mData.Lines();
     const size_t evicted = std::min(count, lines.size());
+    const std::vector<StreamLineSource *> &streams = mData.StreamSources();
 
-    // Line ids are per source, so each source is trimmed by its own rows. A
-    // surviving row may belong to a different source than the evicted ones.
-    std::vector<std::pair<LineSource *, size_t>> lastEvicted;
-    for (size_t row = 0; row < evicted; ++row)
+    // Only streams keep lines in memory and evict them; a file keeps its mapping for as long as it lives. Line ids are
+    // per source, so each stream is trimmed by its own rows: a surviving row may belong to a different source than the
+    // evicted ones.
+    std::vector<std::optional<size_t>> lastEvicted(streams.size());
+    if (!streams.empty())
     {
-        LineSource *source = lines[row].Source();
-        if (source == nullptr)
+        for (size_t row = 0; row < evicted; ++row)
         {
-            continue;
-        }
-        const auto it = std::ranges::find(lastEvicted, source, &std::pair<LineSource *, size_t>::first);
-        if (it == lastEvicted.end())
-        {
-            lastEvicted.emplace_back(source, lines[row].LineId());
-        }
-        else
-        {
-            it->second = std::max(it->second, lines[row].LineId());
+            const auto it = std::ranges::find(streams, lines[row].Source());
+            if (it != streams.end())
+            {
+                std::optional<size_t> &last = lastEvicted[static_cast<size_t>(it - streams.begin())];
+                last = std::max(last.value_or(0), lines[row].LineId());
+            }
         }
     }
 
     mData.EvictPrefix(evicted);
-    // Only streams keep lines in memory and evict them. A file keeps its mapping for as long as it lives.
-    for (const auto &[source, lineId] : lastEvicted)
+    for (size_t i = 0; i < streams.size(); ++i)
     {
-        if (auto *stream = dynamic_cast<StreamLineSource *>(source); stream != nullptr)
+        if (const std::optional<size_t> last = lastEvicted[i]; last.has_value())
         {
-            stream->EvictBefore(lineId + 1);
+            streams[i]->EvictBefore(*last + 1);
         }
     }
 }
