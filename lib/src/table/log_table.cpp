@@ -791,17 +791,21 @@ void LogTable::EvictPrefixRows(size_t count)
 
     // Only streams keep lines in memory and evict them; a file keeps its mapping for as long as it lives. Line ids are
     // per source, so each stream is trimmed by its own rows: a surviving row may belong to a different source than the
-    // evicted ones.
-    std::vector<std::optional<size_t>> lastEvicted(streams.size());
+    // evicted ones. A stream numbers its lines from one, so zero means that no row of it is evicted. The search is a
+    // plain loop because it runs for every evicted row over a list that nearly always holds one stream.
+    std::vector<size_t> lastEvicted(streams.size(), 0);
     if (!streams.empty())
     {
         for (size_t row = 0; row < evicted; ++row)
         {
-            const auto it = std::ranges::find(streams, lines[row].Source());
-            if (it != streams.end())
+            const LineSource *source = lines[row].Source();
+            for (size_t i = 0; i < streams.size(); ++i)
             {
-                std::optional<size_t> &last = lastEvicted[static_cast<size_t>(it - streams.begin())];
-                last = std::max(last.value_or(0), lines[row].LineId());
+                if (streams[i] == source)
+                {
+                    lastEvicted[i] = std::max(lastEvicted[i], lines[row].LineId());
+                    break;
+                }
             }
         }
     }
@@ -809,9 +813,9 @@ void LogTable::EvictPrefixRows(size_t count)
     mData.EvictPrefix(evicted);
     for (size_t i = 0; i < streams.size(); ++i)
     {
-        if (const std::optional<size_t> last = lastEvicted[i]; last.has_value())
+        if (lastEvicted[i] != 0)
         {
-            streams[i]->EvictBefore(*last + 1);
+            streams[i]->EvictBefore(lastEvicted[i] + 1);
         }
     }
 }
