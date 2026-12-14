@@ -26,9 +26,11 @@ namespace
     return MakeFailure(ExitCode::Usage, command, sentence);
 }
 
-[[nodiscard]] Failure FilterSyntaxFailure(std::string_view query, const loglib::QueryParseError &error)
+[[nodiscard]] Failure FilterSyntaxFailure(std::string_view query, const loglib::ValidationError &error)
 {
-    Failure failure{.code = ExitCode::Usage, .text = FormatFilterParseDiagnostic(query, error.offset, error.message)};
+    Failure failure{
+        .code = ExitCode::Usage, .text = FormatFilterParseDiagnostic(query, error.offset.value_or(0), error.message)
+    };
     failure.text.push_back('\n');
     return failure;
 }

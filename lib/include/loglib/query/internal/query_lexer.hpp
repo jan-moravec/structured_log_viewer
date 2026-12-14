@@ -137,7 +137,7 @@ public:
      * @brief Returns the next token. After the end of the input it keeps returning End, so a caller can look ahead
      * without special cases.
      */
-    [[nodiscard]] std::expected<Token, QueryParseError> Next()
+    [[nodiscard]] std::expected<Token, ValidationError> Next()
     {
         SkipWhitespace();
         Token tok;
@@ -275,7 +275,7 @@ public:
         {
             return LexIdent();
         }
-        QueryParseError err;
+        ValidationError err;
         err.offset = mPos;
         err.message = std::string("unexpected character '") + ch + "'";
         return std::unexpected(err);
@@ -285,14 +285,14 @@ public:
      * @brief Returns the next token as a slash-delimited regular expression. The parser calls it after a tilde, which
      * keeps the slash an error everywhere else.
      */
-    [[nodiscard]] std::expected<Token, QueryParseError> NextRegex()
+    [[nodiscard]] std::expected<Token, ValidationError> NextRegex()
     {
         SkipWhitespace();
         Token tok;
         tok.offset = mPos;
         if (mPos >= mInput.size() || mInput[mPos] != '/')
         {
-            QueryParseError err;
+            ValidationError err;
             err.offset = mPos;
             err.message = "expected '/' to open regex literal";
             return std::unexpected(err);
@@ -329,7 +329,7 @@ public:
             body.push_back(ch);
             ++mPos;
         }
-        QueryParseError err;
+        ValidationError err;
         err.offset = mPos;
         err.message = "unterminated regex literal";
         return std::unexpected(err);
@@ -349,7 +349,7 @@ private:
         }
     }
 
-    [[nodiscard]] std::expected<Token, QueryParseError> LexQuoted()
+    [[nodiscard]] std::expected<Token, ValidationError> LexQuoted()
     {
         Token tok;
         tok.offset = mPos;
@@ -395,7 +395,7 @@ private:
             body.push_back(ch);
             ++mPos;
         }
-        QueryParseError err;
+        ValidationError err;
         err.offset = mPos;
         err.message = "unterminated string literal";
         return std::unexpected(err);
@@ -512,7 +512,7 @@ private:
         return tok;
     }
 
-    [[nodiscard]] std::expected<Token, QueryParseError> LexNumber()
+    [[nodiscard]] std::expected<Token, ValidationError> LexNumber()
     {
         Token tok;
         tok.offset = mPos;
@@ -552,7 +552,7 @@ private:
             // at the exponent, not at the start of the token.
             if (mPos == digitsStart)
             {
-                QueryParseError err;
+                ValidationError err;
                 err.offset = expStart;
                 err.message = "exponent in numeric literal must include at least one digit";
                 return std::unexpected(err);
@@ -562,7 +562,7 @@ private:
         return tok;
     }
 
-    [[nodiscard]] std::expected<Token, QueryParseError> LexIdent()
+    [[nodiscard]] std::expected<Token, ValidationError> LexIdent()
     {
         Token tok;
         tok.offset = mPos;

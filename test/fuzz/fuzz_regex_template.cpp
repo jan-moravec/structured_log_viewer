@@ -17,9 +17,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     {
         const loglib::RegexTemplate tmpl = loglib::ParseRegexTemplate(loglib::fuzz::AsText(data, size));
 
-        std::string error;
-        (void)loglib::ValidateRegexPattern(tmpl.regex.pattern, error);
-        (void)loglib::ValidateHeaderAnchor(tmpl.regex.headerAnchor, error);
         for (const std::string &line : tmpl.sampleLines)
         {
             (void)loglib::PatternMatchesLine(tmpl.regex.pattern, line);

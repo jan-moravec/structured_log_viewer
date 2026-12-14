@@ -288,12 +288,12 @@ void AdvancedFilterEditor::ReparseAndUpdate()
         const auto &err = parsed.error();
         // Display column is 1-based; the raw offset is 0-based and
         // stays 0-based for the underline call below.
-        const auto displayOffset = static_cast<qsizetype>(err.offset) + 1;
+        const auto displayOffset = static_cast<qsizetype>(err.offset.value_or(0)) + 1;
         mStatusLabel->setText(
             tr("Parse error at position %1: %2").arg(displayOffset).arg(QString::fromStdString(err.message))
         );
         mStatusLabel->setStyleSheet(QStringLiteral("color: %1;").arg(ErrorColorHex(this)));
-        HighlightErrorAt(queryText, static_cast<std::size_t>(err.offset));
+        HighlightErrorAt(queryText, err.offset.value_or(0));
         mOkButton->setEnabled(false);
     }
 }

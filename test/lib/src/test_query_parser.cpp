@@ -19,7 +19,7 @@ using namespace loglib;
 namespace
 {
 /** @brief Parses a query with UTC as the zone for timestamps without an offset. Zone tests pass their own. */
-std::expected<FilterExpression, QueryParseError> ParseQuery(std::string_view input)
+std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view input)
 {
     return loglib::ParseQuery(input, TimeZoneContext{});
 }
@@ -51,7 +51,7 @@ FilterExpression ParseOrFail(std::string_view input)
     auto parsed = ParseQuery(input);
     if (!parsed.has_value())
     {
-        FAIL_CHECK("parse failed at offset " << parsed.error().offset << ": " << parsed.error().message);
+        FAIL_CHECK("parse failed at offset " << parsed.error().offset.value_or(0) << ": " << parsed.error().message);
         return {};
     }
     return std::move(*parsed);

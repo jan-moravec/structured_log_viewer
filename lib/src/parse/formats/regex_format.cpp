@@ -307,7 +307,7 @@ std::expected<RegexParseSetup, std::string> PrepareRegexParse(const RegexSetting
     auto compiled = internal::CompileRegexPattern(settings.pattern);
     if (!compiled)
     {
-        return std::unexpected(std::move(compiled.error()));
+        return std::unexpected(std::move(compiled.error().message));
     }
     auto headerAnchor = internal::CompileHeaderAnchor(
         settings.continuation == ContinuationMode::UntilNextHeader ? std::string_view(settings.headerAnchor)
@@ -315,7 +315,7 @@ std::expected<RegexParseSetup, std::string> PrepareRegexParse(const RegexSetting
     );
     if (!headerAnchor)
     {
-        return std::unexpected(std::move(headerAnchor.error()));
+        return std::unexpected(std::move(headerAnchor.error().message));
     }
 
     RegexParseSetup setup{

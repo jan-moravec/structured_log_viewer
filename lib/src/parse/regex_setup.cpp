@@ -7,14 +7,14 @@
 namespace loglib::internal
 {
 
-std::expected<CompiledPattern, std::string> CompileRegexPattern(std::string_view pattern)
+std::expected<CompiledPattern, ValidationError> CompileRegexPattern(std::string_view pattern)
 {
     if (pattern.empty())
     {
-        return std::unexpected("Regex parser requires a non-empty pattern.");
+        return std::unexpected(ValidationError{.message = "Regex parser requires a non-empty pattern.", .offset = {}});
     }
     CompiledPattern compiled;
-    std::string error;
+    ValidationError error;
     if (!compiled.Compile(pattern, error))
     {
         return std::unexpected(std::move(error));
@@ -22,23 +22,27 @@ std::expected<CompiledPattern, std::string> CompileRegexPattern(std::string_view
     if (!compiled.HasNamedGroups())
     {
         return std::unexpected(
-            "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`."
+            ValidationError{
+                .message = "Regex pattern has no named capture groups; nothing to put in columns. Use `(?<Name>...)`.",
+                .offset = {},
+            }
         );
     }
     return compiled;
 }
 
-std::expected<std::optional<CompiledPattern>, std::string> CompileHeaderAnchor(std::string_view anchor)
+std::expected<std::optional<CompiledPattern>, ValidationError> CompileHeaderAnchor(std::string_view anchor)
 {
     if (anchor.empty())
     {
         return std::optional<CompiledPattern>{};
     }
     CompiledPattern compiled;
-    std::string error;
+    ValidationError error;
     if (!compiled.Compile(anchor, error))
     {
-        return std::unexpected("Header anchor compile failed: " + error);
+        error.message = "Header anchor compile failed: " + error.message;
+        return std::unexpected(std::move(error));
     }
     return std::optional<CompiledPattern>(std::move(compiled));
 }

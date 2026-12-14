@@ -646,19 +646,18 @@ void RegexTemplatesEditor::OnSaveClicked()
     // valid PCRE2. Front-loaded here (not only in Validate) so a
     // Save without a prior Validate can't put a broken pattern
     // on disk.
-    std::string regexError;
-    if (!loglib::ValidateRegexPattern(tmpl.regex.pattern, regexError))
+    if (const auto checked = loglib::ValidateRegexPattern(tmpl.regex.pattern); !checked)
     {
         ShowStatus(
-            tr("Pattern does not compile: %1").arg(QString::fromStdString(regexError)),
+            tr("Pattern does not compile: %1").arg(QString::fromStdString(checked.error().message)),
             /*isError=*/true
         );
         return;
     }
 
-    if (!loglib::ValidateHeaderAnchor(tmpl.regex.headerAnchor, regexError))
+    if (const auto checked = loglib::ValidateHeaderAnchor(tmpl.regex.headerAnchor); !checked)
     {
-        ShowStatus(QString::fromStdString(regexError), /*isError=*/true);
+        ShowStatus(QString::fromStdString(checked.error().message), /*isError=*/true);
         return;
     }
 
@@ -796,19 +795,18 @@ void RegexTemplatesEditor::OnValidateClicked()
         return;
     }
 
-    std::string regexError;
-    if (!loglib::ValidateRegexPattern(tmpl.regex.pattern, regexError))
+    if (const auto checked = loglib::ValidateRegexPattern(tmpl.regex.pattern); !checked)
     {
         ShowStatus(
-            tr("Pattern does not compile: %1").arg(QString::fromStdString(regexError)),
+            tr("Pattern does not compile: %1").arg(QString::fromStdString(checked.error().message)),
             /*isError=*/true
         );
         return;
     }
 
-    if (!loglib::ValidateHeaderAnchor(tmpl.regex.headerAnchor, regexError))
+    if (const auto checked = loglib::ValidateHeaderAnchor(tmpl.regex.headerAnchor); !checked)
     {
-        ShowStatus(QString::fromStdString(regexError), /*isError=*/true);
+        ShowStatus(QString::fromStdString(checked.error().message), /*isError=*/true);
         return;
     }
 

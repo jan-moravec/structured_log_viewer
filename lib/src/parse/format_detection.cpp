@@ -81,7 +81,7 @@ bool SampleFitsFormat(std::string_view sample, const FormatSpec &spec)
             return false;
         }
         internal::CompiledPattern compiled;
-        std::string error;
+        ValidationError error;
         if (!compiled.Compile(spec.regex.pattern, error))
         {
             return false;

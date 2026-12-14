@@ -447,9 +447,10 @@ void ResolveSources(InputOptions &input, const std::vector<std::string> &tokens,
     }
     if (input.regex.has_value())
     {
-        std::string regexError;
-        const bool valid = loglib::ValidateRegexPattern(*input.regex, regexError);
-        Require(valid, std::format("--regex: {}", regexError));
+        if (const auto checked = loglib::ValidateRegexPattern(*input.regex); !checked)
+        {
+            throw InvalidFlags{std::format("--regex: {}", checked.error().message)};
+        }
     }
 }
 

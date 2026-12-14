@@ -3,16 +3,18 @@
  *
  * Opening, reading and writing files, pipes and sockets, decompressing, and reading saved files such as configurations
  * and bundles throw a subclass of Error. A failed file, pipe or socket operation throws IoError, which carries the
- * system error code when there is one. Parsing user data never throws, and validating user input returns a result
- * instead. OperationCancelled and BrokenPipe are control exceptions and deliberately do not derive from Error, so a
- * handler for Error does not swallow a cancel or a closed pipe. The full rules are in CONTRIBUTING.md, section Error
- * handling.
+ * system error code when there is one. Parsing user data never throws, and validating user input returns a
+ * ValidationError in a std::expected instead. OperationCancelled and BrokenPipe are control exceptions and deliberately
+ * do not derive from Error, so a handler for Error does not swallow a cancel or a closed pipe. The full rules are in
+ * CONTRIBUTING.md, section Error handling.
  *
  * This is part of the core module.
  */
 #pragma once
 
+#include <cstddef>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -66,6 +68,18 @@ class LimitError : public Error
 {
 public:
     using Error::Error;
+};
+
+/**
+ * Why a piece of text that a user typed was refused. It is a value that the checks of user input return in a
+ * std::expected, and not an exception.
+ */
+struct ValidationError
+{
+    /** One line that says what is wrong. */
+    std::string message;
+    /** The byte position of the problem in the input, or empty if the check does not know it. */
+    std::optional<std::size_t> offset;
 };
 
 /**

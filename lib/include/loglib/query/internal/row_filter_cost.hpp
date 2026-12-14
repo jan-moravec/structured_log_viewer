@@ -1,7 +1,8 @@
 /**
  * @brief Ranks row predicates by how expensive they are to run.
  *
- * A compiled filter expression orders the children of an And or an Or by cost, so that a cheap test can decide a row before an expensive one runs. The ranking is a detail of that ordering and no caller of the library needs it.
+ * A compiled filter expression orders the children of an And or an Or by cost, so that a cheap test can decide a row
+ * before an expensive one runs. The ranking is a detail of that ordering and no caller of the library needs it.
  *
  * This is part of the query module.
  */

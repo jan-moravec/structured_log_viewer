@@ -5,6 +5,7 @@
 #include "loglib/core/internal/glaze_options.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/parse/internal/regex_template_glaze_meta.hpp"
+#include "loglib/parse/regex_pattern_checks.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -64,6 +65,16 @@ RegexTemplate ParseRegexTemplate(std::string_view content)
     if (error)
     {
         throw FormatError("Invalid regex template JSON: " + glz::format_error(error, std::string(content)));
+    }
+    // A template is only of use if the regex format can run it, so a bad pattern is refused here like bad JSON.
+    auto checked = ValidateRegexPattern(parsed.regex.pattern);
+    if (checked)
+    {
+        checked = ValidateHeaderAnchor(parsed.regex.headerAnchor);
+    }
+    if (!checked)
+    {
+        throw FormatError("Invalid regex template '" + parsed.name + "': " + checked.error().message);
     }
     return parsed;
 }

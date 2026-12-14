@@ -4,6 +4,7 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/internal/embedded_regex_templates.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
@@ -862,14 +863,13 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("Every shipped template's headerAnchor compiles [regex_templates]", "[regex_templates][header_anchor]")
+TEST_CASE("Every built-in template passes the regex checks [regex_templates]", "[regex_templates][header_anchor]")
 {
-    for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
+    // Reading a template runs both checks, so this covers each shipped file, including one the catalog would leave out.
+    for (const auto &entry : loglib::internal::EmbeddedBuiltinRegexTemplates())
     {
-        INFO("template: " << t.name);
-        std::string err;
-        CHECK(ValidateHeaderAnchor(t.regex.headerAnchor, err));
-        CHECK(err.empty());
+        INFO("template file: " << entry.source);
+        CHECK_NOTHROW(ParseRegexTemplate(entry.json));
     }
 }
 

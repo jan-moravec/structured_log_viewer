@@ -493,13 +493,12 @@ void NetworkStreamDialog::Accepted()
         // groups" surface here rather than as a single error on
         // the first inbound line (at which point the dialog is
         // gone and the bad pattern already persisted).
-        std::string regexError;
-        if (!loglib::ValidateRegexPattern(trimmedPattern.toStdString(), regexError))
+        if (const auto checked = loglib::ValidateRegexPattern(trimmedPattern.toStdString()); !checked)
         {
             QMessageBox::warning(
                 this,
                 tr("Open Network Stream"),
-                tr("The regex pattern is not valid:\n\n%1").arg(QString::fromStdString(regexError))
+                tr("The regex pattern is not valid:\n\n%1").arg(QString::fromStdString(checked.error().message))
             );
             mRegexPattern->setFocus();
             return;
