@@ -166,10 +166,8 @@ QString WriteBundleFixture(const QString &path, int rowCount, const QString &fil
             return {};
         }
         loglib::FilterCondition rule;
-        rule.type = loglib::FilterCondition::Type::String;
+        rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = filterToken.toStdString()};
         rule.columnKeys = configuration.columns.front().keys;
-        rule.filterString = filterToken.toStdString();
-        rule.matchType = loglib::FilterCondition::Match::Contains;
         configuration.view.expression = loglib::MakeAnd({loglib::MakeLeaf(std::move(rule))});
         loglib::WriteSessionBundle(table, configuration, logapp::QStringToFsPath(path));
         return path;
@@ -253,10 +251,8 @@ QStringList FilterMenuTitles(const MainWindow &window)
 void AddContainsFilter(MainWindow &window, const QString &token)
 {
     loglib::FilterCondition rule;
-    rule.type = loglib::FilterCondition::Type::String;
+    rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = token.toStdString()};
     rule.columnKeys = {"n"};
-    rule.filterString = token.toStdString();
-    rule.matchType = loglib::FilterCondition::Match::Contains;
     window.AddLogFilterForTest(QUuid::createUuid().toString(), rule);
 }
 
@@ -265,9 +261,9 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     QStringList values;
     for (const auto &entry : session.SimpleLeaves())
     {
-        if (entry.second.filterString.has_value())
+        if (const auto *text = std::get_if<loglib::TextCondition>(&entry.second.test))
         {
-            values.append(QString::fromStdString(*entry.second.filterString));
+            values.append(QString::fromStdString(text->pattern));
         }
     }
     return values;
@@ -278,7 +274,8 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     const auto visit = [&](const loglib::FilterExpression &node, const auto &self) -> bool {
         if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&node.node); leaf != nullptr)
         {
-            return leaf->condition.filterString.has_value() && *leaf->condition.filterString == needle;
+            const auto *text = std::get_if<loglib::TextCondition>(&leaf->condition.test);
+            return text != nullptr && text->pattern == needle;
         }
         if (const auto *asAnd = std::get_if<loglib::FilterExpression::And>(&node.node); asAnd != nullptr)
         {
@@ -317,9 +314,7 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     loglib::HighlightRule rule;
     rule.name = "draft-rule";
     rule.condition.columnKeys = {"n"};
-    rule.condition.type = loglib::FilterCondition::Type::String;
-    rule.condition.matchType = loglib::FilterCondition::Match::Contains;
-    rule.condition.filterString = std::string{"draft-needle"};
+    rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "draft-needle"};
     return rule;
 }
 

@@ -37,6 +37,14 @@ const FilterCondition *AsLeaf(const FilterExpression &expr)
     return (leaf != nullptr) ? &leaf->condition : nullptr;
 }
 
+/// The test of a leaf, which must be of the given kind.
+template <class Test> const Test &As(const FilterCondition *leaf)
+{
+    const auto *test = std::get_if<Test>(&leaf->test);
+    REQUIRE(test != nullptr);
+    return *test;
+}
+
 /// Convenience: parse or `FAIL_CHECK` and return a default value.
 FilterExpression ParseOrFail(std::string_view input)
 {
@@ -66,12 +74,11 @@ TEST_CASE("ParseQuery: string Contains leaf", "[query_parser]")
     const auto expr = ParseOrFail("service:auth");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::String);
-    CHECK(leaf->matchType == FilterCondition::Match::Contains);
+    CHECK(std::holds_alternative<TextCondition>(leaf->test));
+    CHECK(As<TextCondition>(leaf).match == TextMatch::Contains);
     REQUIRE(leaf->columnKeys.size() == 1);
     CHECK(leaf->columnKeys.front() == "service");
-    REQUIRE(leaf->filterString.has_value());
-    CHECK(*leaf->filterString == "auth");
+    CHECK(As<TextCondition>(leaf).pattern == "auth");
 }
 
 TEST_CASE("ParseQuery: string Exactly is always quoted-only", "[query_parser]")
@@ -79,9 +86,9 @@ TEST_CASE("ParseQuery: string Exactly is always quoted-only", "[query_parser]")
     const auto expr = ParseOrFail("service=\"auth\"");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::String);
-    CHECK(leaf->matchType == FilterCondition::Match::Exactly);
-    CHECK(*leaf->filterString == "auth");
+    CHECK(std::holds_alternative<TextCondition>(leaf->test));
+    CHECK(As<TextCondition>(leaf).match == TextMatch::Exactly);
+    CHECK(As<TextCondition>(leaf).pattern == "auth");
 }
 
 TEST_CASE("ParseQuery: string Regex uses /.../ delimiters", "[query_parser]")
@@ -89,9 +96,9 @@ TEST_CASE("ParseQuery: string Regex uses /.../ delimiters", "[query_parser]")
     const auto expr = ParseOrFail("msg ~ /err(or)?/");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::String);
-    CHECK(leaf->matchType == FilterCondition::Match::RegularExpression);
-    CHECK(*leaf->filterString == "err(or)?");
+    CHECK(std::holds_alternative<TextCondition>(leaf->test));
+    CHECK(As<TextCondition>(leaf).match == TextMatch::RegularExpression);
+    CHECK(As<TextCondition>(leaf).pattern == "err(or)?");
 }
 
 TEST_CASE("ParseQuery: string Wildcard uses % operator", "[query_parser]")
@@ -99,8 +106,8 @@ TEST_CASE("ParseQuery: string Wildcard uses % operator", "[query_parser]")
     const auto expr = ParseOrFail("path%\"*.log\"");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->matchType == FilterCondition::Match::Wildcard);
-    CHECK(*leaf->filterString == "*.log");
+    CHECK(As<TextCondition>(leaf).match == TextMatch::Wildcard);
+    CHECK(As<TextCondition>(leaf).pattern == "*.log");
 }
 
 TEST_CASE("ParseQuery: numeric equality", "[query_parser]")
@@ -108,11 +115,10 @@ TEST_CASE("ParseQuery: numeric equality", "[query_parser]")
     const auto expr = ParseOrFail("latency=42");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Number);
-    REQUIRE(leaf->filterMinValue.has_value());
-    REQUIRE(leaf->filterMaxValue.has_value());
-    CHECK(*leaf->filterMinValue == 42.0);
-    CHECK(*leaf->filterMaxValue == 42.0);
+    REQUIRE(As<NumberCondition>(leaf).min.has_value());
+    REQUIRE(As<NumberCondition>(leaf).max.has_value());
+    CHECK(*As<NumberCondition>(leaf).min == 42.0);
+    CHECK(*As<NumberCondition>(leaf).max == 42.0);
 }
 
 TEST_CASE("ParseQuery: numeric one-sided comparisons", "[query_parser]")
@@ -122,25 +128,25 @@ TEST_CASE("ParseQuery: numeric one-sided comparisons", "[query_parser]")
         const auto expr = ParseOrFail("latency >= 100");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMinValue.has_value());
-        CHECK(*leaf->filterMinValue == 100.0);
-        CHECK_FALSE(leaf->filterMaxValue.has_value());
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        CHECK(*As<NumberCondition>(leaf).min == 100.0);
+        CHECK_FALSE(As<NumberCondition>(leaf).max.has_value());
     }
     SECTION("> is strict (ULP-adjacent)")
     {
         const auto expr = ParseOrFail("latency > 100");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMinValue.has_value());
-        CHECK(*leaf->filterMinValue > 100.0);
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        CHECK(*As<NumberCondition>(leaf).min > 100.0);
     }
     SECTION("<= is inclusive")
     {
         const auto expr = ParseOrFail("latency <= 100");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMaxValue.has_value());
-        CHECK(*leaf->filterMaxValue == 100.0);
+        REQUIRE(As<NumberCondition>(leaf).max.has_value());
+        CHECK(*As<NumberCondition>(leaf).max == 100.0);
     }
 }
 
@@ -149,9 +155,7 @@ TEST_CASE("ParseQuery: boolean equality", "[query_parser]")
     const auto expr = ParseOrFail("succeeded=true");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Boolean);
-    REQUIRE(leaf->filterValues.size() == 1);
-    CHECK(leaf->filterValues.front() == "true");
+    CHECK(As<BooleanCondition>(leaf) == BooleanCondition{.includeTrue = true, .includeFalse = false});
 }
 
 TEST_CASE("ParseQuery: enum list", "[query_parser]")
@@ -159,11 +163,11 @@ TEST_CASE("ParseQuery: enum list", "[query_parser]")
     const auto expr = ParseOrFail("level in [Info, Warn, Error]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Enumeration);
-    REQUIRE(leaf->filterValues.size() == 3);
-    CHECK(leaf->filterValues[0] == "Info");
-    CHECK(leaf->filterValues[1] == "Warn");
-    CHECK(leaf->filterValues[2] == "Error");
+    CHECK(std::holds_alternative<EnumerationCondition>(leaf->test));
+    REQUIRE(As<EnumerationCondition>(leaf).values.size() == 3);
+    CHECK(As<EnumerationCondition>(leaf).values[0] == "Info");
+    CHECK(As<EnumerationCondition>(leaf).values[1] == "Warn");
+    CHECK(As<EnumerationCondition>(leaf).values[2] == "Error");
 }
 
 TEST_CASE("ParseQuery: numeric range in [min..max]", "[query_parser]")
@@ -171,11 +175,10 @@ TEST_CASE("ParseQuery: numeric range in [min..max]", "[query_parser]")
     const auto expr = ParseOrFail("latency in [10..100]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Number);
-    REQUIRE(leaf->filterMinValue.has_value());
-    REQUIRE(leaf->filterMaxValue.has_value());
-    CHECK(*leaf->filterMinValue == 10.0);
-    CHECK(*leaf->filterMaxValue == 100.0);
+    REQUIRE(As<NumberCondition>(leaf).min.has_value());
+    REQUIRE(As<NumberCondition>(leaf).max.has_value());
+    CHECK(*As<NumberCondition>(leaf).min == 10.0);
+    CHECK(*As<NumberCondition>(leaf).max == 100.0);
 }
 
 TEST_CASE("ParseQuery: numeric range with open sides", "[query_parser]")
@@ -185,18 +188,18 @@ TEST_CASE("ParseQuery: numeric range with open sides", "[query_parser]")
         const auto expr = ParseOrFail("latency in [..100]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK_FALSE(leaf->filterMinValue.has_value());
-        REQUIRE(leaf->filterMaxValue.has_value());
-        CHECK(*leaf->filterMaxValue == 100.0);
+        CHECK_FALSE(As<NumberCondition>(leaf).min.has_value());
+        REQUIRE(As<NumberCondition>(leaf).max.has_value());
+        CHECK(*As<NumberCondition>(leaf).max == 100.0);
     }
     SECTION("open upper bound")
     {
         const auto expr = ParseOrFail("latency in [10..]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMinValue.has_value());
-        CHECK(*leaf->filterMinValue == 10.0);
-        CHECK_FALSE(leaf->filterMaxValue.has_value());
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        CHECK(*As<NumberCondition>(leaf).min == 10.0);
+        CHECK_FALSE(As<NumberCondition>(leaf).max.has_value());
     }
 }
 
@@ -205,12 +208,11 @@ TEST_CASE("ParseQuery: time range recognises ISO literals", "[query_parser]")
     const auto expr = ParseOrFail("ts in [2024-01-02T03:04:05Z..2024-01-03T00:00:00Z]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Time);
-    REQUIRE(leaf->filterBegin.has_value());
-    REQUIRE(leaf->filterEnd.has_value());
+    REQUIRE(As<TimeCondition>(leaf).begin.has_value());
+    REQUIRE(As<TimeCondition>(leaf).end.has_value());
     // Sanity: begin < end and both are non-negative.
-    CHECK(*leaf->filterBegin > 0);
-    CHECK(*leaf->filterEnd > *leaf->filterBegin);
+    CHECK(*As<TimeCondition>(leaf).begin > 0);
+    CHECK(*As<TimeCondition>(leaf).end > *As<TimeCondition>(leaf).begin);
 }
 
 TEST_CASE("ParseQuery: time comparison recognises ISO literal", "[query_parser]")
@@ -218,9 +220,8 @@ TEST_CASE("ParseQuery: time comparison recognises ISO literal", "[query_parser]"
     const auto expr = ParseOrFail("ts >= 2024-01-02T00:00:00Z");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Time);
-    REQUIRE(leaf->filterBegin.has_value());
-    CHECK(*leaf->filterBegin > 0);
+    REQUIRE(As<TimeCondition>(leaf).begin.has_value());
+    CHECK(*As<TimeCondition>(leaf).begin > 0);
 }
 
 TEST_CASE("ParseQuery: AND / OR / NOT precedence", "[query_parser]")
@@ -280,7 +281,7 @@ TEST_CASE("ParseQuery: quoted column preserves whitespace", "[query_parser]")
     REQUIRE(leaf != nullptr);
     REQUIRE(leaf->columnKeys.size() == 1);
     CHECK(leaf->columnKeys.front() == "span id");
-    CHECK(*leaf->filterString == "abc def");
+    CHECK(As<TextCondition>(leaf).pattern == "abc def");
 }
 
 TEST_CASE("ParseQuery: errors carry a caret position", "[query_parser]")
@@ -397,57 +398,44 @@ TEST_CASE("FormatExpression: numeric range renders as IN [..]", "[query_parser][
 }
 
 // Regression: `col in [true, false]` is the wire form the pretty
-// printer emits for `FilterCondition::Type::Boolean` (multi-value bool).
+// printer emits for `FilterCondition::BooleanCondition` (multi-value bool).
 // Before the fix `FinishListLeaf` unconditionally stamped the leaf
 // as `Enumeration`, so the compiled predicate walked the string-set
 // fallback against a `Boolean` column and matched zero rows.
-TEST_CASE("ParseQuery: bool-only in-list becomes Type::Boolean", "[query_parser]")
+TEST_CASE("ParseQuery: bool-only in-list becomes BooleanCondition", "[query_parser]")
 {
     SECTION("both values")
     {
         const auto expr = ParseOrFail("succeeded in [true, false]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Boolean);
-        REQUIRE(leaf->filterValues.size() == 2);
-        CHECK(leaf->filterValues[0] == "true");
-        CHECK(leaf->filterValues[1] == "false");
+        CHECK(As<BooleanCondition>(leaf) == BooleanCondition{.includeTrue = true, .includeFalse = true});
     }
     SECTION("single true")
     {
         const auto expr = ParseOrFail("succeeded in [true]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Boolean);
-        REQUIRE(leaf->filterValues.size() == 1);
-        CHECK(leaf->filterValues.front() == "true");
+        CHECK(As<BooleanCondition>(leaf) == BooleanCondition{.includeTrue = true, .includeFalse = false});
     }
-    SECTION("case-preserved input normalises to lowercase")
+    SECTION("boolean words are read in any case")
     {
-        // Boolean *values* canonicalise to lowercase (`true` /
-        // `false`) so the round-trip through `FormatExpression` --
-        // which emits `col IN [true, false]` with uppercase keyword
-        // + lowercase values -- matches the original tree.
         const auto expr = ParseOrFail("succeeded in [True, FALSE]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Boolean);
-        REQUIRE(leaf->filterValues.size() == 2);
-        CHECK(leaf->filterValues[0] == "true");
-        CHECK(leaf->filterValues[1] == "false");
+        CHECK(As<BooleanCondition>(leaf) == BooleanCondition{.includeTrue = true, .includeFalse = true});
     }
     SECTION("repeated and reordered values keep the printed form")
     {
-        // The printer writes a boolean set as =true, =false or IN [true, false], so the parser keeps each value once,
-        // true first. Otherwise a printed query would parse back to a different rule.
+        // A boolean list is a set, so a repeated or reordered value changes nothing.
         const auto repeatedExpr = ParseOrFail("level IN [false,false ]");
         const FilterCondition *repeated = AsLeaf(repeatedExpr);
         REQUIRE(repeated != nullptr);
-        CHECK(repeated->filterValues == std::vector<std::string>{"false"});
+        CHECK(As<BooleanCondition>(repeated) == BooleanCondition{.includeTrue = false, .includeFalse = true});
         const auto reorderedExpr = ParseOrFail("level IN [false, true, false]");
         const FilterCondition *reordered = AsLeaf(reorderedExpr);
         REQUIRE(reordered != nullptr);
-        CHECK(reordered->filterValues == std::vector<std::string>{"true", "false"});
+        CHECK(As<BooleanCondition>(reordered) == BooleanCondition{.includeTrue = true, .includeFalse = true});
     }
     SECTION("mixed list stays Enumeration")
     {
@@ -457,7 +445,7 @@ TEST_CASE("ParseQuery: bool-only in-list becomes Type::Boolean", "[query_parser]
         const auto expr = ParseOrFail("field in [true, \"yes\"]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Enumeration);
+        CHECK(std::holds_alternative<EnumerationCondition>(leaf->test));
     }
 }
 
@@ -469,10 +457,7 @@ TEST_CASE("ParseQuery: bool-only in-list becomes Type::Boolean", "[query_parser]
 TEST_CASE("FormatExpression: boolean multi-value round-trips through the parser", "[query_parser][pretty]")
 {
     FilterExpression source;
-    FilterCondition rule;
-    rule.type = FilterCondition::Type::Boolean;
-    rule.columnKeys = {"succeeded"};
-    rule.filterValues = {"true", "false"};
+    const FilterCondition rule{.columnKeys = {"succeeded"}, .test = BooleanCondition{}};
     source.node = FilterExpression::Leaf{rule};
 
     const std::string formatted = FormatExpression(source);
@@ -495,10 +480,7 @@ TEST_CASE(
     // parser round-trips ISO strings back to microseconds, so the
     // AST equality below is the load-bearing invariant.
     FilterExpression source;
-    FilterCondition rule;
-    rule.type = FilterCondition::Type::Time;
-    rule.columnKeys = {"ts"};
-    rule.filterBegin = static_cast<std::int64_t>(-500'000);
+    const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{.begin = -500'000, .end = {}}};
     source.node = FilterExpression::Leaf{rule};
 
     const std::string formatted = FormatExpression(source);
@@ -593,10 +575,7 @@ TEST_CASE("FormatExpression: pre-epoch timestamps round-trip", "[query_parser][p
     {
         CAPTURE(c.micros);
         FilterExpression source;
-        FilterCondition rule;
-        rule.type = FilterCondition::Type::Time;
-        rule.columnKeys = {"ts"};
-        rule.filterBegin = c.micros;
+        const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{.begin = c.micros, .end = {}}};
         source.node = FilterExpression::Leaf{rule};
 
         const std::string formatted = FormatExpression(source);
@@ -644,8 +623,7 @@ TEST_CASE("ParseQuery: out-of-range calendar fields are parse errors", "[query_p
         const auto expr = ParseOrFail("ts >= 2024-02-29T00:00:00Z");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Time);
-        REQUIRE(leaf->filterBegin.has_value());
+        REQUIRE(As<TimeCondition>(leaf).begin.has_value());
     }
 }
 
@@ -663,13 +641,13 @@ TEST_CASE("ParseQuery: hour==24 is only valid at midnight", "[query_parser][regr
         const auto expr = ParseOrFail("ts >= 2024-01-01T24:00:00Z");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterBegin.has_value());
+        REQUIRE(As<TimeCondition>(leaf).begin.has_value());
         // Same instant as `2024-01-02T00:00:00Z`.
         const auto reference = ParseOrFail("ts >= 2024-01-02T00:00:00Z");
         const FilterCondition *refLeaf = AsLeaf(reference);
         REQUIRE(refLeaf != nullptr);
-        REQUIRE(refLeaf->filterBegin.has_value());
-        CHECK(*leaf->filterBegin == *refLeaf->filterBegin);
+        REQUIRE(As<TimeCondition>(refLeaf).begin.has_value());
+        CHECK(*As<TimeCondition>(leaf).begin == *As<TimeCondition>(refLeaf).begin);
     }
     SECTION("24:xx:yy with non-zero minute/second/fraction rejected")
     {
@@ -844,16 +822,15 @@ TEST_CASE(
 )
 {
     FilterExpression source;
-    FilterCondition rule;
-    rule.type = FilterCondition::Type::Time;
-    rule.columnKeys = {"ts"};
     // Well past year 9999 -- Windows `gmtime_s` returns EINVAL for
     // this. POSIX `gmtime_r` clamps or fails depending on libc;
     // either way we want the guarded fallback to fire rather than
     // rendering as the epoch or 0000-00-00. `int64_t::max() / 2`
     // in microseconds sits ~146'000 years past the epoch, well
     // outside anything `gmtime` accepts.
-    rule.filterBegin = std::numeric_limits<std::int64_t>::max() / 2;
+    const FilterCondition rule{
+        .columnKeys = {"ts"}, .test = TimeCondition{.begin = std::numeric_limits<std::int64_t>::max() / 2, .end = {}}
+    };
     source.node = FilterExpression::Leaf{rule};
 
     const std::string formatted = FormatExpression(source);
@@ -901,23 +878,19 @@ TEST_CASE("ParseQuery: single-value numeric IN [N] demotes to equality", "[query
         const auto expr = ParseOrFail("latency in [42]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Number);
-        REQUIRE(leaf->filterMinValue.has_value());
-        REQUIRE(leaf->filterMaxValue.has_value());
-        CHECK(*leaf->filterMinValue == 42.0);
-        CHECK(*leaf->filterMaxValue == 42.0);
-        CHECK(leaf->filterValues.empty());
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        REQUIRE(As<NumberCondition>(leaf).max.has_value());
+        CHECK(*As<NumberCondition>(leaf).min == 42.0);
+        CHECK(*As<NumberCondition>(leaf).max == 42.0);
     }
     SECTION("timestamp single-item list")
     {
         const auto expr = ParseOrFail("ts in [2024-01-01T00:00:00Z]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Time);
-        REQUIRE(leaf->filterBegin.has_value());
-        REQUIRE(leaf->filterEnd.has_value());
-        CHECK(*leaf->filterBegin == *leaf->filterEnd);
-        CHECK(leaf->filterValues.empty());
+        REQUIRE(As<TimeCondition>(leaf).begin.has_value());
+        REQUIRE(As<TimeCondition>(leaf).end.has_value());
+        CHECK(*As<TimeCondition>(leaf).begin == *As<TimeCondition>(leaf).end);
     }
     SECTION("multi-item numeric list stays Enumeration")
     {
@@ -927,17 +900,17 @@ TEST_CASE("ParseQuery: single-value numeric IN [N] demotes to equality", "[query
         const auto expr = ParseOrFail("latency in [1, 2]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Enumeration);
-        CHECK(leaf->filterValues.size() == 2);
+        CHECK(std::holds_alternative<EnumerationCondition>(leaf->test));
+        CHECK(As<EnumerationCondition>(leaf).values.size() == 2);
     }
     SECTION("string single-item list stays Enumeration")
     {
         const auto expr = ParseOrFail("service in [auth]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Enumeration);
-        REQUIRE(leaf->filterValues.size() == 1);
-        CHECK(leaf->filterValues.front() == "auth");
+        CHECK(std::holds_alternative<EnumerationCondition>(leaf->test));
+        REQUIRE(As<EnumerationCondition>(leaf).values.size() == 1);
+        CHECK(As<EnumerationCondition>(leaf).values.front() == "auth");
     }
 }
 
@@ -951,8 +924,8 @@ TEST_CASE("ParseQuery: NOT IN sugar wraps the IN leaf in NOT", "[query_parser]")
     REQUIRE(notNode->child != nullptr);
     const FilterCondition *inner = AsLeaf(*notNode->child);
     REQUIRE(inner != nullptr);
-    CHECK(inner->type == FilterCondition::Type::Enumeration);
-    CHECK(inner->filterValues.size() == 2);
+    CHECK(std::holds_alternative<EnumerationCondition>(inner->test));
+    CHECK(As<EnumerationCondition>(inner).values.size() == 2);
 
     // `NOT` without a following `IN` at leaf position stays an error.
     const auto bad = ParseQuery("level not error");
@@ -1030,9 +1003,9 @@ TEST_CASE("ParseQuery: numeric one-sided `<` and `>` bounds", "[query_parser]")
         const auto expr = ParseOrFail("latency < 100");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMaxValue.has_value());
-        CHECK(*leaf->filterMaxValue < 100.0);
-        CHECK_FALSE(leaf->filterMinValue.has_value());
+        REQUIRE(As<NumberCondition>(leaf).max.has_value());
+        CHECK(*As<NumberCondition>(leaf).max < 100.0);
+        CHECK_FALSE(As<NumberCondition>(leaf).min.has_value());
     }
     SECTION("< inherits the value from `<=` by one ULP")
     {
@@ -1042,9 +1015,9 @@ TEST_CASE("ParseQuery: numeric one-sided `<` and `>` bounds", "[query_parser]")
         const FilterCondition *inclusiveLeaf = AsLeaf(inclusive);
         REQUIRE(strictLeaf != nullptr);
         REQUIRE(inclusiveLeaf != nullptr);
-        REQUIRE(strictLeaf->filterMaxValue.has_value());
-        REQUIRE(inclusiveLeaf->filterMaxValue.has_value());
-        CHECK(*strictLeaf->filterMaxValue < *inclusiveLeaf->filterMaxValue);
+        REQUIRE(As<NumberCondition>(strictLeaf).max.has_value());
+        REQUIRE(As<NumberCondition>(inclusiveLeaf).max.has_value());
+        CHECK(*As<NumberCondition>(strictLeaf).max < *As<NumberCondition>(inclusiveLeaf).max);
     }
     SECTION("> inherits the value from `>=` by one ULP")
     {
@@ -1054,9 +1027,9 @@ TEST_CASE("ParseQuery: numeric one-sided `<` and `>` bounds", "[query_parser]")
         const FilterCondition *inclusiveLeaf = AsLeaf(inclusive);
         REQUIRE(strictLeaf != nullptr);
         REQUIRE(inclusiveLeaf != nullptr);
-        REQUIRE(strictLeaf->filterMinValue.has_value());
-        REQUIRE(inclusiveLeaf->filterMinValue.has_value());
-        CHECK(*strictLeaf->filterMinValue > *inclusiveLeaf->filterMinValue);
+        REQUIRE(As<NumberCondition>(strictLeaf).min.has_value());
+        REQUIRE(As<NumberCondition>(inclusiveLeaf).min.has_value());
+        CHECK(*As<NumberCondition>(strictLeaf).min > *As<NumberCondition>(inclusiveLeaf).min);
     }
 }
 
@@ -1067,9 +1040,8 @@ TEST_CASE("ParseQuery: time one-sided `<`, `<=`, `>`, `>=` bounds", "[query_pars
         const auto expr = ParseOrFail("ts <= 2024-01-02T00:00:00Z");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Time);
-        REQUIRE(leaf->filterEnd.has_value());
-        CHECK_FALSE(leaf->filterBegin.has_value());
+        REQUIRE(As<TimeCondition>(leaf).end.has_value());
+        CHECK_FALSE(As<TimeCondition>(leaf).begin.has_value());
     }
     SECTION("< shifts the end bound one microsecond earlier than `<=`")
     {
@@ -1079,9 +1051,9 @@ TEST_CASE("ParseQuery: time one-sided `<`, `<=`, `>`, `>=` bounds", "[query_pars
         const FilterCondition *inclusiveLeaf = AsLeaf(inclusive);
         REQUIRE(strictLeaf != nullptr);
         REQUIRE(inclusiveLeaf != nullptr);
-        REQUIRE(strictLeaf->filterEnd.has_value());
-        REQUIRE(inclusiveLeaf->filterEnd.has_value());
-        CHECK(*strictLeaf->filterEnd == *inclusiveLeaf->filterEnd - 1);
+        REQUIRE(As<TimeCondition>(strictLeaf).end.has_value());
+        REQUIRE(As<TimeCondition>(inclusiveLeaf).end.has_value());
+        CHECK(*As<TimeCondition>(strictLeaf).end == *As<TimeCondition>(inclusiveLeaf).end - 1);
     }
     SECTION("> shifts the begin bound one microsecond later than `>=`")
     {
@@ -1091,9 +1063,9 @@ TEST_CASE("ParseQuery: time one-sided `<`, `<=`, `>`, `>=` bounds", "[query_pars
         const FilterCondition *inclusiveLeaf = AsLeaf(inclusive);
         REQUIRE(strictLeaf != nullptr);
         REQUIRE(inclusiveLeaf != nullptr);
-        REQUIRE(strictLeaf->filterBegin.has_value());
-        REQUIRE(inclusiveLeaf->filterBegin.has_value());
-        CHECK(*strictLeaf->filterBegin == *inclusiveLeaf->filterBegin + 1);
+        REQUIRE(As<TimeCondition>(strictLeaf).begin.has_value());
+        REQUIRE(As<TimeCondition>(inclusiveLeaf).begin.has_value());
+        CHECK(*As<TimeCondition>(strictLeaf).begin == *As<TimeCondition>(inclusiveLeaf).begin + 1);
     }
 }
 
@@ -1106,25 +1078,24 @@ TEST_CASE("ParseQuery: signed numeric literals in comparisons", "[query_parser]"
         const auto expr = ParseOrFail("delta > -1.5");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Number);
-        REQUIRE(leaf->filterMinValue.has_value());
-        CHECK(*leaf->filterMinValue > -1.5);
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        CHECK(*As<NumberCondition>(leaf).min > -1.5);
     }
     SECTION("positive signed number")
     {
         const auto expr = ParseOrFail("delta >= +2");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMinValue.has_value());
-        CHECK(*leaf->filterMinValue == 2.0);
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        CHECK(*As<NumberCondition>(leaf).min == 2.0);
     }
     SECTION("scientific notation")
     {
         const auto expr = ParseOrFail("delta >= 1e2");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        REQUIRE(leaf->filterMinValue.has_value());
-        CHECK(*leaf->filterMinValue == 100.0);
+        REQUIRE(As<NumberCondition>(leaf).min.has_value());
+        CHECK(*As<NumberCondition>(leaf).min == 100.0);
     }
 }
 
@@ -1139,35 +1110,35 @@ TEST_CASE("ParseQuery: quoted string escape sequences", "[query_parser][lexer]")
         const auto expr = ParseOrFail(R"(col=" a\"b ")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == " a\"b ");
+        CHECK(As<TextCondition>(leaf).pattern == " a\"b ");
     }
     SECTION("\\\\ produces a literal backslash")
     {
         const auto expr = ParseOrFail(R"(col="a\\b")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "a\\b");
+        CHECK(As<TextCondition>(leaf).pattern == "a\\b");
     }
     SECTION("\\n produces a newline")
     {
         const auto expr = ParseOrFail(R"(col="a\nb")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "a\nb");
+        CHECK(As<TextCondition>(leaf).pattern == "a\nb");
     }
     SECTION("\\r produces a carriage return")
     {
         const auto expr = ParseOrFail(R"(col="a\rb")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "a\rb");
+        CHECK(As<TextCondition>(leaf).pattern == "a\rb");
     }
     SECTION("\\t produces a tab")
     {
         const auto expr = ParseOrFail(R"(col="a\tb")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "a\tb");
+        CHECK(As<TextCondition>(leaf).pattern == "a\tb");
     }
     SECTION("unknown escape falls through to the literal char")
     {
@@ -1176,7 +1147,7 @@ TEST_CASE("ParseQuery: quoted string escape sequences", "[query_parser][lexer]")
         const auto expr = ParseOrFail(R"(col="a\xb")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "axb");
+        CHECK(As<TextCondition>(leaf).pattern == "axb");
     }
 }
 
@@ -1190,7 +1161,7 @@ TEST_CASE("ParseQuery: regex literal escape sequences", "[query_parser][lexer]")
         const auto expr = ParseOrFail("path ~ /etc\\/pass/");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "etc/pass");
+        CHECK(As<TextCondition>(leaf).pattern == "etc/pass");
     }
     SECTION("other backslash escapes are preserved verbatim")
     {
@@ -1199,7 +1170,7 @@ TEST_CASE("ParseQuery: regex literal escape sequences", "[query_parser][lexer]")
         const auto expr = ParseOrFail("msg ~ /\\d+/");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(*leaf->filterString == "\\d+");
+        CHECK(As<TextCondition>(leaf).pattern == "\\d+");
     }
 }
 
@@ -1228,8 +1199,8 @@ TEST_CASE("ParseQuery: `%` accepts a bareword pattern", "[query_parser]")
     const auto expr = ParseOrFail("path% abc");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->matchType == FilterCondition::Match::Wildcard);
-    CHECK(*leaf->filterString == "abc");
+    CHECK(As<TextCondition>(leaf).match == TextMatch::Wildcard);
+    CHECK(As<TextCondition>(leaf).pattern == "abc");
 }
 
 // -- ISO timestamp shape variations -----------------------------------------
@@ -1241,13 +1212,12 @@ TEST_CASE("ParseQuery: date-only ISO literal is accepted", "[query_parser]")
     const auto expr = ParseOrFail("ts >= 2024-01-02");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Time);
-    REQUIRE(leaf->filterBegin.has_value());
+    REQUIRE(As<TimeCondition>(leaf).begin.has_value());
     const auto reference = ParseOrFail("ts >= 2024-01-02T00:00:00Z");
     const FilterCondition *refLeaf = AsLeaf(reference);
     REQUIRE(refLeaf != nullptr);
-    REQUIRE(refLeaf->filterBegin.has_value());
-    CHECK(*leaf->filterBegin == *refLeaf->filterBegin);
+    REQUIRE(As<TimeCondition>(refLeaf).begin.has_value());
+    CHECK(*As<TimeCondition>(leaf).begin == *As<TimeCondition>(refLeaf).begin);
 }
 
 TEST_CASE("ParseQuery: ISO timestamp accepts space separator between date and time", "[query_parser]")
@@ -1258,8 +1228,7 @@ TEST_CASE("ParseQuery: ISO timestamp accepts space separator between date and ti
     const auto expr = ParseOrFail("ts >= 2024-01-02 03:04:05Z");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Time);
-    REQUIRE(leaf->filterBegin.has_value());
+    REQUIRE(As<TimeCondition>(leaf).begin.has_value());
 }
 
 TEST_CASE("ParseQuery: ISO timestamp fractional-second separators", "[query_parser]")
@@ -1291,9 +1260,9 @@ TEST_CASE("ParseQuery: ISO timestamp timezone shapes", "[query_parser]")
     const FilterCondition *compactLeaf = AsLeaf(compactForm);
     REQUIRE(colonLeaf != nullptr);
     REQUIRE(compactLeaf != nullptr);
-    REQUIRE(colonLeaf->filterBegin.has_value());
-    REQUIRE(compactLeaf->filterBegin.has_value());
-    CHECK(*colonLeaf->filterBegin == *compactLeaf->filterBegin);
+    REQUIRE(As<TimeCondition>(colonLeaf).begin.has_value());
+    REQUIRE(As<TimeCondition>(compactLeaf).begin.has_value());
+    CHECK(*As<TimeCondition>(colonLeaf).begin == *As<TimeCondition>(compactLeaf).begin);
 }
 
 TEST_CASE("ParseQuery: ISO timestamp rejects malformed time portion", "[query_parser][error]")
@@ -1333,18 +1302,16 @@ TEST_CASE("ParseQuery: `=` payload alternatives", "[query_parser]")
         const auto expr = ParseOrFail("service=auth");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::String);
-        CHECK(leaf->matchType == FilterCondition::Match::Exactly);
-        CHECK(*leaf->filterString == "auth");
+        CHECK(std::holds_alternative<TextCondition>(leaf->test));
+        CHECK(As<TextCondition>(leaf).match == TextMatch::Exactly);
+        CHECK(As<TextCondition>(leaf).pattern == "auth");
     }
     SECTION("`=false` becomes a Boolean leaf")
     {
         const auto expr = ParseOrFail("succeeded=false");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::Boolean);
-        REQUIRE(leaf->filterValues.size() == 1);
-        CHECK(leaf->filterValues.front() == "false");
+        CHECK(As<BooleanCondition>(leaf) == BooleanCondition{.includeTrue = false, .includeFalse = true});
     }
     SECTION("no value after `=` errors")
     {
@@ -1368,9 +1335,9 @@ TEST_CASE("ParseQuery: `:` payload alternatives", "[query_parser]")
         const auto expr = ParseOrFail("latency:42");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::String);
-        CHECK(leaf->matchType == FilterCondition::Match::Contains);
-        CHECK(*leaf->filterString == "42");
+        CHECK(std::holds_alternative<TextCondition>(leaf->test));
+        CHECK(As<TextCondition>(leaf).match == TextMatch::Contains);
+        CHECK(As<TextCondition>(leaf).pattern == "42");
     }
     SECTION("true payload becomes a String Contains (not Boolean)")
     {
@@ -1379,9 +1346,9 @@ TEST_CASE("ParseQuery: `:` payload alternatives", "[query_parser]")
         const auto expr = ParseOrFail("state:true");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
-        CHECK(leaf->type == FilterCondition::Type::String);
-        CHECK(leaf->matchType == FilterCondition::Match::Contains);
-        CHECK(*leaf->filterString == "true");
+        CHECK(std::holds_alternative<TextCondition>(leaf->test));
+        CHECK(As<TextCondition>(leaf).match == TextMatch::Contains);
+        CHECK(As<TextCondition>(leaf).pattern == "true");
     }
     SECTION("no value after `:` errors")
     {
@@ -1516,9 +1483,8 @@ TEST_CASE("ParseQuery: open-lower time range parses", "[query_parser]")
     const auto expr = ParseOrFail("ts in [..2024-01-02T00:00:00Z]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Time);
-    CHECK_FALSE(leaf->filterBegin.has_value());
-    REQUIRE(leaf->filterEnd.has_value());
+    CHECK_FALSE(As<TimeCondition>(leaf).begin.has_value());
+    REQUIRE(As<TimeCondition>(leaf).end.has_value());
 }
 
 TEST_CASE("ParseQuery: multi-value numeric IN list stays Enumeration", "[query_parser]")
@@ -1530,8 +1496,8 @@ TEST_CASE("ParseQuery: multi-value numeric IN list stays Enumeration", "[query_p
     const auto expr = ParseOrFail("latency in [1, 2, 3]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
-    CHECK(leaf->type == FilterCondition::Type::Enumeration);
-    CHECK(leaf->filterValues.size() == 3);
+    CHECK(std::holds_alternative<EnumerationCondition>(leaf->test));
+    CHECK(As<EnumerationCondition>(leaf).values.size() == 3);
 }
 
 TEST_CASE("ParseQuery: NOT without following IN at leaf position errors", "[query_parser][error]")
@@ -1591,7 +1557,7 @@ TEST_CASE("ParseQuery: trailing tokens after a complete expression error", "[que
 
 TEST_CASE("FormatExpression: string match kinds round-trip", "[query_parser][pretty]")
 {
-    // One SECTION per `FilterCondition::Match` arm of `AppendLeaf` so a
+    // One SECTION per `TextMatch` arm of `AppendLeaf` so a
     // dispatch swap fails visibly.
     SECTION("Contains")
     {
@@ -1658,9 +1624,7 @@ TEST_CASE("FormatExpression: numeric leaf shapes", "[query_parser][pretty]")
         // case (a shape the parser itself won't produce, but which the
         // formatter still needs to handle for hand-edited configs).
         FilterExpression expr;
-        FilterCondition rule;
-        rule.type = FilterCondition::Type::Number;
-        rule.columnKeys = {"latency"};
+        const FilterCondition rule{.columnKeys = {"latency"}, .test = NumberCondition{}};
         expr.node = FilterExpression::Leaf{rule};
         const std::string formatted = FormatExpression(expr);
         CHECK(formatted.contains(" IN []"));
@@ -1685,9 +1649,7 @@ TEST_CASE("FormatExpression: time leaf shapes", "[query_parser][pretty]")
     SECTION("no-bounds time leaf renders as ` IN []`")
     {
         FilterExpression expr;
-        FilterCondition rule;
-        rule.type = FilterCondition::Type::Time;
-        rule.columnKeys = {"ts"};
+        const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{}};
         expr.node = FilterExpression::Leaf{rule};
         const std::string formatted = FormatExpression(expr);
         CHECK(formatted.contains(" IN []"));
@@ -1715,9 +1677,9 @@ TEST_CASE("FormatExpression: boolean leaf shapes", "[query_parser][pretty]")
         // but that shows up in hand-edited or partially-materialised
         // configs.
         FilterExpression expr;
-        FilterCondition rule;
-        rule.type = FilterCondition::Type::Boolean;
-        rule.columnKeys = {"succeeded"};
+        const FilterCondition rule{
+            .columnKeys = {"succeeded"}, .test = BooleanCondition{.includeTrue = false, .includeFalse = false}
+        };
         expr.node = FilterExpression::Leaf{rule};
         const std::string formatted = FormatExpression(expr);
         CHECK(formatted.contains(" IN []"));

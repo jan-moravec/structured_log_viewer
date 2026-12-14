@@ -520,24 +520,24 @@ std::optional<std::string> CompileProblem(std::string_view pattern)
 
 } // namespace
 
-std::optional<std::string> StringPatternProblem(std::string_view pattern, FilterCondition::Match match)
+std::optional<std::string> StringPatternProblem(std::string_view pattern, TextMatch match)
 {
     switch (match)
     {
-    case FilterCondition::Match::RegularExpression:
+    case TextMatch::RegularExpression:
         return CompileProblem(DecodeUtf8(pattern));
-    case FilterCondition::Match::Wildcard:
+    case TextMatch::Wildcard:
         return CompileProblem(WildcardToPcre(DecodeUtf8(pattern)));
-    case FilterCondition::Match::Exactly:
-    case FilterCondition::Match::Contains:
+    case TextMatch::Exactly:
+    case TextMatch::Contains:
         break;
     }
     return std::nullopt;
 }
 
-TextRowPredicate::MatchFn MakeStringMatcher(std::string_view pattern, FilterCondition::Match match)
+TextRowPredicate::MatchFn MakeStringMatcher(std::string_view pattern, TextMatch match)
 {
-    using Match = FilterCondition::Match;
+    using Match = TextMatch;
     switch (match)
     {
     case Match::Exactly:

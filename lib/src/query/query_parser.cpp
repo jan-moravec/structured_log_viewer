@@ -1,12 +1,12 @@
 #include "loglib/query/query_parser.hpp"
 
 #include "loglib/config/filter_expression.hpp"
+#include "loglib/core/ascii_case.hpp"
 #include "loglib/query/internal/query_lexer.hpp"
 #include "loglib/time/time_zone_context.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -319,7 +319,7 @@ private:
             {
                 return std::unexpected(ok.error());
             }
-            return FinishStringLeaf(std::move(rule), FilterCondition::Match::Contains);
+            return FinishStringLeaf(std::move(rule), TextMatch::Contains);
         case TokenKind::Eq:
             if (auto ok = Advance(); !ok.has_value())
             {
@@ -339,9 +339,7 @@ private:
                 err.message = "expected a regex literal '/.../' after '~'";
                 return std::unexpected(err);
             }
-            rule.type = FilterCondition::Type::String;
-            rule.matchType = FilterCondition::Match::RegularExpression;
-            rule.filterString = mLookahead.text;
+            rule.test = TextCondition{.match = TextMatch::RegularExpression, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -361,9 +359,7 @@ private:
                 err.message = "expected a pattern after '%' (wildcard operator)";
                 return std::unexpected(err);
             }
-            rule.type = FilterCondition::Type::String;
-            rule.matchType = FilterCondition::Match::Wildcard;
-            rule.filterString = mLookahead.text;
+            rule.test = TextCondition{.match = TextMatch::Wildcard, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -423,7 +419,7 @@ private:
     }
 
     [[nodiscard]] std::expected<FilterExpression, QueryParseError> FinishStringLeaf(
-        FilterCondition rule, FilterCondition::Match matchType
+        FilterCondition rule, TextMatch match
     )
     {
         if (mLookahead.kind != TokenKind::Quoted && mLookahead.kind != TokenKind::Ident &&
@@ -435,9 +431,7 @@ private:
             err.message = "expected a value after ':' operator";
             return std::unexpected(err);
         }
-        rule.type = FilterCondition::Type::String;
-        rule.matchType = matchType;
-        rule.filterString = mLookahead.text;
+        rule.test = TextCondition{.match = match, .pattern = mLookahead.text};
         if (auto ok = Advance(); !ok.has_value())
         {
             return std::unexpected(ok.error());
@@ -455,9 +449,7 @@ private:
         {
         case TokenKind::Quoted:
         case TokenKind::Ident:
-            rule.type = FilterCondition::Type::String;
-            rule.matchType = FilterCondition::Match::Exactly;
-            rule.filterString = mLookahead.text;
+            rule.test = TextCondition{.match = TextMatch::Exactly, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -473,9 +465,7 @@ private:
                 err.message = "invalid numeric literal";
                 return std::unexpected(err);
             }
-            rule.type = FilterCondition::Type::Number;
-            rule.filterMinValue = value;
-            rule.filterMaxValue = value;
+            rule.test = NumberCondition{.min = value, .max = value};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -483,16 +473,14 @@ private:
             return MakeLeaf(std::move(rule));
         }
         case TokenKind::True:
-            rule.type = FilterCondition::Type::Boolean;
-            rule.filterValues.emplace_back("true");
+            rule.test = BooleanCondition{.includeTrue = true, .includeFalse = false};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
             }
             return MakeLeaf(std::move(rule));
         case TokenKind::False:
-            rule.type = FilterCondition::Type::Boolean;
-            rule.filterValues.emplace_back("false");
+            rule.test = BooleanCondition{.includeTrue = false, .includeFalse = true};
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -541,58 +529,58 @@ private:
             err.message = "comparison operator expects a number or ISO timestamp";
             return std::unexpected(err);
         }
-        const bool isTimestamp = asTimestamp.has_value();
-        if (isTimestamp)
+        if (asTimestamp.has_value())
         {
-            rule.type = FilterCondition::Type::Time;
+            TimeCondition time;
             switch (opTok.kind)
             {
             case TokenKind::Gt:
-                rule.filterBegin = *asTimestamp + 1;
+                time.begin = *asTimestamp + 1;
                 break;
             case TokenKind::GtEq:
-                rule.filterBegin = asTimestamp;
+                time.begin = asTimestamp;
                 break;
             case TokenKind::Lt:
-                rule.filterEnd = *asTimestamp - 1;
+                time.end = *asTimestamp - 1;
                 break;
             case TokenKind::LtEq:
-                rule.filterEnd = asTimestamp;
+                time.end = asTimestamp;
                 break;
             default:
                 break;
             }
-            if (rule.filterEnd.has_value() && *rule.filterEnd < 0)
+            if (time.end.has_value() && *time.end < 0)
             {
                 QueryParseError err;
                 err.offset = opTok.offset;
                 err.message = "time range must not end before the epoch";
                 return std::unexpected(err);
             }
+            rule.test = time;
         }
         else
         {
-            rule.type = FilterCondition::Type::Number;
-            // Strict >/< -> use the ULP-adjacent double via
-            // nextafter so the inclusive-range predicate still
-            // expresses "strictly greater / less".
+            NumberCondition number;
+            // Strict >/< -> use the ULP-adjacent double via nextafter so the inclusive-range predicate still expresses
+            // "strictly greater / less".
             switch (opTok.kind)
             {
             case TokenKind::Gt:
-                rule.filterMinValue = std::nextafter(*asNumber, std::numeric_limits<double>::infinity());
+                number.min = std::nextafter(*asNumber, std::numeric_limits<double>::infinity());
                 break;
             case TokenKind::GtEq:
-                rule.filterMinValue = asNumber;
+                number.min = asNumber;
                 break;
             case TokenKind::Lt:
-                rule.filterMaxValue = std::nextafter(*asNumber, -std::numeric_limits<double>::infinity());
+                number.max = std::nextafter(*asNumber, -std::numeric_limits<double>::infinity());
                 break;
             case TokenKind::LtEq:
-                rule.filterMaxValue = asNumber;
+                number.max = asNumber;
                 break;
             default:
                 break;
             }
+            rule.test = number;
         }
         return MakeLeaf(std::move(rule));
     }
@@ -774,15 +762,11 @@ private:
         }
         if (tsMin.has_value() || tsMax.has_value())
         {
-            rule.type = FilterCondition::Type::Time;
-            rule.filterBegin = tsMin;
-            rule.filterEnd = tsMax;
+            rule.test = TimeCondition{.begin = tsMin, .end = tsMax};
         }
         else
         {
-            rule.type = FilterCondition::Type::Number;
-            rule.filterMinValue = numMin;
-            rule.filterMaxValue = numMax;
+            rule.test = NumberCondition{.min = numMin, .max = numMax};
         }
         return MakeLeaf(std::move(rule));
     }
@@ -792,11 +776,11 @@ private:
     )
     {
         // All-boolean list ([true, false]) is the printer's wire
-        // form for Type::Boolean; detect that so the round-trip
-        // preserves the type. Mixed lists stay Enumeration.
+        // form for a BooleanCondition; detect that so the round-trip
+        // preserves the kind. Mixed lists stay Enumeration.
         const auto isBoolKind = [](TokenKind k) { return k == TokenKind::True || k == TokenKind::False; };
         bool allBool = isBoolKind(firstTok.kind);
-        rule.filterValues.push_back(firstTok.text);
+        std::vector<std::string> values{firstTok.text};
         while (mLookahead.kind == TokenKind::Comma)
         {
             if (auto ok = Advance(); !ok.has_value())
@@ -813,7 +797,7 @@ private:
                 return std::unexpected(err);
             }
             allBool = allBool && isBoolKind(mLookahead.kind);
-            rule.filterValues.push_back(mLookahead.text);
+            values.push_back(mLookahead.text);
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -832,37 +816,22 @@ private:
         }
         if (allBool)
         {
-            rule.type = FilterCondition::Type::Boolean;
-            // A boolean list is a set of at most two values. Keep it in the printer's form, true before false and
-            // each value once, so a printed list parses back to the same rule.
-            bool hasTrue = false;
-            bool hasFalse = false;
-            for (std::string &v : rule.filterValues)
+            // A boolean list is a set of at most two values.
+            BooleanCondition boolean{.includeTrue = false, .includeFalse = false};
+            for (const std::string &v : values)
             {
-                std::ranges::transform(v, v.begin(), [](unsigned char ch) {
-                    return static_cast<char>(std::tolower(ch));
-                });
-                hasTrue = hasTrue || v == "true";
-                hasFalse = hasFalse || v == "false";
+                const bool isTrue = EqualsIgnoreCaseAscii(v, "true");
+                boolean.includeTrue = boolean.includeTrue || isTrue;
+                boolean.includeFalse = boolean.includeFalse || !isTrue;
             }
-            rule.filterValues.clear();
-            if (hasTrue)
-            {
-                rule.filterValues.emplace_back("true");
-            }
-            if (hasFalse)
-            {
-                rule.filterValues.emplace_back("false");
-            }
+            rule.test = boolean;
         }
-        else if (rule.filterValues.size() == 1)
+        else if (values.size() == 1)
         {
-            // Single-item list: if the value parses as a number,
-            // demote to Type::Number (min==max) so col IN [42]
-            // behaves like col = 42 on numeric columns instead of
-            // silently matching zero rows via the enum fallback.
+            // Single-item list: if the value parses as a number, demote to a NumberCondition (min==max) so col IN [42]
+            // behaves like col = 42 on numeric columns instead of silently matching zero rows via the enum fallback.
             // ISO timestamps get the same treatment for symmetry.
-            const std::string &only = rule.filterValues.front();
+            const std::string &only = values.front();
             if (const auto asTs = ParseIsoTimestamp(only, mTimeZone); asTs.has_value())
             {
                 if (*asTs < 0)
@@ -872,26 +841,20 @@ private:
                     err.message = "time range must not end before the epoch";
                     return std::unexpected(err);
                 }
-                rule.type = FilterCondition::Type::Time;
-                rule.filterBegin = asTs;
-                rule.filterEnd = asTs;
-                rule.filterValues.clear();
+                rule.test = TimeCondition{.begin = asTs, .end = asTs};
             }
             else if (const auto asNum = ParseDouble(only); asNum.has_value())
             {
-                rule.type = FilterCondition::Type::Number;
-                rule.filterMinValue = asNum;
-                rule.filterMaxValue = asNum;
-                rule.filterValues.clear();
+                rule.test = NumberCondition{.min = asNum, .max = asNum};
             }
             else
             {
-                rule.type = FilterCondition::Type::Enumeration;
+                rule.test = EnumerationCondition{.values = std::move(values)};
             }
         }
         else
         {
-            rule.type = FilterCondition::Type::Enumeration;
+            rule.test = EnumerationCondition{.values = std::move(values)};
         }
         return MakeLeaf(std::move(rule));
     }

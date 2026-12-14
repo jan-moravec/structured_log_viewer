@@ -2835,10 +2835,8 @@ private slots:
         // is a bare `Leaf` -- the shape the pre-fix branch dropped.
         const loglib::FilterExpression bareLeaf = loglib::MakeLeaf(
             loglib::FilterCondition{
-                .type = loglib::FilterCondition::Type::String,
                 .columnKeys = msgKeys,
-                .matchType = loglib::FilterCondition::Match::Contains,
-                .filterString = std::string("m1"),
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
             }
         );
         mWindow->CommitAdvancedFilterForTest(bareLeaf);
@@ -2855,8 +2853,8 @@ private slots:
             QCOMPARE(static_cast<int>(asAnd->children.size()), 1);
             const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&asAnd->children.front().node);
             QVERIFY2(leaf != nullptr, "the sole child must be the leaf we just committed");
-            QVERIFY(leaf->condition.filterString.has_value());
-            QCOMPARE(*leaf->condition.filterString, std::string("m1"));
+            QVERIFY(std::holds_alternative<loglib::TextCondition>(leaf->condition.test));
+            QCOMPARE(std::get<loglib::TextCondition>(leaf->condition.test).pattern, std::string("m1"));
         }
 
         // Now trigger a follow-up mirror through `FilterSubmitted`
@@ -2869,7 +2867,7 @@ private slots:
             Q_ARG(QString, QStringLiteral("second-simple")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m2")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         QCoreApplication::processEvents();
 
@@ -2883,12 +2881,12 @@ private slots:
         {
             const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&child.node);
             QVERIFY2(leaf != nullptr, "both children must remain Leaves");
-            QVERIFY(leaf->condition.filterString.has_value());
-            if (*leaf->condition.filterString == "m1")
+            QVERIFY(std::holds_alternative<loglib::TextCondition>(leaf->condition.test));
+            if (std::get<loglib::TextCondition>(leaf->condition.test).pattern == "m1")
             {
                 sawM1 = true;
             }
-            if (*leaf->condition.filterString == "m2")
+            if (std::get<loglib::TextCondition>(leaf->condition.test).pattern == "m2")
             {
                 sawM2 = true;
             }
@@ -2920,7 +2918,7 @@ private slots:
             Q_ARG(QString, filterId),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");

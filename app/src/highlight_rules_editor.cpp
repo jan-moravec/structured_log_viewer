@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include <variant>
 
 namespace
 {
@@ -61,12 +62,42 @@ constexpr int NUMBER_SPIN_DECIMALS = 6;
 // Rendering pane). Reused so the two panes stay visually aligned.
 constexpr int FORM_GROUP_SPACING_PX = 12;
 
-/// Combo labels; index matches `FilterCondition::Type`. Time /
-/// Enumeration render on read-only panes in v1.
+/// The kind of a rule's condition, in the order of the combo and of the match panes.
+enum class RuleKind
+{
+    Text,
+    Time,
+    Enumeration,
+    Number,
+    Boolean,
+};
+
+/// Combo labels; index matches `RuleKind`. Time / Enumeration render on read-only panes in v1.
 constexpr std::array<const char *, 5> TYPE_LABELS = {"Text (string)", "Time", "Enumeration", "Number", "Boolean"};
 
-/// Combo labels; index matches `FilterCondition::Match` wire order.
+/// Combo labels; index matches `TextMatch`.
 constexpr std::array<const char *, 4> STRING_MATCH_LABELS = {"Exactly", "Contains", "Regular expression", "Wildcard"};
+
+[[nodiscard]] RuleKind KindOf(const loglib::FilterCondition &condition)
+{
+    if (std::holds_alternative<loglib::TimeCondition>(condition.test))
+    {
+        return RuleKind::Time;
+    }
+    if (std::holds_alternative<loglib::EnumerationCondition>(condition.test))
+    {
+        return RuleKind::Enumeration;
+    }
+    if (std::holds_alternative<loglib::NumberCondition>(condition.test))
+    {
+        return RuleKind::Number;
+    }
+    if (std::holds_alternative<loglib::BooleanCondition>(condition.test))
+    {
+        return RuleKind::Boolean;
+    }
+    return RuleKind::Text;
+}
 
 [[nodiscard]] QIcon RenderSwatchIcon(const QBrush &background, const QBrush &foreground, int sizePx, bool paintBorder)
 {
@@ -243,7 +274,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     // widgets even though the message is identical: a
     // `QStackedWidget` only holds each `QWidget` in one slot at a
     // time, so sharing a pointer between two slots silently
-    // shifts every `FilterCondition::Type` index past `Time` off by
+    // shifts every `RuleKind` index past `Time` off by
     // one.
     auto buildReadOnlyPane = [this]() -> QWidget * {
         auto *pane = new QWidget(this);
@@ -263,8 +294,8 @@ HighlightRulesEditor::HighlightRulesEditor(
     auto *enumReadOnlyPane = buildReadOnlyPane();
 
     mMatchStack = new QStackedWidget(this);
-    // Order MUST match `FilterCondition::Type`:
-    //   0=String, 1=Time, 2=Enumeration, 3=Number, 4=Boolean.
+    // Order MUST match `RuleKind`:
+    //   0=Text, 1=Time, 2=Enumeration, 3=Number, 4=Boolean.
     mMatchStack->insertWidget(0, stringPane);
     mMatchStack->insertWidget(1, timeReadOnlyPane);
     mMatchStack->insertWidget(2, enumReadOnlyPane);
@@ -683,64 +714,34 @@ void HighlightRulesEditor::LoadIntoForm(int row)
     }
     mColumnCombo->setCurrentIndex(comboIndex);
 
-    const int typeIdx = static_cast<int>(rule.condition.type);
-    mTypeCombo->setCurrentIndex(typeIdx);
-    mMatchStack->setCurrentIndex(typeIdx);
+    const int kindIdx = static_cast<int>(KindOf(rule.condition));
+    mTypeCombo->setCurrentIndex(kindIdx);
+    mMatchStack->setCurrentIndex(kindIdx);
 
-    // Type-specific fields.
-    using RT = loglib::FilterCondition::Type;
-    switch (rule.condition.type)
+    // Kind-specific fields. Time / Enumeration have none.
+    if (const auto *text = std::get_if<loglib::TextCondition>(&rule.condition.test))
     {
-    case RT::String:
-    {
-        const int matchIdx = rule.condition.matchType.has_value() ? static_cast<int>(*rule.condition.matchType) : 1;
-        mStringMatchCombo->setCurrentIndex(matchIdx);
-        const QString needle =
-            rule.condition.filterString.has_value() ? QString::fromStdString(*rule.condition.filterString) : QString{};
+        mStringMatchCombo->setCurrentIndex(static_cast<int>(text->match));
+        const QString needle = QString::fromStdString(text->pattern);
         // Keep-cursor guard, see `mNameEdit` above.
         if (mStringNeedleEdit->text() != needle)
         {
             mStringNeedleEdit->setText(needle);
         }
-        break;
     }
-    case RT::Number:
+    else if (const auto *number = std::get_if<loglib::NumberCondition>(&rule.condition.test))
     {
-        mNumberMinEnabled->setChecked(rule.condition.filterMinValue.has_value());
-        mNumberMinValue->setEnabled(rule.condition.filterMinValue.has_value());
-        mNumberMinValue->setValue(rule.condition.filterMinValue.value_or(0.0));
-        mNumberMaxEnabled->setChecked(rule.condition.filterMaxValue.has_value());
-        mNumberMaxValue->setEnabled(rule.condition.filterMaxValue.has_value());
-        mNumberMaxValue->setValue(rule.condition.filterMaxValue.value_or(0.0));
-        break;
+        mNumberMinEnabled->setChecked(number->min.has_value());
+        mNumberMinValue->setEnabled(number->min.has_value());
+        mNumberMinValue->setValue(number->min.value_or(0.0));
+        mNumberMaxEnabled->setChecked(number->max.has_value());
+        mNumberMaxValue->setEnabled(number->max.has_value());
+        mNumberMaxValue->setValue(number->max.value_or(0.0));
     }
-    case RT::Boolean:
+    else if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&rule.condition.test))
     {
-        bool includeTrue = false;
-        bool includeFalse = false;
-        for (const auto &v : rule.condition.filterValues)
-        {
-            std::string lower = v;
-            std::ranges::transform(lower, lower.begin(), [](unsigned char ch) {
-                return static_cast<char>(std::tolower(ch));
-            });
-            if (lower == "true")
-            {
-                includeTrue = true;
-            }
-            else if (lower == "false")
-            {
-                includeFalse = true;
-            }
-        }
-        mBoolIncludeTrue->setChecked(includeTrue);
-        mBoolIncludeFalse->setChecked(includeFalse);
-        break;
-    }
-    case RT::Time:
-    case RT::Enumeration:
-    default:
-        break;
+        mBoolIncludeTrue->setChecked(boolean->includeTrue);
+        mBoolIncludeFalse->setChecked(boolean->includeFalse);
     }
 
     mSelectedForegroundIndex = rule.style.foregroundIndex;
@@ -788,9 +789,8 @@ void HighlightRulesEditor::UpdateFormEnabled()
     // Read-only pane (Time / Enumeration) grays the whole stack.
     if (haveSelection)
     {
-        const auto ruleType = mLocalRules[static_cast<std::size_t>(mCurrentRow)].condition.type;
-        const bool isReadOnly =
-            (ruleType == loglib::FilterCondition::Type::Time || ruleType == loglib::FilterCondition::Type::Enumeration);
+        const RuleKind kind = KindOf(mLocalRules[static_cast<std::size_t>(mCurrentRow)].condition);
+        const bool isReadOnly = (kind == RuleKind::Time || kind == RuleKind::Enumeration);
         if (isReadOnly)
         {
             mMatchStack->setEnabled(false);
@@ -835,65 +835,42 @@ QString HighlightRulesEditor::ValidateRule(const loglib::HighlightRule &rule) co
     {
         return tr("pick a column to match against.");
     }
-    using RT = loglib::FilterCondition::Type;
-    switch (rule.condition.type)
+    if (const auto *text = std::get_if<loglib::TextCondition>(&rule.condition.test))
     {
-    case RT::String:
-        if (!rule.condition.matchType.has_value())
-        {
-            return tr("pick a string match type.");
-        }
-        if (!rule.condition.filterString.has_value() || rule.condition.filterString->empty())
+        if (text->pattern.empty())
         {
             return tr("enter a pattern or literal to match.");
         }
-        return {};
-    case RT::Number:
-        if (!rule.condition.filterMinValue.has_value() && !rule.condition.filterMaxValue.has_value())
+    }
+    else if (const auto *number = std::get_if<loglib::NumberCondition>(&rule.condition.test))
+    {
+        if (!number->min.has_value() && !number->max.has_value())
         {
             return tr("set a minimum or maximum value.");
         }
-        return {};
-    case RT::Boolean:
+    }
+    else if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&rule.condition.test))
     {
-        bool includeTrue = false;
-        bool includeFalse = false;
-        for (const std::string &v : rule.condition.filterValues)
-        {
-            std::string lower = v;
-            std::ranges::transform(lower, lower.begin(), [](unsigned char ch) {
-                return static_cast<char>(std::tolower(ch));
-            });
-            if (lower == "true")
-            {
-                includeTrue = true;
-            }
-            else if (lower == "false")
-            {
-                includeFalse = true;
-            }
-        }
-        if (!includeTrue && !includeFalse)
+        if (!boolean->includeTrue && !boolean->includeFalse)
         {
             return tr("tick at least one of true / false.");
         }
-        return {};
     }
-    case RT::Time:
-        if (!rule.condition.filterBegin.has_value() && !rule.condition.filterEnd.has_value())
+    else if (const auto *time = std::get_if<loglib::TimeCondition>(&rule.condition.test))
+    {
+        if (!time->begin.has_value() && !time->end.has_value())
         {
             return tr("Time rules need begin or end bounds (edit via config file in v1).");
         }
-        return {};
-    case RT::Enumeration:
-        if (rule.condition.filterValues.empty())
+    }
+    else if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&rule.condition.test))
+    {
+        if (selection->values.empty())
         {
             return tr("Enumeration rules need at least one value (edit via config file in v1).");
         }
-        return {};
-    default:
-        return {};
     }
+    return {};
 }
 
 std::pair<int, QString> HighlightRulesEditor::FirstInvalidRule() const
@@ -1003,65 +980,46 @@ void HighlightRulesEditor::GatherForm()
         }
     }
 
-    rule.condition.type = static_cast<loglib::FilterCondition::Type>(mTypeCombo->currentIndex());
-
-    // Only reset fields the editor owns. Time / Enumeration are
-    // authored via the config file, so any style / name tweak
-    // routed through here must preserve their match spec.
-    // Flipping the type to (say) String is still safe: the
-    // `String` branch owns and repopulates its own fields, and
-    // `CompileRule` reads only the fields relevant to `rule.condition.type`.
-    using RT = loglib::FilterCondition::Type;
-    switch (rule.condition.type)
+    // Time / Enumeration are authored via the config file, so a style or name tweak routed through here must preserve
+    // their match values. The other kinds are rebuilt from their panes.
+    switch (static_cast<RuleKind>(mTypeCombo->currentIndex()))
     {
-    case RT::String:
-        rule.condition.filterBegin.reset();
-        rule.condition.filterEnd.reset();
-        rule.condition.filterMinValue.reset();
-        rule.condition.filterMaxValue.reset();
-        rule.condition.filterValues.clear();
-        rule.condition.matchType = static_cast<loglib::FilterCondition::Match>(mStringMatchCombo->currentIndex());
-        rule.condition.filterString = mStringNeedleEdit->text().toStdString();
+    case RuleKind::Text:
+        rule.condition.test = loglib::TextCondition{
+            .match = static_cast<loglib::TextMatch>(mStringMatchCombo->currentIndex()),
+            .pattern = mStringNeedleEdit->text().toStdString()
+        };
         break;
-    case RT::Number:
-        rule.condition.matchType.reset();
-        rule.condition.filterString.reset();
-        rule.condition.filterBegin.reset();
-        rule.condition.filterEnd.reset();
-        rule.condition.filterValues.clear();
-        rule.condition.filterMinValue.reset();
-        rule.condition.filterMaxValue.reset();
+    case RuleKind::Number:
+    {
+        loglib::NumberCondition number;
         if (mNumberMinEnabled->isChecked())
         {
-            rule.condition.filterMinValue = mNumberMinValue->value();
+            number.min = mNumberMinValue->value();
         }
         if (mNumberMaxEnabled->isChecked())
         {
-            rule.condition.filterMaxValue = mNumberMaxValue->value();
+            number.max = mNumberMaxValue->value();
+        }
+        rule.condition.test = number;
+        break;
+    }
+    case RuleKind::Boolean:
+        rule.condition.test = loglib::BooleanCondition{
+            .includeTrue = mBoolIncludeTrue->isChecked(), .includeFalse = mBoolIncludeFalse->isChecked()
+        };
+        break;
+    case RuleKind::Time:
+        if (!std::holds_alternative<loglib::TimeCondition>(rule.condition.test))
+        {
+            rule.condition.test = loglib::TimeCondition{};
         }
         break;
-    case RT::Boolean:
-        rule.condition.matchType.reset();
-        rule.condition.filterString.reset();
-        rule.condition.filterBegin.reset();
-        rule.condition.filterEnd.reset();
-        rule.condition.filterMinValue.reset();
-        rule.condition.filterMaxValue.reset();
-        rule.condition.filterValues.clear();
-        if (mBoolIncludeTrue->isChecked())
+    case RuleKind::Enumeration:
+        if (!std::holds_alternative<loglib::EnumerationCondition>(rule.condition.test))
         {
-            rule.condition.filterValues.emplace_back("true");
+            rule.condition.test = loglib::EnumerationCondition{};
         }
-        if (mBoolIncludeFalse->isChecked())
-        {
-            rule.condition.filterValues.emplace_back("false");
-        }
-        break;
-    case RT::Time:
-    case RT::Enumeration:
-    default:
-        // Read-only in v1: leave the match-spec fields untouched
-        // so hand-authored config values survive editor-only edits.
         break;
     }
 
@@ -1076,12 +1034,10 @@ void HighlightRulesEditor::OnNewClicked()
     loglib::HighlightRule rule;
     rule.name = "New rule";
     rule.enabled = true;
-    rule.condition.type = loglib::FilterCondition::Type::String;
-    rule.condition.matchType = loglib::FilterCondition::Match::Contains;
     // Empty needle keeps the rule inactive until the user types
     // (see `CompileRule` and `ValidateRule`); the line edit's
     // placeholder guides them.
-    rule.condition.filterString = std::string{};
+    rule.condition.test = loglib::TextCondition{};
     if (!mColumns.empty() && !mColumns[0].keys.empty())
     {
         // Single primary key -- see `RepopulateColumnCombo`.

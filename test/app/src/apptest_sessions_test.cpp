@@ -312,7 +312,7 @@ private slots:
                 Q_ARG(QString, filterId),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("m1")),
-                Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
             ),
             "FilterSubmitted slot must be invocable via meta-object"
         );
@@ -327,7 +327,7 @@ private slots:
         auto mirrored = WireLeavesOf(mWindow->activeSession()->View().expression);
         QCOMPARE(mirrored.size(), static_cast<size_t>(1));
         QCOMPARE(mirrored[0].columnKeys, msgKeys);
-        QCOMPARE(mirrored[0].type, loglib::FilterCondition::Type::String);
+        QVERIFY(std::holds_alternative<loglib::TextCondition>(mirrored[0].test));
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
@@ -352,12 +352,11 @@ private slots:
         QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 0);
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
         const auto &revived = mWindow->Filters().begin()->second;
-        QCOMPARE(revived.type, loglib::FilterCondition::Type::String);
+        QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
         QCOMPARE(revived.columnKeys, msgKeys);
-        QVERIFY(revived.filterString.has_value());
-        QCOMPARE(*revived.filterString, std::string("m1"));
-        QVERIFY(revived.matchType.has_value());
-        QCOMPARE(*revived.matchType, loglib::FilterCondition::Match::Contains);
+        QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
+        QCOMPARE(std::get<loglib::TextCondition>(revived.test).pattern, std::string("m1"));
+        QCOMPARE(std::get<loglib::TextCondition>(revived.test).match, loglib::TextMatch::Contains);
 
         // The wire-format expression also reflects the revived state.
         QCOMPARE(WireLeavesOf(mWindow->activeSession()->View().expression).size(), static_cast<size_t>(1));
@@ -383,7 +382,7 @@ private slots:
             Q_ARG(QString, stringId),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         // Enum filter on level (auto-promoted to enum by the streaming threshold).
         const QString enumId = QStringLiteral("persisted-enum");
@@ -427,16 +426,15 @@ private slots:
         bool sawEnum = false;
         for (const auto &[id, f] : mWindow->Filters())
         {
-            if (f.type == loglib::FilterCondition::Type::String && f.columnKeys == msgKeys)
+            if (std::holds_alternative<loglib::TextCondition>(f.test) && f.columnKeys == msgKeys)
             {
                 sawString = true;
-                QVERIFY(f.filterString.has_value());
-                QCOMPARE(*f.filterString, std::string("m1"));
+                QCOMPARE(std::get<loglib::TextCondition>(f.test).pattern, std::string("m1"));
             }
-            else if (f.type == loglib::FilterCondition::Type::Enumeration && f.columnKeys == levelKeys)
+            else if (std::holds_alternative<loglib::EnumerationCondition>(f.test) && f.columnKeys == levelKeys)
             {
                 sawEnum = true;
-                QCOMPARE(f.filterValues.size(), static_cast<size_t>(2));
+                QCOMPARE(std::get<loglib::EnumerationCondition>(f.test).values.size(), static_cast<size_t>(2));
             }
         }
         QVERIFY2(sawString, "string filter on msg must revive");
@@ -477,27 +475,10 @@ private slots:
         loglib::LogConfiguration configuration{.columns = model->Layout().Columns()};
         const std::vector<std::string> levelKeys = configuration.columns[static_cast<size_t>(levelCol)].keys;
         configuration.view.expression = WireLeavesAsExpression({
+            loglib::FilterCondition{.columnKeys = levelKeys, .test = loglib::EnumerationCondition{.values = {"info"}}},
             loglib::FilterCondition{
-                .type = loglib::FilterCondition::Type::Enumeration,
-                .columnKeys = levelKeys,
-                .matchType = std::nullopt,
-                .filterString = std::nullopt,
-                .filterBegin = std::nullopt,
-                .filterEnd = std::nullopt,
-                .filterMinValue = std::nullopt,
-                .filterMaxValue = std::nullopt,
-                .filterValues = {"info"},
-            },
-            loglib::FilterCondition{
-                .type = loglib::FilterCondition::Type::String,
                 .columnKeys = {"__does_not_exist__"},
-                .matchType = loglib::FilterCondition::Match::Contains,
-                .filterString = std::string("nope"),
-                .filterBegin = std::nullopt,
-                .filterEnd = std::nullopt,
-                .filterMinValue = std::nullopt,
-                .filterMaxValue = std::nullopt,
-                .filterValues = {},
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "nope"}
             },
         });
 
@@ -513,7 +494,7 @@ private slots:
         QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 1);
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
         const auto &surviving = mWindow->Filters().begin()->second;
-        QCOMPARE(surviving.type, loglib::FilterCondition::Type::Enumeration);
+        QVERIFY(std::holds_alternative<loglib::EnumerationCondition>(surviving.test));
         const int levelColAfterLoad = ColumnByHeader(*model, QStringLiteral("category"));
         QVERIFY2(levelColAfterLoad >= 0, "level column must reload");
         QCOMPARE(surviving.columnKeys, model->Layout().Columns()[static_cast<size_t>(levelColAfterLoad)].keys);
@@ -551,7 +532,7 @@ private slots:
             Q_ARG(QString, QStringLiteral("a-string-msg")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         QMetaObject::invokeMethod(
             mWindow,
@@ -560,7 +541,7 @@ private slots:
             Q_ARG(QString, QStringLiteral("m-string-msg-2")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m2")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         QCoreApplication::processEvents();
 
@@ -619,19 +600,13 @@ private slots:
         loglib::FilterExpression notLeaf = loglib::MakeNot(
             loglib::MakeLeaf(
                 loglib::FilterCondition{
-                    .type = loglib::FilterCondition::Type::String,
                     .columnKeys = msgKeys,
-                    .matchType = loglib::FilterCondition::Match::Contains,
-                    .filterString = std::string("m1"),
+                    .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
                 }
             )
         );
         loglib::FilterExpression enumLeaf = loglib::MakeLeaf(
-            loglib::FilterCondition{
-                .type = loglib::FilterCondition::Type::Enumeration,
-                .columnKeys = levelKeys,
-                .filterValues = {"info"},
-            }
+            loglib::FilterCondition{.columnKeys = levelKeys, .test = loglib::EnumerationCondition{.values = {"info"}}}
         );
         std::vector<loglib::FilterExpression> orChildren;
         orChildren.push_back(std::move(notLeaf));
@@ -699,7 +674,7 @@ private slots:
             Q_ARG(QString, QStringLiteral("columns-only-filter")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::FilterCondition::Match::Contains))
+            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
         );
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
@@ -972,84 +947,6 @@ private slots:
         // the contract checked in `BuildMainToolbar`.
         QCOMPARE(menuAction->property("svgIconPath").toString(), QStringLiteral(":/icons/file-clock.svg"));
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
-    }
-
-    // A hand-edited Boolean filter with mixed-case `"True"` /
-    // `"FALSE"` still restores correctly. `DecodeBooleanFilterSides`
-    // is case-insensitive on read; the canonical submit path keeps
-    // writing lowercase.
-    void TestSavedBooleanFilterCaseInsensitiveRestore()
-    {
-        QStringList lines;
-        lines.reserve(60);
-        for (int i = 0; i < 60; ++i)
-        {
-            lines.append(QStringLiteral(R"({"flag": %1})").arg(i % 2 == 0 ? "true" : "false"));
-        }
-        const TempJsonFile fixture(lines);
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-
-        const int flagCol = ColumnByHeader(*model, QStringLiteral("flag"));
-        QVERIFY2(flagCol >= 0, "flag column must exist");
-        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Boolean);
-
-        loglib::FilterCondition savedFilter;
-        savedFilter.type = loglib::FilterCondition::Type::Boolean;
-        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
-        // Non-canonical casing: lower path must still recognise both.
-        savedFilter.filterValues = {"True", "FALSE"};
-
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("saved-bool-mixed-case");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, filterId),
-                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-            ),
-            "AddFilter slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        // Editor opens preloaded with both sides checked.
-        FilterEditor *editor = nullptr;
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *e = qobject_cast<FilterEditor *>(widget))
-            {
-                editor = e;
-                break;
-            }
-        }
-        QVERIFY2(editor != nullptr, "FilterEditor must open for a Boolean-typed saved filter");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
-        QVERIFY(editor->GetBooleanIncludeTrue());
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
-        QVERIFY(editor->GetBooleanIncludeFalse());
-
-        editor->close();
-        editor->deleteLater();
-        QCoreApplication::processEvents();
-
-        model->EndStreaming(false);
     }
 
     // `actionNewWindow` spawns a second MainWindow sharing the
@@ -2139,10 +2036,8 @@ private slots:
         builder.source = loglib::SourceDescriptor{};
 
         loglib::FilterCondition filter;
-        filter.type = loglib::FilterCondition::Type::String;
+        filter.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "alpha"};
         filter.columnKeys = {"category"};
-        filter.filterString = "alpha";
-        filter.matchType = loglib::FilterCondition::Match::Contains;
         builder.view.expression = WireLeavesAsExpression({filter});
 
         loglib::Sort sort;
@@ -2424,9 +2319,7 @@ private slots:
                 rule.name = "Errors";
                 rule.enabled = true;
                 rule.condition.columnKeys = {"severity"};
-                rule.condition.type = loglib::FilterCondition::Type::String;
-                rule.condition.matchType = loglib::FilterCondition::Match::Exactly;
-                rule.condition.filterString = "err";
+                rule.condition.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "err"};
                 rule.style.foregroundIndex = 2;
                 rule.style.backgroundIndex = 0;
                 rule.style.bold = true;

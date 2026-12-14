@@ -93,15 +93,16 @@ namespace
     hidden.autoDetect = false;
     configuration.columns.push_back(hidden);
 
-    FilterCondition leaf;
-    leaf.type = FilterCondition::Type::String;
-    leaf.columnKeys = {"msg", "message"};
-    leaf.matchType = FilterCondition::Match::Contains;
-    leaf.filterString = "boot";
+    const FilterCondition leaf{
+        .columnKeys = {"msg", "message"}, .test = TextCondition{.match = TextMatch::Contains, .pattern = "boot"}
+    };
     configuration.view.expression = LeavesAsExpression({leaf});
     configuration.view.sort = Sort{.columnKeys = {"ts"}, .direction = loglib::SortDirection::Descending};
     configuration.view.highlightRules.push_back(
-        HighlightRule{.name = "errors", .condition = {.columnKeys = {"level"}, .filterString = std::string{"error"}}}
+        HighlightRule{
+            .name = "errors",
+            .condition = {.columnKeys = {"level"}, .test = TextCondition{.pattern = "error"}},
+        }
     );
     configuration.view.anchors.push_back(
         AnchorEntry{.pathKey = "c:/logs/app.json", .lineId = 7, .colorIndex = 2, .note = "start"}
@@ -426,8 +427,12 @@ TEST_CASE("An unknown key is a FormatError that names the key and the file", "[l
     }
     SECTION("in the condition and the style of a highlight rule")
     {
-        CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"extraConditionKey":1}}]}})")
-                  .contains("extraConditionKey"));
+        CHECK(
+            ErrorOf(
+                R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"kind":"text","extraConditionKey":1}}]}})"
+            )
+                .contains("extraConditionKey")
+        );
         CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"highlightRules":[{"style":{"extraStyleKey":1}}]}})")
                   .contains("extraStyleKey"));
     }
@@ -636,50 +641,30 @@ TEST_CASE(
     configuration.view.highlightRules = {
         {
             .name = "text",
-            .condition =
-                {
-                    .type = FilterCondition::Type::String,
-                    .columnKeys = {"msg"},
-                    .matchType = FilterCondition::Match::Wildcard,
-                    .filterString = "a*",
-                },
+            .condition = {.columnKeys = {"msg"}, .test = TextCondition{.match = TextMatch::Wildcard, .pattern = "a*"}},
             .style = {.foregroundIndex = 1, .backgroundIndex = 2, .bold = true, .italic = true},
         },
         {
             .name = "time",
-            .condition =
-                {.type = FilterCondition::Type::Time, .columnKeys = {"ts"}, .filterBegin = 10, .filterEnd = 20},
+            .condition = {.columnKeys = {"ts"}, .test = TimeCondition{.begin = 10, .end = 20}},
         },
         {
             .name = "level",
-            .condition =
-                {
-                    .type = FilterCondition::Type::Enumeration,
-                    .columnKeys = {"level"},
-                    .filterValues = {"Error", "Warn"},
-                },
+            .condition = {.columnKeys = {"level"}, .test = EnumerationCondition{.values = {"Error", "Warn"}}},
         },
         {
             .name = "latency",
-            .condition =
-                {
-                    .type = FilterCondition::Type::Number,
-                    .columnKeys = {"latency"},
-                    .filterMinValue = 1.5,
-                    .filterMaxValue = 9.0,
-                },
+            .condition = {.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5, .max = 9.0}},
         },
         {
             .name = "flag",
-            .condition = {.type = FilterCondition::Type::Boolean, .columnKeys = {"ok"}, .filterValues = {"false"}},
+            .condition = {.columnKeys = {"ok"}, .test = BooleanCondition{.includeTrue = false, .includeFalse = true}},
         },
     };
 
     const std::string json = SerializeConfiguration(configuration, SaveScope::Full, ConfigurationLayout::Compact);
     CHECK(ParseConfiguration(json).view.highlightRules == configuration.view.highlightRules);
-    CHECK(
-        json.contains(R"("condition":{"type":"string","columnKeys":["msg"],"matchType":"wildcard","filterString":"a*")")
-    );
+    CHECK(json.contains(R"("condition":{"kind":"text","columnKeys":["msg"],"match":"wildcard","pattern":"a*"})"));
     CHECK(json.contains(R"("style":{"foregroundIndex":1,"backgroundIndex":2,"bold":true,"italic":true})"));
 }
 
@@ -694,21 +679,13 @@ TEST_CASE("An anchor without a note loads with an empty note", "[log_configurati
 
 TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
 {
-    FilterCondition number;
-    number.type = FilterCondition::Type::Number;
-    number.columnKeys = {"latency"};
-    number.filterMinValue = 1.5;
-    number.filterMaxValue = 9.0;
-
-    FilterCondition boolean;
-    boolean.type = FilterCondition::Type::Boolean;
-    boolean.columnKeys = {"ok"};
-    boolean.filterValues = {"true"};
-
-    FilterCondition enumeration;
-    enumeration.type = FilterCondition::Type::Enumeration;
-    enumeration.columnKeys = {"level"};
-    enumeration.filterValues = {"Warn", "Error"};
+    const FilterCondition number{.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5, .max = 9.0}};
+    const FilterCondition boolean{
+        .columnKeys = {"ok"}, .test = BooleanCondition{.includeTrue = true, .includeFalse = false}
+    };
+    const FilterCondition enumeration{
+        .columnKeys = {"level"}, .test = EnumerationCondition{.values = {"Warn", "Error"}}
+    };
 
     FilterExpression::Not negated;
     negated.child = std::make_unique<FilterExpression>(LeavesAsExpression({boolean}));
@@ -728,6 +705,53 @@ TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
 
     const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
     CHECK(loaded.view.expression == configuration.view.expression);
+}
+
+TEST_CASE("A condition of each kind is read from its documented form", "[log_configuration][view]")
+{
+    const auto read = [](std::string_view condition) {
+        const LogConfiguration loaded = ParseConfiguration(
+            R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":)" + std::string(condition) + "}]}}"
+        );
+        REQUIRE(loaded.view.highlightRules.size() == 1);
+        return loaded.view.highlightRules.front().condition;
+    };
+
+    CHECK(
+        read(R"({"columnKeys":["msg"],"kind":"text","match":"contains","pattern":"timeout"})") ==
+        FilterCondition{.columnKeys = {"msg"}, .test = TextCondition{.pattern = "timeout"}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["ts"],"kind":"time","begin":1704067200000000,"end":1704070800000000})") ==
+        FilterCondition{.columnKeys = {"ts"}, .test = TimeCondition{.begin = 1704067200000000, .end = 1704070800000000}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["latency"],"kind":"number","min":10,"max":20})") ==
+        FilterCondition{.columnKeys = {"latency"}, .test = NumberCondition{.min = 10.0, .max = 20.0}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["level"],"kind":"enumeration","values":["error","warn"]})") ==
+        FilterCondition{.columnKeys = {"level"}, .test = EnumerationCondition{.values = {"error", "warn"}}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["ok"],"kind":"boolean","includeTrue":true,"includeFalse":false})") ==
+        FilterCondition{.columnKeys = {"ok"}, .test = BooleanCondition{.includeTrue = true, .includeFalse = false}}
+    );
+    // A missing field keeps the default of its member.
+    CHECK(
+        read(R"({"kind":"boolean","columnKeys":["ok"]})") ==
+        FilterCondition{.columnKeys = {"ok"}, .test = BooleanCondition{}}
+    );
+}
+
+TEST_CASE("A condition of an unknown kind fails to read", "[log_configuration][view]")
+{
+    CHECK_THROWS_AS(
+        ParseConfiguration(
+            R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"kind":"range","columnKeys":["n"]}}]}})"
+        ),
+        loglib::FormatError
+    );
 }
 
 TEST_CASE("SaveConfiguration waits for a briefly busy destination", "[log_configuration]")

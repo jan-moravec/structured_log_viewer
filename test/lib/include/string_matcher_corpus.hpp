@@ -15,7 +15,7 @@
 struct StringMatcherCase
 {
     std::string_view id;
-    loglib::FilterCondition::Match match;
+    loglib::TextMatch match;
     std::string_view pattern;
     std::string_view haystack;
     bool expected;
@@ -23,7 +23,7 @@ struct StringMatcherCase
 
 [[nodiscard]] inline const std::vector<StringMatcherCase> &StringMatcherCorpus()
 {
-    using Match = loglib::FilterCondition::Match;
+    using Match = loglib::TextMatch;
     static const std::vector<StringMatcherCase> CASES = {
         // Exactly — ASCII, case, empty.
         {.id = "exactly-ascii-equal",

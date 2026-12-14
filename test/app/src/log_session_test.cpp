@@ -204,14 +204,12 @@ private slots:
         QVERIFY(session.SimpleLeafOrder().empty());
 
         loglib::FilterCondition ruleA;
-        ruleA.type = loglib::FilterCondition::Type::String;
+        ruleA.test = loglib::TextCondition{.pattern = "error"};
         ruleA.columnKeys = {"level"};
-        ruleA.filterString = "error";
 
         loglib::FilterCondition ruleB;
-        ruleB.type = loglib::FilterCondition::Type::Boolean;
+        ruleB.test = loglib::BooleanCondition{.includeTrue = true, .includeFalse = false};
         ruleB.columnKeys = {"is_error"};
-        ruleB.filterValues = {"true"};
 
         session.MutableSimpleLeaves()["id-a"] = ruleA;
         session.MutableSimpleLeafOrder().emplace_back("id-a");
@@ -222,8 +220,8 @@ private slots:
         QCOMPARE(session.SimpleLeafOrder().size(), std::size_t{2});
         QCOMPARE(session.SimpleLeafOrder().front(), std::string{"id-a"});
         QCOMPARE(session.SimpleLeafOrder().back(), std::string{"id-b"});
-        QVERIFY(session.SimpleLeaves().at("id-a").filterString.has_value());
-        QCOMPARE(*session.SimpleLeaves().at("id-a").filterString, std::string{"error"});
+        QVERIFY(std::holds_alternative<loglib::TextCondition>(session.SimpleLeaves().at("id-a").test));
+        QCOMPARE(std::get<loglib::TextCondition>(session.SimpleLeaves().at("id-a").test).pattern, std::string{"error"});
     }
 
     static void TestApplyingEnumRebuildLatchIsRoundTrippable()
@@ -255,14 +253,12 @@ private slots:
         LogSession session;
 
         loglib::FilterCondition simpleA;
-        simpleA.type = loglib::FilterCondition::Type::String;
+        simpleA.test = loglib::TextCondition{.pattern = "error"};
         simpleA.columnKeys = {"level"};
-        simpleA.filterString = "error";
 
         loglib::FilterCondition simpleB;
-        simpleB.type = loglib::FilterCondition::Type::String;
+        simpleB.test = loglib::TextCondition{.pattern = "warn"};
         simpleB.columnKeys = {"message"};
-        simpleB.filterString = "warn";
 
         session.MutableSimpleLeaves()["id-a"] = simpleA;
         session.MutableSimpleLeafOrder().emplace_back("id-a");
@@ -270,9 +266,8 @@ private slots:
         session.MutableSimpleLeafOrder().emplace_back("id-b");
 
         loglib::FilterCondition advancedInner;
-        advancedInner.type = loglib::FilterCondition::Type::String;
+        advancedInner.test = loglib::TextCondition{.pattern = "auth"};
         advancedInner.columnKeys = {"module"};
-        advancedInner.filterString = "auth";
         loglib::FilterExpression advancedLeaf;
         advancedLeaf.node = loglib::FilterExpression::Leaf{advancedInner};
         loglib::FilterExpression::Or orSubtree;
@@ -281,9 +276,8 @@ private slots:
         advancedBranch.node = std::move(orSubtree);
 
         loglib::FilterCondition staleLeaf;
-        staleLeaf.type = loglib::FilterCondition::Type::String;
+        staleLeaf.test = loglib::TextCondition{.pattern = "drop"};
         staleLeaf.columnKeys = {"stale"};
-        staleLeaf.filterString = "drop";
         loglib::FilterExpression staleChild;
         staleChild.node = loglib::FilterExpression::Leaf{staleLeaf};
 
@@ -320,16 +314,14 @@ private slots:
         LogSession session;
 
         loglib::FilterCondition simple;
-        simple.type = loglib::FilterCondition::Type::String;
+        simple.test = loglib::TextCondition{.pattern = "warn"};
         simple.columnKeys = {"level"};
-        simple.filterString = "warn";
         session.MutableSimpleLeaves()["id-a"] = simple;
         session.MutableSimpleLeafOrder().emplace_back("id-a");
 
         loglib::FilterCondition orLeafRule;
-        orLeafRule.type = loglib::FilterCondition::Type::String;
+        orLeafRule.test = loglib::TextCondition{.pattern = "auth"};
         orLeafRule.columnKeys = {"module"};
-        orLeafRule.filterString = "auth";
         loglib::FilterExpression orLeaf;
         orLeaf.node = loglib::FilterExpression::Leaf{orLeafRule};
 
@@ -725,9 +717,8 @@ private slots:
         // reconciler cannot see a stale UUID in only one container.
         LogSession session;
         loglib::FilterCondition rule;
-        rule.type = loglib::FilterCondition::Type::String;
+        rule.test = loglib::TextCondition{.pattern = "warn"};
         rule.columnKeys = {"level"};
-        rule.filterString = "warn";
         session.MutableSimpleLeaves()["id-a"] = rule;
         session.MutableSimpleLeafOrder().emplace_back("id-a");
         QVERIFY(!session.SimpleLeaves().empty());

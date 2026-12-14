@@ -2533,10 +2533,7 @@ private slots:
         QVERIFY(probe.view.sort.columnKeys.empty());
     }
 
-    // Regression: a Boolean filter with both sides selected renders
-    // its menu title in canonical `"true, false"` order, even when
-    // `filter.filterValues` is in non-canonical order (e.g. a hand-
-    // edited `["false", "true"]` payload).
+    // A Boolean filter with both sides selected renders its menu title as `"true, false"`.
     void TestBooleanFilterMenuTitleCanonicalOrder()
     {
         QStringList lines;

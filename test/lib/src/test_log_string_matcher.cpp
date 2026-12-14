@@ -29,16 +29,16 @@ TEST_CASE("string matcher differential corpus covers the required axes", "[strin
         REQUIRE(ids.insert(std::string(entry.id)).second);
         switch (entry.match)
         {
-        case loglib::FilterCondition::Match::Exactly:
+        case loglib::TextMatch::Exactly:
             sawExactly = true;
             break;
-        case loglib::FilterCondition::Match::Contains:
+        case loglib::TextMatch::Contains:
             sawContains = true;
             break;
-        case loglib::FilterCondition::Match::RegularExpression:
+        case loglib::TextMatch::RegularExpression:
             sawRegex = true;
             break;
-        case loglib::FilterCondition::Match::Wildcard:
+        case loglib::TextMatch::Wildcard:
             sawWildcard = true;
             break;
         }
@@ -113,7 +113,7 @@ namespace
 // before Contains, Exactly and star-text wildcards got their own paths.
 bool ReferenceMatch(std::string_view regex, std::string_view haystack)
 {
-    return loglib::MakeStringMatcher(regex, loglib::FilterCondition::Match::RegularExpression)(haystack);
+    return loglib::MakeStringMatcher(regex, loglib::TextMatch::RegularExpression)(haystack);
 }
 
 // The text as a regular expression that matches it literally: every ASCII punctuation or space byte gets a backslash.
@@ -144,7 +144,7 @@ TEST_CASE(
     "[string_matcher][fast_path]"
 )
 {
-    using Match = loglib::FilterCondition::Match;
+    using Match = loglib::TextMatch;
     const std::vector<std::string> haystacks = {
         "",
         "abc",

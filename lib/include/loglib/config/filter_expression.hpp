@@ -19,77 +19,81 @@
 namespace loglib
 {
 
+/** @brief How a text condition compares text. The query language writes ~ for RegularExpression, = for Exactly, : for
+ * Contains and % for Wildcard. */
+enum class TextMatch
+{
+    Exactly,
+    Contains,
+    RegularExpression,
+    Wildcard
+};
+
+/** @brief Compares the text of a cell with a pattern. An empty pattern makes the condition do nothing, except for
+ * Exactly, which then finds empty cells. */
+struct TextCondition
+{
+    TextMatch match = TextMatch::Contains;
+    std::string pattern;
+
+    friend bool operator==(const TextCondition &, const TextCondition &) = default;
+};
+
+/** @brief Keeps the rows whose time lies between begin and end, as microseconds since the epoch in UTC. Both bounds are
+ * included and a missing bound means no limit. With neither bound the condition does nothing. A range that ends before
+ * it begins or before the epoch rejects every row. */
+struct TimeCondition
+{
+    std::optional<std::int64_t> begin;
+    std::optional<std::int64_t> end;
+
+    friend bool operator==(const TimeCondition &, const TimeCondition &) = default;
+};
+
+/** @brief Keeps the rows of an Integer, Floating or Number column whose value lies between min and max. Both bounds are
+ * included and a missing bound means no limit. With neither bound the condition does nothing. */
+struct NumberCondition
+{
+    std::optional<double> min;
+    std::optional<double> max;
+
+    friend bool operator==(const NumberCondition &, const NumberCondition &) = default;
+};
+
+/** @brief Keeps the rows that hold one of the selected values of an Enumeration or Level column. The values are turned
+ * into a bit set when the condition is compiled. With no values the condition does nothing. */
+struct EnumerationCondition
+{
+    std::vector<std::string> values;
+
+    friend bool operator==(const EnumerationCondition &, const EnumerationCondition &) = default;
+};
+
+/** @brief Keeps the rows of a Boolean column that are true, false or either. With neither selected the condition does
+ * nothing. */
+struct BooleanCondition
+{
+    bool includeTrue = true;
+    bool includeFalse = true;
+
+    friend bool operator==(const BooleanCondition &, const BooleanCondition &) = default;
+};
+
 /**
  * @brief A test on the cells of a single column.
  *
  * A condition finds its column by columnKeys, which are matched against Column::keys, so it keeps working when columns
- * are moved or added. Filters and highlight rules use the same condition. A condition without keys does nothing. Only
- * the fields that belong to the type are used; the others stay at their defaults.
+ * are moved or added. Filters and highlight rules use the same condition. A condition without keys does nothing. The
+ * test says which kind of condition it is and holds only the values of that kind.
  */
 struct FilterCondition
 {
-    /**
-     * @brief The kind of condition. It decides which row predicate is built from the condition.
-     *
-     * The saved files store these values, so add new kinds at the end and never reorder them.
-     */
-    enum class Type
-    {
-        String,
-        Time,
-        /**
-         * @brief Several selected values of an enumeration column, saved as strings and turned into a bit set when the
-         * condition is compiled.
-         */
-        Enumeration,
-        /**
-         * @brief A range of numbers for an Integer, Floating or Number column. It uses filterMinValue and
-         * filterMaxValue, and either may be missing for no limit.
-         */
-        Number,
-        /**
-         * @brief Selects true, false or both. filterValues holds a subset of "true" and "false", and an empty set
-         * rejects every row.
-         */
-        Boolean
-    };
-
-    /**
-     * @brief How a String condition compares text. The query language writes ~ for RegularExpression, = for Exactly, :
-     * for Contains and % for Wildcard.
-     */
-    enum class Match
-    {
-        Exactly,
-        Contains,
-        RegularExpression,
-        Wildcard
-    };
-
-    Type type = Type::String;
-
-    /**
-     * @brief The keys of the column to test, matched as a subset of Column::keys. Usually one key. Several keys select
-     * a column that is a combination of keys.
-     */
+    /** @brief The keys of the column to test, matched as a subset of Column::keys. Usually one key. Several keys select
+     * a column that is a combination of keys. */
     std::vector<std::string> columnKeys;
 
-    /** @brief How to compare text. Needed for a String condition. */
-    std::optional<Match> matchType;
-
-    /** @brief The text to look for. Needed for a String condition. */
-    std::optional<std::string> filterString;
-
-    /** @brief The bounds of a Time condition, as microseconds since the epoch, both included. Set at least one. */
-    std::optional<int64_t> filterBegin;
-    std::optional<int64_t> filterEnd;
-
-    /** @brief The bounds of a Number condition, both included. A missing bound means no limit. */
-    std::optional<double> filterMinValue;
-    std::optional<double> filterMaxValue;
-
-    /** @brief The selected values of an Enumeration or Boolean condition. */
-    std::vector<std::string> filterValues;
+    /** @brief What to test. The default is a text condition with an empty pattern, which does nothing. */
+    std::variant<TextCondition, TimeCondition, NumberCondition, EnumerationCondition, BooleanCondition> test;
 
     friend bool operator==(const FilterCondition &, const FilterCondition &) = default;
 };

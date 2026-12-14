@@ -85,13 +85,12 @@ struct RegexIssue
             if constexpr (std::is_same_v<T, loglib::FilterExpression::Leaf>)
             {
                 const auto &rule = node.condition;
-                if (rule.type != loglib::FilterCondition::Type::String ||
-                    rule.matchType != loglib::FilterCondition::Match::RegularExpression ||
-                    !rule.filterString.has_value())
+                const auto *text = std::get_if<loglib::TextCondition>(&rule.test);
+                if (text == nullptr || text->match != loglib::TextMatch::RegularExpression)
                 {
                     return std::nullopt;
                 }
-                const QString pattern = QString::fromStdString(*rule.filterString);
+                const QString pattern = QString::fromStdString(text->pattern);
                 const QRegularExpression probe(pattern);
                 if (probe.isValid())
                 {
