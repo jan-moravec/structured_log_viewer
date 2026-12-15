@@ -6756,10 +6756,15 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
         return loglib::LogFormat::Json;
     }();
     // Logfmt joins indented lines, as detection does for it. Regex uses the mode chosen in the dialog.
-    const loglib::ContinuationMode dialogContinuation =
-        dialogFormat == loglib::LogFormat::Logfmt  ? loglib::ContinuationMode::Indented
-        : dialogFormat == loglib::LogFormat::Regex ? cfg.regex.continuationMode
-                                                   : loglib::ContinuationMode::None;
+    loglib::ContinuationMode dialogContinuation = loglib::ContinuationMode::None;
+    if (dialogFormat == loglib::LogFormat::Logfmt)
+    {
+        dialogContinuation = loglib::ContinuationMode::Indented;
+    }
+    else if (dialogFormat == loglib::LogFormat::Regex)
+    {
+        dialogContinuation = cfg.regex.continuationMode;
+    }
     mSession->MutableCurrentSource() = loglib::SourceDescriptor{
         .kind = loglib::SourceDescriptor::Kind::NetworkStream,
         .format =

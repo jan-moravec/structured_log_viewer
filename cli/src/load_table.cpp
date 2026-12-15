@@ -86,7 +86,9 @@ namespace
         {
             const loglib::RegexTemplate &tmpl = catalog.Builtins()[i];
             return loglib::FormatSpec{
-                .format = loglib::LogFormat::Regex, .regex = tmpl.regex, .continuation = tmpl.continuation
+                .format = loglib::LogFormat::Regex,
+                .regex = tmpl.regex,
+                .continuation = tmpl.continuation,
             };
         }
     }
@@ -104,7 +106,9 @@ namespace
             {
                 const loglib::RegexTemplate tmpl = loglib::ParseRegexTemplate(buffer.str());
                 return loglib::FormatSpec{
-                    .format = loglib::LogFormat::Regex, .regex = tmpl.regex, .continuation = tmpl.continuation
+                    .format = loglib::LogFormat::Regex,
+                    .regex = tmpl.regex,
+                    .continuation = tmpl.continuation,
                 };
             }
             catch (const std::exception &ex)
@@ -120,7 +124,9 @@ namespace
             if (EqualsIgnoreCase(tmpl.name, slug))
             {
                 return loglib::FormatSpec{
-                    .format = loglib::LogFormat::Regex, .regex = tmpl.regex, .continuation = tmpl.continuation
+                    .format = loglib::LogFormat::Regex,
+                    .regex = tmpl.regex,
+                    .continuation = tmpl.continuation,
                 };
             }
         }

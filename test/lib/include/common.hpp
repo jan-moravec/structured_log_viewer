@@ -209,7 +209,7 @@ private:
 {
     return loglib::FormatSpec{
         .format = loglib::LogFormat::Logfmt,
-        .continuation = multiline ? loglib::ContinuationMode::Indented : loglib::ContinuationMode::None
+        .continuation = multiline ? loglib::ContinuationMode::Indented : loglib::ContinuationMode::None,
     };
 }
 
@@ -223,7 +223,9 @@ private:
 )
 {
     return loglib::FormatSpec{
-        .format = loglib::LogFormat::Regex, .regex = std::move(settings), .continuation = continuation
+        .format = loglib::LogFormat::Regex,
+        .regex = std::move(settings),
+        .continuation = continuation,
     };
 }
 

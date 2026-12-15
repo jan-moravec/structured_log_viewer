@@ -184,7 +184,8 @@ private slots:
             .name = "logfmt",
             .path = WriteEquivalenceFixture(directory, "equivalence.log", fixtures.logfmt),
             .format = loglib::FormatSpec{
-                .format = loglib::LogFormat::Logfmt, .continuation = loglib::ContinuationMode::Indented
+                .format = loglib::LogFormat::Logfmt,
+                .continuation = loglib::ContinuationMode::Indented,
             },
         });
         cases.push_back({

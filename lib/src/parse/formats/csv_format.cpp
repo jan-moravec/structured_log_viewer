@@ -473,7 +473,9 @@ void internal::ParseCsvFile(FileLineSource &source, ParseSink &sink, const Parse
         internal::FinishWithError(
             sink,
             ParseError{
-                .firstLine = header.error(), .lastLine = header.error(), .message = std::string(INVALID_HEADER_MESSAGE)
+                .firstLine = header.error(),
+                .lastLine = header.error(),
+                .message = std::string(INVALID_HEADER_MESSAGE),
             },
             header.error()
         );
