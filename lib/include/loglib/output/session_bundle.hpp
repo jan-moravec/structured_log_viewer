@@ -12,13 +12,9 @@
 #include "loglib/core/stop_token.hpp"
 
 #include <cstddef>
-#include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <span>
-#include <stdexcept>
 #include <string>
-#include <string_view>
 
 namespace loglib
 {

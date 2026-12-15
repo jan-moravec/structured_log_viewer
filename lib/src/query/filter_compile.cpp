@@ -1,7 +1,6 @@
 #include "loglib/query/filter_compile.hpp"
 
 #include "loglib/config/filter_expression.hpp"
-#include "loglib/config/log_configuration.hpp"
 #include "loglib/core/enum_dictionary.hpp"
 #include "loglib/core/log_level.hpp"
 #include "loglib/query/internal/log_string_matcher.hpp"

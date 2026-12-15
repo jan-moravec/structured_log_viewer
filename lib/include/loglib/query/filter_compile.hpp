@@ -11,10 +11,8 @@
 
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/filter_expression.hpp"
-#include "loglib/config/log_configuration.hpp"
 #include "loglib/query/row_filter.hpp"
 
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
