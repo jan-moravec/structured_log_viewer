@@ -359,7 +359,8 @@ inline const loglib::RegexTemplate *FindTemplateByName(std::string_view name) no
     return nullptr;
 }
 
-/** Returns whether a temporary sibling of path exists: a file in its folder that starts with its name and ends in .tmp.
+/**
+ * Returns whether a temporary sibling of path exists: a file in its folder that starts with its name and ends in .tmp.
  */
 inline bool HasTempSiblings(const std::filesystem::path &path)
 {

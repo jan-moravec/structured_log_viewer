@@ -124,6 +124,6 @@ TEST_CASE("A scratch temporary file can be read by its owner only", "[temp_file]
 
     struct stat info{};
     REQUIRE(::stat(scratch.Path().c_str(), &info) == 0);
-    CHECK((info.st_mode & 0777) == 0600);
+    CHECK((info.st_mode & 0777U) == 0600U);
 }
 #endif

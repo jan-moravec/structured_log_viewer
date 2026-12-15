@@ -62,7 +62,7 @@ void RemoveQuietly(const std::filesystem::path &path) noexcept
     std::filesystem::remove(path, ignored);
 }
 
-/** Builds prefix, 32 hex digits and ".tmp" in directory. */
+/** Builds prefix, 40 hex digits and ".tmp" in directory. */
 [[nodiscard]] std::filesystem::path MakeUniquePath(
     const std::filesystem::path &directory, const std::filesystem::path &prefix
 )
@@ -101,8 +101,9 @@ struct OpenResult
     // The POSIX open flags are int by definition. NOLINTBEGIN(bugprone-signed-bitwise)
     const int flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
     // NOLINTEND(bugprone-signed-bitwise)
-    // A sibling gets the default mode that the umask trims, as std::ofstream did. A scratch file is for its owner only.
-    const mode_t mode = ownerOnly ? (S_IRUSR | S_IWUSR) : static_cast<mode_t>(0666);
+    // A sibling replaces the destination, so it gets the mode of any new file, 0666 trimmed by the umask. A scratch
+    // file is for its owner only.
+    const auto mode = static_cast<mode_t>(ownerOnly ? (S_IRUSR | S_IWUSR) : 0666);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
     const int fd = ::open(path.c_str(), flags, mode);
     if (fd < 0)
@@ -161,17 +162,20 @@ struct OpenResult
     {
         if (error.value() == ERROR_SHARING_VIOLATION_CODE)
         {
-            return "Cannot replace '" + destUtf8 +
-                   "' because another program has it open (Windows error 32, ERROR_SHARING_VIOLATION). Close the file "
-                   "in "
-                   "the other program (log viewer, editor, antivirus scan, sync client) and try again";
+            return fmt::format(
+                "Cannot replace '{}' because another program has it open (Windows error 32, "
+                "ERROR_SHARING_VIOLATION). Close the file in the other program (log viewer, editor, antivirus scan, "
+                "sync client) and try again",
+                destUtf8
+            );
         }
         if (error.value() == ERROR_ACCESS_DENIED_CODE)
         {
-            return "Cannot replace '" + destUtf8 +
-                   "' due to a permissions error (Windows error 5, ERROR_ACCESS_DENIED). Check that you can write to "
-                   "the "
-                   "destination folder and that the target file is not read-only";
+            return fmt::format(
+                "Cannot replace '{}' due to a permissions error (Windows error 5, ERROR_ACCESS_DENIED). Check that you "
+                "can write to the destination folder and that the target file is not read-only",
+                destUtf8
+            );
         }
     }
 #endif
@@ -262,6 +266,7 @@ void TempFile::Write(std::string_view bytes)
 
 void TempFile::Close()
 {
+    assert(mFile != nullptr && "TempFile::Close needs a file that is still open");
     std::error_code failure;
     if (std::fflush(mFile) != 0)
     {

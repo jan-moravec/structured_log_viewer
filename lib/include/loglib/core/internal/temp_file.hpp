@@ -73,7 +73,7 @@ public:
     }
 
 private:
-    /** @brief Creates prefix, then 32 hex digits, then ".tmp" in directory. ownerOnly sets mode 0600 on POSIX. */
+    /** @brief Creates prefix, then 40 hex digits, then ".tmp" in directory. ownerOnly sets mode 0600 on POSIX. */
     TempFile(const std::filesystem::path &directory, const std::filesystem::path &prefix, bool ownerOnly);
 
     std::filesystem::path mPath;
