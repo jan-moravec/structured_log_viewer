@@ -155,9 +155,8 @@ struct CivilDate
     const std::uint64_t doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)); // [0, 365]
     const std::uint64_t mp = ((5 * doy) + 2) / 153;                          // [0, 11]
     const auto d = static_cast<unsigned>(doy - (((153 * mp) + 2) / 5) + 1);  // [1, 31]
-    // Shift mp (March-based) back to a January-based month.
-    // Signed arithmetic; the canonical unsigned-wrap form works but
-    // is subtle.
+    // Shift mp, which counts from March, back to a month that counts from January. Use signed arithmetic, because the
+    // canonical unsigned wrap form works but is subtle.
     const auto marchBased = static_cast<int>(mp);
     const auto m = static_cast<unsigned>(marchBased + (marchBased < 10 ? 3 : -9)); // [1, 12]
     return CivilDate{.year = y + (m <= 2 ? 1 : 0), .month = m, .day = d};
@@ -173,10 +172,8 @@ struct CivilDate
  */
 [[nodiscard]] std::string FormatTimestampMicros(std::int64_t micros)
 {
-    // C++ integer division truncates towards zero, so negative
-    // micros with a non-zero remainder need to borrow a whole
-    // second (otherwise -500'000 renders as
-    // 1970-01-01T00:00:00.500000Z instead of the correct
+    // C++ integer division truncates toward zero, so negative microseconds with a non-zero remainder must borrow a
+    // whole second. Otherwise -500'000 renders as 1970-01-01T00:00:00.500000Z and not as the correct
     // 1969-12-31T23:59:59.500000Z.
     std::int64_t totalSeconds = micros / MICROS_PER_SECOND;
     std::int64_t microRemainder = micros % MICROS_PER_SECOND;
@@ -186,8 +183,8 @@ struct CivilDate
         microRemainder += MICROS_PER_SECOND;
     }
 
-    // Floor-divide into days + seconds-of-day so pre-epoch values
-    // land on the previous day rather than truncating towards zero.
+    // Floor-divide into days and seconds of the day, so that values before the epoch land on the previous day and do
+    // not truncate toward zero.
     constexpr std::int64_t SECONDS_PER_DAY = 86'400;
     std::int64_t days = totalSeconds / SECONDS_PER_DAY;
     std::int64_t secondOfDay = totalSeconds % SECONDS_PER_DAY;
@@ -207,9 +204,8 @@ struct CivilDate
     const auto minute = static_cast<int>((secondOfDay % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
     const auto second = static_cast<int>(secondOfDay % SECONDS_PER_MINUTE);
 
-    // std::format avoids the C-varargs snprintf (silences
-    // cppcoreguidelines-pro-type-vararg) and hard-caps the buffer
-    // to whatever [0, ISO_YEAR_MAX] produces.
+    // std::format avoids the variadic snprintf, which cppcoreguidelines-pro-type-vararg flags, and caps the buffer at
+    // what [0, ISO_YEAR_MAX] produces.
     return std::format(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:06}Z",
         static_cast<int>(date.year),
@@ -376,18 +372,14 @@ void AppendLeaf(const FilterCondition &rule, std::string &out)
     std::visit([&out](const auto &test) { AppendTest(test, out); }, rule.test);
 }
 
-// AppendAnd / AppendOr / AppendNot / AppendExpression form
-// a mutually-recursive AST walker; misc-no-recursion is silenced on
-// each entry point so the visitor lambda specialisations don't get
-// individually flagged.
+/** The Append functions walk the expression tree recursively. */
 // NOLINTNEXTLINE(misc-no-recursion)
 void AppendAnd(const FilterExpression::And &node, Precedence parent, std::string &out)
 {
     if (node.children.empty())
     {
-        // Empty And = match-all. The top-level case renders as the
-        // empty string in FormatExpression; a nested empty And is
-        // not in the grammar, so emit * as a debug placeholder.
+        // An empty And is match-all. At the top level it renders as the empty string in FormatExpression. A nested
+        // empty And is not in the grammar, so emit * as a debug placeholder.
         out.append("*");
         return;
     }

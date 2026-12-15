@@ -173,9 +173,8 @@ NumericRangeRowPredicate::NumericRangeRowPredicate(
 )
     : mColumnIndex(columnIndex), mMin(minValue), mMax(maxValue)
 {
-    // Collapse NaN bounds to "unbounded": a real NaN bound would
-    // reject every row (NaN compares unordered), which is almost
-    // never what the caller meant.
+    // Collapse NaN bounds to unbounded. A real NaN bound would reject every row, because NaN compares unordered, which
+    // is almost never what the caller meant.
     if (mMin.has_value() && std::isnan(*mMin))
     {
         mMin.reset();
@@ -282,7 +281,7 @@ bool AcceptsEverything(const CompiledFilterExpression &expression) noexcept
     return asAnd != nullptr && asAnd->children.empty();
 }
 
-// Walks the tree recursively, with the short-circuit of And and Or.
+/** Walks the tree recursively, with the short-circuit of And and Or. */
 // NOLINTNEXTLINE(misc-no-recursion)
 bool EvaluateExpression(const CompiledFilterExpression &expression, const LogTable &table, size_t row)
 {

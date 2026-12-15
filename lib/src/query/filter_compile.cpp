@@ -212,9 +212,6 @@ void CollectFilterProblems(
  * Not over an absent child is absent, not match-all. Inside an Or, match-all would accept every row: svc:auth OR NOT
  * missing:x would show the whole table.
  */
-// Recursive AST compiler; misc-no-recursion is suppressed on both
-// the entry point and the visitor lambda so each per-arm
-// specialisation (And / Or / Not) doesn't get flagged individually.
 // NOLINTNEXTLINE(misc-no-recursion)
 std::optional<loglib::CompiledFilterExpression> CompileNode(
     const loglib::FilterExpression &expr,
@@ -261,13 +258,10 @@ std::optional<loglib::CompiledFilterExpression> CompileNode(
                     }
                     // Absent -> drop (identity of And is match-all).
                 }
-                // Input had children but all compiled absent -> the
-                // whole And is absent, not match-all. Otherwise
-                // NOT (all-absent-And) would compile to
-                // Not(empty-And) = match-none and blank the view
-                // (see the design note above). An input And with
-                // no children was deliberately match-all and stays
-                // that way.
+                // The input had children but all of them compiled to absent, so the whole And is absent and not
+                // match-all. Otherwise NOT of an all-absent And would compile to Not of an empty And, which is
+                // match-none, and blank the view (see the design note above). An input And without children was
+                // deliberately match-all and stays that way.
                 if (!anyChild && !n.children.empty())
                 {
                     return std::nullopt;
@@ -306,8 +300,7 @@ std::optional<loglib::CompiledFilterExpression> CompileNode(
                 }
                 if (!anyChild)
                 {
-                    // Nothing to disjoin -> Or is absent too. See
-                    // note above; do not fold to match-none.
+                    // Nothing to disjoin, so the Or is absent too. See the note above, and do not fold to match-none.
                     return std::nullopt;
                 }
                 // Cheap-first: short-circuit accept fires ASAP.
@@ -317,8 +310,8 @@ std::optional<loglib::CompiledFilterExpression> CompileNode(
                         return a.EstimatedCost() < b.EstimatedCost();
                     }
                 );
-                // OR cost = min-of-children (early exit on the
-                // cheapest accepting leaf). Ordering hint only.
+                // The cost of an Or is the minimum of its children, because it exits early on the cheapest accepting
+                // leaf. It is only an ordering hint.
                 int cost = std::numeric_limits<int>::max();
                 for (const auto &child : orNode.children)
                 {
@@ -334,28 +327,20 @@ std::optional<loglib::CompiledFilterExpression> CompileNode(
                 // Not.
                 if (n.child == nullptr)
                 {
-                    // Explicit empty NOT (hand-edited config; the
-                    // MakeNot factory always seeds child).
-                    // Semantics: NOT of an empty tree = NOT
-                    // (match-none) = match-all. Matches the visit
-                    // path's own null-child handling in
-                    // EvaluateExpression, so callers that build
-                    // a compiled Not{} directly (tests, benches)
-                    // see the same per-row verdict as callers that
-                    // go through CompileFilter. Crucially
-                    // this is *not* the same case as the branch
-                    // below: a null child is a structural anomaly
-                    // (user wrote nothing), while an absent child
-                    // is a temporarily-unresolvable leaf where
-                    // folding to match-all would over-accept
-                    // inside a sibling Or.
+                    // An explicit empty NOT, as a hand-edited configuration can hold, although the MakeNot factory
+                    // always seeds the child. NOT of an empty tree is NOT of match-none, which is match-all. This
+                    // matches how EvaluateExpression handles a null child, so callers that build a compiled Not
+                    // directly (tests, benchmarks) see the same verdict per row as callers that go through
+                    // CompileFilter. It is not the same case as the branch below. A null child is a structural anomaly,
+                    // because the user wrote nothing. An absent child is a leaf that cannot be resolved for now, and
+                    // folding it to match-all would over-accept inside a sibling Or.
                     return loglib::CompiledFilterExpression{};
                 }
                 auto compiledChild = CompileNode(*n.child, columns, table, referencedColumns);
                 if (!compiledChild.has_value())
                 {
-                    // Nothing to invert -> absent. NOT absent = absent
-                    // (see note above; deliberately not match-all).
+                    // Nothing to invert, so the result is absent. NOT of absent is absent, deliberately not match-all
+                    // (see the note above).
                     return std::nullopt;
                 }
                 loglib::CompiledFilterExpression compiled;

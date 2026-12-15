@@ -29,13 +29,11 @@ bool TagMatchesType(CompactTag tag, ColumnType declaredType) noexcept
     case Type::Number:
         return tag == Tag::Int64 || tag == Tag::Uint64 || tag == Tag::Double;
     case Type::Time:
-        // Timestamp is the natural tag; epoch integers ride the
-        // same comparator so they also count as matching.
+        // Timestamp is the natural tag. Epoch integers use the same comparator, so they count as matching too.
         return tag == Tag::Timestamp || tag == Tag::Int64 || tag == Tag::Uint64;
     case Type::Enumeration:
     case Type::Level:
-        // Only DictRef matches. Unencoded OwnedString slots are
-        // the over-cap values the diagnostic surfaces.
+        // Only DictRef matches. Unencoded OwnedString slots are the over-cap values that the diagnostic reports.
         return tag == Tag::DictRef;
     }
     return false;

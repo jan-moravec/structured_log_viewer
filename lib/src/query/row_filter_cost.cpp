@@ -12,7 +12,7 @@ namespace internal
 // The relative cost of a string leaf, which is the most expensive kind.
 constexpr int STRING_LEAF_COST = 10;
 
-// The predicate variant always holds a value, so the visit cannot throw.
+/** The predicate variant always holds a value, so the visit cannot throw. */
 // NOLINTNEXTLINE(bugprone-exception-escape)
 int EstimatedLeafCost(const RowPredicate &predicate) noexcept
 {
