@@ -35,8 +35,7 @@ loglib::CompactLogValue MakeCompactFromVariant(LineSource &source, size_t lineId
             }
             else if constexpr (std::is_same_v<T, std::string_view>)
             {
-                // Slice when the view aliases stable bytes;
-                // otherwise promote to owned.
+                // Slice when the view points into stable bytes, otherwise promote to an owned string.
                 const std::span<const char> stable = source.StableBytes();
                 if (!stable.empty() && alt.data() >= stable.data() &&
                     alt.data() + alt.size() <= stable.data() + stable.size())

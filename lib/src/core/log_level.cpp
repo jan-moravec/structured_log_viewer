@@ -124,9 +124,8 @@ std::optional<LogLevel> ResolveLevel(
         {
             continue;
         }
-        // Resolve canonical side through the alias table (accepts any
-        // casing). Invalid canonical strings fall through to the next
-        // override and eventually to the built-in lookup, per header.
+        // Resolve the canonical side through the alias table, which accepts any letter case. A canonical string that is
+        // not valid falls through to the next override and then to the built-in lookup.
         if (const auto resolved = ParseLevelName(canonicalName); resolved.has_value())
         {
             return resolved;

@@ -84,8 +84,8 @@ void LogData::AppendBatch(
     std::span<const MultiLineRecordSpan> multiLineSpans
 )
 {
-    // No per-batch reserve — rely on geometric push_back growth
-    // (some STL impls take reserve(size+n) as exact = O(N^2/B)).
+    // There is no reserve per batch, because geometric growth of push_back is enough. Some standard libraries treat
+    // reserve(size + n) as an exact request, which is quadratic.
     if (!lines.empty())
     {
         for (auto &line : lines)
