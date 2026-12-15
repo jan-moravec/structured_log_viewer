@@ -19,9 +19,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <expected>
 #include <fstream>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -38,6 +37,9 @@ namespace
 
 constexpr size_t INITIAL_FIELD_CAPACITY = 16;
 
+/** The error that both a file and a stream report for a header line that cannot be read. */
+constexpr std::string_view INVALID_HEADER_MESSAGE = "Invalid CSV header.";
+
 using internal::CsvCell;
 using internal::TokenizeCsvLine;
 
@@ -47,16 +49,6 @@ std::string_view StripBom(std::string_view sv) noexcept
     if (sv.starts_with(internal::UTF8_BYTE_ORDER_MARK))
     {
         sv.remove_prefix(internal::UTF8_BYTE_ORDER_MARK.size());
-    }
-    return sv;
-}
-
-/** Removes a carriage return from the end of the line, which handles CRLF line endings. */
-std::string_view StripCr(std::string_view sv) noexcept
-{
-    if (!sv.empty() && sv.back() == '\r')
-    {
-        sv.remove_suffix(1);
     }
     return sv;
 }
@@ -128,6 +120,44 @@ bool ParseHeaderLine(
     return true;
 }
 
+/** The header of a CSV file: its keys, where its text starts after a byte order mark, and its line number. */
+struct CsvFileHeader
+{
+    std::vector<KeyId> keys;
+    uint64_t offset = 0;
+    size_t lineNumber = 0;
+};
+
+/**
+ * Reads the first line that is not blank as the header. Gives nullopt for a file with no such line, and the line number
+ * of the header when it is not a valid one. The keys of a header that is not valid are not interned.
+ */
+std::expected<std::optional<CsvFileHeader>, size_t> ReadCsvFileHeader(std::string_view bytes, KeyIndex &keys)
+{
+    std::string scratch;
+    size_t lineNumber = 0;
+    for (size_t cursor = 0; cursor < bytes.size();)
+    {
+        const internal::ProbeLine probe = internal::NextProbeLine(bytes, cursor);
+        // A byte order mark is valid only at the very start of the file.
+        const std::string_view line = cursor == 0 ? StripBom(probe.line) : probe.line;
+        cursor = probe.nextOffset;
+        ++lineNumber;
+        if (line.empty())
+        {
+            continue;
+        }
+        CsvFileHeader header{.offset = static_cast<uint64_t>(line.data() - bytes.data()), .lineNumber = lineNumber};
+        const auto intern = [&keys](std::string_view name) { return keys.GetOrInsert(name); };
+        if (!ParseHeaderLine(line, intern, scratch, header.keys))
+        {
+            return std::unexpected(lineNumber);
+        }
+        return header;
+    }
+    return std::nullopt;
+}
+
 /** Counts the cells of a line, or returns nothing when a quoted cell is not closed. Only IsValid uses it. */
 std::optional<size_t> CountCsvCells(std::string_view line, std::string &scratch)
 {
@@ -147,7 +177,7 @@ std::optional<size_t> CountCsvCells(std::string_view line, std::string &scratch)
  */
 void ParseCsvLine(
     std::string_view line,
-    const std::vector<KeyId> &columnKeys,
+    std::span<const KeyId> columnKeys,
     const char *fileBegin,
     size_t fileSize,
     std::string &ownedArena,
@@ -229,23 +259,26 @@ bool HeaderLineLooksLikeCsv(std::string_view line, std::string &scratch)
 }
 
 /**
- * The CSV decoder. A stream decoder reads the header from the first line that is not blank and returns Skip for it. A
- * file decoder is given the key ids of the header, which the parser read up front, and the position of the header in
- * the file, where it returns Skip. The later lines use the key ids of the header.
+ * The CSV decoder. A stream decoder reads the header from the first line that is not blank and returns Skip for it, and
+ * when that line is not a valid header it reports one error and skips every later line, as a file parse stops. A file
+ * decoder is given the key ids of the header, which the parser read up front, and the position of the header in the
+ * file, where it returns Skip. The later lines use the key ids of the header.
  */
 class CsvLineDecoder
 {
 public:
     /** A UTF-8 byte order mark can start the header line. */
-    static constexpr bool K_STRIP_BOM = true;
+    static constexpr bool STRIP_BOM = true;
 
-    /** A decoder that reads the header from the first line it gets. */
+    /** A decoder for a stream, which reads the header from the first line it gets. */
     CsvLineDecoder() = default;
 
-    /** A decoder for a file whose header was read already. headerOffset is where the header text starts in the file, if
-     * the file has one. */
-    CsvLineDecoder(std::shared_ptr<const std::vector<KeyId>> header, std::optional<uint64_t> headerOffset)
-        : mHeaderConsumed(true), mSharedColumnKeys(std::move(header)), mHeaderOffset(headerOffset)
+    /**
+     * A decoder for a file whose header was read already. The keys must outlive the decoder. headerOffset is where the
+     * header text starts in the file, if the file has one.
+     */
+    CsvLineDecoder(std::span<const KeyId> fileHeader, std::optional<uint64_t> headerOffset)
+        : mState(HeaderState::Read), mFileHeader(fileHeader), mHeaderOffset(headerOffset), mFromFile(true)
     {
     }
 
@@ -258,17 +291,22 @@ public:
     {
         out.clear();
 
-        if (!mHeaderConsumed)
+        if (mState == HeaderState::Pending)
         {
             const auto internKey = [&](std::string_view name) {
                 return internal::InternKeyVia(name, ctx.keys, ctx.keyCache);
             };
-            if (!ParseHeaderLine(line, internKey, mQuotedScratch, mOwnColumnKeys))
+            if (!ParseHeaderLine(line, internKey, mQuotedScratch, mStreamHeader))
             {
-                errorOut = "Invalid CSV header.";
+                mState = HeaderState::Failed;
+                errorOut = INVALID_HEADER_MESSAGE;
                 return internal::LineDecodeResult::Error;
             }
-            mHeaderConsumed = true;
+            mState = HeaderState::Read;
+            return internal::LineDecodeResult::Skip;
+        }
+        if (mState == HeaderState::Failed)
+        {
             return internal::LineDecodeResult::Skip;
         }
         if (mHeaderOffset.has_value() && !ctx.stableBytes.empty() &&
@@ -277,7 +315,7 @@ public:
             return internal::LineDecodeResult::Skip;
         }
 
-        const std::vector<KeyId> &columnKeys = mSharedColumnKeys ? *mSharedColumnKeys : mOwnColumnKeys;
+        const std::span<const KeyId> columnKeys = ColumnKeys();
         try
         {
             bool unterminated = false;
@@ -324,10 +362,24 @@ public:
     }
 
 private:
-    bool mHeaderConsumed = false;
-    std::shared_ptr<const std::vector<KeyId>> mSharedColumnKeys;
+    enum class HeaderState : uint8_t
+    {
+        Pending,
+        Read,
+        Failed,
+    };
+
+    // A span into the decoder's own vector would dangle when the decoder moves, so the stream keys are picked here.
+    [[nodiscard]] std::span<const KeyId> ColumnKeys() const noexcept
+    {
+        return mFromFile ? mFileHeader : std::span<const KeyId>(mStreamHeader);
+    }
+
+    HeaderState mState = HeaderState::Pending;
+    std::span<const KeyId> mFileHeader;
+    std::vector<KeyId> mStreamHeader;
     std::optional<uint64_t> mHeaderOffset;
-    std::vector<KeyId> mOwnColumnKeys;
+    bool mFromFile = false;
     std::string mQuotedScratch;
 };
 
@@ -413,75 +465,33 @@ void internal::ParseCsvStream(
 void internal::ParseCsvFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     const std::span<const char> bytes = source.StableBytes();
-
-    const char *fileBegin = bytes.data();
-    const size_t fileSize = bytes.size();
-    const char *fileEnd = (fileBegin != nullptr) ? fileBegin + fileSize : nullptr;
-
-    // Find and parse the header eagerly. The outputs are columnKeys, the shared column to KeyId table for the decoders,
-    // headerLineOffset, the exact byte offset the decoder uses to skip the header even when leading blank lines push it
-    // past batch 0, and headerParseFailed, which short-circuits the data pipeline so that a bad header gives one error
-    // and not one per row.
-    std::vector<KeyId> columnKeys;
-    std::optional<uint64_t> headerLineOffset;
-    size_t headerLineNumber = 0;
-    bool headerParseFailed = false;
+    const auto header = ReadCsvFileHeader({bytes.data(), bytes.size()}, sink.Keys());
+    if (!header)
     {
-        std::string headerScratch;
-        const char *cursor = fileBegin;
-        bool firstLine = true;
-        size_t blankLinesBeforeHeader = 0;
-        while (cursor != nullptr && cursor < fileEnd)
-        {
-            const char *nl = static_cast<const char *>(memchr(cursor, '\n', static_cast<size_t>(fileEnd - cursor)));
-            const char *lineEnd = (nl != nullptr) ? nl : fileEnd;
-            std::string_view candidate(cursor, static_cast<size_t>(lineEnd - cursor));
-            // BOM only valid at the very start of the file.
-            if (firstLine)
-            {
-                candidate = StripBom(candidate);
-                firstLine = false;
-            }
-            candidate = StripCr(candidate);
-            if (!candidate.empty())
-            {
-                // Where the header text starts, after a byte order mark: the decoder sees the line without it.
-                headerLineOffset = static_cast<uint64_t>(candidate.data() - fileBegin);
-                headerLineNumber = blankLinesBeforeHeader + 1;
-                headerParseFailed = !ParseHeaderLine(
-                    candidate,
-                    [&](std::string_view name) { return sink.Keys().GetOrInsert(name); },
-                    headerScratch,
-                    columnKeys
-                );
-                break;
-            }
-            ++blankLinesBeforeHeader;
-            if (nl == nullptr)
-            {
-                break;
-            }
-            cursor = nl + 1;
-        }
-    }
-
-    // A malformed header gets one error and no data pipeline, so it is not buried under one ragged-row error per data
-    // line.
-    if (headerParseFailed)
-    {
+        // A malformed header gets one error and no data pipeline, so it is not buried under one ragged-row error per
+        // data line.
         internal::FinishWithError(
             sink,
-            ParseError{.firstLine = headerLineNumber, .lastLine = headerLineNumber, .message = "Invalid CSV header."},
-            headerLineNumber
+            ParseError{
+                .firstLine = header.error(), .lastLine = header.error(), .message = std::string(INVALID_HEADER_MESSAGE)
+            },
+            header.error()
         );
         return;
     }
 
-    // The header columns are interned up front, so the pipeline announces them as declared keys, even for a column that
-    // is empty in every row.
-    const auto header = std::make_shared<const std::vector<KeyId>>(std::move(columnKeys));
+    // A file with no header line has no keys and nothing to skip. The decoders point into found, which outlives them
+    // because the pipeline joins its workers before it returns. The header columns are interned already, so the
+    // pipeline announces them as declared keys, even for a column that is empty in every row.
+    const CsvFileHeader found = header->value_or(CsvFileHeader{});
     internal::RunStaticParserPipeline<CsvLineDecoder>(
-        source, sink, options, [&] { return CsvLineDecoder(header, headerLineOffset); }, *header
+        source,
+        sink,
+        options,
+        [&found] {
+            return CsvLineDecoder(found.keys, found.lineNumber != 0 ? std::optional(found.offset) : std::nullopt);
+        },
+        found.keys
     );
 }
 

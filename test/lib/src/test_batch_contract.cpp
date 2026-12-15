@@ -723,6 +723,32 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
 }
 
 TEST_CASE(
+    "A malformed CSV header gives a file and a stream the same errors and no rows", "[batch_contract][equivalence][csv]"
+)
+{
+    const std::string bytes = "\n\"name,value\n1,2\n3,4\n";
+
+    RecordingSink reference;
+    ParseAsFile(CsvSpec(), "batch_contract_bad_header.csv", bytes, 4096, reference);
+    const Observed expected = Observe(reference);
+    CHECK(expected.rows.empty());
+    CHECK(expected.errors.size() == 1);
+    CHECK(expected.newKeys.empty());
+
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{4}, std::size_t{4096}})
+    {
+        RecordingSink sink;
+        ParseAsStream(CsvSpec(), bytes, chunk, sink);
+        INFO("stream, chunk size " << chunk);
+        // The file parse stops at the header, so only the last line number differs from the stream.
+        const Observed actual = Observe(sink);
+        CHECK(actual.errors == expected.errors);
+        CHECK(actual.rows == expected.rows);
+        CHECK(actual.newKeys == expected.newKeys);
+    }
+}
+
+TEST_CASE(
     "Continuation lines at the start of the input are reported the same way as a file and as a stream",
     "[batch_contract][equivalence][orphan]"
 )

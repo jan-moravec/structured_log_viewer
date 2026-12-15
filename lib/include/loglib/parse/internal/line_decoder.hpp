@@ -85,7 +85,7 @@ struct LineContext
  * record that the last Emit started, or INVALID_KEY_ID when the format never continues a record.
  *
  * A decoder may keep scratch state for a run, such as a simdjson parser, padded buffers, match data or whether the CSV
- * header was read, so the drivers give each worker its own. A decoder may define a static member K_STRIP_BOM that is
+ * header was read, so the drivers give each worker its own. A decoder may define a static member STRIP_BOM that is
  * true when the first line of the input can start with a UTF-8 byte order mark, which the drivers then remove before
  * decoding.
  */
@@ -102,9 +102,9 @@ concept LineDecoder =
 /** @brief True when the decoder wants the byte order mark of the first line removed before it decodes. */
 template <class T> constexpr bool StripsBom()
 {
-    if constexpr (requires { T::K_STRIP_BOM; })
+    if constexpr (requires { T::STRIP_BOM; })
     {
-        return T::K_STRIP_BOM;
+        return T::STRIP_BOM;
     }
     else
     {

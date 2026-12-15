@@ -369,7 +369,7 @@ class LogfmtLineDecoder
 {
 public:
     /** A UTF-8 byte order mark can start the first line of the input. */
-    static constexpr bool K_STRIP_BOM = true;
+    static constexpr bool STRIP_BOM = true;
 
     LogfmtLineDecoder() = delete;
 

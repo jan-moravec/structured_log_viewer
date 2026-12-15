@@ -3,9 +3,12 @@
 #include "table_fixture.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_data.hpp>
+#include <loglib/core/row_batch.hpp>
+#include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/internal/format_parsers.hpp>
 #include <loglib/parse/parse.hpp>
@@ -512,6 +515,73 @@ TEST_CASE("Malformed CSV header surfaces a single error and zero data rows [csv]
     REQUIRE(result.errors.size() == 1);
     CHECK(loglib::FormatParseError(result.errors[0]).contains("Invalid CSV header"));
     CHECK(loglib::FormatParseError(result.errors[0]).contains("line 1"));
+}
+
+namespace
+{
+
+struct StreamCollector final : loglib::ParseSink
+{
+    loglib::KeyIndex keys;
+    std::vector<loglib::RowBatch> batches;
+    bool finished = false;
+
+    loglib::KeyIndex &Keys() override
+    {
+        return keys;
+    }
+    void OnStarted() override
+    {
+    }
+    void OnBatch(loglib::RowBatch batch) override
+    {
+        batches.push_back(std::move(batch));
+    }
+    void OnFinished(bool /*cancelled*/) override
+    {
+        finished = true;
+    }
+};
+
+} // namespace
+
+TEST_CASE("A stream with a malformed CSV header gives one error, no rows and no keys [csv]", "[csv_parser]")
+{
+    using namespace loglib;
+
+    // The unterminated quote makes the first line an invalid header, so the rows after it are not read against the
+    // next line.
+    InMemoryBytesProducer producer("\"name,value\n1,2\n3,4\n");
+    StreamLineSource source(std::filesystem::path("memory.log"));
+    StreamCollector sink;
+    ParseStream(producer, source, CsvSpec(), sink, ParserOptions{});
+
+    REQUIRE(sink.finished);
+    std::size_t rows = 0;
+    std::vector<ParseError> errors;
+    for (const RowBatch &batch : sink.batches)
+    {
+        rows += batch.lines.size();
+        errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
+    }
+    CHECK(rows == 0);
+    REQUIRE(errors.size() == 1);
+    CHECK(errors[0].message == "Invalid CSV header.");
+    CHECK(errors[0].firstLine == 1);
+    CHECK(sink.keys.Size() == 0);
+}
+
+TEST_CASE("A byte order mark followed by a carriage return is a blank CSV line [csv]", "[csv_parser]")
+{
+    using namespace loglib;
+
+    const ParseResult result = ParseSource(CsvSpec(), MemorySource("\xEF\xBB\xBF\r\nlevel,message\r\ninfo,hello\r\n"));
+    CHECK(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == 1);
+    CHECK(
+        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
+        std::string_view{"hello"}
+    );
 }
 
 TEST_CASE("Malformed CSV header after blank lines reports the right line number [csv]", "[csv_parser]")
