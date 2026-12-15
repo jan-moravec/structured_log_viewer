@@ -3,10 +3,7 @@
 #include <type_traits>
 #include <variant>
 
-namespace loglib
-{
-
-namespace internal
+namespace loglib::internal
 {
 
 // The relative cost of a string leaf, which is the most expensive kind.
@@ -47,6 +44,4 @@ int EstimatedLeafCost(const RowPredicate &predicate) noexcept
     );
 }
 
-} // namespace internal
-
-} // namespace loglib
+} // namespace loglib::internal
