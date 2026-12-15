@@ -1014,8 +1014,7 @@ std::vector<size_t> SortPermutationByColumn(
     }
 
     // An enumeration column without a rank table, or a column that does not exist, compares rows one by one through
-    // CompareRows.
-    // Every worker of the parallel sort formats into its own scratch.
+    // CompareRows. Every worker of the parallel sort formats into its own scratch.
     tbb::enumerable_thread_specific<CompareScratch> scratches;
     const auto compare = [&table, &logRows, columnIndex, rankForEnumColumn, &scratches](size_t a, size_t b) {
         return CompareRows(table, logRows[a], logRows[b], columnIndex, rankForEnumColumn, scratches.local());

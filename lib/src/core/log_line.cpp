@@ -81,9 +81,10 @@ loglib::CompactLogValue MakeCompactFromVariant(LineSource &source, size_t lineId
 
 } // namespace
 
-// By-value sortedValues lets the parser cheaply move its scratch vector into the line; the body
-// only reads it, but a const-ref signature would force the hot parser path to keep ownership of an
-// already-spent buffer.
+/**
+ * The values are taken by value so the parser can move its scratch vector into the line. The body only reads them, but
+ * a const reference would make the parser keep a buffer it no longer needs.
+ */
 LogLine::LogLine(
     std::vector<std::pair<KeyId, LogValue>> sortedValues, // NOLINT(performance-unnecessary-value-param)
     LineSource &source,

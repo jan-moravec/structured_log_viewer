@@ -155,8 +155,7 @@ inline constexpr const char *DEFAULT_PRINT_FORMAT = "{}";
  * @brief True if the key is a known name for a log level field, such as level or severity, ignoring case.
  *
  * Type detection only turns an enumeration into a Level column for such keys. The result is advisory: a false positive,
- * such as a length column called l, is caught by the dictionary check of type detection. Level columns and the parser
- * use this one rule, next to IsTimeKeyName for timestamps.
+ * such as a length column called l, is caught by the dictionary check of type detection.
  */
 [[nodiscard]] bool IsLevelKeyName(std::string_view key) noexcept;
 

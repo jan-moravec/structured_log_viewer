@@ -226,17 +226,17 @@ target_link_libraries(
     # private.
     # date and date-tz back TimeZoneContext and timestamp parsing. No date:: type appears in a supported signature.
     # simdjson, glaze and fmt are used in implementation files and in internal headers only.
-    # TBB runs the file parsing pipeline of every format, and the parallel filtering, sorting and column encoding. No
+    # TBB runs the file parsing pipeline of every format, the parallel filtering, sorting and column encoding, and the
+    # chunked writing of exports and session bundles. No
     # public loglib header exposes a TBB type, so the link is private. Widen it to public if a public API ever returns a
     # TBB type.
     # efsw provides the cross-platform file system watcher of TailingBytesProducer. No efsw type appears in a public
     # header.
     # asio is used by TcpServerProducer and UdpServerProducer. No asio type appears in a public header, because both
     # classes hide it behind a pimpl.
-    # PCRE2 backs the regex log format and the regex and wildcard matchers of filters. Its headers are included by
-    # parse/formats/regex_format.cpp, query/log_string_matcher.cpp and two internal headers
-    # (core/internal/pcre2_support.hpp and parse/internal/regex_compiled_pattern.hpp). No pcre2 type appears in a public
-    # header.
+    # PCRE2 backs the regex log format and the regex and wildcard matchers of filters. Only the internal header
+    # core/internal/pcre2_support.hpp includes it. parse/formats/regex_format.cpp, query/log_string_matcher.cpp and
+    # parse/internal/regex_compiled_pattern.hpp use it through that header. No pcre2 type appears in a public header.
     # utf8proc decodes UTF-8 and classifies whitespace for the string matchers. Only query/log_string_matcher.cpp
     # includes it.
     # zlib, bzip2, liblzma and zstd back DecompressedFile, which reads the four codecs transparently. The codec headers

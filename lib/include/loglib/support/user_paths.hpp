@@ -5,7 +5,7 @@
  * location. The folder names match those of the desktop program so that both share one location. Nothing here creates
  * folders.
  *
- * The support module holds Qt-free helpers for the two programs that are not about logs. The user paths and the time
+ * The support module holds Qt-free helpers for the two programs. They are not about logs. The user paths and the time
  * zone data search serve both the desktop program and slp. Theme serves the desktop program and lives here so that
  * tested library code reads and writes its file format. No other loglib module uses them.
  *

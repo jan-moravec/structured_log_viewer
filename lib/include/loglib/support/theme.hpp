@@ -5,7 +5,7 @@
  * overrides. It is a plain value that can be loaded from and saved to JSON. The library only stores themes. Applying
  * them is up to the application.
  *
- * The support module holds Qt-free helpers for the two programs that are not about logs. The user paths and the time
+ * The support module holds Qt-free helpers for the two programs. They are not about logs. The user paths and the time
  * zone data search serve both the desktop program and slp. Theme serves the desktop program and lives here so that
  * tested library code reads and writes its file format. No other loglib module uses them.
  *

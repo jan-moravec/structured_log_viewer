@@ -31,7 +31,7 @@ On Windows, keep `tbb12.dll` from `<prefix>/bin` on `PATH` or next to the execut
 
 ## Module map
 
-The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only modules below it in this picture, and the list in `scripts/check-loglib-internal-includes.py` says exactly which. The support module is the exception to the picture: it holds Qt-free helpers for the two programs that are not about logs, and no other module uses them. The user paths and the time zone data search serve both the desktop program and `slp`. `Theme` serves the desktop program and lives here so that tested library code reads and writes its file format. They live in loglib, which is cheaper than a second target, install component and package for three small files.
+The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only modules below it in this picture, and the list in `scripts/check-loglib-internal-includes.py` says exactly which. The support module is the exception to the picture: it holds Qt-free helpers for the two programs. They are not about logs, and no other module uses them. The user paths and the time zone data search serve both the desktop program and `slp`. `Theme` serves the desktop program and lives here so that tested library code reads and writes its file format. They live in loglib, which is cheaper than a second target, install component and package for three small files.
 
 ```text
      support      input            output
