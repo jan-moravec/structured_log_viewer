@@ -48,8 +48,8 @@ FileIdentity FromStat(const struct stat &st) noexcept
 FileIdentity FromPath(const std::filesystem::path &path) noexcept
 {
 #ifdef _WIN32
-    // Full sharing so we don't disturb a concurrent producer.
-    // FILE_FLAG_BACKUP_SEMANTICS lets the call also work on directories.
+    // Full sharing, so that a concurrent producer is not disturbed. FILE_FLAG_BACKUP_SEMANTICS lets the call work on
+    // directories too.
     HANDLE handle = ::CreateFileW(
         path.c_str(),
         0, // metadata only

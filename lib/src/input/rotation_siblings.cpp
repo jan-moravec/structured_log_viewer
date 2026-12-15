@@ -246,8 +246,8 @@ std::optional<std::filesystem::path> DeriveRotationPrimary(const std::filesystem
             return path.parent_path() / m[1].str();
         }
     }
-    // Test the suffix form first because compressed suffix names also
-    // satisfy the more general stem-inserted expression.
+    // Test the suffix form first, because compressed suffix names also satisfy the more general expression with the
+    // stem inserted.
     if (std::regex_match(filename, m, DATED_TAILING))
     {
         return path.parent_path() / m[1].str();
@@ -289,8 +289,8 @@ std::vector<Candidate> EnumerateCandidates(const std::filesystem::path &primary)
         return candidates;
     }
     const auto [stem, ext] = SplitStemExt(primary);
-    // A codec extension cannot serve as the primary extension; treating it
-    // as one would misclassify companions of the uncompressed file.
+    // A codec extension cannot serve as the primary extension, because that would classify the companions of the
+    // uncompressed file wrongly.
     if (IsRecognisedCodecExt(ext))
     {
         return candidates;

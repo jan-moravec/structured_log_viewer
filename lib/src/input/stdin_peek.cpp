@@ -29,10 +29,8 @@ bool IsStdinInteractive() noexcept
     {
         return false;
     }
-    // FILE_TYPE_CHAR covers both an interactive console and the
-    // (rare) case of a printer / raw character device redirected
-    // onto FD 0. Either would block the peek loop unboundedly;
-    // treat both as "interactive".
+    // FILE_TYPE_CHAR covers an interactive console and also the rare case of a printer or another raw character device
+    // redirected onto FD 0. Either would block the peek loop without bound, so both count as interactive.
     return ::GetFileType(stdinHandle) == FILE_TYPE_CHAR;
 #else
     return ::isatty(STDIN_FILENO) != 0;
@@ -55,13 +53,9 @@ bool WaitForStdinReadable(std::chrono::steady_clock::time_point deadline)
     {
         return false;
     }
-    // PeekNamedPipe is the only non-blocking readiness probe
-    // that works on anonymous pipes. It also correctly reports EOF
-    // (returns 0 with ERROR_BROKEN_PIPE), in which case the
-    // subsequent ReadFile returns 0 too -- treated as done.
-    // For redirected regular files, reads never
-    // block, so the peek-then-sleep loop degenerates into
-    // pure reads.
+    // PeekNamedPipe is the only non-blocking readiness probe that works on anonymous pipes. It also reports EOF
+    // correctly: it returns 0 with ERROR_BROKEN_PIPE, and the following ReadFile returns 0 too, which counts as done.
+    // Reads from a redirected regular file never block, so the peek and sleep loop turns into plain reads.
     constexpr DWORD POLL_INTERVAL_MS = 20;
     while (true)
     {
@@ -74,10 +68,8 @@ bool WaitForStdinReadable(std::chrono::steady_clock::time_point deadline)
         const BOOL ok = ::PeekNamedPipe(stdinHandle, nullptr, 0, nullptr, &available, &leftInMessage);
         if (ok == 0)
         {
-            // Not a pipe (regular file / unknown): fall through
-            // and let ReadFile handle it -- on a real file it
-            // returns immediately, and on the interactive path
-            // the caller was supposed to bail via
+            // A regular file or an unknown handle is not a pipe. Fall through and let ReadFile handle it: on a real
+            // file it returns at once, and on an interactive handle the caller was meant to bail out through
             // IsStdinInteractive.
             return true;
         }
@@ -100,8 +92,7 @@ bool WaitForStdinReadable(std::chrono::steady_clock::time_point deadline)
     const int rc = ::poll(&pfd, 1, static_cast<int>(std::min<std::int64_t>(remainingMs, INT32_MAX)));
     if (rc < 0)
     {
-        // EINTR: caller loops with a fresh deadline slice; any
-        // other error is terminal for the peek.
+        // After EINTR the caller loops with a fresh deadline slice. Any other error ends the peek.
         return errno == EINTR;
     }
     if (rc == 0)
@@ -145,9 +136,8 @@ std::string PeekStdin(std::size_t budget, std::chrono::milliseconds timeout)
         DWORD got = 0;
         if (::ReadFile(stdinHandle, scratch, want, &got, nullptr) == 0)
         {
-            // Broken pipe / handle closed / read error. Whatever
-            // we have so far is what the peek will hand to the
-            // detector; the producer will observe EOF too.
+            // A broken pipe, a closed handle or a read error. What was read so far is what the peek hands to the
+            // detector, and the producer will see EOF too.
             break;
         }
         if (got == 0)

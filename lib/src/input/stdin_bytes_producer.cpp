@@ -131,8 +131,7 @@ long long ReadNative(NativeHandle handle, char *buffer, std::size_t size)
         {
             continue;
         }
-        // Stop() closed the dup: read returns -1 with EBADF.
-        // Treat as EOF for consumers.
+        // Stop() closed the duplicate, so read returns -1 with EBADF. Treat it as EOF for consumers.
         if (errno == EBADF)
         {
             return 0;
@@ -154,9 +153,8 @@ void MakeSelfPipe(int fds[2])
     {
         throw IoError("StdinBytesProducer: pipe() (wake) failed");
     }
-    // fcntl is a POSIX variadic API; the cppcoreguidelines
-    // vararg check has no non-vararg alternative here. NOLINTs are
-    // per-call to keep the intent obvious at each site.
+    // fcntl is a variadic POSIX API, and the vararg check of cppcoreguidelines has no non-variadic alternative here.
+    // The NOLINTs are per call to keep the intent obvious at each site.
     const int readFlags = ::fcntl(fds[0], F_GETFD, 0); // NOLINT(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
     if (readFlags >= 0)
     {
@@ -198,12 +196,10 @@ public:
             throw IoError("StdinBytesProducer: invalid native handle");
         }
 #ifndef _WIN32
-        // Self-pipe wake FDs are set up before the worker starts.
-        // Stop() writes a byte to mWakeWrite to unblock the
-        // worker's poll; the input FD is only closed once the
-        // worker has fully exited, side-stepping the POSIX data
-        // race between a concurrent close(fd) and read(fd)
-        // that TSan (correctly) flags on the FD table.
+        // The self-pipe wake descriptors are set up before the worker starts. Stop() writes a byte to mWakeWrite to
+        // unblock the poll of the worker. The input descriptor is closed only once the worker has fully exited, which
+        // avoids the POSIX data race between a concurrent close(fd) and read(fd) that TSan correctly flags on the
+        // descriptor table.
         int wakeFds[2] = {-1, -1};
         MakeSelfPipe(wakeFds);
         mWakeRead = wakeFds[0];
@@ -227,20 +223,14 @@ public:
         bool expected = false;
         if (!mStopRequested.compare_exchange_strong(expected, true))
         {
-            // Another thread already won the CAS and is (or has been)
-            // driving the cancel/join sequence. std::thread::join
-            // itself is not safe from multiple threads -- a second
-            // join() on the same underlying handle is UB -- so we
-            // must NOT touch mWorker here. Instead park on the
-            // mStopFinished latch: the winner sets it under
-            // mStopFinishedLock after mWorker.join() returns.
+            // Another thread already won the compare-and-swap and is driving, or has driven, the cancel and join
+            // sequence. std::thread::join is not safe from several threads, because a second join on the same handle is
+            // undefined behavior, so mWorker must not be touched here. Instead park on the mStopFinished latch, which
+            // the winner sets under mStopFinishedLock after mWorker.join() returns.
             //
-            // Re-entrant call from the worker thread itself (Stop()
-            // invoked from within WorkerMain, e.g. via a chained
-            // owner destructor) never reaches the latch: it would
-            // self-deadlock. Return immediately in that case; the
-            // winner will observe mStopFinished once the worker
-            // function actually returns.
+            // A re-entrant call from the worker thread itself, for example Stop() from WorkerMain through a chained
+            // owner destructor, never reaches the latch, because it would deadlock on itself. Return immediately in
+            // that case. The winner sees mStopFinished once the worker function returns.
             if (std::this_thread::get_id() == mWorker.get_id())
             {
                 return;
@@ -250,25 +240,16 @@ public:
             return;
         }
 
-        // Unblock the worker so it can observe mStopRequested
-        // and return. A worker that waits for room in the queue
-        // is woken by WakeWaiters below; one blocked in a read is
-        // woken as follows.
+        // Unblock the worker so that it sees mStopRequested and returns. A worker that waits for room in the queue is
+        // woken by WakeWaiters below. One that is blocked in a read is woken as follows.
         //
-        // Windows: CloseHandle while another thread is inside
-        // ReadFile on that handle is undefined behavior (the
-        // reader may hang forever); use CancelIoEx to abort
-        // the pending IO, join the worker, then close.
+        // Windows: CloseHandle while another thread is inside ReadFile on that handle is undefined behavior, and the
+        // reader may hang forever. Use CancelIoEx to abort the pending I/O, join the worker, then close.
         //
-        // POSIX: close(fd) while another thread is inside
-        // read(fd) is a documented data race on the FD table
-        // (TSan flags it, and the kernel is only guaranteed to
-        // unblock the read on modern Linux -- not on macOS, BSD,
-        // or older kernels). Wake the worker through a self-pipe
-        // instead: it polls [mHandle, mWakeRead] between reads,
-        // observes the wake byte, drops out of the loop, and
-        // returns cleanly; close(mHandle) runs only after the
-        // worker has joined.
+        // POSIX: close(fd) while another thread is inside read(fd) is a documented data race on the descriptor table.
+        // TSan flags it, and only modern Linux guarantees that the kernel unblocks the read, not macOS, BSD or older
+        // kernels. Wake the worker through a self-pipe instead. It polls mHandle and mWakeRead between reads, sees the
+        // wake byte, leaves the loop and returns cleanly, and close(mHandle) runs only after the worker has joined.
 #ifdef _WIN32
         NativeHandle handleSnapshot = INVALID_NATIVE;
 #endif
@@ -286,13 +267,10 @@ public:
             ::CancelIoEx(handleSnapshot, nullptr);
         }
 #else
-        // Post a wake byte through the self-pipe. Retry on
-        // EINTR; EAGAIN means the wake byte is already
-        // buffered and the worker will observe it on its next
-        // poll. Any other error means the pipe is unusable;
-        // fall through -- mStopRequested is already set, so
-        // the worker will still exit on its next iteration once
-        // the current read unblocks.
+        // Post a wake byte through the self-pipe. Retry on EINTR. EAGAIN means that a wake byte is already buffered and
+        // the worker will see it on its next poll. Any other error means that the pipe is unusable. Fall through:
+        // mStopRequested is already set, so the worker still exits on its next iteration once the current read
+        // unblocks.
         for (;;)
         {
             const char b = 0;
@@ -310,16 +288,11 @@ public:
 #endif
 
 #ifdef _WIN32
-        // Race guard: CancelIoEx above only cancels
-        // *currently pending* IO. If the worker snapshotted
-        // mHandle but has not yet entered ReadFile by the
-        // time we reached this point, that first cancel is a
-        // no-op and the worker's next ReadFile would block
-        // indefinitely. Loop WaitForSingleObject with a short
-        // interval and re-cancel on each miss until the worker
-        // exits. Both CancelIoEx and CancelSynchronousIo
-        // are idempotent, so re-issuing is safe. Sleep(0) /
-        // short waits keep the busy loop off a spin.
+        // Race guard: CancelIoEx above cancels only I/O that is pending right now. If the worker took a snapshot of
+        // mHandle but has not entered ReadFile yet when we get here, that first cancel does nothing and the next
+        // ReadFile of the worker would block forever. Loop on WaitForSingleObject with a short interval and cancel
+        // again on each miss until the worker exits. CancelIoEx and CancelSynchronousIo are idempotent, so repeating
+        // them is safe, and the short wait keeps the loop from spinning.
         if (mWorker.joinable() && std::this_thread::get_id() != mWorker.get_id())
         {
             auto *const threadHandle = mWorker.native_handle();
@@ -335,10 +308,8 @@ public:
                 {
                     ::CancelIoEx(handleSnapshot, nullptr);
                 }
-                // Belt-and-braces: target the worker thread's
-                // pending synchronous IO directly. Covers any
-                // fresh ReadFile issued after the last
-                // CancelIoEx.
+                // Belt and braces: target the pending synchronous I/O of the worker thread directly. It covers any
+                // ReadFile issued after the last CancelIoEx.
                 ::CancelSynchronousIo(threadHandle);
             }
             mWorker.join();
@@ -350,8 +321,7 @@ public:
         }
 #endif
 
-        // Safe to close now: the worker has exited so no in-flight
-        // ReadFile / read remains on this handle.
+        // It is safe to close now. The worker has exited, so no ReadFile or read is in flight on this handle.
         {
             const std::scoped_lock lock(mMutex);
             const NativeHandle h = mHandle;
@@ -371,10 +341,8 @@ public:
         }
 #endif
 
-        // Release any peer Stop() calls that CAS-lost above and are
-        // parked on the latch. Publish *after* the join + handle close
-        // so a peer's post-return observation sees a fully quiesced
-        // producer.
+        // Release the peer Stop() calls that lost the compare-and-swap above and are parked on the latch. Publish after
+        // the join and the handle close, so that a peer which returns sees a fully quiesced producer.
         {
             const std::scoped_lock lock(mStopFinishedLock);
             mStopFinished.store(true, std::memory_order_release);
@@ -397,22 +365,18 @@ private:
             {
                 break;
             }
-            // Double-check after snapshotting the handle to close
-            // the race with Stop(): if Stop set mStopRequested
-            // + fired CancelIoEx before we entered ReadNative,
-            // the cancel would be a no-op and the blocking read
-            // would hang. Stop() also retries the cancel from a
-            // wait-loop, but bailing out here avoids the pending
-            // syscall entirely.
+            // Check again after taking the snapshot of the handle, to close the race with Stop(). If Stop set
+            // mStopRequested and fired CancelIoEx before we entered ReadNative, the cancel would do nothing and the
+            // blocking read would hang. Stop() also repeats the cancel from a wait loop, but bailing out here avoids
+            // the pending system call entirely.
             if (mStopRequested.load(std::memory_order_acquire))
             {
                 break;
             }
 #ifndef _WIN32
-            // Wait for the input FD or the self-pipe wake FD to
-            // become readable. On wake we exit cleanly; the read
-            // FD is only ever closed after join(), so no
-            // concurrent close(fd) races the read(fd) below.
+            // Wait until the input descriptor or the self-pipe wake descriptor is readable. On a wake the worker exits
+            // cleanly. The read descriptor is closed only after join(), so no concurrent close(fd) races the read(fd)
+            // below.
             struct ::pollfd pfds[2];
             pfds[0].fd = handle;
             pfds[0].events = POLLIN;
@@ -448,8 +412,8 @@ private:
                 }
                 continue;
             }
-            // got == 0 (EOF) or got == -1 (hard error). Both are
-            // terminal for stdin; nothing to recover.
+            // got == 0 is EOF and got == -1 is a hard error. Both are terminal for stdin, and there is nothing to
+            // recover.
             break;
         }
 
@@ -463,18 +427,15 @@ private:
     /** @brief The input handle. mMutex guards it, so Stop can take it away from the worker. */
     NativeHandle mHandle = INVALID_NATIVE;
 #ifndef _WIN32
-    // POSIX self-pipe used to wake the worker's poll without
-    // closing the input FD from a concurrent thread. See Stop()
-    // for the full rationale.
+    // The POSIX self-pipe that wakes the poll of the worker without closing the input descriptor from another thread.
+    // See Stop() for the full reason.
     int mWakeRead = -1;
     int mWakeWrite = -1;
 #endif
     std::size_t mReadChunkBytes;
-    // Signalled by the CAS-winning Stop() call after mWorker.join()
-    // returns (and, on Windows, after the deferred CloseHandle).
-    // CAS-losing peers park on mStopFinishedCv until then instead of
-    // touching mWorker themselves -- std::thread::join is not
-    // callable from multiple threads.
+    // Signalled by the Stop() call that won the compare-and-swap, after mWorker.join() returns and, on Windows, after
+    // the deferred CloseHandle. The peers that lost park on mStopFinishedCv until then and do not touch mWorker
+    // themselves, because std::thread::join cannot be called from several threads.
     std::mutex mStopFinishedLock;
     std::condition_variable mStopFinishedCv;
     std::atomic<bool> mStopFinished{false};
@@ -542,9 +503,8 @@ std::unique_ptr<StdinBytesProducer> StdinBytesProducerTestAccess::Create(
     void *opaqueHandle, StdinBytesProducer::Options options
 )
 {
-    // Route through the private FromRawTag ctor. make_unique
-    // cannot see the private ctor even from a friend, so we go
-    // via new and adopt the raw pointer into unique_ptr.
+    // Go through the private FromRawTag constructor. make_unique cannot see a private constructor even from a friend,
+    // so use new and adopt the raw pointer into a unique_ptr.
     return std::unique_ptr<StdinBytesProducer>(
         new StdinBytesProducer(StdinBytesProducer::FromRawTag{}, opaqueHandle, std::move(options))
     );
