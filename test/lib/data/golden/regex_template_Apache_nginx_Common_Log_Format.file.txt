@@ -24,4 +24,4 @@ httpversion
 response
 bytes
 # last line 11
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

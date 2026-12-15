@@ -10,4 +10,4 @@ error 2-2: 1 orphaned continuation line dropped.
 ok
 last
 # last line 4
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

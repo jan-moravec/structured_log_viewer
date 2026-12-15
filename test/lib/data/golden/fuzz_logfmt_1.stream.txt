@@ -15,4 +15,4 @@ f
 g
 line
 # last line 6
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

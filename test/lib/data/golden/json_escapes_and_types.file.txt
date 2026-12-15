@@ -24,4 +24,4 @@ obj
 empty
 dup
 # last line 10
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

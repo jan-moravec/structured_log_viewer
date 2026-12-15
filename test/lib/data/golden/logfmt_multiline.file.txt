@@ -43,4 +43,4 @@ level
 n
 msg
 # last line 52
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

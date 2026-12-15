@@ -14,4 +14,4 @@ a
 b
 c
 # last line 7
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

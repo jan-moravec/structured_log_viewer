@@ -23,4 +23,4 @@ row 16: level=slice:INFO message=slice:record 13
 level
 message
 # last line 38
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

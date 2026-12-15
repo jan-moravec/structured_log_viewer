@@ -25,4 +25,4 @@ thread
 logger
 message
 # last line 34
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

@@ -23,4 +23,4 @@ bytes
 referrer
 agent
 # last line 8
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

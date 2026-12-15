@@ -57,4 +57,4 @@ row 53: n=int:24 s=owned:v24
 n
 s
 # last line 55
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

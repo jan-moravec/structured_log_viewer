@@ -12,4 +12,4 @@ error 6-6: Not a JSON object.
 # keys
 a
 # last line 7
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

@@ -28,4 +28,4 @@ span 32-36
 level
 message
 # last line 38
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

@@ -30,4 +30,4 @@ upstream
 host
 referrer
 # last line 14
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false
