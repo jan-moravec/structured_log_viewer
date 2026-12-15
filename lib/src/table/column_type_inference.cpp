@@ -71,7 +71,7 @@ void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector
  * has. */
 bool ValuesRepeatOrAreLevels(const ColumnEvidence &evidence, const Column &column)
 {
-    return evidence.size * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLevelKeyName);
+    return evidence.seen.size() * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLevelKeyName);
 }
 
 } // namespace
@@ -112,9 +112,7 @@ void ColumnEvidence::Observe(std::string_view bytes)
             static_cast<double>(longValueCount) > ENUM_HEALTH_TOLERANCE_RATIO * static_cast<double>(presenceCount))
         {
             killed = true;
-            values = {};
             seen = {};
-            size = 0;
         }
         return;
     }
@@ -122,17 +120,13 @@ void ColumnEvidence::Observe(std::string_view bytes)
     {
         return;
     }
-    if (size >= cap)
+    if (seen.size() >= cap)
     {
         killed = true;
-        values = {};
         seen = {};
-        size = 0;
         return;
     }
-    values.emplace_back(bytes);
-    seen.emplace(values.back());
-    ++size;
+    seen.emplace(bytes);
 }
 
 ColumnType TypeFromNonStringCounts(
@@ -193,20 +187,9 @@ void ColumnTypeInference::Reset()
     mPendingErrors.clear();
 }
 
-void ColumnTypeInference::SetLimits(uint16_t valueCap, uint32_t valueMaxLen) noexcept
+void ColumnTypeInference::SetValueCap(uint16_t valueCap) noexcept
 {
     mValueCap = std::clamp<uint16_t>(valueCap, 1, MAX_ENUM_VALUES);
-    mValueMaxLen = valueMaxLen;
-}
-
-uint16_t ColumnTypeInference::ValueCap() const noexcept
-{
-    return mValueCap;
-}
-
-uint32_t ColumnTypeInference::ValueMaxLen() const noexcept
-{
-    return mValueMaxLen;
 }
 
 ColumnTypeInference::Changes ColumnTypeInference::TakeChanges() noexcept
@@ -487,7 +470,7 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         auto evidenceIt = mEvidence.find(canonicalKey);
         if (evidenceIt == mEvidence.end())
         {
-            evidenceIt = mEvidence.emplace(canonicalKey, ColumnEvidence{mValueCap, mValueMaxLen}).first;
+            evidenceIt = mEvidence.emplace(canonicalKey, ColumnEvidence{mValueCap, MAX_ENUM_CANDIDATE_LEN}).first;
         }
         ColumnEvidence &evidence = evidenceIt->second;
 
@@ -503,7 +486,8 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
                 mEvidence.erase(evidenceIt);
                 break;
             }
-            if (evidence.size > 0 && evidence.size <= mValueCap && evidence.presenceCount >= ENUM_PROMOTION_MIN_ROWS)
+            if (!evidence.seen.empty() && evidence.seen.size() <= mValueCap &&
+                evidence.presenceCount >= ENUM_PROMOTION_MIN_ROWS)
             {
                 PromoteColumnToEnum(data, layout, columnIndex);
                 mEvidence.erase(evidenceIt);
@@ -519,7 +503,7 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
                 evidence.rowsObserved = 0;
                 continue;
             }
-            if (evidence.size == 0)
+            if (evidence.seen.empty())
             {
                 Decide(
                     layout,
@@ -582,7 +566,7 @@ void ColumnTypeInference::Redetect(
     mEvidence.erase(canonicalKey);
     ForgetDecision(data.Keys(), columns[columnIndex]);
 
-    ColumnEvidence evidence{mValueCap, mValueMaxLen};
+    ColumnEvidence evidence{mValueCap, MAX_ENUM_CANDIDATE_LEN};
     for (size_t row = 0; row < totalRows; ++row)
     {
         ObserveRow(evidence, data.Lines()[row], resolvedKeys);
@@ -597,13 +581,13 @@ void ColumnTypeInference::Redetect(
         Decide(layout, columnIndex, canonicalKey, ColumnType::String);
     }
     else if (
-        evidence.size > 0 && evidence.size <= mValueCap && evidence.presenceCount >= 2 &&
+        !evidence.seen.empty() && evidence.seen.size() <= mValueCap && evidence.presenceCount >= 2 &&
         ValuesRepeatOrAreLevels(evidence, columns[columnIndex])
     )
     {
         PromoteColumnToEnum(data, layout, columnIndex);
     }
-    else if (evidence.size == 0 && evidence.presenceCount > 0)
+    else if (evidence.seen.empty() && evidence.presenceCount > 0)
     {
         Decide(
             layout,
@@ -649,13 +633,13 @@ ColumnTypeInference::Changes ColumnTypeInference::Finish(LogData &data, ColumnLa
                 Decide(layout, columnIndex, canonicalKey, ColumnType::String);
                 continue;
             }
-            if (evidence.size > 0 && evidence.size <= mValueCap && evidence.presenceCount >= 2 &&
+            if (!evidence.seen.empty() && evidence.seen.size() <= mValueCap && evidence.presenceCount >= 2 &&
                 ValuesRepeatOrAreLevels(evidence, column))
             {
                 PromoteColumnToEnum(data, layout, columnIndex);
                 continue;
             }
-            if (evidence.size == 0 && evidence.presenceCount > 0)
+            if (evidence.seen.empty() && evidence.presenceCount > 0)
             {
                 Decide(
                     layout,

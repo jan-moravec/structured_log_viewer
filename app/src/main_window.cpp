@@ -28,6 +28,7 @@
 #include "uuid_utils.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
+#include <loglib/config/column.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -11109,11 +11110,15 @@ QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) cons
         // 292277 BC dates).
         const std::string beginStr =
             time->begin.has_value()
-                ? mTimeZone.FormatDateTime(loglib::TimeStamp{std::chrono::microseconds{*time->begin}})
+                ? mTimeZone.Format(
+                      loglib::TimeStamp{std::chrono::microseconds{*time->begin}}, loglib::DEFAULT_TIME_PRINT_FORMAT
+                  )
                 : "any";
-        const std::string endStr =
-            time->end.has_value() ? mTimeZone.FormatDateTime(loglib::TimeStamp{std::chrono::microseconds{*time->end}})
-                                  : "any";
+        const std::string endStr = time->end.has_value() ? mTimeZone.Format(
+                                                               loglib::TimeStamp{std::chrono::microseconds{*time->end}},
+                                                               loglib::DEFAULT_TIME_PRINT_FORMAT
+                                                           )
+                                                         : "any";
         return QString::fromStdString(beginStr + " - " + endStr);
     }
     if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test))

@@ -40,21 +40,22 @@ std::chrono::system_clock::time_point ReferenceNow()
     return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
 }
 
-/** @brief Converts the text of every time column of logData, as the table does for a batch. Returns the error messages.
- */
-std::vector<std::string> ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
+/** @brief Converts the text of every time column of logData, as the table does for a batch. */
+void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
 {
-    std::vector<std::string> errors;
     for (const auto &column : configuration.columns)
     {
         if (column.type == ColumnType::Time)
         {
-            auto columnErrors =
-                BackfillTimestampColumn(logData.Keys(), column, logData.Lines(), TimeZoneContext{}, ReferenceNow());
-            errors.insert(errors.end(), columnErrors.begin(), columnErrors.end());
+            std::vector<KeyId> keyIds;
+            keyIds.reserve(column.keys.size());
+            for (const std::string &key : column.keys)
+            {
+                keyIds.push_back(logData.Keys().Find(key));
+            }
+            BackfillTimestampColumn(keyIds, column, logData.Lines(), TimeZoneContext{}, ReferenceNow());
         }
     }
-    return errors;
 }
 } // namespace
 
@@ -70,7 +71,7 @@ TEST_CASE("TimeZoneContext::Load accepts the staged tzdata directory", "[log_pro
     CHECK_FALSE(TestTimeZone().IanaName().empty());
 }
 
-TEST_CASE("Converting time columns reports an error for each value that does not parse", "[log_processing]")
+TEST_CASE("Converting time columns keeps the values that do not parse", "[log_processing]")
 {
     const TestLogFile testLogFile;
     auto source = testLogFile.CreateFileLineSource();
@@ -97,13 +98,14 @@ TEST_CASE("Converting time columns reports an error for each value that does not
     column.keys = {"key2"};
     configuration.columns.push_back(column);
 
-    auto errors = ConvertTimeColumns(logData, configuration);
-    CHECK(errors.empty());
-
     configuration.columns[0].type = ColumnType::Time;
-    errors = ConvertTimeColumns(logData, configuration);
+    ConvertTimeColumns(logData, configuration);
 
-    CHECK(errors.size() == logData.Lines().size());
+    const KeyId key1 = logData.Keys().Find("key1");
+    const KeyId key2 = logData.Keys().Find("key2");
+    CHECK(AsStringView(logData.Lines()[0].Value(key1)) == "value1");
+    CHECK(AsStringView(logData.Lines()[1].Value(key1)) == "value2");
+    CHECK(std::get<int64_t>(logData.Lines()[2].Value(key2)) == 42);
 }
 
 TEST_CASE("Converting time columns accepts different formats", "[log_processing]")
@@ -141,9 +143,8 @@ TEST_CASE("Converting time columns accepts different formats", "[log_processing]
     column.parseFormats = {"%FT%T%Ez", "%F %T%Ez", "%FT%T", "%F %T"};
     configuration.columns.push_back(column);
 
-    const auto errors = ConvertTimeColumns(logData, configuration);
+    ConvertTimeColumns(logData, configuration);
 
-    CHECK(errors.empty());
     REQUIRE(logData.Lines().size() == 4);
 
     const TimeStamp timestamp{std::chrono::microseconds{1745584496000000}};
@@ -853,14 +854,15 @@ TEST_CASE(
     CHECK(static_cast<int>(ymdDec.year()) == 2026);
 }
 
-TEST_CASE("TimeZoneContext::FormatDateTime formats local time", "[log_processing]")
+TEST_CASE("TimeZoneContext::Format writes local time with the default format", "[log_processing]")
 {
     InitializeTimezoneData();
 
     // 2023-05-15 10:30:45 UTC.
     const int64_t testMicroseconds = 1684146645000000;
 
-    std::string formattedDate = TestTimeZone().FormatDateTime(TimeStamp{std::chrono::microseconds{testMicroseconds}});
+    std::string formattedDate =
+        TestTimeZone().Format(TimeStamp{std::chrono::microseconds{testMicroseconds}}, DEFAULT_TIME_PRINT_FORMAT);
 
     const std::regex dateTimePattern(R"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}.000)");
     CHECK(std::regex_match(formattedDate, dateTimePattern));

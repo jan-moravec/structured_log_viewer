@@ -11,6 +11,7 @@
 #include "text_table.hpp"
 #include "text_util.hpp"
 
+#include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_value.hpp>
@@ -420,7 +421,7 @@ struct TimeHistogram
         TimeBucket bucket{
             .bucketStartMicros = start.time_since_epoch().count(),
             .bucketWidthMicros = report.bucketWidthMicros,
-            .bucketStartLocal = runtime.timeZone.FormatDateTime(start),
+            .bucketStartLocal = runtime.timeZone.Format(start, loglib::DEFAULT_TIME_PRINT_FORMAT),
             .total = buckets[index].Total(),
             .levels = {},
         };
@@ -479,8 +480,8 @@ struct TimeHistogram
     {
         span = std::format(
             "span: {} .. {} ({} row(s))",
-            runtime.timeZone.FormatDateTime(*histogram.minTs),
-            runtime.timeZone.FormatDateTime(*histogram.maxTs),
+            runtime.timeZone.Format(*histogram.minTs, loglib::DEFAULT_TIME_PRINT_FORMAT),
+            runtime.timeZone.Format(*histogram.maxTs, loglib::DEFAULT_TIME_PRINT_FORMAT),
             report.rowCount
         );
     }

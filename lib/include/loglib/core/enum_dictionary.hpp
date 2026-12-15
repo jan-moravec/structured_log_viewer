@@ -121,8 +121,8 @@ private:
 /**
  * @brief The dictionaries of all enumeration columns, looked up by key.
  *
- * LogTable owns it, and each LineSource points at it so a DictRef cell can be turned back into text. Several keys can
- * share one dictionary through Alias.
+ * LogData owns it, and each LineSource of that data points at it so a DictRef cell can be turned back into text.
+ * ColumnTypeInference fills and reads it through the LogData. Several keys can share one dictionary through Alias.
  */
 class EnumDictionaryRegistry
 {

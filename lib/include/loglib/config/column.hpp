@@ -2,8 +2,8 @@
  * @brief Description of a table column as the user configured it.
  *
  * A Column names the log keys it shows, how its values are parsed and printed, and which type it has. The type decides
- * how the column is detected, sorted and filtered. The header also defines the default time formats. Everything here is
- * a plain value that can be saved to and loaded from JSON.
+ * how the column is detected, sorted and filtered. The header also defines the default print and time parse formats.
+ * Everything here is a plain value that can be saved to and loaded from JSON.
  *
  * This is part of the config module.
  */
@@ -66,8 +66,8 @@ struct Column
 
     /**
      * @brief How values are shown. For times it is a time format, and for numbers and booleans a fmt format string.
-     * Strings ignore it. The default is empty, which a ColumnLayout replaces by {} or, for a Time column, by the
-     * default time format.
+     * Strings ignore it. The default is empty, which a ColumnLayout replaces by DEFAULT_PRINT_FORMAT or, for a Time
+     * column, by DEFAULT_TIME_PRINT_FORMAT.
      */
     std::string printFormat;
 
@@ -105,6 +105,13 @@ struct Column
      */
     bool autoDetect = true;
 };
+
+/** @brief The print format of a new Time column: the date and the time of day, with the fraction of a second. Cells
+ * also use it when the zone cannot apply the format of their column. */
+inline constexpr const char *DEFAULT_TIME_PRINT_FORMAT = "%F %H:%M:%S";
+
+/** @brief The print format of a new column of any other type, which prints a value as it is. */
+inline constexpr const char *DEFAULT_PRINT_FORMAT = "{}";
 
 /**
  * @brief The time formats a new Time column starts with, also used when the user sets a column to Time and leaves the

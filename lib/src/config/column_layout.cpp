@@ -11,8 +11,6 @@
 namespace
 {
 
-constexpr const char *DEFAULT_TIME_PRINT_FORMAT = "%F %H:%M:%S";
-
 /**
  * @brief True if fmt accepts the format for at least one of the value types a cell can hold. A format such as {:d} is
  * fine for integers and not for doubles, so only a format that fails for every type counts as invalid.
@@ -75,7 +73,7 @@ void ColumnLayout::SanitizePrintFormats()
         if (column.printFormat.empty())
         {
             // No format was given, which is the default of a column. This is not an error and has no warning.
-            column.printFormat = column.type == ColumnType::Time ? DEFAULT_TIME_PRINT_FORMAT : "{}";
+            column.printFormat = column.type == ColumnType::Time ? DEFAULT_TIME_PRINT_FORMAT : DEFAULT_PRINT_FORMAT;
             continue;
         }
         // A Time column holds a time format, not an fmt format. Every non-empty time format prints.
@@ -90,7 +88,7 @@ void ColumnLayout::SanitizePrintFormats()
                 column.printFormat
             )
         );
-        column.printFormat = "{}";
+        column.printFormat = DEFAULT_PRINT_FORMAT;
     }
 }
 
@@ -121,7 +119,13 @@ void ColumnLayout::AppendKeys(const std::vector<std::string> &newKeys)
         else
         {
             mColumns.push_back(
-                Column{.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
+                Column{
+                    .header = key,
+                    .keys = {key},
+                    .printFormat = DEFAULT_PRINT_FORMAT,
+                    .type = ColumnType::Any,
+                    .parseFormats = {},
+                }
             );
         }
         mKeysInColumns.insert(key);

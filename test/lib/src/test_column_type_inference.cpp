@@ -59,23 +59,22 @@ TEST_CASE("ColumnEvidence::Observe caps distinct values and long strings", "[col
     ColumnEvidence tracker{2, 8};
     tracker.presenceCount = 1;
     tracker.Observe("ok");
-    CHECK(tracker.size == 1);
+    CHECK(tracker.seen.size() == 1);
     CHECK(tracker.seen.contains(std::string_view{"ok"}));
 
     tracker.presenceCount = 2;
     tracker.Observe("ok");
-    CHECK(tracker.size == 1);
+    CHECK(tracker.seen.size() == 1);
 
     tracker.presenceCount = 3;
     tracker.Observe("also");
-    CHECK(tracker.size == 2);
+    CHECK(tracker.seen.size() == 2);
     CHECK_FALSE(tracker.killed);
 
     tracker.presenceCount = 4;
     tracker.Observe("third");
     CHECK(tracker.killed);
-    CHECK(tracker.size == 0);
-    CHECK(tracker.values.empty());
+    CHECK(tracker.seen.empty());
 }
 
 TEST_CASE("ColumnEvidence::Observe accrues long values until the health budget kills", "[column_type_inference]")

@@ -1,7 +1,6 @@
 #include "loglib/table/log_table.hpp"
 
 #include "loglib/core/compact_log_value.hpp"
-#include "loglib/core/file_line_source.hpp"
 #include "loglib/table/internal/column_key_id_cache.hpp"
 #include "loglib/table/internal/column_type_inference.hpp"
 #include "loglib/table/internal/timestamp_backfill.hpp"
@@ -38,6 +37,9 @@ constexpr std::size_t INTEGER_TEXT_CAPACITY = 24;
 
 /** Room for a double in fixed notation with up to 99 digits after the point. Longer text uses the general formatter. */
 constexpr std::size_t FIXED_DOUBLE_TEXT_CAPACITY = 400;
+
+/** DEFAULT_PRINT_FORMAT with its length known at compile time, for the comparison that every integer cell makes. */
+constexpr std::string_view PLAIN_PRINT_FORMAT = DEFAULT_PRINT_FORMAT;
 
 /** The number of digits after the point when a print format is a fixed-precision one such as {:.2f}. */
 std::optional<int> FixedPrecisionOf(std::string_view format) noexcept
@@ -83,6 +85,95 @@ void AppendWithFmt(std::string &out, std::size_t start, const std::string &forma
     }
 }
 
+/** Appends the text of a value, formatted with a column's print format and the display zone. It does not throw for a
+ * print format that the value does not accept, which gives the value's plain text. */
+void AppendFormattedValue(
+    std::string &out, const TimeZoneContext &zone, const std::string &format, const LogValue &value
+)
+{
+    const std::size_t start = out.size();
+    std::visit(
+        [&](const auto &arg) {
+            using T = std::decay_t<decltype(arg)>;
+            if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>)
+            {
+                out.append(arg);
+            }
+            else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t>)
+            {
+                if (format == PLAIN_PRINT_FORMAT)
+                {
+                    std::array<char, INTEGER_TEXT_CAPACITY> digits{};
+                    const auto result = std::to_chars(digits.data(), digits.data() + digits.size(), arg);
+                    out.append(digits.data(), result.ptr);
+                    return;
+                }
+                AppendWithFmt(out, start, format, arg);
+            }
+            else if constexpr (std::is_same_v<T, double>)
+            {
+                if (const std::optional<int> precision = FixedPrecisionOf(format);
+                    precision.has_value() && std::isfinite(arg))
+                {
+                    std::array<char, FIXED_DOUBLE_TEXT_CAPACITY> digits{};
+                    const auto result = std::to_chars(
+                        digits.data(), digits.data() + digits.size(), arg, std::chars_format::fixed, *precision
+                    );
+                    if (result.ec == std::errc{})
+                    {
+                        out.append(digits.data(), result.ptr);
+                        return;
+                    }
+                }
+                AppendWithFmt(out, start, format, arg);
+            }
+            else if constexpr (std::is_same_v<T, bool>)
+            {
+                AppendWithFmt(out, start, format, arg);
+            }
+            else if constexpr (std::is_same_v<T, TimeStamp>)
+            {
+                try
+                {
+                    zone.AppendFormatted(out, arg, format);
+                }
+                catch (const std::exception &)
+                {
+                    zone.AppendFormatted(out, arg, DEFAULT_TIME_PRINT_FORMAT);
+                }
+            }
+            else if constexpr (std::is_same_v<T, std::monostate>)
+            {
+            }
+            else
+            {
+                static_assert(std::is_same_v<T, void>, "non-exhaustive visitor!");
+            }
+        },
+        value
+    );
+}
+
+/** The text of a value: a string as it is, any other value formatted into buffer, and nothing for an empty value. It is
+ * apart from TextAt to keep the formatting out of the short path of the string cells, which text filters read once per
+ * row. */
+std::optional<std::string_view> TextOfValue(
+    const LogValue &value, const TimeZoneContext &zone, const std::string &format, std::string &buffer
+)
+{
+    if (std::holds_alternative<std::monostate>(value))
+    {
+        return std::nullopt;
+    }
+    if (const auto *text = std::get_if<std::string_view>(&value); text != nullptr)
+    {
+        return *text;
+    }
+    buffer.clear();
+    AppendFormattedValue(buffer, zone, format, value);
+    return buffer;
+}
+
 } // namespace
 
 LogTable::LogTable()
@@ -104,18 +195,17 @@ LogTable::~LogTable() = default;
 void LogTable::Reset()
 {
     mData = LogData{};
-    mLiveSource = false;
     mTableConvertedTimeKeys.clear();
     mInference->Reset();
-    RefreshColumnKeyIds();
     mInference->Refresh(mData, mLayout);
+    RefreshColumnKeyIds();
 }
 
 void LogTable::SetLayout(ColumnLayout layout)
 {
     mLayout = std::move(layout);
-    RefreshColumnKeyIds();
     mInference->Refresh(mData, mLayout);
+    RefreshColumnKeyIds();
 }
 
 void LogTable::AddSource(std::unique_ptr<LineSource> source)
@@ -125,17 +215,13 @@ void LogTable::AddSource(std::unique_ptr<LineSource> source)
     {
         return;
     }
-    const bool live = dynamic_cast<const StreamLineSource *>(source.get()) != nullptr;
     if (!mData.Sources().empty())
     {
-        // A stream that follows a loaded file, such as its tail, makes the table live from here on.
-        mLiveSource = mLiveSource || live;
         mData.AddSource(std::move(source));
         return;
     }
 
     mInference->Reset();
-    mLiveSource = live;
     mReferenceTime = mTimeSettings.sourceTime.Now();
     std::vector<LogLine> noLines;
     mData = LogData(std::move(source), std::move(noLines), KeyIndex{});
@@ -264,7 +350,8 @@ struct LogTable::BatchInProgress
 
 LogTable::AppendBatchResult LogTable::AppendBatch(RowBatch batch)
 {
-    if (mLiveSource)
+    // A table with a stream is live, also when the stream follows a loaded file as its tail.
+    if (!mData.StreamSources().empty())
     {
         mReferenceTime = mTimeSettings.sourceTime.Now();
     }
@@ -380,12 +467,14 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
         bool parserConverted = false;
         bool firstObservation = false;
         bool needsSliceBackfill = false;
-        std::vector<KeyId> columnKeyIds;
-        columnKeyIds.reserve(column.keys.size());
-        for (const std::string &key : column.keys)
+        // AppendRows has refreshed the ids for the keys that are new in this batch. A table without a source has none.
+        if (columnIndex >= mColumnKeyIds.size())
         {
-            const KeyId id = mData.Keys().Find(key);
-            columnKeyIds.push_back(id);
+            break;
+        }
+        const std::vector<KeyId> &columnKeyIds = mColumnKeyIds[columnIndex];
+        for (const KeyId id : columnKeyIds)
+        {
             if (id == INVALID_KEY_ID)
             {
                 continue;
@@ -413,12 +502,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
         if (firstObservation)
         {
             internal::BackfillTimestampColumn(
-                mData.Keys(),
-                column,
-                std::span<LogLine>(mData.Lines()),
-                mTimeSettings.sourceTime.zone,
-                mReferenceTime,
-                internal::BackfillErrors::Discard
+                columnKeyIds, column, std::span<LogLine>(mData.Lines()), mTimeSettings.sourceTime.zone, mReferenceTime
             );
             for (const KeyId id : columnKeyIds)
             {
@@ -435,12 +519,7 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
                 mData.Lines().data() + progress.oldRowCount, mData.Lines().size() - progress.oldRowCount
             );
             internal::BackfillTimestampColumn(
-                mData.Keys(),
-                column,
-                slice,
-                mTimeSettings.sourceTime.zone,
-                mReferenceTime,
-                internal::BackfillErrors::Discard
+                columnKeyIds, column, slice, mTimeSettings.sourceTime.zone, mReferenceTime
             );
         }
     }
@@ -448,7 +527,13 @@ void LogTable::ConvertTimeColumns(BatchInProgress &progress)
 
 void LogTable::InferColumnTypes(BatchInProgress &progress)
 {
+    const size_t keyCount = mData.Keys().Size();
     progress.changes = mInference->ObserveNewRows(mData, mLayout, mColumnKeyIds, progress.oldRowCount);
+    // Promoting a column interns those of its keys that no row has had yet, and the changes may name one of them.
+    if (mData.Keys().Size() != keyCount)
+    {
+        RefreshColumnKeyIds();
+    }
     if (const auto &rewritten = progress.changes.rewrittenColumns; rewritten.has_value())
     {
         WidenRange(progress.rewrittenColumns, rewritten->first, rewritten->second);
@@ -584,126 +669,100 @@ size_t LogTable::ColumnCount() const
     return mLayout.Columns().size();
 }
 
-LogValue LogTable::ValueAt(size_t row, size_t column) const
+template <typename Accept>
+void LogTable::VisitPresentCells(
+    size_t row, size_t column, const Accept &accept
+) const noexcept(std::is_nothrow_invocable_v<const Accept &, const LogLine &, KeyId, const CompactLogValue &>)
 {
     if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
     {
-        return std::monostate{};
+        return;
     }
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
+    const LogLine &line = mData.Lines()[row];
+    for (const KeyId key : mColumnKeyIds[column])
     {
-        if (id == INVALID_KEY_ID)
+        if (key == INVALID_KEY_ID)
         {
             continue;
         }
-        LogValue value = line.Value(id);
-        if (!std::holds_alternative<std::monostate>(value))
+        const CompactLogValue *slot = line.FindCompact(key);
+        if (slot != nullptr && slot->tag != CompactTag::Monostate && accept(line, key, *slot))
         {
-            return value;
+            return;
         }
     }
-    return std::monostate{};
+}
+
+LogValue LogTable::ValueAt(size_t row, size_t column) const
+{
+    LogValue value{std::monostate{}};
+    VisitPresentCells(row, column, [&value](const LogLine &line, KeyId key, const CompactLogValue &slot) {
+        value = slot.ToLogValue(line.Source(), line.LineId(), key);
+        return !std::holds_alternative<std::monostate>(value);
+    });
+    return value;
 }
 
 const CompactLogValue *LogTable::FindCell(size_t row, size_t column) const noexcept
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
-    {
-        return nullptr;
-    }
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
-        {
-            continue;
-        }
-        const CompactLogValue *slot = line.FindCompact(id);
-        if (slot != nullptr && slot->tag != CompactTag::Monostate)
-        {
-            return slot;
-        }
-    }
-    return nullptr;
+    const CompactLogValue *cell = nullptr;
+    VisitPresentCells(row, column, [&cell](const LogLine &, KeyId, const CompactLogValue &slot) noexcept {
+        cell = &slot;
+        return true;
+    });
+    return cell;
 }
 
 std::string LogTable::FormattedValueAt(size_t row, size_t column) const
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
-    {
-        return "";
-    }
-    const std::string &printFormat = mLayout.Columns().at(column).printFormat;
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
+    std::string text;
+    VisitPresentCells(row, column, [&](const LogLine &line, KeyId key, const CompactLogValue &slot) {
+        const LogValue value = slot.ToLogValue(line.Source(), line.LineId(), key);
+        if (std::holds_alternative<std::monostate>(value))
         {
-            continue;
+            return false;
         }
-        const LogValue value = line.Value(id);
-        if (!std::holds_alternative<std::monostate>(value))
-        {
-            return FormatLogValue(printFormat, value);
-        }
-    }
-    return std::string{};
+        AppendFormattedValue(text, mTimeSettings.displayZone, mLayout.Columns().at(column).printFormat, value);
+        return true;
+    });
+    return text;
 }
 
 std::string_view LogTable::TextAt(size_t row, size_t column, std::string &buffer) const
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
-    {
-        return {};
-    }
-    const auto &columns = mLayout.Columns();
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
+    std::string_view text;
+    VisitPresentCells(row, column, [&](const LogLine &line, KeyId key, const CompactLogValue &slot) {
+        if (slot.tag == CompactTag::Slice || slot.tag == CompactTag::OwnedString)
         {
-            continue;
-        }
-        const CompactLogValue *slot = line.FindCompact(id);
-        if (slot == nullptr || slot->tag == CompactTag::Monostate)
-        {
-            continue;
-        }
-        if (slot->tag == CompactTag::Slice || slot->tag == CompactTag::OwnedString)
-        {
-            const std::optional<std::string_view> bytes = line.PeekStringView(*slot);
-            if (slot->tag == CompactTag::Slice)
+            const std::optional<std::string_view> bytes = line.PeekStringView(slot);
+            if (slot.tag == CompactTag::Slice)
             {
                 if (!bytes.has_value())
                 {
-                    continue;
+                    return false;
                 }
-                return *bytes;
+                text = *bytes;
+                return true;
             }
             // An owned string without a source reads as an empty cell, as ValueAt gives it.
-            if (!bytes.has_value())
+            if (bytes.has_value())
             {
-                return {};
+                // Stream bytes can be evicted later, so the caller gets a copy in its own buffer.
+                buffer.assign(*bytes);
+                text = buffer;
             }
-            // Stream bytes can be evicted later, so the caller gets a copy in its own buffer.
-            buffer.assign(*bytes);
-            return buffer;
+            return true;
         }
-        const LogValue value = slot->ToLogValue(line.Source(), line.LineId(), id);
-        if (std::holds_alternative<std::monostate>(value))
-        {
-            continue;
-        }
-        if (const auto *sv = std::get_if<std::string_view>(&value); sv != nullptr)
-        {
-            return *sv;
-        }
-        buffer.clear();
-        AppendFormattedValue(buffer, columns[column].printFormat, value);
-        return buffer;
-    }
-    return {};
+        const std::optional<std::string_view> formatted = TextOfValue(
+            slot.ToLogValue(line.Source(), line.LineId(), key),
+            mTimeSettings.displayZone,
+            mLayout.Columns()[column].printFormat,
+            buffer
+        );
+        text = formatted.value_or(std::string_view{});
+        return formatted.has_value();
+    });
+    return text;
 }
 
 size_t LogTable::RowCount() const
@@ -727,12 +786,9 @@ LogTable::StreamReadScope::~StreamReadScope()
 LogTable::StreamReadScope LogTable::LockStreamsForReading() const
 {
     StreamReadScope scope;
-    for (const auto &source : mData.Sources())
+    for (const StreamLineSource *stream : mData.StreamSources())
     {
-        if (const auto *stream = dynamic_cast<const StreamLineSource *>(source.get()); stream != nullptr)
-        {
-            scope.mBatches.push_back(std::make_unique<StreamLineSource::ReadBatch>(stream));
-        }
+        scope.mBatches.push_back(std::make_unique<StreamLineSource::ReadBatch>(stream));
     }
     return scope;
 }
@@ -745,35 +801,35 @@ void LogTable::EvictPrefixRows(size_t count)
     }
     const auto lines = mData.Lines();
     const size_t evicted = std::min(count, lines.size());
+    const std::vector<StreamLineSource *> &streams = mData.StreamSources();
 
-    // Line ids are per source, so each source is trimmed by its own rows. A
-    // surviving row may belong to a different source than the evicted ones.
-    std::vector<std::pair<LineSource *, size_t>> lastEvicted;
-    for (size_t row = 0; row < evicted; ++row)
+    // Only streams keep lines in memory and evict them; a file keeps its mapping for as long as it lives. Line ids are
+    // per source, so each stream is trimmed by its own rows: a surviving row may belong to a different source than the
+    // evicted ones. A stream numbers its lines from one, so zero means that no row of it is evicted. The search is a
+    // plain loop because it runs for every evicted row over a list that nearly always holds one stream.
+    std::vector<size_t> lastEvicted(streams.size(), 0);
+    if (!streams.empty())
     {
-        LineSource *source = lines[row].Source();
-        if (source == nullptr)
+        for (size_t row = 0; row < evicted; ++row)
         {
-            continue;
-        }
-        const auto it = std::ranges::find(lastEvicted, source, &std::pair<LineSource *, size_t>::first);
-        if (it == lastEvicted.end())
-        {
-            lastEvicted.emplace_back(source, lines[row].LineId());
-        }
-        else
-        {
-            it->second = std::max(it->second, lines[row].LineId());
+            const LineSource *source = lines[row].Source();
+            for (size_t i = 0; i < streams.size(); ++i)
+            {
+                if (streams[i] == source)
+                {
+                    lastEvicted[i] = std::max(lastEvicted[i], lines[row].LineId());
+                    break;
+                }
+            }
         }
     }
 
     mData.EvictPrefix(evicted);
-    // Only streams keep lines in memory and evict them. A file keeps its mapping for as long as it lives.
-    for (const auto &[source, lineId] : lastEvicted)
+    for (size_t i = 0; i < streams.size(); ++i)
     {
-        if (auto *stream = dynamic_cast<StreamLineSource *>(source); stream != nullptr)
+        if (lastEvicted[i] != 0)
         {
-            stream->EvictBefore(lineId + 1);
+            streams[i]->EvictBefore(lastEvicted[i] + 1);
         }
     }
 }
@@ -845,43 +901,21 @@ const EnumDictionaryRegistry &LogTable::EnumDictionaries() const noexcept
 
 void LogTable::SetEnumValueCap(uint16_t cap) noexcept
 {
-    mInference->SetLimits(cap, mInference->ValueMaxLen());
-}
-
-uint16_t LogTable::EnumValueCap() const noexcept
-{
-    return mInference->ValueCap();
-}
-
-void LogTable::SetEnumValueMaxLen(uint32_t maxLen) noexcept
-{
-    mInference->SetLimits(mInference->ValueCap(), maxLen);
-}
-
-uint32_t LogTable::EnumValueMaxLen() const noexcept
-{
-    return mInference->ValueMaxLen();
+    mInference->SetValueCap(cap);
 }
 
 std::optional<EnumValueId> LogTable::EnumValueIdAt(size_t row, size_t column) const noexcept
 {
-    if (column >= mColumnKeyIds.size() || row >= mData.Lines().size())
-    {
-        return std::nullopt;
-    }
-    const auto &line = mData.Lines()[row];
-    for (const KeyId id : mColumnKeyIds[column])
-    {
-        if (id == INVALID_KEY_ID)
+    std::optional<EnumValueId> id;
+    VisitPresentCells(row, column, [&id](const LogLine &, KeyId, const CompactLogValue &slot) noexcept {
+        if (slot.tag != CompactTag::DictRef)
         {
-            continue;
+            return false;
         }
-        if (auto vid = line.EnumValueIdOf(id); vid.has_value())
-        {
-            return vid;
-        }
-    }
-    return std::nullopt;
+        id = static_cast<EnumValueId>(static_cast<uint16_t>(slot.payload));
+        return true;
+    });
+    return id;
 }
 
 LogTable::EnumColumnLookup LogTable::ResolveEnumColumn(size_t columnIndex) const noexcept
@@ -939,6 +973,8 @@ LogTable::FinishTypeDetectionResult LogTable::FinishTypeDetection()
     }
 
     internal::ColumnTypeInference::Changes changes = mInference->Finish(mData, mLayout);
+    // Promoting a column interns its keys, as in InferColumnTypes.
+    RefreshColumnKeyIds();
     result.errors = std::move(changes.errors);
 
     const auto &columnsAfter = mLayout.Columns();
@@ -985,6 +1021,7 @@ ColumnType LogTable::SetColumnType(size_t columnIndex, ColumnType type, bool aut
     if (type == ColumnType::Any && autoDetect)
     {
         mInference->Redetect(mData, mLayout, mColumnKeyIds, columnIndex);
+        RefreshColumnKeyIds();
     }
     return mLayout.Columns()[columnIndex].type;
 }
@@ -1007,26 +1044,25 @@ void LogTable::ConvertColumn(size_t columnIndex, ColumnType previousType)
         // The print format of any other type is an fmt format, which a time format would print as literal text.
         if (column.printFormat.empty() || previousType != ColumnType::Time)
         {
-            mLayout.SetColumnPrintFormat(columnIndex, "%F %H:%M:%S");
+            mLayout.SetColumnPrintFormat(columnIndex, DEFAULT_TIME_PRINT_FORMAT);
         }
         if (mLayout.Columns()[columnIndex].parseFormats.empty())
         {
             mLayout.SetColumnParseFormats(columnIndex, DefaultTimeParseFormats());
         }
         internal::BackfillTimestampColumn(
-            mData.Keys(),
+            mColumnKeyIds[columnIndex],
             mLayout.Columns()[columnIndex],
             std::span<LogLine>(mData.Lines()),
             mTimeSettings.sourceTime.zone,
-            mReferenceTime,
-            internal::BackfillErrors::Discard
+            mReferenceTime
         );
     }
     else if (
         previousType == ColumnType::Time && column.type != ColumnType::Enumeration && column.type != ColumnType::Level
     )
     {
-        mLayout.SetColumnPrintFormat(columnIndex, "{}");
+        mLayout.SetColumnPrintFormat(columnIndex, DEFAULT_PRINT_FORMAT);
         mLayout.SetColumnParseFormats(columnIndex, {});
     }
 }
@@ -1058,16 +1094,11 @@ std::optional<size_t> LogTable::FindColumnIndexByKey(KeyId kid) const noexcept
     {
         return std::nullopt;
     }
-    const auto &columns = mLayout.Columns();
-    const auto &keys = mData.Keys();
-    for (size_t i = 0; i < columns.size(); ++i)
+    for (size_t i = 0; i < mColumnKeyIds.size(); ++i)
     {
-        for (const std::string &key : columns[i].keys)
+        if (std::ranges::contains(mColumnKeyIds[i], kid))
         {
-            if (keys.Find(key) == kid)
-            {
-                return i;
-            }
+            return i;
         }
     }
     return std::nullopt;
@@ -1105,78 +1136,6 @@ std::optional<LogLevel> LogTable::LevelOrUnknownAt(size_t row, size_t columnInde
 const std::vector<LogLevel> *LogTable::LevelRankCache(size_t columnIndex) const noexcept
 {
     return mInference->LevelRanks(mData, mLayout, columnIndex);
-}
-
-std::string LogTable::FormatLogValue(const std::string &format, const LogValue &value) const
-{
-    std::string text;
-    AppendFormattedValue(text, format, value);
-    return text;
-}
-
-void LogTable::AppendFormattedValue(std::string &out, const std::string &format, const LogValue &value) const
-{
-    const std::size_t start = out.size();
-    std::visit(
-        [&](const auto &arg) {
-            using T = std::decay_t<decltype(arg)>;
-            if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>)
-            {
-                out.append(arg);
-            }
-            else if constexpr (std::is_same_v<T, int64_t> || std::is_same_v<T, uint64_t>)
-            {
-                if (format == "{}")
-                {
-                    std::array<char, INTEGER_TEXT_CAPACITY> digits{};
-                    const auto result = std::to_chars(digits.data(), digits.data() + digits.size(), arg);
-                    out.append(digits.data(), result.ptr);
-                    return;
-                }
-                AppendWithFmt(out, start, format, arg);
-            }
-            else if constexpr (std::is_same_v<T, double>)
-            {
-                if (const std::optional<int> precision = FixedPrecisionOf(format);
-                    precision.has_value() && std::isfinite(arg))
-                {
-                    std::array<char, FIXED_DOUBLE_TEXT_CAPACITY> digits{};
-                    const auto result = std::to_chars(
-                        digits.data(), digits.data() + digits.size(), arg, std::chars_format::fixed, *precision
-                    );
-                    if (result.ec == std::errc{})
-                    {
-                        out.append(digits.data(), result.ptr);
-                        return;
-                    }
-                }
-                AppendWithFmt(out, start, format, arg);
-            }
-            else if constexpr (std::is_same_v<T, bool>)
-            {
-                AppendWithFmt(out, start, format, arg);
-            }
-            else if constexpr (std::is_same_v<T, TimeStamp>)
-            {
-                try
-                {
-                    mTimeSettings.displayZone.AppendFormatted(out, arg, format);
-                }
-                catch (const std::exception &)
-                {
-                    mTimeSettings.displayZone.AppendFormatted(out, arg, "%F %T");
-                }
-            }
-            else if constexpr (std::is_same_v<T, std::monostate>)
-            {
-            }
-            else
-            {
-                static_assert(std::is_same_v<T, void>, "non-exhaustive visitor!");
-            }
-        },
-        value
-    );
 }
 
 } // namespace loglib

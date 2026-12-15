@@ -25,8 +25,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1010,6 +1012,127 @@ TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", 
     const auto lastValue = std::get<int64_t>(table.ValueAt(CAP - 1, 0));
     CHECK(std::cmp_equal(firstValue, TOTAL_LINES - CAP + 1));
     CHECK(std::cmp_equal(lastValue, TOTAL_LINES));
+}
+
+namespace
+{
+
+/** @brief A table with a file of two rows, then two streams of three rows each, in that order. */
+struct FileAndTwoStreams
+{
+    TestLogFile file{"file_and_two_streams.json"};
+    LogTable table;
+    StreamLineSource *first = nullptr;
+    StreamLineSource *second = nullptr;
+
+    FileAndTwoStreams()
+    {
+        file.Write("");
+        auto fileSource = std::make_unique<FileLineSource>(file.GetFilePath());
+        FileLineSource &fileRef = *fileSource;
+        table.AddSource(std::move(fileSource));
+        const KeyId valueKey = table.Keys().GetOrInsert("value");
+
+        RowBatch fileBatch;
+        fileBatch.newKeys.emplace_back("value");
+        for (size_t lineId = 0; lineId < 2; ++lineId)
+        {
+            std::vector<CompactLogValue> values;
+            values.push_back(CompactLogValue::MakeInt64(static_cast<int64_t>(lineId)).WithKey(valueKey));
+            fileBatch.lines.emplace_back(std::move(values), fileRef, lineId);
+        }
+        AppendFixtureBatch(table, std::move(fileBatch));
+
+        for (StreamLineSource **stream : {&first, &second})
+        {
+            auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+            *stream = source.get();
+            table.AddSource(std::move(source));
+            AppendFixtureBatch(table, MakeStreamBatch(**stream, valueKey, 1, 3, /*declareNewKey=*/false));
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE("LogData::StreamSources lists the stream sources and no file", "[log_table][log_data]")
+{
+    const FileAndTwoStreams fixture;
+
+    REQUIRE(fixture.table.Data().Sources().size() == 3);
+    CHECK(fixture.table.Data().StreamSources() == std::vector<StreamLineSource *>{fixture.first, fixture.second});
+}
+
+TEST_CASE("A LogTable reads the clock per batch once a stream follows its file", "[log_table]")
+{
+    int readings = 0;
+    TableTimeSettings settings;
+    settings.sourceTime.clock = [&readings] {
+        return std::chrono::system_clock::time_point{std::chrono::seconds{++readings}};
+    };
+
+    const TestLogFile file("live_after_file.json");
+    file.Write("");
+    LogTable table;
+    table.SetTimeSettings(settings);
+    table.AddSource(std::make_unique<FileLineSource>(file.GetFilePath()));
+
+    const int afterFile = readings;
+    AppendFixtureBatch(table, RowBatch{});
+    CHECK(readings == afterFile);
+
+    table.AddSource(std::make_unique<StreamLineSource>(std::filesystem::path("<test>")));
+    AppendFixtureBatch(table, RowBatch{});
+    CHECK(readings == afterFile + 1);
+    CHECK(table.CurrentReferenceTime() == std::chrono::system_clock::time_point{std::chrono::seconds{readings}});
+
+    table.Reset();
+    AppendFixtureBatch(table, RowBatch{});
+    CHECK(readings == afterFile + 1);
+}
+
+TEST_CASE("LogTable::EvictPrefixRows trims only the stream that owns the evicted rows", "[log_table][retention]")
+{
+    FileAndTwoStreams fixture;
+
+    // The two file rows and the first two rows of the first stream.
+    fixture.table.EvictPrefixRows(4);
+
+    CHECK(fixture.first->FirstAvailableLineId() == 3);
+    CHECK(fixture.second->FirstAvailableLineId() == 1);
+    CHECK(fixture.table.RowCount() == 4);
+
+    // The last row of the first stream and the first row of the second.
+    fixture.table.EvictPrefixRows(2);
+
+    CHECK(fixture.first->FirstAvailableLineId() == 4);
+    CHECK(fixture.second->FirstAvailableLineId() == 2);
+}
+
+TEST_CASE("LogTable::LockStreamsForReading locks every stream source", "[log_table]")
+{
+    const FileAndTwoStreams fixture;
+
+    std::atomic<int> appended{0};
+    std::vector<std::thread> writers;
+    {
+        const LogTable::StreamReadScope scope = fixture.table.LockStreamsForReading();
+        for (StreamLineSource *stream : {fixture.first, fixture.second})
+        {
+            writers.emplace_back([stream, &appended] {
+                stream->AppendLine("next", "");
+                ++appended;
+            });
+        }
+        // The appends wait for the scope to end.
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(appended.load() == 0);
+    }
+    for (std::thread &writer : writers)
+    {
+        writer.join();
+    }
+    CHECK(appended.load() == 2);
 }
 
 TEST_CASE("LogTable::EvictPrefixRows handles a giant single-batch overflow", "[log_table][retention]")

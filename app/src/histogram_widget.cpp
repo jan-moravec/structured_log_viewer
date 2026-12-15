@@ -137,9 +137,8 @@ QColor ColorForLevel(const ThemeControl *theme, loglib::LogLevel level)
     return FallbackColorFor(level);
 }
 
-/// `date::format` template for @p size. Precision matches the bucket
-/// width so a 1 h rung doesn't advertise fake sub-hour precision.
-/// Aligned with the shape `log_table.cpp` uses for its `%F %T` cells.
+/** @brief The date format for a bucket size. Its precision matches the bucket width, so a one hour bucket does not
+ * claim a finer time than it has. The parts are in the order of the default time print format of the table. */
 [[nodiscard]] const char *DateFormatForZoom(loglib::HistogramBucketSize size) noexcept
 {
     switch (size)

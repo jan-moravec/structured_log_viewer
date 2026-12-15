@@ -58,7 +58,6 @@ bool ColumnTypeInference::EncodeColumnRange(
     }
     const auto lines = data.Lines();
     rowEnd = std::min(rowEnd, lines.size());
-    const size_t valueMaxLen = mValueMaxLen;
     bool overflowed = false;
 
     // Encodes one row, adding its value to the dictionary when it is new.
@@ -86,7 +85,7 @@ bool ColumnTypeInference::EncodeColumnRange(
                 sawWrongType = true;
                 continue;
             }
-            if (valueMaxLen != 0 && bytes->size() > valueMaxLen)
+            if (bytes->size() > MAX_ENUM_CANDIDATE_LEN)
             {
                 sawLong = true;
                 continue;
@@ -167,7 +166,7 @@ bool ColumnTypeInference::EncodeColumnRange(
                     sawWrongType = true;
                     continue;
                 }
-                if (valueMaxLen != 0 && bytes->size() > valueMaxLen)
+                if (bytes->size() > MAX_ENUM_CANDIDATE_LEN)
                 {
                     sawLong = true;
                     continue;

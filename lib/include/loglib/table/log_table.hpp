@@ -29,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -315,18 +316,6 @@ public:
      */
     void SetEnumValueCap(uint16_t cap) noexcept;
 
-    /** @brief The cap that new enumeration dictionaries get, as set by SetEnumValueCap. */
-    [[nodiscard]] uint16_t EnumValueCap() const noexcept;
-
-    /**
-     * @brief Sets the longest value that still looks like an enumeration value. Zero turns the limit off. Longer
-     * values count against the column's health. For tests and tuning.
-     */
-    void SetEnumValueMaxLen(uint32_t maxLen) noexcept;
-
-    /** @brief The longest value that still looks like an enumeration value, as set by SetEnumValueMaxLen. */
-    [[nodiscard]] uint32_t EnumValueMaxLen() const noexcept;
-
     /**
      * @brief The enumeration value id of a cell, or nullopt if the cell is not a DictRef. Lets filters compare ids
      * instead of text.
@@ -476,13 +465,17 @@ private:
     [[nodiscard]] std::vector<size_t> FindColumnIndicesByKeys(std::span<const KeyId> keys) const;
 
     /**
-     * @brief Formats a cell with the column's print format and the display zone. It does not throw: a print format that
-     * the value does not accept gives the value's plain text.
+     * @brief Calls accept with the line, the key id and the cell for each cell of a row that holds a value under one of
+     * the keys of a column, in key order, until accept returns true. It calls nothing if the row or column does not
+     * exist.
+     *
+     * Every cell accessor is built on it. It is a template, and hands the cell to the caller instead of returning it,
+     * so that it inlines into the accessors, which filters and sorts call once per row.
      */
-    [[nodiscard]] std::string FormatLogValue(const std::string &format, const LogValue &value) const;
-
-    /** @brief Appends the text that FormatLogValue returns to out. Out keeps its text before the call. */
-    void AppendFormattedValue(std::string &out, const std::string &format, const LogValue &value) const;
+    template <typename Accept>
+    void VisitPresentCells(
+        size_t row, size_t column, const Accept &accept
+    ) const noexcept(std::is_nothrow_invocable_v<const Accept &, const LogLine &, KeyId, const CompactLogValue &>);
 
     /** @brief Brings the rows of a column in line with the type now in the layout. */
     void ConvertColumn(size_t columnIndex, ColumnType previousType);
@@ -539,8 +532,6 @@ private:
     TableTimeSettings mTimeSettings;
     /** @brief The "now" the table converts with. */
     std::chrono::system_clock::time_point mReferenceTime = std::chrono::system_clock::now();
-    /** @brief True while the table holds a live stream, whose batches read the clock again. */
-    bool mLiveSource = false;
 
     /** @brief The key ids of each column, indexed by column. */
     std::vector<std::vector<KeyId>> mColumnKeyIds;
@@ -551,10 +542,8 @@ private:
      */
     std::unordered_set<KeyId> mTableConvertedTimeKeys;
 
-    /**
-     * @brief Type inference, enumeration encoding and the level cache. It owns the dictionaries, which LineSources
-     * borrow.
-     */
+    /** @brief Type inference, enumeration encoding and the level cache. It fills and reads the dictionaries that mData
+     * owns. */
     std::unique_ptr<internal::ColumnTypeInference> mInference;
 
     /** @brief The snapshot of the running AppendBatch call. It is kept between calls so a steady stream does not

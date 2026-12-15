@@ -2,6 +2,7 @@
 
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/file_line_source.hpp"
+#include "loglib/core/stream_line_source.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -33,6 +34,10 @@ LineSource &LogData::AddSource(std::unique_ptr<LineSource> source)
     {
         mFileBeingFilled = file;
     }
+    else if (auto *stream = dynamic_cast<StreamLineSource *>(source.get()); stream != nullptr)
+    {
+        mStreamSources.push_back(stream);
+    }
     mSources.push_back(std::move(source));
     return *mSources.back();
 }
@@ -40,6 +45,11 @@ LineSource &LogData::AddSource(std::unique_ptr<LineSource> source)
 const std::vector<std::unique_ptr<LineSource>> &LogData::Sources() const noexcept
 {
     return mSources;
+}
+
+const std::vector<StreamLineSource *> &LogData::StreamSources() const noexcept
+{
+    return mStreamSources;
 }
 
 void LogData::EvictPrefix(size_t count)
