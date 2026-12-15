@@ -48,23 +48,4 @@ namespace loglib::internal
 #endif
 }
 
-/**
- * @brief Opens a file for binary writing, with the wide path on Windows. Returns null on failure. The caller closes
- * the file.
- */
-[[nodiscard]] inline std::FILE *OpenFileForBinaryWrite(const std::filesystem::path &path) noexcept
-{
-#ifdef _WIN32
-    std::FILE *fp = nullptr;
-    if (_wfopen_s(&fp, path.native().c_str(), L"wb") != 0)
-    {
-        return nullptr;
-    }
-    return fp;
-#else
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory) -- caller closes the FILE*.
-    return std::fopen(path.c_str(), "wb");
-#endif
-}
-
 } // namespace loglib::internal

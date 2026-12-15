@@ -62,7 +62,6 @@ public:
         {
             std::error_code error;
             std::filesystem::remove(mPath, error);
-            std::filesystem::remove(TemporaryPath(), error);
             // Remove randomized staging names left by an interrupted test.
             RemoveStagingSiblings();
         }
@@ -81,29 +80,10 @@ public:
         return mPath;
     }
 
-    /// Legacy deterministic staging path used by compatibility tests.
-    [[nodiscard]] std::filesystem::path TemporaryPath() const
-    {
-        std::filesystem::path temporary = mPath;
-        temporary += ".tmp";
-        return temporary;
-    }
-
     /// Return whether any staging sibling remains.
     [[nodiscard]] bool HasStagingFiles() const
     {
-        const std::filesystem::path parent = mPath.parent_path();
-        std::error_code error;
-        if (!std::filesystem::exists(parent, error))
-        {
-            return false;
-        }
-        const std::string basename = mPath.filename().string();
-        const std::filesystem::directory_iterator iter(parent, error);
-        return std::ranges::any_of(iter, [&basename](const std::filesystem::directory_entry &entry) {
-            const std::string name = entry.path().filename().string();
-            return name != basename && name.starts_with(basename) && name.ends_with(".tmp");
-        });
+        return HasTempSiblings(mPath);
     }
 
 private:

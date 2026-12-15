@@ -1,9 +1,8 @@
 /**
  * @brief Retries a file operation while Windows reports the file as busy.
  *
- * Virus scanners, indexers and sync clients briefly open files that were just written, which makes a rename fail with
- * an access or sharing error. Callers wrap the operation in RetryWhileFileBusy and only the busy errors are retried,
- * for up to one second by default. Used wherever the library replaces a file on disk.
+ * TempFile::ReplaceDestination uses it to rename a finished file over its destination. Callers of RetryWhileFileBusy
+ * get the one-second default unless they pass another timeout.
  *
  * This is part of the core module.
  */

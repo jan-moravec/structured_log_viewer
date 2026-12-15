@@ -812,15 +812,13 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
     const auto start = std::chrono::steady_clock::now();
     CHECK_THROWS_WITH(
         SaveConfiguration(LogConfiguration{}, destination, SaveScope::Full),
-        Catch::Matchers::ContainsSubstring("Failed to rename")
+        Catch::Matchers::ContainsSubstring("Cannot replace")
     );
     const auto elapsed = std::chrono::steady_clock::now() - start;
     CHECK(elapsed < std::chrono::seconds{10});
 
     // The half-written temporary file does not stay behind.
-    std::filesystem::path temporary = destination;
-    temporary += ".tmp";
-    CHECK_FALSE(std::filesystem::exists(temporary));
+    CHECK_FALSE(HasTempSiblings(destination));
 
     CloseHandle(held);
 

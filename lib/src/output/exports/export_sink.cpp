@@ -1,11 +1,11 @@
 #include "loglib/output/exports/export_sink.hpp"
 #include "loglib/core/error.hpp"
-#include "loglib/core/internal/file_busy_retry.hpp"
-#include "loglib/core/internal/path_encoding.hpp"
+#include "loglib/core/internal/temp_file.hpp"
 
 #include <cassert>
 #include <cerrno>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -28,30 +28,6 @@ namespace
 std::error_code ErrnoCode(int err) noexcept
 {
     return {err, std::generic_category()};
-}
-
-/** MSVC deprecates plain fopen, and the _wfopen_s overload keeps Unicode file names intact on Windows. */
-std::FILE *OpenForWriteBinary(const std::filesystem::path &path)
-{
-#ifdef _WIN32
-    std::FILE *file = nullptr;
-    const errno_t err = _wfopen_s(&file, path.wstring().c_str(), L"wb");
-    if (err != 0 || file == nullptr)
-    {
-        errno = err;
-        return nullptr;
-    }
-    return file;
-#else
-    return std::fopen(path.string().c_str(), "wb");
-#endif
-}
-
-std::filesystem::path TempPathFor(const std::filesystem::path &destination)
-{
-    auto tempPath = destination;
-    tempPath += ".tmp";
-    return tempPath;
 }
 
 struct StreamIoStatus
@@ -100,43 +76,15 @@ bool IsBrokenPipe(const StreamIoStatus &status)
 } // namespace
 
 FileSink::FileSink(std::filesystem::path destination)
-    : mDestination(std::move(destination)), mTempPath(TempPathFor(mDestination)), mFile(OpenForWriteBinary(mTempPath))
+    : mDestination(std::move(destination)), mFile(std::make_unique<internal::TempFile>(mDestination))
 {
-    if (mFile == nullptr)
-    {
-        throw IoError("Failed to open '" + internal::PathToUtf8(mTempPath) + "' for writing", ErrnoCode(errno));
-    }
 }
 
-FileSink::~FileSink()
-{
-    if (mFinished)
-    {
-        return;
-    }
-    if (mFile != nullptr)
-    {
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cert-err33-c)
-        (void)std::fclose(mFile);
-        mFile = nullptr;
-    }
-    // Best effort. An error here only leaves the .tmp file on disk, which is not worth propagating from a destructor.
-    std::error_code ec;
-    std::filesystem::remove(mTempPath, ec);
-}
+FileSink::~FileSink() = default;
 
 void FileSink::Write(std::string_view bytes)
 {
-    assert(mFile != nullptr && "FileSink::Write needs a sink that has not finished or failed");
-    if (bytes.empty())
-    {
-        return;
-    }
-    const size_t written = std::fwrite(bytes.data(), 1, bytes.size(), mFile);
-    if (written != bytes.size())
-    {
-        throw IoError("Failed to write '" + internal::PathToUtf8(mTempPath) + "'", ErrnoCode(errno));
-    }
+    mFile->Write(bytes);
 }
 
 void FileSink::Finish()
@@ -145,62 +93,7 @@ void FileSink::Finish()
     {
         return;
     }
-    assert(mFile != nullptr && "FileSink::Finish needs a sink that has not failed");
-    // Check both, because network shares and file systems with deferred writes report I/O errors only at flush or close
-    // time.
-    if (std::fflush(mFile) != 0)
-    {
-        const std::error_code code = ErrnoCode(errno);
-        // Already throwing, so the close only releases the handle.
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cert-err33-c)
-        (void)std::fclose(mFile);
-        mFile = nullptr;
-        throw IoError("Failed to flush '" + internal::PathToUtf8(mTempPath) + "'", code);
-    }
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    if (std::fclose(mFile) != 0)
-    {
-        const std::error_code code = ErrnoCode(errno);
-        mFile = nullptr;
-        throw IoError("Failed to close '" + internal::PathToUtf8(mTempPath) + "'", code);
-    }
-    mFile = nullptr;
-
-    const std::error_code ec = internal::RenameRetryingWhileFileBusy(mTempPath, mDestination);
-    if (ec)
-    {
-        // The rename fails across devices or when the destination is held open. Fall back to copy and remove for the
-        // cross-device case, and let anything else propagate as a throw.
-        if (ec == std::errc::cross_device_link)
-        {
-            std::error_code copyEc;
-            std::filesystem::copy_file(
-                mTempPath, mDestination, std::filesystem::copy_options::overwrite_existing, copyEc
-            );
-            if (copyEc)
-            {
-                std::error_code cleanupEc;
-                std::filesystem::remove(mTempPath, cleanupEc);
-                throw IoError(
-                    "Failed to move '" + internal::PathToUtf8(mTempPath) + "' to '" +
-                        internal::PathToUtf8(mDestination) + "'",
-                    copyEc
-                );
-            }
-            std::error_code removeEc;
-            std::filesystem::remove(mTempPath, removeEc);
-        }
-        else
-        {
-            std::error_code cleanupEc;
-            std::filesystem::remove(mTempPath, cleanupEc);
-            throw IoError(
-                "Failed to rename '" + internal::PathToUtf8(mTempPath) + "' to '" + internal::PathToUtf8(mDestination) +
-                    "'",
-                ec
-            );
-        }
-    }
+    mFile->ReplaceDestination(mDestination);
     mFinished = true;
 }
 

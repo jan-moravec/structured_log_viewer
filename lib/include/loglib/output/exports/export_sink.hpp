@@ -14,11 +14,17 @@
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 
 namespace loglib
 {
+
+namespace internal
+{
+class TempFile;
+}
 
 /**
  * @brief Where the bytes of one export go.
@@ -61,8 +67,8 @@ public:
 /**
  * @brief A sink that writes to a temporary file next to the destination and renames it when Finish succeeds.
  *
- * A cancelled or failed export never leaves a partial file at the destination. SaveConfiguration works the
- * same way.
+ * The temporary file has a unique name and is flushed to disk before it replaces the destination. A cancelled or failed
+ * export never leaves a partial file at the destination. SaveConfiguration works the same way.
  */
 class FileSink final : public ExportSink
 {
@@ -103,10 +109,7 @@ public:
 
 private:
     std::filesystem::path mDestination;
-    std::filesystem::path mTempPath;
-    // A FILE is used and not a std::ofstream, because it has one clear buffer and reports write, flush and close
-    // failures in the same way.
-    std::FILE *mFile = nullptr;
+    std::unique_ptr<internal::TempFile> mFile;
     bool mFinished = false;
 };
 

@@ -55,7 +55,7 @@ add_library(
     src/input/table_loader.cpp
     src/input/tailing_bytes_producer.cpp
     src/input/tcp_server_producer.cpp
-    src/input/temp_file.cpp
+    src/core/temp_file.cpp
     src/input/udp_server_producer.cpp
     # parse
     src/parse/batch_coalescer.cpp

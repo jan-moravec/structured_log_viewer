@@ -1,7 +1,7 @@
 #include "loglib/input/decompressed_file.hpp"
 
+#include "loglib/core/internal/temp_file.hpp"
 #include "loglib/input/internal/decompress.hpp"
-#include "loglib/input/internal/temp_file.hpp"
 
 #include <utility>
 
