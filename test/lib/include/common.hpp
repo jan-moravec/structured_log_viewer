@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -356,4 +357,22 @@ inline const loglib::RegexTemplate *FindTemplateByName(std::string_view name) no
         }
     }
     return nullptr;
+}
+
+/** Returns whether a temporary sibling of path exists: a file in its folder that starts with its name and ends in .tmp.
+ */
+inline bool HasTempSiblings(const std::filesystem::path &path)
+{
+    const std::filesystem::path parent = path.parent_path();
+    std::error_code error;
+    if (!std::filesystem::exists(parent, error))
+    {
+        return false;
+    }
+    const std::string basename = path.filename().string();
+    const std::filesystem::directory_iterator iter(parent, error);
+    return std::ranges::any_of(iter, [&basename](const std::filesystem::directory_entry &entry) {
+        const std::string name = entry.path().filename().string();
+        return name != basename && name.starts_with(basename) && name.ends_with(".tmp");
+    });
 }

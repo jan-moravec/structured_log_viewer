@@ -2,8 +2,8 @@
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
+#include "loglib/core/internal/temp_file.hpp"
 #include "loglib/input/internal/decompress.hpp"
-#include "loglib/input/internal/temp_file.hpp"
 
 #include <fmt/format.h>
 
