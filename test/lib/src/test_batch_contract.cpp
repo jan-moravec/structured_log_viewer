@@ -712,10 +712,12 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
     }
     SECTION("multi-line regex")
     {
-        const loglib::FormatSpec format = RegexSpec({
-            .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
-            .continuation = ContinuationMode::UntilNextHeader,
-        });
+        const loglib::FormatSpec format = RegexSpec(
+            {
+                .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
+            },
+            ContinuationMode::UntilNextHeader
+        );
         CheckStaticAndStreamAgree(format, RegexInput(), "batch_contract_eq_regex.log");
     }
 }
@@ -736,17 +738,18 @@ TEST_CASE(
         }
         SECTION("indented regex")
         {
-            const loglib::FormatSpec format = RegexSpec(
-                {.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)", .continuation = ContinuationMode::Indented}
-            );
+            const loglib::FormatSpec format =
+                RegexSpec({.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)"}, ContinuationMode::Indented);
             CheckStaticAndStreamAgree(format, lead + RegexInput(), "batch_contract_orphan_indented.log");
         }
         SECTION("multi-line regex")
         {
-            const loglib::FormatSpec format = RegexSpec({
-                .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
-                .continuation = ContinuationMode::UntilNextHeader,
-            });
+            const loglib::FormatSpec format = RegexSpec(
+                {
+                    .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
+                },
+                ContinuationMode::UntilNextHeader
+            );
             CheckStaticAndStreamAgree(format, lead + RegexInput(), "batch_contract_orphan_regex.log");
         }
     }
@@ -759,7 +762,7 @@ TEST_CASE(
     const std::string bytes = "1000 404\n    trace a\n    trace b\n1001 500\n1002 200\n    trace c\n";
     for (const ContinuationMode mode : {ContinuationMode::Indented, ContinuationMode::UntilNextHeader})
     {
-        const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)", .continuation = mode});
+        const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)"}, mode);
         for (const bool asFile : {true, false})
         {
             CAPTURE(mode, asFile);
@@ -802,7 +805,7 @@ TEST_CASE(
                 bytes += sample + "\n";
             }
         }
-        const loglib::FormatSpec format = RegexSpec(tmpl.regex);
+        const loglib::FormatSpec format = RegexSpec(tmpl.regex, tmpl.continuation);
 
         INFO("template " << slug);
         RecordingSink reference;
@@ -1248,10 +1251,12 @@ TEST_CASE(
     }
     SECTION("regex")
     {
-        const loglib::FormatSpec format = RegexSpec({
-            .pattern = R"(^(?<id>\d+) (?<num>\S+) (?<level>[A-Z]+) (?<msg>.*)$)",
-            .continuation = ContinuationMode::UntilNextHeader,
-        });
+        const loglib::FormatSpec format = RegexSpec(
+            {
+                .pattern = R"(^(?<id>\d+) (?<num>\S+) (?<level>[A-Z]+) (?<msg>.*)$)",
+            },
+            ContinuationMode::UntilNextHeader
+        );
         CheckDeterministic(format, DeterminismRegexInput(), "batch_contract_determinism_regex.log");
     }
 }
@@ -1722,9 +1727,8 @@ TEST_CASE(
     const std::string logfmtBytes = LogfmtInput();
     const std::string csvBytes = CsvInput();
     const std::string regexBytes = RegexInput();
-    const loglib::FormatSpec regexFormat = RegexSpec(
-        {.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)", .continuation = ContinuationMode::UntilNextHeader}
-    );
+    const loglib::FormatSpec regexFormat =
+        RegexSpec({.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)"}, ContinuationMode::UntilNextHeader);
 
     const auto check = [](const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName) {
         RecordingSink reference;

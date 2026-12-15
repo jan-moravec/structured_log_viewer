@@ -54,6 +54,7 @@ StreamingFixture MakeTemplateFixture(
         throw std::runtime_error("regex template not found: " + std::string(templateName));
     }
     const RegexSettings settings = tmpl->regex;
+    const ContinuationMode continuation = tmpl->continuation;
     return StreamingFixture{
         .logFile = std::make_unique<TestStructuredLogFile>(
             StreamedRecords{
@@ -65,8 +66,8 @@ StreamingFixture MakeTemplateFixture(
             test_common::RecordSchema{},
             fileName
         ),
-        .parser = [settings](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
-            ParseFile(source, RegexSpec(settings), sink, options);
+        .parser = [settings, continuation](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
+            ParseFile(source, RegexSpec(settings, continuation), sink, options);
         },
     };
 }
@@ -179,9 +180,9 @@ public:
               .regex =
                   {
                       .pattern = PYTHON_TRACEBACK_PATTERN,
-                      .continuation = ContinuationMode::UntilNextHeader,
                       .headerAnchor = std::move(headerAnchor),
                   },
+              .continuation = ContinuationMode::UntilNextHeader,
               .sampleLines = {"INFO: hello"},
               .autoDetect = false,
               .priority = loglib::USER_TEMPLATE_DEFAULT_PRIORITY,
@@ -218,7 +219,7 @@ StreamingFixture MakePythonTracebackFixture(
         ),
         .parser = [guard, &extra](
                       FileLineSource &source, ParseSink &sink, const ParserOptions &options
-                  ) { ParseFile(source, RegexSpec(extra.regex), sink, options); },
+                  ) { ParseFile(source, RegexSpec(extra.regex, extra.continuation), sink, options); },
         .keepAlive = guard,
     };
 }
@@ -316,7 +317,7 @@ void RegisterRegexBenchmarks()
 
     RegisterStreaming("Stream 1'000'000 Java multi-line (indented) records to LogTable", [] {
         const RegexTemplate *tmpl = FindTemplateByName("Java / log4j / SLF4J Logback");
-        if (tmpl == nullptr || tmpl->regex.continuation != ContinuationMode::Indented)
+        if (tmpl == nullptr || tmpl->continuation != ContinuationMode::Indented)
         {
             throw std::runtime_error("the Java template is missing or not indented");
         }
@@ -336,9 +337,7 @@ void RegisterRegexBenchmarks()
             .parser = [pattern, headerAnchor](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
                 ParseFile(
                     source,
-                    RegexSpec(
-                        {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = headerAnchor}
-                    ),
+                    RegexSpec({.pattern = pattern, .headerAnchor = headerAnchor}, ContinuationMode::Indented),
                     sink,
                     options
                 );

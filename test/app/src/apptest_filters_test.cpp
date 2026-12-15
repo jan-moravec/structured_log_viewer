@@ -183,7 +183,9 @@ private slots:
         cases.push_back({
             .name = "logfmt",
             .path = WriteEquivalenceFixture(directory, "equivalence.log", fixtures.logfmt),
-            .format = loglib::FormatSpec{.format = loglib::LogFormat::Logfmt},
+            .format = loglib::FormatSpec{
+                .format = loglib::LogFormat::Logfmt, .continuation = loglib::ContinuationMode::Indented
+            },
         });
         cases.push_back({
             .name = "csv",
@@ -518,7 +520,7 @@ private slots:
         const loglib::RegexTemplate *withContinuation = nullptr;
         for (const loglib::RegexTemplate &tmpl : loglib::RegexTemplateCatalog::Builtin().Builtins())
         {
-            if (tmpl.regex.continuation != loglib::ContinuationMode::None)
+            if (tmpl.continuation != loglib::ContinuationMode::None)
             {
                 withContinuation = &tmpl;
                 break;
@@ -538,7 +540,7 @@ private slots:
         templates->setCurrentIndex(templateIdx);
         NetworkStreamDialog::Config picked = dialog.Configuration();
         QCOMPARE(picked.regex.pattern.toStdString(), withContinuation->regex.pattern);
-        QCOMPARE(picked.regex.continuationMode, withContinuation->regex.continuation);
+        QCOMPARE(picked.regex.continuationMode, withContinuation->continuation);
         QCOMPARE(picked.regex.headerAnchor.toStdString(), withContinuation->regex.headerAnchor);
 
         // Custom pattern with the template's own pattern text and other settings.
@@ -580,7 +582,7 @@ private slots:
     void TestNetworkSessionKeepsUserContinuationSettings()
     {
         const loglib::RegexTemplate &tmpl = loglib::RegexTemplateCatalog::Builtin().Builtins().front();
-        const loglib::ContinuationMode userMode = tmpl.regex.continuation == loglib::ContinuationMode::Indented
+        const loglib::ContinuationMode userMode = tmpl.continuation == loglib::ContinuationMode::Indented
                                                       ? loglib::ContinuationMode::None
                                                       : loglib::ContinuationMode::Indented;
 
@@ -596,7 +598,7 @@ private slots:
         const auto &source = mWindow->CurrentSourceForTest();
         QVERIFY(source.has_value());
         QCOMPARE(source->format.regex.pattern, tmpl.regex.pattern);
-        QCOMPARE(source->format.regex.continuation, userMode);
+        QCOMPARE(source->format.continuation, userMode);
         QVERIFY(source->format.regex.headerAnchor.empty());
         mWindow->NewSessionForTest();
         QCoreApplication::processEvents();

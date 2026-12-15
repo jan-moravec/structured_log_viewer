@@ -172,6 +172,20 @@ TEST_CASE("slp tail joins logfmt continuation lines unless told not to", "[cli][
     CHECK(CountLines(split.out) == 4);
 }
 
+TEST_CASE("slp tail keeps the continuation mode of a regex source when logfmt joining is off", "[cli][tail][e2e]")
+{
+    const std::string payload = "[INFO] 2022-02-18T15:37:10.354 main first record\n"
+                                "    indented continuation\n"
+                                "[WARNING] 2022-02-19T15:37:13.427 main second record\n";
+
+    const auto result = RunSlpWithStdin(TailArgs({"--no-multiline-logfmt", "-"}), payload);
+    INFO(result.err);
+    CHECK(result.exitCode == 0);
+    CHECK(CountLines(result.out) == 2);
+    CHECK(Contains(result.out, "first record"));
+    CHECK(Contains(result.out, "indented continuation"));
+}
+
 TEST_CASE("slp tail applies filter, level, and invert flags per batch", "[cli][tail][e2e]")
 {
     const auto filtered = RunSlpWithStdin(TailArgs({"--filter", "level:error", "-"}), FourRows());

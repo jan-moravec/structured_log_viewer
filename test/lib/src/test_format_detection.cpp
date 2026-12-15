@@ -245,13 +245,13 @@ TEST_CASE("FormatSpec compares by format and settings", "[FormatDetection]")
 {
     const FormatSpec json;
     CHECK(json.format == loglib::LogFormat::Json);
-    CHECK(json.logfmtMultiline);
+    CHECK(json.continuation == loglib::ContinuationMode::None);
     CHECK(json == FormatSpec{});
 
     FormatSpec regex{.format = loglib::LogFormat::Regex, .regex = {.pattern = "^(?<a>.*)$"}};
     CHECK(regex != json);
     FormatSpec other = regex;
     CHECK(other == regex);
-    other.regex.continuation = loglib::ContinuationMode::Indented;
+    other.continuation = loglib::ContinuationMode::Indented;
     CHECK(other != regex);
 }

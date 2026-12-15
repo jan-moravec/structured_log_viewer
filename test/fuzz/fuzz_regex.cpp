@@ -24,7 +24,7 @@ const loglib::RegexTemplate &MultiLineTemplate()
     static const loglib::RegexTemplate FOUND = [] {
         for (const loglib::RegexTemplate &candidate : loglib::RegexTemplateCatalog::Builtin().Builtins())
         {
-            if (candidate.name == TEMPLATE_NAME && candidate.regex.continuation == loglib::ContinuationMode::Indented)
+            if (candidate.name == TEMPLATE_NAME && candidate.continuation == loglib::ContinuationMode::Indented)
             {
                 return candidate;
             }

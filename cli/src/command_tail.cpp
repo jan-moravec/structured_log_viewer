@@ -1030,7 +1030,7 @@ ExitCode RunTail(
             loglib::StreamDetection{
                 .templates = catalog,
                 .onDetected = [&options](loglib::FormatSpec &detected) {
-                    detected.logfmtMultiline = !options.input.noMultilineLogfmt;
+                    ApplyLogfmtContinuation(detected, options.input);
                 },
             }
         ));

@@ -207,7 +207,10 @@ private:
 
 [[nodiscard]] inline loglib::FormatSpec LogfmtSpec(bool multiline = true)
 {
-    return loglib::FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = multiline};
+    return loglib::FormatSpec{
+        .format = loglib::LogFormat::Logfmt,
+        .continuation = multiline ? loglib::ContinuationMode::Indented : loglib::ContinuationMode::None
+    };
 }
 
 [[nodiscard]] inline loglib::FormatSpec CsvSpec()
@@ -215,9 +218,13 @@ private:
     return loglib::FormatSpec{.format = loglib::LogFormat::Csv};
 }
 
-[[nodiscard]] inline loglib::FormatSpec RegexSpec(loglib::RegexSettings settings)
+[[nodiscard]] inline loglib::FormatSpec RegexSpec(
+    loglib::RegexSettings settings, loglib::ContinuationMode continuation = loglib::ContinuationMode::None
+)
 {
-    return loglib::FormatSpec{.format = loglib::LogFormat::Regex, .regex = std::move(settings)};
+    return loglib::FormatSpec{
+        .format = loglib::LogFormat::Regex, .regex = std::move(settings), .continuation = continuation
+    };
 }
 
 /// A file source over text held in memory, for tests that would otherwise write a temporary file only to parse it. It

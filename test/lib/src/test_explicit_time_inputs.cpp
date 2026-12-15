@@ -381,8 +381,8 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
     CHECK(rowCount(LogfmtSpec()) == 1);
     CHECK(rowCount(LogfmtSpec(true)) == 1);
     CHECK(rowCount(LogfmtSpec(false)) == 2);
-    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 1);
-    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false}) == 2);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = ContinuationMode::Indented}) == 1);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 2);
 
     // The detection callback may change the detected format, and the parse uses what it leaves.
     InMemoryBytesProducer producer(payload);
@@ -396,13 +396,13 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
         StreamDetection{
             .peekTimeout = std::chrono::milliseconds{0},
             .onDetected = [](FormatSpec &spec) {
-                CHECK(spec.logfmtMultiline);
-                spec.logfmtMultiline = false;
+                CHECK(spec.continuation == ContinuationMode::Indented);
+                spec.continuation = ContinuationMode::None;
             },
         }
     );
     CHECK(detected.format == loglib::LogFormat::Logfmt);
-    CHECK_FALSE(detected.logfmtMultiline);
+    CHECK(detected.continuation == ContinuationMode::None);
     CHECK(sink.Lines().size() == 2);
 }
 
@@ -420,7 +420,7 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     saved.format.format = loglib::LogFormat::Regex;
     saved.locators = {{.path = "tcp://example", .key = "tcp://example"}};
     saved.format.regex.pattern = pattern;
-    saved.format.regex.continuation = ContinuationMode::Indented;
+    saved.format.continuation = ContinuationMode::Indented;
 
     LogConfiguration configuration;
     configuration.source = saved;
@@ -430,11 +430,11 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     const LogConfiguration loaded = LoadConfiguration(configFile.GetFilePath());
     REQUIRE(loaded.source.has_value());
     const SourceDescriptor &restored = *loaded.source;
-    CHECK(restored.format.regex.continuation == ContinuationMode::Indented);
+    CHECK(restored.format.continuation == ContinuationMode::Indented);
     CHECK(restored.format.regex.headerAnchor.empty());
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
 
-    const loglib::FormatSpec format = RegexSpec(restored.format.regex);
+    const loglib::FormatSpec format = RegexSpec(restored.format.regex, restored.format.continuation);
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
@@ -458,7 +458,7 @@ TEST_CASE("Detection of a multi-line template reports its continuation settings"
     }
     const RegexTemplate *tmpl = RegexTemplateCatalog::Builtin().FindByPattern(detected->regex.pattern);
     REQUIRE(tmpl != nullptr);
-    CHECK(detected->regex.continuation == tmpl->regex.continuation);
+    CHECK(detected->continuation == tmpl->continuation);
     CHECK(detected->regex.headerAnchor == tmpl->regex.headerAnchor);
 }
 

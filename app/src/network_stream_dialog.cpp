@@ -423,7 +423,7 @@ void NetworkStreamDialog::ShowTemplate(const loglib::RegexTemplate &tmpl)
 {
     mRegexPattern->setText(QString::fromStdString(tmpl.regex.pattern));
     mRegexContinuation->setCurrentIndex(
-        std::max(0, mRegexContinuation->findData(QVariant(static_cast<int>(tmpl.regex.continuation))))
+        std::max(0, mRegexContinuation->findData(QVariant(static_cast<int>(tmpl.continuation))))
     );
     mRegexHeaderAnchor->setText(QString::fromStdString(tmpl.regex.headerAnchor));
 }

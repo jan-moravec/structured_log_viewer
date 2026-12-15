@@ -557,14 +557,15 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-indented-multiline",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::Indented,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
 
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -621,14 +622,15 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-stream-multiline-blank",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::Indented,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
 
     const std::string payload = "error boom\n"
                                 "\n"
@@ -679,14 +681,15 @@ TEST_CASE(
     const std::string pattern = R"(^\[(?<level>\w+)\]\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-header-multiline",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::UntilNextHeader, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::UntilNextHeader,
         .sampleLines = {"[ERROR] boom"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
 
     const std::string payload = "[ERROR] boom\n"
                                 "Traceback (most recent call last):\n"
@@ -731,14 +734,15 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-legacy-singleline",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::None, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::None,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
 
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
@@ -775,14 +779,15 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-static-indented",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::Indented,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(extra.regex);
+    const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
 
     auto result = ParseSource(
         format,
@@ -828,7 +833,8 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-static-crossbatch",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::Indented,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
@@ -851,7 +857,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex), sink, options);
+    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -900,7 +906,8 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-crossbatch-blank-leading",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::Indented,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
@@ -922,7 +929,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex), sink, options);
+    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -964,7 +971,8 @@ TEST_CASE(
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-crossbatch-blank-no-cont",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = ""},
+        .regex = {.pattern = pattern, .headerAnchor = ""},
+        .continuation = ContinuationMode::Indented,
         .sampleLines = {"info hello"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
@@ -985,7 +993,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex), sink, options);
+    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
     auto data = sink.TakeData();
     const auto errors = sink.TakeErrors();
@@ -1129,14 +1137,15 @@ TEST_CASE(
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate anchored{
         .name = "test-header-anchor-streaming",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::UntilNextHeader, .headerAnchor = R"(^\d{4}-)"},
+        .regex = {.pattern = pattern, .headerAnchor = R"(^\d{4}-)"},
+        .continuation = ContinuationMode::UntilNextHeader,
         .sampleLines = {"2026-01-01 INFO ok"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(anchored.regex);
+    const loglib::FormatSpec format = RegexSpec(anchored.regex, anchored.continuation);
 
     const std::string payload = "2026-01-01 ERROR boom\n"
                                 "Traceback (most recent call last):\n"
@@ -1188,7 +1197,8 @@ TEST_CASE(
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate anchored{
         .name = "test-header-anchor-static",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::UntilNextHeader, .headerAnchor = R"(^\d{4}-)"},
+        .regex = {.pattern = pattern, .headerAnchor = R"(^\d{4}-)"},
+        .continuation = ContinuationMode::UntilNextHeader,
         .sampleLines = {"2026-01-01 INFO ok"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
@@ -1212,7 +1222,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(anchored.regex), sink, options);
+    ParseFile(*sourcePtr, RegexSpec(anchored.regex, anchored.continuation), sink, options);
 
     LogData data = sink.TakeData();
     const std::vector<loglib::ParseError> errors = sink.TakeErrors();
@@ -1245,14 +1255,15 @@ TEST_CASE(
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate bad{
         .name = "test-header-anchor-bad-streaming",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::UntilNextHeader, .headerAnchor = R"((?<a)"},
+        .regex = {.pattern = pattern, .headerAnchor = R"((?<a)"},
+        .continuation = ContinuationMode::UntilNextHeader,
         .sampleLines = {"2026-01-01 INFO ok"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
         .description = "",
     };
 
-    const loglib::FormatSpec format = RegexSpec(bad.regex);
+    const loglib::FormatSpec format = RegexSpec(bad.regex, bad.continuation);
 
     const std::string payload = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
     InMemoryBytesProducer producer(payload);
@@ -1285,7 +1296,8 @@ TEST_CASE(
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate bad{
         .name = "test-header-anchor-bad-static",
-        .regex = {.pattern = pattern, .continuation = ContinuationMode::UntilNextHeader, .headerAnchor = R"((?<a)"},
+        .regex = {.pattern = pattern, .headerAnchor = R"((?<a)"},
+        .continuation = ContinuationMode::UntilNextHeader,
         .sampleLines = {"2026-01-01 INFO ok"},
         .autoDetect = false,
         .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
@@ -1299,7 +1311,7 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
     internal::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(bad.regex), sink, ParserOptions{});
+    ParseFile(*sourcePtr, RegexSpec(bad.regex, bad.continuation), sink, ParserOptions{});
 
     LogData data = sink.TakeData();
     const std::vector<loglib::ParseError> errors = sink.TakeErrors();
@@ -1324,14 +1336,15 @@ TEST_CASE(
     auto runOnce = [&](const std::string &anchor) {
         const RegexTemplate extra{
             .name = "test-header-anchor-ignored",
-            .regex = {.pattern = pattern, .continuation = ContinuationMode::Indented, .headerAnchor = anchor},
+            .regex = {.pattern = pattern, .headerAnchor = anchor},
+            .continuation = ContinuationMode::Indented,
             .sampleLines = {"info ok"},
             .autoDetect = false,
             .priority = USER_TEMPLATE_DEFAULT_PRIORITY,
             .description = "",
         };
 
-        const loglib::FormatSpec format = RegexSpec(extra.regex);
+        const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("anchor_ignored.log"));
         CollectingStreamSink sink;

@@ -49,11 +49,13 @@ struct RegexTemplate
     std::string name;
 
     /**
-     * @brief The pattern and continuation settings of the template. The PCRE2 pattern is compiled once and shared by
-     * all parser threads, and each thread keeps its own match data. A template file that does not set the continuation
-     * mode gets None.
+     * @brief The pattern and header anchor of the template. The PCRE2 pattern is compiled once and shared by all parser
+     * threads, and each thread keeps its own match data.
      */
     RegexSettings regex;
+
+    /** @brief How lines after the first line of a record join it. A template file that does not set it gets None. */
+    ContinuationMode continuation = ContinuationMode::None;
 
     /**
      * @brief Lines the pattern is known to match. Detection uses them when autoDetect is true, and tests use them as

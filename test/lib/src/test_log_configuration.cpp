@@ -557,14 +557,14 @@ TEST_CASE("Source round-trips a multi-file descriptor and a regex pattern", "[lo
         {.path = "C:/Logs/b.log", .key = "c:/logs/b.log"},
     };
     source.format.regex.pattern = "(?<msg>.*)";
-    source.format.regex.continuation = ContinuationMode::Indented;
+    source.format.continuation = ContinuationMode::Indented;
     configuration.source = source;
 
     const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
     REQUIRE(loaded.source.has_value());
     CHECK(loaded.source->locators == source.locators);
     CHECK(loaded.source->format.regex.pattern == "(?<msg>.*)");
-    CHECK(loaded.source->format.regex.continuation == ContinuationMode::Indented);
+    CHECK(loaded.source->format.continuation == ContinuationMode::Indented);
 }
 
 TEST_CASE("Locators are saved as objects with a path and a key", "[log_configuration][source]")
@@ -829,23 +829,25 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
 
 TEST_CASE("A format spec round-trips for every format and continuation mode", "[log_configuration][source]")
 {
-    std::vector<loglib::FormatSpec> specs = {
-        {.format = loglib::LogFormat::Json},
-        {.format = loglib::LogFormat::Logfmt, .logfmtMultiline = false},
-        {.format = loglib::LogFormat::Csv},
-    };
+    std::vector<loglib::FormatSpec> specs;
     for (const ContinuationMode mode :
          {ContinuationMode::None, ContinuationMode::Indented, ContinuationMode::UntilNextHeader})
     {
+        for (const loglib::LogFormat format :
+             {loglib::LogFormat::Json, loglib::LogFormat::Logfmt, loglib::LogFormat::Csv})
+        {
+            specs.push_back({.format = format, .continuation = mode});
+        }
         specs.push_back({
             .format = loglib::LogFormat::Regex,
-            .regex = {.pattern = "^(?<a>\d+) (?<b>.*)$", .continuation = mode, .headerAnchor = "^\d+"},
+            .regex = {.pattern = "^(?<a>\d+) (?<b>.*)$", .headerAnchor = "^\d+"},
+            .continuation = mode,
         });
     }
 
     for (const loglib::FormatSpec &spec : specs)
     {
-        CAPTURE(static_cast<int>(spec.format), static_cast<int>(spec.regex.continuation));
+        CAPTURE(static_cast<int>(spec.format), static_cast<int>(spec.continuation));
         LogConfiguration configuration;
         SourceDescriptor source;
         source.format = spec;

@@ -61,7 +61,7 @@ ParseResult RoundTripThroughTemplate(
     const RegexTemplate *tmpl = FindTemplateByName(templateName);
     REQUIRE(tmpl != nullptr);
 
-    const loglib::FormatSpec templateFormat = RegexSpec(tmpl->regex);
+    const loglib::FormatSpec templateFormat = RegexSpec(tmpl->regex, tmpl->continuation);
     ParseResult result = ParseFile(templateFormat, fixture.GetFilePath());
 
     // A single parse error surfaces the offending line number, so

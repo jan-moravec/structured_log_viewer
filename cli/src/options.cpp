@@ -1170,4 +1170,13 @@ std::expected<Options, UsageError> ParseArguments(int argc, char **argv)
     return result;
 }
 
+void ApplyLogfmtContinuation(loglib::FormatSpec &spec, const InputOptions &input)
+{
+    if (spec.format == loglib::LogFormat::Logfmt)
+    {
+        spec.continuation =
+            input.noMultilineLogfmt ? loglib::ContinuationMode::None : loglib::ContinuationMode::Indented;
+    }
+}
+
 } // namespace slp
