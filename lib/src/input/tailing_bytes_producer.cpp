@@ -42,8 +42,8 @@
 
 namespace
 {
-// ssize_t is POSIX-only; alias to a portable signed type so the I/O
-// helpers below have a single signature on all platforms.
+// ssize_t exists only on POSIX, so alias a portable signed type to give the I/O helpers below one signature on all
+// platforms.
 using SsizeType = std::int64_t;
 } // namespace
 
@@ -54,8 +54,8 @@ namespace
 {
 
 #ifdef _WIN32
-// INVALID_HANDLE_VALUE is a reinterpret_cast and not a constant
-// expression in MSVC's C++23 mode (C2131); use a plain const global.
+// INVALID_HANDLE_VALUE is a reinterpret_cast and not a constant expression in the C++23 mode of MSVC (C2131), so use a
+// plain const global.
 const internal::NativeFileHandle INVALID_HANDLE = INVALID_HANDLE_VALUE;
 #else
 constexpr internal::NativeFileHandle INVALID_HANDLE = -1;
@@ -107,9 +107,8 @@ std::filesystem::path CanonicalizeWatchedPath(std::filesystem::path path)
 internal::NativeFileHandle OpenForTail(const std::filesystem::path &path) noexcept
 {
 #ifdef _WIN32
-    // FILE_SHARE_DELETE is critical: without it the producer cannot
-    // rename or unlink the file. FILE_FLAG_SEQUENTIAL_SCAN hints the
-    // cache manager to read ahead.
+    // FILE_SHARE_DELETE is essential, because without it the producer cannot rename or unlink the file.
+    // FILE_FLAG_SEQUENTIAL_SCAN hints the cache manager to read ahead.
     return ::CreateFileW(
         path.c_str(),
         GENERIC_READ,
@@ -330,8 +329,7 @@ private:
     std::atomic<size_t> mPollCount{0};
     std::atomic<size_t> mDroppedByteCount{0};
 
-    // Separate mutex so we never call user callbacks while holding the
-    // busy mMutex.
+    // A separate mutex, so that user callbacks are never called while the busy mMutex is held.
     mutable std::mutex mCallbackMutex;
     std::function<void()> mRotationCallback;
     std::function<void(SourceStatus)> mStatusCallback;
@@ -344,8 +342,8 @@ private:
     uint64_t mReadOffset = 0;
     bool mRotationInProgress = false;
 
-    // efsw integration. Destroyed from the dtor *after* worker join so
-    // the listener can never fire on a half-destroyed impl.
+    // The efsw integration. It is destroyed from the destructor after the worker has joined, so the listener can never
+    // fire on a half-destroyed impl.
     std::unique_ptr<TailingBytesProducerWatcherListener> mWatcherListener;
     std::unique_ptr<efsw::FileWatcher> mWatcher;
     efsw::WatchID mWatchID = 0;
@@ -379,8 +377,8 @@ void TailingBytesProducerWatcherListener::handleFileAction(
 TailingBytesProducerImpl::TailingBytesProducerImpl(
     std::filesystem::path path, size_t retentionLines, TailingBytesProducer::Options options
 )
-    // Canonicalize up front so every downstream computation (basename,
-    // display name, watcher parent) sees an absolute path.
+    // Canonicalize up front, so that every later computation (basename, display name, watcher parent) sees an absolute
+    // path.
     : mPath(CanonicalizeWatchedPath(std::move(path))),
       mFileName(PathToUtf8(mPath.filename())),
       mDisplayName(PathToUtf8(mPath)),
@@ -388,8 +386,8 @@ TailingBytesProducerImpl::TailingBytesProducerImpl(
       mOptions(options),
       mHandle(OpenForTail(mPath))
 {
-    // Open synchronously. Transient ENOENT during tailing is handled by
-    // the worker's rotation branch (ii), not here.
+    // Open synchronously. A transient ENOENT during tailing is handled by the rotation branch (ii) of the worker, not
+    // here.
 
     if (!IsValidHandle(mHandle))
     {
@@ -402,14 +400,13 @@ TailingBytesProducerImpl::TailingBytesProducerImpl(
     }
     mIdentityAtOpen = FromOpenHandle(mHandle);
 
-    // Pre-fill runs from the worker's prologue (not here) so a multi-GB
-    // backwards-newline scan never blocks the GUI thread. Read returns
-    // 0 until pre-fill lands bytes; the parser parks on WaitForBytes.
+    // Pre-fill runs from the prologue of the worker and not here, so that a backwards newline scan of a multi-gigabyte
+    // file never blocks the calling thread. Read returns 0 until pre-fill delivers bytes, and the parser parks on
+    // WaitForBytes.
 
-    // Watch the parent directory: Linux inotify / macOS FSEvents work at
-    // directory granularity; the listener filters by basename. The
-    // current_path() fallback below covers pathological inputs where
-    // weakly_canonical declined (symlink loop, OOM, FS rejection).
+    // Watch the parent directory, because Linux inotify and macOS FSEvents work at directory granularity and the
+    // listener filters by basename. The current_path fallback below covers pathological inputs where weakly_canonical
+    // declined (symlink loop, out of memory, file system rejection).
     if (!mOptions.disableNativeWatcher)
     {
         try
@@ -432,8 +429,7 @@ TailingBytesProducerImpl::TailingBytesProducerImpl(
         }
         catch (...)
         {
-            // efsw can throw on resource exhaustion; polling is the
-            // graceful fallback.
+            // efsw can throw on resource exhaustion, and polling is the graceful fallback.
             mWatcher.reset();
             mWatcherListener.reset();
         }
@@ -449,8 +445,8 @@ TailingBytesProducerImpl::~TailingBytesProducerImpl()
     {
         mWorker.join();
     }
-    // Tear down watcher AFTER worker join so the listener never fires
-    // on a partially-destroyed impl.
+    // Tear the watcher down after the worker has joined, so that the listener never fires on a partially destroyed
+    // impl.
     if (mWatcher && mWatchID > 0)
     {
         mWatcher->removeWatch(mWatchID);
@@ -530,14 +526,11 @@ void TailingBytesProducerImpl::SetRotationCallback(const std::function<void()> &
 
 void TailingBytesProducerImpl::SetStatusCallback(const std::function<void(SourceStatus)> &callback)
 {
-    // Mirror TcpServerProducer / UdpServerProducer: snapshot the
-    // last-reported status under the lock and replay it once outside
-    // so a GUI consumer that subscribes after a Waiting transition
-    // (e.g. file went missing before the model wired the callback)
-    // immediately sees the live state instead of an inconsistent
-    // implicit Running baseline. Edge-triggered firing inside
-    // FireStatusCallbackIfChanged is unaffected because we do not
-    // touch mLastReportedStatus here.
+    // Like TcpServerProducer and UdpServerProducer, take a snapshot of the last reported status under the lock and
+    // replay it once outside the lock. A consumer that subscribes after a Waiting transition, for example because the
+    // file went missing before the callback was wired, then sees the live state and not an inconsistent implicit
+    // Running baseline. Edge-triggered firing inside FireStatusCallbackIfChanged is unaffected, because
+    // mLastReportedStatus is not touched here.
     std::function<void(SourceStatus)> snapshot;
     SourceStatus current{};
     {
@@ -578,8 +571,8 @@ void TailingBytesProducerImpl::OnWatcherEvent() noexcept
 
 void TailingBytesProducerImpl::WorkerMain()
 {
-    // Pre-fill runs from the worker prologue (not the ctor) so a
-    // multi-GB backwards-newline scan never blocks the caller.
+    // Pre-fill runs from the prologue of the worker and not from the constructor, so that a backwards newline scan of a
+    // multi-gigabyte file never blocks the caller.
     if (!mStopRequested.load(std::memory_order_acquire))
     {
         Prefill();
@@ -617,8 +610,7 @@ void TailingBytesProducerImpl::WorkerMain()
 
         if (!didWork)
         {
-            // Park until a watcher event fires, Stop is requested, or
-            // the poll interval elapses.
+            // Park until a watcher event fires, Stop is requested or the poll interval elapses.
             std::unique_lock<std::mutex> lock(mMutex);
             mCv.wait_for(lock, mOptions.pollInterval, [&] {
                 return mWatcherEventPending || mStopRequested.load(std::memory_order_acquire);
@@ -632,8 +624,7 @@ void TailingBytesProducerImpl::WorkerMain()
         }
     }
 
-    // Flush the partial-line buffer as a synthetic final line, unless
-    // we're mid-rotation.
+    // Flush the partial-line buffer as a synthetic final line, unless a rotation is in progress.
     {
         const std::scoped_lock lock(mMutex);
         if (!mRotationInProgress)
@@ -731,13 +722,12 @@ void TailingBytesProducerImpl::Prefill()
         }
     }
 
-    // Tailing resumes from EOF as observed at pre-fill time. Any partial
-    // last line was retained by AppendBytesAndSplitLocked and seeds the
-    // tail's partial-line state.
+    // Tailing resumes from the EOF seen at pre-fill time. A partial last line was kept by AppendBytesAndSplitLocked and
+    // seeds the partial-line state of the tail.
     mReadOffset = fileSize;
 
-    // Wake any consumer parked on WaitForBytes so they don't sleep
-    // until pollInterval after pre-fill data lands.
+    // Wake any consumer parked on WaitForBytes, so that it does not sleep until pollInterval after the pre-fill data
+    // lands.
     mCv.notify_all();
 }
 
@@ -746,8 +736,8 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
     const FileIdentity pathId = FromPath(mPath);
     const FileIdentity handleId = FromOpenHandle(mHandle);
 
-    // Branch (i): identity changed (rename-and-create or
-    // delete-then-recreate finished between polls).
+    // Branch (i): the identity changed, because a rename and create or a delete and recreate finished between two
+    // polls.
     if (pathId.valid && handleId.valid && pathId != handleId)
     {
         mRotationInProgress = true;
@@ -794,9 +784,8 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         return true;
     }
 
-    // Branch (ii): path missing. Keep the old handle open; future
-    // polls will either see the path reappear (branch i) or stay
-    // missing.
+    // Branch (ii): the path is missing. Keep the old handle open. Later polls either see the path reappear (branch i)
+    // or find it still missing.
     if (!pathId.valid)
     {
         if (!mWaiting)
@@ -813,8 +802,8 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         return false;
     }
 
-    // Path present and identity matches. If we were waiting and the
-    // handle is invalid, re-open.
+    // The path is present and the identity matches. If the producer was waiting and the handle is invalid, open it
+    // again.
     if (mWaiting && !IsValidHandle(mHandle))
     {
         mHandle = OpenForTail(mPath);
@@ -841,22 +830,21 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
     }
     if (mWaiting)
     {
-        // Path reappeared while our handle stayed open (rare on POSIX,
-        // possible on Windows under FILE_SHARE_DELETE).
+        // The path reappeared while our handle stayed open. That is rare on POSIX and possible on Windows with
+        // FILE_SHARE_DELETE.
         mWaiting = false;
         FireStatusCallbackIfChanged(SourceStatus::Running);
     }
 
-    // Branch (iii): copytruncate / in-place truncate. Use the OPEN
-    // HANDLE size (not path size) so an identity-colliding rotation
-    // can't mask this branch.
+    // Branch (iii): copytruncate or an in-place truncate. Use the size of the open handle and not of the path, so that
+    // a rotation with a colliding identity cannot mask this branch.
     const auto handleSizeOpt = SizeOfOpenHandle(mHandle);
     if (handleSizeOpt.has_value() && *handleSizeOpt < mReadOffset)
     {
         mRotationInProgress = true;
 
-        // Seek to 0 on the existing handle (don't re-open: the producer
-        // may rely on our share mode).
+        // Seek to 0 on the existing handle and do not open the file again, because the producer may rely on our share
+        // mode.
         mReadOffset = 0;
 
         {
@@ -964,8 +952,7 @@ void TailingBytesProducerImpl::FlushPartialLineLocked()
 
 void TailingBytesProducerImpl::CompactReadyBufferIfNeededLocked()
 {
-    // Compact once half the buffer (or 64 KiB, whichever is larger) is
-    // consumed: amortised O(1) per byte.
+    // Compact once half the buffer, or 64 KiB if that is larger, has been consumed. That is amortised O(1) per byte.
     constexpr size_t MIN_COMPACT_BYTES = 64 * 1024;
     if (mReadyConsumed >= MIN_COMPACT_BYTES && mReadyConsumed * 2 >= mReadyBuffer.size())
     {

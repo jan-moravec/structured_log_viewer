@@ -1,5 +1,6 @@
 #include "loglib/table/internal/column_type_inference.hpp"
 
+#include "loglib/config/column.hpp"
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/compact_log_value.hpp"

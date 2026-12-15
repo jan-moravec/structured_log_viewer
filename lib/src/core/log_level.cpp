@@ -97,44 +97,6 @@ std::string_view CanonicalLevelName(LogLevel level) noexcept
     }
 }
 
-bool IsLevelKeyName(std::string_view key) noexcept
-{
-    // The names are matched without regard to case and without allocating, because this runs once per column per
-    // batch. The result is advisory: a false positive, such as a length column called l, is caught by the dictionary
-    // check of type detection.
-    static constexpr std::array<std::string_view, 23> LEVEL_KEYS = {
-        // Long-form and classic.
-        "level",
-        "severity",
-        "loglevel",
-        "log.level",
-        "log_level",
-        "lvl",
-        "levelname",
-        "priority",
-        // Short forms of compact and embedded loggers.
-        "l",
-        "lv",
-        "lev",
-        "sev",
-        "s",
-        "loglvl",
-        // OpenTelemetry, ECS and GCP.
-        "severity_text",
-        "severity.text",
-        "severitytext",
-        "log_severity",
-        "log.severity",
-        "logseverity",
-        // Separator variants of levelname.
-        "level_name",
-        "level.name",
-        // Serilog and Datadog.
-        "@level",
-    };
-    return std::ranges::any_of(LEVEL_KEYS, [key](std::string_view value) { return EqualsIgnoreCaseAscii(key, value); });
-}
-
 std::optional<LogLevel> ParseLevelName(std::string_view bytes) noexcept
 {
     if (bytes.empty())
@@ -162,9 +124,8 @@ std::optional<LogLevel> ResolveLevel(
         {
             continue;
         }
-        // Resolve canonical side through the alias table (accepts any
-        // casing). Invalid canonical strings fall through to the next
-        // override and eventually to the built-in lookup, per header.
+        // Resolve the canonical side through the alias table, which accepts any letter case. A canonical string that is
+        // not valid falls through to the next override and then to the built-in lookup.
         if (const auto resolved = ParseLevelName(canonicalName); resolved.has_value())
         {
             return resolved;

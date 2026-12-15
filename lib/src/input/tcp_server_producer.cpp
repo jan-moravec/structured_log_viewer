@@ -204,8 +204,7 @@ template <class Stream> void Session<Stream>::OnRead(const asio::error_code &ec,
 {
     if (ec)
     {
-        // EOF, peer reset, or our own close from Stop(). All paths
-        // converge on a clean session shutdown.
+        // EOF, a peer reset, or our own close from Stop(). All paths converge on a clean shutdown of the session.
         Finalize();
         return;
     }
@@ -216,11 +215,9 @@ template <class Stream> void Session<Stream>::OnRead(const asio::error_code &ec,
         return;
     }
 
-    // Append into the per-session carry, then split out only complete
-    // lines (terminated by '\n') and forward those to the shared
-    // queue. The trailing partial stays in the carry until the next
-    // chunk -- this is what guarantees that lines from concurrent
-    // peers don't tear in the shared queue.
+    // Append into the carry of the session, then split out only the complete lines (ended by a newline) and forward
+    // those to the shared queue. The trailing partial line stays in the carry until the next chunk, which keeps lines
+    // from concurrent peers from tearing in the shared queue.
     std::string_view incoming(mReadBuffer.data(), bytes);
     if (mSkippingOversizedLine)
     {
@@ -274,8 +271,8 @@ template <class Stream> void Session<Stream>::Finalize()
     }
     mFinalized = true;
 
-    // Flush the partial-line carry as a synthetic last line so a peer
-    // disconnect mid-record does not silently lose its trailing line.
+    // Flush the carry as a synthetic last line, so that a peer that disconnects in the middle of a record does not
+    // silently lose its trailing line.
     if (!mCarry.empty())
     {
         if (mCarry.back() != '\n')
@@ -299,8 +296,8 @@ namespace
 asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
 {
     asio::ssl::context ctx(asio::ssl::context::tls_server);
-    // Disable old, broken protocols. tls1.0 / tls1.1 are deprecated;
-    // only tls1.2 and tls1.3 remain enabled with this combo.
+    // Disable the old, broken protocols. TLS 1.0 and TLS 1.1 are deprecated, and only TLS 1.2 and TLS 1.3 remain
+    // enabled with this combination.
     ctx.set_options(
         asio::ssl::context::default_workarounds | asio::ssl::context::no_sslv2 | asio::ssl::context::no_sslv3 |
         asio::ssl::context::no_tlsv1 | asio::ssl::context::no_tlsv1_1 | asio::ssl::context::single_dh_use
@@ -423,25 +420,20 @@ TcpServerProducerImpl::~TcpServerProducerImpl()
     }
 }
 
-// asio::io_context::stop() may throw in rare error paths; noexcept matches
-// producer contract; the catch block below is the safety net.
-// NOLINTNEXTLINE(bugprone-exception-escape)
+// asio::io_context::stop() may throw in rare error paths. The function is noexcept by the producer contract, and the
+// catch block below is the safety net. NOLINTNEXTLINE(bugprone-exception-escape)
 void TcpServerProducerImpl::Stop() noexcept
 {
     if (mStopRequested.exchange(true, std::memory_order_acq_rel))
     {
         return;
     }
-    // Post the close work onto the io_context so the acceptor and
-    // session sockets are touched only on the worker thread (the same
-    // thread that owns the in-flight async operations). This avoids a
-    // hard mIoContext.stop() that would abandon queued handlers --
-    // here every in-flight async_accept / async_read_some instead
-    // completes with operation_aborted and the session's Finalize
-    // path runs cleanly, flushing the per-client carry buffer as a
-    // synthetic last line. Once every session has finalised and the
-    // acceptor is closed, the io_context's outstanding work count
-    // drops to zero and run() returns naturally.
+    // Post the close work onto the io_context, so that the acceptor and the session sockets are touched only on the
+    // worker thread, which also owns the in-flight async operations. This avoids a hard mIoContext.stop() that would
+    // abandon queued handlers. Instead every in-flight async_accept and async_read_some completes with
+    // operation_aborted, and the Finalize path of each session runs cleanly and flushes its carry buffer as a synthetic
+    // last line. Once every session has finalised and the acceptor is closed, the outstanding work count of the
+    // io_context drops to zero and run() returns by itself.
     try
     {
         asio::post(mIoContext, [this] {
@@ -468,9 +460,8 @@ void TcpServerProducerImpl::Stop() noexcept
     }
     catch (...)
     {
-        // asio::post can theoretically throw on allocator failure; in
-        // that case fall back to a hard stop so the producer still
-        // terminates rather than wedging the worker thread.
+        // asio::post can theoretically throw on allocator failure. Fall back to a hard stop then, so that the producer
+        // still ends and the worker thread does not hang.
         mIoContext.stop();
     }
     WakeWaiters();
@@ -562,9 +553,8 @@ void TcpServerProducerImpl::OnAcceptPlain(const asio::error_code &ec, asio::ip::
     }
     if (ec)
     {
-        // Acceptor closed during shutdown is benign; other errors are
-        // also ignored -- we keep the listener alive across them so a
-        // single bad connection cannot wedge the producer.
+        // An acceptor closed during shutdown is benign, and other errors are ignored too. The listener stays alive
+        // across them, so a single bad connection cannot wedge the producer.
         if (ec != asio::error::operation_aborted)
         {
             StartAccept();

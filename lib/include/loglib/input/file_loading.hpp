@@ -22,7 +22,7 @@
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/stop_token.hpp"
 #include "loglib/input/decompressed_file.hpp"
-#include "loglib/parse/regex_templates.hpp"
+#include "loglib/parse/regex_template_catalog.hpp"
 #include "loglib/table/log_table.hpp"
 #include "loglib/time/time_zone_context.hpp"
 

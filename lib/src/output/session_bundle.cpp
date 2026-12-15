@@ -1,5 +1,5 @@
-#include "loglib/config/session_bundle_format.hpp"
 #include "loglib/output/session_bundle.hpp"
+#include "loglib/config/session_bundle_format.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/file_busy_retry.hpp"
@@ -115,7 +115,7 @@ std::FILE *OpenExclusiveForBinaryWrite(const std::filesystem::path &path, Exclus
 {
     outStatus = ExclusiveOpenStatus::OtherError;
 #ifdef _WIN32
-    // HANDLE const makes the handle value immutable.
+    // A const HANDLE makes the handle value immutable.
     // NOLINTNEXTLINE(misc-misplaced-const)
     HANDLE const handle = ::CreateFileW(
         path.native().c_str(),
@@ -154,7 +154,7 @@ std::FILE *OpenExclusiveForBinaryWrite(const std::filesystem::path &path, Exclus
     outStatus = ExclusiveOpenStatus::Ok;
     return fp;
 #else
-    // POSIX open is variadic by design; mode only applies with O_CREAT.
+    // POSIX open is variadic by design, and the mode applies only with O_CREAT.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
     if (fd == -1)
@@ -420,10 +420,10 @@ struct AnchorLookupKeyHash
     }
 };
 
-// One slot per anchor in the wanted-set. found=false means the
-// scan has not yet matched a row; ambiguous=true means the same
-// (path key, lineId) matched more than once, so the
-// anchor cannot resolve to a single dense row and is dropped.
+/**
+ * One slot per anchor in the wanted set. found is false until the scan has matched a row. ambiguous means that the same
+ * path key and line id matched more than once, so the anchor cannot resolve to a single dense row and is dropped.
+ */
 struct AnchorMatchSlot
 {
     std::uint64_t row = 0;
@@ -527,8 +527,7 @@ void PopulateAnchorMatches(AnchorWantedSet &wanted, const BundleRows &lines)
         }
         else
         {
-            // Duplicate (path key, lineId): drop rather than pick
-            // an arbitrary row.
+            // A duplicate of path key and line id is dropped, and no arbitrary row is picked.
             it->second.ambiguous = true;
         }
     }
@@ -564,8 +563,8 @@ void RemapAnchors(LogConfiguration &configuration, const BundleRows &lines, std:
 // Parse format matching the bundle's normalized UTC timestamps.
 constexpr std::string_view BUNDLE_TIME_PARSE_FORMAT = "%FT%T";
 
-// Ensure Time columns can parse the bundle's normalized timestamps.
-// Prepend the format so the fast ISO parser runs first.
+/** Makes sure that Time columns can parse the normalized timestamps of a bundle. The format is prepended, so that the
+ * fast ISO parser runs first. */
 void NormalizeTimeColumnParseFormats(LogConfiguration &configuration)
 {
     for (auto &column : configuration.columns)
@@ -587,8 +586,8 @@ void NormalizeTimeColumnParseFormats(LogConfiguration &configuration)
 void ReplaceAtomically(const std::filesystem::path &temporary, const std::filesystem::path &destination)
 {
 #ifdef _WIN32
-    // Same-volume staging enables atomic replacement. FileHandle::Close
-    // durably flushes the file before this rename.
+    // Staging on the same volume allows an atomic replacement. FileHandle::Close flushes the file durably before this
+    // rename.
     const std::error_code moveError = internal::RetryWhileFileBusy([&temporary, &destination] {
         if (::MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING) != 0)
         {

@@ -1,3 +1,4 @@
+#include <loglib/config/column.hpp>
 #include <loglib/core/log_level.hpp>
 
 #include <catch2/catch_all.hpp>

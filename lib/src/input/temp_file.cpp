@@ -38,8 +38,7 @@ namespace
         throw IoError("temp_directory_path() failed", ec);
     }
 
-    // Mix random_device with steady_clock -- random_device alone
-    // is deterministic on some platforms.
+    // Mix random_device with steady_clock, because random_device alone is deterministic on some platforms.
     static std::atomic<std::uint32_t> counter{0};
     std::random_device rd;
     const std::uint64_t r1 = (static_cast<std::uint64_t>(rd()) << 32U) | rd();
@@ -133,10 +132,8 @@ struct OpenExclusiveResult
     }
     return OpenExclusiveResult{.handle = FileHandle(raw), .collided = false, .savedErrno = 0};
 #else
-    // O_CLOEXEC is POSIX.1-2008 and available on every supported
-    // platform; still guarded in case a minimal platform lacks it.
-    // The POSIX open flags are int by definition.
-    // NOLINTBEGIN(bugprone-signed-bitwise)
+    // O_CLOEXEC is POSIX.1-2008 and available on every supported platform. It is still guarded in case a minimal
+    // platform lacks it. The POSIX open flags are int by definition. NOLINTBEGIN(bugprone-signed-bitwise)
     int flags = O_WRONLY | O_CREAT | O_EXCL;
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;

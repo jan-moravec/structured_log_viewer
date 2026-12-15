@@ -30,7 +30,7 @@ enum class SortDirection
 
 /**
  * @brief The saved sort. The column is named by its keys, found the way filter conditions find theirs, so a column move
- * needs no update. Empty keys mean no sort. Use FindColumnByKeys to get the column index.
+ * needs no update. Empty keys mean no sort. Use FindColumnByKeys from column_layout.hpp to get the column index.
  */
 struct Sort
 {

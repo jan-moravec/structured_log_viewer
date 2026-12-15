@@ -86,9 +86,7 @@ void WriteRows(
     }
 }
 
-// -----------------------------------------------------------------
 // JSON Lines
-// -----------------------------------------------------------------
 
 void WriteJsonLines(const ExportRequest &request, ExportSink &sink)
 {
@@ -112,9 +110,7 @@ void WriteJsonLines(const ExportRequest &request, ExportSink &sink)
     );
 }
 
-// -----------------------------------------------------------------
 // CSV (RFC 4180)
-// -----------------------------------------------------------------
 
 /** True if the cell starts with a character that a spreadsheet reads as a formula or a data exchange command. */
 [[nodiscard]] bool IsFormulaTrigger(std::string_view cell) noexcept
@@ -206,9 +202,7 @@ void WriteCsv(const ExportRequest &request, ExportSink &sink)
     );
 }
 
-// -----------------------------------------------------------------
 // Raw lines
-// -----------------------------------------------------------------
 
 void WriteRawLines(const ExportRequest &request, ExportSink &sink)
 {
@@ -243,9 +237,7 @@ void WriteRawLines(const ExportRequest &request, ExportSink &sink)
     );
 }
 
-// -----------------------------------------------------------------
 // Markdown table
-// -----------------------------------------------------------------
 
 /** Escapes pipes and backslashes and turns line breaks and tabs into spaces, for a one-line table cell. */
 void AppendMarkdownCell(std::string &out, std::string_view cell)

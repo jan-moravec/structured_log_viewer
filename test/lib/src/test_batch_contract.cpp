@@ -17,6 +17,7 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>

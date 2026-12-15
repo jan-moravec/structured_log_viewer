@@ -96,19 +96,17 @@ UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
 
     StartReceive();
     mWorker = std::thread([this] {
-        // run() returns when no work is left; we keep work alive by
-        // re-arming the receive in the completion handler. On Stop()
-        // we close the socket (cancels in-flight ops) and call
-        // mIoContext.stop() to break out cleanly.
+        // run() returns when no work is left, so the completion handler keeps work alive by arming the receive again.
+        // On Stop() the socket is closed, which cancels the in-flight operations, and mIoContext.stop() breaks out
+        // cleanly.
         try
         {
             mIoContext.run();
         }
         catch (...)
         {
-            // Asio handlers in this TU never throw, but defensive: if
-            // a future change does, we want the worker to exit
-            // gracefully rather than terminate the process.
+            // The asio handlers in this file never throw. This is a defensive guard, so that a future change that does
+            // throw makes the worker exit gracefully and does not terminate the process.
             static_cast<void>(0);
         }
         mWorkerExited.store(true, std::memory_order_release);
@@ -125,9 +123,8 @@ UdpServerProducerImpl::~UdpServerProducerImpl()
     }
 }
 
-// asio::io_context::stop() may throw in rare error paths; noexcept matches
-// producer contract; the catch block below is the safety net.
-// NOLINTNEXTLINE(bugprone-exception-escape)
+// asio::io_context::stop() may throw in rare error paths. The function is noexcept by the producer contract, and the
+// catch block below is the safety net. NOLINTNEXTLINE(bugprone-exception-escape)
 void UdpServerProducerImpl::Stop() noexcept
 {
     if (mStopRequested.exchange(true, std::memory_order_acq_rel))
@@ -135,14 +132,11 @@ void UdpServerProducerImpl::Stop() noexcept
         return;
     }
 
-    // Close the socket from the worker thread to avoid races between
-    // the running async_receive_from and the destructor. The close
-    // cancels the in-flight receive with operation_aborted; the
-    // completion handler observes mStopRequested and does not
-    // re-arm, so the io_context's work count drops to zero and
-    // run() returns naturally. We deliberately do NOT call
-    // mIoContext.stop() -- that would abandon the posted close
-    // handler and leave the close-on-destruct fallback to clean up.
+    // Close the socket from the worker thread, to avoid races between the running async_receive_from and the
+    // destructor. The close cancels the in-flight receive with operation_aborted. The completion handler sees
+    // mStopRequested and does not arm again, so the work count of the io_context drops to zero and run() returns by
+    // itself. mIoContext.stop() is deliberately not called, because it would abandon the posted close handler and leave
+    // the close in the destructor to clean up.
     try
     {
         asio::post(mIoContext, [this] {
@@ -152,8 +146,8 @@ void UdpServerProducerImpl::Stop() noexcept
     }
     catch (...)
     {
-        // asio::post can theoretically throw on allocator failure;
-        // hard-stop as the safety net so the producer always terminates.
+        // asio::post can theoretically throw on allocator failure. A hard stop is the safety net, so that the producer
+        // always ends.
         mIoContext.stop();
     }
     WakeWaiters();
@@ -194,12 +188,10 @@ void UdpServerProducerImpl::StartReceive()
             }
             if (ec)
             {
-                // EOF semantics for UDP: most "errors" are benign
-                // (operation_aborted on close, ICMP-derived
-                // connection_refused on Windows). Re-arm unless we're
-                // shutting down -- the producer keeps running through
-                // transient errors so a single corrupt sender cannot
-                // wedge the stream.
+                // EOF semantics for UDP: most errors are benign, such as operation_aborted on close and the
+                // connection_refused that Windows derives from ICMP. Arm the receive again unless the producer is
+                // shutting down. It keeps running through transient errors, so a single corrupt sender cannot wedge the
+                // stream.
                 if (ec != asio::error::operation_aborted)
                 {
                     StartReceive();

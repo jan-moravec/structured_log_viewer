@@ -58,8 +58,8 @@ bool BatchCoalescer::FlushIfDue(size_t lastLineNumber)
     {
         return false;
     }
-    // Threshold reached but nothing to ship: tick the timer and
-    // skip rather than burden the sink with an empty batch.
+    // The threshold is reached but there is nothing to ship. Tick the timer and skip, so the sink does not get an empty
+    // batch.
     const bool hasContent = !mPending.lines.empty() || !mPending.errors.empty() || !mPending.newKeys.empty();
     if (!hasContent)
     {

@@ -107,8 +107,7 @@ template <class Emit> bool TokenizeCsvLine(std::string_view line, std::string &q
             }
             emit(cell);
 
-            // Tolerate bytes after a closing quote by skipping to
-            // the next comma.
+            // Tolerate bytes after a closing quote by skipping to the next comma.
             if (i >= end)
             {
                 return true;

@@ -37,8 +37,7 @@ struct FileLineSource::Backing
 namespace
 {
 
-// Hints sequential read access to the OS (POSIX posix_madvise /
-// Windows PrefetchVirtualMemory). Best-effort; failures are ignored.
+/** @brief Hints sequential read access to the OS. It is best effort, and failures are ignored. */
 void HintSequential(const mio::mmap_source &mmap)
 {
     if (mmap.empty())
@@ -48,7 +47,7 @@ void HintSequential(const mio::mmap_source &mmap)
 
 #ifdef _WIN32
     WIN32_MEMORY_RANGE_ENTRY range;
-    // Win32 PrefetchVirtualMemory takes non-const void*; mapping is read-only.
+    // Win32 PrefetchVirtualMemory takes a non-const pointer, and the mapping is read-only.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     range.VirtualAddress = const_cast<char *>(mmap.data());
     range.NumberOfBytes = mmap.size();
@@ -63,8 +62,8 @@ void HintSequential(const mio::mmap_source &mmap)
 
 } // namespace
 
-// MSVC's <filesystem> casts a combined bitmask back to __std_fs_stats_flags;
-// clang's analyzer flags the value as out-of-range. False positive in stdlib.
+// MSVC <filesystem> casts a combined bitmask back to __std_fs_stats_flags, and the clang analyzer flags the value as
+// out of range. It is a false positive in the standard library.
 // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
 FileLineSource::FileLineSource(const std::filesystem::path &filePath)
     : FileLineSource(filePath, filePath)
@@ -82,8 +81,8 @@ FileLineSource::FileLineSource(std::filesystem::path storagePath, std::filesyste
         throw IoError(fmt::format("File '{}' does not exist.", internal::PathToUtf8(mStoragePath)));
     }
 
-    // Empty files: skip mmap (some platforms reject zero-byte mappings); the
-    // leading offset sentinel still keeps LineCount() == 0 truthful.
+    // An empty file skips the mapping, because some platforms reject zero-byte mappings. The leading offset sentinel
+    // still keeps LineCount at zero.
     const auto size = std::filesystem::file_size(mStoragePath);
     if (size > 0)
     {
@@ -177,8 +176,8 @@ std::string_view FileLineSource::RawLineBytes(size_t lineId) const
         return {};
     }
 
-    // Stop offset is one byte past the trailing '\n'. Files without a trailing
-    // newline use fileSize + 1 as the sentinel; clamp against the size.
+    // The stop offset is one byte past the trailing newline. A file without a trailing newline uses fileSize + 1 as the
+    // sentinel, so clamp against the size.
     size_t length = stopOffset - startOffset - 1;
     if (startOffset + length > mSize)
     {

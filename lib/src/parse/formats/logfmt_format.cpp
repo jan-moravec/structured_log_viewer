@@ -35,8 +35,8 @@ namespace
 constexpr size_t INITIAL_FIELD_CAPACITY = 16;
 
 /**
- * Crossover at which InsertSorted switches from a linear back-scan to
- * std::lower_bound. Same threshold the JSON parser uses.
+ * The size at which InsertSorted switches from a linear scan from the back to std::lower_bound. The JSON parser uses
+ * the same threshold.
  */
 constexpr size_t INSERT_SORTED_LOWER_BOUND_THRESHOLD = 8;
 
@@ -75,10 +75,9 @@ void InsertSorted(std::vector<loglib::CompactLogValue> &out, KeyId id, loglib::C
 }
 
 /**
- * One key/value pair from a single record.
- * valueWasQuoted: disables typed-value detection ("42" stays a string).
- * unescapedFromQuoted: value bytes live in the decoder's scratch
- * buffer (not aliasing the source), so they must be copied into the arena.
+ * One key and value pair from a single record. valueWasQuoted turns off typed value detection, so "42" stays a string.
+ * unescapedFromQuoted says that the value bytes live in the scratch buffer of the decoder and do not point into the
+ * source, so they must be copied into the arena.
  */
 struct LogfmtField
 {
@@ -90,12 +89,10 @@ struct LogfmtField
 };
 
 /**
- * State machine ported from kr/logfmt's scanner.go
- * (https://github.com/kr/logfmt/blob/19f9bcb100e6/scanner.go).
- * Walks @p line and emits each key=value (or bare-key) field via
- * @p emit. Returns false on an unterminated quoted value; fields
- * emitted before that point are kept. @p quotedScratch is reused
- * across calls to hold unescaped quoted bytes.
+ * A state machine ported from the scanner of kr/logfmt (https://github.com/kr/logfmt/blob/19f9bcb100e6/scanner.go). It
+ * walks line and emits each key=value or bare-key field through emit. It returns false on an unterminated quoted value,
+ * and the fields emitted before that point are kept. quotedScratch is reused across calls to hold unescaped quoted
+ * bytes.
  */
 template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string &quotedScratch, Emit emit)
 {
@@ -133,8 +130,7 @@ template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string
         const std::string_view key(data + keyStart, i - keyStart);
         if (key.empty())
         {
-            // Stray '=' or '"' at the start — skip it so a single junk
-            // byte cannot stall the scanner.
+            // A stray '=' or '"' at the start is skipped, so that a single junk byte cannot stall the scanner.
             ++i;
             continue;
         }
@@ -191,8 +187,7 @@ template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string
             }
             if (!terminated)
             {
-                // Surface the error without emitting a half-formed
-                // field; callers wrap with a line number.
+                // Surface the error without emitting a half-formed field. Callers add the line number.
                 return false;
             }
 
@@ -234,8 +229,7 @@ template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string
                             quotedScratch.push_back('\\');
                             break;
                         default:
-                            // Unknown escape: pass both bytes through
-                            // (matches Go's unquoteBytes fallback).
+                            // An unknown escape passes both bytes through, as the unquoteBytes fallback of Go does.
                             quotedScratch.push_back('\\');
                             quotedScratch.push_back(next);
                             break;
@@ -254,8 +248,8 @@ template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string
             continue;
         }
 
-        // Bare value: printable ASCII excluding '"' / whitespace.
-        // (kr/logfmt permits '=' inside bare values; we keep that.)
+        // A bare value is printable ASCII without '"' and whitespace. kr/logfmt permits '=' inside bare values, and so
+        // do we.
         const size_t valueStart = i;
         while (i < end)
         {
@@ -275,10 +269,8 @@ template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string
 }
 
 /**
- * Parse one logfmt record into compact values.
- * fileBegin/fileSize describe the mmap (or 0/nullptr when
- * streaming). ownedArena is the per-batch buffer for
- * OwnedString payloads. quotedScratch is reused across calls.
+ * Parses one logfmt record into compact values. fileBegin and fileSize describe the mapped file, and are 0 and nullptr
+ * when streaming. ownedArena is the per-batch buffer for OwnedString payloads. quotedScratch is reused across calls.
  */
 void ParseLogfmtLine(
     std::string_view line,
@@ -316,11 +308,9 @@ void ParseLogfmtLine(
 
         if (field.valueWasQuoted)
         {
-            // unescapedFromQuoted -> bytes are in quotedScratch
-            // (which the next field overwrites), so copy into the
-            // arena. Otherwise the view aliases the source (mmap or
-            // streaming carry buffer) and MakeStringCompact picks
-            // the right tag.
+            // If unescapedFromQuoted is set, the bytes are in quotedScratch, which the next field overwrites, so copy
+            // them into the arena. Otherwise the view points into the source (the mapped file or the streaming carry
+            // buffer) and MakeStringCompact picks the right tag.
             if (field.unescapedFromQuoted)
             {
                 const uint64_t offset = ownedArena.size();
@@ -463,8 +453,7 @@ namespace internal
 
 bool LooksLikeLogfmt(std::string_view sniffBuffer)
 {
-    // Callers cap sniffBuffer at PROBE_BYTES_BUDGET, so the
-    // cursor bound is sufficient.
+    // Callers cap sniffBuffer at PROBE_BYTES_BUDGET, so the cursor bound is sufficient.
     size_t cursor = 0;
     while (cursor < sniffBuffer.size())
     {

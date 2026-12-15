@@ -267,8 +267,7 @@ private:
     const CompiledPattern *mHeaderProbe = nullptr;
     Pcre2MatchDataPtr mMatchData;
     /**
-     * Match data is tied to mHeaderProbe and cannot be shared with
-     * the main pattern's match state.
+     * The match data belongs to mHeaderProbe and cannot be shared with the match state of the main pattern.
      */
     Pcre2MatchDataPtr mHeaderMatchData;
 };

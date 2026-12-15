@@ -30,8 +30,7 @@ std::error_code ErrnoCode(int err) noexcept
     return {err, std::generic_category()};
 }
 
-// MSVC deprecates plain fopen; the _wfopen_s overload is
-// what keeps Unicode filenames intact on Windows.
+/** MSVC deprecates plain fopen, and the _wfopen_s overload keeps Unicode file names intact on Windows. */
 std::FILE *OpenForWriteBinary(const std::filesystem::path &path)
 {
 #ifdef _WIN32
@@ -83,10 +82,10 @@ StreamIoStatus CaptureStreamIoStatus(std::FILE *file)
     return status;
 }
 
-// POSIX: a failed fwrite / fflush sets the stream error indicator
-// and errno to EPIPE. Windows WriteFile reports
-// ERROR_BROKEN_PIPE or ERROR_NO_DATA; the CRT usually also sets
-// errno to EPIPE.
+/**
+ * On POSIX, a failed fwrite or fflush sets the stream error indicator and errno to EPIPE. On Windows, WriteFile reports
+ * ERROR_BROKEN_PIPE or ERROR_NO_DATA, and the CRT usually sets errno to EPIPE as well.
+ */
 bool IsBrokenPipe(const StreamIoStatus &status)
 {
 #ifdef _WIN32
@@ -121,8 +120,7 @@ FileSink::~FileSink()
         (void)std::fclose(mFile);
         mFile = nullptr;
     }
-    // Best-effort: an error here just leaves the .tmp on disk,
-    // not worth propagating from a destructor.
+    // Best effort. An error here only leaves the .tmp file on disk, which is not worth propagating from a destructor.
     std::error_code ec;
     std::filesystem::remove(mTempPath, ec);
 }
@@ -148,12 +146,12 @@ void FileSink::Finish()
         return;
     }
     assert(mFile != nullptr && "FileSink::Finish needs a sink that has not failed");
-    // Check both: network shares and deferred-write filesystems
-    // only surface I/O errors at flush / close time.
+    // Check both, because network shares and file systems with deferred writes report I/O errors only at flush or close
+    // time.
     if (std::fflush(mFile) != 0)
     {
         const std::error_code code = ErrnoCode(errno);
-        // Already throwing; close is just to release the handle.
+        // Already throwing, so the close only releases the handle.
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cert-err33-c)
         (void)std::fclose(mFile);
         mFile = nullptr;
@@ -171,9 +169,8 @@ void FileSink::Finish()
     const std::error_code ec = internal::RenameRetryingWhileFileBusy(mTempPath, mDestination);
     if (ec)
     {
-        // Rename fails cross-device or when the destination is
-        // held open. Fall back to copy + remove for the cross-
-        // device case; anything else propagates as a throw.
+        // The rename fails across devices or when the destination is held open. Fall back to copy and remove for the
+        // cross-device case, and let anything else propagate as a throw.
         if (ec == std::errc::cross_device_link)
         {
             std::error_code copyEc;

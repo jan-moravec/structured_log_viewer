@@ -73,9 +73,8 @@ std::string_view HistogramBucketSizeLabel(HistogramBucketSize size) noexcept
     case HistogramBucketSize::OneDay:
         return "1 d"sv;
     }
-    // Unreachable given the closed enum. Assert in debug so a new
-    // rung without a label is caught by tests; release falls back
-    // to "?" rather than aborting the GUI paint.
+    // Unreachable, because the enum is closed. Assert in debug builds, so that tests catch a new rung without a label.
+    // A release build falls back to "?" and does not abort the paint.
     assert(false && "HistogramBucketSize rung is missing a label");
     return "?"sv;
 }
@@ -113,8 +112,8 @@ HistogramBucketSize TimeHistogram::AutoBucketSize(TimeStamp min, TimeStamp max, 
     {
         const auto size = static_cast<HistogramBucketSize>(rung);
         const auto widthUs = HistogramBucketWidth(size).count();
-        // +1 fencepost: [min, max] inclusive spans up to
-        // ceil((max-min)/width) + 1 buckets in the worst case.
+        // The +1 is a fencepost: the inclusive range [min, max] spans up to ceil((max - min) / width) + 1 buckets in
+        // the worst case.
         const int64_t bucketCount = (spanUs / widthUs) + 1;
         if (bucketCount <= visibleBucketBudget)
         {
@@ -160,8 +159,8 @@ void TimeHistogram::AddRow(TimeStamp ts, LogLevel level)
 
     if (bucketIdx < 0)
     {
-        // Out-of-order backfill: shift right and rebase the origin.
-        // Rare for append-only streams; O(N) in the bucket count.
+        // Out-of-order backfill: shift right and rebase the origin. It is rare for append-only streams, and O(N) in the
+        // bucket count.
         const auto shift = static_cast<size_t>(-bucketIdx);
         mBuckets.insert(mBuckets.begin(), shift, LevelBucket{});
         mOrigin = TimeStamp{std::chrono::microseconds{originUs + (bucketIdx * widthUs)}};

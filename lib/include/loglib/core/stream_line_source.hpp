@@ -8,7 +8,7 @@
  *
  * The line id of a row is a one-based number that AppendLine gives to each record, and it grows by one per record. A
  * record that spans several lines gets one id. An id counts the records appended so far, not physical lines, and
- * eviction does not renumber the records that remain.
+ * eviction does not renumber the records that remain. The header also holds the limits of the retention cap.
  *
  * This is part of the core module.
  */
@@ -26,6 +26,15 @@
 
 namespace loglib
 {
+
+/** @brief Default number of streamed lines kept before StreamLineSource::EvictBefore drops older lines. */
+inline constexpr size_t DEFAULT_RETENTION_LINES = 10'000;
+
+/** @brief Minimum number of streamed lines a retention cap may keep. */
+inline constexpr size_t MIN_RETENTION_LINES = 1'000;
+
+/** @brief Maximum number of streamed lines a retention cap may keep. */
+inline constexpr size_t MAX_RETENTION_LINES = 1'000'000;
 
 namespace internal
 {

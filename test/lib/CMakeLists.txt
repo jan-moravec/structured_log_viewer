@@ -27,7 +27,7 @@ add_executable(
     "src/test_detect_and_parse_stream.cpp"
     "src/test_batch_contract.cpp"
     "src/test_cell_formatting.cpp"
-    "src/test_column_projection.cpp"
+    "src/test_visible_column_indices.cpp"
     "src/test_column_key_id_cache.cpp"
     "src/test_column_type_health.cpp"
     "src/test_concurrent_reader.cpp"

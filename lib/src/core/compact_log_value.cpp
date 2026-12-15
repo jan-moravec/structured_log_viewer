@@ -121,8 +121,7 @@ LogValue CompactLogValue::ToLogValue(const LineSource *source, size_t lineId, Ke
             return LogValue{std::string{}};
         }
         const std::string_view bytes = source->ResolveOwned(payload, aux, lineId);
-        // Copy into std::string so the caller owns the bytes (stream
-        // arenas may be evicted later).
+        // Copy into a std::string so the caller owns the bytes, because stream arenas may be evicted later.
         return LogValue{std::string(bytes)};
     }
     case CompactTag::DictRef:

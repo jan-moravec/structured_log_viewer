@@ -1,5 +1,6 @@
 #include "highlight_rule_set.hpp"
 
+#include <loglib/config/column_layout.hpp>
 #include <loglib/query/filter_compile.hpp>
 
 #include <loglib/config/filter_expression.hpp>

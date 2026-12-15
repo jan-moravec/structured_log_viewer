@@ -5,7 +5,7 @@
 #include "loglib/input/internal/session_bundle_reader.hpp"
 #include "loglib/input/table_loader.hpp"
 #include "loglib/parse/format_detection.hpp"
-#include "loglib/parse/regex_templates.hpp"
+#include "loglib/parse/regex_template_catalog.hpp"
 
 #include <fmt/format.h>
 

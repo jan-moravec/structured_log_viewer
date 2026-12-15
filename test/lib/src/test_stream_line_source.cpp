@@ -2,7 +2,6 @@
 
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/internal/memory_stats.hpp>
-#include <loglib/core/line_source.hpp>
 #include <loglib/core/stream_line_source.hpp>
 
 #include <catch2/catch_all.hpp>

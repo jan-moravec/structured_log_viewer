@@ -15,6 +15,7 @@
 #include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
 

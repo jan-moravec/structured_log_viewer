@@ -1,5 +1,6 @@
 #pragma once
 
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <QDir>

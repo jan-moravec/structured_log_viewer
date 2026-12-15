@@ -14,53 +14,6 @@
 namespace loglib
 {
 
-std::optional<std::string_view> AsStringView(const LogValue &value)
-{
-    if (const auto *view = std::get_if<std::string_view>(&value))
-    {
-        return *view;
-    }
-    if (const auto *owned = std::get_if<std::string>(&value))
-    {
-        return std::string_view(*owned);
-    }
-    return std::nullopt;
-}
-
-std::optional<int64_t> AsEpochMicroseconds(const LogValue &value)
-{
-    // Slot acceptance set must stay in lockstep with
-    // TimeRangeRowPredicate: TimeStamp, int64_t, and uint64_t
-    // up to int64_t::max. Out-of-range uint64_t returns nullopt
-    // rather than wrapping.
-    return std::visit(
-        [](const auto &alt) -> std::optional<int64_t> {
-            using T = std::decay_t<decltype(alt)>;
-            if constexpr (std::is_same_v<T, TimeStamp>)
-            {
-                return alt.time_since_epoch().count();
-            }
-            else if constexpr (std::is_same_v<T, int64_t>)
-            {
-                return alt;
-            }
-            else if constexpr (std::is_same_v<T, uint64_t>)
-            {
-                if (alt <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
-                {
-                    return static_cast<int64_t>(alt);
-                }
-                return std::nullopt;
-            }
-            else
-            {
-                return std::nullopt;
-            }
-        },
-        value
-    );
-}
-
 namespace
 {
 
@@ -82,8 +35,7 @@ loglib::CompactLogValue MakeCompactFromVariant(LineSource &source, size_t lineId
             }
             else if constexpr (std::is_same_v<T, std::string_view>)
             {
-                // Slice when the view aliases stable bytes;
-                // otherwise promote to owned.
+                // Slice when the view points into stable bytes, otherwise promote to an owned string.
                 const std::span<const char> stable = source.StableBytes();
                 if (!stable.empty() && alt.data() >= stable.data() &&
                     alt.data() + alt.size() <= stable.data() + stable.size())
@@ -129,9 +81,10 @@ loglib::CompactLogValue MakeCompactFromVariant(LineSource &source, size_t lineId
 
 } // namespace
 
-// By-value sortedValues lets the parser cheaply move its scratch vector into the line; the body
-// only reads it, but a const-ref signature would force the hot parser path to keep ownership of an
-// already-spent buffer.
+/**
+ * The values are taken by value so the parser can move its scratch vector into the line. The body only reads them, but
+ * a const reference would make the parser keep a buffer it no longer needs.
+ */
 LogLine::LogLine(
     std::vector<std::pair<KeyId, LogValue>> sortedValues, // NOLINT(performance-unnecessary-value-param)
     LineSource &source,

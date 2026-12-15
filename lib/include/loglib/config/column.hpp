@@ -2,17 +2,14 @@
  * @brief Description of a table column as the user configured it.
  *
  * A Column names the log keys it shows, how its values are parsed and printed, and which type it has. The type decides
- * how the column is detected, sorted and filtered. The header also defines the default print and time parse formats.
- * Everything here is a plain value that can be saved to and loaded from JSON.
+ * how the column is detected, sorted and filtered. The header also defines the default print and time parse formats and
+ * the rules that pick a column type from a key name. A column is a plain value that can be saved to and loaded from
+ * JSON.
  *
  * This is part of the config module.
  */
 #pragma once
 
-#include "loglib/core/ascii_case.hpp"
-
-#include <algorithm>
-#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -152,17 +149,14 @@ inline constexpr const char *DEFAULT_PRINT_FORMAT = "{}";
  * timestamps while it parses. Both use this one rule, so they always agree. The bare name t is not on the list, because
  * it is too often something else, such as a thread or a tag.
  */
-[[nodiscard]] inline bool IsTimeKeyName(std::string_view key) noexcept
-{
-    static constexpr std::array<std::string_view, 6> NAMES = {
-        "timestamp",
-        "time",
-        "ts",
-        "@timestamp",
-        "datetime",
-        "created_at",
-    };
-    return std::ranges::any_of(NAMES, [key](std::string_view name) { return EqualsIgnoreCaseAscii(key, name); });
-}
+[[nodiscard]] bool IsTimeKeyName(std::string_view key) noexcept;
+
+/**
+ * @brief True if the key is a known name for a log level field, such as level or severity, ignoring case.
+ *
+ * Type detection only turns an enumeration into a Level column for such keys. The result is advisory: a false positive,
+ * such as a length column called l, is caught by the dictionary check of type detection.
+ */
+[[nodiscard]] bool IsLevelKeyName(std::string_view key) noexcept;
 
 } // namespace loglib

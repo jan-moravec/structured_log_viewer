@@ -1,8 +1,8 @@
 /**
  * @brief JSON field names for the theme types.
  *
- * This header tells the JSON library how to read and write each theme type. It is only included where themes are
- * serialized.
+ * This header tells the JSON library how to read and write each theme type. Only the files that serialize themes
+ * include it.
  *
  * This is part of the support module.
  */

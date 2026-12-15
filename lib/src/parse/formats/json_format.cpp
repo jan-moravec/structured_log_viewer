@@ -136,11 +136,10 @@ loglib::CompactLogValue ExtractStringValue(
     Value &value, bool sourceIsStable, const char *fileBegin, size_t fileSize, std::string &ownedArena
 )
 {
-    // The string_view fast path is only safe when simdjson iterates
-    // over the mmap; padded-scratch fallback views dangle on the next
-    // line. raw_json_token() / raw_json() source-aliasing is pinned
-    // to simdjson v4.6.3 — re-verify on bump (the [allocations]
-    // benchmark's fast-path fraction is the regression signal).
+    // The string_view fast path is safe only when simdjson iterates over the mapped file. The views of the padded
+    // scratch fallback dangle on the next line. The source aliasing of raw_json_token() and raw_json() is pinned to
+    // simdjson v4.6.3, so verify it again when the version changes. The fast-path fraction of the allocations benchmark
+    // is the regression signal.
     if (sourceIsStable)
     {
         const std::string_view rawToken(value.raw_json_token());
@@ -157,9 +156,8 @@ loglib::CompactLogValue ExtractStringValue(
     std::string_view stringValue;
     if (!value.get_string().get(stringValue))
     {
-        // Padded-scratch fallback: the view aliases the worker's
-        // scratch buffer, so MakeStringCompact falls through to the
-        // OwnedString arena path.
+        // Padded scratch fallback: the view points into the scratch buffer of the worker, so MakeStringCompact falls
+        // through to the OwnedString arena path.
         return MakeStringCompact(stringValue, fileBegin, fileSize, ownedArena);
     }
     return loglib::CompactLogValue::MakeMonostate();

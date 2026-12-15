@@ -110,9 +110,8 @@ KeyId KeyIndex::Find(std::string_view key) const
 
 std::string_view KeyIndex::KeyOf(KeyId id) const
 {
-    // Shared lock excludes GetOrInsert's emplace_back from racing with
-    // operator[]. The returned view remains valid after release because
-    // deque element addresses are stable across inserts.
+    // The shared lock keeps the emplace_back of GetOrInsert from racing with operator[]. The returned view stays valid
+    // after the lock is released, because deque element addresses are stable across inserts.
     const std::shared_lock<std::shared_mutex> lock(mImpl->reverseMutex);
     return mImpl->reverse[id];
 }
@@ -124,10 +123,9 @@ size_t KeyIndex::Size() const noexcept
 
 size_t KeyIndex::EstimatedMemoryBytes() const
 {
-    // Sum each shard map's bucket array and the reverse-table strings.
-    // The robin_map's per-entry overhead is approximated as 1.5x the key
-    // bytes — exact accounting would require touching the implementation
-    // detail, and this is only a benchmark signal.
+    // Sum the bucket array of each shard map and the strings of the reverse table. The per-entry overhead of the
+    // robin_map is approximated as 1.5 times the key bytes, because exact accounting would need its implementation
+    // details, and this is only a benchmark signal.
     size_t bytes = 0;
     for (const auto &shard : mImpl->shards)
     {
@@ -143,9 +141,8 @@ size_t KeyIndex::EstimatedMemoryBytes() const
     }
     {
         const std::shared_lock<std::shared_mutex> lock(mImpl->reverseMutex);
-        // std::deque typically uses fixed-size chunks; approximate by the
-        // string objects' size. The chunk-pointer map overhead is negligible
-        // relative to the strings themselves for any realistic key count.
+        // std::deque usually allocates fixed-size chunks, so approximate by the size of the string objects. The chunk
+        // pointer map is negligible next to the strings for any realistic key count.
         bytes += mImpl->reverse.size() * sizeof(std::string);
         for (const auto &s : mImpl->reverse)
         {

@@ -4,8 +4,8 @@
 #include "diagnostics.hpp"
 #include "text_util.hpp"
 
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
-#include <loglib/query/column_projection.hpp>
 #include <loglib/query/filter_compile.hpp>
 
 #include <algorithm>
@@ -299,7 +299,7 @@ std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
     }
     else
     {
-        session.visibleColumns = loglib::ColumnProjection(columns).Indices();
+        session.visibleColumns = loglib::VisibleColumnIndices(columns);
     }
 
     // The sort names its column by keys, so the written column order does not matter.

@@ -1,8 +1,8 @@
 /**
  * @brief JSON field names for regex templates.
  *
- * This header tells the JSON library how to read and write RegexTemplate. It is only included where templates are
- * serialized.
+ * This header tells the JSON library how to read and write RegexTemplate. Only the files that serialize templates
+ * include it.
  *
  * This is part of the parse module.
  */

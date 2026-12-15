@@ -341,8 +341,7 @@ RowBitset EvaluateExpressionBitset(
                 // Not.
                 if (node.child == nullptr)
                 {
-                    // See the visit path above: degenerate state,
-                    // accept every row for consistency.
+                    // See the visit path above. This is a degenerate state, and it accepts every row for consistency.
                     RowBitset all(rowCount);
                     all.FillTrue();
                     return all;

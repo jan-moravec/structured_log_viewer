@@ -65,12 +65,9 @@ TimestampFormatKind FastPathKind(std::string_view format)
     constexpr std::string_view ISO_SPACE{"%F %T"};
     constexpr std::string_view ISO_T_OFFSET{"%FT%T%Ez"};
     constexpr std::string_view ISO_SPACE_OFFSET{"%F %T%Ez"};
-    // Both %e (space-padded day) and %d (zero-padded day) are
-    // legitimate RFC 3164 spellings. RFC 3164 §4.1.2 mandates the
-    // space-padded shape, but many implementations (and stdlib
-    // strftime on Windows) emit the zero-padded shape, so the fast
-    // path handles both. The parser accepts either input verbatim so
-    // either format string routes to the same manual parser.
+    // Both %e (space-padded day) and %d (zero-padded day) are legitimate RFC 3164 spellings. RFC 3164 section 4.1.2
+    // mandates the space-padded shape, but many implementations, and strftime on Windows, write the zero-padded shape.
+    // The fast path handles both, so either format string routes to the same manual parser.
     constexpr std::string_view SYSLOG_E{"%b %e %H:%M:%S"};
     constexpr std::string_view SYSLOG_D{"%b %d %H:%M:%S"};
     if (format == ISO_T)
@@ -180,9 +177,8 @@ bool ParseIsoTimestamp(std::string_view sv, char dateTimeSep, IsoZoneSuffix zone
 
     size_t cursor = PREFIX_LEN;
     int64_t fractionalUs = 0;
-    // ISO 8601 permits both . and , as the decimal separator. Java
-    // Logback, log4j2, and SLF4J emit ,. Digits past microseconds are
-    // consumed and truncated, so nanosecond timestamps keep their instant.
+    // ISO 8601 permits both . and , as the decimal separator, and Java Logback, log4j2 and SLF4J write a comma. Digits
+    // past microseconds are consumed and truncated, so nanosecond timestamps keep their instant.
     if (cursor < sv.size() && (sv[cursor] == '.' || sv[cursor] == ','))
     {
         ++cursor;
@@ -247,8 +243,8 @@ bool ParseIsoTimestamp(std::string_view sv, char dateTimeSep, IsoZoneSuffix zone
                          ) +
                          std::chrono::microseconds{fractionalUs};
     out = TimeStamp{totalUs};
-    // Syntactically valid Y/M/D/H/M/S/fraction is success; the POSIX epoch
-    // and pre-1970 timestamps are valid outputs, not failures.
+    // A syntactically valid year, month, day, hour, minute, second and fraction is a success. The POSIX epoch and times
+    // before 1970 are valid outputs and not failures.
     return true;
 }
 
@@ -285,8 +281,9 @@ AssumedNowFields AssumedNow(std::chrono::system_clock::time_point referenceNow)
 }
 
 /**
- * Case-sensitive lookup for RFC 3164's English month abbreviations.
- * Returns 1-based month index (1..12) or 0 on miss.
+ * @brief Looks up an RFC 3164 English month abbreviation, case-sensitively.
+ *
+ * Returns the month number from 1 to 12, or 0 if the text is not a month.
  */
 unsigned MatchSyslogMonth(std::string_view sv) noexcept
 {
@@ -332,8 +329,8 @@ bool TryParseSyslogRfc3164Timestamp(
         return false;
     }
 
-    // Skip the optional second padding space (%e shape); accept
-    // both Aug  8 ... (space-padded) and Aug 08 ... (zero-padded).
+    // Skip the optional second padding space of the %e shape, so both "Aug  8 ..." (space-padded) and "Aug 08 ..."
+    // (zero-padded) are accepted.
     size_t cursor = 4;
     if (sv[cursor] == ' ')
     {
@@ -403,13 +400,10 @@ bool TryParseSyslogRfc3164Timestamp(
         return false;
     }
 
-    // Standard RFC 3164 year-injection heuristic: if the parsed
-    // month is later in the year than the wall-clock month, the log
-    // record is from the prior calendar year (Dec log viewed in Jan
-    // is the classic case). Falls apart for records older than 12
-    // months, which is an inherent limitation of the year-less
-    // header shape -- users with longer horizons should switch the
-    // sender to RFC 5424.
+    // The usual RFC 3164 heuristic for the missing year: if the parsed month is later in the year than the month of the
+    // wall clock, the record is from the previous calendar year. A December log viewed in January is the classic case.
+    // It fails for records older than twelve months, which is a limit of the header shape without a year. Users with
+    // longer horizons should switch the sender to RFC 5424.
     const AssumedNowFields now = AssumedNow(referenceNow);
     int year = now.year;
     if (month > now.month)
@@ -436,8 +430,9 @@ namespace
 {
 
 /**
- * Removes fraction digits past microseconds. date::from_stream stops at
- * microseconds and would read the digits left over as a UTC offset.
+ * @brief Removes fraction digits past microseconds.
+ *
+ * date::from_stream stops at microseconds and would read the digits left over as a UTC offset.
  */
 void DropExcessFractionDigits(std::string &text)
 {
@@ -529,14 +524,12 @@ bool ParseWithDate(std::string_view sv, const std::string &format, TimestampPars
     scratch.stream.clear();
     scratch.stream.str(scratch.str);
     out = TimeStamp{};
-    // Call date::from_stream directly rather than using
-    // scratch.stream >> date::parse(format, out). The latter expands inside
-    // date::parse to an unqualified from_stream(...) call, which becomes
-    // ambiguous in C++20+/libc++ where std::chrono::from_stream is also a
-    // viable overload for std::chrono::time_point<system_clock, microseconds>.
+    // Call date::from_stream directly and do not write scratch.stream >> date::parse(format, out). The latter expands
+    // inside date::parse to an unqualified from_stream call, which is ambiguous in C++20 with libc++, where
+    // std::chrono::from_stream is also a viable overload for std::chrono::time_point<system_clock, microseconds>.
     date::from_stream(scratch.stream, format.c_str(), out);
-    // The POSIX epoch and pre-1970 timestamps are valid outputs, so only the
-    // stream state decides. Unconsumed input means the format did not match.
+    // The POSIX epoch and times before 1970 are valid outputs, so only the stream state decides. Unconsumed input means
+    // that the format did not match.
     return !scratch.stream.fail() && scratch.stream.peek() == std::istringstream::traits_type::eof();
 }
 

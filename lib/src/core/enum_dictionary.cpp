@@ -7,8 +7,7 @@
 namespace loglib
 {
 
-// MSVC's std::deque default ctor can theoretically throw; noexcept is
-// the contract our storage relies on.
+// The default constructor of std::deque in MSVC can theoretically throw, and our storage relies on noexcept.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 EnumDictionary::EnumDictionary(uint16_t cap) noexcept
     : mCap(std::clamp<uint16_t>(cap, 1, MAX_ENUM_VALUES))
@@ -36,9 +35,8 @@ EnumValueId EnumDictionary::Insert(std::string_view bytes)
         return INVALID_ENUM_VALUE_ID;
     }
     const auto id = static_cast<EnumValueId>(mValues.size());
-    // Append first so the bytes have a stable address, then key the index
-    // against a view over them. Strong exception guarantee: roll back the
-    // append on index-insert failure.
+    // Append first so the bytes have a stable address, then key the index against a view over them. If the index insert
+    // fails, roll back the append, which gives the strong exception guarantee.
     mValues.emplace_back(bytes);
     try
     {
@@ -87,8 +85,8 @@ const EnumDictionary *EnumDictionaryRegistry::Find(KeyId key) const noexcept
 
 EnumDictionary &EnumDictionaryRegistry::GetOrInsert(KeyId key, uint16_t cap)
 {
-    // mIndex covers canonicals + aliases so an alias key returns the
-    // canonical's dictionary instead of clobbering the alias mapping.
+    // mIndex covers canonical names and aliases, so an alias key returns the dictionary of its canonical name and does
+    // not overwrite the alias mapping.
     if (auto it = mIndex.find(key); it != mIndex.end())
     {
         return *it->second;

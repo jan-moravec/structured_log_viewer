@@ -25,17 +25,14 @@ namespace
 {
 
 /**
- * Peek chunk size. Small enough to keep memory footprint tight
- * while draining the probe budget; large enough that the syscall
- * overhead vanishes next to WaitForBytes.
+ * The size of one peek chunk. It is small enough to keep the memory footprint tight while the probe budget drains, and
+ * large enough that the system call overhead vanishes next to WaitForBytes.
  */
 constexpr std::size_t PEEK_CHUNK_BYTES = 4096;
 
 /**
- * How long the peek loop parks in WaitForBytes between
- * non-productive Read calls. Matches the streaming loop's
- * STREAMING_BATCH_FLUSH_INTERVAL so the adapter is
- * indistinguishable from a normal parser in profile traces.
+ * How long the peek loop parks in WaitForBytes between Read calls that brought nothing. It matches
+ * STREAMING_BATCH_FLUSH_INTERVAL of the streaming loop, so the adapter looks like a normal parser in profile traces.
  */
 constexpr auto PEEK_WAIT_INTERVAL = std::chrono::milliseconds(100);
 
@@ -51,10 +48,9 @@ std::string DrainPeek(
     peek.reserve(peekBudget);
     std::vector<char> chunk(PEEK_CHUNK_BYTES);
     const bool enforceDeadline = peekTimeout > std::chrono::milliseconds::zero();
-    // The deadline starts with the first byte, not with the peek:
-    // a network listener is typically started well before its
-    // senders connect, and an idle listener carries no format
-    // evidence. Until data arrives, wait for stop or close only.
+    // The deadline starts with the first byte and not with the peek. A network listener is typically started well
+    // before its senders connect, and an idle listener carries no format evidence. Until data arrives, wait for stop or
+    // close only.
     std::optional<std::chrono::steady_clock::time_point> deadline;
     while (peek.size() < peekBudget && !stopToken.StopRequested())
     {
@@ -67,14 +63,10 @@ std::string DrainPeek(
                 deadline = std::chrono::steady_clock::now() + peekTimeout;
             }
             peek.append(chunk.data(), got);
-            // Early exit: DetectFormat only returns a
-            // value when a probe actually claimed the buffer. Once
-            // it commits, reading further bytes cannot reverse the
-            // verdict, so hand off to the resolved parser without
-            // waiting for the peek to fill or the deadline to
-            // elapse. Gate on "there is at least one newline" so
-            // we don't run detection on partial first lines that
-            // JSON/logfmt would rightly reject.
+            // Early exit: DetectFormat returns a value only when a probe actually claimed the buffer. Once it commits,
+            // reading more bytes cannot reverse the verdict, so hand off to the resolved parser without waiting for the
+            // peek to fill or the deadline to elapse. Require at least one newline, so that detection does not run on a
+            // partial first line that JSON or logfmt would rightly reject.
             if (peek.contains('\n') && DetectFormat(peek, catalog).has_value())
             {
                 break;
@@ -92,11 +84,9 @@ std::string DrainPeek(
             {
                 break;
             }
-            // Clamp WaitForBytes at whatever's left of the
-            // deadline so we don't overshoot by up to
-            // PEEK_WAIT_INTERVAL. duration_cast truncates
-            // toward zero; guard against a zero-duration park
-            // by breaking out instead.
+            // Clamp WaitForBytes to what is left of the deadline, so that it does not overshoot by up to
+            // PEEK_WAIT_INTERVAL. duration_cast truncates toward zero, so break out and do not park for a zero
+            // duration.
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - now);
             const auto waitFor = std::min(remaining, PEEK_WAIT_INTERVAL);
             if (waitFor <= std::chrono::milliseconds::zero())

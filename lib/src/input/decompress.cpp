@@ -17,8 +17,8 @@
 #include <utility>
 #include <vector>
 
-// Codec headers. Linked PRIVATE to loglib; keep their types confined
-// to this TU (do not surface them from the public header).
+// The codec headers are linked privately to loglib. Keep their types in this file and do not surface them from the
+// public header.
 #include <bzlib.h>
 #include <lzma.h>
 #include <zlib.h>
@@ -35,8 +35,7 @@ namespace
 constexpr std::size_t INPUT_BLOCK_SIZE = 1024 * 1024;
 constexpr std::size_t OUTPUT_BLOCK_SIZE = 4 * 1024 * 1024;
 
-// Bytes read for the codec probe. Matches the widest supported
-// magic (.xz is 6 bytes).
+/** @brief Bytes read for the codec probe. It matches the widest supported magic, the 6 bytes of .xz. */
 constexpr std::size_t MAGIC_MAX_BYTES = 6;
 
 // Extension-independent codec signatures.
@@ -460,8 +459,8 @@ void DecodeBzip2(
 
 // --- xz / lzma ---------------------------------------------------------
 
-// Use liblzma's multi-threaded decoder; single-block streams fall
-// back to one worker.
+/** @brief Decodes xz with the multi-threaded decoder of liblzma, which uses one worker for a stream of a single block.
+ */
 void DecodeXz(
     std::ifstream &in,
     Output &out,
@@ -487,8 +486,8 @@ void DecodeXz(
     // Bound cancellation latency while liblzma is idle.
     constexpr std::uint32_t XZ_MT_POLL_WINDOW_MS = 100;
     mt.timeout = XZ_MT_POLL_WINDOW_MS;
-    // Hard cap: never fail with LZMA_MEMLIMIT_ERROR. Any file the
-    // ST decoder accepts must still open here.
+    // A hard cap that never fails with LZMA_MEMLIMIT_ERROR, because any file the single-threaded decoder accepts must
+    // still open here.
     mt.memlimit_stop = UINT64_MAX;
     // Limit threading memory to 25% of RAM, or 512 MiB if unknown.
     constexpr std::uint64_t XZ_MEMLIMIT_FALLBACK_MIB = 512;
@@ -664,8 +663,7 @@ void DecodeZstd(
     }
     if (lastResult != 0)
     {
-        // Non-zero result at EOF -> truncated input (last frame
-        // not fully consumed).
+        // A non-zero result at EOF means truncated input, because the last frame was not fully consumed.
         throw FormatError(
             fmt::format(
                 "Unexpected EOF in zstd stream '{}' at input byte {}", internal::PathToUtf8(sourcePath), consumed
@@ -682,7 +680,7 @@ namespace internal
 InputInfo InspectInput(const std::filesystem::path &input)
 {
     std::error_code ec;
-    // MSVC's <filesystem> flag-cast trips clang-analyzer's enum-cast check.
+    // The flag cast in MSVC <filesystem> trips the enum cast check of the clang analyzer.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     if (!std::filesystem::exists(input, ec) || ec)
     {
@@ -752,9 +750,8 @@ void DecompressInto(
 DecompressedFile::Codec DecompressedFile::SniffCodec(const std::filesystem::path &input) noexcept
 {
     std::error_code ec;
-    // Empty / missing / directory / unreadable -> None. file_size
-    // sets ec for all three failure cases.
-    // MSVC's <filesystem> flag-cast trips clang-analyzer's enum-cast check.
+    // An empty, missing, directory or unreadable input gives None. file_size sets ec for all three failure cases.
+    // The flag cast in MSVC <filesystem> trips the enum cast check of the clang analyzer.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     const auto size = std::filesystem::file_size(input, ec);
     if (ec || size == 0)

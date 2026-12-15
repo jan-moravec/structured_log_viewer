@@ -119,4 +119,29 @@ private:
  */
 [[nodiscard]] std::optional<size_t> FirstTimeColumnIndex(const ColumnLayout &layout);
 
+/**
+ * @brief Finds the first column whose keys include all of the given keys. Sorting, filters and highlight rules all use
+ * it, so they find columns the same way.
+ *
+ * It returns the index of that column, or nullopt if no column matches and for an empty list of keys.
+ */
+[[nodiscard]] std::optional<size_t> FindColumnByKeys(
+    const std::vector<std::string> &keys, const std::vector<Column> &columns
+) noexcept;
+
+/**
+ * @brief The indices of the visible columns, in display order.
+ *
+ * Only Column::visible matters. Hidden columns stay in the layout and are left out of the result. If all columns are
+ * hidden, the result is empty. Exporters and views use it to decide what to show or write.
+ *
+ * A row that lacks a key is not handled here. CSV and Markdown output still write the column, with an empty cell. JSON
+ * Lines output leaves out keys that the row does not have, and with includeAllFieldsForJson it writes every field the
+ * row has.
+ */
+[[nodiscard]] std::vector<std::size_t> VisibleColumnIndices(std::span<const Column> columns);
+
+/** @brief The indices of the visible columns of a layout, in display order. */
+[[nodiscard]] std::vector<std::size_t> VisibleColumnIndices(const ColumnLayout &layout);
+
 } // namespace loglib

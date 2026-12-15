@@ -1,9 +1,9 @@
 /**
  * @brief Turns filter and highlight rules into row predicates.
  *
- * A condition names its column by log keys. These functions find the column for those keys, check a filter for
- * problems, and compile a condition or a whole filter expression against a table into a predicate that tests one row.
- * Filters and highlight rules use the same code, so both bind to columns the same way.
+ * A condition names its column by log keys. These functions find the column for those keys with FindColumnByKeys, check
+ * a filter for problems, and compile a condition or a whole filter expression against a table into a predicate that
+ * tests one row. Filters and highlight rules use the same code, so both bind to columns the same way.
  *
  * This is part of the query module.
  */
@@ -11,10 +11,8 @@
 
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/filter_expression.hpp"
-#include "loglib/config/log_configuration.hpp"
 #include "loglib/query/row_filter.hpp"
 
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,16 +21,6 @@ namespace loglib
 {
 
 class LogTable;
-
-/**
- * @brief Finds the first column whose keys include all of the given keys. Filters and highlight rules both use it, so
- * they find columns the same way.
- *
- * It returns the index of that column, or nullopt if no column matches and for an empty list of keys.
- */
-[[nodiscard]] std::optional<size_t> FindColumnByKeys(
-    const std::vector<std::string> &keys, const std::vector<Column> &columns
-) noexcept;
 
 /**
  * @brief Builds the row predicate for one condition, which finds its column in the table.

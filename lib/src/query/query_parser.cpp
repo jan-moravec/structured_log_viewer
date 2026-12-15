@@ -105,11 +105,7 @@ private:
     /**
      * or_expr := and_expr ( 'OR' and_expr )*
      *
-     * The four ParseOr / ParseAnd / ParseNot / ParseAtom
-     * members form a mutually-recursive descent parser; the
-     * misc-no-recursion suppression is here (and on the three
-     * members below) rather than at the parser entry point so the
-     * grammar shape stays obvious.
+     * ParseOr, ParseAnd, ParseNot and ParseAtom form a mutually recursive descent parser.
      */
     // NOLINTNEXTLINE(misc-no-recursion)
     [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseOr()
@@ -143,7 +139,8 @@ private:
 
     /**
      * and_expr := not_expr ( ('AND' | epsilon) not_expr )*
-     * Implicit-AND fires when the next token can start a new atom.
+     *
+     * An implicit AND applies when the next token can start a new atom.
      */
     // NOLINTNEXTLINE(misc-no-recursion)
     [[nodiscard]] std::expected<FilterExpression, ValidationError> ParseAnd()
@@ -171,8 +168,8 @@ private:
                 children.push_back(std::move(*next));
                 continue;
             }
-            // Implicit-AND: only if the next token can start an atom.
-            // Terminators () ] , End OR) close the chain.
+            // An implicit AND applies only if the next token can start an atom. The terminators ( ) ] , End and OR
+            // close the chain.
             switch (mLookahead.kind)
             {
             case TokenKind::Ident:
@@ -383,9 +380,8 @@ private:
             return FinishInLeaf(std::move(rule));
         case TokenKind::KwNot:
         {
-            // Sugar for column NOT IN [...] -> NOT (column IN [...]).
-            // Requires IN immediately after NOT; anything else is a
-            // parse error so NOT at the leaf position stays unambiguous.
+            // Sugar for column NOT IN [...], which means NOT (column IN [...]). IN must follow NOT immediately.
+            // Anything else is a parse error, so that NOT at the leaf position stays unambiguous.
             if (auto ok = Advance(); !ok.has_value())
             {
                 return std::unexpected(ok.error());
@@ -500,8 +496,7 @@ private:
         FilterCondition rule, const Token &opTok
     )
     {
-        // col {>,>=,<,<=} <ISO timestamp | number>. Type picked
-        // from the literal shape.
+        // col {>, >=, <, <=} followed by an ISO timestamp or a number. The type follows from the shape of the literal.
         std::string valueText;
         if (mLookahead.kind == TokenKind::Number || mLookahead.kind == TokenKind::Ident ||
             mLookahead.kind == TokenKind::Quoted)
@@ -598,9 +593,8 @@ private:
         {
             return std::unexpected(ok.error());
         }
-        // Two shapes: [a, b, c] (Enumeration/Boolean list) or
-        // [min..max] (Numeric/Time range). Peek for .. to
-        // pick between them.
+        // Two shapes: [a, b, c] is a list for Enumeration or Boolean, and [min..max] is a range for Numeric or Time.
+        // Peek for .. to choose.
         if (mLookahead.kind == TokenKind::DotDot)
         {
             // [..max]
@@ -690,8 +684,7 @@ private:
             return std::unexpected(ok.error());
         }
 
-        // Type inference: if either bound parses as ISO timestamp,
-        // the whole range is Time; otherwise Numeric.
+        // Type inference: if either bound parses as an ISO timestamp, the whole range is Time. Otherwise it is Numeric.
         std::optional<std::int64_t> tsMin;
         std::optional<std::int64_t> tsMax;
         std::optional<double> numMin;
@@ -725,16 +718,12 @@ private:
             err.message = "range upper bound must be a number or ISO timestamp";
             return std::unexpected(err);
         }
-        // Both diagnostics below fire only when secondTok was
-        // successfully classified (its parsed value populated
-        // tsMax / numMax), so its offset is always available.
-        // value_or keeps clang-tidy's bugprone-unchecked-optional
-        // -access analysis happy without adding a branch clang can
-        // constant-fold away.
+        // Both diagnostics below fire only when secondTok was classified successfully, which filled tsMax or numMax, so
+        // its offset is always available. value_or keeps bugprone-unchecked-optional-access of clang-tidy quiet without
+        // a branch that clang could fold away.
         const auto secondOffset = secondTok.has_value() ? secondTok->offset : std::size_t{0};
-        // Reject mixed-type bounds up-front. Otherwise the "Time or
-        // Number" branch below picks Time and silently drops the
-        // numeric bound (a hidden half-open range).
+        // Reject bounds of mixed types up front. Otherwise the Time or Number branch below picks Time and silently
+        // drops the numeric bound, which would be a hidden half-open range.
         if ((tsMin.has_value() && numMax.has_value()) || (numMin.has_value() && tsMax.has_value()))
         {
             ValidationError err;
@@ -742,8 +731,8 @@ private:
             err.message = "range bounds must both be numeric or both be ISO timestamps";
             return std::unexpected(err);
         }
-        // Reject inverted ranges: they can never accept a row, and
-        // "Parsed OK" + empty table gives no cue.
+        // Reject inverted ranges. They can never accept a row, and a successful parse with an empty table gives no
+        // hint.
         const bool invertedTime = tsMin.has_value() && tsMax.has_value() && *tsMin > *tsMax;
         const bool invertedNumber = numMin.has_value() && numMax.has_value() && *numMin > *numMax;
         if (invertedTime || invertedNumber)
@@ -775,9 +764,8 @@ private:
         FilterCondition rule, const Token &firstTok
     )
     {
-        // All-boolean list ([true, false]) is the printer's wire
-        // form for a BooleanCondition; detect that so the round-trip
-        // preserves the kind. Mixed lists stay Enumeration.
+        // A list of only booleans ([true, false]) is the written form of a BooleanCondition. Detect it, so that the
+        // round trip keeps the kind. Mixed lists stay Enumeration.
         const auto isBoolKind = [](TokenKind k) { return k == TokenKind::True || k == TokenKind::False; };
         bool allBool = isBoolKind(firstTok.kind);
         std::vector<std::string> values{firstTok.text};

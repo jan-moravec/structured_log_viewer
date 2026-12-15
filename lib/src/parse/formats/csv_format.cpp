@@ -340,8 +340,7 @@ namespace internal
 
 bool LooksLikeCsv(std::string_view sniffBuffer)
 {
-    // Callers cap sniffBuffer at PROBE_BYTES_BUDGET, so the
-    // cursor bounds are sufficient.
+    // Callers cap sniffBuffer at PROBE_BYTES_BUDGET, so the cursor bounds are sufficient.
     std::string scratch;
     size_t cursor = 0;
 
@@ -419,13 +418,10 @@ void internal::ParseCsvFile(FileLineSource &source, ParseSink &sink, const Parse
     const size_t fileSize = bytes.size();
     const char *fileEnd = (fileBegin != nullptr) ? fileBegin + fileSize : nullptr;
 
-    // Eagerly find and parse the header. Outputs:
-    //  * columnKeys -- shared column -> KeyId table for the decoders.
-    //  * headerLineOffset -- exact byte offset the decoder uses to skip
-    //    the header (handles the case where leading blanks push the
-    //    header past batch 0).
-    //  * headerParseFailed -- short-circuits the data pipeline so a
-    //    bad header surfaces one error, not one per row.
+    // Find and parse the header eagerly. The outputs are columnKeys, the shared column to KeyId table for the decoders,
+    // headerLineOffset, the exact byte offset the decoder uses to skip the header even when leading blank lines push it
+    // past batch 0, and headerParseFailed, which short-circuits the data pipeline so that a bad header gives one error
+    // and not one per row.
     std::vector<KeyId> columnKeys;
     std::optional<uint64_t> headerLineOffset;
     size_t headerLineNumber = 0;

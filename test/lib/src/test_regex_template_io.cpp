@@ -1,4 +1,5 @@
 #include <loglib/core/error.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <catch2/catch_all.hpp>

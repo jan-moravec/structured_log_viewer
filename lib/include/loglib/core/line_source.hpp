@@ -3,8 +3,7 @@
  *
  * A LogLine stores offsets and lengths rather than text, so it needs something that can turn them back into bytes.
  * LineSource is that link. FileLineSource serves bytes from a memory-mapped file and StreamLineSource serves them from
- * lines held in memory, which lets the rest of the library treat a static file and a live stream the same way. The
- * header also holds the retention limits for streamed lines.
+ * lines held in memory, which lets the rest of the library treat a static file and a live stream the same way.
  *
  * A row's line id means something different for each source, and the row's source pointer tells which one applies. For
  * a FileLineSource it is the zero-based physical line of the first line of the record. For a StreamLineSource it is a
@@ -27,15 +26,6 @@ namespace loglib
 {
 
 class EnumDictionaryRegistry;
-
-/** @brief Default number of streamed lines kept before StreamLineSource::EvictBefore drops older lines. */
-inline constexpr size_t DEFAULT_RETENTION_LINES = 10'000;
-
-/** @brief Minimum number of streamed lines a retention cap may keep. */
-inline constexpr size_t MIN_RETENTION_LINES = 1'000;
-
-/** @brief Maximum number of streamed lines a retention cap may keep. */
-inline constexpr size_t MAX_RETENTION_LINES = 1'000'000;
 
 /**
  * @brief Owns the bytes behind log lines and turns offsets and lengths back into text.
