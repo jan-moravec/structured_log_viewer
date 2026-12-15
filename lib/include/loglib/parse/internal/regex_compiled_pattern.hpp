@@ -80,10 +80,9 @@ public:
             return false;
         }
 
-        // JIT is a hot-path optimisation; failure here is
-        // non-fatal — matching falls back to the interpreted engine
-        // (correct but slower). Recorded so unit tests can assert
-        // JIT was actually used in CI.
+        // JIT is an optimisation of the hot path, and a failure here is not fatal: matching falls back to the
+        // interpreted engine, which is correct but slower. The result is recorded so that unit tests can assert that
+        // JIT was used in CI.
         const int jitRc = pcre2_jit_compile(mCode.get(), PCRE2_JIT_COMPLETE);
         mJitCompiled = (jitRc == 0);
 
@@ -92,9 +91,8 @@ public:
         mUtf =
             pcre2_pattern_info(mCode.get(), PCRE2_INFO_ALLOPTIONS, &allOptions) == 0 && (allOptions & PCRE2_UTF) != 0;
 
-        // Match context shared read-only across workers; carries
-        // the match/depth limits so a malicious pattern can't burn
-        // CPU for seconds on a single line.
+        // The match context is shared read-only across workers. It carries the match and depth limits, so that a
+        // malicious pattern cannot burn CPU for seconds on a single line.
         pcre2_match_context *ctxRaw = pcre2_match_context_create(/*gcontext*/ nullptr);
         if (ctxRaw == nullptr)
         {
@@ -194,11 +192,9 @@ private:
         uint32_t entrySize = 0;
         pcre2_pattern_info(mCode.get(), PCRE2_INFO_NAMEENTRYSIZE, &entrySize);
         PCRE2_SPTR table = nullptr;
-        // pcre2_pattern_info takes a void * out-parameter; going
-        // straight from PCRE2_SPTR * (a two-level pointer) is a
-        // multi-level implicit conversion. Route via void * so
-        // clang-tidy's bugprone-multi-level-implicit-pointer-conversion
-        // stays quiet without changing the ABI-level call.
+        // pcre2_pattern_info takes a void pointer out-parameter, and going straight from a PCRE2_SPTR pointer, which
+        // has two levels, is a multi-level implicit conversion. Route it via a void pointer, so that
+        // bugprone-multi-level-implicit-pointer-conversion stays quiet without changing the call at the ABI level.
         pcre2_pattern_info(mCode.get(), PCRE2_INFO_NAMETABLE, static_cast<void *>(&table));
         if (table == nullptr || entrySize < 3)
         {
@@ -218,13 +214,10 @@ private:
             mSchema.groupIndices.push_back(groupIndex);
         }
 
-        // Re-sort into pattern-source order. PCRE2 gives us the
-        // name table sorted alphabetically by name; sorting by
-        // group index here is what makes columns follow the
-        // order the user wrote (see PatternSchema
-        // doc). groupNames and groupIndices are parallel
-        // arrays, so we permute them together via an index vector
-        // — cheap, once at compile time.
+        // Sort again into the order of the pattern source. PCRE2 gives the name table sorted alphabetically by name,
+        // and sorting by group index is what makes the columns follow the order the user wrote (see PatternSchema).
+        // groupNames and groupIndices are parallel arrays, so they are permuted together through an index vector. It is
+        // cheap, once at compile time.
         std::vector<size_t> order(mSchema.groupIndices.size());
         std::iota(order.begin(), order.end(), 0U);
         std::sort(order.begin(), order.end(), [this](size_t lhs, size_t rhs) {
