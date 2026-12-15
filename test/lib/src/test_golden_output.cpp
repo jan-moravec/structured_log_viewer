@@ -7,6 +7,7 @@
 #include "golden_dump.hpp"
 
 #include <loglib/parse/parse.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <catch2/catch_all.hpp>

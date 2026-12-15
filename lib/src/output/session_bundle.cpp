@@ -1,5 +1,5 @@
-#include "loglib/config/session_bundle_format.hpp"
 #include "loglib/output/session_bundle.hpp"
+#include "loglib/config/session_bundle_format.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/file_busy_retry.hpp"

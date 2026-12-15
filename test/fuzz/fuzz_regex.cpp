@@ -4,6 +4,7 @@
 #include "fuzz_common.hpp"
 
 #include "loglib/config/source_descriptor.hpp"
+#include "loglib/parse/regex_template_catalog.hpp"
 #include "loglib/parse/regex_templates.hpp"
 #include <loglib/parse/parse.hpp>
 

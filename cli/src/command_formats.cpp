@@ -6,6 +6,7 @@
 #include "text_table.hpp"
 #include "text_util.hpp"
 
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
 

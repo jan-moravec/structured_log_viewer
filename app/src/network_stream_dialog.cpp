@@ -3,6 +3,7 @@
 #include "regex_template_registry.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <QCheckBox>

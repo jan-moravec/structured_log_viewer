@@ -11,6 +11,7 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_line_debug.hpp>

@@ -23,6 +23,7 @@ add_library(
     src/core/log_data.cpp
     src/core/log_level.cpp
     src/core/log_line.cpp
+    src/core/log_value.cpp
     src/core/path_key.cpp
     src/core/row_batch.cpp
     src/core/stable_byte_arena.cpp
@@ -90,9 +91,11 @@ add_library(
     src/query/filter_compile.cpp
     src/query/log_string_matcher.cpp
     src/query/query_format.cpp
+    src/query/query_lexer.cpp
     src/query/query_parser.cpp
     src/query/row_compare.cpp
     src/query/row_filter.cpp
+    src/query/row_filter_cost.cpp
     src/query/row_filter_evaluation.cpp
     src/query/row_ordering.cpp
     src/query/time_histogram.cpp
@@ -100,7 +103,7 @@ add_library(
     src/output/exports/export_sink.cpp
     src/output/exports/row_exporter.cpp
     src/output/normalized_json_row.cpp
-    src/output/session_bundle_writer.cpp
+    src/output/session_bundle.cpp
     # support
     src/support/theme.cpp
     src/support/tzdata_search.cpp
@@ -164,6 +167,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/parse/parse_sink.hpp
     include/loglib/parse/parser_options.hpp
     include/loglib/parse/regex_pattern_checks.hpp
+    include/loglib/parse/regex_template_catalog.hpp
     include/loglib/parse/regex_templates.hpp
     # table
     include/loglib/table/column_type_health.hpp
@@ -241,7 +245,7 @@ target_link_libraries(
     # utf8proc decodes UTF-8 and classifies whitespace for the string matchers. Only query/log_string_matcher.cpp
     # includes it.
     # zlib, bzip2, liblzma and zstd back DecompressedFile, which reads the four codecs transparently. The codec headers
-    # are included by input/decompress.cpp. zstd is also included by output/session_bundle_writer.cpp, which compresses
+    # are included by input/decompress.cpp. zstd is also included by output/session_bundle.cpp, which compresses
     # session bundles. No codec type appears in a public header.
     PRIVATE
         $<BUILD_INTERFACE:project_warnings>

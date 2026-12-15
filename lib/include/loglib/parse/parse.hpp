@@ -17,7 +17,7 @@
 #include "loglib/config/format_spec.hpp"
 #include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/parser_options.hpp"
-#include "loglib/parse/regex_templates.hpp"
+#include "loglib/parse/regex_template_catalog.hpp"
 
 #include <chrono>
 #include <cstddef>

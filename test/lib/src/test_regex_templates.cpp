@@ -7,6 +7,7 @@
 #include <loglib/parse/internal/embedded_regex_templates.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_line_debug.hpp>

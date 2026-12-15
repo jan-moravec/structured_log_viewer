@@ -4,6 +4,7 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_line_debug.hpp>

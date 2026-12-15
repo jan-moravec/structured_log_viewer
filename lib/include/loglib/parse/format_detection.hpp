@@ -12,7 +12,7 @@
 #pragma once
 
 #include "loglib/config/format_spec.hpp"
-#include "loglib/parse/regex_templates.hpp"
+#include "loglib/parse/regex_template_catalog.hpp"
 
 #include <cstddef>
 #include <filesystem>
