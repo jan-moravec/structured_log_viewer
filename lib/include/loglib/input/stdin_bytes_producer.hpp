@@ -49,9 +49,6 @@ struct StdinBytesProducerTestAccess;
 class StdinBytesProducer final : public BytesProducer
 {
 public:
-    /** @brief The default size of one read, 64 KiB, the same as the default read size of TailingBytesProducer. */
-    static constexpr std::size_t DEFAULT_READ_CHUNK_BYTES = 64UZ * 1024UZ;
-
     /** @brief Settings, mostly for tests. */
     struct Options
     {

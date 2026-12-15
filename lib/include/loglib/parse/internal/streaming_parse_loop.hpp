@@ -46,12 +46,6 @@ constexpr auto STREAMING_BATCH_FLUSH_INTERVAL = std::chrono::milliseconds(100);
 constexpr auto STREAMING_PENDING_RECORD_MAX_AGE = std::chrono::milliseconds(500);
 
 /**
- * @brief The size of one read from the producer. It equals the read-back chunk of TailingBytesProducer and is small
- * enough for a read to return promptly.
- */
-constexpr size_t STREAMING_READ_BUFFER_SIZE = 64 * 1024;
-
-/**
  * @brief The body of RunStreamingParseLoop, after the sink was started. It may throw.
  *
  * nextLineNumber is the line counter. The caller reads it after a throw, to say how far the run got. declaredKeys are
@@ -74,7 +68,7 @@ void RunStreamingParseLoopBody(
     StreamRecordWriter writer(source, sink.Keys(), options, coalescer, declaredKeys);
     StreamLineCutter cutter(std::move(readAhead), options.maxLineBytes, StripsBom<Decoder>());
     const StopToken stopToken = options.stopToken;
-    std::vector<char> readBuffer(STREAMING_READ_BUFFER_SIZE);
+    std::vector<char> readBuffer(DEFAULT_READ_CHUNK_BYTES);
 
     // Reused per line; the open record takes them when the line starts a record.
     std::vector<CompactLogValue> compactValues;
