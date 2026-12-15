@@ -1,4 +1,5 @@
 
+#include "common.hpp"
 #include "table_from_data.hpp"
 
 #include <loglib/config/column_layout.hpp>
@@ -896,7 +897,6 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
 
     const ScopedTempDir dir;
     const auto destination = dir.FilePath("cancel_target.jsonl");
-    const std::filesystem::path tempPath = destination.string() + ".tmp";
 
     loglib::StopSource stopSource;
     stopSource.RequestStop();
@@ -917,7 +917,7 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
         REQUIRE(threw);
     }
     REQUIRE_FALSE(std::filesystem::exists(destination));
-    REQUIRE_FALSE(std::filesystem::exists(tempPath));
+    REQUIRE_FALSE(HasTempSiblings(destination));
 }
 
 TEST_CASE(
@@ -1041,18 +1041,17 @@ TEST_CASE("exports: FileSink atomically renames the temp file on Finish", "[expo
 {
     const ScopedTempDir dir;
     const auto destination = dir.FilePath("atomic.txt");
-    const std::filesystem::path tempPath = destination.string() + ".tmp";
 
     {
         loglib::FileSink sink(destination);
-        REQUIRE(std::filesystem::exists(tempPath));
+        REQUIRE(HasTempSiblings(destination));
         REQUIRE_FALSE(std::filesystem::exists(destination));
         sink.Write(std::string_view("hello world\n"));
         sink.Finish();
         REQUIRE(sink.Finished());
     }
     REQUIRE(std::filesystem::exists(destination));
-    REQUIRE_FALSE(std::filesystem::exists(tempPath));
+    REQUIRE_FALSE(HasTempSiblings(destination));
     REQUIRE(ReadFile(destination) == std::string("hello world\n"));
 }
 

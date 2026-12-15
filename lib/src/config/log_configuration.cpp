@@ -1,15 +1,14 @@
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/config/internal/log_configuration_glaze_meta.hpp"
 #include "loglib/core/error.hpp"
-#include "loglib/core/internal/file_busy_retry.hpp"
 #include "loglib/core/internal/glaze_options.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
+#include "loglib/core/internal/temp_file.hpp"
 
 #include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -20,14 +19,6 @@
 
 namespace loglib
 {
-
-namespace
-{
-
-/** @brief How long SaveConfiguration retries the rename while the destination is busy. */
-constexpr std::chrono::milliseconds SAVE_BUSY_TIMEOUT{1000};
-
-} // namespace
 
 LogConfiguration LoadConfiguration(const std::filesystem::path &path)
 {
@@ -90,41 +81,9 @@ void SaveConfiguration(const LogConfiguration &configuration, const std::filesys
 
     // The text goes to a temporary file that is renamed over the destination, so a crash or a full disk never leaves a
     // truncated file behind.
-    std::filesystem::path tempPath = path;
-    tempPath += ".tmp";
-    {
-        std::ofstream file(tempPath);
-        if (!file.is_open())
-        {
-            throw IoError("Failed to open file '" + internal::PathToUtf8(tempPath) + "'.");
-        }
-        file << json;
-        file.flush();
-        if (!file.good())
-        {
-            std::error_code cleanupEc;
-            std::filesystem::remove(tempPath, cleanupEc);
-            throw IoError("Failed to write file '" + internal::PathToUtf8(tempPath) + "'.");
-        }
-        // Closing explicitly reports failures that only show at close, for example on network shares. The destructor
-        // would hide them.
-        file.close();
-        if (!file.good())
-        {
-            std::error_code cleanupEc;
-            std::filesystem::remove(tempPath, cleanupEc);
-            throw IoError("Failed to close file '" + internal::PathToUtf8(tempPath) + "'.");
-        }
-    }
-    const std::error_code ec = internal::RenameRetryingWhileFileBusy(tempPath, path, SAVE_BUSY_TIMEOUT);
-    if (ec)
-    {
-        std::error_code cleanupEc;
-        std::filesystem::remove(tempPath, cleanupEc);
-        throw IoError(
-            "Failed to rename '" + internal::PathToUtf8(tempPath) + "' to '" + internal::PathToUtf8(path) + "'", ec
-        );
-    }
+    internal::TempFile file(path);
+    file.Write(json);
+    file.ReplaceDestination(path);
 }
 
 } // namespace loglib

@@ -962,11 +962,13 @@ private slots:
         }
         QVERIFY(QFileInfo::exists(orphanPath));
 
-        // Leftover `.json.tmp` (atomic-write crash). Same uuid-
-        // stem requirement applies to `*.json.tmp` as to `*.json`.
-        const QString staleTempPath =
-            QDir(sessionsDir.path())
-                .filePath(QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".json.tmp"));
+        // Leftover `.json.<unique>.tmp` (atomic-write crash). Same uuid-
+        // stem requirement applies to `*.json.<unique>.tmp` as to `*.json`.
+        const QString staleTempPath = QDir(sessionsDir.path())
+                                          .filePath(
+                                              QUuid::createUuid().toString(QUuid::WithoutBraces) +
+                                              QStringLiteral(".json.0123456789abcdef0123456789abcdef00000000.tmp")
+                                          );
         {
             QFile staleTemp(staleTempPath);
             QVERIFY(staleTemp.open(QIODevice::WriteOnly));
@@ -978,7 +980,7 @@ private slots:
 
         QVERIFY2(QFileInfo::exists(keptPath), "indexed entries must survive cleanup");
         QVERIFY2(!QFileInfo::exists(orphanPath), "orphan JSON must be removed");
-        QVERIFY2(!QFileInfo::exists(staleTempPath), "stale .json.tmp must be removed");
+        QVERIFY2(!QFileInfo::exists(staleTempPath), "stale .json.<unique>.tmp must be removed");
     }
 
     // The orphan sweeper must NOT delete files whose stem isn't a
@@ -1009,8 +1011,10 @@ private slots:
         }
         QVERIFY(QFileInfo::exists(foreignPath));
 
-        // Symmetric check for `.json.tmp` stems.
-        const QString foreignTempPath = QDir(sessionsDir.path()).filePath(QStringLiteral("scratch.json.tmp"));
+        // Symmetric check for `.json.<unique>.tmp` stems.
+        const QString foreignTempPath =
+            QDir(sessionsDir.path())
+                .filePath(QStringLiteral("scratch.json.0123456789abcdef0123456789abcdef00000000.tmp"));
         {
             QFile foreignTemp(foreignTempPath);
             QVERIFY(foreignTemp.open(QIODevice::WriteOnly));
@@ -1021,7 +1025,7 @@ private slots:
         (void)manager.CleanupOrphanFiles();
 
         QVERIFY2(QFileInfo::exists(foreignPath), "non-uuid `notes.json` must survive cleanup");
-        QVERIFY2(QFileInfo::exists(foreignTempPath), "non-uuid `scratch.json.tmp` must survive cleanup");
+        QVERIFY2(QFileInfo::exists(foreignTempPath), "non-uuid `scratch.json.<unique>.tmp` must survive cleanup");
         QVERIFY2(QFileInfo::exists(manager.PathForUuid(seedUuid)), "indexed entry must still be present");
     }
 

@@ -920,8 +920,8 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
             known.insert(entry.uuid);
         }
 
-        // `*.json` plus `*.json.tmp` from a crash mid atomic-Save.
-        jsonFiles = mSessionsDir.entryList({QStringLiteral("*.json"), QStringLiteral("*.json.tmp")}, QDir::Files);
+        // `*.json` plus `*.json.<unique>.tmp` from a crash mid atomic-Save.
+        jsonFiles = mSessionsDir.entryList({QStringLiteral("*.json"), QStringLiteral("*.json.*.tmp")}, QDir::Files);
     }
     catch (const std::exception &e)
     {
@@ -929,7 +929,8 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
         return report;
     }
 
-    static const QString TMP_SUFFIX = QStringLiteral(".json.tmp");
+    static const QString TMP_SUFFIX = QStringLiteral(".tmp");
+    static const QString TMP_INFIX = QStringLiteral(".json.");
     static const QString JSON_SUFFIX = QStringLiteral(".json");
     for (const QString &fileName : jsonFiles)
     {
@@ -942,11 +943,11 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
             break;
         }
         // Classify by suffix; `completeBaseName` would collapse
-        // `<uuid>.json.tmp` to `<uuid>.json` and misclassify it.
+        // `<uuid>.json.<unique>.tmp` to `<uuid>.json.<unique>` and misclassify it.
         QString stem;
         if (fileName.endsWith(TMP_SUFFIX))
         {
-            stem = fileName.left(fileName.size() - TMP_SUFFIX.size());
+            stem = fileName.left(fileName.indexOf(TMP_INFIX));
         }
         else if (fileName.endsWith(JSON_SUFFIX))
         {

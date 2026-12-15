@@ -1,3 +1,5 @@
+#include "common.hpp"
+
 #include <loglib/output/exports/export_sink.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -66,13 +68,6 @@ public:
 private:
     std::filesystem::path mPath;
 };
-
-std::filesystem::path TempSibling(const std::filesystem::path &path)
-{
-    auto temp = path;
-    temp += ".tmp";
-    return temp;
-}
 
 std::FILE *OpenBinaryWrite(const std::filesystem::path &path)
 {
@@ -252,7 +247,6 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][s
 {
     const ScopedTempDir dir;
     const auto path = dir.FilePath("out.bin");
-    const auto tempPath = TempSibling(path);
     const std::string_view payload("a\0b\n", 4);
 
     {
@@ -270,7 +264,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][s
     }
 
     REQUIRE(ReadBinary(path) == std::string(payload) + "!");
-    REQUIRE_FALSE(std::filesystem::exists(tempPath));
+    REQUIRE_FALSE(HasTempSiblings(path));
 
     const auto abandoned = dir.FilePath("abandoned.bin");
     {
@@ -282,7 +276,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][s
         REQUIRE(std::fclose(file) == 0);
     }
     REQUIRE(std::filesystem::exists(abandoned));
-    REQUIRE_FALSE(std::filesystem::exists(TempSibling(abandoned)));
+    REQUIRE_FALSE(HasTempSiblings(abandoned));
 }
 
 TEST_CASE("StreamSink closed read end throws BrokenPipe", "[exports][stream_sink]")
