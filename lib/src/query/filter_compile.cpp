@@ -24,29 +24,6 @@
 namespace loglib
 {
 
-std::optional<std::size_t> FindColumnByKeys(
-    const std::vector<std::string> &keys, const std::vector<loglib::Column> &columns
-) noexcept
-{
-    if (keys.empty())
-    {
-        return std::nullopt;
-    }
-    // Subset match: every rule key must appear in the column's keys.
-    for (std::size_t i = 0; i < columns.size(); ++i)
-    {
-        const auto &columnKeys = columns[i].keys;
-        const bool allPresent = std::ranges::all_of(keys, [&columnKeys](const std::string &k) {
-            return std::ranges::find(columnKeys, k) != columnKeys.end();
-        });
-        if (allPresent)
-        {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-
 namespace
 {
 

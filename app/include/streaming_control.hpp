@@ -1,6 +1,6 @@
 #pragma once
 
-#include <loglib/core/line_source.hpp>
+#include <loglib/core/stream_line_source.hpp>
 
 #include <cstddef>
 

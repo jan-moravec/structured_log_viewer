@@ -31,7 +31,7 @@ On Windows, keep `tbb12.dll` from `<prefix>/bin` on `PATH` or next to the execut
 
 ## Module map
 
-The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only modules below it in this picture, and the list in `scripts/check-loglib-internal-includes.py` says exactly which. The support module is the exception to the picture: it holds Qt-free helpers that the desktop program and `slp` both need, they are not about logs, and no other module uses them. They live in loglib so that both programs link one library, which is cheaper than a second target, install component and package for three small files.
+The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only modules below it in this picture, and the list in `scripts/check-loglib-internal-includes.py` says exactly which. The support module is the exception to the picture: it holds Qt-free helpers for the two programs that are not about logs, and no other module uses them. The user paths and the time zone data search serve both the desktop program and `slp`. `Theme` serves the desktop program and lives here so that tested library code reads and writes its file format. They live in loglib, which is cheaper than a second target, install component and package for three small files.
 
 ```text
      support      input            output
@@ -55,7 +55,7 @@ The library is one static target, `loglib`. Its files sit in nine module folders
 | table   | Holding rows and working out column types    | `log_table`, `column_type_inference`, `column_type_health`                                                                                                                                   |
 | query   | Finding, ordering and summarizing rows       | `row_filter`, `filter_compile`, `query_parser`, `query_format`, `row_ordering`, `time_histogram`                                                                                             |
 | output  | Writing rows to files and streams            | `exports/*`, `session_bundle`                                                                                                                                                                |
-| support | Helpers both programs share, not about logs  | `theme`, `user_paths`, `tzdata_search`                                                                                                                                                       |
+| support | Qt-free helpers for the programs, not logs   | `theme`, `user_paths`, `tzdata_search`                                                                                                                                                       |
 
 Rules that `scripts/check-loglib-internal-includes.py` enforces in pre-commit and CI:
 
@@ -75,7 +75,7 @@ The input module gets logs into the program. Its producers and file helpers need
 1. **Deliver.** `parse/internal/batch_coalescer.hpp` groups lines into `core/row_batch.hpp` batches and hands them to a `parse/parse_sink.hpp`.
 1. **Fill the table.** The sink passes each batch to `table/log_table.hpp`, which appends it. `input/table_loader.hpp` has the sink that `slp` and LoadFile use (TableSink) and ParseIntoTable, which adds a source to a table and parses it. `table/internal/column_type_inference.hpp` (internal) decides column types and turns columns with few distinct values into enumerations, and LogTable fixes time columns after the fact when a column becomes a time column.
 1. **Filter and sort.** Rules from `config/filter_expression.hpp`, or text parsed by `query/query_parser.hpp`, are compiled by `query/filter_compile.hpp` and run by `query/row_filter.hpp`. `query/row_ordering.hpp` orders the rows, and builds the ranks it needs itself.
-1. **Write out.** `query/column_projection.hpp` picks the visible columns, `ExportRows` in `output/exports/row_exporter.hpp` writes the rows of an `ExportRequest` to a sink from `output/exports/export_sink.hpp`, and `output/session_bundle.hpp` saves a whole session.
+1. **Write out.** `VisibleColumnIndices` in `config/column_layout.hpp` picks the visible columns, `ExportRows` in `output/exports/row_exporter.hpp` writes the rows of an `ExportRequest` to a sink from `output/exports/export_sink.hpp`, and `output/session_bundle.hpp` saves a whole session.
 
 ## Data flow and threads
 

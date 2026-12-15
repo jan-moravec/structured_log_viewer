@@ -277,4 +277,46 @@ std::optional<size_t> FirstTimeColumnIndex(const ColumnLayout &layout)
     return std::nullopt;
 }
 
+std::optional<std::size_t> FindColumnByKeys(
+    const std::vector<std::string> &keys, const std::vector<Column> &columns
+) noexcept
+{
+    if (keys.empty())
+    {
+        return std::nullopt;
+    }
+    // Every key of the rule must appear in the keys of the column.
+    for (std::size_t i = 0; i < columns.size(); ++i)
+    {
+        const auto &columnKeys = columns[i].keys;
+        const bool allPresent = std::ranges::all_of(keys, [&columnKeys](const std::string &k) {
+            return std::ranges::find(columnKeys, k) != columnKeys.end();
+        });
+        if (allPresent)
+        {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<std::size_t> VisibleColumnIndices(std::span<const Column> columns)
+{
+    std::vector<std::size_t> indices;
+    indices.reserve(columns.size());
+    for (std::size_t i = 0; i < columns.size(); ++i)
+    {
+        if (columns[i].visible)
+        {
+            indices.push_back(i);
+        }
+    }
+    return indices;
+}
+
+std::vector<std::size_t> VisibleColumnIndices(const ColumnLayout &layout)
+{
+    return VisibleColumnIndices(std::span<const Column>(layout.Columns()));
+}
+
 } // namespace loglib

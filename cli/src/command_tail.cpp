@@ -9,10 +9,10 @@
 #include "session_config.hpp"
 #include "text_util.hpp"
 
+#include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
-#include <loglib/core/line_source.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>

@@ -31,6 +31,7 @@ add_library(
     src/core/version.cpp
     src/core/worker_threads.cpp
     # config
+    src/config/column.cpp
     src/config/column_layout.cpp
     src/config/format_spec.cpp
     src/config/log_configuration.cpp
@@ -84,7 +85,6 @@ add_library(
     src/table/log_table.cpp
     src/table/timestamp_backfill.cpp
     # query
-    src/query/column_projection.cpp
     src/query/filter_compile.cpp
     src/query/log_string_matcher.cpp
     src/query/query_format.cpp
@@ -169,7 +169,6 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/table/column_type_health.hpp
     include/loglib/table/log_table.hpp
     # query
-    include/loglib/query/column_projection.hpp
     include/loglib/query/filter_compile.hpp
     include/loglib/query/query_format.hpp
     include/loglib/query/query_parser.hpp

@@ -29,6 +29,7 @@
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/column.hpp>
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -52,7 +53,6 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
-#include <loglib/query/column_projection.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/support/theme.hpp>
 #include <loglib/support/tzdata_search.hpp>
@@ -5407,7 +5407,7 @@ void MainWindow::ExportFilteredRows()
     }
     else
     {
-        visibleColumns = loglib::ColumnProjection(columnLayout).Indices();
+        visibleColumns = loglib::VisibleColumnIndices(columnLayout);
     }
 
     auto request = std::make_unique<loglib::ExportRequest>();

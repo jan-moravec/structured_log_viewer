@@ -2,6 +2,7 @@
 #include "table_fixture.hpp"
 #include "table_from_data.hpp"
 
+#include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>

@@ -13,7 +13,6 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/query/column_projection.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_line_debug.hpp>
@@ -29,11 +28,11 @@
 
 using loglib::Column;
 using loglib::ColumnLayout;
-using loglib::ColumnProjection;
 using loglib::ColumnType;
 using loglib::ExportFormat;
 using loglib::ExportRequest;
 using loglib::LogConfiguration;
+using loglib::VisibleColumnIndices;
 
 namespace
 {
@@ -122,10 +121,7 @@ TEST_CASE("column_projection: all visible columns stay in display order", "[colu
     config.columns.push_back(MakeColumn("B", "b"));
     config.columns.push_back(MakeColumn("C", "c"));
 
-    const ColumnProjection projection(config.columns);
-    REQUIRE(projection.Size() == 3);
-    REQUIRE_FALSE(projection.Empty());
-    REQUIRE(projection.Indices() == std::vector<std::size_t>{0, 1, 2});
+    REQUIRE(VisibleColumnIndices(config.columns) == std::vector<std::size_t>{0, 1, 2});
 }
 
 TEST_CASE("column_projection: mixed hidden columns are omitted", "[column_projection]")
@@ -135,23 +131,20 @@ TEST_CASE("column_projection: mixed hidden columns are omitted", "[column_projec
     config.columns.push_back(MakeColumn("B", "b", false));
     config.columns.push_back(MakeColumn("C", "c", true));
 
-    const ColumnProjection fromConfig(config.columns);
-    REQUIRE(fromConfig.Indices() == std::vector<std::size_t>{0, 2});
+    const std::vector<std::size_t> fromVector = VisibleColumnIndices(config.columns);
+    REQUIRE(fromVector == std::vector<std::size_t>{0, 2});
 
-    const ColumnProjection fromSpan(std::span<const Column>(config.columns));
-    REQUIRE(fromSpan.Indices() == fromConfig.Indices());
+    const std::vector<std::size_t> fromSpan = VisibleColumnIndices(std::span<const Column>(config.columns));
+    REQUIRE(fromSpan == fromVector);
 }
 
-TEST_CASE("column_projection: all hidden yields an empty projection", "[column_projection]")
+TEST_CASE("column_projection: all hidden yields no indices", "[column_projection]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", false));
     config.columns.push_back(MakeColumn("B", "b", false));
 
-    const ColumnProjection projection(config.columns);
-    REQUIRE(projection.Empty());
-    REQUIRE(projection.Size() == 0);
-    REQUIRE(projection.Indices().empty());
+    REQUIRE(VisibleColumnIndices(config.columns).empty());
 }
 
 TEST_CASE("column_projection: reorder then project follows display order", "[column_projection]")
@@ -163,13 +156,13 @@ TEST_CASE("column_projection: reorder then project follows display order", "[col
 
     ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    REQUIRE(ColumnProjection(manager).Indices() == std::vector<std::size_t>{0, 2});
+    REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0, 2});
 
     manager.MoveColumn(2, 0);
     REQUIRE(manager.Columns()[0].header == "C");
     REQUIRE(manager.Columns()[1].header == "A");
     REQUIRE(manager.Columns()[2].header == "B");
-    REQUIRE(ColumnProjection(manager).Indices() == std::vector<std::size_t>{0, 1});
+    REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0, 1});
 }
 
 TEST_CASE("column_projection: SetColumnVisible is the hide/show source", "[column_projection]")
@@ -181,23 +174,23 @@ TEST_CASE("column_projection: SetColumnVisible is the hide/show source", "[colum
     ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
     manager.SetColumnVisible(1, false);
-    REQUIRE(ColumnProjection(manager).Indices() == std::vector<std::size_t>{0});
+    REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0});
 
     manager.SetColumnVisible(1, true);
-    REQUIRE(ColumnProjection(manager).Indices() == std::vector<std::size_t>{0, 1});
+    REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0, 1});
 }
 
 TEST_CASE("column_projection: missing keys stay as empty CSV/Markdown cells", "[column_projection][exports]")
 {
     const auto table = BuildSparseTable();
-    const ColumnProjection projection(table.Layout());
-    REQUIRE(projection.Indices() == std::vector<std::size_t>{0, 1, 2});
+    const std::vector<std::size_t> visible = VisibleColumnIndices(table.Layout());
+    REQUIRE(visible == std::vector<std::size_t>{0, 1, 2});
 
-    const std::string csv = ExportFormatBytes(table, ExportFormat::Csv, projection.Indices(), false);
+    const std::string csv = ExportFormatBytes(table, ExportFormat::Csv, visible, false);
     REQUIRE(csv.starts_with("A,B,C\n"));
     REQUIRE(csv.contains("\nx,,z\n"));
 
-    const std::string markdown = ExportFormatBytes(table, ExportFormat::Markdown, projection.Indices(), false);
+    const std::string markdown = ExportFormatBytes(table, ExportFormat::Markdown, visible, false);
     REQUIRE(markdown.contains("| A | B | C |"));
     REQUIRE(markdown.contains("| x |  | z |"));
 }
@@ -205,14 +198,14 @@ TEST_CASE("column_projection: missing keys stay as empty CSV/Markdown cells", "[
 TEST_CASE("column_projection: missing keys are omitted from JSON Lines", "[column_projection][exports]")
 {
     const auto table = BuildSparseTable();
-    const ColumnProjection projection(table.Layout());
+    const std::vector<std::size_t> visible = VisibleColumnIndices(table.Layout());
 
-    const std::string jsonAll = ExportFormatBytes(table, ExportFormat::JsonLines, projection.Indices(), true);
+    const std::string jsonAll = ExportFormatBytes(table, ExportFormat::JsonLines, visible, true);
     REQUIRE(jsonAll.contains("\"a\":\"x\""));
     REQUIRE(jsonAll.contains("\"c\":\"z\""));
     REQUIRE_FALSE(jsonAll.contains("\"b\""));
 
-    const std::string jsonProjected = ExportFormatBytes(table, ExportFormat::JsonLines, projection.Indices(), false);
+    const std::string jsonProjected = ExportFormatBytes(table, ExportFormat::JsonLines, visible, false);
     REQUIRE(jsonProjected.contains("\"a\":\"x\""));
     REQUIRE(jsonProjected.contains("\"c\":\"z\""));
     REQUIRE_FALSE(jsonProjected.contains("\"b\""));

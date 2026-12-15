@@ -5,7 +5,7 @@
 #include "version.hpp"
 
 #include <loglib/config/session_bundle_format.hpp>
-#include <loglib/core/line_source.hpp>
+#include <loglib/core/stream_line_source.hpp>
 #include <loglib/core/version.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/support/user_paths.hpp>
