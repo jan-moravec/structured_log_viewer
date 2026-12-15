@@ -2,8 +2,8 @@
  * @brief JSON field names, enum spellings and the document shape of a configuration file.
  *
  * This header tells the JSON library how to read and write each config type, and defines the document that a
- * configuration file and the metadata line of a session bundle hold. It is only included where the configuration is
- * serialized, so the public headers stay free of the JSON library.
+ * configuration file and the metadata line of a session bundle hold. Only the files that serialize the configuration
+ * include it, so the public headers stay free of the JSON library.
  *
  * This is part of the config module.
  */

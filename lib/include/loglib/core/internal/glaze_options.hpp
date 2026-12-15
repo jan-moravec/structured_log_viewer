@@ -1,5 +1,5 @@
 /**
- * @brief Glaze read and write options shared by every JSON file the library reads or writes.
+ * @brief Glaze read and write options shared by all the JSON files the library reads and writes.
  *
  * Configuration, regex template, theme and session bundle files are written with indentation so people can read them.
  * Every reader rejects unknown keys. A key that is missing keeps the default of its member, except in configuration

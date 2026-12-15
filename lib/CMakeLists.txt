@@ -30,13 +30,11 @@ add_library(
     src/core/stream_line_source.cpp
     src/core/version.cpp
     src/core/worker_threads.cpp
-    src/clang_tidy_stubs/glaze_options.cpp
     # config
     src/config/column_layout.cpp
     src/config/format_spec.cpp
     src/config/log_configuration.cpp
     src/config/session_bundle_format.cpp
-    src/clang_tidy_stubs/log_configuration_glaze_meta.cpp
     # time
     src/time/time_input.cpp
     src/time/time_zone_context.cpp
@@ -76,7 +74,6 @@ add_library(
     src/parse/static_parser_pipeline.cpp
     src/parse/stream_line_cutter.cpp
     src/parse/stream_record_writer.cpp
-    src/clang_tidy_stubs/regex_template_glaze_meta.cpp
     ${REGEX_TEMPLATES_EMBEDDED_SRC}
     # table
     src/table/column_key_id_cache.cpp
@@ -108,7 +105,6 @@ add_library(
     src/support/theme.cpp
     src/support/tzdata_search.cpp
     src/support/user_paths.cpp
-    src/clang_tidy_stubs/theme_glaze_meta.cpp
 )
 
 # Supported v1 headers, grouped by module. This file set is the machine-readable public API: CMake install and export

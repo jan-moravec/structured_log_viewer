@@ -26,7 +26,8 @@ std::optional<std::string_view> AsStringView(const LogValue &value)
 
 std::optional<int64_t> AsEpochMicroseconds(const LogValue &value)
 {
-    // The accepted alternatives must stay in step with TimeRangeRowPredicate: TimeStamp, int64_t, and uint64_t up to the largest int64_t. A larger uint64_t gives nullopt instead of wrapping.
+    // The accepted alternatives must stay in step with TimeRangeRowPredicate: TimeStamp, int64_t, and uint64_t up to
+    // the largest int64_t. A larger uint64_t gives nullopt instead of wrapping.
     return std::visit(
         [](const auto &alt) -> std::optional<int64_t> {
             using T = std::decay_t<decltype(alt)>;

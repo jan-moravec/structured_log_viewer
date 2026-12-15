@@ -2,8 +2,8 @@
  * @brief The built-in and user regex templates, in the order format detection tries them.
  *
  * A RegexTemplateCatalog is an immutable list of templates in probe order: the built-in ones, then the user's. The
- * built-in templates ship inside the library. Format detection takes a catalog as an argument, so two parts of a program
- * can detect with different template sets at the same time.
+ * built-in templates ship inside the library. Format detection takes a catalog as an argument, so two parts of a
+ * program can detect with different template sets at the same time.
  *
  * A catalog is a value. Copies are cheap and share their compiled patterns, and every function on it is safe to call
  * from any thread.

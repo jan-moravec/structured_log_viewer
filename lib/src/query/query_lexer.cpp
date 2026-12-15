@@ -21,7 +21,8 @@ namespace loglib::internal::query
 namespace
 {
 
-// The constants below name the digit positions, ranges and scale factors of ISO 8601 timestamps, so the parsing code reads without bare numbers.
+// The constants below name the digit positions, ranges and scale factors of ISO 8601 timestamps, so the parsing code
+// reads without bare numbers.
 
 /** @brief The length of a date written as YYYY-MM-DD, and the positions of its digits and separators. */
 constexpr std::size_t ISO_DATE_LEN = 10;
@@ -212,7 +213,8 @@ std::expected<Token, ValidationError> Lexer::Next()
         tok.kind = TokenKind::KwNot;
         return tok;
     }
-    // A number literal may start with a sign followed by a digit, so ranges like [-1..1] parse. The ISO 8601 shape takes precedence, so 2024-01-02T00:00:00Z is not split at the dash.
+    // A number literal may start with a sign followed by a digit, so ranges like [-1..1] parse. The ISO 8601 shape
+    // takes precedence, so 2024-01-02T00:00:00Z is not split at the dash.
     if ((std::isdigit(static_cast<unsigned char>(ch)) != 0) ||
         ((ch == '+' || ch == '-') && mPos + 1 < mInput.size() &&
          std::isdigit(static_cast<unsigned char>(mInput[mPos + 1])) != 0))
@@ -423,9 +425,8 @@ std::optional<Token> Lexer::TryLexIsoTimestamp()
                 else if (tzCh == '+' || tzCh == '-')
                 {
                     ++cursor;
-                    while (
-                        cursor < mInput.size() &&
-                        (mInput[cursor] == ':' || (std::isdigit(static_cast<unsigned char>(mInput[cursor])) != 0)))
+                    while (cursor < mInput.size() &&
+                           (mInput[cursor] == ':' || (std::isdigit(static_cast<unsigned char>(mInput[cursor])) != 0)))
                     {
                         ++cursor;
                     }
@@ -507,9 +508,7 @@ std::expected<Token, ValidationError> Lexer::LexIdent()
     tok.text = std::string(mInput.substr(start, mPos - start));
     // Keywords match in any letter case.
     std::string lower = tok.text;
-    std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (lower == "and")
     {
         tok.kind = TokenKind::KwAnd;
@@ -547,7 +546,8 @@ std::optional<double> ParseDouble(std::string_view text)
     {
         return std::nullopt;
     }
-    // strtod accepts leading whitespace, hexadecimal prefixes and the text before an embedded null. None of them is a number in the query grammar.
+    // strtod accepts leading whitespace, hexadecimal prefixes and the text before an embedded null. None of them is a
+    // number in the query grammar.
     const auto firstChar = static_cast<unsigned char>(text.front());
     if (std::isspace(firstChar) != 0)
     {
@@ -668,7 +668,8 @@ std::optional<std::int64_t> ParseIsoTimestamp(std::string_view text, const TimeZ
             second = *s;
             cursor += 2;
         }
-        // Accept the ISO end of day (24:00:00) and the leap second (:60), which both roll over below. Reject anything past 24:00:00, so that 24:00:00.5 does not become 00:00:00.5 of the next day.
+        // Accept the ISO end of day (24:00:00) and the leap second (:60), which both roll over below. Reject anything
+        // past 24:00:00, so that 24:00:00.5 does not become 00:00:00.5 of the next day.
         if (hour > HOUR_MAX_INCLUSIVE || minute > MINUTE_MAX_INCLUSIVE || second > SECOND_MAX_INCLUSIVE ||
             (hour == HOUR_MAX_INCLUSIVE && (minute != 0 || second != 0)))
         {
