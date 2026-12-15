@@ -27,15 +27,6 @@ BufferingSink::BufferingSink(std::unique_ptr<FileLineSource> source)
 {
 }
 
-void BufferingSink::OnStarted()
-{
-    mLines.clear();
-    mLineOffsets.clear();
-    mMultiLineSpans.clear();
-    mErrors.clear();
-    mFinished = false;
-}
-
 void BufferingSink::OnBatch(RowBatch batch)
 {
     // Avoid reserve(size + n): some STL implementations take it as exact and make this quadratic. insert grows

@@ -226,8 +226,6 @@ void RunStreamingParseLoop(
     std::span<const KeyId> declaredKeys = {}
 )
 {
-    sink.OnStarted();
-
     BatchCoalescer coalescer(sink, sink.Keys(), STREAMING_BATCH_FLUSH_LINES, STREAMING_BATCH_FLUSH_INTERVAL);
     coalescer.AddSeenKeys(declaredKeys);
     size_t nextLineNumber = 1;

@@ -263,8 +263,6 @@ void RunStaticParserPipeline(
     std::span<const KeyId> declaredKeys = {}
 )
 {
-    sink.OnStarted();
-
     BatchCoalescer coalescer(sink, sink.Keys(), STATIC_BATCH_FLUSH_LINES, STATIC_BATCH_FLUSH_INTERVAL);
     coalescer.AddSeenKeys(declaredKeys);
     size_t nextLineNumber = 1;

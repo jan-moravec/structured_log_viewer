@@ -230,7 +230,7 @@ Multi-tab windows are documented in [`doc/session-tabs.md`](doc/session-tabs.md)
 | **Cancellation**      | `ParserOptions::stopToken` only — cooperatively checked when the file is cut into batches and at flushes in the delivery stage.       | Both `ParserOptions::stopToken` (checked between lines / batches) **and** `BytesProducer::Stop()` (releases I/O parked in `Read` / `WaitForBytes`). Either one alone cannot unblock a worker parked on I/O.          |
 | **Eviction**          | Not used: a file keeps its mapping for its whole life.                                                                                | `LogTable::EvictPrefixRows` calls `StreamLineSource::EvictBefore` on the FIFO-evicted prefix once per `AppendBatch`.                                                                                                 |
 
-Both drivers funnel through `BatchCoalescer`, which re-asserts ordering, announces each new key once in `newKeys` (the decoding workers and the streaming loop record the keys they meet, so the order is the order of first appearance in the input), and emits `OnStarted` / `OnBatch(RowBatch)` / `OnFinished(cancelled)` to whichever sink is wired in.
+Both drivers funnel through `BatchCoalescer`, which re-asserts ordering, announces each new key once in `newKeys` (the decoding workers and the streaming loop record the keys they meet, so the order is the order of first appearance in the input), and emits `OnBatch(RowBatch)` / `OnFinished(cancelled)` to whichever sink is wired in.
 
 Both drivers share the same **multi-line record** contract:
 

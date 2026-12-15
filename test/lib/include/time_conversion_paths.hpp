@@ -71,11 +71,6 @@ public:
         return mInner.Keys();
     }
 
-    void OnStarted() override
-    {
-        mInner.OnStarted();
-    }
-
     void OnBatch(loglib::RowBatch batch) override
     {
         mInner.OnBatch(std::move(batch));

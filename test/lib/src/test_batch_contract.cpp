@@ -44,18 +44,13 @@ using namespace loglib::internal;
 namespace
 {
 
-/** Keeps every batch of a parse, in order, with the number of OnStarted and OnFinished calls. */
+/** Keeps every batch of a parse, in order, with the number of OnFinished calls. */
 class RecordingSink final : public ParseSink
 {
 public:
     KeyIndex &Keys() override
     {
         return mKeys;
-    }
-
-    void OnStarted() override
-    {
-        ++started;
     }
 
     void OnBatch(RowBatch batch) override
@@ -110,7 +105,6 @@ public:
     std::unique_ptr<BytesProducer> streamProducer;
     std::unique_ptr<StreamLineSource> streamSource;
     std::vector<RowBatch> batches;
-    int started = 0;
     int finished = 0;
     bool wasCancelled = false;
 
@@ -294,10 +288,6 @@ public:
     KeyIndex &Keys() override
     {
         return mTable->Keys();
-    }
-
-    void OnStarted() override
-    {
     }
 
     void OnBatch(RowBatch batch) override
@@ -1311,11 +1301,6 @@ public:
         return mKeys;
     }
 
-    void OnStarted() override
-    {
-        ++started;
-    }
-
     void OnBatch(RowBatch batch) override
     {
         ++batchCalls;
@@ -1342,7 +1327,6 @@ public:
     }
 
     std::vector<RowBatch> batches;
-    int started = 0;
     int batchCalls = 0;
     int finishedCalls = 0;
     int finished = 0;
@@ -1479,7 +1463,6 @@ template <class Exception> void RunStreamWithThrowingDecoder(CountingSink &sink,
 
 void CheckFinishedWithFailureError(const CountingSink &sink, const std::string &what)
 {
-    CHECK(sink.started == 1);
     CHECK(sink.finished == 1);
     CHECK(sink.finishedCalls == 1);
     CHECK_FALSE(sink.wasCancelled);
@@ -1798,7 +1781,6 @@ TEST_CASE("A producer that throws while streaming still finishes the sink once",
         CHECK_THROWS_AS(
             ParseStream(*sink.streamProducer, *sink.streamSource, JsonSpec(), sink, ParserOptions{}), std::runtime_error
         );
-        CHECK(sink.started == 1);
         CHECK(sink.finished == 1);
         // Every complete line read before the failure reached the sink, and nothing after it.
         CHECK(sink.RowCount() == 20);

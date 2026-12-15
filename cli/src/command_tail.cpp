@@ -418,10 +418,6 @@ public:
         return mTable->Keys();
     }
 
-    void OnStarted() override
-    {
-    }
-
     void OnBatch(loglib::RowBatch batch) override
     {
         if (mFailure || mDone)

@@ -106,9 +106,6 @@ struct LatencyMeasuringSink final : ParseSink
     {
         return keys;
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(RowBatch batch) override
     {
         const auto now = std::chrono::steady_clock::now();

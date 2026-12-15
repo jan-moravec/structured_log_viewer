@@ -264,13 +264,6 @@ public:
         return mInner.Keys();
     }
 
-    void OnStarted() override
-    {
-        Enter();
-        mInner.OnStarted();
-        Leave();
-    }
-
     void OnBatch(RowBatch batch) override
     {
         Enter();
@@ -364,11 +357,6 @@ public:
     KeyIndex &Keys() override
     {
         return mInner.Keys();
-    }
-
-    void OnStarted() override
-    {
-        mInner.OnStarted();
     }
 
     void OnBatch(RowBatch batch) override

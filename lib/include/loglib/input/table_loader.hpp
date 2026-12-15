@@ -56,8 +56,6 @@ public:
     /** @brief The key index of the table, so parser threads intern keys where the rows will read them. */
     KeyIndex &Keys() override;
 
-    void OnStarted() override;
-
     /** @brief Appends the rows, applies the column moves the append asks for and keeps the batch errors. */
     void OnBatch(RowBatch batch) override;
 

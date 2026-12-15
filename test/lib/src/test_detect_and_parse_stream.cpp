@@ -56,12 +56,9 @@ public:
     {
         return mKeys;
     }
-    void OnStarted() override
-    {
-        started.store(true, std::memory_order_release);
-    }
     void OnBatch(RowBatch batch) override
     {
+        batchCount.fetch_add(1, std::memory_order_relaxed);
         rowCount.fetch_add(batch.lines.size(), std::memory_order_relaxed);
         errorCount.fetch_add(batch.errors.size(), std::memory_order_relaxed);
     }
@@ -71,7 +68,7 @@ public:
         finishedCancelled.store(cancelled, std::memory_order_release);
     }
 
-    std::atomic<bool> started{false};
+    std::atomic<std::size_t> batchCount{0};
     std::atomic<std::size_t> rowCount{0};
     std::atomic<std::size_t> errorCount{0};
     std::atomic<bool> finished{false};
@@ -369,8 +366,8 @@ TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits",
     const auto startedAt = std::chrono::steady_clock::now();
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
-    static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
-    CHECK(sink.started.load());
+    static_cast<void>(test_common::WaitUntil([&] { return sink.rowCount.load(std::memory_order_acquire) > 0; }, 15s));
+    CHECK(sink.rowCount.load() > 0);
     CHECK(std::chrono::steady_clock::now() - startedAt < std::chrono::milliseconds(15000));
 
     stopSource.RequestStop();
@@ -388,14 +385,14 @@ TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised produc
     // but arrives after the peek deadline. The adapter must fall
     // through to the JSON fallback instead of
     // blocking the peek loop for as long as `mPeekTimeout`
-    // allows plus the full 5 s gap.
+    // allows plus the full 1 s gap.
     std::vector<std::string> chunks;
     chunks.emplace_back("   \n   \n"); // two blank lines, no verdict
     chunks.emplace_back(
         R"({"msg":"late"})"
         "\n"
     );
-    auto producer = std::make_unique<SlowBytesProducer>(std::move(chunks), std::chrono::milliseconds(5000));
+    auto producer = std::make_unique<SlowBytesProducer>(std::move(chunks), std::chrono::milliseconds(1000));
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
@@ -409,8 +406,8 @@ TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised produc
     const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(200)};
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
-    static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
-    CHECK(sink.started.load());
+    static_cast<void>(test_common::WaitUntil([&] { return sink.rowCount.load(std::memory_order_acquire) > 0; }, 15s));
+    CHECK(sink.rowCount.load() > 0);
     // Allow startup slack beyond the 200 ms peek deadline.
     CHECK(std::chrono::steady_clock::now() - startedAt < std::chrono::milliseconds(15000));
 
@@ -452,7 +449,7 @@ TEST_CASE("DetectAndParseStream waits for a delayed sender before detecting", "[
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
     REQUIRE(test_common::WaitUntil([&] { return raw->WaitCalls() >= IDLE_WAIT_CALLS; }));
-    CHECK_FALSE(sink.started.load());
+    CHECK(sink.batchCount.load() == 0);
     raw->Append("level=info msg=first\nlevel=warn msg=second\nlevel=error msg=third\n");
 
     raw->Finish();

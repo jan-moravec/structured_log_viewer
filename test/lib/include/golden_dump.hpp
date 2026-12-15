@@ -149,11 +149,6 @@ public:
         return mKeys;
     }
 
-    void OnStarted() override
-    {
-        ++mStarted;
-    }
-
     void OnBatch(loglib::RowBatch batch) override
     {
         for (const std::string &key : batch.newKeys)
@@ -201,7 +196,7 @@ public:
         std::string text = "# rows\n" + mRows + "# errors\n" + mErrors + "# offsets\n" + mOffsets + "\n# spans\n" +
                            mSpans + "# keys\n" + mKeyOrder;
         text += std::format("# last line {}\n", mLastLine);
-        text += std::format("# started {} finished {} cancelled {}\n", mStarted, mFinished, mCancelled);
+        text += std::format("# finished {} cancelled {}\n", mFinished, mCancelled);
         return text;
     }
 
@@ -214,7 +209,6 @@ private:
     std::string mKeyOrder;
     size_t mLastLine = 0;
     size_t mBatches = 0;
-    int mStarted = 0;
     int mFinished = 0;
     bool mCancelled = false;
 };

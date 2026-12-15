@@ -46,10 +46,6 @@ public:
         return *mKeys;
     }
 
-    void OnStarted() override
-    {
-    }
-
     void OnBatch(RowBatch batch) override
     {
         {

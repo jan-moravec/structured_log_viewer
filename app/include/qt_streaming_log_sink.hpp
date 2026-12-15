@@ -128,7 +128,6 @@ public:
     /// The canonical KeyIndex (the model's LogTable's). Thread-safe.
     loglib::KeyIndex &Keys() override;
 
-    void OnStarted() override;
     void OnBatch(loglib::RowBatch batch) override;
     void OnFinished(bool cancelled) override;
 

@@ -98,9 +98,6 @@ struct TableSink : loglib::ParseSink
     {
         return table->Keys();
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(loglib::RowBatch batch) override
     {
         AppendFixtureBatch(*table, std::move(batch));
@@ -529,9 +526,6 @@ struct StreamCollector final : loglib::ParseSink
     loglib::KeyIndex &Keys() override
     {
         return keys;
-    }
-    void OnStarted() override
-    {
     }
     void OnBatch(loglib::RowBatch batch) override
     {

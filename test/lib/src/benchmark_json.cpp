@@ -154,9 +154,6 @@ struct LatencySink : ParseSink
     {
         return keys;
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(RowBatch /*batch*/) override
     {
         ++batches;

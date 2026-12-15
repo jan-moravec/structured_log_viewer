@@ -68,9 +68,6 @@ struct CollectingSink : ParseSink
     {
         return keys;
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(RowBatch batch) override
     {
         batches.push_back(std::move(batch));
@@ -584,9 +581,6 @@ struct TableFeedingSink final : ParseSink
     KeyIndex &Keys() override
     {
         return table->Keys();
-    }
-    void OnStarted() override
-    {
     }
     void OnBatch(RowBatch batch) override
     {
