@@ -2,8 +2,8 @@
 #include "loglib/config/session_bundle_format.hpp"
 
 #include "loglib/core/error.hpp"
-#include "loglib/core/internal/file_busy_retry.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
+#include "loglib/core/internal/temp_file.hpp"
 #include "loglib/core/line_source.hpp"
 #include "loglib/core/log_data.hpp"
 #include "loglib/core/log_line.hpp"
@@ -18,7 +18,6 @@
 #include <array>
 #include <atomic>
 #include <cassert>
-#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -33,19 +32,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <fcntl.h>
-#include <io.h>
-#include <windows.h>
-#else
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <unistd.h>
-#endif
 
 namespace loglib
 {
@@ -67,252 +53,10 @@ void PollStop(const StopToken &token)
     }
 }
 
-// Build a sibling staging path unique across concurrent writers.
-std::filesystem::path MakeStagingTempPath(const std::filesystem::path &destination)
-{
-    constexpr unsigned int RANDOM_DEVICE_BITS = 32U;
-    constexpr std::size_t SUFFIX_BUFFER_SIZE = 64;
-
-    static const std::uint64_t PROCESS_SEED = []() {
-        std::random_device rd;
-        return (static_cast<std::uint64_t>(rd()) << RANDOM_DEVICE_BITS) | static_cast<std::uint64_t>(rd());
-    }();
-    static std::atomic<std::uint64_t> counter{0};
-
-    const std::uint64_t next = counter.fetch_add(1, std::memory_order_relaxed);
-    std::array<char, SUFFIX_BUFFER_SIZE> suffix{};
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,cert-err33-c) -- fixed-size buffer, format is trusted.
-    const int written = std::snprintf(
-        suffix.data(),
-        suffix.size(),
-        ".%016llx.%016llx.tmp",
-        static_cast<unsigned long long>(PROCESS_SEED),
-        static_cast<unsigned long long>(next)
-    );
-    if (written <= 0 || static_cast<std::size_t>(written) >= suffix.size())
-    {
-        // The counter still prevents in-process collisions.
-        std::filesystem::path result = destination;
-        result += ".";
-        result += std::to_string(next);
-        result += ".tmp";
-        return result;
-    }
-    std::filesystem::path result = destination;
-    result += suffix.data();
-    return result;
-}
-
-enum class ExclusiveOpenStatus
-{
-    Ok,
-    AlreadyExists,
-    OtherError,
-};
-
-// Open @p path for binary writing without replacing an existing file.
-std::FILE *OpenExclusiveForBinaryWrite(const std::filesystem::path &path, ExclusiveOpenStatus &outStatus) noexcept
-{
-    outStatus = ExclusiveOpenStatus::OtherError;
-#ifdef _WIN32
-    // A const HANDLE makes the handle value immutable.
-    // NOLINTNEXTLINE(misc-misplaced-const)
-    HANDLE const handle = ::CreateFileW(
-        path.native().c_str(),
-        GENERIC_WRITE,
-        0, // no sharing while we are actively writing the staging file
-        nullptr,
-        CREATE_NEW, // fails with ERROR_FILE_EXISTS if the file exists
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-    if (handle == INVALID_HANDLE_VALUE)
-    {
-        const unsigned long win32Error = ::GetLastError();
-        outStatus = (win32Error == ERROR_FILE_EXISTS || win32Error == ERROR_ALREADY_EXISTS)
-                        ? ExclusiveOpenStatus::AlreadyExists
-                        : ExclusiveOpenStatus::OtherError;
-        return nullptr;
-    }
-    // NOLINTNEXTLINE(performance-no-int-to-ptr) -- CRT idiom; _open_osfhandle takes intptr_t by design.
-    const int fd = ::_open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_BINARY);
-    if (fd == -1)
-    {
-        // _open_osfhandle does not take ownership on failure.
-        ::CloseHandle(handle);
-        outStatus = ExclusiveOpenStatus::OtherError;
-        return nullptr;
-    }
-    std::FILE *fp = ::_fdopen(fd, "wb");
-    if (fp == nullptr)
-    {
-        // Closing the CRT descriptor also releases the HANDLE.
-        ::_close(fd);
-        outStatus = ExclusiveOpenStatus::OtherError;
-        return nullptr;
-    }
-    outStatus = ExclusiveOpenStatus::Ok;
-    return fp;
-#else
-    // POSIX open is variadic by design, and the mode applies only with O_CREAT.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-    if (fd == -1)
-    {
-        outStatus = (errno == EEXIST) ? ExclusiveOpenStatus::AlreadyExists : ExclusiveOpenStatus::OtherError;
-        return nullptr;
-    }
-    std::FILE *fp = ::fdopen(fd, "wb");
-    if (fp == nullptr)
-    {
-        ::close(fd);
-        outStatus = ExclusiveOpenStatus::OtherError;
-        return nullptr;
-    }
-    outStatus = ExclusiveOpenStatus::Ok;
-    return fp;
-#endif
-}
-
-class FileHandle
-{
-public:
-    // Take ownership of @p alreadyOpen.
-    explicit FileHandle(std::filesystem::path path, std::FILE *alreadyOpen)
-        : mPath(std::move(path)), mFile(alreadyOpen)
-    {
-        if (mFile == nullptr)
-        {
-            throw IoError("Session bundle: FileHandle received a null FILE* for '" + internal::PathToUtf8(mPath) + "'");
-        }
-    }
-
-    ~FileHandle()
-    {
-        if (mFile != nullptr)
-        {
-            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cert-err33-c)
-            (void)std::fclose(mFile);
-        }
-    }
-
-    FileHandle(const FileHandle &) = delete;
-    FileHandle &operator=(const FileHandle &) = delete;
-
-    void Write(std::string_view bytes)
-    {
-        if (!bytes.empty() && std::fwrite(bytes.data(), 1, bytes.size(), mFile) != bytes.size())
-        {
-            throw IoError("Session bundle: short write to '" + internal::PathToUtf8(mPath) + "'");
-        }
-    }
-
-    // Flush userspace and kernel buffers, then close.
-    void Close()
-    {
-        if (mFile == nullptr)
-        {
-            return;
-        }
-        // Always close, even if flushing or syncing fails.
-        const bool flushOk = std::fflush(mFile) == 0;
-        const bool syncOk = flushOk && SyncToDisk(mFile);
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        const bool closeOk = std::fclose(mFile) == 0;
-        mFile = nullptr;
-        if (!flushOk || !syncOk || !closeOk)
-        {
-            throw IoError("Session bundle: failed to durably flush '" + internal::PathToUtf8(mPath) + "'");
-        }
-    }
-
-private:
-    // Flush @p file to durable storage.
-    static bool SyncToDisk(std::FILE *file) noexcept
-    {
-#ifdef _WIN32
-        const int fd = ::_fileno(file);
-        if (fd == -1)
-        {
-            return false;
-        }
-        // NOLINTNEXTLINE(performance-no-int-to-ptr) -- CRT idiom; _get_osfhandle returns intptr_t by design.
-        auto *const handle = reinterpret_cast<HANDLE>(::_get_osfhandle(fd));
-        if (handle == INVALID_HANDLE_VALUE)
-        {
-            return false;
-        }
-        return ::FlushFileBuffers(handle) != 0;
-#else
-        const int fd = ::fileno(file);
-        if (fd == -1)
-        {
-            return false;
-        }
-        return ::fsync(fd) == 0;
-#endif
-    }
-
-    std::filesystem::path mPath;
-    std::FILE *mFile = nullptr;
-};
-
-// Open a unique staging file, retrying name collisions.
-std::FILE *OpenStagingFileWithRetry(const std::filesystem::path &destination, std::filesystem::path &outTemporary)
-{
-    // Multiple attempts also handle stale files from an interrupted run.
-    constexpr int MAX_ATTEMPTS = 8;
-
-    ExclusiveOpenStatus lastStatus = ExclusiveOpenStatus::OtherError;
-#ifdef _WIN32
-    unsigned long lastWin32Error = 0;
-#else
-    int lastErrno = 0;
-#endif
-    std::filesystem::path attemptedPath;
-    for (int attempt = 0; attempt < MAX_ATTEMPTS; ++attempt)
-    {
-        attemptedPath = MakeStagingTempPath(destination);
-        ExclusiveOpenStatus status = ExclusiveOpenStatus::OtherError;
-        std::FILE *fp = OpenExclusiveForBinaryWrite(attemptedPath, status);
-        if (status == ExclusiveOpenStatus::Ok)
-        {
-            outTemporary = attemptedPath;
-            return fp;
-        }
-        // Snapshot the OS error before another syscall clobbers it.
-#ifdef _WIN32
-        lastWin32Error = ::GetLastError();
-#else
-        lastErrno = errno;
-#endif
-        lastStatus = status;
-        if (status != ExclusiveOpenStatus::AlreadyExists)
-        {
-            // A new suffix cannot fix an I/O error.
-            break;
-        }
-        // Collision: fall through and generate a fresh suffix.
-    }
-    std::string reason;
-#ifdef _WIN32
-    reason = "Windows error " + std::to_string(lastWin32Error);
-#else
-    reason = "errno " + std::to_string(lastErrno);
-#endif
-    if (lastStatus == ExclusiveOpenStatus::AlreadyExists)
-    {
-        reason += " (staging path collided " + std::to_string(MAX_ATTEMPTS) + " times)";
-    }
-    throw IoError(
-        "Session bundle: failed to open staging file for '" + internal::PathToUtf8(destination) + "': " + reason
-    );
-}
-
 class ZstdWriter
 {
 public:
-    ZstdWriter(FileHandle &file, const SessionBundleWriteOptions &options)
+    ZstdWriter(internal::TempFile &file, const SessionBundleWriteOptions &options)
         : mFile(file), mContext(ZSTD_createCCtx()), mOutput(ZSTD_CStreamOutSize())
     {
         if (mContext == nullptr)
@@ -391,13 +135,12 @@ private:
         return result;
     }
 
-    FileHandle &mFile;
+    internal::TempFile &mFile;
     ZSTD_CCtx *mContext = nullptr;
     std::vector<char> mOutput;
 };
 
-// Composite key for the anchor index below. It stores the path key by value so that the bytes outlive the insertion
-// loop.
+/** The key of the anchor index below. It stores the path key by value so that the bytes outlive the insertion loop. */
 struct AnchorLookupKey
 {
     std::string pathKey;
@@ -431,7 +174,7 @@ struct AnchorMatchSlot
     bool ambiguous = false;
 };
 
-// Anchor lookup table sized by anchor count, not row count.
+/** The anchors to find, sized by the number of anchors and not by the number of rows. */
 using AnchorWantedSet = std::unordered_map<AnchorLookupKey, AnchorMatchSlot, AnchorLookupKeyHash>;
 
 AnchorWantedSet BuildAnchorWantedSet(const std::vector<AnchorEntry> &anchors)
@@ -560,11 +303,13 @@ void RemapAnchors(LogConfiguration &configuration, const BundleRows &lines, std:
     configuration.view.anchors = std::move(remapped);
 }
 
-// Parse format matching the bundle's normalized UTC timestamps.
+/** The parse format that matches the normalized UTC timestamps of a bundle. */
 constexpr std::string_view BUNDLE_TIME_PARSE_FORMAT = "%FT%T";
 
-/** Makes sure that Time columns can parse the normalized timestamps of a bundle. The format is prepended, so that the
- * fast ISO parser runs first. */
+/**
+ * Makes sure that Time columns can parse the normalized timestamps of a bundle. The format is prepended, so that the
+ * fast ISO parser runs first.
+ */
 void NormalizeTimeColumnParseFormats(LogConfiguration &configuration)
 {
     for (auto &column : configuration.columns)
@@ -581,53 +326,6 @@ void NormalizeTimeColumnParseFormats(LogConfiguration &configuration)
             column.parseFormats.insert(column.parseFormats.begin(), std::string(BUNDLE_TIME_PARSE_FORMAT));
         }
     }
-}
-
-void ReplaceAtomically(const std::filesystem::path &temporary, const std::filesystem::path &destination)
-{
-#ifdef _WIN32
-    // Staging on the same volume allows an atomic replacement. FileHandle::Close flushes the file durably before this
-    // rename.
-    const std::error_code moveError = internal::RetryWhileFileBusy([&temporary, &destination] {
-        if (::MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING) != 0)
-        {
-            return std::error_code{};
-        }
-        return std::error_code(static_cast<int>(::GetLastError()), std::system_category());
-    });
-    if (moveError)
-    {
-        const auto win32Error = static_cast<unsigned long>(moveError.value());
-        // Give common Windows errors actionable messages.
-        const std::string destUtf8 = internal::PathToUtf8(destination);
-        if (win32Error == ERROR_SHARING_VIOLATION)
-        {
-            throw IoError(
-                "Session bundle: cannot replace '" + destUtf8 +
-                "' because another program has it open (Windows error 32, ERROR_SHARING_VIOLATION). "
-                "Close the file in the other program (log viewer, editor, antivirus scan, sync client) and try again."
-            );
-        }
-        if (win32Error == ERROR_ACCESS_DENIED)
-        {
-            throw IoError(
-                "Session bundle: cannot replace '" + destUtf8 +
-                "' due to a permissions error (Windows error 5, ERROR_ACCESS_DENIED). "
-                "Check that you can write to the destination folder and that the target file is not read-only."
-            );
-        }
-        throw IoError("Session bundle: atomic replacement of '" + destUtf8 + "' failed", moveError);
-    }
-#else
-    std::error_code error;
-    std::filesystem::rename(temporary, destination, error);
-    if (error)
-    {
-        throw IoError(
-            "Session bundle: atomic replacement of '" + internal::PathToUtf8(destination) + "' failed", error
-        );
-    }
-#endif
 }
 
 } // namespace
@@ -673,73 +371,52 @@ void WriteBundle(
         throw LimitError("Session bundle metadata exceeds the 64 MiB limit");
     }
 
-    // Open a unique sibling so concurrent exports cannot share staging.
-    std::filesystem::path temporary;
-    std::FILE *stagingFile = OpenStagingFileWithRetry(destination, temporary);
+    // A unique sibling keeps concurrent exports from sharing a staging file. The destructor removes it unless it
+    // replaced the destination.
+    internal::TempFile file(destination);
+    ZstdWriter writer(file, options);
+    writer.Write(metadata);
 
-    try
-    {
-        FileHandle file(temporary, stagingFile);
-        // Ownership has moved to FileHandle.
-        stagingFile = nullptr;
-        ZstdWriter writer(file, options);
-        writer.Write(metadata);
-
-        // Threads write the rows of a chunk as text, and the compressor gets the chunks in row order.
-        const std::size_t rowCount = lines.Size();
-        internal::WriteInOrderedChunks<internal::NormalizedJsonRowWriter>(
-            rowCount,
-            PROGRESS_INTERVAL_ROWS,
-            [&table] { return internal::NormalizedJsonRowWriter(table); },
-            [&options] { PollStop(options.stopToken); },
-            [&lines](
-                internal::NormalizedJsonRowWriter &rowWriter, std::size_t first, std::size_t count, std::string &text
-            ) {
-                for (std::size_t row = first; row < first + count; ++row)
+    // Threads write the rows of a chunk as text, and the compressor gets the chunks in row order.
+    const std::size_t rowCount = lines.Size();
+    internal::WriteInOrderedChunks<internal::NormalizedJsonRowWriter>(
+        rowCount,
+        PROGRESS_INTERVAL_ROWS,
+        [&table] { return internal::NormalizedJsonRowWriter(table); },
+        [&options] { PollStop(options.stopToken); },
+        [&lines](
+            internal::NormalizedJsonRowWriter &rowWriter, std::size_t first, std::size_t count, std::string &text
+        ) {
+            for (std::size_t row = first; row < first + count; ++row)
+            {
+                const std::size_t rowStart = text.size();
+                rowWriter.Append(lines[row], text);
+                if (text.size() - rowStart > MAX_RECORD_BYTES)
                 {
-                    const std::size_t rowStart = text.size();
-                    rowWriter.Append(lines[row], text);
-                    if (text.size() - rowStart > MAX_RECORD_BYTES)
-                    {
-                        throw LimitError("Session bundle row exceeds the 256 MiB limit");
-                    }
-                    text.push_back('\n');
+                    throw LimitError("Session bundle row exceeds the 256 MiB limit");
                 }
-            },
-            [&writer, &options, rowCount](std::size_t first, std::size_t count, const std::string &text) {
-                writer.Write(text);
-                const std::size_t done = first + count;
-                if (options.progress && (done % PROGRESS_INTERVAL_ROWS) == 0)
-                {
-                    options.progress(done, rowCount);
-                }
+                text.push_back('\n');
             }
-        );
+        },
+        [&writer, &options, rowCount](std::size_t first, std::size_t count, const std::string &text) {
+            writer.Write(text);
+            const std::size_t done = first + count;
+            if (options.progress && (done % PROGRESS_INTERVAL_ROWS) == 0)
+            {
+                options.progress(done, rowCount);
+            }
+        }
+    );
 
-        PollStop(options.stopToken);
-        writer.Finish();
-        file.Close();
-        // Emit one terminal progress update, including for empty bundles.
-        const bool loopEmittedFinalTick = !lines.Empty() && (lines.Size() % PROGRESS_INTERVAL_ROWS) == 0;
-        if (options.progress && !loopEmittedFinalTick)
-        {
-            options.progress(lines.Size(), lines.Size());
-        }
-        ReplaceAtomically(temporary, destination);
-    }
-    catch (...)
+    PollStop(options.stopToken);
+    writer.Finish();
+    // Emit one terminal progress update, including for empty bundles.
+    const bool loopEmittedFinalTick = !lines.Empty() && (lines.Size() % PROGRESS_INTERVAL_ROWS) == 0;
+    if (options.progress && !loopEmittedFinalTick)
     {
-        // Close the raw handle if ownership transfer did not complete.
-        if (stagingFile != nullptr)
-        {
-            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory,cert-err33-c)
-            (void)std::fclose(stagingFile);
-            stagingFile = nullptr;
-        }
-        std::error_code cleanupError;
-        std::filesystem::remove(temporary, cleanupError);
-        throw;
+        options.progress(lines.Size(), lines.Size());
     }
+    file.ReplaceDestination(destination);
 }
 
 } // namespace
