@@ -87,7 +87,8 @@ void AppendWithFmt(std::string &out, std::size_t start, const std::string &forma
 
 /**
  * Appends the text of a value, formatted with a column's print format and the display zone. It does not throw for a
- * print format that the value does not accept, which gives the value's plain text.
+ * print format that the value does not accept: a time then gets the default time format, and any other value its plain
+ * text.
  */
 void AppendFormattedValue(
     std::string &out, const TimeZoneContext &zone, const std::string &format, const LogValue &value

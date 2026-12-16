@@ -160,8 +160,8 @@ struct WorkerKeyCache
  *
  * It holds the key cache and, for each time column, what the last successful parse was, so time columns can be
  * converted while parsing. The zone for text without an offset and the reference time for formats without a year are
- * held here once, for every column. The owner sets them before the first line, and the streaming loop sets now again
- * for each batch.
+ * held here once, for every column. The owner sets them before the first line, and a stream reads the clock again
+ * for the reference time at the start of each batch.
  */
 struct WorkerScratch
 {
