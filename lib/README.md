@@ -56,12 +56,11 @@ The library is one static target, `loglib`. Its files sit in nine module folders
 | output  | Writing rows to files and streams            | `exports/*`, `session_bundle`                                                                                                                                                                |
 | support | Qt-free helpers for the programs, not logs   | `theme`, `user_paths`, `tzdata_search`                                                                                                                                                       |
 
+The input module sits above `parse` and `table` because opening and loading files builds on both. Its producers and file helpers need only `core`. If a lower module ever needs a producer, the producers move to a module of their own.
+
 Rules that `scripts/check-loglib-internal-includes.py` enforces in pre-commit and CI:
 
 - A file includes only its own module and the modules it may depend on. `input` may use `core`, `config`, `time`, `parse` and `table`; `output` may use `core`, `config`, `time` and `table`; `table` does not use `parse`.
-
-The input module gets logs into the program. Its producers and file helpers need only `core`; opening and loading files builds on `parse` and `table`. If a lower module ever needs a producer, the producers move to a module of their own.
-
 - Headers in `internal/` folders are for `lib/src` and `test/lib` only. The application and the command line tool must not include them.
 - Public headers do not include Qt or implementation libraries such as simdjson, glaze, fmt, PCRE2 or TBB.
 
@@ -126,7 +125,7 @@ The rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), section Error handling. 
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | core    | `IoError` when a file cannot be opened or mapped. `LimitError` when a log has too many distinct keys or too much owned text. `OperationCancelled` from `stop_token`. `StreamLineSource` throws `std::out_of_range` for a line that was evicted or does not exist yet.                        |
 | config  | `IoError` when a configuration cannot be read or written, `FormatError` when its content is invalid.                                                                                                                                                                                         |
-| time    | `IoError` when the tzdata folder does not exist, `FormatError` when a zone is not available.                                                                                                                                                                                                 |
+| time    | `IoError` when the tzdata folder does not exist, `FormatError` when a zone is not available. `std::runtime_error` from `TimeZoneContext::Format` and `AppendFormatted` for a format that cannot be applied.                                                                                  |
 | input   | `IoError`, `FormatError` and `LimitError` while opening files, including compressed files and session bundles. `IoError` for standard input, TLS files, a socket that cannot be bound and a tailed file that cannot be opened. `OperationCancelled` when a load or decompression is stopped. |
 | parse   | `FormatError` for a regex template whose JSON is invalid. Parsing log lines does not throw.                                                                                                                                                                                                  |
 | table   | Nothing of its own. Parse errors are collected in the result.                                                                                                                                                                                                                                |
