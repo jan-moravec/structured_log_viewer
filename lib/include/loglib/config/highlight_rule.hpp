@@ -2,8 +2,7 @@
  * @brief A saved rule that colors matching rows.
  *
  * A HighlightRule tests rows with a FilterCondition, the same condition a filter uses, and when it matches it applies a
- * HighlightStyle. Rules belong to the configuration, so they follow the column layout across sessions, while filters
- * belong to one session.
+ * HighlightStyle. The rules of a session are kept in its SessionView, next to its filter, sort and anchors.
  *
  * This is part of the config module.
  */
@@ -42,8 +41,9 @@ struct HighlightStyle
 /**
  * @brief A rule that changes how matching rows look.
  *
- * A rule belongs to the configuration, so it follows the column layout from session to session, for example a rule on
- * service equal to auth. Filters belong to one session instead.
+ * Rules are part of a SessionView, like the filter. Each session has its own, and they reach another session through a
+ * configuration file saved with its view or through a session bundle. A configuration saved with the columns only does
+ * not carry them.
  *
  * The condition finds its column by its column keys, so it keeps working when columns are moved or added. A rule whose
  * column cannot be found does nothing. Rules are applied in list order, and the last matching rule wins for a row.

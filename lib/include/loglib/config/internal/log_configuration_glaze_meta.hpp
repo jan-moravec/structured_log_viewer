@@ -237,13 +237,16 @@ struct AllKeysOptional
 
 } // namespace loglib::internal
 
-// Enums are written as strings, which keeps saved files readable and stable. The strings are lowerCamelCase while the
-// C++ enumerators are UpperCamelCase. The specializations live in this header so the public headers do not include the
-// JSON library. The name floating is used for the type because double is a keyword.
-//
-// The names keys and value are required by the JSON library's reflection, so the naming check is turned off here.
+// The names keys and value are required by the JSON library's reflection.
 // NOLINTBEGIN(readability-identifier-naming)
 
+/**
+ * @brief The saved names of the column types.
+ *
+ * Enums are written as strings, which keeps saved files readable and stable. The strings are lowerCamelCase while the
+ * C++ enumerators are UpperCamelCase. The specializations live in this header so the public headers do not include the
+ * JSON library. The name floating is used for the type because double is a keyword.
+ */
 template <> struct glz::meta<loglib::ColumnType>
 {
     using enum loglib::ColumnType;
@@ -277,7 +280,7 @@ template <> struct glz::meta<loglib::LogFormat>
 template <> struct glz::meta<loglib::ContinuationMode>
 {
     using enum loglib::ContinuationMode;
-    // The names pair with the values by position. Their case is part of the saved format.
+    /** @brief The names pair with the values by position. Their case is part of the saved format. */
     static constexpr std::array keys{"none", "indented", "untilNextHeader"};
     static constexpr std::array value{None, Indented, UntilNextHeader};
 };
@@ -292,7 +295,7 @@ template <> struct glz::meta<loglib::FormatSpec> : loglib::internal::AllKeysOpti
 {
     using T = loglib::FormatSpec;
 
-    // The regex settings are written only for the regex format.
+    /** @brief The regex settings are written only for the regex format. */
     static constexpr auto readRegex = [](T &self, loglib::RegexSettings value) { self.regex = std::move(value); };
     static constexpr auto writeRegex = [](const T &self) -> std::optional<loglib::RegexSettings> {
         if (self.regex == loglib::RegexSettings{})
@@ -306,7 +309,7 @@ template <> struct glz::meta<loglib::FormatSpec> : loglib::internal::AllKeysOpti
         object("type", &T::format, "regex", glz::custom<readRegex, writeRegex>, "continuation", &T::continuation);
 };
 
-// A locator needs both of its keys. An empty key is rejected after reading, see FindDocumentProblem.
+/** @brief A locator needs both of its keys. An empty key is rejected after reading, see FindDocumentProblem. */
 template <> struct glz::meta<loglib::SourceLocator>
 {
     using T = loglib::SourceLocator;
@@ -317,8 +320,10 @@ template <> struct glz::meta<loglib::SourceLocator>
     static constexpr auto value = object("path", &T::path, "key", &T::key);
 };
 
-// The saved field names of the nested types are listed explicitly. Renaming a member then fails to compile and cannot
-// silently change the saved format.
+/**
+ * @brief The saved field names of the nested types are listed explicitly. Renaming a member then fails to compile and
+ * cannot silently change the saved format.
+ */
 template <> struct glz::meta<loglib::SourceDescriptor> : loglib::internal::AllKeysOptional
 {
     using T = loglib::SourceDescriptor;
@@ -334,7 +339,7 @@ template <> struct glz::meta<loglib::SourceDescriptor> : loglib::internal::AllKe
     );
 };
 
-// A column needs a header and keys. Every other field has the default of Column.
+/** @brief A column needs a header and keys. Every other field has the default of Column. */
 template <> struct glz::meta<loglib::internal::ColumnDocument>
 {
     using T = loglib::internal::ColumnDocument;
@@ -360,7 +365,7 @@ template <> struct glz::meta<loglib::internal::ColumnDocument>
     );
 };
 
-// The version and the columns are required. The view and the source may be missing.
+/** @brief The version and the columns are required. The view and the source may be missing. */
 template <> struct glz::meta<loglib::internal::ConfigurationDocument>
 {
     using T = loglib::internal::ConfigurationDocument;
@@ -380,9 +385,13 @@ template <> struct glz::meta<loglib::SessionView> : loglib::internal::AllKeysOpt
     );
 };
 
-// The saved form of a condition is one object with the column keys, a kind field and the fields of that kind:
-//   { "columnKeys": ["msg"], "kind": "text", "match": "contains", "pattern": "timeout" }
-// A missing field keeps the default of its member, and a field of another kind is an unknown key.
+/**
+ * @brief The saved form of a condition is one object with the column keys, a kind field and the fields of that kind:
+ *
+ *   { "columnKeys": ["msg"], "kind": "text", "match": "contains", "pattern": "timeout" }
+ *
+ * A missing field keeps the default of its member, and a field of another kind is an unknown key.
+ */
 template <>
 struct glz::meta<loglib::internal::ConditionDocument<loglib::TextCondition>> : loglib::internal::AllKeysOptional
 {
@@ -447,19 +456,23 @@ struct glz::meta<loglib::internal::ConditionDocument<loglib::BooleanCondition>> 
     );
 };
 
-// The kind names are part of the saved format. They pair with the alternatives by position.
+/** @brief The kind names are part of the saved format. They pair with the alternatives by position. */
 template <> struct glz::meta<loglib::internal::AnyConditionDocument>
 {
     static constexpr std::string_view tag = "kind";
     static constexpr auto ids = std::array{"text", "time", "number", "enumeration", "boolean"};
 };
 
-// The saved form of the filter tree. Each node is an object with a kind field next to its payload:
-//   { "kind": "and", "children": [ ... ] }
-//   { "kind": "or",  "children": [ ... ] }
-//   { "kind": "not", "child": <sub-expression> }
-//   { "kind": "leaf", "condition": <FilterCondition> }
-// The kind comes from the tag of the variant specialization below, and each node type exposes only its payload.
+/**
+ * @brief The saved form of the filter tree. Each node is an object with a kind field next to its payload:
+ *
+ *   { "kind": "and", "children": [ ... ] }
+ *   { "kind": "or",  "children": [ ... ] }
+ *   { "kind": "not", "child": <sub-expression> }
+ *   { "kind": "leaf", "condition": <FilterCondition> }
+ *
+ * The kind comes from the tag of the variant specialization below, and each node type exposes only its payload.
+ */
 template <> struct glz::meta<loglib::FilterExpression::Leaf> : loglib::internal::AllKeysOptional
 {
     using T = loglib::FilterExpression::Leaf;
@@ -479,16 +492,20 @@ template <> struct glz::meta<loglib::FilterExpression::Or> : loglib::internal::A
     static constexpr auto value = object("children", &T::children);
 };
 
-// The child of a Not is a smart pointer, which the JSON library reads and writes by itself. A null child is saved as
-// null and loaded as null, and an editor treats such a tree as unfinished and turns it into match-all.
+/**
+ * @brief The child of a Not is a smart pointer, which the JSON library reads and writes by itself. A null child is
+ * saved as null and loaded as null, and an editor treats such a tree as unfinished and turns it into match-all.
+ */
 template <> struct glz::meta<loglib::FilterExpression::Not> : loglib::internal::AllKeysOptional
 {
     using T = loglib::FilterExpression::Not;
     static constexpr auto value = object("child", &T::child);
 };
 
-// The kind field sits in the same object as the payload fields. The kind names are part of the saved format, so add new
-// alternatives at the end and never reorder them.
+/**
+ * @brief The kind field sits in the same object as the payload fields. The kind names are part of the saved format, so
+ * add new alternatives at the end and never reorder them.
+ */
 template <>
 struct glz::meta<std::variant<
     loglib::FilterExpression::Leaf,
@@ -519,12 +536,16 @@ template <> struct glz::meta<loglib::Sort> : loglib::internal::AllKeysOptional
     static constexpr auto value = object("columnKeys", &T::columnKeys, "direction", &T::direction);
 };
 
-// The saved form of one anchor:
-//   { "pathKey": "...",    // identifies the source file
-//     "lineId":  1234,     // the line id from the parser
-//     "colorIndex": 0,     // the palette color
-//     "note":    "..." }   // optional, loads as an empty string when missing
-// Every field is optional and has the default of AnchorEntry.
+/**
+ * @brief The saved form of one anchor:
+ *
+ *   { "pathKey": "...",    // identifies the source file
+ *     "lineId":  1234,     // the line id from the parser
+ *     "colorIndex": 0,     // the palette color
+ *     "note":    "..." }   // optional, loads as an empty string when missing
+ *
+ * Every field is optional and has the default of AnchorEntry.
+ */
 template <> struct glz::meta<loglib::AnchorEntry> : loglib::internal::AllKeysOptional
 {
     using T = loglib::AnchorEntry;

@@ -103,8 +103,10 @@ struct Column
     bool autoDetect = true;
 };
 
-/** @brief The print format of a new Time column: the date and the time of day, with the fraction of a second. Cells
- * also use it when the zone cannot apply the format of their column. */
+/**
+ * @brief The print format of a new Time column: the date and the time of day, with the fraction of a second. Cells also
+ * use it when the zone cannot apply the format of their column.
+ */
 inline constexpr const char *DEFAULT_TIME_PRINT_FORMAT = "%F %H:%M:%S";
 
 /** @brief The print format of a new column of any other type, which prints a value as it is. */

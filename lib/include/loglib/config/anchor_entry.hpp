@@ -1,9 +1,8 @@
 /**
  * @brief A saved bookmark on one log line.
  *
- * An anchor is identified by the path key of the source it belongs to and the line number the parser gave the line. It
- * carries a color index into the theme's anchor palette and an optional one-line note. Anchors are stored in the
- * configuration so they survive reopening the log.
+ * Anchors are part of a SessionView, so a configuration file or a session bundle that stores the view brings them back
+ * when the log is opened again. Their colors come from the anchor palette of the theme.
  *
  * This is part of the config module.
  */
@@ -32,7 +31,13 @@ struct AnchorEntry
      */
     std::string pathKey;
 
-    /** @brief The parser's line id, which grows by one for each line of a source. */
+    /**
+     * @brief The line id of the row in its source.
+     *
+     * In a file it is the zero-based number of the first physical line of the record, so the ids of rows skip over
+     * continuation lines, blank lines and lines that failed to parse. In a live stream it is a one-based number that
+     * grows by one for each record.
+     */
     uint64_t lineId = 0;
 
     /** @brief The index into the theme's anchor colors. A saved value outside the palette is dropped on load. */

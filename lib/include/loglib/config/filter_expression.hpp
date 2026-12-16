@@ -19,8 +19,10 @@
 namespace loglib
 {
 
-/** @brief How a text condition compares text. The query language writes ~ for RegularExpression, = for Exactly, : for
- * Contains and % for Wildcard. */
+/**
+ * @brief How a text condition compares text. The query language writes ~ for RegularExpression, = for Exactly, : for
+ * Contains and % for Wildcard.
+ */
 enum class TextMatch
 {
     Exactly,
@@ -29,8 +31,10 @@ enum class TextMatch
     Wildcard,
 };
 
-/** @brief Compares the text of a cell with a pattern. An empty pattern makes the condition do nothing, except for
- * Exactly, which then finds empty cells. */
+/**
+ * @brief Compares the text of a cell with a pattern. An empty pattern makes the condition do nothing, except for
+ * Exactly, which then finds empty cells.
+ */
 struct TextCondition
 {
     TextMatch match = TextMatch::Contains;
@@ -39,9 +43,11 @@ struct TextCondition
     friend bool operator==(const TextCondition &, const TextCondition &) = default;
 };
 
-/** @brief Keeps the rows whose time lies between begin and end, as microseconds since the epoch in UTC. Both bounds are
+/**
+ * @brief Keeps the rows whose time lies between begin and end, as microseconds since the epoch in UTC. Both bounds are
  * included and a missing bound means no limit. With neither bound the condition does nothing. A range that ends before
- * it begins or before the epoch rejects every row. */
+ * it begins or before the epoch rejects every row.
+ */
 struct TimeCondition
 {
     std::optional<std::int64_t> begin;
@@ -50,8 +56,10 @@ struct TimeCondition
     friend bool operator==(const TimeCondition &, const TimeCondition &) = default;
 };
 
-/** @brief Keeps the rows of an Integer, Floating or Number column whose value lies between min and max. Both bounds are
- * included and a missing bound means no limit. With neither bound the condition does nothing. */
+/**
+ * @brief Keeps the rows of an Integer, Floating or Number column whose value lies between min and max. Both bounds are
+ * included and a missing bound means no limit. With neither bound the condition does nothing.
+ */
 struct NumberCondition
 {
     std::optional<double> min;
@@ -60,8 +68,10 @@ struct NumberCondition
     friend bool operator==(const NumberCondition &, const NumberCondition &) = default;
 };
 
-/** @brief Keeps the rows that hold one of the selected values of an Enumeration or Level column. The values are turned
- * into a bit set when the condition is compiled. With no values the condition does nothing. */
+/**
+ * @brief Keeps the rows that hold one of the selected values of an Enumeration or Level column. The values are turned
+ * into a bit set when the condition is compiled. With no values the condition does nothing.
+ */
 struct EnumerationCondition
 {
     std::vector<std::string> values;
@@ -69,8 +79,10 @@ struct EnumerationCondition
     friend bool operator==(const EnumerationCondition &, const EnumerationCondition &) = default;
 };
 
-/** @brief Keeps the rows of a Boolean column that are true, false or either. With neither selected the condition does
- * nothing. */
+/**
+ * @brief Keeps the rows of a Boolean column that are true, false or either. With neither selected the condition does
+ * nothing.
+ */
 struct BooleanCondition
 {
     bool includeTrue = true;
@@ -88,8 +100,10 @@ struct BooleanCondition
  */
 struct FilterCondition
 {
-    /** @brief The keys of the column to test, matched as a subset of Column::keys. Usually one key. Several keys select
-     * a column that is a combination of keys. */
+    /**
+     * @brief The keys of the column to test, matched as a subset of Column::keys. Usually one key. Several keys select
+     * a column that is a combination of keys.
+     */
     std::vector<std::string> columnKeys;
 
     /** @brief What to test. The default is a text condition with an empty pattern, which does nothing. */
