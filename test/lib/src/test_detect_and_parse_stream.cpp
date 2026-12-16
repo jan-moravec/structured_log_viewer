@@ -380,19 +380,16 @@ TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits",
 
 TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised producer", "[detect_and_parse_stream]")
 {
-    // First chunk is nothing but whitespace/gibberish that no
-    // probe claims. Second chunk (delayed) contains a JSON line
-    // but arrives after the peek deadline. The adapter must fall
-    // through to the JSON fallback instead of
-    // blocking the peek loop for as long as `mPeekTimeout`
-    // allows plus the full 1 s gap.
+    // The first chunk is blank lines that no probe claims. The second chunk holds a JSON line but arrives long after
+    // the peek deadline. Detection must fall back to JSON at the deadline instead of waiting for the second chunk.
+    constexpr auto GAP = std::chrono::milliseconds(5000);
     std::vector<std::string> chunks;
     chunks.emplace_back("   \n   \n"); // two blank lines, no verdict
     chunks.emplace_back(
         R"({"msg":"late"})"
         "\n"
     );
-    auto producer = std::make_unique<SlowBytesProducer>(std::move(chunks), std::chrono::milliseconds(1000));
+    auto producer = std::make_unique<SlowBytesProducer>(std::move(chunks), GAP);
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
@@ -400,16 +397,27 @@ TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised produc
     ParserOptions options;
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
+    std::atomic<bool> detected{false};
+    std::atomic<std::chrono::steady_clock::duration> detectedAfter{};
+    std::atomic<loglib::LogFormat> detectedFormat{loglib::LogFormat::Regex};
     // Explicit 200 ms peek deadline -- shorter than the default
     // to keep the test snappy while still comfortably longer
     // than the chunk-arrival latency of the first release.
-    const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(200)};
+    const StreamDetection detection{
+        .peekTimeout = std::chrono::milliseconds(200),
+        .onDetected = [&](loglib::FormatSpec &spec) {
+            detectedAfter.store(std::chrono::steady_clock::now() - startedAt);
+            detectedFormat.store(spec.format);
+            detected.store(true, std::memory_order_release);
+        },
+    };
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
-    static_cast<void>(test_common::WaitUntil([&] { return sink.rowCount.load(std::memory_order_acquire) > 0; }, 15s));
-    CHECK(sink.rowCount.load() > 0);
-    // Allow startup slack beyond the 200 ms peek deadline.
-    CHECK(std::chrono::steady_clock::now() - startedAt < std::chrono::milliseconds(15000));
+    REQUIRE(test_common::WaitUntil([&] { return detected.load(std::memory_order_acquire); }, 15s));
+    CHECK(detectedFormat.load() == loglib::LogFormat::Json);
+    // The second chunk is not due until GAP has passed, so a detection before it proves the deadline ended the peek.
+    // The margin allows for a slow machine beyond the 200 ms deadline.
+    CHECK(detectedAfter.load() < GAP - std::chrono::milliseconds(1000));
 
     stopSource.RequestStop();
     if (worker.joinable())

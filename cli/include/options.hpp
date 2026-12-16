@@ -93,7 +93,7 @@ struct InputOptions
 };
 
 /**
- * @brief Applies `--no-multiline-logfmt` to a format spec.
+ * @brief Applies the --no-multiline-logfmt option to a format spec.
  *
  * Only a logfmt source changes, because a regex source keeps the continuation mode of its template.
  */

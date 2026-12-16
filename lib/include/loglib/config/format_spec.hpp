@@ -2,8 +2,8 @@
  * @brief A log format and its settings, as one value.
  *
  * A FormatSpec says which format a log is read in and how it is set up: the pattern of the regex format and how lines
- * continue a record. Format detection returns one, ParseFile and ParseStream parse with one, and a
- * saved source stores one, so the same information is never kept in three shapes.
+ * continue a record. Format detection returns one, ParseFile and ParseStream parse with one, and a saved source stores
+ * one, so the same information is never kept in three shapes.
  *
  * The set of formats is closed by design. Users add formats as regex templates. A new built-in format means a new line
  * decoder, detection rule and LogFormat value in the library.
