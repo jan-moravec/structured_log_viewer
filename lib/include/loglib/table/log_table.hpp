@@ -221,9 +221,6 @@ public:
      * without a view. */
     void ApplyColumnMoves(std::span<const ColumnMove> moves);
 
-    /** @brief Reserves room for count line offsets in the file source being filled. Without one it does nothing. */
-    void ReserveLineOffsets(size_t count);
-
     [[nodiscard]] std::string ColumnHeader(size_t column) const;
     [[nodiscard]] size_t ColumnCount() const;
     [[nodiscard]] LogValue ValueAt(size_t row, size_t column) const;

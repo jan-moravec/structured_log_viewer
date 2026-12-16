@@ -654,11 +654,6 @@ void LogTable::MoveColumn(size_t srcIndex, size_t destIndex)
     internal::MoveColumnKeyIds(mColumnKeyIds, srcIndex, destIndex);
 }
 
-void LogTable::ReserveLineOffsets(size_t count)
-{
-    mData.ReserveLineOffsets(count);
-}
-
 std::string LogTable::ColumnHeader(size_t column) const
 {
     return mLayout.Columns()[column].header;

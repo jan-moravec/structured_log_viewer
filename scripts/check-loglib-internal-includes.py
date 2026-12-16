@@ -35,7 +35,7 @@ MODULE_DEPENDENCIES: dict[str, frozenset[str]] = {
     "parse": frozenset({"core", "config", "time"}),
     "table": frozenset({"core", "config", "time"}),
     "query": frozenset({"core", "config", "time", "table"}),
-    "output": frozenset({"core", "config", "time", "table", "query"}),
+    "output": frozenset({"core", "config", "time", "table"}),
     "support": frozenset({"core"}),
 }
 SOURCE_SUFFIXES = {".hpp", ".h", ".cpp", ".cc"}
