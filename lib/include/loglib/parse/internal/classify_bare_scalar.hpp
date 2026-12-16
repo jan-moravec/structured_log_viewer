@@ -48,7 +48,7 @@ inline bool TryParseFiniteDouble(std::string_view raw, double &outValue)
     const auto res = std::from_chars(first, last, outValue);
     return res.ec == std::errc{} && res.ptr == last && std::isfinite(outValue);
 #else
-    // Every IEEE 754 double fits in well under 64 bytes of text, so longer input is rejected and nothing is allocated.
+    /** @brief A double fits in well under 64 bytes of text, so longer input is rejected without allocating. */
     constexpr size_t DOUBLE_PARSE_BUFFER_SIZE = 64;
 
     if (raw.empty() || raw.size() >= DOUBLE_PARSE_BUFFER_SIZE)

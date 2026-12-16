@@ -71,17 +71,17 @@ struct DecodedBatch
     {
         enum class Kind : uint8_t
         {
-            /** A run of blank lines that starts at line. count says how many. */
+            /** @brief A run of blank lines that starts at line. count says how many. */
             Blank,
-            /** A continuation line whose text is count bytes at offset in the file. */
+            /** @brief A continuation line whose text is count bytes at offset in the file. */
             Continuation,
-            /** A line the decoder rejected, with its message. */
+            /** @brief A line the decoder rejected, with its message. */
             Error,
-            /** A line the decoder skipped. */
+            /** @brief A line the decoder skipped. */
             Skip,
         };
         Kind kind = Kind::Blank;
-        /** The line, counted inside the batch. */
+        /** @brief The line, counted inside the batch. */
         size_t line = 0;
         size_t count = 0;
         uint64_t offset = 0;

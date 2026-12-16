@@ -114,12 +114,4 @@ void LogData::AppendBatch(
     }
 }
 
-void LogData::ReserveLineOffsets(size_t count)
-{
-    if (mFileBeingFilled != nullptr && count != 0)
-    {
-        mFileBeingFilled->ReserveLineOffsets(count);
-    }
-}
-
 } // namespace loglib

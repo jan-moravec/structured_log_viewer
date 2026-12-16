@@ -1,8 +1,8 @@
 /**
  * @brief Case-insensitive comparison for ASCII text.
  *
- * The keys and literals the library compares, such as level or true, are plain ASCII. Folding only the 7-bit letters
- * avoids a locale-aware allocation, so the helper is cheap enough for hot paths.
+ * The keys and literals the library compares, such as level or true, are plain ASCII, so the library needs no
+ * locale-aware comparison for them. Parsers, type detection and file name checks share the one helper here.
  *
  * This is part of the core module.
  */
@@ -17,8 +17,8 @@ namespace loglib
 /**
  * @brief Returns whether two views are equal when the letters A to Z are treated as a to z.
  *
- * The words it compares, such as level names and true and false, are ASCII. Comparing bytes avoids the locale lookup
- * and allocation of a locale-aware comparison, so it is cheap enough for hot paths.
+ * Bytes outside A to Z must match exactly. It does no locale lookup and does not allocate, so it is cheap enough for
+ * hot paths.
  */
 [[nodiscard]] constexpr bool EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept
 {

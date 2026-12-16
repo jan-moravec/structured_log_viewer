@@ -354,7 +354,7 @@ public:
         }
     }
 
-    // The result is a variable for the drivers, which compare it with INVALID_KEY_ID at run time.
+    /** The result is a variable for the drivers, which compare it with INVALID_KEY_ID at run time. */
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] KeyId ContinuationTarget() const noexcept
     {
@@ -369,7 +369,7 @@ private:
         Failed,
     };
 
-    // A span into the decoder's own vector would dangle when the decoder moves, so the stream keys are picked here.
+    /** A span into the decoder's own vector would dangle when the decoder moves, so the stream keys are picked here. */
     [[nodiscard]] std::span<const KeyId> ColumnKeys() const noexcept
     {
         return mFromFile ? mFileHeader : std::span<const KeyId>(mStreamHeader);

@@ -46,12 +46,16 @@ struct ExportRequest
 {
     ExportFormat format = ExportFormat::JsonLines;
 
-    /** @brief The table, which is borrowed. It must stay alive and unchanged during the export. A worker thread may
-     * read it as long as nothing writes to it. */
+    /**
+     * @brief The table, which is borrowed. It must stay alive and unchanged during the export. A worker thread may read
+     * it as long as nothing writes to it.
+     */
     const LogTable *table = nullptr;
 
-    /** @brief The rows of the table to export, in output order. Filtering and sorting have already been applied. Rows
-     * past the end of the table are skipped. */
+    /**
+     * @brief The rows of the table to export, in output order. Filtering and sorting have already been applied. Rows
+     * past the end of the table are skipped.
+     */
     std::vector<std::size_t> rows;
 
     /**
@@ -62,8 +66,10 @@ struct ExportRequest
      */
     std::vector<std::size_t> columns;
 
-    /** @brief With true, JSON Lines writes every field of the row. Otherwise it writes only the listed columns. Other
-     * formats ignore it. */
+    /**
+     * @brief With true, JSON Lines writes every field of the row. Otherwise it writes only the listed columns. Other
+     * formats ignore it.
+     */
     bool includeAllFieldsForJson = true;
 
     /** @brief With true, CSV and Markdown start with a header row. Other formats ignore it. */

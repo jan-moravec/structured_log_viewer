@@ -22,13 +22,13 @@ namespace loglib
 {
 
 /** @brief The file extension of a session bundle. */
-constexpr const char *SESSION_BUNDLE_EXTENSION = ".slvbundle";
+inline constexpr const char *SESSION_BUNDLE_EXTENSION = ".slvbundle";
 
 /** @brief The format version this build writes and reads. Any other version is rejected. */
-constexpr std::uint32_t SESSION_BUNDLE_FORMAT_VERSION = 1;
+inline constexpr std::uint32_t SESSION_BUNDLE_FORMAT_VERSION = 1;
 
 /** @brief The most rows a bundle may hold. The writer and the reader both enforce it. */
-constexpr std::uint64_t SESSION_BUNDLE_MAX_ROWS = 1'000'000'000ULL;
+inline constexpr std::uint64_t SESSION_BUNDLE_MAX_ROWS = 1'000'000'000ULL;
 
 /** @brief What the first line of a bundle holds: the format version, the number of rows and the configuration. */
 struct SessionBundleMetadata

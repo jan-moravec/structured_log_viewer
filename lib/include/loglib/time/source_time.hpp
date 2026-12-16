@@ -3,8 +3,8 @@
  *
  * Many logs write times without a zone, such as 2024-05-01 12:30:45, or without a year, such as the RFC 3164 syslog
  * header. SourceTimeSettings holds the two things needed to read them: the zone the text was written in and the clock
- * that gives the "now" for a missing year. Parsers and tables take the same value, so the rows a parser converts and
- * the rows a table converts agree.
+ * that gives the reference time for a missing year. Parsers and tables take the same value, so the rows a parser
+ * converts and the rows a table converts agree.
  *
  * This is part of the time module.
  */
@@ -18,7 +18,7 @@
 namespace loglib
 {
 
-/** @brief The source of "now" for time formats that carry no year. */
+/** @brief The source of the reference time for time formats that carry no year. */
 using Clock = std::function<std::chrono::system_clock::time_point()>;
 
 /**
@@ -32,10 +32,10 @@ struct SourceTimeSettings
     /** @brief The zone in which time text without an offset was written. UTC unless set. */
     TimeZoneContext zone;
 
-    /** @brief Read for "now". Empty means the system clock. */
+    /** @brief Read for the reference time. Empty means the system clock. */
     Clock clock;
 
-    /** @brief Returns the "now" to use: the clock when there is one, otherwise the system clock. */
+    /** @brief Reads the clock when there is one, and otherwise the system clock. */
     [[nodiscard]] std::chrono::system_clock::time_point Now() const
     {
         return clock ? clock() : std::chrono::system_clock::now();

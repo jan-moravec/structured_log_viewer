@@ -18,12 +18,19 @@ code when it is touched. Match the example below.
    suppressions in API docs.
 1. Use `/** */` everywhere, including internal headers. Use `@param` and `@return` only when they add information the
    name and type do not.
+1. In a header, every `/** */` comment starts with `@brief`, including a comment on a member, an enum value or a
+   constant. In a `.cpp` file, no comment uses `@brief`: nothing renders it, and the tag only adds noise.
+1. A multi-line comment ends with `*/` on its own line.
+1. `//` is for comments inside a function body, and for a comment at the end of a line. A comment above a function,
+   class, struct, enum or constant uses `/** */`, also in a `.cpp` file.
+1. No `@p`. Name a parameter in plain words.
+1. American spelling.
 1. Let clang-format wrap the text at the 120-column limit. Write each paragraph as one long line, then run clang-format.
    Do not rejoin existing comment lines with a script, because that breaks lists, examples and tables. Rewrite each
    comment by hand.
 1. Every comment must be true. Check what the code does before writing about it.
 
-`scripts/check-loglib-docs.py` checks rules 1 and 2, and that no `///` comment is used, for `lib/include` and `lib/src`, and fails on a violation. Rule 1 applies only to headers.
+`scripts/check-loglib-docs.py` checks `lib/include` and `lib/src` and fails on a violation. It checks rules 1 and 2, that no `///` comment is used, where `@brief` is used, that no `@p` is used, and that a multi-line comment ends with `*/` on its own line. Rule 1 applies only to headers.
 
 ```cpp
 /**

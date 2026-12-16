@@ -1,9 +1,18 @@
-"""Check loglib header comments against the rules in AGENTS.md.
+"""Check loglib comments against the rules in AGENTS.md.
 
-Every header under lib/include must start with a /** */ file comment that
-has an @brief, placed above #pragma once. In lib/include and lib/src, comments
-must not contain backticks and must use /** */ or // and not the triple-slash
-form. Source files in lib/src need no file comment.
+In lib/include and lib/src the check fails on:
+
+- a header under lib/include that does not start with a /** */ file comment
+  with an @brief, placed above #pragma once. Source files need no file comment;
+- a backtick in a comment;
+- a triple-slash comment;
+- a /** */ comment in a header that does not start with @brief;
+- a /** */ comment in a source file that uses @brief;
+- a /** */ comment that uses @p;
+- a multi-line /** */ comment whose */ is not on its own line.
+
+The rules that need a reader are not checked, such as // above a top-level
+declaration, spelling and comments that restate a name.
 
 Invoked from pre-commit.
 """
@@ -19,6 +28,21 @@ ROOT = Path(__file__).resolve().parents[1]
 HEADER_ROOT = ROOT / "lib" / "include"
 SOURCE_ROOT = ROOT / "lib" / "src"
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+DOC_RE = re.compile(r"/\*\*(?!/).*?\*/", re.S)
+
+
+def check_doc_comment(body: str, is_header: bool) -> list[str]:
+    problems = []
+    first = body[3:].lstrip(" \t\n*")
+    if is_header and not first.startswith("@brief"):
+        problems.append("header comment without @brief")
+    if not is_header and "@brief" in body:
+        problems.append("@brief in a source file")
+    if re.search(r"(?<![\w@])@p\b", body):
+        problems.append("@p in a comment, name the parameter in plain words")
+    if "\n" in body and not re.search(r"\n[ \t]*\*/$", body):
+        problems.append("*/ at the end of a text line, put it on its own line")
+    return problems
 
 
 def check(path: Path) -> list[str]:
@@ -36,6 +60,13 @@ def check(path: Path) -> list[str]:
         if "`" in match.group():
             line = text.count("\n", 0, match.start() + match.group().index("`")) + 1
             problems.append(f"{line}: backtick in comment")
+    is_header = path.suffix == ".hpp"
+    for index, match in enumerate(DOC_RE.finditer(text)):
+        # The file comment of a header has its own rule, checked above.
+        if is_header and index == 0 and not text[: match.start()].strip():
+            continue
+        line = text.count("\n", 0, match.start()) + 1
+        problems.extend(f"{line}: {problem}" for problem in check_doc_comment(match.group(), is_header))
     return problems
 
 

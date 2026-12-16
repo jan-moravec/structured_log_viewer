@@ -60,12 +60,15 @@ public:
     /** @brief The sources in load order. The first one is the primary source. */
     [[nodiscard]] const std::vector<std::unique_ptr<LineSource>> &Sources() const noexcept;
 
-    /** @brief The StreamLineSources among Sources, in load order. A loaded file has none, so a table is live exactly
-     * when this is not empty. */
+    /**
+     * @brief The StreamLineSources among Sources, in load order. A loaded file has none, so a table is live exactly
+     * when this is not empty.
+     */
     [[nodiscard]] const std::vector<StreamLineSource *> &StreamSources() const noexcept;
 
-    /** @brief Adds a source after the others, points it at the registry and returns it. The source stays at its
-     * address. */
+    /**
+     * @brief Adds a source after the others, points it at the registry and returns it. The source stays at its address.
+     */
     LineSource &AddSource(std::unique_ptr<LineSource> source);
 
     /** @brief The dictionaries of the enumeration cells of every row. Enumeration inference fills it. */
@@ -113,15 +116,14 @@ public:
         std::span<const MultiLineRecordSpan> multiLineSpans = {}
     );
 
-    /** @brief Reserves room for count line offsets in the file source being filled. Without one it does nothing. */
-    void ReserveLineOffsets(size_t count);
-
 private:
     friend struct internal::LogDataTestAccess;
 
     std::vector<std::unique_ptr<LineSource>> mSources;
-    /** @brief The stream sources among mSources, so that locking and eviction do not have to ask each source for its
-     * type. */
+    /**
+     * @brief The stream sources among mSources, so that locking and eviction do not have to ask each source for its
+     * type.
+     */
     std::vector<StreamLineSource *> mStreamSources;
     /** @brief The file source added last, which AppendBatch fills. Null until a file source is added. */
     FileLineSource *mFileBeingFilled = nullptr;

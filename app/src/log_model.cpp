@@ -239,15 +239,6 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
     // A new session starts without the previous producer; a live stream sets its own after this.
     mProducer.reset();
 
-    // FileLineSource fast path: pre-reserve per-line offsets to keep
-    // per-batch inserts amortised O(1). No-op for stream sources.
-    constexpr size_t BYTES_PER_LINE_RESERVE_HINT = 100;
-    std::optional<size_t> reserveCount;
-    if (auto *fileSource = dynamic_cast<loglib::FileLineSource *>(source.get()); fileSource != nullptr)
-    {
-        reserveCount = fileSource->StableBytes().size() / BYTES_PER_LINE_RESERVE_HINT;
-    }
-
     // Drop cache entries for the about-to-be-released sources.
     mCanonicalLocatorCache.clear();
 
@@ -256,11 +247,6 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
     {
         mLogTable.AddSource(std::move(source));
     }
-    if (reserveCount.has_value())
-    {
-        mLogTable.ReserveLineOffsets(*reserveCount);
-    }
-
     // Cache the new source's canonical locator so the GUI hot
     // path stays allocation-free.
     PrewarmCanonicalLocatorCache();
@@ -373,10 +359,7 @@ loglib::StopToken LogModel::AppendStreaming(
     Q_ASSERT(source);
     Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
 
-    // Reserve before splicing in to keep per-batch offset inserts O(1).
-    const size_t reserveCount = source->StableBytes().size() / 100;
     mLogTable.AddSource(std::move(source));
-    mLogTable.ReserveLineOffsets(reserveCount);
 
     // Cache the new source's locator (see `BeginStreamingShared`).
     PrewarmCanonicalLocatorCache();

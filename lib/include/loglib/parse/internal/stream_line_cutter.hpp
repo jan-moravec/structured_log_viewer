@@ -28,20 +28,23 @@ namespace loglib::internal
 /** @brief One line of the stream, without its line break. */
 struct StreamLine
 {
-    /** The line without the carriage return. It keeps the byte order mark, because the stored raw text keeps it. */
+    /** @brief The line without the carriage return. It keeps the byte order mark, because the stored raw text keeps it.
+     */
     std::string_view text;
-    /** The same line without the byte order mark, which is what a decoder gets. */
+    /** @brief The same line without the byte order mark, which is what a decoder gets. */
     std::string_view decodable;
 };
 
 /** @brief What the next call to StreamLineCutter::Next found. */
 enum class CutStatus : uint8_t
 {
-    /** A line was returned. */
+    /** @brief A line was returned. */
     Line,
-    /** The bytes held so far end inside a line. Append more, or take the rest at the end of the stream. */
+    /** @brief The bytes held so far end inside a line. Append more, or take the rest at the end of the stream. */
     NeedMoreBytes,
-    /** The bytes held so far reached the limit without a line break. They are dropped, and so is the rest of the line.
+    /**
+     * @brief The bytes held so far reached the limit without a line break. They are dropped, and so is the rest of the
+     * line.
      */
     OversizedLine,
 };
@@ -116,16 +119,18 @@ private:
         return StreamLine{.text = text, .decodable = decodable};
     }
 
-    /** Throws away the lines handed out, and drops the held bytes when they exceed the limit. */
+    /** @brief Throws away the lines handed out, and drops the held bytes when they exceed the limit. */
     CutStatus HandleNoLineBreak();
 
-    /** Drops the bytes up to the end of the oversized line. Returns false while its end has not arrived. */
+    /** @brief Drops the bytes up to the end of the oversized line. Returns false while its end has not arrived. */
     bool SkipRestOfOversizedLine();
 
     std::string mCarry;
-    /** Where the first byte of the next line is. */
+    /** @brief Where the first byte of the next line is. */
     size_t mPosition = 0;
-    /** Bytes before this offset are known to hold no line break, so a long line is not searched again after each read.
+    /**
+     * @brief Bytes before this offset are known to hold no line break, so a long line is not searched again after each
+     * read.
      */
     size_t mSearched = 0;
     size_t mMaxLineBytes;

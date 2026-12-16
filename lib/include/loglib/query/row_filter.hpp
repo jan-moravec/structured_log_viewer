@@ -105,12 +105,6 @@ public:
     /** @brief Asserts begin <= end and end >= 0. */
     TimeRangeRowPredicate(size_t columnIndex, int64_t begin, int64_t end);
 
-    TimeRangeRowPredicate(const TimeRangeRowPredicate &) = default;
-    TimeRangeRowPredicate &operator=(const TimeRangeRowPredicate &) = default;
-    TimeRangeRowPredicate(TimeRangeRowPredicate &&) noexcept = default;
-    TimeRangeRowPredicate &operator=(TimeRangeRowPredicate &&) noexcept = default;
-    ~TimeRangeRowPredicate() = default;
-
     [[nodiscard]] bool MatchesRow(const LogTable &table, size_t row) const;
 
     /** @brief The column this predicate tests, as a LogTable column index. */
@@ -137,12 +131,6 @@ class NumericRangeRowPredicate
 public:
     NumericRangeRowPredicate(size_t columnIndex, std::optional<double> minValue, std::optional<double> maxValue);
 
-    NumericRangeRowPredicate(const NumericRangeRowPredicate &) = default;
-    NumericRangeRowPredicate &operator=(const NumericRangeRowPredicate &) = default;
-    NumericRangeRowPredicate(NumericRangeRowPredicate &&) noexcept = default;
-    NumericRangeRowPredicate &operator=(NumericRangeRowPredicate &&) noexcept = default;
-    ~NumericRangeRowPredicate() = default;
-
     [[nodiscard]] bool MatchesRow(const LogTable &table, size_t row) const;
 
     /** @brief The column this predicate tests, as a LogTable column index. */
@@ -166,28 +154,12 @@ class BoolRowPredicate
 public:
     BoolRowPredicate(size_t columnIndex, bool includeTrue, bool includeFalse);
 
-    BoolRowPredicate(const BoolRowPredicate &) = default;
-    BoolRowPredicate &operator=(const BoolRowPredicate &) = default;
-    BoolRowPredicate(BoolRowPredicate &&) noexcept = default;
-    BoolRowPredicate &operator=(BoolRowPredicate &&) noexcept = default;
-    ~BoolRowPredicate() = default;
-
     [[nodiscard]] bool MatchesRow(const LogTable &table, size_t row) const;
 
     /** @brief The column this predicate tests, as a LogTable column index. */
     [[nodiscard]] size_t ColumnIndex() const noexcept
     {
         return mColumnIndex;
-    }
-
-    [[nodiscard]] bool IncludeTrue() const noexcept
-    {
-        return mIncludeTrue;
-    }
-
-    [[nodiscard]] bool IncludeFalse() const noexcept
-    {
-        return mIncludeFalse;
     }
 
 private:
@@ -208,12 +180,6 @@ public:
     using MatchFn = std::function<bool(std::string_view)>;
 
     TextRowPredicate(size_t columnIndex, MatchFn match);
-
-    TextRowPredicate(const TextRowPredicate &) = default;
-    TextRowPredicate &operator=(const TextRowPredicate &) = default;
-    TextRowPredicate(TextRowPredicate &&) noexcept = default;
-    TextRowPredicate &operator=(TextRowPredicate &&) noexcept = default;
-    ~TextRowPredicate() = default;
 
     [[nodiscard]] bool MatchesRow(const LogTable &table, size_t row) const;
 
@@ -289,11 +255,6 @@ struct CompiledFilterExpression
 
         Not() = default;
         explicit Not(CompiledFilterExpression c);
-        Not(const Not &) = delete;
-        Not &operator=(const Not &) = delete;
-        Not(Not &&) noexcept = default;
-        Not &operator=(Not &&) noexcept = default;
-        ~Not() = default;
     };
 
     using Node = std::variant<Leaf, And, Or, Not>;
@@ -314,7 +275,6 @@ struct CompiledFilterExpression
     CompiledFilterExpression &operator=(const CompiledFilterExpression &) = delete;
     CompiledFilterExpression(CompiledFilterExpression &&) noexcept = default;
     CompiledFilterExpression &operator=(CompiledFilterExpression &&) noexcept = default;
-    ~CompiledFilterExpression() = default;
 };
 // NOLINTEND(misc-non-private-member-variables-in-classes)
 

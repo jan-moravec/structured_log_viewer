@@ -29,7 +29,7 @@ constexpr char32_t NEXT_LINE = 0x85;
 constexpr std::size_t WILDCARD_ANCHOR_BYTES = 8;
 
 /**
- * True when @p bytes already equal their normalised form and are 7-bit ASCII.
+ * True when the bytes are 7-bit ASCII and already equal their normalized form.
  */
 bool IsSingleLineAsciiTrim(std::string_view bytes) noexcept
 {
@@ -74,7 +74,8 @@ bool IsSingleLineAsciiTrim(std::string_view bytes) noexcept
 }
 
 /**
- * Qt QChar::isSpace: tab through carriage return, NEL, and every Unicode separator (space, line, and paragraph).
+ * True for the characters that count as space when text is matched: tab through carriage return, NEL, and every Unicode
+ * separator (space, line and paragraph).
  */
 bool IsMatchWhitespace(char32_t codePoint) noexcept
 {
@@ -159,8 +160,8 @@ std::string DecodeUtf8(std::string_view bytes)
 }
 
 /**
- * fromUtf8 plus simplified(): trim both ends, collapse whitespace to one space, and write the result to @p out. With @p
- * keepEdges, whitespace at an end becomes one space instead of being trimmed.
+ * Writes the text of the bytes to out with whitespace trimmed from both ends and every run of whitespace inside
+ * collapsed to one space. With keepEdges, whitespace at an end becomes one space instead of being trimmed.
  */
 void SimplifyInto(std::string &out, std::string_view bytes, bool keepEdges = false)
 {
@@ -210,7 +211,7 @@ std::string Simplify(std::string_view bytes, bool keepEdges = false)
 }
 
 /**
- * The text of @p bytes after Simplify, in a buffer of the calling thread. The view is valid until the thread's next
+ * The text of the bytes after Simplify, in a buffer of the calling thread. The view is valid until the thread's next
  * call. A matcher runs on many threads and many rows, so reusing the buffer avoids an allocation per row.
  */
 std::string_view SimplifiedView(std::string_view bytes)
@@ -468,7 +469,7 @@ bool IsPlainWord(std::string_view bytes) noexcept
 }
 
 /**
- * Matches the cells whose simplified text contains @p needle, which is already simplified. An edge space of the needle
+ * Matches the cells whose simplified text contains the needle, which is already simplified. An edge space of the needle
  * stays.
  */
 TextRowPredicate::MatchFn MakeContainsOfSimplified(std::string needle)
@@ -505,7 +506,7 @@ TextRowPredicate::MatchFn MakeContains(std::string_view pattern)
 }
 
 /**
- * The compile error for @p pattern, or nullopt when it compiles.
+ * The compile error for the pattern, or nullopt when it compiles.
  */
 std::optional<std::string> CompileProblem(std::string_view pattern)
 {

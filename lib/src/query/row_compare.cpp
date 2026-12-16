@@ -539,7 +539,7 @@ KeyedRows SplitByClass(const std::vector<KeyClass> &classes, const std::vector<u
 }
 
 /**
- * The strict order of keyed rows: by key, then by @p tie for equal keys, which returns their order by the rest of the
+ * The strict order of keyed rows: by key, then by tie for equal keys, which returns their order by the rest of the
  * cell or zero when the key is the whole cell, then by position.
  */
 template <bool Ascending, typename Tie> auto KeyedRowLess(const Tie &tie)
@@ -587,7 +587,7 @@ void SortKeyedRows(std::vector<KeyedRow> &rows, const Tie &tie, size_t begin, si
 
 /**
  * Puts the part [begin, end) of the sorted order of the keyed rows in place. They arrive in row order, so rows with
- * equal keys are in position order. With @p detectOrder, a key sequence that is already in order is left alone and one
+ * equal keys are in position order. With detectOrder, a key sequence that is already in order is left alone and one
  * that is exactly reversed, with no equal keys, is reversed. Neither needs a sort.
  */
 template <typename Tie>
@@ -658,7 +658,7 @@ PermutationWindow OrdinaryWindow(const KeyedRows &split, bool ascending, Permuta
 }
 
 /**
- * Writes the part of the permutation in @p window. The ordinary rows must be ordered inside the part that
+ * Writes the part of the permutation that window selects. The ordinary rows must be ordered inside the part that
  * OrdinaryWindow gives.
  */
 std::vector<size_t> AssemblePermutation(const KeyedRows &split, bool ascending, PermutationWindow window)
@@ -840,7 +840,7 @@ std::vector<size_t> SortByStringKeys(
 }
 
 /**
- * Sorts @p permutation by the three-way @p compare, breaking ties by input index so the order is total. The direction
+ * Sorts the permutation by the three-way compare, breaking ties by input index so the order is total. The direction
  * is a template parameter so each instantiation compiles to a plain comparison.
  */
 template <bool Ascending, typename ThreeWay>
@@ -857,7 +857,7 @@ void SortWithTieBreak(std::vector<size_t> &permutation, const ThreeWay &compare)
 }
 
 /**
- * Orders @p permutation by the precomputed per-row @p ranks with a counting sort: one pass to count each rank, one to
+ * Orders the permutation by the precomputed per-row ranks with a counting sort: one pass to count each rank, one to
  * place each row. Rows with equal ranks stay in input order in both directions, so the order is the same as a
  * comparison sort with an input-index tie-break.
  */
@@ -890,8 +890,8 @@ void SortByRanks(std::vector<size_t> &permutation, const std::vector<Rank> &rank
 }
 
 /**
- * Sorts the part @p window of the order by prepared keys, for the column types that have them. Returns nothing for the
- * other types.
+ * Sorts the part of the order that window selects by prepared keys, for the column types that have them. Returns
+ * nothing for the other types.
  */
 std::optional<std::vector<size_t>> SortByKeys(
     const LogTable &table, std::span<const size_t> logRows, size_t columnIndex, bool ascending, PermutationWindow window

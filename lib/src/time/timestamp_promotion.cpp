@@ -19,7 +19,7 @@ namespace
 {
 
 /**
- * @brief Returns the bytes of a string value of the line, or nothing if the key is missing or not a string.
+ * Returns the bytes of a string value of the line, or nothing if the key is missing or not a string.
  *
  * A file slice is resolved through the line's source. For a copied string, a non-empty ownedArena is the per-batch
  * staging buffer that the value still points into, because its offsets are not yet rebased onto the source's arena. An
@@ -82,8 +82,8 @@ std::optional<std::string_view> ExtractStringBytes(
 }
 
 /**
- * @brief Converts a wall clock to UTC. A zone lookup is slow, so window keeps the last offset and the full lookup runs
- * only next to a transition.
+ * Converts a wall clock to UTC. A zone lookup is slow, so window keeps the last offset and the full lookup runs only
+ * next to a transition.
  */
 std::int64_t LocalToUtc(std::int64_t localMicros, const TimeZoneContext &timeZone, LocalOffsetWindow &window)
 {

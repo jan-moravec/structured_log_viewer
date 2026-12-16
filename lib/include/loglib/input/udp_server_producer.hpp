@@ -23,7 +23,7 @@ namespace loglib
 
 namespace internal
 {
-class UdpServerProducerImpl; // pimpl forward decl
+class UdpServerProducerImpl;
 }
 
 /**

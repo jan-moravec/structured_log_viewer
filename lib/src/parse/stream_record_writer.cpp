@@ -171,7 +171,7 @@ void StreamRecordWriter::CommitPending()
     if (mCoalescer.Pending().lines.empty())
     {
         // Every batch reads the clock again, so a stream that runs across New Year gives the rows after it the new
-        // year. The first row of a batch moves "now" forward for every time column.
+        // year. The first row of a batch moves the reference time forward for every time column.
         mScratch.now = mOptions.sourceTime.Now();
     }
     // Promote only after all continuations have joined the record.

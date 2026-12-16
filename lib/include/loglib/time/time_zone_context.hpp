@@ -126,7 +126,10 @@ public:
     /** @brief Converts UTC microseconds since the epoch to local microseconds, the wall-clock reading in this zone. */
     [[nodiscard]] std::int64_t UtcToLocal(std::int64_t utcMicroseconds) const;
 
-    /** @brief Formats a time in this zone with a strftime-style format, rounded to milliseconds. */
+    /**
+     * @brief Formats a time in this zone with a strftime-style format, rounded to milliseconds. Throws
+     * std::runtime_error if the format cannot be applied.
+     */
     [[nodiscard]] std::string Format(TimeStamp timeStamp, std::string_view format) const;
 
     /**

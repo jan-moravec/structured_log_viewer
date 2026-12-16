@@ -58,7 +58,7 @@ std::string SerializeTheme(const Theme &theme)
     const auto error = glz::write<OPTS>(theme, json);
     if (error)
     {
-        throw FormatError("Failed to serialise theme JSON: " + glz::format_error(error));
+        throw FormatError("Failed to serialize theme JSON: " + glz::format_error(error));
     }
     return json;
 }

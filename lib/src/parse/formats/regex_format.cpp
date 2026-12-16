@@ -42,7 +42,7 @@ using internal::Pcre2MatchContextPtr;
 using internal::Pcre2MatchDataPtr;
 
 /**
- * @brief Interns every named group as a key before the parse starts, in pattern order, so the decoder never has to look
+ * Interns every named group as a key before the parse starts, in pattern order, so the decoder never has to look
  * a key up by name. CSV does the same with its header.
  */
 std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
@@ -57,7 +57,7 @@ std::vector<KeyId> InternSchemaKeys(const PatternSchema &schema, KeyIndex &keys)
 }
 
 /**
- * @brief Matches the line against the pattern and puts each named group that took part as a value into out.
+ * Matches the line against the pattern and puts each named group that took part as a value into out.
  *
  * The values come in pattern order, and the caller sorts them by key before it builds a row. A capture is typed like a
  * bare CSV cell, so status codes and byte counts become numbers, except the capture of textOnlyKey, which always stays
@@ -151,7 +151,7 @@ bool MatchLineAndEmit(
 }
 
 /**
- * @brief True when the line starts like a header of the pattern.
+ * True when the line starts like a header of the pattern.
  *
  * The match is anchored at the start of the line and a partial match counts, so a line of a live stream that is not
  * complete yet is not folded into the record before it.
@@ -275,7 +275,7 @@ private:
 static_assert(internal::LineDecoder<RegexLineDecoder>, "RegexLineDecoder must satisfy the LineDecoder concept");
 
 /**
- * @brief What a regex parse needs besides the sink: the compiled patterns, the keys of the groups and the continuation
+ * What a regex parse needs besides the sink: the compiled patterns, the keys of the groups and the continuation
  * mode.
  *
  * The decoders that MakeDecoder returns point into this object, so it must outlive them. Both parse drivers join their
@@ -295,7 +295,7 @@ struct RegexParseSetup
 };
 
 /**
- * @brief Compiles the patterns of the settings and interns the keys of the groups. The error is what the parse reports
+ * Compiles the patterns of the settings and interns the keys of the groups. The error is what the parse reports
  * when it cannot start.
  *
  * The header anchor only counts in UntilNextHeader mode, which is the continuation argument. Keys are interned after

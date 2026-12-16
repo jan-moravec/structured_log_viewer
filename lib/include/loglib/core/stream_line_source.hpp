@@ -57,7 +57,7 @@ struct MemoryStats;
 class StreamLineSource final : public LineSource
 {
 public:
-    /** @param displayName Name to show for the source, usually a file path or an address. */
+    /** @brief The display name is what a view shows for the source, usually a file path or an address. */
     explicit StreamLineSource(std::filesystem::path displayName);
 
     ~StreamLineSource() override;

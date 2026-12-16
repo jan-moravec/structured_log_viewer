@@ -93,8 +93,10 @@ public:
     /** @brief The path to show to the user. It is always the path that was passed in. */
     [[nodiscard]] const std::filesystem::path &DisplayPath() const noexcept;
 
-    /** @brief The path to read, map or probe. It is the decompressed copy, or the input path if the file was not
-     * compressed. */
+    /**
+     * @brief The path to read, map or probe. It is the decompressed copy, or the input path if the file was not
+     * compressed.
+     */
     [[nodiscard]] const std::filesystem::path &EffectivePath() const noexcept;
 
     /** @brief True if the input was compressed, so that EffectivePath is a decompressed copy. */

@@ -25,7 +25,7 @@ namespace loglib
 
 namespace internal
 {
-class TcpServerProducerImpl; // pimpl forward decl
+class TcpServerProducerImpl;
 }
 
 /**

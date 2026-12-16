@@ -24,8 +24,10 @@ constexpr std::int64_t MICROS_PER_MINUTE = SECONDS_PER_MINUTE * MICROS_PER_SECON
 constexpr std::int64_t MICROS_PER_HOUR = MINUTES_PER_HOUR * MICROS_PER_MINUTE;
 constexpr std::int64_t MICROS_PER_DAY = HOURS_PER_DAY * MICROS_PER_HOUR;
 
-// The times from the start of year 0000 to the end of year 9999, kept two days clear of both ends so that no zone
-// offset moves a time out of the years the steps write.
+/**
+ * The times from the start of year 0000 to the end of year 9999, kept two days clear of both ends so that no zone
+ * offset moves a time out of the years the steps write.
+ */
 constexpr std::int64_t FIRST_YEAR_SECONDS = -62'167'219'200;
 constexpr std::int64_t AFTER_LAST_YEAR_SECONDS = 253'402'300'800;
 constexpr std::int64_t YEAR_MARGIN_MICROS = 2 * MICROS_PER_DAY;
@@ -33,7 +35,7 @@ constexpr std::int64_t FIRST_YEAR_MICROS = (FIRST_YEAR_SECONDS * MICROS_PER_SECO
 constexpr std::int64_t LAST_YEAR_MICROS = (AFTER_LAST_YEAR_SECONDS * MICROS_PER_SECOND) - YEAR_MARGIN_MICROS;
 constexpr std::int64_t LAST_YEAR = 9999;
 
-// A zone offset has at most two digits of hours.
+/** A zone offset has at most two digits of hours. */
 constexpr std::int64_t MAX_OFFSET_HOURS = 99;
 constexpr std::int64_t MAX_OFFSET_SECONDS = MAX_OFFSET_HOURS * MINUTES_PER_HOUR * SECONDS_PER_MINUTE;
 
@@ -46,7 +48,7 @@ constexpr unsigned DECIMAL_BASE = 10;
 constexpr unsigned TWO_DIGIT_LIMIT = 100;
 constexpr unsigned FOUR_DIGIT_LIMIT = 10'000;
 
-/** @brief The two-digit text of every number from 0 to 99. */
+/** The two-digit text of every number from 0 to 99. */
 struct DigitPairs
 {
     std::array<char, 2 * TWO_DIGIT_LIMIT> text{};
@@ -75,7 +77,7 @@ void PutFour(char *&at, unsigned value) noexcept
     PutTwo(at, value % TWO_DIGIT_LIMIT);
 }
 
-/** @brief Writes the fraction of a second: a dot and then three or six digits. */
+/** Writes the fraction of a second: a dot and then three or six digits. */
 void PutFraction(char *&at, std::int64_t microsecondsInSecond, FractionPrecision precision) noexcept
 {
     *at++ = '.';
@@ -92,14 +94,14 @@ void PutFraction(char *&at, std::int64_t microsecondsInSecond, FractionPrecision
     PutTwo(at, value % TWO_DIGIT_LIMIT);
 }
 
-/** @brief The largest whole number that is not above the quotient. */
+/** The largest whole number that is not above the quotient. */
 [[nodiscard]] std::int64_t FloorDivide(std::int64_t value, std::int64_t divisor) noexcept
 {
     const std::int64_t quotient = value / divisor;
     return (value % divisor != 0 && (value < 0) != (divisor < 0)) ? quotient - 1 : quotient;
 }
 
-/** @brief A year, month and day of the proleptic Gregorian calendar. */
+/** A year, month and day of the proleptic Gregorian calendar. */
 struct CivilDate
 {
     std::int64_t year = 0;
@@ -107,7 +109,7 @@ struct CivilDate
     std::uint32_t day = 0;
 };
 
-/** @brief The date of a day counted from 1970-01-01. */
+/** The date of a day counted from 1970-01-01. */
 [[nodiscard]] CivilDate CivilFromDays(std::int64_t days) noexcept
 {
     // The shifted-era algorithm, with March as the first month of the year. Its constants are lengths of the calendar:

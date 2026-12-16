@@ -36,14 +36,14 @@ namespace loglib::internal
  * @brief When the streaming loop sends a batch on: after this many lines, or after this much time. They are smaller
  * than for the static pipeline, because a stream is tuned for delay and not for throughput.
  */
-constexpr size_t STREAMING_BATCH_FLUSH_LINES = 250;
-constexpr auto STREAMING_BATCH_FLUSH_INTERVAL = std::chrono::milliseconds(100);
+inline constexpr size_t STREAMING_BATCH_FLUSH_LINES = 250;
+inline constexpr auto STREAMING_BATCH_FLUSH_INTERVAL = std::chrono::milliseconds(100);
 
 /**
  * @brief How long a multi-line record may stay hidden while the loop waits for the next header or the end of the
  * stream.
  */
-constexpr auto STREAMING_PENDING_RECORD_MAX_AGE = std::chrono::milliseconds(500);
+inline constexpr auto STREAMING_PENDING_RECORD_MAX_AGE = std::chrono::milliseconds(500);
 
 /**
  * @brief The body of RunStreamingParseLoop, after the sink was started. It may throw.

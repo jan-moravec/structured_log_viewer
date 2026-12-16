@@ -30,7 +30,7 @@ class LogTable;
 namespace loglib::internal
 {
 
-// EnumSortRank stores per-id ranks as uint16_t. Pin the representation against future bumps of MAX_ENUM_VALUES.
+/** @brief EnumSortRank stores per-id ranks as uint16_t, so every enumeration id must fit in one. */
 static_assert(MAX_ENUM_VALUES <= std::numeric_limits<uint16_t>::max(), "EnumSortRank stores per-id ranks in uint16_t");
 
 /**

@@ -12,7 +12,7 @@ namespace
 {
 
 /**
- * @brief True if fmt accepts the format for at least one of the value types a cell can hold. A format such as {:d} is
+ * True if fmt accepts the format for at least one of the value types a cell can hold. A format such as {:d} is
  * fine for integers and not for doubles, so only a format that fails for every type counts as invalid.
  */
 bool PrintFormatIsUsable(const std::string &format)
@@ -94,7 +94,7 @@ void ColumnLayout::SanitizePrintFormats()
 
 void ColumnLayout::AppendKeys(const std::vector<std::string> &newKeys)
 {
-    // Columns are only appended, because the Qt column insertion that follows expects appends.
+    // Columns are only appended, so the index of every existing column stays valid for the caller and its view.
     EnsureKeyCacheBuilt();
     for (const std::string &key : newKeys)
     {

@@ -159,7 +159,7 @@ namespace
 {
 
 /**
- * @brief The innermost ReadBatch the calling thread holds, or null. Each batch links to the one made before it, so a
+ * The innermost ReadBatch the calling thread holds, or null. Each batch links to the one made before it, so a
  * thread can hold the read locks of several sources at once.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)

@@ -25,11 +25,8 @@
 
 namespace loglib
 {
-class LineSource;
-}
 
-namespace loglib
-{
+class LineSource;
 
 /**
  * @brief Says which kind of value a CompactLogValue holds.
@@ -44,8 +41,10 @@ enum class CompactTag : uint8_t
      * for ResolveSlice and aux is the length.
      */
     Slice,
-    /** @brief Decoded bytes the source stores for the row. The payload is an offset for ResolveOwned and aux is the
-     * length. */
+    /**
+     * @brief Decoded bytes the source stores for the row. The payload is an offset for ResolveOwned and aux is the
+     * length.
+     */
     OwnedString,
     /** @brief The payload is an EnumValueId that the registry from LineSource::EnumDictionaries turns into text. */
     DictRef,
@@ -176,13 +175,11 @@ public:
     CompactLineFields &operator=(CompactLineFields &&other) noexcept;
     ~CompactLineFields();
 
-    /** @brief Returns the number of fields. */
     [[nodiscard]] uint32_t Size() const noexcept
     {
         return static_cast<uint32_t>(mMeta & SIZE_MASK);
     }
 
-    /** @brief Returns whether the array has no fields. */
     [[nodiscard]] bool Empty() const noexcept
     {
         return Size() == 0;
@@ -200,13 +197,11 @@ public:
         mMeta = (mMeta & ~(~uint64_t{0} << SPARE_SHIFT)) | (value << SPARE_SHIFT);
     }
 
-    /** @brief Returns a pointer to the first field. */
     [[nodiscard]] value_type *Data() noexcept
     {
         return mData;
     }
 
-    /** @brief Returns a pointer to the first field. */
     [[nodiscard]] const value_type *Data() const noexcept
     {
         return mData;

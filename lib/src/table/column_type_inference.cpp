@@ -67,8 +67,10 @@ void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector
     }
 }
 
-/** Whether a finished column's values repeat enough to be an enumeration. Log levels qualify however few rows the file
- * has. */
+/**
+ * Whether a finished column's values repeat enough to be an enumeration. Log levels qualify however few rows the file
+ * has.
+ */
 bool ValuesRepeatOrAreLevels(const ColumnEvidence &evidence, const Column &column)
 {
     return evidence.seen.size() * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLevelKeyName);

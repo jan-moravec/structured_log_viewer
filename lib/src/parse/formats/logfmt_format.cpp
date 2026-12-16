@@ -158,7 +158,7 @@ template <class Emit> bool TokenizeLogfmtLine(std::string_view line, std::string
 
         if (data[i] == '"')
         {
-            // Quoted value: walk until matching '"' honouring backslash escapes.
+            // Quoted value: walk until matching '"' honoring backslash escapes.
             ++i;
             const size_t innerStart = i;
             bool sawEscape = false;

@@ -22,7 +22,7 @@ namespace loglib
 
 namespace internal
 {
-class StdinBytesProducerImpl; // pimpl forward decl
+class StdinBytesProducerImpl;
 struct StdinBytesProducerTestAccess;
 } // namespace internal
 

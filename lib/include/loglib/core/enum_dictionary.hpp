@@ -160,11 +160,6 @@ public:
 
     void Clear() noexcept;
 
-    [[nodiscard]] size_t CanonicalSize() const noexcept
-    {
-        return mDictionaries.size();
-    }
-
     [[nodiscard]] bool Empty() const noexcept
     {
         return mDictionaries.empty();

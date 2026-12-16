@@ -42,7 +42,7 @@ OpenedFile OpenFileSource(const std::filesystem::path &path, const DecompressedF
 namespace
 {
 
-// Content that detection does not recognize is reported instead of being pushed through the JSON parser.
+/** Content that detection does not recognize is reported instead of being pushed through the JSON parser. */
 FormatSpec FormatForHead(
     const std::string &head, const std::filesystem::path &file, const RegexTemplateCatalog &catalog
 )

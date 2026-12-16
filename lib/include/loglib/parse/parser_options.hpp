@@ -48,8 +48,8 @@ struct ParserOptions
     std::vector<Column> columns;
 
     /**
-     * @brief The zone in which timestamps that carry no offset were written, and the clock that gives the "now" for
-     * formats without a year, such as the RFC 3164 syslog header.
+     * @brief The zone in which timestamps that carry no offset were written, and the clock that gives the reference
+     * time for formats without a year, such as the RFC 3164 syslog header.
      *
      * A file parse reads the clock once when it starts, so every line of one file gets the same year and the result
      * does not depend on how long the file takes to read. A stream reads it once for each batch, so a stream that runs

@@ -34,15 +34,14 @@ On Windows, keep `tbb12.dll` from `<prefix>/bin` on `PATH` or next to the execut
 The library is one static target, `loglib`. Its files sit in nine module folders, `include/loglib/<module>/` and `src/<module>/`. A module may include only modules below it in this picture, and the list in `scripts/check-loglib-internal-includes.py` says exactly which. The support module is the exception to the picture: it holds Qt-free helpers for the two programs. They are not about logs, and no other module uses them. The user paths and the time zone data search serve both the desktop program and `slp`. `Theme` serves the desktop program and lives here so that tested library code reads and writes its file format. They live in loglib, which is cheaper than a second target, install component and package for three small files.
 
 ```text
-     support      input            output
-        |         /   \           /      \
-        |     parse    \         /      query
-        |      |  \     \       /        /
-        |      |   \     '--- table -----'
-        |      |    \         /   \
-        |      |     '--- config  time
-        |       \             \   /
-        '------------------- core
+     support      input          output   query
+        |         /   \             \     /
+        |     parse    \             \   /
+        |      |  \     '---------- table
+        |      |   \               /   \
+        |      |    '-------- config   time
+        |       \                \     /
+        '--------------------- core
 ```
 
 | Module  | Its one job                                  | Main headers                                                                                                                                                                                 |
@@ -57,12 +56,11 @@ The library is one static target, `loglib`. Its files sit in nine module folders
 | output  | Writing rows to files and streams            | `exports/*`, `session_bundle`                                                                                                                                                                |
 | support | Qt-free helpers for the programs, not logs   | `theme`, `user_paths`, `tzdata_search`                                                                                                                                                       |
 
+The input module sits above `parse` and `table` because opening and loading files builds on both. Its producers and file helpers need only `core`. If a lower module ever needs a producer, the producers move to a module of their own.
+
 Rules that `scripts/check-loglib-internal-includes.py` enforces in pre-commit and CI:
 
-- A file includes only its own module and the modules it may depend on. `input` may use `core`, `config`, `time`, `parse` and `table`; `output` may use `core`, `config`, `time`, `table` and `query`; `table` does not use `parse`.
-
-The input module gets logs into the program. Its producers and file helpers need only `core`; opening and loading files builds on `parse` and `table`. If a lower module ever needs a producer, the producers move to a module of their own.
-
+- A file includes only its own module and the modules it may depend on. `input` may use `core`, `config`, `time`, `parse` and `table`; `output` may use `core`, `config`, `time` and `table`; `table` does not use `parse`.
 - Headers in `internal/` folders are for `lib/src` and `test/lib` only. The application and the command line tool must not include them.
 - Public headers do not include Qt or implementation libraries such as simdjson, glaze, fmt, PCRE2 or TBB.
 
@@ -127,7 +125,7 @@ The rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), section Error handling. 
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | core    | `IoError` when a file cannot be opened or mapped. `LimitError` when a log has too many distinct keys or too much owned text. `OperationCancelled` from `stop_token`. `StreamLineSource` throws `std::out_of_range` for a line that was evicted or does not exist yet.                        |
 | config  | `IoError` when a configuration cannot be read or written, `FormatError` when its content is invalid.                                                                                                                                                                                         |
-| time    | `IoError` when the tzdata folder does not exist, `FormatError` when a zone is not available.                                                                                                                                                                                                 |
+| time    | `IoError` when the tzdata folder does not exist, `FormatError` when a zone is not available. `std::runtime_error` from `TimeZoneContext::Format` and `AppendFormatted` for a format that cannot be applied.                                                                                  |
 | input   | `IoError`, `FormatError` and `LimitError` while opening files, including compressed files and session bundles. `IoError` for standard input, TLS files, a socket that cannot be bound and a tailed file that cannot be opened. `OperationCancelled` when a load or decompression is stopped. |
 | parse   | `FormatError` for a regex template whose JSON is invalid. Parsing log lines does not throw.                                                                                                                                                                                                  |
 | table   | Nothing of its own. Parse errors are collected in the result.                                                                                                                                                                                                                                |

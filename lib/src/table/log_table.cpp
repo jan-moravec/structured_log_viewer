@@ -85,8 +85,11 @@ void AppendWithFmt(std::string &out, std::size_t start, const std::string &forma
     }
 }
 
-/** Appends the text of a value, formatted with a column's print format and the display zone. It does not throw for a
- * print format that the value does not accept, which gives the value's plain text. */
+/**
+ * Appends the text of a value, formatted with a column's print format and the display zone. It does not throw for a
+ * print format that the value does not accept: a time then gets the default time format, and any other value its plain
+ * text.
+ */
 void AppendFormattedValue(
     std::string &out, const TimeZoneContext &zone, const std::string &format, const LogValue &value
 )
@@ -154,9 +157,11 @@ void AppendFormattedValue(
     );
 }
 
-/** The text of a value: a string as it is, any other value formatted into buffer, and nothing for an empty value. It is
+/**
+ * The text of a value: a string as it is, any other value formatted into buffer, and nothing for an empty value. It is
  * apart from TextAt to keep the formatting out of the short path of the string cells, which text filters read once per
- * row. */
+ * row.
+ */
 std::optional<std::string_view> TextOfValue(
     const LogValue &value, const TimeZoneContext &zone, const std::string &format, std::string &buffer
 )
@@ -654,11 +659,6 @@ void LogTable::MoveColumn(size_t srcIndex, size_t destIndex)
     internal::MoveColumnKeyIds(mColumnKeyIds, srcIndex, destIndex);
 }
 
-void LogTable::ReserveLineOffsets(size_t count)
-{
-    mData.ReserveLineOffsets(count);
-}
-
 std::string LogTable::ColumnHeader(size_t column) const
 {
     return mLayout.Columns()[column].header;
@@ -849,7 +849,7 @@ void LogTable::SetTimeSettings(TableTimeSettings settings)
     mTimeSettings = std::move(settings);
     if (mData.Sources().empty())
     {
-        // A loaded file keeps the "now" it was converted with.
+        // A loaded file keeps the reference time it was converted with.
         mReferenceTime = mTimeSettings.sourceTime.Now();
     }
 }

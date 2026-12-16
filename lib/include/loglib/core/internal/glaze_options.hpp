@@ -28,10 +28,13 @@ struct JsonFileOptions : glz::opts
 {
     uint8_t indentation_width = 4; // NOLINT(readability-identifier-naming)
 };
-// MSVC requires designated initializers to follow the declaration order of the members.
-// null_terminated is off because the readers take a string_view, which has no terminator, and Glaze would read one byte
-// past its end.
-constexpr JsonFileOptions JSON_FILE_OPTIONS{
+/**
+ * @brief The Glaze options for reading a saved JSON file.
+ *
+ * null_terminated is off because the readers take a string_view, which has no terminator, and Glaze would read one byte
+ * past its end. MSVC requires designated initializers to follow the declaration order of the members.
+ */
+inline constexpr JsonFileOptions JSON_FILE_OPTIONS{
     {
         .null_terminated = false,
         .error_on_unknown_keys = true,
@@ -56,9 +59,9 @@ constexpr JsonFileOptions MakeConfigurationOpts(bool prettify)
 }
 
 /** @brief The options for configuration files, with indented output. */
-constexpr JsonFileOptions CONFIGURATION_OPTS = MakeConfigurationOpts(true);
+inline constexpr JsonFileOptions CONFIGURATION_OPTS = MakeConfigurationOpts(true);
 
 /** @brief The same rules as CONFIGURATION_OPTS, with the output on one line. */
-constexpr JsonFileOptions CONFIGURATION_COMPACT_OPTS = MakeConfigurationOpts(false);
+inline constexpr JsonFileOptions CONFIGURATION_COMPACT_OPTS = MakeConfigurationOpts(false);
 
 } // namespace loglib::internal

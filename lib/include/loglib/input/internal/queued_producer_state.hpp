@@ -205,8 +205,10 @@ protected:
         }
     }
 
-    // The derived producers lock and read this state directly from their worker threads, so the members are protected
-    // rather than private.
+    /**
+     * @brief The derived producers lock and read this state directly from their worker threads, so the members are
+     * protected rather than private.
+     */
     // NOLINTBEGIN(misc-non-private-member-variables-in-classes,cppcoreguidelines-non-private-member-variables-in-classes)
     std::string mDisplayName;
 

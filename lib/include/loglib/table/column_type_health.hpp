@@ -25,7 +25,6 @@ namespace loglib
  */
 struct ColumnTypeHealth
 {
-    // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
     /** @brief Number of rows in the table. */
     size_t totalSlots = 0;
     /** @brief Number of rows where the column has a value. */
@@ -38,7 +37,6 @@ struct ColumnTypeHealth
      * shows values that were over the dictionary cap.
      */
     size_t matchingSlots = 0;
-    // NOLINTEND(misc-non-private-member-variables-in-classes)
 
     [[nodiscard]] constexpr bool operator==(const ColumnTypeHealth &) const = default;
 };

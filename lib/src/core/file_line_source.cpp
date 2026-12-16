@@ -37,7 +37,7 @@ struct FileLineSource::Backing
 namespace
 {
 
-/** @brief Hints sequential read access to the OS. It is best effort, and failures are ignored. */
+/** Hints sequential read access to the OS. It is best effort, and failures are ignored. */
 void HintSequential(const mio::mmap_source &mmap)
 {
     if (mmap.empty())
@@ -62,8 +62,10 @@ void HintSequential(const mio::mmap_source &mmap)
 
 } // namespace
 
-// MSVC <filesystem> casts a combined bitmask back to __std_fs_stats_flags, and the clang analyzer flags the value as
-// out of range. It is a false positive in the standard library.
+/**
+ * MSVC <filesystem> casts a combined bitmask back to __std_fs_stats_flags, and the clang analyzer flags the value as
+ * out of range. It is a false positive in the standard library.
+ */
 // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
 FileLineSource::FileLineSource(const std::filesystem::path &filePath)
     : FileLineSource(filePath, filePath)

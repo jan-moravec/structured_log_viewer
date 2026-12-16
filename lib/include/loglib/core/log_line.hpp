@@ -58,16 +58,14 @@ public:
      * @brief Builds a row from fields that are already compact, carry their keys and are sorted by key. OwnedString
      * offsets must already be relative to the source's arena. This is the fast path.
      */
-    LogLine(std::vector<loglib::CompactLogValue> sortedValues, LineSource &source, size_t lineId);
+    LogLine(std::vector<CompactLogValue> sortedValues, LineSource &source, size_t lineId);
 
     /**
      * @brief Builds a row from compact values that are sorted by key, and keeps its fields in memory from arena. The
      * caller must hand the arena to the source, which has to keep it as long as the row lives. The row moves its fields
      * to the heap if one is added later.
      */
-    LogLine(
-        std::span<const loglib::CompactLogValue> sortedValues, FieldArena &arena, LineSource &source, size_t lineId
-    );
+    LogLine(std::span<const CompactLogValue> sortedValues, FieldArena &arena, LineSource &source, size_t lineId);
 
     LogLine(const LogLine &) = delete;
     LogLine &operator=(const LogLine &) = delete;
@@ -93,7 +91,7 @@ public:
     void SetValue(KeyId id, const LogValue &value, ViewOutlivesRow trust);
 
     /** @brief The compact storage itself, for code that walks every field on a hot path. */
-    std::span<const loglib::CompactLogValue> CompactValues() const noexcept;
+    std::span<const CompactLogValue> CompactValues() const noexcept;
 
     /** @brief The source that holds this row's bytes. Never null. */
     [[nodiscard]] LineSource *Source() const noexcept;
@@ -117,16 +115,16 @@ public:
     [[nodiscard]] std::optional<EnumValueId> EnumValueIdOf(KeyId id) const noexcept;
 
     /** @brief The compact cell for a key, or null if the row has none. Searches the row's fields one by one. */
-    [[nodiscard]] const loglib::CompactLogValue *FindCompact(KeyId id) const noexcept;
+    [[nodiscard]] const CompactLogValue *FindCompact(KeyId id) const noexcept;
 
     /** @brief Like FindCompact, but the caller may overwrite the cell in place. */
-    [[nodiscard]] loglib::CompactLogValue *FindCompactMutable(KeyId id) noexcept;
+    [[nodiscard]] CompactLogValue *FindCompactMutable(KeyId id) noexcept;
 
     /** @brief The bytes of a string cell, or nullopt if the field is not a string or the row has no source. */
     [[nodiscard]] std::optional<std::string_view> PeekStringView(KeyId id) const noexcept;
 
     /** @brief Like the key overload, for a cell already found, which saves the search. */
-    [[nodiscard]] std::optional<std::string_view> PeekStringView(const loglib::CompactLogValue &slot) const noexcept;
+    [[nodiscard]] std::optional<std::string_view> PeekStringView(const CompactLogValue &slot) const noexcept;
 
 private:
     friend struct internal::MemoryStats;
@@ -135,16 +133,19 @@ private:
     size_t OwnedMemoryBytes() const;
 
     /** @brief Replaces the cell for id, or inserts it. May allocate. */
-    void SetCompact(KeyId id, loglib::CompactLogValue compact);
+    void SetCompact(KeyId id, CompactLogValue compact);
 
     /** @brief The fields. The line id is kept in the spare number of the fields, which saves a word per row. */
-    loglib::CompactLineFields mValues;
+    CompactLineFields mValues;
     LineSource *mSource = nullptr;
 };
 
-// A log holds millions of rows, and every filter, sort and export scans them in order. A row is 24 bytes: its fields
-// (16 bytes, which also hold the line id) and the source pointer (8 bytes). A new member would add its size to every
-// row of every log.
+/**
+ * @brief Required size of LogLine: its fields (16 bytes, which also hold the line id) and the source pointer (8 bytes).
+ *
+ * A log holds millions of rows, and every filter, sort and export scans them in order. A new member would add its size
+ * to every row of every log.
+ */
 inline constexpr size_t LOG_LINE_EXPECTED_BYTES = 24;
 static_assert(sizeof(LogLine) == LOG_LINE_EXPECTED_BYTES, "LogLine must stay 24 bytes");
 
