@@ -105,8 +105,8 @@ ParseOutcome ParseIntoTable(
 {
     FileLineSource &sourceRef = *source;
     table.AddSource(std::move(source));
-    // A file parse converts with one "now". Taking the table's, which adding the source fixed, makes the rows the
-    // parser converts agree with the rows the table converts itself.
+    // A file parse converts with one reference time. Taking the table's, which adding the source fixed, makes the rows
+    // the parser converts agree with the rows the table converts itself.
     ParserOptions fileOptions = options;
     fileOptions.sourceTime.clock = FixedClock(table.CurrentReferenceTime());
     TableSink sink(table);

@@ -24,7 +24,7 @@ namespace loglib
 
 namespace internal
 {
-class TailingBytesProducerImpl; // pimpl forward decl
+class TailingBytesProducerImpl;
 struct TailingBytesProducerTestAccess;
 } // namespace internal
 

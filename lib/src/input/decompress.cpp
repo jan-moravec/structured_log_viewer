@@ -30,28 +30,30 @@ namespace loglib
 namespace
 {
 
-// Codec buffer sizes. Large blocks keep the number of reads and writes small; the decoders poll for progress and
-// cancellation once per output block.
+/**
+ * Codec buffer sizes. Large blocks keep the number of reads and writes small; the decoders poll for progress and
+ * cancellation once per output block.
+ */
 constexpr std::size_t INPUT_BLOCK_SIZE = 1024 * 1024;
 constexpr std::size_t OUTPUT_BLOCK_SIZE = 4 * 1024 * 1024;
 
-/** @brief Bytes read for the codec probe. It matches the widest supported magic, the 6 bytes of .xz. */
+/** Bytes read for the codec probe. It matches the widest supported magic, the 6 bytes of .xz. */
 constexpr std::size_t MAGIC_MAX_BYTES = 6;
 
-// Extension-independent codec signatures.
+/** Extension-independent codec signatures. */
 constexpr std::array<std::uint8_t, 2> GZIP_MAGIC = {0x1f, 0x8b};
 constexpr std::array<std::uint8_t, 3> BZIP2_MAGIC = {'B', 'Z', 'h'};
 constexpr std::array<std::uint8_t, 6> XZ_MAGIC = {0xfd, '7', 'z', 'X', 'Z', 0x00};
 constexpr std::array<std::uint8_t, 4> ZSTD_MAGIC = {0x28, 0xb5, 0x2f, 0xfd};
 
-// Zstd skippable-frame magic range from RFC 8878 §3.1.2.
+/** Zstd skippable-frame magic range from RFC 8878 §3.1.2. */
 constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE0_MASK = 0xF0;
 constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE0_VALUE = 0x50;
 constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE1 = 0x2A;
 constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE2 = 0x4D;
 constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
 
-// Return whether bytes start with a zstd skippable frame.
+/** Return whether bytes start with a zstd skippable frame. */
 [[nodiscard]] bool IsZstdSkippableMagic(std::span<const std::uint8_t> haystack) noexcept
 {
     return haystack.size() >= 4 &&
@@ -69,7 +71,7 @@ constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
     return std::memcmp(haystack.data(), needle.data(), needle.size()) == 0;
 }
 
-// Read up to @p max leading bytes, throwing on open failure.
+/** Reads up to max leading bytes. Throws if the file cannot be opened. */
 [[nodiscard]] std::vector<std::uint8_t> ReadMagic(const std::filesystem::path &path, std::size_t max)
 {
     std::ifstream stream(path, std::ios::binary);
@@ -84,7 +86,7 @@ constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
     return out;
 }
 
-// Non-throwing ReadMagic; returns empty on I/O failure.
+/** ReadMagic without exceptions. Returns nothing on an I/O failure. */
 [[nodiscard]] std::vector<std::uint8_t> TryReadMagic(const std::filesystem::path &path, std::size_t max) noexcept
 {
     try
@@ -128,7 +130,7 @@ constexpr std::uint8_t ZSTD_SKIPPABLE_MAGIC_BYTE3 = 0x18;
     return Codec::None;
 }
 
-// Counts the decompressed bytes, enforces the cap and passes them on.
+/** Counts the decompressed bytes, enforces the cap and passes them on. */
 class Output
 {
 public:
@@ -170,7 +172,7 @@ private:
     std::size_t mSize = 0;
 };
 
-// Shared progress-fire + stop-token poll used by every codec.
+/** Reports progress and polls the stop token. Every codec uses it. */
 inline void ObservePoll(
     std::size_t bytesInSoFar,
     std::size_t totalBytesIn,
@@ -190,9 +192,11 @@ inline void ObservePoll(
 
 // --- gzip / bzip2: concatenated-member streams -------------------------
 
-// Decodes a stream made of one or more concatenated members. The codec adapter supplies the library calls:
-// SetInput, SetOutput, AvailIn, AvailOut, Step (returns true when a member ended, throws on error) and
-// ResetForNextMember. A stream that ends without a clean member end is truncated.
+/**
+ * Decodes a stream made of one or more concatenated members. The codec adapter supplies the library calls: SetInput,
+ * SetOutput, AvailIn, AvailOut, Step (returns true when a member ended, throws on error) and ResetForNextMember. A
+ * stream that ends without a clean member end is truncated.
+ */
 template <typename Codec>
 void DecodeConcatenatedMembers(
     Codec &codec,
@@ -459,8 +463,7 @@ void DecodeBzip2(
 
 // --- xz / lzma ---------------------------------------------------------
 
-/** @brief Decodes xz with the multi-threaded decoder of liblzma, which uses one worker for a stream of a single block.
- */
+/** Decodes xz with the multi-threaded decoder of liblzma, which uses one worker for a stream of a single block. */
 void DecodeXz(
     std::ifstream &in,
     Output &out,

@@ -179,7 +179,7 @@ namespace internal
 {
 
 /**
- * @brief The worker and platform handling of StdinBytesProducer. The queue, the reader-side calls and the closed state
+ * The worker and platform handling of StdinBytesProducer. The queue, the reader-side calls and the closed state
  * come from QueuedProducerState, which waits for the reader when the queue is full, so a pipe never loses a byte.
  */
 class StdinBytesProducerImpl : public QueuedProducerState
@@ -424,7 +424,7 @@ private:
         mCv.notify_all();
     }
 
-    /** @brief The input handle. mMutex guards it, so Stop can take it away from the worker. */
+    /** The input handle. mMutex guards it, so Stop can take it away from the worker. */
     NativeHandle mHandle = INVALID_NATIVE;
 #ifndef _WIN32
     // The POSIX self-pipe that wakes the poll of the worker without closing the input descriptor from another thread.
@@ -433,7 +433,7 @@ private:
     int mWakeWrite = -1;
 #endif
     std::size_t mReadChunkBytes;
-    // Signalled by the Stop() call that won the compare-and-swap, after mWorker.join() returns and, on Windows, after
+    // Signaled by the Stop() call that won the compare-and-swap, after mWorker.join() returns and, on Windows, after
     // the deferred CloseHandle. The peers that lost park on mStopFinishedCv until then and do not touch mWorker
     // themselves, because std::thread::join cannot be called from several threads.
     std::mutex mStopFinishedLock;

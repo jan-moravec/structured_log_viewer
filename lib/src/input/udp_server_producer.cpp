@@ -40,7 +40,7 @@ public:
     [[nodiscard]] size_t DatagramCount() const noexcept;
 
 private:
-    /** @brief Starts the next receive, whose handler starts the one after it. Runs on the I/O worker thread. */
+    /** Starts the next receive, whose handler starts the one after it. Runs on the I/O worker thread. */
     void StartReceive();
 
     UdpServerProducer::Options mOptions;
@@ -49,7 +49,7 @@ private:
     asio::ip::udp::socket mSocket;
 
     /**
-     * @brief Reused for every receive. It is one byte longer than Options::maxDatagramBytes, so a datagram that fills
+     * Reused for every receive. It is one byte longer than Options::maxDatagramBytes, so a datagram that fills
      * it is known to be too long even when the platform cuts it off without saying so.
      */
     std::vector<char> mRecvBuffer;
@@ -123,8 +123,11 @@ UdpServerProducerImpl::~UdpServerProducerImpl()
     }
 }
 
-// asio::io_context::stop() may throw in rare error paths. The function is noexcept by the producer contract, and the
-// catch block below is the safety net. NOLINTNEXTLINE(bugprone-exception-escape)
+/**
+ * asio::io_context::stop() may throw in rare error paths. The function is noexcept by the producer contract, and the
+ * catch block below is the safety net.
+ */
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void UdpServerProducerImpl::Stop() noexcept
 {
     if (mStopRequested.exchange(true, std::memory_order_acq_rel))

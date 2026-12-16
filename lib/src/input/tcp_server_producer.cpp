@@ -30,9 +30,6 @@
 namespace loglib::internal
 {
 
-// The byte queue and its full-queue rule are shared with the other producers through QueuedProducerState. Sessions
-// push complete lines through OnSessionLines, which drops the oldest lines when the queue is full.
-
 class TcpServerProducerImpl;
 
 /**
@@ -52,8 +49,10 @@ public:
     SessionBase(SessionBase &&) = delete;
     SessionBase &operator=(SessionBase &&) = delete;
 
-    /** Cancels a read in flight and closes the socket. The read handler sees operation_aborted and finalizes the
-     * session. */
+    /**
+     * Cancels a read in flight and closes the socket. The read handler sees operation_aborted and finalizes the
+     * session.
+     */
     virtual void Close() noexcept = 0;
 };
 
@@ -73,8 +72,10 @@ private:
     void DoRead();
     void OnRead(const asio::error_code &ec, std::size_t bytes);
 
-    /** Flushes the carry buffer of the client, adding a newline if it is missing, and removes the session. Safe to
-     * repeat. */
+    /**
+     * Flushes the carry buffer of the client, adding a newline if it is missing, and removes the session. Safe to
+     * repeat.
+     */
     void Finalize();
 
     Stream mStream;
@@ -104,15 +105,19 @@ public:
     [[nodiscard]] size_t TotalClientsAccepted() const noexcept;
     [[nodiscard]] size_t TotalClientsRejected() const noexcept;
 
-    /** Called by a session's read handler. Pushes complete lines into the shared queue, dropping the oldest lines when
-     * it is full. */
+    /**
+     * Called by a session's read handler. Pushes complete lines into the shared queue, dropping the oldest lines when
+     * it is full.
+     */
     void OnSessionLines(std::string_view completeLines);
 
     /** Counts the bytes of a line that a session dropped for exceeding maxLineBytes. */
     void OnOversizedLineBytes(size_t bytes) noexcept;
 
-    /** Called by a session's Finalize. Forgets the session and wakes callers waiting in WaitForBytes, so they see the
-     * end. */
+    /**
+     * Called by a session's Finalize. Forgets the session and wakes callers waiting in WaitForBytes, so they see the
+     * end.
+     */
     void OnSessionEnded(size_t sessionId);
 
     [[nodiscard]] size_t ReadChunkBytes() const noexcept
@@ -146,8 +151,10 @@ private:
     std::optional<asio::ssl::context> mSslContext;
 #endif
 
-    /** The active sessions by id. The mutex guards it, so Stop can copy and close them without racing the accept
-     * handler. */
+    /**
+     * The active sessions by id. The mutex guards it, so Stop can copy and close them without racing the accept
+     * handler.
+     */
     std::unordered_map<size_t, std::shared_ptr<SessionBase>> mActiveSessions;
     size_t mNextSessionId = 1;
 
@@ -420,8 +427,11 @@ TcpServerProducerImpl::~TcpServerProducerImpl()
     }
 }
 
-// asio::io_context::stop() may throw in rare error paths. The function is noexcept by the producer contract, and the
-// catch block below is the safety net. NOLINTNEXTLINE(bugprone-exception-escape)
+/**
+ * asio::io_context::stop() may throw in rare error paths. The function is noexcept by the producer contract, and the
+ * catch block below is the safety net.
+ */
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void TcpServerProducerImpl::Stop() noexcept
 {
     if (mStopRequested.exchange(true, std::memory_order_acq_rel))
@@ -432,7 +442,7 @@ void TcpServerProducerImpl::Stop() noexcept
     // worker thread, which also owns the in-flight async operations. This avoids a hard mIoContext.stop() that would
     // abandon queued handlers. Instead every in-flight async_accept and async_read_some completes with
     // operation_aborted, and the Finalize path of each session runs cleanly and flushes its carry buffer as a synthetic
-    // last line. Once every session has finalised and the acceptor is closed, the outstanding work count of the
+    // last line. Once every session has finalized and the acceptor is closed, the outstanding work count of the
     // io_context drops to zero and run() returns by itself.
     try
     {

@@ -42,8 +42,7 @@
 
 namespace
 {
-// ssize_t exists only on POSIX, so alias a portable signed type to give the I/O helpers below one signature on all
-// platforms.
+/** ssize_t exists only on POSIX, so this portable signed type gives the I/O helpers below one signature everywhere. */
 using SsizeType = std::int64_t;
 } // namespace
 
@@ -54,8 +53,7 @@ namespace
 {
 
 #ifdef _WIN32
-// INVALID_HANDLE_VALUE is a reinterpret_cast and not a constant expression in the C++23 mode of MSVC (C2131), so use a
-// plain const global.
+/** INVALID_HANDLE_VALUE is a reinterpret_cast and not a constant expression in the C++23 mode of MSVC (C2131). */
 const internal::NativeFileHandle INVALID_HANDLE = INVALID_HANDLE_VALUE;
 #else
 constexpr internal::NativeFileHandle INVALID_HANDLE = -1;
@@ -84,7 +82,7 @@ void CloseNativeHandle(internal::NativeFileHandle handle) noexcept
 }
 
 /**
- * @brief Makes path absolute, so the file watcher is always installed on an absolute parent folder.
+ * Makes path absolute, so the file watcher is always installed on an absolute parent folder.
  *
  * This covers a bare file name, parent folder steps, and a Windows path relative to a drive such as C:foo.log, whose
  * parent path would otherwise be empty. On error the path is returned unchanged.
@@ -101,7 +99,7 @@ std::filesystem::path CanonicalizeWatchedPath(std::filesystem::path path)
 }
 
 /**
- * @brief Opens path for reading, sharing it as widely as possible so the writer can still rename or delete it. Returns
+ * Opens path for reading, sharing it as widely as possible so the writer can still rename or delete it. Returns
  * INVALID_HANDLE on failure.
  */
 internal::NativeFileHandle OpenForTail(const std::filesystem::path &path) noexcept
@@ -124,7 +122,7 @@ internal::NativeFileHandle OpenForTail(const std::filesystem::path &path) noexce
 }
 
 /**
- * @brief The current size of the open file, or nullopt if the system call fails, for example because the handle was
+ * The current size of the open file, or nullopt if the system call fails, for example because the handle was
  * closed.
  */
 std::optional<uint64_t> SizeOfOpenHandle(internal::NativeFileHandle handle) noexcept
@@ -152,7 +150,7 @@ std::optional<uint64_t> SizeOfOpenHandle(internal::NativeFileHandle handle) noex
 
 #ifdef _WIN32
 /**
- * @brief Masks that split a 64-bit file offset into the low and high halves of an OVERLAPPED structure. Windows keeps
+ * Masks that split a 64-bit file offset into the low and high halves of an OVERLAPPED structure. Windows keeps
  * those fields in a union, and this is the documented way to set them for a read at an offset.
  */
 constexpr DWORD OVERLAPPED_OFFSET_LOW_MASK = 0xFFFFFFFFu;
@@ -168,7 +166,7 @@ void SetOverlappedFileOffset(OVERLAPPED &ov, uint64_t offset) noexcept
 #endif
 
 /**
- * @brief Reads up to size bytes at offset without moving a shared file position. A short read at the end of the file is
+ * Reads up to size bytes at offset without moving a shared file position. A short read at the end of the file is
  * normal. Returns -1 on an error.
  */
 SsizeType ReadAtOffset(internal::NativeFileHandle handle, void *out, size_t size, uint64_t offset) noexcept
@@ -227,7 +225,7 @@ class TailingBytesProducerImpl;
 namespace
 {
 
-/** @brief Receives the watcher's events for the parent folder and passes on those for the tailed file. */
+/** Receives the watcher's events for the parent folder and passes on those for the tailed file. */
 class TailingBytesProducerWatcherListener final : public efsw::FileWatchListener
 {
 public:
@@ -252,7 +250,7 @@ private:
 } // namespace
 
 /**
- * @brief The implementation of TailingBytesProducer. It owns the worker thread, the mutex and condition variable that
+ * The implementation of TailingBytesProducer. It owns the worker thread, the mutex and condition variable that
  * guard the byte queue, and the file watcher.
  */
 class TailingBytesProducerImpl
@@ -278,32 +276,32 @@ public:
     [[nodiscard]] size_t PollCount() const noexcept;
     [[nodiscard]] size_t DroppedByteCount() const noexcept;
 
-    /** @brief Wakes the worker. Called from the watcher's thread. */
+    /** Wakes the worker. Called from the watcher's thread. */
     void OnWatcherEvent() noexcept;
 
 private:
     void WorkerMain();
     /**
-     * @brief Queues the last retention lines of the file before tailing starts. If they do not fit in the scan budget,
+     * Queues the last retention lines of the file before tailing starts. If they do not fit in the scan budget,
      * it queues the complete lines inside the scanned range.
      */
     void Prefill();
-    /** @brief Returns true if the file was rotated and the producer moved to the new file. Worker thread only. */
+    /** Returns true if the file was rotated and the producer moved to the new file. Worker thread only. */
     bool DetectAndRecoverRotation();
-    /** @brief Reads up to Options::readChunkBytes and queues the complete lines. Worker thread only. */
+    /** Reads up to Options::readChunkBytes and queues the complete lines. Worker thread only. */
     size_t ReadMoreBytes();
-    /** @brief Worker thread only. */
+    /** Worker thread only. */
     void CloseHandle() noexcept;
-    /** @brief The caller holds mMutex. */
+    /** The caller holds mMutex. */
     void AppendBytesAndSplitLocked(const char *data, size_t size);
-    /** @brief Queues the unfinished last line, adding a newline, and clears it. The caller holds mMutex. */
+    /** Queues the unfinished last line, adding a newline, and clears it. The caller holds mMutex. */
     void FlushPartialLineLocked();
-    /** @brief Frees the consumed front of the queue once enough of it was read. The caller holds mMutex. */
+    /** Frees the consumed front of the queue once enough of it was read. The caller holds mMutex. */
     void CompactReadyBufferIfNeededLocked();
-    /** @brief Calls the rotation callback, at most once per Options::rotationDebounce. */
+    /** Calls the rotation callback, at most once per Options::rotationDebounce. */
     void FireRotationCallbackIfDebounced();
 
-    /** @brief Calls the status callback only when the status changes. The caller must not hold mMutex. */
+    /** Calls the status callback only when the status changes. The caller must not hold mMutex. */
     void FireStatusCallbackIfChanged(SourceStatus status);
 
     std::filesystem::path mPath;
@@ -952,7 +950,7 @@ void TailingBytesProducerImpl::FlushPartialLineLocked()
 
 void TailingBytesProducerImpl::CompactReadyBufferIfNeededLocked()
 {
-    // Compact once half the buffer, or 64 KiB if that is larger, has been consumed. That is amortised O(1) per byte.
+    // Compact once half the buffer, or 64 KiB if that is larger, has been consumed. That is amortized O(1) per byte.
     constexpr size_t MIN_COMPACT_BYTES = 64 * 1024;
     if (mReadyConsumed >= MIN_COMPACT_BYTES && mReadyConsumed * 2 >= mReadyBuffer.size())
     {

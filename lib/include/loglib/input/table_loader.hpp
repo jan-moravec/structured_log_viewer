@@ -109,8 +109,8 @@ struct ParseOutcome
 };
 
 /**
- * @brief Parser options that match what the table expects: its columns, its default source zone, reference time and
- * clock, and the given stop token.
+ * @brief Parser options that match what the table expects: its columns, its source time settings and the given stop
+ * token. ParseIntoTable fixes the clock of a file parse at the table's reference time.
  *
  * With them the parser converts the table's time columns, and the keys that the table makes time columns from their
  * name, while it parses. Without them the rows are still correct, but the table converts the columns itself, which is
@@ -125,8 +125,8 @@ struct ParseOutcome
  * the source from here on. Errors in the data are returned in the outcome. Resource failures and OperationCancelled
  * propagate. A parse that throws has already finished its sink, and the table holds the rows that arrived.
  *
- * The parse reads the zone from options and the "now" from the table, not from the clock in options, so the rows the
- * parser converts and the rows the table converts agree.
+ * The parse has one source time setting: the zone from options, and a clock fixed at the table's reference time in
+ * place of the clock in options. So the rows the parser converts and the rows the table converts agree.
  */
 ParseOutcome ParseIntoTable(
     LogTable &table, std::unique_ptr<FileLineSource> source, const FormatSpec &format, const ParserOptions &options
