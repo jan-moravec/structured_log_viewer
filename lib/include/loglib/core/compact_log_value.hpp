@@ -25,11 +25,8 @@
 
 namespace loglib
 {
-class LineSource;
-}
 
-namespace loglib
-{
+class LineSource;
 
 /**
  * @brief Says which kind of value a CompactLogValue holds.

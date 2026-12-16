@@ -21,13 +21,13 @@ namespace
 {
 
 #ifdef _WIN32
-constexpr unsigned K_FILE_INDEX_HIGH_SHIFT = 32U;
+constexpr unsigned FILE_INDEX_HIGH_SHIFT = 32U;
 
 FileIdentity FromBhfi(const BY_HANDLE_FILE_INFORMATION &info) noexcept
 {
     FileIdentity identity;
     identity.high = static_cast<uint64_t>(info.dwVolumeSerialNumber);
-    identity.low = (static_cast<uint64_t>(info.nFileIndexHigh) << K_FILE_INDEX_HIGH_SHIFT) |
+    identity.low = (static_cast<uint64_t>(info.nFileIndexHigh) << FILE_INDEX_HIGH_SHIFT) |
                    static_cast<uint64_t>(info.nFileIndexLow);
     identity.valid = true;
     return identity;

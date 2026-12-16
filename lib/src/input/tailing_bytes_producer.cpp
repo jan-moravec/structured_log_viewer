@@ -155,15 +155,15 @@ std::optional<uint64_t> SizeOfOpenHandle(internal::NativeFileHandle handle) noex
  * @brief Masks that split a 64-bit file offset into the low and high halves of an OVERLAPPED structure. Windows keeps
  * those fields in a union, and this is the documented way to set them for a read at an offset.
  */
-constexpr DWORD K_OVERLAPPED_OFFSET_LOW_MASK = 0xFFFFFFFFu;
-constexpr unsigned K_OVERLAPPED_OFFSET_HIGH_SHIFT = 32U;
+constexpr DWORD OVERLAPPED_OFFSET_LOW_MASK = 0xFFFFFFFFu;
+constexpr unsigned OVERLAPPED_OFFSET_HIGH_SHIFT = 32U;
 
 void SetOverlappedFileOffset(OVERLAPPED &ov, uint64_t offset) noexcept
 {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): Win32 API layout
-    ov.Offset = static_cast<DWORD>(offset & K_OVERLAPPED_OFFSET_LOW_MASK);
+    ov.Offset = static_cast<DWORD>(offset & OVERLAPPED_OFFSET_LOW_MASK);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-    ov.OffsetHigh = static_cast<DWORD>(offset >> K_OVERLAPPED_OFFSET_HIGH_SHIFT);
+    ov.OffsetHigh = static_cast<DWORD>(offset >> OVERLAPPED_OFFSET_HIGH_SHIFT);
 }
 #endif
 

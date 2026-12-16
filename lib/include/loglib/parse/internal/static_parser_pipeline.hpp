@@ -40,8 +40,8 @@ namespace loglib::internal
 {
 
 /** @brief When the static pipeline sends a batch on: after this many lines, or after this much time. */
-constexpr size_t STATIC_BATCH_FLUSH_LINES = 1000;
-constexpr auto STATIC_BATCH_FLUSH_INTERVAL = std::chrono::milliseconds(50);
+inline constexpr size_t STATIC_BATCH_FLUSH_LINES = 1000;
+inline constexpr auto STATIC_BATCH_FLUSH_INTERVAL = std::chrono::milliseconds(50);
 
 /** @brief The number of threads and of batches in flight after applying defaults. Both are at least 1. */
 struct ResolvedPipelineSettings
