@@ -11,4 +11,4 @@ span 2-3
 ok
 last
 # last line 4
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

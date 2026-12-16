@@ -183,7 +183,7 @@ class RegexLineDecoder
 {
 public:
     /** A UTF-8 byte order mark can start the first line, and the pattern should still match from its start. */
-    static constexpr bool K_STRIP_BOM = true;
+    static constexpr bool STRIP_BOM = true;
 
     RegexLineDecoder(
         const CompiledPattern &compiled,
@@ -298,10 +298,12 @@ struct RegexParseSetup
  * @brief Compiles the patterns of the settings and interns the keys of the groups. The error is what the parse reports
  * when it cannot start.
  *
- * The header anchor only counts in UntilNextHeader mode. Keys are interned after both patterns compiled, so a refused
- * setting leaves no keys behind.
+ * The header anchor only counts in UntilNextHeader mode, which is the continuation argument. Keys are interned after
+ * both patterns compiled, so a refused setting leaves no keys behind.
  */
-std::expected<RegexParseSetup, std::string> PrepareRegexParse(const RegexSettings &settings, KeyIndex &keys)
+std::expected<RegexParseSetup, std::string> PrepareRegexParse(
+    const RegexSettings &settings, ContinuationMode continuation, KeyIndex &keys
+)
 {
     auto compiled = internal::CompileRegexPattern(settings.pattern);
     if (!compiled)
@@ -309,8 +311,7 @@ std::expected<RegexParseSetup, std::string> PrepareRegexParse(const RegexSetting
         return std::unexpected(std::move(compiled.error().message));
     }
     auto headerAnchor = internal::CompileHeaderAnchor(
-        settings.continuation == ContinuationMode::UntilNextHeader ? std::string_view(settings.headerAnchor)
-                                                                   : std::string_view{}
+        continuation == ContinuationMode::UntilNextHeader ? std::string_view(settings.headerAnchor) : std::string_view{}
     );
     if (!headerAnchor)
     {
@@ -321,7 +322,7 @@ std::expected<RegexParseSetup, std::string> PrepareRegexParse(const RegexSetting
         .compiled = std::move(*compiled),
         .headerAnchor = std::move(*headerAnchor),
         .columnKeys = {},
-        .mode = settings.continuation,
+        .mode = continuation,
     };
     setup.columnKeys = InternSchemaKeys(setup.compiled.Schema(), keys);
     return setup;
@@ -335,10 +336,11 @@ void internal::ParseRegexStream(
     ParseSink &sink,
     const ParserOptions &options,
     std::string readAhead,
-    const RegexSettings &settings
+    const RegexSettings &settings,
+    ContinuationMode continuation
 )
 {
-    const auto setup = PrepareRegexParse(settings, sink.Keys());
+    const auto setup = PrepareRegexParse(settings, continuation, sink.Keys());
     if (!setup)
     {
         internal::FinishWithError(sink, ParseError{.message = setup.error()}, 0);
@@ -351,10 +353,14 @@ void internal::ParseRegexStream(
 }
 
 void internal::ParseRegexFile(
-    FileLineSource &source, ParseSink &sink, const ParserOptions &options, const RegexSettings &settings
+    FileLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    const RegexSettings &settings,
+    ContinuationMode continuation
 )
 {
-    const auto setup = PrepareRegexParse(settings, sink.Keys());
+    const auto setup = PrepareRegexParse(settings, continuation, sink.Keys());
     if (!setup)
     {
         internal::FinishWithError(sink, ParseError{.message = setup.error()}, 0);

@@ -603,7 +603,7 @@ void RegexTemplatesEditor::OnDuplicateClicked()
     mAutoDetectCheck->setChecked(base.autoDetect);
     mPrioritySpin->setValue(base.priority);
     {
-        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(base.regex.continuation));
+        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(base.continuation));
         mContinuationModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
     }
     mHeaderAnchorEdit->setText(QString::fromStdString(base.regex.headerAnchor));
@@ -968,7 +968,7 @@ void RegexTemplatesEditor::LoadIntoForm(const QString &name)
     mAutoDetectCheck->setChecked(t.autoDetect);
     mPrioritySpin->setValue(t.priority);
     {
-        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(t.regex.continuation));
+        const int modeIdx = mContinuationModeCombo->findData(static_cast<int>(t.continuation));
         mContinuationModeCombo->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
     }
     mHeaderAnchorEdit->setText(QString::fromStdString(t.regex.headerAnchor));
@@ -1038,9 +1038,9 @@ loglib::RegexTemplate RegexTemplatesEditor::GatherForm() const
 
     t.autoDetect = mAutoDetectCheck->isChecked();
     t.priority = mPrioritySpin->value();
-    t.regex.continuation = static_cast<loglib::ContinuationMode>(mContinuationModeCombo->currentData().toInt());
+    t.continuation = static_cast<loglib::ContinuationMode>(mContinuationModeCombo->currentData().toInt());
     // Do not persist anchors ignored by the current mode.
-    if (t.regex.continuation == loglib::ContinuationMode::UntilNextHeader)
+    if (t.continuation == loglib::ContinuationMode::UntilNextHeader)
     {
         t.regex.headerAnchor = mHeaderAnchorEdit->text().trimmed().toStdString();
     }

@@ -414,7 +414,10 @@ StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme)
         options.threads = 1;
 
         loglib::ParseFile(
-            *fileSourcePtr, loglib::FormatSpec{.format = loglib::LogFormat::Logfmt}, *run.model->Sink(), options
+            *fileSourcePtr,
+            loglib::FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = loglib::ContinuationMode::Indented},
+            *run.model->Sink(),
+            options
         );
     }
 

@@ -361,9 +361,6 @@ struct StreamSink : loglib::ParseSink
     {
         return table->Keys();
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(loglib::RowBatch batch) override
     {
         const std::size_t lines = batch.lines.size();

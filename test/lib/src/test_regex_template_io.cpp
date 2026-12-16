@@ -21,7 +21,7 @@ RegexTemplate MakeExampleTemplate()
     t.autoDetect = true;
     t.priority = 25;
     t.description = "Hand-written for the round-trip test.";
-    t.regex.continuation = ContinuationMode::Indented;
+    t.continuation = ContinuationMode::Indented;
     t.regex.headerAnchor = R"(^\w+)";
     return t;
 }
@@ -43,7 +43,7 @@ TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_templat
     CHECK(reloaded.autoDetect == original.autoDetect);
     CHECK(reloaded.priority == original.priority);
     CHECK(reloaded.description == original.description);
-    CHECK(reloaded.regex.continuation == original.regex.continuation);
+    CHECK(reloaded.continuation == original.continuation);
     CHECK(reloaded.regex.headerAnchor == original.regex.headerAnchor);
 }
 
@@ -78,7 +78,7 @@ TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_t
     CHECK(parsed.autoDetect == true);
     CHECK(parsed.priority == USER_TEMPLATE_DEFAULT_PRIORITY);
     CHECK(parsed.description.empty());
-    CHECK(parsed.regex.continuation == ContinuationMode::None);
+    CHECK(parsed.continuation == ContinuationMode::None);
     CHECK(parsed.regex.headerAnchor.empty());
 }
 
@@ -138,7 +138,8 @@ TEST_CASE("A regex template file keeps its flat keys", "[regex_templates][io]")
 {
     RegexTemplate tmpl;
     tmpl.name = "Flat";
-    tmpl.regex = {.pattern = R"(^(?<a>.*)$)", .continuation = ContinuationMode::UntilNextHeader, .headerAnchor = "^x"};
+    tmpl.regex = {.pattern = R"(^(?<a>.*)$)", .headerAnchor = "^x"};
+    tmpl.continuation = ContinuationMode::UntilNextHeader;
 
     const std::string json = SerializeRegexTemplate(tmpl);
     CHECK(json.contains("\"pattern\""));

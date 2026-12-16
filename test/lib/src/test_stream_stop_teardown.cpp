@@ -94,7 +94,6 @@ struct CountingSink final : ParseSink
 {
     KeyIndex keys;
     std::atomic<size_t> batchCount{0};
-    std::atomic<bool> started{false};
     std::atomic<size_t> rowCount{0};
     std::atomic<bool> finished{false};
     std::atomic<bool> finishedCancelled{false};
@@ -102,10 +101,6 @@ struct CountingSink final : ParseSink
     KeyIndex &Keys() override
     {
         return keys;
-    }
-    void OnStarted() override
-    {
-        started.store(true, std::memory_order_release);
     }
     void OnBatch(RowBatch batch) override
     {
@@ -159,7 +154,6 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
 
     // Let the worker drain pre-fill and park in WaitForBytes so we measure the typical idle path (Stop is correct
     // either way). Two passes of the producer mean its pre-fill is queued and the parser has had them to read.
-    REQUIRE(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }));
     REQUIRE(
         test_common::WaitForPasses(
             [&] { return loglib::internal::TailingBytesProducerTestAccess::PollCount(*producerPtr); }, 2
@@ -212,9 +206,7 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
     const loglib::FormatSpec format = JsonSpec();
     std::thread worker([&] { ParseStream(*producer, *streamPtr, format, sink, options); });
 
-    // Stop ASAP so we hit the worker mid-decode. Waiting for OnStarted means we do not measure setup time.
-    REQUIRE(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }));
-
+    // Stop ASAP so we hit the worker mid-decode.
     const auto stopStart = std::chrono::steady_clock::now();
     producerPtr->Stop();
     stopSource.RequestStop();

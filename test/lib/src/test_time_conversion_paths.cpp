@@ -335,7 +335,7 @@ TEST_CASE("Every time conversion path gives the same table for the syslog templa
 {
     const RegexTemplate *tmpl = FindTemplateByName("Syslog (RFC3164)");
     REQUIRE(tmpl != nullptr);
-    const loglib::FormatSpec format = RegexSpec(tmpl->regex);
+    const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "syslog", .format = &format, .bytes = SyslogInput(kind), .timeKeys = {"timestamp"}}

@@ -94,11 +94,8 @@ public:
          */
         size_t maxConcurrentClients = 16;
 
-        /**
-         * @brief How many bytes one read takes for each client. 64 KiB keeps the per-client memory small without many
-         * calls.
-         */
-        size_t readChunkBytes = 64 * 1024;
+        /** @brief How many bytes one read takes for each client. Each client has a read buffer of this size. */
+        size_t readChunkBytes = DEFAULT_READ_CHUNK_BYTES;
 
         /**
          * @brief The soft limit for the byte queue.

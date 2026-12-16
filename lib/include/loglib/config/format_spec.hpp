@@ -1,9 +1,9 @@
 /**
  * @brief A log format and its settings, as one value.
  *
- * A FormatSpec says which format a log is read in and how it is set up: the pattern and continuation rules of the regex
- * format, or the line joining of logfmt. Format detection returns one, ParseFile and ParseStream parse with one, and a
- * saved source stores one, so the same information is never kept in three shapes.
+ * A FormatSpec says which format a log is read in and how it is set up: the pattern of the regex format and how lines
+ * continue a record. Format detection returns one, ParseFile and ParseStream parse with one, and a saved source stores
+ * one, so the same information is never kept in three shapes.
  *
  * The set of formats is closed by design. Users add formats as regex templates. A new built-in format means a new line
  * decoder, detection rule and LogFormat value in the library.
@@ -36,14 +36,15 @@ enum class LogFormat
 };
 
 /**
- * @brief How a regex template recognizes continuation lines.
+ * @brief How lines after the first line of a record join it.
  *
  * - None: every line is parsed on its own.
  * - Indented: lines that start with a space or tab continue the previous record.
- * - UntilNextHeader: lines that do not match the header pattern continue the previous record.
+ * - UntilNextHeader: lines that do not match the header pattern continue the previous record. Only the regex format has
+ *   a header pattern.
  *
- * With any mode but None, the continuation text is appended to the last named capture of the pattern, which must be a
- * string.
+ * With any mode but None, the regex format appends the continuation text to the last named capture of the pattern,
+ * which must be a string. Logfmt appends it to the last field of the record.
  */
 enum class ContinuationMode : uint8_t
 {
@@ -61,14 +62,16 @@ enum class ContinuationMode : uint8_t
 /** @brief The settings of the regex format. */
 struct RegexSettings
 {
-    /** @brief The PCRE2 pattern, with named groups written as (?<Name>...). An empty pattern makes the parser report
-     * one error. */
+    /**
+     * @brief The PCRE2 pattern, with named groups written as (?<Name>...). An empty pattern makes the parser report one
+     * error.
+     */
     std::string pattern;
 
-    /** @brief How lines after the first line of a record are joined to it. */
-    ContinuationMode continuation = ContinuationMode::None;
-
-    /** @brief The pattern that recognizes the first line of a record. Empty means the pattern itself does. */
+    /**
+     * @brief The pattern that recognizes the first line of a record in UntilNextHeader mode. Empty means the pattern
+     * itself does.
+     */
     std::string headerAnchor;
 
     friend bool operator==(const RegexSettings &, const RegexSettings &) = default;
@@ -79,11 +82,14 @@ struct FormatSpec
 {
     LogFormat format = LogFormat::Json;
 
-    /** @brief Used by the Regex format only. It is empty for the other formats. */
+    /** @brief The settings of the regex format. Other formats ignore them. */
     RegexSettings regex;
 
-    /** @brief Whether the logfmt parser joins lines that start with a space or tab to the record before them. */
-    bool logfmtMultiline = true;
+    /**
+     * @brief How lines after the first line of a record join it. Logfmt and regex read it, and JSON and CSV ignore it.
+     * Logfmt has no header pattern, so it treats UntilNextHeader as Indented.
+     */
+    ContinuationMode continuation = ContinuationMode::None;
 
     friend bool operator==(const FormatSpec &, const FormatSpec &) = default;
 };

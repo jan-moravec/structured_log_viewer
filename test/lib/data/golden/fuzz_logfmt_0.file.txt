@@ -16,4 +16,4 @@ n
 empty
 bare
 # last line 2
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

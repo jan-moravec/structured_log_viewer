@@ -56,12 +56,9 @@ public:
     {
         return mKeys;
     }
-    void OnStarted() override
-    {
-        started.store(true, std::memory_order_release);
-    }
     void OnBatch(RowBatch batch) override
     {
+        batchCount.fetch_add(1, std::memory_order_relaxed);
         rowCount.fetch_add(batch.lines.size(), std::memory_order_relaxed);
         errorCount.fetch_add(batch.errors.size(), std::memory_order_relaxed);
     }
@@ -71,7 +68,7 @@ public:
         finishedCancelled.store(cancelled, std::memory_order_release);
     }
 
-    std::atomic<bool> started{false};
+    std::atomic<std::size_t> batchCount{0};
     std::atomic<std::size_t> rowCount{0};
     std::atomic<std::size_t> errorCount{0};
     std::atomic<bool> finished{false};
@@ -369,8 +366,8 @@ TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits",
     const auto startedAt = std::chrono::steady_clock::now();
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
-    static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
-    CHECK(sink.started.load());
+    static_cast<void>(test_common::WaitUntil([&] { return sink.rowCount.load(std::memory_order_acquire) > 0; }, 15s));
+    CHECK(sink.rowCount.load() > 0);
     CHECK(std::chrono::steady_clock::now() - startedAt < std::chrono::milliseconds(15000));
 
     stopSource.RequestStop();
@@ -383,19 +380,16 @@ TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits",
 
 TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised producer", "[detect_and_parse_stream]")
 {
-    // First chunk is nothing but whitespace/gibberish that no
-    // probe claims. Second chunk (delayed) contains a JSON line
-    // but arrives after the peek deadline. The adapter must fall
-    // through to the JSON fallback instead of
-    // blocking the peek loop for as long as `mPeekTimeout`
-    // allows plus the full 5 s gap.
+    // The first chunk is blank lines that no probe claims. The second chunk holds a JSON line but arrives long after
+    // the peek deadline. Detection must fall back to JSON at the deadline instead of waiting for the second chunk.
+    constexpr auto GAP = std::chrono::milliseconds(5000);
     std::vector<std::string> chunks;
     chunks.emplace_back("   \n   \n"); // two blank lines, no verdict
     chunks.emplace_back(
         R"({"msg":"late"})"
         "\n"
     );
-    auto producer = std::make_unique<SlowBytesProducer>(std::move(chunks), std::chrono::milliseconds(5000));
+    auto producer = std::make_unique<SlowBytesProducer>(std::move(chunks), GAP);
     StreamLineSource source(std::filesystem::path("<auto>"));
 
     CollectingSink sink;
@@ -403,16 +397,27 @@ TEST_CASE("DetectAndParseStream deadline caps the peek on an unrecognised produc
     ParserOptions options;
     loglib::StopSource stopSource;
     options.stopToken = stopSource.GetToken();
+    std::atomic<bool> detected{false};
+    std::atomic<std::chrono::steady_clock::duration> detectedAfter{};
+    std::atomic<loglib::LogFormat> detectedFormat{loglib::LogFormat::Regex};
     // Explicit 200 ms peek deadline -- shorter than the default
     // to keep the test snappy while still comfortably longer
     // than the chunk-arrival latency of the first release.
-    const StreamDetection detection{.peekTimeout = std::chrono::milliseconds(200)};
+    const StreamDetection detection{
+        .peekTimeout = std::chrono::milliseconds(200),
+        .onDetected = [&](loglib::FormatSpec &spec) {
+            detectedAfter.store(std::chrono::steady_clock::now() - startedAt);
+            detectedFormat.store(spec.format);
+            detected.store(true, std::memory_order_release);
+        },
+    };
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
-    static_cast<void>(test_common::WaitUntil([&] { return sink.started.load(std::memory_order_acquire); }, 15s));
-    CHECK(sink.started.load());
-    // Allow startup slack beyond the 200 ms peek deadline.
-    CHECK(std::chrono::steady_clock::now() - startedAt < std::chrono::milliseconds(15000));
+    REQUIRE(test_common::WaitUntil([&] { return detected.load(std::memory_order_acquire); }, 15s));
+    CHECK(detectedFormat.load() == loglib::LogFormat::Json);
+    // The second chunk is not due until GAP has passed, so a detection before it proves the deadline ended the peek.
+    // The margin allows for a slow machine beyond the 200 ms deadline.
+    CHECK(detectedAfter.load() < GAP - std::chrono::milliseconds(1000));
 
     stopSource.RequestStop();
     if (worker.joinable())
@@ -452,7 +457,7 @@ TEST_CASE("DetectAndParseStream waits for a delayed sender before detecting", "[
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
     REQUIRE(test_common::WaitUntil([&] { return raw->WaitCalls() >= IDLE_WAIT_CALLS; }));
-    CHECK_FALSE(sink.started.load());
+    CHECK(sink.batchCount.load() == 0);
     raw->Append("level=info msg=first\nlevel=warn msg=second\nlevel=error msg=third\n");
 
     raw->Finish();

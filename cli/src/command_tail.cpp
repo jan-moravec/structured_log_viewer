@@ -418,10 +418,6 @@ public:
         return mTable->Keys();
     }
 
-    void OnStarted() override
-    {
-    }
-
     void OnBatch(loglib::RowBatch batch) override
     {
         if (mFailure || mDone)
@@ -1030,7 +1026,7 @@ ExitCode RunTail(
             loglib::StreamDetection{
                 .templates = catalog,
                 .onDetected = [&options](loglib::FormatSpec &detected) {
-                    detected.logfmtMultiline = !options.input.noMultilineLogfmt;
+                    ApplyLogfmtContinuation(detected, options.input);
                 },
             }
         ));

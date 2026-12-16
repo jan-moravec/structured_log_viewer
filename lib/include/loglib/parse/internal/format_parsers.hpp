@@ -49,15 +49,20 @@ void ParseJsonStream(
     std::string readAhead
 );
 
-/** @brief With multiline, a line that starts with a space or tab continues the last field of the previous record. */
-void ParseLogfmtFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options, bool multiline);
+/**
+ * @brief With any continuation mode but None, a line that starts with a space or tab continues the last field of the
+ * previous record. Logfmt has no header pattern, so UntilNextHeader acts as Indented.
+ */
+void ParseLogfmtFile(
+    FileLineSource &source, ParseSink &sink, const ParserOptions &options, ContinuationMode continuation
+);
 void ParseLogfmtStream(
     BytesProducer &producer,
     StreamLineSource &source,
     ParseSink &sink,
     const ParserOptions &options,
     std::string readAhead,
-    bool multiline
+    ContinuationMode continuation
 );
 
 /** @brief The first non-blank line is the header and names the columns; it produces no row. */
@@ -75,7 +80,11 @@ void ParseCsvStream(
  * error to the sink and finishes it.
  */
 void ParseRegexFile(
-    FileLineSource &source, ParseSink &sink, const ParserOptions &options, const RegexSettings &settings
+    FileLineSource &source,
+    ParseSink &sink,
+    const ParserOptions &options,
+    const RegexSettings &settings,
+    ContinuationMode continuation
 );
 void ParseRegexStream(
     BytesProducer &producer,
@@ -83,7 +92,8 @@ void ParseRegexStream(
     ParseSink &sink,
     const ParserOptions &options,
     std::string readAhead,
-    const RegexSettings &settings
+    const RegexSettings &settings,
+    ContinuationMode continuation
 );
 
 } // namespace internal

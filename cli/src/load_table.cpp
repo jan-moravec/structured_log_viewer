@@ -64,14 +64,14 @@ namespace
     return global.templateDir ? *global.templateDir : loglib::UserRegexTemplateDirectory();
 }
 
-/** @brief The regex settings named by `--regex` or `--regex-template`. */
-[[nodiscard]] std::expected<loglib::RegexSettings, Failure> ResolveRegexPattern(
+/** @brief The regex format named by `--regex` or `--regex-template`, with the continuation mode of a template. */
+[[nodiscard]] std::expected<loglib::FormatSpec, Failure> ResolveRegexPattern(
     const GlobalOptions &global, const InputOptions &input, const loglib::RegexTemplateCatalog &catalog
 )
 {
     if (input.regex)
     {
-        return loglib::RegexSettings{.pattern = *input.regex};
+        return loglib::FormatSpec{.format = loglib::LogFormat::Regex, .regex = {.pattern = *input.regex}};
     }
     if (!input.regexTemplate)
     {
@@ -84,7 +84,12 @@ namespace
     {
         if (EqualsIgnoreCase(slugs[i], slug))
         {
-            return catalog.Builtins()[i].regex;
+            const loglib::RegexTemplate &tmpl = catalog.Builtins()[i];
+            return loglib::FormatSpec{
+                .format = loglib::LogFormat::Regex,
+                .regex = tmpl.regex,
+                .continuation = tmpl.continuation,
+            };
         }
     }
 
@@ -99,7 +104,12 @@ namespace
             buffer << file.rdbuf();
             try
             {
-                return loglib::ParseRegexTemplate(buffer.str()).regex;
+                const loglib::RegexTemplate tmpl = loglib::ParseRegexTemplate(buffer.str());
+                return loglib::FormatSpec{
+                    .format = loglib::LogFormat::Regex,
+                    .regex = tmpl.regex,
+                    .continuation = tmpl.continuation,
+                };
             }
             catch (const std::exception &ex)
             {
@@ -113,7 +123,11 @@ namespace
         {
             if (EqualsIgnoreCase(tmpl.name, slug))
             {
-                return tmpl.regex;
+                return loglib::FormatSpec{
+                    .format = loglib::LogFormat::Regex,
+                    .regex = tmpl.regex,
+                    .continuation = tmpl.continuation,
+                };
             }
         }
     }
@@ -344,7 +358,7 @@ private:
                 {
                     return std::unexpected(std::move(regex.error()));
                 }
-                resolved.regex = std::move(*regex);
+                resolved = std::move(*regex);
             }
             if (!loglib::SampleFitsFormat(probe.sample, resolved))
             {
@@ -364,7 +378,7 @@ private:
                 );
             }
         }
-        resolved.logfmtMultiline = !mInput->noMultilineLogfmt;
+        ApplyLogfmtContinuation(resolved, *mInput);
         if (!mLoaded.format)
         {
             mLoaded.format = resolved;
@@ -553,7 +567,8 @@ std::expected<std::optional<loglib::FormatSpec>, Failure> StreamFormat(
     {
         return std::nullopt;
     }
-    loglib::FormatSpec spec{.format = *pinned, .logfmtMultiline = !input.noMultilineLogfmt};
+    loglib::FormatSpec spec{.format = *pinned};
+    ApplyLogfmtContinuation(spec, input);
     if (*pinned == loglib::LogFormat::Regex)
     {
         auto resolved = ResolveRegexPattern(global, input, catalog);
@@ -561,7 +576,7 @@ std::expected<std::optional<loglib::FormatSpec>, Failure> StreamFormat(
         {
             return std::unexpected(std::move(resolved.error()));
         }
-        spec.regex = std::move(*resolved);
+        spec = std::move(*resolved);
     }
     return spec;
 }

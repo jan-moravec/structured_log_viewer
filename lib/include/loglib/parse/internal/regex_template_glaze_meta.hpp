@@ -26,10 +26,6 @@ template <> struct glz::meta<loglib::RegexTemplate>
     // A template file keeps its flat keys. They map onto the nested settings of the template.
     static constexpr auto readPattern = [](T &self, std::string value) { self.regex.pattern = std::move(value); };
     static constexpr auto writePattern = [](const T &self) { return self.regex.pattern; };
-    static constexpr auto readContinuation = [](T &self, loglib::ContinuationMode value) {
-        self.regex.continuation = value;
-    };
-    static constexpr auto writeContinuation = [](const T &self) { return self.regex.continuation; };
     static constexpr auto readHeaderAnchor = [](T &self, std::string value) {
         self.regex.headerAnchor = std::move(value);
     };
@@ -50,7 +46,7 @@ template <> struct glz::meta<loglib::RegexTemplate>
         "description",
         &T::description,
         "continuationMode",
-        glz::custom<readContinuation, writeContinuation>,
+        &T::continuation,
         "headerAnchor",
         glz::custom<readHeaderAnchor, writeHeaderAnchor>
     );

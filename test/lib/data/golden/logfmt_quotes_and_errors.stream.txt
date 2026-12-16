@@ -26,4 +26,4 @@ stray
 key
 z
 # last line 5
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

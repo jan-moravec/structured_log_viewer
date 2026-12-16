@@ -51,11 +51,11 @@ std::optional<FormatSpec> DetectFormat(std::string_view sample, const RegexTempl
     }
     if (internal::LooksLikeLogfmt(sample))
     {
-        return FormatSpec{.format = LogFormat::Logfmt};
+        return FormatSpec{.format = LogFormat::Logfmt, .continuation = ContinuationMode::Indented};
     }
     if (const RegexTemplate *tmpl = catalog.Detect(sample); tmpl != nullptr)
     {
-        return FormatSpec{.format = LogFormat::Regex, .regex = tmpl->regex};
+        return FormatSpec{.format = LogFormat::Regex, .regex = tmpl->regex, .continuation = tmpl->continuation};
     }
     if (internal::LooksLikeCsv(sample))
     {

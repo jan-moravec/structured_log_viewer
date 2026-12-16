@@ -4,7 +4,8 @@
  * A BytesProducer hands out bytes as they appear, for example from a tailed file, a network socket or standard input.
  * The streaming parse reads from one, cuts the bytes into lines and stores them in a StreamLineSource. The caller owns
  * the producer and passes it to the parse. The concrete producers live in the input module. The header also defines
- * the status values a producer reports, the default longest line a producer buffers and the default limit of its queue.
+ * the status values a producer reports, the default longest line a producer buffers, the default limit of its queue and
+ * the default size of one read.
  *
  * This is part of the core module.
  */
@@ -32,6 +33,14 @@ inline constexpr std::size_t DEFAULT_MAX_LINE_BYTES = std::size_t{64} * 1024 * 1
  * oldest whole lines and count them in DroppedByteCount, because a network sender must never be blocked.
  */
 inline constexpr std::size_t DEFAULT_MAX_QUEUE_BYTES = std::size_t{64} * 1024 * 1024;
+
+/**
+ * @brief The size of one read, for the producers and the streaming parse loop unless they are told otherwise.
+ *
+ * A larger read means fewer calls, and a smaller one keeps the buffers that hold a partial line small and lets a read
+ * return promptly. 64 KiB balances the two.
+ */
+inline constexpr std::size_t DEFAULT_READ_CHUNK_BYTES = 64UZ * 1024UZ;
 
 /** @brief Coarse state a producer reports through SetStatusCallback, for a status display. */
 enum class SourceStatus

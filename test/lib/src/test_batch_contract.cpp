@@ -44,18 +44,13 @@ using namespace loglib::internal;
 namespace
 {
 
-/** Keeps every batch of a parse, in order, with the number of OnStarted and OnFinished calls. */
+/** Keeps every batch of a parse, in order, with the number of OnFinished calls. */
 class RecordingSink final : public ParseSink
 {
 public:
     KeyIndex &Keys() override
     {
         return mKeys;
-    }
-
-    void OnStarted() override
-    {
-        ++started;
     }
 
     void OnBatch(RowBatch batch) override
@@ -110,7 +105,6 @@ public:
     std::unique_ptr<BytesProducer> streamProducer;
     std::unique_ptr<StreamLineSource> streamSource;
     std::vector<RowBatch> batches;
-    int started = 0;
     int finished = 0;
     bool wasCancelled = false;
 
@@ -294,10 +288,6 @@ public:
     KeyIndex &Keys() override
     {
         return mTable->Keys();
-    }
-
-    void OnStarted() override
-    {
     }
 
     void OnBatch(RowBatch batch) override
@@ -712,11 +702,39 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
     }
     SECTION("multi-line regex")
     {
-        const loglib::FormatSpec format = RegexSpec({
-            .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
-            .continuation = ContinuationMode::UntilNextHeader,
-        });
+        const loglib::FormatSpec format = RegexSpec(
+            {
+                .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
+            },
+            ContinuationMode::UntilNextHeader
+        );
         CheckStaticAndStreamAgree(format, RegexInput(), "batch_contract_eq_regex.log");
+    }
+}
+
+TEST_CASE(
+    "A malformed CSV header gives a file and a stream the same errors and no rows", "[batch_contract][equivalence][csv]"
+)
+{
+    const std::string bytes = "\n\"name,value\n1,2\n3,4\n";
+
+    RecordingSink reference;
+    ParseAsFile(CsvSpec(), "batch_contract_bad_header.csv", bytes, 4096, reference);
+    const Observed expected = Observe(reference);
+    CHECK(expected.rows.empty());
+    CHECK(expected.errors.size() == 1);
+    CHECK(expected.newKeys.empty());
+
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{4}, std::size_t{4096}})
+    {
+        RecordingSink sink;
+        ParseAsStream(CsvSpec(), bytes, chunk, sink);
+        INFO("stream, chunk size " << chunk);
+        // The file parse stops at the header, so only the last line number differs from the stream.
+        const Observed actual = Observe(sink);
+        CHECK(actual.errors == expected.errors);
+        CHECK(actual.rows == expected.rows);
+        CHECK(actual.newKeys == expected.newKeys);
     }
 }
 
@@ -736,17 +754,18 @@ TEST_CASE(
         }
         SECTION("indented regex")
         {
-            const loglib::FormatSpec format = RegexSpec(
-                {.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)", .continuation = ContinuationMode::Indented}
-            );
+            const loglib::FormatSpec format =
+                RegexSpec({.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)"}, ContinuationMode::Indented);
             CheckStaticAndStreamAgree(format, lead + RegexInput(), "batch_contract_orphan_indented.log");
         }
         SECTION("multi-line regex")
         {
-            const loglib::FormatSpec format = RegexSpec({
-                .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
-                .continuation = ContinuationMode::UntilNextHeader,
-            });
+            const loglib::FormatSpec format = RegexSpec(
+                {
+                    .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
+                },
+                ContinuationMode::UntilNextHeader
+            );
             CheckStaticAndStreamAgree(format, lead + RegexInput(), "batch_contract_orphan_regex.log");
         }
     }
@@ -759,7 +778,7 @@ TEST_CASE(
     const std::string bytes = "1000 404\n    trace a\n    trace b\n1001 500\n1002 200\n    trace c\n";
     for (const ContinuationMode mode : {ContinuationMode::Indented, ContinuationMode::UntilNextHeader})
     {
-        const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)", .continuation = mode});
+        const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)"}, mode);
         for (const bool asFile : {true, false})
         {
             CAPTURE(mode, asFile);
@@ -802,7 +821,7 @@ TEST_CASE(
                 bytes += sample + "\n";
             }
         }
-        const loglib::FormatSpec format = RegexSpec(tmpl.regex);
+        const loglib::FormatSpec format = RegexSpec(tmpl.regex, tmpl.continuation);
 
         INFO("template " << slug);
         RecordingSink reference;
@@ -1248,10 +1267,12 @@ TEST_CASE(
     }
     SECTION("regex")
     {
-        const loglib::FormatSpec format = RegexSpec({
-            .pattern = R"(^(?<id>\d+) (?<num>\S+) (?<level>[A-Z]+) (?<msg>.*)$)",
-            .continuation = ContinuationMode::UntilNextHeader,
-        });
+        const loglib::FormatSpec format = RegexSpec(
+            {
+                .pattern = R"(^(?<id>\d+) (?<num>\S+) (?<level>[A-Z]+) (?<msg>.*)$)",
+            },
+            ContinuationMode::UntilNextHeader
+        );
         CheckDeterministic(format, DeterminismRegexInput(), "batch_contract_determinism_regex.log");
     }
 }
@@ -1280,11 +1301,6 @@ public:
         return mKeys;
     }
 
-    void OnStarted() override
-    {
-        ++started;
-    }
-
     void OnBatch(RowBatch batch) override
     {
         ++batchCalls;
@@ -1311,7 +1327,6 @@ public:
     }
 
     std::vector<RowBatch> batches;
-    int started = 0;
     int batchCalls = 0;
     int finishedCalls = 0;
     int finished = 0;
@@ -1448,7 +1463,6 @@ template <class Exception> void RunStreamWithThrowingDecoder(CountingSink &sink,
 
 void CheckFinishedWithFailureError(const CountingSink &sink, const std::string &what)
 {
-    CHECK(sink.started == 1);
     CHECK(sink.finished == 1);
     CHECK(sink.finishedCalls == 1);
     CHECK_FALSE(sink.wasCancelled);
@@ -1722,9 +1736,8 @@ TEST_CASE(
     const std::string logfmtBytes = LogfmtInput();
     const std::string csvBytes = CsvInput();
     const std::string regexBytes = RegexInput();
-    const loglib::FormatSpec regexFormat = RegexSpec(
-        {.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)", .continuation = ContinuationMode::UntilNextHeader}
-    );
+    const loglib::FormatSpec regexFormat =
+        RegexSpec({.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)"}, ContinuationMode::UntilNextHeader);
 
     const auto check = [](const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName) {
         RecordingSink reference;
@@ -1768,7 +1781,6 @@ TEST_CASE("A producer that throws while streaming still finishes the sink once",
         CHECK_THROWS_AS(
             ParseStream(*sink.streamProducer, *sink.streamSource, JsonSpec(), sink, ParserOptions{}), std::runtime_error
         );
-        CHECK(sink.started == 1);
         CHECK(sink.finished == 1);
         // Every complete line read before the failure reached the sink, and nothing after it.
         CHECK(sink.RowCount() == 20);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <loglib/config/format_spec.hpp>
 #include <loglib/query/time_histogram.hpp>
 
 #include <chrono>
@@ -90,6 +91,13 @@ struct InputOptions
     std::optional<std::uint64_t> batchSizeBytes;
     std::optional<std::filesystem::path> config;
 };
+
+/**
+ * @brief Applies the --no-multiline-logfmt option to a format spec.
+ *
+ * Only a logfmt source changes, because a regex source keeps the continuation mode of its template.
+ */
+void ApplyLogfmtContinuation(loglib::FormatSpec &spec, const InputOptions &input);
 
 /** @brief Row-selection flags shared by `query`, `stats`, `bundle`, and `tail`. */
 struct FilterOptions

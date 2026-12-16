@@ -58,14 +58,14 @@ public:
         /** @brief Rotations that happen within this time count as one event. */
         std::chrono::milliseconds rotationDebounce = std::chrono::milliseconds(1000);
 
-        /** @brief How many bytes one read takes. 64 KiB keeps the partial-line buffer small without many calls. */
-        size_t readChunkBytes = 64 * 1024;
+        /** @brief How many bytes one read takes. */
+        size_t readChunkBytes = DEFAULT_READ_CHUNK_BYTES;
 
         /**
          * @brief How many bytes one backward read takes while looking for the last lines. Separate so tests can shrink
          * it.
          */
-        size_t prefillChunkBytes = 64 * 1024;
+        size_t prefillChunkBytes = DEFAULT_READ_CHUNK_BYTES;
 
         /**
          * @brief The most bytes the backward search for the last lines may scan.

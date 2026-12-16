@@ -231,10 +231,6 @@ public:
     {
         return mKeys;
     }
-    void OnStarted() override
-    {
-        ++startedCount;
-    }
     void OnBatch(RowBatch batch) override
     {
         batches.push_back(std::move(batch));
@@ -248,7 +244,6 @@ public:
     KeyIndex mKeys;
     std::vector<RowBatch> batches;
     bool cancelled = false;
-    int startedCount = 0;
     int finishedCount = 0;
 };
 
@@ -282,7 +277,6 @@ TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "
     FileLineSource source(fixture.Path());
     KeyValueLineParser::Parse(source, sink, options);
 
-    REQUIRE(sink.startedCount == 1);
     REQUIRE(sink.finishedCount == 1);
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(sink.batches.size() == 1);
@@ -305,7 +299,6 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
         FileLineSource source(fixture.Path());
         KeyValueLineParser::Parse(source, sink, options);
 
-        CHECK(sink.startedCount == 1);
         CHECK(sink.finishedCount == 1);
         CHECK_FALSE(sink.cancelled);
         REQUIRE(sink.batches.size() == 1);
@@ -326,7 +319,6 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
         FileLineSource source(fixture.Path());
         KeyValueLineParser::Parse(source, sink, options);
 
-        CHECK(sink.startedCount == 1);
         CHECK(sink.finishedCount == 1);
         CHECK(sink.cancelled);
         REQUIRE(sink.batches.size() == 1);
@@ -390,7 +382,6 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[mock_pa
     FileLineSource source(fixture.Path());
     KeyValueLineParser::Parse(source, sink, options);
 
-    REQUIRE(sink.startedCount == 1);
     REQUIRE(sink.finishedCount == 1);
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());

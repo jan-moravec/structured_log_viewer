@@ -409,9 +409,6 @@ struct CollectingStreamSink final : loglib::ParseSink
     {
         return keys;
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(loglib::RowBatch batch) override
     {
         batches.push_back(std::move(batch));

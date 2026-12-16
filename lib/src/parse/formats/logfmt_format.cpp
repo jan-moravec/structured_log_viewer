@@ -369,7 +369,7 @@ class LogfmtLineDecoder
 {
 public:
     /** A UTF-8 byte order mark can start the first line of the input. */
-    static constexpr bool K_STRIP_BOM = true;
+    static constexpr bool STRIP_BOM = true;
 
     LogfmtLineDecoder() = delete;
 
@@ -476,15 +476,18 @@ void internal::ParseLogfmtStream(
     ParseSink &sink,
     const ParserOptions &options,
     std::string readAhead,
-    bool multiline
+    ContinuationMode continuation
 )
 {
-    LogfmtLineDecoder decoder(multiline);
+    LogfmtLineDecoder decoder(continuation != ContinuationMode::None);
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
-void internal::ParseLogfmtFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options, bool multiline)
+void internal::ParseLogfmtFile(
+    FileLineSource &source, ParseSink &sink, const ParserOptions &options, ContinuationMode continuation
+)
 {
+    const bool multiline = continuation != ContinuationMode::None;
     internal::RunStaticParserPipeline<LogfmtLineDecoder>(source, sink, options, [multiline] {
         return LogfmtLineDecoder(multiline);
     });

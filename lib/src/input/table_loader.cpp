@@ -36,10 +36,6 @@ KeyIndex &TableSink::Keys()
     return mTable->Keys();
 }
 
-void TableSink::OnStarted()
-{
-}
-
 void TableSink::OnBatch(RowBatch batch)
 {
     mLinesConsumed = std::max(mLinesConsumed, static_cast<std::uint64_t>(batch.lastLineNumber));

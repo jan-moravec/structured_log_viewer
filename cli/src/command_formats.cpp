@@ -112,7 +112,7 @@ struct ListedTemplate
 
 [[nodiscard]] std::string ContinuationOf(const loglib::RegexTemplate &tmpl)
 {
-    return std::string(loglib::ContinuationModeName(tmpl.regex.continuation));
+    return std::string(loglib::ContinuationModeName(tmpl.continuation));
 }
 
 [[nodiscard]] std::vector<ListedTemplate> BuiltinList()

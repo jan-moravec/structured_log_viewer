@@ -69,9 +69,6 @@ public:
     {
         return mKeys;
     }
-    void OnStarted() override
-    {
-    }
     void OnBatch(RowBatch batch) override
     {
         mFile->AppendLineOffsets(batch.localLineOffsets);
@@ -125,9 +122,6 @@ public:
     KeyIndex &Keys() override
     {
         return keys;
-    }
-    void OnStarted() override
-    {
     }
     void OnBatch(RowBatch batch) override
     {

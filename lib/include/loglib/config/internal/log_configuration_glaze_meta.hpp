@@ -285,8 +285,7 @@ template <> struct glz::meta<loglib::ContinuationMode>
 template <> struct glz::meta<loglib::RegexSettings> : loglib::internal::AllKeysOptional
 {
     using T = loglib::RegexSettings;
-    static constexpr auto value =
-        object("pattern", &T::pattern, "continuation", &T::continuation, "headerAnchor", &T::headerAnchor);
+    static constexpr auto value = object("pattern", &T::pattern, "headerAnchor", &T::headerAnchor);
 };
 
 template <> struct glz::meta<loglib::FormatSpec> : loglib::internal::AllKeysOptional
@@ -304,7 +303,7 @@ template <> struct glz::meta<loglib::FormatSpec> : loglib::internal::AllKeysOpti
     };
 
     static constexpr auto value =
-        object("type", &T::format, "regex", glz::custom<readRegex, writeRegex>, "logfmtMultiline", &T::logfmtMultiline);
+        object("type", &T::format, "regex", glz::custom<readRegex, writeRegex>, "continuation", &T::continuation);
 };
 
 // A locator needs both of its keys. An empty key is rejected after reading, see FindDocumentProblem.

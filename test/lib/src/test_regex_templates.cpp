@@ -534,7 +534,7 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     // keep the column from resolving to canonical log levels.
     const RegexTemplate *tmpl = FindTemplateByName("Apache error log");
     REQUIRE(tmpl != nullptr);
-    const loglib::FormatSpec format = RegexSpec(tmpl->regex);
+    const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
     const MemoryLogFile file{"regex_templates_apache_error_module_level.log"};
     file.Write(
@@ -573,7 +573,7 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         CAPTURE(name);
         const RegexTemplate *tmpl = FindTemplateByName(name);
         REQUIRE(tmpl != nullptr);
-        const loglib::FormatSpec format = RegexSpec(tmpl->regex);
+        const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
         const MemoryLogFile file{"regex_templates_apache_dash_bytes.log"};
         const std::string tail = name.contains("Combined") ? R"( "-" "curl/8.5.0")" : "";
@@ -632,7 +632,7 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
     INFO("template: " << tc.templateName);
 
     const RegexTemplate &t = LookupBuiltin(tc.templateName);
-    CHECK(t.regex.continuation == tc.expectedMode);
+    CHECK(t.continuation == tc.expectedMode);
 
     std::string content;
     content.append(tc.header);
@@ -648,7 +648,7 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
     const MemoryLogFile file{"regex_templates_multiline_" + SlugifyName(tc.templateName) + ".log"};
     file.Write(content);
 
-    const loglib::FormatSpec format = RegexSpec(t.regex);
+    const loglib::FormatSpec format = RegexSpec(t.regex, t.continuation);
     const ParseResult result = ParseSource(format, file.OpenSource());
 
     for (const auto &e : result.errors)
@@ -853,13 +853,13 @@ TEST_CASE(
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
     {
         INFO("template: " << t.name);
-        if (t.regex.continuation != ContinuationMode::None)
+        if (t.continuation != ContinuationMode::None)
         {
             CHECK(t.regex.pattern.contains("(?<"));
         }
         if (!t.regex.headerAnchor.empty())
         {
-            CHECK(t.regex.continuation == ContinuationMode::UntilNextHeader);
+            CHECK(t.continuation == ContinuationMode::UntilNextHeader);
         }
     }
 }

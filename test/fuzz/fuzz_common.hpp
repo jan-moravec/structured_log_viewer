@@ -51,10 +51,6 @@ public:
         return mKeys;
     }
 
-    void OnStarted() override
-    {
-    }
-
     void OnBatch(RowBatch batch) override
     {
         for (const LogLine &line : batch.lines)

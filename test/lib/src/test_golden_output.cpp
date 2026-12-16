@@ -111,7 +111,7 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
         {
             name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
         }
-        const auto format = std::make_shared<const loglib::FormatSpec>(RegexSpec(tmpl.regex));
+        const auto format = std::make_shared<const loglib::FormatSpec>(RegexSpec(tmpl.regex, tmpl.continuation));
         std::string samples;
         for (const std::string &line : tmpl.sampleLines)
         {
@@ -134,7 +134,7 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
         }
     }
     REQUIRE(java != nullptr);
-    const auto javaFormat = std::make_shared<const loglib::FormatSpec>(RegexSpec(java->regex));
+    const auto javaFormat = std::make_shared<const loglib::FormatSpec>(RegexSpec(java->regex, java->continuation));
     const std::string &javaHeader = java->sampleLines.front();
     const std::string javaTrace = Repeat(12, [&](int i) {
         std::string record = javaHeader + "\n";
@@ -175,14 +175,14 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
         return record;
     });
     const auto untilHeader = std::make_shared<const loglib::FormatSpec>(
-        RegexSpec(RegexSettings{.pattern = pythonPattern, .continuation = ContinuationMode::UntilNextHeader})
+        RegexSpec(RegexSettings{.pattern = pythonPattern}, ContinuationMode::UntilNextHeader)
     );
     const auto untilHeaderAnchored = std::make_shared<const loglib::FormatSpec>(RegexSpec(
         RegexSettings{
             .pattern = pythonPattern,
-            .continuation = ContinuationMode::UntilNextHeader,
             .headerAnchor = pythonAnchor,
-        }
+        },
+        ContinuationMode::UntilNextHeader
     ));
     cases.emplace_back("regex_python_traceback", untilHeader, traceback);
     cases.emplace_back("regex_python_traceback_anchored", untilHeaderAnchored, traceback);
@@ -192,8 +192,8 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
     const auto optionalGroup = std::make_shared<const loglib::FormatSpec>(RegexSpec(
         RegexSettings{
             .pattern = R"(^(?<level>\w+) (?<code>\d+)(?: (?<note>.*))?$)",
-            .continuation = ContinuationMode::Indented,
-        }
+        },
+        ContinuationMode::Indented
     ));
     cases.push_back(
         {"regex_optional_last_group",
@@ -206,8 +206,8 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
          std::make_shared<const loglib::FormatSpec>(RegexSpec(
              RegexSettings{
                  .pattern = R"(^(?<level>\w+) (?<message>.*) (?<code>\d+)$)",
-                 .continuation = ContinuationMode::Indented,
-             }
+             },
+             ContinuationMode::Indented
          )),
          Repeat(6, [](int i) { return std::format("INFO text {}\n  more {}\n", i, i); }),
          {}}

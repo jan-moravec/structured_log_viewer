@@ -12,4 +12,4 @@ a_2
 a_2_2
 b_2
 # last line 3
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

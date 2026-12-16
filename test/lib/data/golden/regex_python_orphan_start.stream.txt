@@ -24,4 +24,4 @@ error 1-4: 3 orphaned continuation lines dropped.
 level
 message
 # last line 42
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

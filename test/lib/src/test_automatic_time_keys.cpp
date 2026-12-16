@@ -124,9 +124,6 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
                 {
                     return inner.Keys();
                 }
-                void OnStarted() override
-                {
-                }
                 void OnBatch(RowBatch batch) override
                 {
                     claims.push_back(batch.convertedTimeKeys);

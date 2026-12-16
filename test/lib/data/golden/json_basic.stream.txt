@@ -52,4 +52,4 @@ ratio
 none
 text
 # last line 40
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false

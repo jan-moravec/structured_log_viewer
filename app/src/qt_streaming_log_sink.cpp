@@ -188,12 +188,6 @@ loglib::KeyIndex &QtStreamingLogSink::Keys()
     return mModel->Table().Keys();
 }
 
-void QtStreamingLogSink::OnStarted()
-{
-    // No-op: the GUI's streaming state is armed synchronously by
-    // `LogModel::BeginStreaming` before the worker is spawned.
-}
-
 void QtStreamingLogSink::OnBatch(loglib::RowBatch batch)
 {
     // While paused, route batches into the paused buffer instead of

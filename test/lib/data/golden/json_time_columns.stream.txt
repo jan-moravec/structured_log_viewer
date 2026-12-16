@@ -38,4 +38,4 @@ row 31: timestamp=slice:not a time n=int:1
 timestamp
 n
 # last line 31
-# started 1 finished 1 cancelled false
+# finished 1 cancelled false
