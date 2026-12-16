@@ -61,13 +61,13 @@ struct ColumnEvent
 {
     enum class Kind
     {
-        /** Cells of the rows were converted or encoded again, in the columns firstColumn to lastColumn. */
+        /** @brief Cells of the rows were converted or encoded again, in the columns firstColumn to lastColumn. */
         RowsRewritten,
-        /** The dictionary of an enumeration column gained values. */
+        /** @brief The dictionary of an enumeration column gained values. */
         EnumGrew,
-        /** The column became an Enumeration or Level column, or an Enumeration column became a Level column. */
+        /** @brief The column became an Enumeration or Level column, or an Enumeration column became a Level column. */
         EnumPromoted,
-        /** The column stopped being an Enumeration or Level column. */
+        /** @brief The column stopped being an Enumeration or Level column. */
         EnumDemoted,
     };
 
@@ -80,8 +80,8 @@ struct ColumnEvent
     size_t lastColumn = 0;
 
     /**
-     * For an EnumDemoted Level column: the raw dictionary values each level had before the column was demoted, so saved
-     * level filters can be turned into value filters. Empty for every other event.
+     * @brief For an EnumDemoted Level column: the raw dictionary values each level had before the column was demoted,
+     * so saved level filters can be turned into value filters. Empty for every other event.
      */
     std::unordered_map<LogLevel, std::vector<std::string>> levelValuesBeforeDemotion;
 };
@@ -153,7 +153,7 @@ public:
      * @brief Adds a source whose rows the following batches carry, for example the next file of a rotated series.
      *
      * The first source of a table prepares it: rows without a source are dropped, the enumeration state starts over and
-     * the "now" of time formats without a year is read. Later sources are appended and nothing is reset. Call Reset to
+     * the reference time is read. Later sources are appended and nothing is reset. Call Reset to
      * start over. A null source is ignored.
      *
      * A table becomes live when a StreamLineSource is added, first or after a file, and from then on it reads the clock
@@ -217,8 +217,10 @@ public:
      */
     void MoveColumn(size_t srcIndex, size_t destIndex);
 
-    /** @brief Applies the column moves of a result in order. The table does not notify anyone, so this is for callers
-     * without a view. */
+    /**
+     * @brief Applies the column moves of a result in order. The table does not notify anyone, so this is for callers
+     * without a view.
+     */
     void ApplyColumnMoves(std::span<const ColumnMove> moves);
 
     [[nodiscard]] std::string ColumnHeader(size_t column) const;
@@ -433,8 +435,10 @@ public:
     [[nodiscard]] const TableTimeSettings &TimeSettings() const noexcept;
 
     /**
-     * @brief The "now" the table is converting with: the last reading of the clock in the time settings. Give it to the
-     * parse of a file, so the parser and the table agree.
+     * @brief The reference time: the reading of the clock in the time settings that the table converts with.
+     *
+     * A time format without a year takes its year from it, so converting with one reference time gives such a time the
+     * same year in every row. Give it to the parse of a file, so the parser and the table agree.
      */
     [[nodiscard]] std::chrono::system_clock::time_point CurrentReferenceTime() const noexcept;
 
@@ -454,8 +458,10 @@ public:
     [[nodiscard]] std::vector<std::string> TakeLayoutWarnings();
 
 private:
-    /** @brief The index of the first column that uses kid, or nullopt. The search is linear, which is fine for a few
-     * dozen columns. */
+    /**
+     * @brief The index of the first column that uses kid, or nullopt. The search is linear, which is fine for a few
+     * dozen columns.
+     */
     [[nodiscard]] std::optional<size_t> FindColumnIndexByKey(KeyId kid) const noexcept;
 
     /** @brief The index of the column of each key, in the order of the keys. Keys without a column are left out. */
@@ -510,8 +516,10 @@ private:
     /** @brief Moves the rows and line offsets of the batch into the LogData and looks up the ids of the new keys. */
     void AppendRows(BatchInProgress &progress);
 
-    /** @brief Converts the time columns the parser did not convert: all rows when a key is first seen, then only the
-     * new rows of each batch. */
+    /**
+     * @brief Converts the time columns the parser did not convert: all rows when a key is first seen, then only the new
+     * rows of each batch.
+     */
     void ConvertTimeColumns(BatchInProgress &progress);
 
     /** @brief Lets type inference encode, promote and demote columns for the new rows. */
@@ -527,7 +535,7 @@ private:
     ColumnLayout mLayout;
 
     TableTimeSettings mTimeSettings;
-    /** @brief The "now" the table converts with. */
+    /** @brief The reference time. See CurrentReferenceTime. */
     std::chrono::system_clock::time_point mReferenceTime = std::chrono::system_clock::now();
 
     /** @brief The key ids of each column, indexed by column. */
@@ -539,12 +547,16 @@ private:
      */
     std::unordered_set<KeyId> mTableConvertedTimeKeys;
 
-    /** @brief Type inference, enumeration encoding and the level cache. It fills and reads the dictionaries that mData
-     * owns. */
+    /**
+     * @brief Type inference, enumeration encoding and the level cache. It fills and reads the dictionaries that mData
+     * owns.
+     */
     std::unique_ptr<internal::ColumnTypeInference> mInference;
 
-    /** @brief The snapshot of the running AppendBatch call. It is kept between calls so a steady stream does not
-     * allocate. */
+    /**
+     * @brief The snapshot of the running AppendBatch call. It is kept between calls so a steady stream does not
+     * allocate.
+     */
     std::vector<EnumColumnSnapshot> mEnumSnapshot;
 };
 

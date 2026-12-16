@@ -70,8 +70,10 @@ inline constexpr size_t LEVEL_DICT_TOLERANCE_RATIO = 4;
 struct ColumnEvidence
 {
     // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
-    /** @brief The distinct values seen so far, up to the cap. It hashes transparently, so a string_view can be looked
-     * up without making a string. */
+    /**
+     * @brief The distinct values seen so far, up to the cap. It hashes transparently, so a string_view can be looked up
+     * without making a string.
+     */
     std::unordered_set<std::string, TransparentStringHash, TransparentStringEqual> seen;
     uint32_t valueMaxLen = 0;
     uint16_t cap = DEFAULT_ENUM_VALUE_CAP;
@@ -163,8 +165,10 @@ public:
     /** @brief What one call changed, besides the column types in the layout. */
     struct Changes
     {
-        /** @brief The canonical keys of the columns that left Enumeration or Level, including ones that the same call
-         * had promoted. */
+        /**
+         * @brief The canonical keys of the columns that left Enumeration or Level, including ones that the same call
+         * had promoted.
+         */
         std::vector<KeyId> demoted;
 
         /**
@@ -201,8 +205,10 @@ public:
 
     ~ColumnTypeInference() = default;
 
-    /** @brief Drops all evidence, decisions, health counts, the level cache and unreported problems. The value cap
-     * stays, and the dictionaries go with the LogData. */
+    /**
+     * @brief Drops all evidence, decisions, health counts, the level cache and unreported problems. The value cap
+     * stays, and the dictionaries go with the LogData.
+     */
     void Reset();
 
     /** @brief Sets how many distinct values an enumeration may hold, clamped to 1 through MAX_ENUM_VALUES. */
@@ -235,8 +241,10 @@ public:
      */
     void ApplyUserType(LogData &data, ColumnLayout &layout, size_t columnIndex, ColumnType previousType);
 
-    /** @brief Runs detection again over all existing rows of a column of type Any with auto-detect on. Other columns
-     * are ignored. */
+    /**
+     * @brief Runs detection again over all existing rows of a column of type Any with auto-detect on. Other columns are
+     * ignored.
+     */
     void Redetect(LogData &data, ColumnLayout &layout, const ColumnKeyIds &columnKeyIds, size_t columnIndex);
 
     /**
@@ -275,15 +283,19 @@ private:
      */
     void RefreshDictionaries(LogData &data, const ColumnLayout &layout);
 
-    /** @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level
-     * cache, if it has any. The column type stays. */
+    /**
+     * @brief Turns the encoded cells of a column back into strings and removes its dictionary, health count and level
+     * cache, if it has any. The column type stays.
+     */
     void DropDictionary(LogData &data, ColumnLayout &layout, size_t columnIndex);
 
     /** @brief Makes the column an enumeration and encodes every existing row's value as a DictRef cell. */
     void PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex);
 
-    /** @brief Makes the column a String column again, turning every DictRef cell back into an owned string and dropping
-     * the dictionary. */
+    /**
+     * @brief Makes the column a String column again, turning every DictRef cell back into an owned string and dropping
+     * the dictionary.
+     */
     void DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex);
 
     /**

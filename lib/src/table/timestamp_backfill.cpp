@@ -13,7 +13,7 @@ namespace loglib::internal
 namespace
 {
 
-/** @brief Builds the spec that converts one column. */
+/** Builds the spec that converts one column. */
 internal::TimeColumnSpec MakeBackfillSpec(std::span<const KeyId> keyIds, const Column &column)
 {
     internal::TimeColumnSpec spec;
