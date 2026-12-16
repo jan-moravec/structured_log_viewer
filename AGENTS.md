@@ -18,6 +18,13 @@ code when it is touched. Match the example below.
    suppressions in API docs.
 1. Use `/** */` everywhere, including internal headers. Use `@param` and `@return` only when they add information the
    name and type do not.
+1. In a header, every `/** */` comment starts with `@brief`, including a comment on a member, an enum value or a
+   constant. In a `.cpp` file, no comment uses `@brief`: nothing renders it, and the tag only adds noise.
+1. A multi-line comment ends with `*/` on its own line.
+1. `//` is for comments inside a function body, and for a comment at the end of a line. A comment above a function,
+   class, struct, enum or constant uses `/** */`, also in a `.cpp` file.
+1. No `@p`. Name a parameter in plain words.
+1. American spelling.
 1. Let clang-format wrap the text at the 120-column limit. Write each paragraph as one long line, then run clang-format.
    Do not rejoin existing comment lines with a script, because that breaks lists, examples and tables. Rewrite each
    comment by hand.
