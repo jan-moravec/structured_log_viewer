@@ -21,10 +21,7 @@ namespace loglib::internal::query
 namespace
 {
 
-// The constants below name the digit positions, ranges and scale factors of ISO 8601 timestamps, so the parsing code
-// reads without bare numbers.
-
-/** @brief The length of a date written as YYYY-MM-DD, and the positions of its digits and separators. */
+/** The length of a date written as YYYY-MM-DD, and the positions of its digits and separators. */
 constexpr std::size_t ISO_DATE_LEN = 10;
 constexpr std::size_t ISO_YEAR_LEN = 4;
 constexpr std::size_t ISO_MONTH_DIGIT_POS = 5;
@@ -32,10 +29,10 @@ constexpr std::size_t ISO_MONTH_LAST_DIGIT_POS = 6;
 constexpr std::size_t ISO_MONTH_DAY_DASH_POS = 7;
 constexpr std::size_t ISO_DAY_DIGIT_POS = 8;
 constexpr std::size_t ISO_DAY_LAST_DIGIT_POS = 9;
-/** @brief The length of HH:MM, the shortest time of day that may follow the date. */
+/** The length of HH:MM, the shortest time of day that may follow the date. */
 constexpr std::size_t ISO_TIME_HHMM_LEN = 5;
 
-/** @brief Limits of calendar and clock fields. An upper limit is included unless noted. */
+/** Limits of calendar and clock fields. An upper limit is included unless noted. */
 constexpr int MONTHS_PER_YEAR = 12;
 constexpr int FEB_DAYS_LEAP = 29;
 constexpr int FEB_DAYS_NORMAL = 28;
@@ -44,16 +41,16 @@ constexpr int MINUTE_MAX_INCLUSIVE = 59;
 constexpr int SECOND_MAX_INCLUSIVE = 60; // ISO leap second :60
 constexpr int TZ_HOUR_MAX_INCLUSIVE = 23;
 
-/** @brief Factors for converting time units and for calendar arithmetic. */
+/** Factors for converting time units and for calendar arithmetic. */
 constexpr int DECIMAL_BASE = 10;
 
 /**
- * @brief The largest denominator kept while reading a fraction of a second. Past it, the value already has microsecond
+ * The largest denominator kept while reading a fraction of a second. Past it, the value already has microsecond
  * precision and further digits change nothing.
  */
 constexpr std::int64_t MICROS_DENOM_CAP = 10'000'000;
 
-/** @brief The number of days in a month of a year (month 1 to 12), by the Gregorian calendar. */
+/** The number of days in a month of a year (month 1 to 12), by the Gregorian calendar. */
 int DaysInMonth(int year, int month) noexcept
 {
     // Days per month for the non-February cases. February varies with the leap-year check below.
@@ -73,7 +70,7 @@ int DaysInMonth(int year, int month) noexcept
     return LENGTHS[static_cast<std::size_t>(month - 1)];
 }
 
-/** @brief True if the text starts with four ASCII digits, as an ISO year does. */
+/** True if the text starts with four ASCII digits, as an ISO year does. */
 bool StartsWithDigitYear(std::string_view text) noexcept
 {
     if (text.size() < 4)

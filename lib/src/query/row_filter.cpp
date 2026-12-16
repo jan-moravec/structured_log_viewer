@@ -268,7 +268,8 @@ CompiledFilterExpression::Not::Not(CompiledFilterExpression c)
 {
 }
 
-// The node variant always holds a value, so the visit cannot throw. Every node kind keeps its cost in the same field.
+/** The node variant always holds a value, so the visit cannot throw. Every node kind keeps its cost in the same field.
+ */
 // NOLINTNEXTLINE(bugprone-exception-escape)
 int CompiledFilterExpression::EstimatedCost() const noexcept
 {

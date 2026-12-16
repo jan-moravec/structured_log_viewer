@@ -1,5 +1,3 @@
-// The library has no Qt in its include chain, so the TBB-before-Qt include order that the application needs does not
-// apply here.
 #include "loglib/query/row_filter.hpp"
 
 #include "loglib/core/log_data.hpp"
@@ -36,10 +34,10 @@ namespace loglib
 namespace
 {
 
-/** @brief The shape of a filter tree, which ShouldUseBitsetPath uses to pick an evaluation path. */
+/** The shape of a filter tree, which ShouldUseBitsetPath uses to pick an evaluation path. */
 struct TreeShape
 {
-    /** @brief The number of leaves, which sets the memory the bitset path needs. */
+    /** The number of leaves, which sets the memory the bitset path needs. */
     size_t leafCount = 0;
     bool hasOr = false;
     bool hasNot = false;
@@ -84,11 +82,11 @@ void CollectShape(const CompiledFilterExpression &expr, TreeShape &shape)
     );
 }
 
-/** @brief The most memory the bitset path may use. A tree that needs more is evaluated row by row. */
+/** The most memory the bitset path may use. A tree that needs more is evaluated row by row. */
 constexpr size_t BITSET_MEMORY_CAP_BYTES = size_t{512} * 1024 * 1024;
 
 /**
- * @brief Picks the bitset path or the row-by-row path for a tree of this shape over rowCount rows.
+ * Picks the bitset path or the row-by-row path for a tree of this shape over rowCount rows.
  *
  * A flat And stays row by row: it evaluates a child only on the rows that passed the children before it, which is less
  * work than building a bitset for every leaf. Or and Not reverse that. Or visits every leaf on a rejected row and Not
@@ -114,7 +112,7 @@ constexpr size_t BITSET_MEMORY_CAP_BYTES = size_t{512} * 1024 * 1024;
     return bytes <= BITSET_MEMORY_CAP_BYTES;
 }
 
-/** @brief One bit per row, packed into 64-bit words. Bits past the last row are always zero. */
+/** One bit per row, packed into 64-bit words. Bits past the last row are always zero. */
 class RowBitset
 {
 public:
@@ -180,7 +178,7 @@ public:
         MaskTail();
     }
 
-    /** @brief The number of set bits, which is the number of accepted rows because bits past the last row are zero. */
+    /** The number of set bits, which is the number of accepted rows because bits past the last row are zero. */
     [[nodiscard]] size_t Count() const noexcept
     {
         size_t total = 0;
@@ -191,7 +189,7 @@ public:
         return total;
     }
 
-    /** @brief Appends the accepted rows to out in ascending order. */
+    /** Appends the accepted rows to out in ascending order. */
     void CollectInto(std::vector<size_t> &out) const
     {
         // Reserve the number of matches, not the number of rows. A table of 100 million rows would otherwise reserve
@@ -240,7 +238,7 @@ private:
 };
 
 /**
- * @brief Evaluates one leaf on every row in parallel and returns the rows it accepts as a bitset. Each worker fills its
+ * Evaluates one leaf on every row in parallel and returns the rows it accepts as a bitset. Each worker fills its
  * own bitset, and the calling thread combines them at the end.
  */
 RowBitset MaterializeLeafBitset(const RowPredicate &predicate, const LogTable &table, size_t rowCount)
@@ -285,7 +283,7 @@ RowBitset MaterializeLeafBitset(const RowPredicate &predicate, const LogTable &t
 }
 
 /**
- * @brief Evaluates a tree from the bitsets of its leaves. leafBitsets holds them in the order CollectLeafsInVisitOrder
+ * Evaluates a tree from the bitsets of its leaves. leafBitsets holds them in the order CollectLeafsInVisitOrder
  * visits the leaves, and leafCursor walks through them. The bitsets are moved out, so the vector is spent afterwards.
  */
 // NOLINTNEXTLINE(misc-no-recursion)
@@ -324,7 +322,7 @@ RowBitset EvaluateExpressionBitset(
             {
                 if (node.children.empty())
                 {
-                    // Empty Or = match-none: zero-initialised.
+                    // An empty Or matches nothing, which is a bitset of zeros.
                     return RowBitset(rowCount);
                 }
                 RowBitset acc = EvaluateExpressionBitset(node.children.front(), leafBitsets, leafCursor, rowCount);
@@ -356,7 +354,7 @@ RowBitset EvaluateExpressionBitset(
 }
 
 /**
- * @brief Appends a pointer to each leaf predicate, in the order EvaluateExpressionBitset reads the leaves. Every leaf
+ * Appends a pointer to each leaf predicate, in the order EvaluateExpressionBitset reads the leaves. Every leaf
  * gets a bitset of its own, also when two leaves are equal.
  */
 // NOLINTNEXTLINE(misc-no-recursion)

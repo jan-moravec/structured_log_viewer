@@ -94,7 +94,7 @@ void ColumnLayout::SanitizePrintFormats()
 
 void ColumnLayout::AppendKeys(const std::vector<std::string> &newKeys)
 {
-    // Columns are only appended, because the Qt column insertion that follows expects appends.
+    // Columns are only appended, so the index of every existing column stays valid for the caller and its view.
     EnsureKeyCacheBuilt();
     for (const std::string &key : newKeys)
     {
