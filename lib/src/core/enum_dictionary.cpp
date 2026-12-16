@@ -7,7 +7,7 @@
 namespace loglib
 {
 
-// The default constructor of std::deque in MSVC can theoretically throw, and our storage relies on noexcept.
+/** The default constructor of std::deque in MSVC can theoretically throw, and the storage here relies on noexcept. */
 // NOLINTNEXTLINE(bugprone-exception-escape)
 EnumDictionary::EnumDictionary(uint16_t cap) noexcept
     : mCap(std::clamp<uint16_t>(cap, 1, MAX_ENUM_VALUES))

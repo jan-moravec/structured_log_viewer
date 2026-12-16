@@ -28,9 +28,12 @@ struct JsonFileOptions : glz::opts
 {
     uint8_t indentation_width = 4; // NOLINT(readability-identifier-naming)
 };
-// MSVC requires designated initializers to follow the declaration order of the members.
-// null_terminated is off because the readers take a string_view, which has no terminator, and Glaze would read one byte
-// past its end.
+/**
+ * @brief The Glaze options for reading a saved JSON file.
+ *
+ * null_terminated is off because the readers take a string_view, which has no terminator, and Glaze would read one byte
+ * past its end. MSVC requires designated initializers to follow the declaration order of the members.
+ */
 inline constexpr JsonFileOptions JSON_FILE_OPTIONS{
     {
         .null_terminated = false,

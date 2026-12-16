@@ -140,9 +140,12 @@ private:
     LineSource *mSource = nullptr;
 };
 
-// A log holds millions of rows, and every filter, sort and export scans them in order. A row is 24 bytes: its fields
-// (16 bytes, which also hold the line id) and the source pointer (8 bytes). A new member would add its size to every
-// row of every log.
+/**
+ * @brief Required size of LogLine: its fields (16 bytes, which also hold the line id) and the source pointer (8 bytes).
+ *
+ * A log holds millions of rows, and every filter, sort and export scans them in order. A new member would add its size
+ * to every row of every log.
+ */
 inline constexpr size_t LOG_LINE_EXPECTED_BYTES = 24;
 static_assert(sizeof(LogLine) == LOG_LINE_EXPECTED_BYTES, "LogLine must stay 24 bytes");
 
