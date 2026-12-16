@@ -43,7 +43,7 @@ namespace
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
-/** @brief Returns whether the text is the word now, in any case. */
+/** Returns whether the text is the word now, in any case. */
 [[nodiscard]] bool IsNowKeyword(std::string_view text) noexcept
 {
     constexpr std::string_view NOW = "now";
@@ -119,7 +119,7 @@ namespace
 }
 
 /**
- * @brief Returns whether text ends in an ISO 8601 UTC designator.
+ * Returns whether text ends in an ISO 8601 UTC designator.
  *
  * The ISO fast path for %FT%T and %F %T accepts a trailing Z although those formats have no zone specifier.
  */

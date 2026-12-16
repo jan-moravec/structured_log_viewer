@@ -102,13 +102,13 @@ enum class IsoZoneSuffix : std::uint8_t
     Offset,
 };
 
-/** Parses all of @p digits as a decimal number. */
+/** Parses all of the digits as a decimal number. */
 bool ParseDigits(std::string_view digits, int &out)
 {
     return ParseFixedDigits(digits.data(), digits.size(), out);
 }
 
-/** Parses +h, +hh, +hh:mm, or +hhmm covering all of @p sv. */
+/** Parses an offset written as +h, +hh, +hh:mm or +hhmm that covers the whole text. */
 bool ParseIsoOffset(std::string_view sv, std::int64_t &offsetSeconds)
 {
     constexpr size_t COMPACT_DIGITS = 4;
@@ -281,7 +281,7 @@ AssumedNowFields AssumedNow(std::chrono::system_clock::time_point referenceNow)
 }
 
 /**
- * @brief Looks up an RFC 3164 English month abbreviation, case-sensitively.
+ * Looks up an RFC 3164 English month abbreviation, case-sensitively.
  *
  * Returns the month number from 1 to 12, or 0 if the text is not a month.
  */
@@ -430,7 +430,7 @@ namespace
 {
 
 /**
- * @brief Removes fraction digits past microseconds.
+ * Removes fraction digits past microseconds.
  *
  * date::from_stream stops at microseconds and would read the digits left over as a UTC offset.
  */
@@ -637,7 +637,7 @@ private:
     unsigned mSeen = 0;
 };
 
-// The fields a step sets, as bits, so a field set twice can be found.
+/** The fields a step sets, as bits, so a field set twice can be found. */
 constexpr unsigned YEAR_FIELD = 1U << 0U;
 constexpr unsigned MONTH_FIELD = 1U << 1U;
 constexpr unsigned DAY_FIELD = 1U << 2U;

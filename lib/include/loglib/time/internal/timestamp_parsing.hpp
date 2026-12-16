@@ -94,8 +94,8 @@ public:
     /**
      * @brief Parses text, which must match the whole format. Returns false and leaves out unchanged or zero on failure.
      *
-     * referenceTime is the "now" used for formats without a year. A static parse fixes it once, so every line of one
-     * file gets the same year. A live stream reads the clock again for each batch.
+     * A format without a year takes the year of referenceTime. A static parse fixes it once, so every line of one file
+     * gets the same year. A live stream reads the clock again for each batch.
      */
     bool Parse(
         std::string_view text,

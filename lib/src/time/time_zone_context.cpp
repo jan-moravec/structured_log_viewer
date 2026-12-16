@@ -29,7 +29,7 @@ struct TimeZoneContext::Impl
 namespace
 {
 
-/** @brief The tzdata folder that the date library was pointed at, which it keeps for the whole process. */
+/** The tzdata folder that the date library was pointed at, which it keeps for the whole process. */
 std::optional<std::filesystem::path> &InstalledTzdata()
 {
     static std::optional<std::filesystem::path> installed;
