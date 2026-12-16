@@ -323,7 +323,7 @@ void WriteMarkdown(const ExportRequest &request, ExportSink &sink)
 
 } // namespace
 
-// Compiler warnings catch missing enum cases; assert handles bad values.
+/** Compiler warnings catch missing enum cases, and the assert handles bad values. */
 std::string_view FileExtension(ExportFormat format) noexcept
 {
     switch (format)

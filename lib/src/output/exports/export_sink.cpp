@@ -24,7 +24,7 @@ namespace loglib
 namespace
 {
 
-/** @brief The system error code for an errno value. A zero value gives an empty code. */
+/** The system error code for an errno value. A zero value gives an empty code. */
 std::error_code ErrnoCode(int err) noexcept
 {
     return {err, std::generic_category()};

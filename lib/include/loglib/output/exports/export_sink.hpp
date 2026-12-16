@@ -122,8 +122,10 @@ private:
 class StreamSink final : public ExportSink
 {
 public:
-    /** @brief Borrows an open stream for the lifetime of the sink. The caller keeps ownership. The stream must not be
-     * null. */
+    /**
+     * @brief Borrows an open stream for the lifetime of the sink. The caller keeps ownership. The stream must not be
+     * null.
+     */
     explicit StreamSink(std::FILE *file);
 
     /** @brief Leaves the borrowed stream open. */
@@ -149,7 +151,7 @@ public:
     }
 
 private:
-    // Borrowed from the caller, who closes it.
+    /** @brief Borrowed from the caller, who closes it. */
     std::FILE *mFile = nullptr;
     bool mFinished = false;
 };
