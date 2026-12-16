@@ -237,8 +237,10 @@ struct Theme
  */
 [[nodiscard]] LevelStyle StyleForLevel(const Theme &theme, LogLevel level, bool useHighContrast);
 
-/** @brief Reads a theme from JSON. The kind must be light or dark. Throws FormatError if the text is not valid JSON,
- * has a key the theme does not define, or has an unknown kind. */
+/**
+ * @brief Reads a theme from JSON. The kind must be light or dark. Throws FormatError if the text is not valid JSON, has
+ * a key the theme does not define, or has an unknown kind.
+ */
 [[nodiscard]] Theme ParseTheme(std::string_view content);
 
 /** @brief Writes a theme as indented JSON. Throws FormatError if encoding fails. */

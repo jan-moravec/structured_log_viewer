@@ -14,8 +14,7 @@
 
 #include <array>
 
-// JSON field names for Theme and its parts. They live in this header so the public header does not include the JSON
-// library. The names keys and value are required by the library's reflection, so the naming check is turned off here.
+// The names keys and value are required by the JSON library's reflection.
 // NOLINTBEGIN(readability-identifier-naming)
 
 template <> struct glz::meta<loglib::ThemeKind>
