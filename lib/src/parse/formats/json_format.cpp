@@ -204,7 +204,7 @@ struct ParseCache
 void EnsureCacheCapacity(ParseCache &cache, KeyId id)
 {
     const size_t needed = static_cast<size_t>(id) + 1;
-    // Geometric growth keeps the wide-log first-batch cost amortised O(K).
+    // Geometric growth keeps the wide-log first-batch cost amortized O(K).
     auto growTo = [needed](auto &vec, auto fill) {
         if (vec.size() >= needed)
         {
@@ -589,7 +589,7 @@ public:
         }
     }
 
-    // The result is a variable for the drivers, which compare it with INVALID_KEY_ID at run time.
+    /** The result is a variable for the drivers, which compare it with INVALID_KEY_ID at run time. */
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     [[nodiscard]] KeyId ContinuationTarget() const noexcept
     {

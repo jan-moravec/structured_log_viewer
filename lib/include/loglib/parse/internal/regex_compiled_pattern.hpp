@@ -80,7 +80,7 @@ public:
             return false;
         }
 
-        // JIT is an optimisation of the hot path, and a failure here is not fatal: matching falls back to the
+        // JIT is an optimization of the hot path, and a failure here is not fatal: matching falls back to the
         // interpreted engine, which is correct but slower. The result is recorded so that unit tests can assert that
         // JIT was used in CI.
         const int jitRc = pcre2_jit_compile(mCode.get(), PCRE2_JIT_COMPLETE);

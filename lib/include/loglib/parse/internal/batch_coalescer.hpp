@@ -117,13 +117,13 @@ public:
 private:
     /** @brief Sends the pending batch, ending at lastLineNumber, and restarts the flush timer. */
     void Flush(size_t lastLineNumber);
-    /** Sends a batch to the sink and remembers whether the sink threw. */
+    /** @brief Sends a batch to the sink and remembers whether the sink threw. */
     void SendBatch(RowBatch batch);
     ParseSink &mSink;
     KeyIndex &mKeys;
     RowBatch mPending;
     bool mPrimed = false;
-    /** One bit per key id: set once the key is in the newKeys of some batch. */
+    /** @brief One bit per key id: set once the key is in the newKeys of some batch. */
     std::vector<bool> mAnnounced;
     bool mSinkThrew = false;
     bool mFinished = false;

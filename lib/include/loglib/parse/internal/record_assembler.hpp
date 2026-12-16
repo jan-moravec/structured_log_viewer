@@ -73,13 +73,13 @@ ContinuationSpliceOutcome CheckContinuationTarget(std::span<const CompactLogValu
  */
 enum class DropCause : uint8_t
 {
-    /** No record was open. */
+    /** @brief No record was open. */
     Orphaned,
-    /** The target field is not in the record. */
+    /** @brief The target field is not in the record. */
     MissingTarget,
-    /** The target field holds something other than text. */
+    /** @brief The target field holds something other than text. */
     NotText,
-    /** The record reached the byte limit. */
+    /** @brief The record reached the byte limit. */
     ByteLimit,
 };
 
@@ -212,7 +212,7 @@ public:
         size_t firstLine = 0;
         size_t lastLine = 0;
         size_t pendingBlanks = 0;
-        /** The run of dropped lines, empty when runLines is 0. */
+        /** @brief The run of dropped lines, empty when runLines is 0. */
         DropCause runCause = DropCause::Orphaned;
         size_t runFirstLine = 0;
         size_t runLastLine = 0;
@@ -232,7 +232,7 @@ public:
     void Adopt(State state, size_t lineOffset);
 
 private:
-    /** The dropped lines of one cause that follow each other. */
+    /** @brief The dropped lines of one cause that follow each other. */
     struct Run
     {
         DropCause cause = DropCause::Orphaned;
@@ -241,17 +241,19 @@ private:
         size_t lines = 0;
     };
 
-    /** Looks at the target field the first time it is needed, so a record without continuation lines never pays for it.
+    /**
+     * @brief Looks at the target field the first time it is needed, so a record without continuation lines never pays
+     * for it.
      */
     void EnsureTargetStatus() const;
-    /** Adds a dropped line to the open run, or starts a new run when the cause differs. */
+    /** @brief Adds a dropped line to the open run, or starts a new run when the cause differs. */
     void Drop(DropCause cause, size_t lineNumber);
 
     std::vector<ParseError> &mErrors; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
     size_t mMaxRecordBytes;
     bool mKeepRawText;
     bool mOpen = false;
-    /** True after a header that opened no record because its format names no target. */
+    /** @brief True after a header that opened no record because its format names no target. */
     bool mHeaderWithoutTarget = false;
     bool mByteLimitReached = false;
     mutable bool mStatusKnown = false;

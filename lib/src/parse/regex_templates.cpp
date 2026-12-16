@@ -87,7 +87,7 @@ std::string SerializeRegexTemplate(const RegexTemplate &tmpl)
     const auto error = glz::write<OPTS>(tmpl, json);
     if (error)
     {
-        throw FormatError("Failed to serialise regex template JSON: " + glz::format_error(error));
+        throw FormatError("Failed to serialize regex template JSON: " + glz::format_error(error));
     }
     return json;
 }

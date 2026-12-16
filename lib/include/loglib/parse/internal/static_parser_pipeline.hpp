@@ -71,7 +71,7 @@ public:
      * @brief Creates a delivery that numbers lines from nextLineNumber, which it advances with every batch.
      *
      * timeConversion converts the time columns of the sealed record, and must outlive the delivery. The record reads
-     * time text without an offset in zone, and now is the "now" for formats without a year.
+     * time text without an offset in zone, and now is the reference time for formats without a year.
      */
     FileBatchDelivery(
         FileLineSource &source,
@@ -97,11 +97,11 @@ public:
     void Finish(bool wasCancelled);
 
 private:
-    /** Makes the open record into a row of the pending batch. Does nothing when no record is open. */
+    /** @brief Makes the open record into a row of the pending batch. Does nothing when no record is open. */
     void SealOpenRecord();
-    /** Hands the lines before the first header of a batch to the assembler. */
+    /** @brief Hands the lines before the first header of a batch to the assembler. */
     void ReplayLeadingEvents(const DecodedBatch &parsed, size_t lineNumberDelta);
-    /** Teaches the scratch the time keys that the workers found by name. */
+    /** @brief Teaches the scratch the time keys that the workers found by name. */
     void LearnAutomaticTimeKeys(std::span<const KeyId> keys);
 
     // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
@@ -111,9 +111,10 @@ private:
     const TimeConversion &mTimeConversion;
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
     RecordAssembler mAssembler;
-    /** The strings of the open record. Its OwnedString values refer to this buffer until the record is sealed. */
+    /** @brief The strings of the open record. Its OwnedString values refer to this buffer until the record is sealed.
+     */
     std::string mOpenRecordBytes;
-    /** Converts the time columns of sealed records. It never interns keys. */
+    /** @brief Converts the time columns of sealed records. It never interns keys. */
     WorkerScratch mScratch;
 };
 

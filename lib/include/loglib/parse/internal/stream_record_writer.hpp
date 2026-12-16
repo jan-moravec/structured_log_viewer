@@ -119,7 +119,7 @@ public:
     void AnnounceSeenKeys();
 
 private:
-    /** Stores the open record as a row of the pending batch. */
+    /** @brief Stores the open record as a row of the pending batch. */
     void CommitPending();
 
     StreamLineSource &mSource;
@@ -127,7 +127,7 @@ private:
     BatchCoalescer &mCoalescer;
     TimeConversion mTimeConversion;
     WorkerScratch mScratch;
-    /** How many automatic time keys the coalescer was told about. */
+    /** @brief How many automatic time keys the coalescer was told about. */
     size_t mAnnouncedTimeKeys = 0;
     RecordAssembler mAssembler;
     std::string mRecordRawText;

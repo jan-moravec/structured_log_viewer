@@ -14,16 +14,14 @@
 #include <glaze/glaze.hpp>
 #include <array>
 
-// JSON field names for RegexTemplate, like theme_glaze_meta.hpp does for Theme. They live in this header so the public
-// header does not include the JSON library. The name value is required by the library's reflection, so the naming check
-// is turned off here.
+// The name value is required by the JSON library's reflection.
 // NOLINTBEGIN(readability-identifier-naming)
 
 template <> struct glz::meta<loglib::RegexTemplate>
 {
     using T = loglib::RegexTemplate;
 
-    // A template file keeps its flat keys. They map onto the nested settings of the template.
+    /** @brief A template file keeps its flat keys. They map onto the nested settings of the template. */
     static constexpr auto readPattern = [](T &self, std::string value) { self.regex.pattern = std::move(value); };
     static constexpr auto writePattern = [](const T &self) { return self.regex.pattern; };
     static constexpr auto readHeaderAnchor = [](T &self, std::string value) {
@@ -31,7 +29,7 @@ template <> struct glz::meta<loglib::RegexTemplate>
     };
     static constexpr auto writeHeaderAnchor = [](const T &self) { return self.regex.headerAnchor; };
 
-    // A field missing from the file keeps the default that RegexTemplate declares.
+    /** @brief A field missing from the file keeps the default that RegexTemplate declares. */
     static constexpr auto value = object(
         "name",
         &T::name,

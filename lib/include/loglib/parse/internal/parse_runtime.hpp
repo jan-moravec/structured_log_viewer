@@ -41,9 +41,9 @@ namespace loglib::internal
  */
 struct AutomaticTimeKeys
 {
-    /** Keys that something else handles. A key in this set is never converted by name. */
+    /** @brief Keys that something else handles. A key in this set is never converted by name. */
     tsl::robin_set<std::string, TransparentStringHash, TransparentStringEqual> excluded;
-    /** What every automatic key starts from: the default formats. */
+    /** @brief What every automatic key starts from: the default formats. */
     TimeColumnSpec prototype;
 
     [[nodiscard]] bool Matches(std::string_view key) const
@@ -66,8 +66,8 @@ struct TimeConversion
 };
 
 /**
- * @brief Builds the time conversion of a parse. Keys of the Time columns are interned in keys. The zone and the "now"
- * of the parse belong to each worker's WorkerScratch.
+ * @brief Builds the time conversion of a parse. Keys of the Time columns are interned in keys. The zone and the
+ * reference time of the parse belong to each worker's WorkerScratch.
  */
 TimeConversion BuildTimeConversion(
     KeyIndex &keys, std::span<const Column> columns, std::span<const KeyId> declaredKeys
@@ -87,16 +87,16 @@ std::vector<KeyId> ConvertedTimeKeys(std::span<const TimeColumnSpec> specs);
  */
 struct WorkerAutoTime
 {
-    /** The plan of the parse. Null when the worker converts nothing by name. */
+    /** @brief The plan of the parse. Null when the worker converts nothing by name. */
     const AutomaticTimeKeys *plan = nullptr;
-    /** One converted key: its spec and what this worker remembers about it. */
+    /** @brief One converted key: its spec and what this worker remembers about it. */
     struct ConvertedKey
     {
         TimeColumnSpec spec;
         TimeColumnState state;
     };
     std::vector<ConvertedKey> converted;
-    /** The key ids of converted, sorted. */
+    /** @brief The key ids of converted, sorted. */
     std::vector<KeyId> keyIds;
 
     void Add(KeyId id)
@@ -119,22 +119,22 @@ struct WorkerAutoTime
 struct WorkerKeyCache
 {
     tsl::robin_map<std::string, KeyId, TransparentStringHash, TransparentStringEqual> map;
-    /** The generation of a key's last sighting, indexed by key id. */
+    /** @brief The generation of a key's last sighting, indexed by key id. */
     std::vector<uint32_t> stamp;
     uint32_t generation = 1;
-    /** Keys first met in the current batch, in the order they were met. */
+    /** @brief Keys first met in the current batch, in the order they were met. */
     std::vector<KeyId> firstSeen;
-    /** The keys met so far that the parse converts by name. */
+    /** @brief The keys met so far that the parse converts by name. */
     WorkerAutoTime autoTime;
 
-    /** Forgets which keys were met, so the next lookups record them again. */
+    /** @brief Forgets which keys were met, so the next lookups record them again. */
     void BeginBatch()
     {
         ++generation;
         firstSeen.clear();
     }
 
-    /** Returns the keys first met since the last call, and starts the list again. */
+    /** @brief Returns the keys first met since the last call, and starts the list again. */
     [[nodiscard]] std::vector<KeyId> TakeFirstSeen()
     {
         return std::exchange(firstSeen, {});
@@ -159,19 +159,19 @@ struct WorkerKeyCache
  * its own scratch in its decoder.
  *
  * It holds the key cache and, for each time column, what the last successful parse was, so time columns can be
- * converted while parsing. The zone for text without an offset and the "now" for formats without a year are held here
- * once, for every column. The owner sets them before the first line, and the streaming loop sets now again for each
- * batch.
+ * converted while parsing. The zone for text without an offset and the reference time for formats without a year are
+ * held here once, for every column. The owner sets them before the first line, and the streaming loop sets now again
+ * for each batch.
  */
 struct WorkerScratch
 {
     WorkerKeyCache keyCache;
-    /** The state of each configured time column, in the order of the specs. */
+    /** @brief The state of each configured time column, in the order of the specs. */
     std::vector<TimeColumnState> columnStates;
     TimestampParseScratch tsScratch;
-    /** The zone in which time text without an offset is read. UTC unless set. */
+    /** @brief The zone in which time text without an offset is read. UTC unless set. */
     TimeZoneContext zone;
-    /** The "now" for time formats without a year. */
+    /** @brief The reference time for time formats without a year. */
     std::chrono::system_clock::time_point now;
 
     void EnsureTimeColumnCapacity(size_t n)
