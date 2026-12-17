@@ -1,12 +1,25 @@
 #include "loglib/input/decompressed_file.hpp"
 
+#include "loglib/core/diagnostic_fields.hpp"
+#include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/core/internal/temp_file.hpp"
 #include "loglib/input/internal/decompress.hpp"
 
+#include <chrono>
+#include <string_view>
 #include <utility>
 
 namespace loglib
 {
+
+/**
+ * Gives a codec its name in a log field. It is a member of loglib and not of an anonymous namespace, because jspdlog
+ * finds it by argument-dependent lookup.
+ */
+static std::string_view format_as(DecompressedFile::Codec codec) noexcept
+{
+    return CodecName(codec);
+}
 
 DecompressedFile::DecompressedFile(std::filesystem::path input)
     : mDisplayPath(std::move(input)), mEffectivePath(mDisplayPath)
@@ -28,6 +41,8 @@ DecompressedFile DecompressedFile::Open(std::filesystem::path input, const Optio
         return file;
     }
 
+    const auto log = options.logger.with({field::INPUT, internal::PathToUtf8(file.mDisplayPath)});
+    const auto started = std::chrono::steady_clock::now();
     auto temp = std::make_unique<internal::TempFile>();
     internal::DecompressInto(
         file.mDisplayPath,
@@ -43,6 +58,15 @@ DecompressedFile DecompressedFile::Open(std::filesystem::path input, const Optio
     temp->Close();
     file.mEffectivePath = temp->Path();
     file.mTempFile = std::move(temp);
+    log.debug(
+        {field::CODEC,
+         info.codec,
+         field::BYTES,
+         file.mDecompressedSize,
+         field::ELAPSED_MS,
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started)},
+        "file decompressed"
+    );
     return file;
 }
 

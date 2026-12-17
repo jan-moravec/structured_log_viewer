@@ -1,0 +1,290 @@
+#include "common.hpp"
+#include <loglib/core/diagnostic_fields.hpp>
+#include <loglib/core/file_line_source.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/input/table_loader.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/table/log_table.hpp>
+
+#include <test_common/temp_dir.hpp>
+
+#include <catch2/catch_all.hpp>
+#include <glaze/glaze.hpp>
+#include <jspdlog/testing.h>
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace loglib;
+
+namespace
+{
+
+constexpr int ROW_COUNT = 12;
+
+[[nodiscard]] std::string JsonRows()
+{
+    std::string bytes;
+    for (int i = 0; i < ROW_COUNT; ++i)
+    {
+        bytes += R"({"level":"info","n":)" + std::to_string(i) + "}\n";
+    }
+    return bytes;
+}
+
+[[nodiscard]] std::string Gzip(const std::string &input)
+{
+    z_stream strm{};
+    REQUIRE(::deflateInit2(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) == Z_OK);
+    std::string out(::deflateBound(&strm, static_cast<uLong>(input.size())), '\0');
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    strm.next_in = const_cast<Bytef *>(reinterpret_cast<const Bytef *>(input.data()));
+    strm.avail_in = static_cast<uInt>(input.size());
+    strm.next_out = reinterpret_cast<Bytef *>(out.data());
+    strm.avail_out = static_cast<uInt>(out.size());
+    REQUIRE(::deflate(&strm, Z_FINISH) == Z_STREAM_END);
+    out.resize(strm.total_out);
+    ::deflateEnd(&strm);
+    return out;
+}
+
+[[nodiscard]] std::string Utf8(const std::filesystem::path &path)
+{
+    const auto text = path.u8string();
+    return {reinterpret_cast<const char *>(text.data()), text.size()};
+}
+
+/** The keys a line may have: the constants of diagnostic_fields.hpp, and the keys jspdlog writes itself. */
+constexpr std::array<std::string_view, 19> KNOWN_KEYS = {
+    field::INPUT,
+    field::LISTEN,
+    field::PEER,
+    field::SESSION,
+    field::COMMAND,
+    field::FORMAT,
+    field::CODEC,
+    field::ROWS,
+    field::ERRORS,
+    field::BYTES,
+    field::THREADS,
+    field::ELAPSED_MS,
+    field::CANCELLED,
+    "logger",
+    "level",
+    "message",
+    "error",
+    "source",
+};
+
+/**
+ * The top-level keys of one JSON line, in the order they are written and with repeats. A JSON library would merge a
+ * repeated key, which is what has to be seen here.
+ */
+[[nodiscard]] std::vector<std::string> TopLevelKeys(std::string_view line)
+{
+    std::vector<std::string> keys;
+    int depth = 0;
+    for (std::size_t i = 0; i < line.size(); ++i)
+    {
+        const char c = line[i];
+        if (c == '{' || c == '[')
+        {
+            ++depth;
+        }
+        else if (c == '}' || c == ']')
+        {
+            --depth;
+        }
+        else if (c == '"')
+        {
+            const std::size_t start = ++i;
+            while (i < line.size() && line[i] != '"')
+            {
+                i += line[i] == '\\' ? 2 : 1;
+            }
+            if (depth == 1 && i + 1 < line.size() && line[i + 1] == ':')
+            {
+                keys.emplace_back(line.substr(start, i - start));
+            }
+        }
+    }
+    return keys;
+}
+
+/** Checks what every line loglib writes must satisfy. */
+void CheckLines(const jspdlog::testing::capture_sink &sink, std::string_view loggerName = "test")
+{
+    for (const std::string &line : sink.lines())
+    {
+        INFO(line);
+        glz::json_t json;
+        REQUIRE_FALSE(glz::read_json(json, line));
+        CHECK(json["logger"].get<std::string>() == loggerName);
+
+        std::vector<std::string> keys = TopLevelKeys(line);
+        for (const std::string &key : keys)
+        {
+            INFO("key " << key);
+            CHECK(std::ranges::find(KNOWN_KEYS, std::string_view(key)) != KNOWN_KEYS.end());
+        }
+        std::ranges::sort(keys);
+        CHECK(std::ranges::adjacent_find(keys) == keys.end());
+    }
+}
+
+/** The captured lines with the given message, parsed. */
+[[nodiscard]] std::vector<glz::json_t> LinesWith(const jspdlog::testing::capture_sink &sink, std::string_view message)
+{
+    std::vector<glz::json_t> found;
+    for (const std::string &line : sink.lines())
+    {
+        glz::json_t json;
+        REQUIRE_FALSE(glz::read_json(json, line));
+        if (json.contains("message") && json["message"].get<std::string>() == message)
+        {
+            found.push_back(std::move(json));
+        }
+    }
+    return found;
+}
+
+void ParseWith(const std::filesystem::path &path, const jspdlog::json_logger &logger)
+{
+    LogTable table;
+    ParserOptions options;
+    options.logger = logger;
+    const ParseOutcome outcome =
+        ParseIntoTable(table, std::make_unique<FileLineSource>(path), FormatSpec{.format = LogFormat::Json}, options);
+    REQUIRE(table.RowCount() == ROW_COUNT);
+    REQUIRE(outcome.errors.empty());
+}
+
+} // namespace
+
+TEST_CASE("ParseFile logs its start and its end", "[logging]")
+{
+    const test_common::TempDir dir("logging_parse");
+    const auto path = dir.Write("rows.jsonl", JsonRows());
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+
+    ParseWith(path, log);
+
+    CheckLines(*sink);
+    auto started = LinesWith(*sink, "file parse started");
+    REQUIRE(started.size() == 1);
+    CHECK(started[0]["format"].get<std::string>() == "json");
+    CHECK(started[0]["bytes"].get<double>() == static_cast<double>(JsonRows().size()));
+    CHECK(started[0]["threads"].get<double>() >= 1);
+
+    auto finished = LinesWith(*sink, "file parse finished");
+    REQUIRE(finished.size() == 1);
+    CHECK(finished[0]["input"].get<std::string>() == Utf8(path));
+    CHECK(finished[0]["rows"].get<double>() == ROW_COUNT);
+    CHECK(finished[0]["errors"].get<double>() == 0);
+    CHECK(finished[0]["cancelled"].get<bool>() == false);
+    CHECK(finished[0].contains("elapsed_ms"));
+}
+
+TEST_CASE("ParseIntoTable logs the input once", "[logging]")
+{
+    const test_common::TempDir dir("logging_parse_into_table");
+    const auto path = dir.Write("rows.jsonl", JsonRows());
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+
+    ParseWith(path, log);
+
+    CheckLines(*sink);
+    REQUIRE_FALSE(sink->lines().empty());
+    for (const std::string &line : sink->lines())
+    {
+        const std::vector<std::string> keys = TopLevelKeys(line);
+        CHECK(std::ranges::count(keys, std::string(field::INPUT)) == 1);
+    }
+}
+
+TEST_CASE("A loglib line records the call site", "[logging]")
+{
+    const test_common::TempDir dir("logging_call_site");
+    const auto path = dir.Write("rows.jsonl", JsonRows());
+    jspdlog::json_options format = jspdlog::testing::stable_options();
+    format.source.enabled = true;
+    auto [log, sink] = jspdlog::testing::make_capture_logger("test", format);
+
+    ParseWith(path, log);
+
+    CheckLines(*sink);
+    auto finished = LinesWith(*sink, "file parse finished");
+    REQUIRE(finished.size() == 1);
+    CHECK(finished[0]["source"]["file"].get<std::string>() == "parse.cpp");
+    CHECK(finished[0]["source"]["function"].get<std::string>().find("ParseFile") != std::string::npos);
+}
+
+TEST_CASE("A field the caller bound is in every loglib line", "[logging]")
+{
+    const test_common::TempDir dir("logging_bound");
+    const auto path = dir.Write("rows.jsonl", JsonRows());
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+
+    ParseWith(path, log.with({field::SESSION, 7}));
+
+    CheckLines(*sink);
+    REQUIRE_FALSE(sink->lines().empty());
+    for (const std::string &line : sink->lines())
+    {
+        CHECK(line.contains(R"("session":7)"));
+    }
+}
+
+TEST_CASE("OpenFileSource logs a decompression with its codec", "[logging]")
+{
+    const test_common::TempDir dir("logging_gzip");
+    const auto path = dir.Write("rows.jsonl.gz", Gzip(JsonRows()));
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+
+    const OpenedFile opened = OpenFileSource(path, DecompressedFile::Options{.logger = log});
+
+    CheckLines(*sink);
+    auto decompressed = LinesWith(*sink, "file decompressed");
+    REQUIRE(decompressed.size() == 1);
+    CHECK(decompressed[0]["level"].get<std::string>() == "debug");
+    CHECK(decompressed[0]["input"].get<std::string>() == Utf8(path));
+    CHECK(decompressed[0]["codec"].get<std::string>() == "gzip");
+    CHECK(decompressed[0]["bytes"].get<double>() == static_cast<double>(JsonRows().size()));
+}
+
+TEST_CASE("LoadFile passes its logger to the decompression and the parse", "[logging]")
+{
+    const test_common::TempDir dir("logging_load");
+    const auto path = dir.Write("rows.jsonl.gz", Gzip(JsonRows()));
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+
+    LoadOptions options;
+    options.logger = log;
+    const LoadResult result = LoadFile(path, std::move(options));
+    REQUIRE(result.table.RowCount() == ROW_COUNT);
+
+    CheckLines(*sink);
+    CHECK(LinesWith(*sink, "file decompressed").size() == 1);
+    CHECK(LinesWith(*sink, "file parse finished").size() == 1);
+}
+
+TEST_CASE("A logger at info gets no debug line from loglib", "[logging]")
+{
+    const test_common::TempDir dir("logging_level");
+    const auto path = dir.Write("rows.jsonl", JsonRows());
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+    log.set_level(jspdlog::level::info);
+
+    ParseWith(path, log);
+
+    CheckLines(*sink);
+    CHECK(LinesWith(*sink, "file parse finished").size() == 1);
+    CHECK(LinesWith(*sink, "file parse started").empty());
+}
