@@ -241,7 +241,7 @@ TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[js
 
 TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser][malformed][stream]")
 {
-    // The first line caches each key's type, so later lines cover both decode paths.
+    // The first line interns b, s and n, so the broken lines cover both known and new keys.
     InMemoryBytesProducer producer(
         "{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
         "{\"b\":}\n"

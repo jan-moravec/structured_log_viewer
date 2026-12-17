@@ -599,7 +599,7 @@ namespace
 
 /**
  * The JSON decoder. It owns the simdjson parser, a padded copy of the line for the lines that cannot be read in place,
- * and the per-key type cache, so successive lines reuse them. A line of a mapped file is read in place when enough
+ * the per-key number type cache and the path buffer of nested keys, so successive lines reuse them. A line of a mapped file is read in place when enough
  * bytes follow it, and then its strings can point into the mapping. A stream line is always copied, because a
  * producer's buffer has no padding after the line.
  */
