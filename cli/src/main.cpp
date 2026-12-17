@@ -4,11 +4,15 @@
 #include "options.hpp"
 #include "platform.hpp"
 
+#include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/core/worker_threads.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/support/tzdata_search.hpp>
+
+#include <jspdlog/factories.h>
+#include <jspdlog/jspdlog.h>
 
 #include <cstdio>
 #include <exception>
@@ -35,6 +39,22 @@ public:
 [[nodiscard]] int Exit(slp::ExitCode code) noexcept
 {
     return static_cast<int>(code);
+}
+
+/** The logger that the commands pass to loglib. It writes nothing without --log-file. Throws if the file cannot be
+ * opened. */
+[[nodiscard]] jspdlog::json_logger MakeLogger(const slp::Options &options)
+{
+    if (!options.global.logFile)
+    {
+        return {};
+    }
+    jspdlog::json_options format;
+    format.source.enabled = true;
+    // The native string is what spdlog takes on every platform.
+    jspdlog::json_logger log = jspdlog::make_file_logger("slp", options.global.logFile->native(), {}, format);
+    log.set_level(jspdlog::level_from_name(options.global.logLevel.value_or("info")).value_or(jspdlog::level::info));
+    return log.clone("loglib").with({loglib::field::COMMAND, slp::CommandName(options.command)});
 }
 
 /** @brief Runs `slp` and maps every failure to an exit code. */
@@ -82,7 +102,21 @@ public:
         {
             slp::Console(stdout, stderr, {}, parsed->global).Warn(zone.warning);
         }
-        const slp::RuntimeContext runtime{.stop = stop.GetToken(), .timeZone = zone.context};
+        jspdlog::json_logger logger;
+        try
+        {
+            logger = MakeLogger(*parsed);
+        }
+        catch (const std::exception &ex)
+        {
+            slp::WriteError(
+                {}, std::format("could not open log file '{}': {}", parsed->global.logFile->string(), ex.what())
+            );
+            return Exit(slp::ExitCode::Output);
+        }
+        const slp::RuntimeContext runtime{
+            .stop = stop.GetToken(), .timeZone = zone.context, .logger = std::move(logger)
+        };
         return slp::Execute(*parsed, runtime);
     }
     catch (const loglib::BrokenPipe &)

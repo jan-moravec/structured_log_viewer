@@ -3,6 +3,8 @@
 #include "diagnostics.hpp"
 #include "options.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <loglib/core/stop_token.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -23,6 +25,8 @@ struct RuntimeContext
 {
     loglib::StopToken stop;
     loglib::TimeZoneContext timeZone;
+    /** @brief Logger for every loglib call of the command. The default writes nothing. */
+    jspdlog::json_logger logger;
 };
 
 /**

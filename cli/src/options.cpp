@@ -44,9 +44,13 @@ constexpr int MAX_TCP_PORT = 65535;
 constexpr double MIN_ERROR_RATE = 0.0;
 constexpr double MAX_ERROR_RATE = 100.0;
 
-constexpr std::string_view ADVANCED_HELP = "\nAdvanced options:\n"
-                                           "  --batch-size <bytes>  Parser batch size. Accepts suffixes such as 1MiB "
-                                           "(powers of 1024). The default is the library batch size.\n";
+constexpr std::string_view ADVANCED_HELP =
+    "\nAdvanced options:\n"
+    "  --batch-size <bytes>  Parser batch size. Accepts suffixes such as 1MiB (powers of 1024). The default is the "
+    "library batch size.\n"
+    "  --log-file <path>     Append loglib's diagnostics to this file as JSON lines. The default is to write none.\n"
+    "  --log-level <level>   Lowest level written to --log-file. One of trace, debug, info, warning, or error. The "
+    "default is info.\n";
 
 constexpr std::string_view SOURCE_HELP = "Log file, .slvbundle, or - for stdin. Repeat to concatenate in the order "
                                          "given. tcp:// and udp:// are rejected here; use `slp tail`.";
@@ -291,6 +295,11 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
         "Directory of user regex templates. Overrides SLV_TEMPLATE_DIR and the default user directory. The default "
         "is the platform user-template directory."
     );
+    AddOptional(app, "--log-file", global.logFile, "Append loglib's diagnostics to this file as JSON lines.")
+        ->group(std::string(HIDDEN_GROUP));
+    AddOptional(app, "--log-level", global.logLevel, "Lowest level written to --log-file.")
+        ->check(CLI::IsMember({"trace", "debug", "info", "warning", "error"}))
+        ->group(std::string(HIDDEN_GROUP));
 }
 
 /** @brief Raw source tokens and the `--help-advanced` switch, read after parsing. */
@@ -1151,6 +1160,7 @@ std::expected<Options, UsageError> ParseArguments(int argc, char **argv)
         }
         try
         {
+            Require(!result.global.logLevel || result.global.logFile, "'--log-level' requires '--log-file'.");
             command.finish(command);
         }
         catch (const InvalidFlags &invalid)

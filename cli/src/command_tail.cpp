@@ -793,7 +793,7 @@ struct LiveSource
 };
 
 [[nodiscard]] std::expected<LiveSource, slp::Failure> OpenLiveSource(
-    const TailOptions &options, const Console &console, const SourceSpec &spec
+    const TailOptions &options, const Console &console, const SourceSpec &spec, const jspdlog::json_logger &logger
 )
 {
     LiveSource live;
@@ -823,7 +823,9 @@ struct LiveSource
         }
         try
         {
-            live.producer = std::make_unique<loglib::TailingBytesProducer>(spec.path, prefill);
+            live.producer = std::make_unique<loglib::TailingBytesProducer>(
+                spec.path, prefill, loglib::TailingBytesProducer::Options{.logger = logger}
+            );
         }
         catch (const std::exception &ex)
         {
@@ -845,7 +847,9 @@ struct LiveSource
         }
         try
         {
-            live.producer = std::make_unique<loglib::StdinBytesProducer>();
+            loglib::StdinBytesProducer::Options stdinOptions;
+            stdinOptions.logger = logger;
+            live.producer = std::make_unique<loglib::StdinBytesProducer>(std::move(stdinOptions));
         }
         catch (const std::exception &ex)
         {
@@ -866,6 +870,7 @@ struct LiveSource
             if (spec.kind == SourceKind::Tcp)
             {
                 loglib::TcpServerProducer::Options tcp;
+                tcp.logger = logger;
                 tcp.bindAddress = host;
                 tcp.port = spec.port;
                 if (options.queueLimit)
@@ -877,6 +882,7 @@ struct LiveSource
             else
             {
                 loglib::UdpServerProducer::Options udp;
+                udp.logger = logger;
                 udp.bindAddress = host;
                 udp.port = spec.port;
                 if (options.queueLimit)
@@ -967,7 +973,7 @@ ExitCode RunTail(
         return console.Report(format.error());
     }
 
-    auto live = OpenLiveSource(options, console, spec);
+    auto live = OpenLiveSource(options, console, spec, runtime.logger);
     if (!live)
     {
         return console.Report(live.error());
@@ -1011,7 +1017,8 @@ ExitCode RunTail(
     StopWatcher watcher(runtime.stop, stop, options.duration);
     watcher.Attach(producer);
 
-    const loglib::ParserOptions parserOptions = MakeParserOptions(global, options.input, table, stop.GetToken());
+    const loglib::ParserOptions parserOptions =
+        MakeParserOptions(global, options.input, table, stop.GetToken(), runtime.logger);
     if (format->has_value())
     {
         loglib::ParseStream(*live->producer, *rawSource, **format, sink, parserOptions);
