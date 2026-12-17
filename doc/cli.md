@@ -95,7 +95,7 @@ Filters, sorts, and exports rows.
 | `--save-session PATH`       | none         | Write the effective full session after the run.  |
 | `--save-columns PATH`       | none         | Write the columns only.                          |
 
-JSON Lines output lists the fields of each row in the order of the table's columns. A field that has no column comes last, in key order.
+JSON Lines output lists the fields of each row in the order of the table's columns. A field that has no column comes last, in key order. A field of a nested JSON object is written with its dotted key, such as `"source.file":"main.go"`. To read and write an object as one value, pass a `--config` with a column of `"type": "string"` whose key names the object. See [Supported Input Formats](README.md#supported-input-formats).
 
 ## `slp stats`
 

@@ -1,0 +1,12 @@
+# rows
+row 1: a.b.c.d=slice:{"e":1}
+row 2: a.b.c.d=int:1
+row 3: a.b.c.d=slice:[1,{"x":2}]
+# errors
+# offsets
+
+# spans
+# keys
+a.b.c.d
+# last line 3
+# finished 1 cancelled false

@@ -1,7 +1,7 @@
 # rows
 row 1: a=owned:quote " slash \\ newline \n tab \t unicode é 😀
 row 2: key=slice:escaped key big=uint:18446744073709551615 neg=int:-5 huge=slice:123456789012345678901234567890
-row 3: arr=slice:[1,2,{"x":3}] obj=slice:{"y":[true,null]} empty=owned:
+row 3: arr=slice:[1,2,{"x":3}] obj.y=slice:[true,null] empty=owned:
 row 4:
 row 5: dup=int:2
 # errors
@@ -20,7 +20,7 @@ big
 neg
 huge
 arr
-obj
+obj.y
 empty
 dup
 # last line 10

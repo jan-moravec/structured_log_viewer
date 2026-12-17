@@ -1,0 +1,4 @@
+{"time":"2026-12-17T10:00:00Z","level":"info","msg":"started","source":{"file":"main.go","line":42,"function":"main.run"}}
+{"log":{"level":"warn","origin":{"file":{"name":"x.java","line":7},"function":"run"}},"tags":[{"a":1}]}
+{"a.b":1,"a":{"b":2},"a":{"c":2}}
+{"a":{"k\u0065y":1}}

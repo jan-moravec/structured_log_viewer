@@ -227,9 +227,9 @@ TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[js
     const ParseResult result = ParseText(
         JsonSpec(),
         "{\"a\":1,\"b\":2}\n"
-        "{\"a\":1,\"b\":truex}\n"
+        "{\"a\":1,\"b\":}\n"
         "{\"a\":1,,\"b\":2}\n"
-        "{\"a\":1,\"b\":nul}\n"
+        "{\"a\":1,\"b\":[1,}\n"
         "{\"a\":1,\"b\":null}\n"
     );
     CHECK(result.data.Lines().size() == 2);
@@ -241,15 +241,15 @@ TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[js
 
 TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser][malformed][stream]")
 {
-    // The first line caches each key's type, so later lines cover both decode paths.
+    // The first line interns b, s and n, so the broken lines cover both known and new keys.
     InMemoryBytesProducer producer(
         "{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
-        "{\"b\":truex}\n"
-        "{\"s\":\"bad\\q\"}\n"
-        "{\"fresh\":truex}\n"
-        "{\"other\":\"bad\\q\"}\n"
-        "{\"num\":1e999}\n"
-        "{\"null\":nul}\n"
+        "{\"b\":}\n"
+        "{\"s\":[1,}\n"
+        "{\"fresh\":,\"x\":1}\n"
+        "{\"other\"::1}\n"
+        "{\"num\":{\"v\":}}\n"
+        "{\"null\":{\"v\":1,,}}\n"
         "{\"b\":false,\"s\":\"fine\",\"n\":2}\n"
     );
     StreamLineSource source("<test>");

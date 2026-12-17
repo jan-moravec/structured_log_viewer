@@ -15,6 +15,27 @@ The application reads four structured-log formats out of the box. The format is 
 {"timestamp":"2025-01-15T12:34:57.000Z","level":"error","component":"db","message":"connection refused"}
 ```
 
+The fields of a nested object become columns of their own, named by their path. This line, as Go's `log/slog` writes it, gives the columns `source.file`, `source.line` and `source.function`, and `source.line` sorts and filters as a number:
+
+```json
+{"time":"2026-12-17T10:00:00Z","level":"info","msg":"started","source":{"file":"main.go","line":42,"function":"main.run"}}
+```
+
+A column name has at most four levels, such as `log.origin.file.line`. An object nested deeper than that, and every array, is shown as its JSON text. A value that is not valid JSON, such as the `NaN` and `Infinity` that Python writes, is shown as its text and the line still loads.
+
+To keep an object as one column, add a column with its key and `"type": "string"` to a [configuration](#configurations), load the configuration and then open the log:
+
+```json
+{
+  "version": 1,
+  "columns": [{ "header": "source", "keys": ["source"], "type": "string" }]
+}
+```
+
+Only a column written with `"type": "string"` does this. A column that the application made by itself does not.
+
+An object whose keys are ids, such as `{"sessions":{"id123":1}}`, gives one column for every id. That makes the file load more slowly and the table very wide. Keep such an object whole with a string column, here for the key `sessions`.
+
 **logfmt** (the Heroku / `kr/logfmt` flavour): one record per line, whitespace-separated `key=value` pairs, optionally double-quoted values with C-style escapes (`\"`, `\\`, `\n`, `\r`, `\t`).
 
 ```logfmt
@@ -45,7 +66,7 @@ Bare values are typed: empty becomes null, `true` / `false` become booleans, dec
 
 Empty CSV cells (`a,,c` or trailing missing cells) are omitted from the record rather than stored as null — looking up a missing column still returns null, but the in-memory footprint stays small on wide rows.
 
-Empty lines are skipped. Lines that fail to parse are reported as errors but do not abort loading — valid records are still shown. Nested JSON objects and arrays are preserved as their compact JSON string in logfmt and CSV; only JSON Lines preserves nesting natively.
+Empty lines are skipped. Lines that fail to parse are reported as errors but do not abort loading — valid records are still shown. Nested JSON objects and arrays are preserved as their compact JSON string in logfmt and CSV. JSON Lines flattens objects into dotted columns, and keeps arrays, objects nested deeper than four levels and objects that a string column names as their JSON text.
 
 ### Multi-line records
 

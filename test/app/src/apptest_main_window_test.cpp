@@ -303,10 +303,12 @@ private slots:
         const int colDbl = ColumnByHeader(*run.model, QStringLiteral("dbl"));
         const int colFlag = ColumnByHeader(*run.model, QStringLiteral("flag"));
         const int colNul = ColumnByHeader(*run.model, QStringLiteral("nul"));
-        const int colObj = ColumnByHeader(*run.model, QStringLiteral("obj"));
+        const int colObjK = ColumnByHeader(*run.model, QStringLiteral("obj.k"));
+        const int colObjDeep = ColumnByHeader(*run.model, QStringLiteral("obj.nested.deep"));
         const int colArr = ColumnByHeader(*run.model, QStringLiteral("arr"));
         QVERIFY(colStr >= 0 && colInt >= 0 && colUint >= 0 && colDbl >= 0);
-        QVERIFY(colFlag >= 0 && colNul >= 0 && colObj >= 0 && colArr >= 0);
+        QVERIFY(colFlag >= 0 && colNul >= 0 && colObjK >= 0 && colObjDeep >= 0 && colArr >= 0);
+        QCOMPARE(ColumnByHeader(*run.model, QStringLiteral("obj")), -1);
 
         const auto sortVal = [&](int row, int col) {
             return run.model->data(run.model->index(row, col), LogModelItemDataRole::SortRole);
@@ -323,7 +325,7 @@ private slots:
         QCOMPARE(sortVal(0, colDbl).toDouble(), 3.14);
         QCOMPARE(sortVal(0, colFlag).toBool(), true);
         QVERIFY(!sortVal(0, colNul).isValid());
-        QCOMPARE(displayVal(0, colObj), QStringLiteral("{\"k\":\"v\"}"));
+        QCOMPARE(displayVal(0, colObjK), QStringLiteral("v"));
         QCOMPARE(displayVal(0, colArr), QStringLiteral("[1,2,3]"));
 
         // Row 1 (line 2): edge values (0 / 0.0 / false / empty containers).
@@ -332,17 +334,17 @@ private slots:
         QCOMPARE(sortVal(1, colDbl).toDouble(), 0.0);
         QCOMPARE(sortVal(1, colFlag).toBool(), false);
         QVERIFY(!sortVal(1, colNul).isValid());
-        QCOMPARE(displayVal(1, colObj), QStringLiteral("{}"));
+        QVERIFY(!sortVal(1, colObjK).isValid());
+        QVERIFY(!sortVal(1, colObjDeep).isValid());
         QCOMPARE(displayVal(1, colArr), QStringLiteral("[]"));
 
-        // Row 2 (line 3): negative double + nested object/array stay compacted
-        // through `LogModel::ConvertToSingleLineCompactQString`.
+        // Row 2 (line 3): a negative double, a leaf of a nested object and an array kept as text.
         QCOMPARE(sortVal(2, colStr).toString(), QStringLiteral("gamma"));
         QCOMPARE(sortVal(2, colInt).toLongLong(), qint64(42));
         QCOMPARE(sortVal(2, colDbl).toDouble(), -2.5);
         QCOMPARE(sortVal(2, colFlag).toBool(), true);
         QVERIFY(!sortVal(2, colNul).isValid());
-        QCOMPARE(displayVal(2, colObj), QStringLiteral("{\"nested\":{\"deep\":1}}"));
+        QCOMPARE(sortVal(2, colObjDeep).toLongLong(), qint64(1));
         QCOMPARE(displayVal(2, colArr), QStringLiteral("[\"x\",\"y\"]"));
     }
 

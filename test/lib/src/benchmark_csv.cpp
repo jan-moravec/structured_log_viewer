@@ -96,8 +96,9 @@ void RegisterCsvBenchmarks()
         /*declaredConfiguration=*/true
     );
 
-    // Wide-row streaming benchmark. Field count matches the JSON one but per-field work differs (nested values land
-    // as quoted compact-JSON cells), so cross-format lines/s is broadly -- not exactly -- comparable.
+    // Wide-row streaming benchmark. Same records as the JSON one, but a nested object is one quoted compact-JSON cell
+    // here while the JSON parser flattens it into one column per field, so JSON has a column more. Cross-format
+    // lines/s is broadly -- not exactly -- comparable.
     RegisterStreaming(
         "Stream 200'000 wide CSV log entries to LogTable",
         [] {
