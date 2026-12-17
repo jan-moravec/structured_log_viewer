@@ -189,15 +189,13 @@ loglib::CompactLogValue ExtractRawJsonValue(
 }
 
 /**
- * The simdjson type seen last for each key, so the type queries run only on the first value of a key. The cached number
- * type only picks the fast path to try. A fast path accepts a value only when the value's own text has that type, so a
- * key gets the same cell types on every worker.
+ * The number type seen last for each key, so a number is classified only when the fast path of that type does not
+ * accept it. The cached type only picks the fast path to try. A fast path accepts a value only when the value's own
+ * text has that type, so a key gets the same cell types on every worker.
  */
 struct ParseCache
 {
-    std::vector<simdjson::ondemand::json_type> keyTypes;
     std::vector<simdjson::ondemand::number_type> numberTypes;
-    std::vector<bool> hasKeyType;
     std::vector<bool> hasNumberType;
 };
 
@@ -213,277 +211,236 @@ void EnsureCacheCapacity(ParseCache &cache, KeyId id)
         const size_t target = std::max(needed, vec.size() * 2);
         vec.resize(target, fill);
     };
-    growTo(cache.keyTypes, simdjson::ondemand::json_type::null);
-    growTo(cache.hasKeyType, false);
     growTo(cache.numberTypes, simdjson::ondemand::number_type::signed_integer);
     growTo(cache.hasNumberType, false);
 }
 
-void ParseJsonLine(
-    std::vector<loglib::CompactLogValue> &result,
-    simdjson::ondemand::object &object,
-    KeyIndex &keys,
-    ParseCache &cache,
-    bool sourceIsStable,
-    internal::WorkerKeyCache &keyCache,
-    const char *fileBegin,
-    size_t fileSize,
-    std::string &ownedArena,
-    simdjson::error_code &outError
+/** What the parse of one line writes to and reads from. */
+struct JsonLineState
+{
+    std::vector<loglib::CompactLogValue> &result;
+    KeyIndex &keys;
+    internal::WorkerKeyCache &keyCache;
+    ParseCache &cache;
+    bool sourceIsStable;
+    const char *fileBegin;
+    size_t fileSize;
+    std::string &ownedArena;
+};
+
+/**
+ * Stores a number under id if the fast path of the number type last seen for the key accepts it. Returns false, with
+ * nothing stored, when the value has to be classified.
+ */
+bool TryParseCachedNumber(JsonLineState &state, simdjson::ondemand::value &value, KeyId id)
+{
+    if (!state.cache.hasNumberType[id])
+    {
+        return false;
+    }
+    switch (state.cache.numberTypes[id])
+    {
+    case simdjson::ondemand::number_type::signed_integer:
+    {
+        int64_t i = 0;
+        if (!value.get(i))
+        {
+            InsertSorted(state.result, id, loglib::CompactLogValue::MakeInt64(i));
+            return true;
+        }
+        return false;
+    }
+    case simdjson::ondemand::number_type::unsigned_integer:
+    {
+        uint64_t u = 0;
+        if (!value.get(u))
+        {
+            // A value that fits in 64 bits signed is an Int64, as it would be on any other worker.
+            InsertSorted(
+                state.result,
+                id,
+                u > static_cast<uint64_t>(INT64_MAX) ? loglib::CompactLogValue::MakeUint64(u)
+                                                     : loglib::CompactLogValue::MakeInt64(static_cast<int64_t>(u))
+            );
+            return true;
+        }
+        return false;
+    }
+    case simdjson::ondemand::number_type::floating_point_number:
+    {
+        // get(double) also accepts 5, so the text must show a fraction or an exponent.
+        double d = NAN;
+        const std::string_view token = value.raw_json_token();
+        if (token.find_first_of(".eE") != std::string_view::npos && !value.get(d))
+        {
+            InsertSorted(state.result, id, loglib::CompactLogValue::MakeDouble(d));
+            return true;
+        }
+        return false;
+    }
+    default:
+        return false;
+    }
+}
+
+/** Classifies a number, remembers its type for the key and stores the number under id. */
+simdjson::error_code ParseNumber(JsonLineState &state, simdjson::ondemand::value &value, KeyId id)
+{
+    simdjson::ondemand::number_type numberType{};
+    if (const auto error = value.get_number_type().get(numberType); error)
+    {
+        return error;
+    }
+    state.cache.numberTypes[id] = numberType;
+    state.cache.hasNumberType[id] = true;
+    switch (numberType)
+    {
+    case simdjson::ondemand::number_type::signed_integer:
+    {
+        int64_t i = 0;
+        if (const auto error = value.get(i); error)
+        {
+            return error;
+        }
+        InsertSorted(state.result, id, loglib::CompactLogValue::MakeInt64(i));
+        return simdjson::SUCCESS;
+    }
+    case simdjson::ondemand::number_type::unsigned_integer:
+    {
+        uint64_t u = 0;
+        if (const auto error = value.get(u); error)
+        {
+            return error;
+        }
+        InsertSorted(state.result, id, loglib::CompactLogValue::MakeUint64(u));
+        return simdjson::SUCCESS;
+    }
+    case simdjson::ondemand::number_type::floating_point_number:
+    {
+        double d = NAN;
+        if (const auto error = value.get(d); error)
+        {
+            return error;
+        }
+        InsertSorted(state.result, id, loglib::CompactLogValue::MakeDouble(d));
+        return simdjson::SUCCESS;
+    }
+    default:
+    {
+        // An integer too large for 64 bits keeps its exact text.
+        const loglib::CompactLogValue rawValue =
+            ExtractRawJsonValue(value, state.sourceIsStable, state.fileBegin, state.fileSize, state.ownedArena);
+        if (rawValue.tag == loglib::CompactTag::Monostate)
+        {
+            return simdjson::NUMBER_ERROR;
+        }
+        InsertSorted(state.result, id, rawValue);
+        return simdjson::SUCCESS;
+    }
+    }
+}
+
+/**
+ * Stores one value under id. The type was read from the value. A number takes the fast path of the number type last
+ * seen for the key, and learns the type again when that path does not accept the value.
+ */
+simdjson::error_code ParseValue(
+    JsonLineState &state, simdjson::ondemand::value &value, simdjson::ondemand::json_type type, KeyId id
 )
 {
-    result.clear();
-    result.reserve(INITIAL_OBJECT_FIELD_CAPACITY);
-    outError = simdjson::SUCCESS;
+    switch (type)
+    {
+    case simdjson::ondemand::json_type::boolean:
+    {
+        bool b = false;
+        if (const auto error = value.get(b); error)
+        {
+            return error;
+        }
+        InsertSorted(state.result, id, loglib::CompactLogValue::MakeBool(b));
+        return simdjson::SUCCESS;
+    }
+    case simdjson::ondemand::json_type::number:
+        if (TryParseCachedNumber(state, value, id))
+        {
+            return simdjson::SUCCESS;
+        }
+        return ParseNumber(state, value, id);
+    case simdjson::ondemand::json_type::string:
+    {
+        const loglib::CompactLogValue stringValue =
+            ExtractStringValue(value, state.sourceIsStable, state.fileBegin, state.fileSize, state.ownedArena);
+        if (stringValue.tag == loglib::CompactTag::Monostate)
+        {
+            return simdjson::STRING_ERROR;
+        }
+        InsertSorted(state.result, id, stringValue);
+        return simdjson::SUCCESS;
+    }
+    case simdjson::ondemand::json_type::array:
+    case simdjson::ondemand::json_type::object:
+    {
+        const loglib::CompactLogValue rawValue =
+            ExtractRawJsonValue(value, state.sourceIsStable, state.fileBegin, state.fileSize, state.ownedArena);
+        if (rawValue.tag == loglib::CompactTag::Monostate)
+        {
+            return simdjson::TAPE_ERROR;
+        }
+        InsertSorted(state.result, id, rawValue);
+        return simdjson::SUCCESS;
+    }
+    case simdjson::ondemand::json_type::null:
+    default:
+    {
+        bool isNull = false;
+        if (const auto error = value.is_null().get(isNull); error || !isNull)
+        {
+            return error ? error : simdjson::N_ATOM_ERROR;
+        }
+        InsertSorted(state.result, id, loglib::CompactLogValue::MakeMonostate());
+        return simdjson::SUCCESS;
+    }
+    }
+}
+
+simdjson::error_code ParseJsonLine(JsonLineState &state, simdjson::ondemand::object &object)
+{
+    state.result.clear();
+    state.result.reserve(INITIAL_OBJECT_FIELD_CAPACITY);
 
     for (auto field : object)
     {
         if (field.error())
         {
-            outError = field.error();
-            return;
+            return field.error();
         }
         const FastFieldKey fk = ExtractFieldKey(field);
         if (!fk.isView && fk.owned.empty())
         {
-            outError = simdjson::STRING_ERROR;
-            return;
+            return simdjson::STRING_ERROR;
         }
 
-        const KeyId keyId = internal::InternKeyVia(fk.isView ? fk.view : std::string_view(fk.owned), keys, keyCache);
-        EnsureCacheCapacity(cache, keyId);
-
-        auto value = field.value();
-
-        if (cache.hasKeyType[keyId])
+        simdjson::ondemand::value value;
+        if (const auto error = field.value().get(value); error)
         {
-            const auto type = cache.keyTypes[keyId];
-            switch (type)
-            {
-            case simdjson::ondemand::json_type::boolean:
-            {
-                bool b = false;
-                if (!value.get(b))
-                {
-                    InsertSorted(result, keyId, loglib::CompactLogValue::MakeBool(b));
-                    continue;
-                }
-                break;
-            }
-            case simdjson::ondemand::json_type::number:
-            {
-                if (cache.hasNumberType[keyId])
-                {
-                    switch (cache.numberTypes[keyId])
-                    {
-                    case simdjson::ondemand::number_type::signed_integer:
-                    {
-                        int64_t i = 0;
-                        if (!value.get(i))
-                        {
-                            InsertSorted(result, keyId, loglib::CompactLogValue::MakeInt64(i));
-                            continue;
-                        }
-                        break;
-                    }
-                    case simdjson::ondemand::number_type::unsigned_integer:
-                    {
-                        uint64_t u = 0;
-                        if (!value.get(u))
-                        {
-                            // A value that fits in 64 bits signed is an Int64, as it would be on any other worker.
-                            InsertSorted(
-                                result,
-                                keyId,
-                                u > static_cast<uint64_t>(INT64_MAX)
-                                    ? loglib::CompactLogValue::MakeUint64(u)
-                                    : loglib::CompactLogValue::MakeInt64(static_cast<int64_t>(u))
-                            );
-                            continue;
-                        }
-                        break;
-                    }
-                    case simdjson::ondemand::number_type::floating_point_number:
-                    {
-                        // get(double) also accepts 5, so the text must show a fraction or an exponent.
-                        double d = NAN;
-                        std::string_view token;
-                        if (!value.raw_json_token().get(token) &&
-                            token.find_first_of(".eE") != std::string_view::npos && !value.get(d))
-                        {
-                            InsertSorted(result, keyId, loglib::CompactLogValue::MakeDouble(d));
-                            continue;
-                        }
-                        break;
-                    }
-                    default:
-                        break;
-                    }
-                }
-                break;
-            }
-            case simdjson::ondemand::json_type::string:
-            {
-                const loglib::CompactLogValue stringValue =
-                    ExtractStringValue(value, sourceIsStable, fileBegin, fileSize, ownedArena);
-                if (stringValue.tag != loglib::CompactTag::Monostate)
-                {
-                    InsertSorted(result, keyId, stringValue);
-                    continue;
-                }
-                break;
-            }
-            case simdjson::ondemand::json_type::array:
-            case simdjson::ondemand::json_type::object:
-            {
-                const loglib::CompactLogValue rawValue =
-                    ExtractRawJsonValue(value, sourceIsStable, fileBegin, fileSize, ownedArena);
-                if (rawValue.tag == loglib::CompactTag::Monostate)
-                {
-                    // Reading a malformed container has already moved the iterator past its start, so the value
-                    // cannot be asked for its type again. The line is an error, as it is on the uncached path.
-                    outError = simdjson::TAPE_ERROR;
-                    return;
-                }
-                InsertSorted(result, keyId, rawValue);
-                continue;
-            }
-            case simdjson::ondemand::json_type::null:
-                if (value.is_null())
-                {
-                    InsertSorted(result, keyId, loglib::CompactLogValue::MakeMonostate());
-                    continue;
-                }
-                break;
-            default:
-                break;
-            }
+            return error;
+        }
+        // The type is read before the key is interned. It only looks at the first character of the value.
+        simdjson::ondemand::json_type type{};
+        if (const auto error = value.type().get(type); error)
+        {
+            return error;
         }
 
-        auto typeResult = value.type();
-        if (typeResult.error())
+        const KeyId id =
+            internal::InternKeyVia(fk.isView ? fk.view : std::string_view(fk.owned), state.keys, state.keyCache);
+        EnsureCacheCapacity(state.cache, id);
+        if (const auto error = ParseValue(state, value, type, id); error)
         {
-            outError = typeResult.error();
-            return;
-        }
-
-        const auto type = typeResult.value();
-        cache.keyTypes[keyId] = type;
-        cache.hasKeyType[keyId] = true;
-
-        switch (type)
-        {
-        case simdjson::ondemand::json_type::boolean:
-        {
-            bool b = false;
-            if (const auto error = value.get(b); error)
-            {
-                outError = error;
-                return;
-            }
-            InsertSorted(result, keyId, loglib::CompactLogValue::MakeBool(b));
-            break;
-        }
-        case simdjson::ondemand::json_type::number:
-        {
-            auto numberType = value.get_number_type();
-            if (numberType.error())
-            {
-                outError = numberType.error();
-                return;
-            }
-            cache.numberTypes[keyId] = numberType.value();
-            cache.hasNumberType[keyId] = true;
-            switch (numberType.value())
-            {
-            case simdjson::ondemand::number_type::signed_integer:
-            {
-                int64_t i = 0;
-                if (const auto error = value.get(i); error)
-                {
-                    outError = error;
-                    return;
-                }
-                InsertSorted(result, keyId, loglib::CompactLogValue::MakeInt64(i));
-                break;
-            }
-            case simdjson::ondemand::number_type::unsigned_integer:
-            {
-                uint64_t u = 0;
-                if (const auto error = value.get(u); error)
-                {
-                    outError = error;
-                    return;
-                }
-                InsertSorted(result, keyId, loglib::CompactLogValue::MakeUint64(u));
-                break;
-            }
-            case simdjson::ondemand::number_type::floating_point_number:
-            {
-                double d = NAN;
-                if (const auto error = value.get(d); error)
-                {
-                    outError = error;
-                    return;
-                }
-                InsertSorted(result, keyId, loglib::CompactLogValue::MakeDouble(d));
-                break;
-            }
-            default:
-            {
-                // An integer too large for 64 bits keeps its exact text.
-                const loglib::CompactLogValue rawValue =
-                    ExtractRawJsonValue(value, sourceIsStable, fileBegin, fileSize, ownedArena);
-                if (rawValue.tag == loglib::CompactTag::Monostate)
-                {
-                    outError = simdjson::NUMBER_ERROR;
-                    return;
-                }
-                InsertSorted(result, keyId, rawValue);
-                break;
-            }
-            }
-            break;
-        }
-        case simdjson::ondemand::json_type::string:
-        {
-            const loglib::CompactLogValue stringValue =
-                ExtractStringValue(value, sourceIsStable, fileBegin, fileSize, ownedArena);
-            if (stringValue.tag == loglib::CompactTag::Monostate)
-            {
-                outError = simdjson::STRING_ERROR;
-                return;
-            }
-            InsertSorted(result, keyId, stringValue);
-            break;
-        }
-        case simdjson::ondemand::json_type::array:
-        case simdjson::ondemand::json_type::object:
-        {
-            const loglib::CompactLogValue rawValue =
-                ExtractRawJsonValue(value, sourceIsStable, fileBegin, fileSize, ownedArena);
-            if (rawValue.tag == loglib::CompactTag::Monostate)
-            {
-                outError = simdjson::TAPE_ERROR;
-                return;
-            }
-            InsertSorted(result, keyId, rawValue);
-            break;
-        }
-        case simdjson::ondemand::json_type::null:
-        default:
-        {
-            bool isNull = false;
-            if (const auto error = value.is_null().get(isNull); error || !isNull)
-            {
-                outError = error ? error : simdjson::N_ATOM_ERROR;
-                return;
-            }
-            InsertSorted(result, keyId, loglib::CompactLogValue::MakeMonostate());
-            break;
-        }
+            return error;
         }
     }
+    return simdjson::SUCCESS;
 }
 
 } // namespace
@@ -562,19 +519,17 @@ public:
             }
 
             auto objectValue = object.value();
-            simdjson::error_code parseError = simdjson::SUCCESS;
-            ParseJsonLine(
-                out,
-                objectValue,
-                ctx.keys,
-                mCache,
-                sourceIsStable,
-                ctx.keyCache,
-                ctx.stableBytes.data(),
-                ctx.stableBytes.size(),
-                ctx.ownedBytes,
-                parseError
-            );
+            JsonLineState state{
+                .result = out,
+                .keys = ctx.keys,
+                .keyCache = ctx.keyCache,
+                .cache = mCache,
+                .sourceIsStable = sourceIsStable,
+                .fileBegin = ctx.stableBytes.data(),
+                .fileSize = ctx.stableBytes.size(),
+                .ownedArena = ctx.ownedBytes,
+            };
+            const simdjson::error_code parseError = ParseJsonLine(state, objectValue);
             if (parseError)
             {
                 errorOut = std::string(simdjson::error_message(parseError));
