@@ -29,6 +29,7 @@ namespace loglib
  * Gives a format its name in a log field. It is a member of loglib and not of the anonymous namespace, because jspdlog
  * finds it by argument-dependent lookup.
  */
+// NOLINTNEXTLINE(misc-use-anonymous-namespace,readability-identifier-naming)
 static std::string_view format_as(LogFormat format) noexcept
 {
     switch (format)
@@ -91,7 +92,7 @@ public:
     }
 
 private:
-    ParseSink &mInner;
+    ParseSink &mInner; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
     std::uint64_t mRows = 0;
     std::uint64_t mErrors = 0;
     bool mCancelled = false;

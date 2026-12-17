@@ -42,6 +42,9 @@ namespace
 // Bound startup work for unusually large persisted workspaces.
 constexpr std::size_t MAX_RESTORE_PEERS = logapp::persistence::WorkspacePersistence::DEFAULT_RESTORE_CAP;
 
+/** The size at which the diagnostics log rotates. */
+constexpr std::size_t LOG_FILE_MAX_BYTES = std::size_t{5} * 1024 * 1024; // NOLINT(*-magic-numbers)
+
 /** The level named by SLV_LOG_LEVEL, or info when it is unset or names no level. */
 [[nodiscard]] jspdlog::level LevelFromEnvironment()
 {
@@ -70,7 +73,7 @@ constexpr std::size_t MAX_RESTORE_PEERS = logapp::persistence::WorkspacePersiste
             return log;
         }
         jspdlog::rotating_options rotation;
-        rotation.max_size = std::size_t{5} * 1024 * 1024;
+        rotation.max_size = LOG_FILE_MAX_BYTES;
         rotation.max_files = 3;
         jspdlog::json_options format;
         format.source.enabled = true;

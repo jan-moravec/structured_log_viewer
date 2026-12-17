@@ -567,13 +567,13 @@ MainWindow::MainWindow(
     RegexTemplateRegistry *regexTemplateRegistry,
     QWidget *parent,
     ChromeRestore chromeRestore,
-    const jspdlog::json_logger &logger
+    jspdlog::json_logger logger
 )
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
       mTheme(theme),
       mHistoryManager(historyManager),
-      mLogger(logger),
+      mLogger(std::move(logger)),
       mRegexTemplateRegistry(regexTemplateRegistry),
       mOperations(std::make_unique<SessionOperationController>(*this))
 {
@@ -4777,15 +4777,15 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
     // bundle names survive the hop into the worker (see the
     // `file_size` note above).
     const std::filesystem::path input = logapp::QStringToFsPath(originalPath);
+    const bool isSessionBundle = loglib::HasSessionBundleExtension(input);
     // `clang-analyzer-webkit.UncountedLambdaCapturesChecker` is WebKit-specific
     // and misclassifies `QAtomicInteger *` captures -- they are `this` members
     // guarded by `mSession->IsDecompressionInFlight()`. `bugprone-exception-escape` is a
     // false positive on `QtConcurrent::run`, which stores any escaped
     // exception into the returned `QFuture`.
-    // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
-    const bool isSessionBundle = loglib::HasSessionBundleExtension(input);
-    auto future =
-        QtConcurrent::run([input, sharedBytesIn, sharedTotal, stopToken, isSessionBundle, logger = origin->Logger()]() {
+    // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
+    const auto future =
+        QtConcurrent::run([input, sharedBytesIn, sharedTotal, stopToken, isSessionBundle, logger = origin->Logger()] {
             // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
             auto progressCb = [sharedBytesIn, sharedTotal](const loglib::DecompressedFile::Progress &p) {
                 // Relaxed: the GUI only needs a recent-enough snapshot.
@@ -4798,7 +4798,9 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
                 result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(
                     input,
                     loglib::DecompressedFile::Options{
-                        .progress = std::move(progressCb), .stopToken = stopToken, .logger = logger
+                        .progress = std::move(progressCb),
+                        .stopToken = stopToken,
+                        .logger = logger,
                     }
                 ));
             }
@@ -4825,6 +4827,7 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
             }
             return result;
         });
+    // NOLINTEND(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
 
     // Own our own watcher: `LogModel::mStreamingWatcher` asserts
     // its own future is idle before a parse job, so reusing it

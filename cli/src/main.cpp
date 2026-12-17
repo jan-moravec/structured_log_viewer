@@ -115,7 +115,9 @@ public:
             return Exit(slp::ExitCode::Output);
         }
         const slp::RuntimeContext runtime{
-            .stop = stop.GetToken(), .timeZone = zone.context, .logger = std::move(logger)
+            .stop = stop.GetToken(),
+            .timeZone = zone.context,
+            .logger = std::move(logger),
         };
         return slp::Execute(*parsed, runtime);
     }

@@ -237,7 +237,7 @@ public:
         RegexTemplateRegistry *regexTemplateRegistry,
         QWidget *parent = nullptr,
         ChromeRestore chromeRestore = ChromeRestore::FromSettings,
-        const jspdlog::json_logger &logger = {}
+        jspdlog::json_logger logger = {}
     );
 
     ~MainWindow();

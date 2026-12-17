@@ -72,18 +72,18 @@ TEST_CASE("slp --log-level debug adds the debug lines", "[cli][e2e][logging]")
 {
     const std::filesystem::path log = ScratchRoot() / "diagnostics-debug.log";
     std::filesystem::remove(log);
-    const auto result = RunSlp(
-        {"query",
-         "--tz",
-         "UTC",
-         "--template-dir",
-         EmptyTemplates(),
-         "--log-file",
-         log.string(),
-         "--log-level",
-         "debug",
-         TwoLines()}
-    );
+    const auto result = RunSlp({
+        "query",
+        "--tz",
+        "UTC",
+        "--template-dir",
+        EmptyTemplates(),
+        "--log-file",
+        log.string(),
+        "--log-level",
+        "debug",
+        TwoLines(),
+    });
     INFO("stderr:\n" << result.err);
     REQUIRE(result.exitCode == 0);
     CHECK_FALSE(LineWith(ReadAll(log), "\"file parse started\"").empty());

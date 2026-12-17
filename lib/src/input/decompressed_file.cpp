@@ -16,6 +16,7 @@ namespace loglib
  * Gives a codec its name in a log field. It is a member of loglib and not of an anonymous namespace, because jspdlog
  * finds it by argument-dependent lookup.
  */
+// NOLINTNEXTLINE(misc-use-anonymous-namespace,readability-identifier-naming)
 static std::string_view format_as(DecompressedFile::Codec codec) noexcept
 {
     return CodecName(codec);
