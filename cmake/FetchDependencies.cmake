@@ -85,6 +85,29 @@ else()
     find_package(fmt REQUIRED)
 endif()
 
+# spdlog and jspdlog, the JSON-lines layer over it, carry loglib's diagnostics. Both are always fetched: jspdlog is
+# pinned to a commit that no system package matches, and a system spdlog may bring another fmt.
+FetchContent_Declare(spdlog GIT_REPOSITORY https://github.com/gabime/spdlog.git GIT_TAG v1.17.0 SYSTEM EXCLUDE_FROM_ALL)
+block()
+    set(SPDLOG_FMT_EXTERNAL ON) # use the project's fmt, not the copy bundled in spdlog
+    set(SPDLOG_BUILD_SHARED OFF)
+    if(WIN32)
+        # Without this spdlog opens files with the narrow CRT calls, which read a path in the ANSI code page. A log
+        # file below a user folder with non-ASCII characters needs the wide calls.
+        set(SPDLOG_WCHAR_FILENAMES ON)
+    endif()
+    FetchContent_MakeAvailable(spdlog)
+endblock()
+
+FetchContent_Declare(
+    jspdlog
+    GIT_REPOSITORY https://github.com/jan-moravec/jspdlog.git
+    GIT_TAG e8b5aab0b57edb1fee8e2a5a75cf1f2c5e1a294b
+    SYSTEM
+    EXCLUDE_FROM_ALL
+)
+FetchContent_MakeAvailable(jspdlog) # finds the spdlog::spdlog target above, fetches nothing itself
+
 if(NOT USE_SYSTEM_CATCH2)
     FetchContent_Declare(
         Catch2

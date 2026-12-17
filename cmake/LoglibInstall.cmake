@@ -56,6 +56,7 @@ function(loglib_install_library)
             simdjson::simdjson
             date::date-tz
             fmt::fmt
+            spdlog::spdlog
             TBB::tbb
             efsw
             PCRE2::pcre2-8
@@ -186,6 +187,44 @@ function(loglib_install_library)
             INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
         )
     endif()
+
+    # Public headers include jspdlog, which includes spdlog and fmt. None of the three has config files in this
+    # package, so their headers are staged here and loglibConfig.cmake attaches the usage requirements by hand.
+    foreach(_package jspdlog spdlog)
+        FetchContent_GetProperties(${_package})
+        if(NOT ${_package}_SOURCE_DIR)
+            message(FATAL_ERROR "loglib install: ${_package}_SOURCE_DIR is empty; cannot stage its headers")
+        endif()
+    endforeach()
+    install(
+        DIRECTORY "${jspdlog_SOURCE_DIR}/include/jspdlog" "${spdlog_SOURCE_DIR}/include/spdlog"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        COMPONENT loglib
+        EXCLUDE_FROM_ALL
+        # spdlog's own copy of fmt, which is not used with an external fmt.
+        REGEX "/spdlog/fmt/bundled" EXCLUDE
+    )
+    if(NOT USE_SYSTEM_FMT)
+        FetchContent_GetProperties(fmt)
+        if(NOT fmt_SOURCE_DIR)
+            message(FATAL_ERROR "loglib install: fmt_SOURCE_DIR is empty; cannot stage fmt/ headers")
+        endif()
+        install(
+            DIRECTORY "${fmt_SOURCE_DIR}/include/fmt"
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+            COMPONENT loglib
+            EXCLUDE_FROM_ALL
+        )
+    endif()
+
+    loglib_resolve_target(_spdlog_target spdlog::spdlog)
+    loglib_resolve_target(_fmt_target fmt::fmt)
+    get_target_property(LOGLIB_SPDLOG_DEFINITIONS "${_spdlog_target}" INTERFACE_COMPILE_DEFINITIONS)
+    if(NOT LOGLIB_SPDLOG_DEFINITIONS)
+        set(LOGLIB_SPDLOG_DEFINITIONS "")
+    endif()
+    set(LOGLIB_SPDLOG_IMPORTED "loglib::_priv_${_spdlog_target}")
+    set(LOGLIB_FMT_IMPORTED "loglib::_priv_${_fmt_target}")
 
     install(
         EXPORT loglibTargets
