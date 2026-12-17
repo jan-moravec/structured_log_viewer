@@ -69,7 +69,8 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
         throw IoError(fmt::format("File '{}' is empty.", internal::PathToUtf8(file)));
     }
 
-    OpenedFile opened = OpenFileSource(file, DecompressedFile::Options{.stopToken = options.stopToken});
+    OpenedFile opened =
+        OpenFileSource(file, DecompressedFile::Options{.stopToken = options.stopToken, .logger = options.logger});
 
     LoadResult result;
     result.bundle = opened.bundle;
@@ -91,9 +92,9 @@ LoadResult LoadFile(const std::filesystem::path &file, LoadOptions options)
                                   ? FormatSpec{.format = LogFormat::Json}
                                   : FormatForHead(ReadProbeHead(opened.effectivePath), file, options.regexTemplates);
 
-    ParseOutcome outcome = ParseIntoTable(
-        result.table, std::move(opened.source), format, ParserOptionsFor(result.table, options.stopToken)
-    );
+    ParserOptions parserOptions = ParserOptionsFor(result.table, options.stopToken);
+    parserOptions.logger = options.logger;
+    ParseOutcome outcome = ParseIntoTable(result.table, std::move(opened.source), format, parserOptions);
     if (outcome.cancelled)
     {
         throw OperationCancelled("Loading cancelled");

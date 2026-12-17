@@ -116,6 +116,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/core/ascii_case.hpp
     include/loglib/core/bytes_producer.hpp
     include/loglib/core/compact_log_value.hpp
+    include/loglib/core/diagnostic_fields.hpp
     include/loglib/core/enum_dictionary.hpp
     include/loglib/core/error.hpp
     include/loglib/core/file_line_source.hpp
