@@ -261,6 +261,7 @@ private:
 /** What the parse of one line writes to and reads from. */
 struct JsonLineState
 {
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     std::vector<loglib::CompactLogValue> &result;
     KeyIndex &keys;
     internal::WorkerKeyCache &keyCache;
@@ -272,6 +273,7 @@ struct JsonLineState
     std::string &ownedArena;
     /** The dotted path of the object being read. Empty between the fields of the line itself. */
     std::string &path;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 };
 
 /**
@@ -332,7 +334,7 @@ bool TryParseCachedNumber(JsonLineState &state, simdjson::ondemand::value &value
 /** Classifies a number, remembers its type for the key and stores the number under id. */
 simdjson::error_code ParseNumber(JsonLineState &state, simdjson::ondemand::value &value, KeyId id)
 {
-    simdjson::ondemand::number_type numberType{};
+    simdjson::ondemand::number_type numberType = simdjson::ondemand::number_type::signed_integer;
     if (const auto error = value.get_number_type().get(numberType); error)
     {
         return error;
@@ -476,6 +478,7 @@ simdjson::error_code StoreUnreadableValue(
  * field whose value is an object is not stored: its fields are parsed in its place. A top-level key is interned from
  * the line with no copy. A nested key is the path, a dot and the field name.
  */
+// NOLINTNEXTLINE(misc-no-recursion)
 simdjson::error_code ParseObject(JsonLineState &state, simdjson::ondemand::object &object, size_t depth)
 {
     for (auto field : object)
@@ -525,6 +528,7 @@ simdjson::error_code ParseObject(JsonLineState &state, simdjson::ondemand::objec
             {
                 return error;
             }
+            // NOLINTNEXTLINE(misc-no-recursion)
             if (const auto error = ParseObject(state, child, depth + 1); error)
             {
                 return error;
