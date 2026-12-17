@@ -599,6 +599,30 @@ TEST_CASE("slp query --config parses a configured time column", "[cli][session][
     CHECK(filtered.out == "1\n");
 }
 
+TEST_CASE("slp query --config keeps a JSON object whole for a string column", "[cli][session][e2e]")
+{
+    const auto logPath = ScratchRoot() / "nested_source.jsonl";
+    {
+        std::ofstream output(logPath, std::ios::binary | std::ios::trunc);
+        output << "{\"source\":{\"file\":\"main.go\",\"line\":42}}\n";
+    }
+    const std::string config = WriteConfigText(
+        "string_source.json", R"({"version":1,"columns":[{"header":"source","keys":["source"],"type":"string"}]})"
+    );
+
+    const auto whole =
+        RunSlp({"query", "--tz", "UTC", "--template-dir", EmptyTemplates(), "--config", config, logPath.string()});
+    INFO(whole.err);
+    REQUIRE(whole.exitCode == 0);
+    CHECK(whole.out.contains(R"("source":"{\"file\":\"main.go\",\"line\":42}")"));
+    CHECK_FALSE(whole.out.contains("source.file"));
+
+    const auto flat = RunSlp({"query", "--tz", "UTC", "--template-dir", EmptyTemplates(), logPath.string()});
+    INFO(flat.err);
+    REQUIRE(flat.exitCode == 0);
+    CHECK(flat.out == "{\"source.file\":\"main.go\",\"source.line\":42}\n");
+}
+
 TEST_CASE("slp query --config rejects a configuration filter on an unknown column", "[cli][session][e2e]")
 {
     const std::string config = WriteConfigText(

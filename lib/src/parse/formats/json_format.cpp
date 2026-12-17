@@ -2,10 +2,12 @@
 
 #include "loglib/parse/format_detection.hpp"
 
+#include "loglib/config/column.hpp"
 #include "loglib/core/compact_log_value.hpp"
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/log_line.hpp"
 #include "loglib/core/stream_line_source.hpp"
+#include "loglib/core/transparent_string_hash.hpp"
 #include "loglib/parse/internal/line_decoder.hpp"
 #include "loglib/parse/internal/probe_line_view.hpp"
 #include "loglib/parse/internal/static_parser_pipeline.hpp"
@@ -18,6 +20,7 @@
 #include <glaze/glaze.hpp>
 #include <algorithm>
 
+#include <tsl/robin_set.h>
 #include <simdjson.h>
 
 #include <cstdint>
@@ -230,6 +233,31 @@ void EnsureCacheCapacity(ParseCache &cache, KeyId id)
     growTo(cache.hasNumberType, false);
 }
 
+/** The keys of the String columns the user fixed. An object whose path is one of them is stored as its JSON text. */
+class KeepWholeKeys
+{
+public:
+    explicit KeepWholeKeys(const std::vector<Column> &columns)
+    {
+        for (const Column &column : columns)
+        {
+            // The type detector also makes String columns, and leaves autoDetect on. Only the user's choice counts.
+            if (column.type == ColumnType::String && !column.autoDetect)
+            {
+                mKeys.insert(column.keys.begin(), column.keys.end());
+            }
+        }
+    }
+
+    [[nodiscard]] bool Contains(std::string_view path) const
+    {
+        return !mKeys.empty() && mKeys.contains(path);
+    }
+
+private:
+    tsl::robin_set<std::string, TransparentStringHash, TransparentStringEqual> mKeys;
+};
+
 /** What the parse of one line writes to and reads from. */
 struct JsonLineState
 {
@@ -237,6 +265,7 @@ struct JsonLineState
     KeyIndex &keys;
     internal::WorkerKeyCache &keyCache;
     ParseCache &cache;
+    const KeepWholeKeys &keepWhole;
     bool sourceIsStable;
     const char *fileBegin;
     size_t fileSize;
@@ -489,7 +518,7 @@ simdjson::error_code ParseObject(JsonLineState &state, simdjson::ondemand::objec
             key = state.path;
         }
 
-        if (isObject && depth + 1 < MAX_JSON_KEY_SEGMENTS)
+        if (isObject && depth + 1 < MAX_JSON_KEY_SEGMENTS && !state.keepWhole.Contains(key))
         {
             simdjson::ondemand::object child;
             if (const auto error = value.get_object().get(child); error)
@@ -573,7 +602,11 @@ namespace
 class JsonLineDecoder
 {
 public:
-    JsonLineDecoder() = default;
+    /** keepWhole is shared by the decoders of one parse and must outlive them. */
+    explicit JsonLineDecoder(const KeepWholeKeys &keepWhole)
+        : mKeepWhole(&keepWhole)
+    {
+    }
 
     /**
      * Decodes one line into compact values whose OwnedString payloads point into ctx.ownedBytes. It returns Emit for a
@@ -614,6 +647,7 @@ public:
                 .keys = ctx.keys,
                 .keyCache = ctx.keyCache,
                 .cache = mCache,
+                .keepWhole = *mKeepWhole,
                 .sourceIsStable = sourceIsStable,
                 .fileBegin = ctx.stableBytes.data(),
                 .fileSize = ctx.stableBytes.size(),
@@ -656,6 +690,7 @@ private:
         return mParser.iterate(mLinePadded.data(), line.size(), mLinePadded.size());
     }
 
+    const KeepWholeKeys *mKeepWhole;
     simdjson::ondemand::parser mParser;
     std::string mLinePadded;
     size_t mMaxLineSize = 0;
@@ -675,13 +710,17 @@ void internal::ParseJsonStream(
     std::string readAhead
 )
 {
-    JsonLineDecoder decoder;
+    const KeepWholeKeys keepWhole(options.columns);
+    JsonLineDecoder decoder(keepWhole);
     internal::RunStreamingParseLoop(producer, source, decoder, sink, options, std::move(readAhead));
 }
 
 void internal::ParseJsonFile(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
-    internal::RunStaticParserPipeline<JsonLineDecoder>(source, sink, options, [] { return JsonLineDecoder{}; });
+    const KeepWholeKeys keepWhole(options.columns);
+    internal::RunStaticParserPipeline<JsonLineDecoder>(source, sink, options, [&keepWhole] {
+        return JsonLineDecoder(keepWhole);
+    });
 }
 
 } // namespace loglib

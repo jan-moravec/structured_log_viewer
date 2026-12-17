@@ -58,7 +58,12 @@ struct Column
     /** @brief The title shown above the column. */
     std::string header;
 
-    /** @brief The log keys whose values fill the column. A row uses the first key it has. */
+    /**
+     * @brief The log keys whose values fill the column. A row uses the first key it has.
+     *
+     * A key can name a JSON object by its dotted path. If the column has the type String and autoDetect off, the parser
+     * stores that object as its JSON text under the key instead of flattening it.
+     */
     std::vector<std::string> keys;
 
     /**

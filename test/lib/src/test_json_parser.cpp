@@ -11,6 +11,7 @@
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/internal/format_parsers.hpp>
 #include <loglib/parse/internal/parse_runtime.hpp>
@@ -1703,4 +1704,161 @@ TEST_CASE("Nested JSON parses the same on one thread and on many", "[json_parser
         }
     }
     CHECK(mismatches == 0);
+}
+
+namespace
+{
+
+loglib::Column ColumnOf(std::string key, loglib::ColumnType type, bool autoDetect)
+{
+    loglib::Column column;
+    column.header = key;
+    column.keys = {std::move(key)};
+    column.type = type;
+    column.autoDetect = autoDetect;
+    return column;
+}
+
+loglib::ParserOptions OptionsWith(loglib::Column column)
+{
+    loglib::ParserOptions options;
+    options.columns.push_back(std::move(column));
+    return options;
+}
+
+bool HasColumnFor(const loglib::LogTable &table, std::string_view key)
+{
+    return std::ranges::any_of(table.Layout().Columns(), [key](const loglib::Column &column) {
+        return std::ranges::find(column.keys, key) != column.keys.end();
+    });
+}
+
+} // namespace
+
+TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_parser][nested][keep_whole]")
+{
+    using loglib::ColumnType;
+
+    SECTION("a top-level object")
+    {
+        const loglib::ParseResult result = ParseJsonText(
+            R"({"source":{"file":"a.go"},"n":1})"
+            "\n",
+            OptionsWith(ColumnOf("source", ColumnType::String, false))
+        );
+        REQUIRE(result.errors.empty());
+        CHECK(KeysOf(result) == Keys{"n", "source"});
+        CHECK(TextOf(result, 0, "source") == R"({"file":"a.go"})");
+    }
+    SECTION("a nested object, with the rest of its parent still flattened")
+    {
+        const loglib::ParseResult result = ParseJsonText(
+            R"({"log":{"level":"warn","origin":{"file":{"name":"x"},"function":"run"}}})"
+            "\n",
+            OptionsWith(ColumnOf("log.origin", ColumnType::String, false))
+        );
+        REQUIRE(result.errors.empty());
+        CHECK(KeysOf(result) == Keys{"log.level", "log.origin"});
+        CHECK(TextOf(result, 0, "log.origin") == R"({"file":{"name":"x"},"function":"run"})");
+    }
+    SECTION("a value that is not an object is not affected")
+    {
+        const loglib::ParseResult result = ParseJsonText(
+            R"({"source":"main.go"})"
+            "\n",
+            OptionsWith(ColumnOf("source", ColumnType::String, false))
+        );
+        REQUIRE(result.errors.empty());
+        CHECK(KeysOf(result) == Keys{"source"});
+        CHECK(TextOf(result, 0, "source") == "main.go");
+    }
+    SECTION("a live stream")
+    {
+        InMemoryBytesProducer producer(
+            R"({"source":{"file":"a.go"}})"
+            "\n"
+        );
+        loglib::StreamLineSource source(std::filesystem::path("memory.log"));
+        CollectingStreamSink sink;
+        ParseStream(producer, source, JsonSpec(), sink, OptionsWith(ColumnOf("source", ColumnType::String, false)));
+        CHECK(sink.keys.Find("source") != loglib::INVALID_KEY_ID);
+        CHECK(sink.keys.Find("source.file") == loglib::INVALID_KEY_ID);
+    }
+}
+
+TEST_CASE("Other columns do not keep a JSON object whole", "[json_parser][nested][keep_whole]")
+{
+    using loglib::ColumnType;
+    const loglib::Column column = GENERATE(
+        ColumnOf("source", ColumnType::Any, true),
+        ColumnOf("source", ColumnType::Any, false),
+        ColumnOf("source", ColumnType::String, true),
+        ColumnOf("source", ColumnType::Integer, false)
+    );
+    INFO("type = " << static_cast<int>(column.type) << ", autoDetect = " << column.autoDetect);
+    const loglib::ParseResult result = ParseJsonText(
+        R"({"source":{"file":"a.go"}})"
+        "\n",
+        OptionsWith(column)
+    );
+    REQUIRE(result.errors.empty());
+    CHECK(KeysOf(result) == Keys{"source.file"});
+}
+
+TEST_CASE(
+    "A column for a JSON key that was null does not stop a later object from being flattened",
+    "[json_parser][nested][keep_whole]"
+)
+{
+    const auto load = [](loglib::LogTable &table, std::string text) {
+        const loglib::ParseOutcome outcome =
+            loglib::ParseIntoTable(table, MemorySource(std::move(text)), JsonSpec(), loglib::ParserOptionsFor(table));
+        CHECK(outcome.errors.empty());
+        static_cast<void>(loglib::FinishLoading(table));
+    };
+    const std::string nullFile = R"({"error":null})"
+                                 "\n";
+    const std::string objectFile = R"({"error":{"code":5}})"
+                                   "\n";
+
+    loglib::LogTable table;
+    load(table, nullFile);
+    REQUIRE(HasColumnFor(table, "error"));
+    load(table, objectFile);
+    REQUIRE(HasColumnFor(table, "error.code"));
+    const loglib::KeyId code = table.Data().Keys().Find("error.code");
+    REQUIRE(code != loglib::INVALID_KEY_ID);
+    REQUIRE(table.Data().Lines().size() == 2);
+    CHECK(std::get<int64_t>(table.Data().Lines()[1].Value(code)) == 5);
+
+    loglib::LogConfiguration configuration;
+    configuration.columns = table.Layout().Columns();
+    loglib::LogConfiguration reloaded = loglib::ParseConfiguration(loglib::SerializeConfiguration(configuration));
+    loglib::LogTable second(loglib::ColumnLayout(std::move(reloaded.columns)));
+    load(second, objectFile);
+    CHECK(HasColumnFor(second, "error.code"));
+    const loglib::KeyId secondCode = second.Data().Keys().Find("error.code");
+    REQUIRE(secondCode != loglib::INVALID_KEY_ID);
+    REQUIRE(second.Data().Lines().size() == 1);
+    CHECK(std::get<int64_t>(second.Data().Lines()[0].Value(secondCode)) == 5);
+}
+
+TEST_CASE("A table with a fixed String column shows a JSON object as its text", "[json_parser][nested][keep_whole]")
+{
+    loglib::LogTable table(loglib::ColumnLayout({ColumnOf("source", loglib::ColumnType::String, false)}));
+    const loglib::ParseOutcome outcome = loglib::ParseIntoTable(
+        table,
+        MemorySource(
+            R"({"source":{"file":"a.go"}})"
+            "\n"
+        ),
+        JsonSpec(),
+        loglib::ParserOptionsFor(table)
+    );
+    REQUIRE(outcome.errors.empty());
+    static_cast<void>(loglib::FinishLoading(table));
+    CHECK_FALSE(HasColumnFor(table, "source.file"));
+    REQUIRE(table.Layout().Columns().size() == 1);
+    std::string buffer;
+    CHECK(table.TextAt(0, 0, buffer) == R"({"file":"a.go"})");
 }

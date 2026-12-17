@@ -44,6 +44,9 @@ struct ParserOptions
      * column uses when IsTimeKeyName says its name marks a time, with DefaultTimeParseFormats, so a new file gets its
      * times converted on the worker threads without any configuration. The values of a key that another column uses are
      * left as they are.
+     *
+     * The JSON parser flattens a nested object into one key for each of its fields. It keeps the object whole, as its
+     * JSON text, when a column of type String with autoDetect off has the path of the object among its keys.
      */
     std::vector<Column> columns;
 
