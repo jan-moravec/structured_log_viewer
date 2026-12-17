@@ -332,7 +332,7 @@ TEST_CASE("TcpServerProducer logs a client it rejects", "[logging][network]")
         test_common::TcpLogClient first("127.0.0.1", producer.BoundPort());
         first.Send("hello");
         REQUIRE(test_common::WaitUntil([&] { return producer.TotalClientsAccepted() == 1; }));
-        test_common::TcpLogClient second("127.0.0.1", producer.BoundPort());
+        const test_common::TcpLogClient second("127.0.0.1", producer.BoundPort());
         REQUIRE(test_common::WaitUntil([&] { return producer.TotalClientsRejected() == 1; }));
     }
 
