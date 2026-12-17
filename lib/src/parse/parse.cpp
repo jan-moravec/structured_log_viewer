@@ -267,12 +267,20 @@ void ParseStream(
 {
     const auto log = options.logger.with({field::INPUT, producer.DisplayName()});
     log.info({field::FORMAT, format.format}, "stream parse started");
+    const auto started = std::chrono::steady_clock::now();
 
     CountingSink counted(sink);
     RunStreamParser(producer, source, format, counted, options, std::move(readAhead));
 
     log.info(
-        {field::ROWS, counted.Rows(), field::ERRORS, counted.Errors(), field::CANCELLED, counted.Cancelled()},
+        {field::ROWS,
+         counted.Rows(),
+         field::ERRORS,
+         counted.Errors(),
+         field::ELAPSED_MS,
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started),
+         field::CANCELLED,
+         counted.Cancelled()},
         "stream parse finished"
     );
 }
@@ -295,8 +303,17 @@ FormatSpec DetectAndParseStream(
 
     // Stop, timeout or the end of the stream may leave no bytes to detect. JSON then runs, so the sink still gets its
     // usual calls.
-    FormatSpec detected =
-        sample.empty() ? FormatSpec{} : DetectFormat(sample, detection.templates).value_or(FormatSpec{});
+    const std::optional<FormatSpec> found = sample.empty() ? std::nullopt : DetectFormat(sample, detection.templates);
+    FormatSpec detected = found.value_or(FormatSpec{});
+    const auto log = options.logger.with({field::INPUT, producer.DisplayName()});
+    if (found.has_value())
+    {
+        log.debug({field::FORMAT, detected.format, field::BYTES, sample.size()}, "stream format detected");
+    }
+    else
+    {
+        log.info({field::BYTES, sample.size()}, "stream format not detected, parsing as JSON");
+    }
     if (detection.onDetected)
     {
         detection.onDetected(detected);

@@ -42,7 +42,7 @@ Several sources concatenate in the order given. Rotated siblings of a file (`app
 | `--tz ZONE`                   | `local`                 | Zone for rendered times and zone-less `--since`/`--until`. See below.          |
 | `--no-rotation-history`       | off                     | Skip rotated-sibling discovery.                                                |
 | `--template-dir DIR`          | platform user directory | Directory of user regex templates. Overrides `SLV_TEMPLATE_DIR`.               |
-| `--log-file PATH`             | none                    | Advanced. Append loglib's diagnostics to PATH as JSON lines.                   |
+| `--log-file PATH`             | none                    | Advanced. Append slp's and loglib's diagnostics to PATH as JSON lines.         |
 | `--log-level LEVEL`           | `info`                  | Advanced. `trace`, `debug`, `info`, `warning`, or `error`. Needs `--log-file`. |
 | `-h`, `--help`                |                         | Help. `--help-advanced` adds the advanced flags.                               |
 | `--version`                   |                         | Print the `slp` and `loglib` versions.                                         |

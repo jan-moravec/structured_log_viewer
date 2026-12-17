@@ -9,6 +9,7 @@
 #include "uuid_utils.hpp"
 #include "workspace_persistence.hpp"
 
+#include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/core/worker_threads.hpp>
 #include <loglib/support/user_paths.hpp>
 
@@ -35,6 +36,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 namespace
 {
@@ -214,10 +216,13 @@ private:
     const jspdlog::json_logger appLog = effectiveAllowNewInstance ? jspdlog::json_logger{} : MakeFileLogger();
     // Made after the level is set, so it starts with it. The clone of a null logger is null.
     const jspdlog::json_logger loglibLog = appLog.clone("loglib");
+    // The log rotates across runs, so each run is marked where it starts and ends.
+    appLog.info({loglib::field::VERSION, std::string_view(SLV_VERSION_STRING)}, "program started");
 
     // Restored filters may format timestamps during window construction.
     if (!MainWindow::InitializeTimezoneDatabase())
     {
+        appLog.error("the time zone database could not be loaded");
         return 1;
     }
 
@@ -570,7 +575,9 @@ private:
         }
     );
 
-    return QApplication::exec();
+    const int exitCode = QApplication::exec();
+    appLog.info({loglib::field::EXIT_CODE, exitCode}, "program exited");
+    return exitCode;
 }
 
 } // namespace

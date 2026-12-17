@@ -245,6 +245,10 @@ template <class Stream> void Session<Stream>::OnRead(const asio::error_code &ec,
     if (ec)
     {
         // EOF, a peer reset, or our own close from Stop(). All paths converge on a clean shutdown of the session.
+        if (ec != asio::error::eof && ec != asio::error::operation_aborted)
+        {
+            mLog.debug(std::system_error(ec), "reading from the client failed");
+        }
         Finalize();
         return;
     }
@@ -452,7 +456,10 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
             // Asio handlers in this TU never throw; defensive only.
             mLog.error(std::current_exception(), "the network worker stopped on an exception");
         }
-        mLog.info("stopped listening");
+        mLog.info(
+            {field::CLIENTS, mTotalAccepted.load(std::memory_order_acquire), field::DROPPED_BYTES, DroppedByteCount()},
+            "stopped listening"
+        );
         mWorkerExited.store(true, std::memory_order_release);
         mCv.notify_all();
     });
@@ -588,6 +595,9 @@ bool TcpServerProducerImpl::AdmitOrReject(asio::ip::tcp::socket &socket)
     const std::scoped_lock lock(mMutex);
     if (mActiveSessions.size() >= mOptions.maxConcurrentClients)
     {
+        mLog.warn(
+            {field::PEER, PeerName(socket), field::CLIENTS, mActiveSessions.size()}, "client rejected, too many clients"
+        );
         asio::error_code closeEc;
         socket.close(closeEc);
         mTotalRejected.fetch_add(1, std::memory_order_acq_rel);
@@ -604,10 +614,11 @@ void TcpServerProducerImpl::OnAcceptPlain(const asio::error_code &ec, asio::ip::
     }
     if (ec)
     {
-        // An acceptor closed during shutdown is benign, and other errors are ignored too. The listener stays alive
-        // across them, so a single bad connection cannot wedge the producer.
+        // An acceptor closed during shutdown is benign. Other errors are logged and the listener stays alive across
+        // them, so a single bad connection cannot wedge the producer.
         if (ec != asio::error::operation_aborted)
         {
+            mLog.warn(std::system_error(ec), "accepting a client failed");
             StartAccept();
         }
         return;
@@ -642,6 +653,7 @@ void TcpServerProducerImpl::OnAcceptTls(const asio::error_code &ec, asio::ip::tc
     {
         if (ec != asio::error::operation_aborted)
         {
+            mLog.warn(std::system_error(ec), "accepting a client failed");
             StartAccept();
         }
         return;

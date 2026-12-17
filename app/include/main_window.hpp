@@ -3637,14 +3637,15 @@ private:
      */
     SessionHistoryManager *mHistoryManager = nullptr;
 
+    /** @brief Diagnostics logger that each hosted session binds its identity to. */
+    jspdlog::json_logger mLogger;
+
     /**
      * @brief Non-owning. Provided by `main()` so `OpenNetworkStream` can
      * pass it to `NetworkStreamDialog`. `nullptr` for ad-hoc
      * instances, in which case the dialog uses the library's
      * built-in template catalog only.
      */
-    /** @brief Diagnostics logger that each hosted session binds its identity to. */
-    jspdlog::json_logger mLogger;
     RegexTemplateRegistry *mRegexTemplateRegistry = nullptr;
 
     // Note: `mAutoSaveUuid` (recents-entry uuid pinned to this

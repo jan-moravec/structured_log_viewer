@@ -418,10 +418,17 @@ private:
             }
             // got == 0 is EOF and got == -1 is a hard error. Both are terminal for stdin, and there is nothing to
             // recover.
+            if (got < 0 && !mStopRequested.load(std::memory_order_acquire))
+            {
+                mLog.warn("reading standard input failed");
+            }
             break;
         }
 
-        mLog.info({field::BYTES, totalBytes}, "standard input closed");
+        mLog.info(
+            {field::BYTES, totalBytes, field::CANCELLED, mStopRequested.load(std::memory_order_acquire)},
+            "standard input closed"
+        );
         {
             const std::scoped_lock lock(mMutex);
             mWorkerExited.store(true, std::memory_order_release);

@@ -126,7 +126,7 @@ UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
         {
             mLog.warn({field::BYTES, mTruncatedBytes}, "datagrams truncated");
         }
-        mLog.info("stopped listening");
+        mLog.info({field::DROPPED_BYTES, DroppedByteCount()}, "stopped listening");
         mWorkerExited.store(true, std::memory_order_release);
         mCv.notify_all();
     });

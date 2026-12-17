@@ -136,7 +136,7 @@ The input and parse modules write diagnostics through a logger that the caller p
 - Do not log per line or per batch.
 - Do not log an exception that is thrown to the caller. The caller reports it.
 
-The desktop program writes these lines to `logs/structured-log-viewer.log` in its data folder, at the level named by `SLV_LOG_LEVEL` (`info` by default). Only the primary instance writes it. `slp` writes them with `--log-file`.
+The desktop program writes these lines to `logs/structured-log-viewer.log` in its data folder, at the level named by `SLV_LOG_LEVEL` (`info` by default). Only the primary instance writes it. `slp` writes them with `--log-file`. Both programs also write a line of their own when a run starts, with the version, and when it ends, with the exit code, so the runs in a file can be told apart.
 
 ### GUI Application
 

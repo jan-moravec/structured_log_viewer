@@ -66,26 +66,19 @@ constexpr int ROW_COUNT = 12;
 }
 
 /** The keys a line may have: the constants of diagnostic_fields.hpp, and the keys jspdlog writes itself. */
-constexpr std::array<std::string_view, 19> KNOWN_KEYS = {
-    field::INPUT,
-    field::LISTEN,
-    field::PEER,
-    field::SESSION,
-    field::COMMAND,
-    field::FORMAT,
-    field::CODEC,
-    field::ROWS,
-    field::ERRORS,
-    field::BYTES,
-    field::THREADS,
-    field::ELAPSED_MS,
-    field::CANCELLED,
-    "logger",
-    "level",
-    "message",
-    "error",
-    "source",
-};
+constexpr auto KNOWN_KEYS = std::to_array<std::string_view>({
+    field::INPUT,     field::LISTEN,
+    field::PEER,      field::SESSION,
+    field::COMMAND,   field::FORMAT,
+    field::CODEC,     field::ROWS,
+    field::ERRORS,    field::BYTES,
+    field::THREADS,   field::ELAPSED_MS,
+    field::CANCELLED, field::DROPPED_BYTES,
+    field::CLIENTS,   field::VERSION,
+    field::EXIT_CODE, "logger",
+    "level",          "message",
+    "error",          "source",
+});
 
 /**
  * The top-level keys of one JSON line, in the order they are written and with repeats. A JSON library would merge a
@@ -320,7 +313,35 @@ TEST_CASE("TcpServerProducer logs a client's connection and its end", "[logging]
     CHECK(connected[0]["listen"].get<std::string>().starts_with("tcp://127.0.0.1:"));
     CHECK(disconnected[0]["bytes"].get<double>() > 0);
     CHECK(LinesWith(*sink, "listening").size() == 1);
-    CHECK(LinesWith(*sink, "stopped listening").size() == 1);
+    auto stopped = LinesWith(*sink, "stopped listening");
+    REQUIRE(stopped.size() == 1);
+    CHECK(stopped[0]["clients"].get<double>() == 1);
+    CHECK(stopped[0]["dropped_bytes"].get<double>() == 0);
+}
+
+TEST_CASE("TcpServerProducer logs a client it rejects", "[logging][network]")
+{
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+    {
+        TcpServerProducer::Options options;
+        options.bindAddress = "127.0.0.1";
+        options.maxConcurrentClients = 1;
+        options.logger = log;
+        TcpServerProducer producer(options);
+
+        test_common::TcpLogClient first("127.0.0.1", producer.BoundPort());
+        first.Send("hello");
+        REQUIRE(test_common::WaitUntil([&] { return producer.TotalClientsAccepted() == 1; }));
+        test_common::TcpLogClient second("127.0.0.1", producer.BoundPort());
+        REQUIRE(test_common::WaitUntil([&] { return producer.TotalClientsRejected() == 1; }));
+    }
+
+    CheckLines(*sink);
+    auto rejected = LinesWith(*sink, "client rejected, too many clients");
+    REQUIRE(rejected.size() == 1);
+    CHECK(rejected[0]["level"].get<std::string>() == "warning");
+    CHECK(rejected[0]["peer"].get<std::string>().starts_with("127.0.0.1:"));
+    CHECK(rejected[0]["clients"].get<double>() == 1);
 }
 
 TEST_CASE("UdpServerProducer logs truncated datagrams once, at stop", "[logging][network]")

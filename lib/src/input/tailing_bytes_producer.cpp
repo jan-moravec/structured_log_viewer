@@ -645,7 +645,7 @@ void TailingBytesProducerImpl::WorkerMain()
     }
 
     CloseHandle();
-    mLog.info("tail stopped");
+    mLog.info({field::DROPPED_BYTES, mDroppedByteCount.load(std::memory_order_acquire)}, "tail stopped");
     mWorkerExited.store(true, std::memory_order_release);
     mCv.notify_all();
 }
@@ -787,6 +787,10 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         FireRotationCallbackIfDebounced();
         if (wasWaiting != mWaiting)
         {
+            if (mWaiting)
+            {
+                mLog.info("file missing, waiting for it");
+            }
             FireStatusCallbackIfChanged(mWaiting ? SourceStatus::Waiting : SourceStatus::Running);
         }
         mRotationInProgress = false;
@@ -806,6 +810,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
                 const std::scoped_lock lock(mMutex);
                 mPartialLine.clear();
             }
+            mLog.info("file missing, waiting for it");
             FireStatusCallbackIfChanged(SourceStatus::Waiting);
         }
         return false;
@@ -831,7 +836,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
             mPartialLine.clear();
         }
 
-        mLog.debug("file reopened");
+        mLog.info("file reopened");
         mRotationCount.fetch_add(1, std::memory_order_acq_rel);
         FireRotationCallbackIfDebounced();
         FireStatusCallbackIfChanged(SourceStatus::Running);
@@ -843,6 +848,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         // The path reappeared while our handle stayed open. That is rare on POSIX and possible on Windows with
         // FILE_SHARE_DELETE.
         mWaiting = false;
+        mLog.info("file reappeared");
         FireStatusCallbackIfChanged(SourceStatus::Running);
     }
 

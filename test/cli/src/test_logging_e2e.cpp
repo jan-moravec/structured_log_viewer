@@ -66,6 +66,15 @@ TEST_CASE("slp --log-file writes loglib's diagnostics", "[cli][e2e][logging]")
     CHECK(line.contains(R"("rows":2)"));
     CHECK(line.contains(R"("source":{)"));
     CHECK(LineWith(text, "\"file parse started\"").empty());
+
+    const std::string started = LineWith(text, "\"command started\"");
+    REQUIRE_FALSE(started.empty());
+    CHECK(started.contains(R"("logger":"slp")"));
+    CHECK(started.contains(R"("command":"query")"));
+    CHECK(started.contains(R"("version":)"));
+    const std::string finished = LineWith(text, "\"command finished\"");
+    REQUIRE_FALSE(finished.empty());
+    CHECK(finished.contains(R"("exit_code":0)"));
 }
 
 TEST_CASE("slp --log-level debug adds the debug lines", "[cli][e2e][logging]")

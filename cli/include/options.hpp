@@ -75,7 +75,7 @@ struct GlobalOptions
     std::optional<std::filesystem::path> templateDir;
     /** @brief File that receives loglib's diagnostics. Unset means none are written. */
     std::optional<std::filesystem::path> logFile;
-    /** @brief Lowest level written to `logFile`. Unset means info. */
+    /** @brief Lowest level written to the log file. Unset means info. */
     std::optional<std::string> logLevel;
 };
 

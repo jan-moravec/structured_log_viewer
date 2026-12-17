@@ -42,5 +42,13 @@ inline constexpr std::string_view THREADS = "threads";
 inline constexpr std::string_view ELAPSED_MS = "elapsed_ms";
 /** @brief Whether the work was stopped before its end, as a boolean. */
 inline constexpr std::string_view CANCELLED = "cancelled";
+/** @brief Bytes a producer dropped because its queue was full or a line was too long, as an integer. */
+inline constexpr std::string_view DROPPED_BYTES = "dropped_bytes";
+/** @brief A number of network clients, as an integer. */
+inline constexpr std::string_view CLIENTS = "clients";
+/** @brief The version of the program, as text. Written by the programs, not by loglib. */
+inline constexpr std::string_view VERSION = "version";
+/** @brief The exit code of the program, as an integer. Written by the programs, not by loglib. */
+inline constexpr std::string_view EXIT_CODE = "exit_code";
 
 } // namespace loglib::field
