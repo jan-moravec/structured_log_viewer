@@ -1,6 +1,7 @@
 #include "loglib/input/stdin_bytes_producer.hpp"
 #include "loglib/input/internal/stdin_bytes_producer_test_access.hpp"
 
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/input/internal/queued_producer_state.hpp"
 
@@ -187,6 +188,7 @@ class StdinBytesProducerImpl : public QueuedProducerState
 public:
     StdinBytesProducerImpl(NativeHandle handle, StdinBytesProducer::Options options)
         : QueuedProducerState(QueueFullPolicy::WaitForReader, options.maxQueueBytes),
+          mLog(options.logger.with({field::INPUT, "-"})),
           mHandle(handle),
           mReadChunkBytes(options.readChunkBytes)
     {
@@ -354,6 +356,7 @@ private:
     void WorkerMain()
     {
         std::vector<char> chunk(mReadChunkBytes);
+        std::size_t totalBytes = 0;
         while (!mStopRequested.load(std::memory_order_acquire))
         {
             NativeHandle handle = INVALID_NATIVE;
@@ -405,6 +408,7 @@ private:
             const long long got = ReadNative(handle, chunk.data(), chunk.size());
             if (got > 0)
             {
+                totalBytes += static_cast<std::size_t>(got);
                 // Waits while the queue is full. False means Stop was called while waiting.
                 if (!AppendFromWorker(std::string_view(chunk.data(), static_cast<std::size_t>(got))))
                 {
@@ -417,6 +421,7 @@ private:
             break;
         }
 
+        mLog.info({field::BYTES, totalBytes}, "standard input closed");
         {
             const std::scoped_lock lock(mMutex);
             mWorkerExited.store(true, std::memory_order_release);
@@ -424,6 +429,7 @@ private:
         mCv.notify_all();
     }
 
+    jspdlog::json_logger mLog;
     /** The input handle. mMutex guards it, so Stop can take it away from the worker. */
     NativeHandle mHandle = INVALID_NATIVE;
 #ifndef _WIN32

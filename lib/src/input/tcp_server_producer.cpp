@@ -1,4 +1,5 @@
 #include "loglib/input/tcp_server_producer.hpp"
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
 
@@ -29,6 +30,25 @@
 
 namespace loglib::internal
 {
+
+namespace
+{
+
+/** The address and port of the other end of a socket, as text for a log field. */
+std::string PeerName(const asio::ip::tcp::socket &socket)
+{
+    asio::error_code ec;
+    const asio::ip::tcp::endpoint peer = socket.remote_endpoint(ec);
+    if (ec)
+    {
+        return "unknown";
+    }
+    const std::string address = peer.address().to_string();
+    const std::string port = std::to_string(peer.port());
+    return peer.address().is_v6() ? "[" + address + "]:" + port : address + ":" + port;
+}
+
+} // namespace
 
 class TcpServerProducerImpl;
 
@@ -61,7 +81,7 @@ public:
 template <class Stream> class Session : public SessionBase, public std::enable_shared_from_this<Session<Stream>>
 {
 public:
-    Session(Stream stream, TcpServerProducerImpl *impl, size_t id, size_t readChunkBytes);
+    Session(Stream stream, TcpServerProducerImpl *impl, size_t id, size_t readChunkBytes, jspdlog::json_logger log);
 
     /** Starts the session. A TLS session does the handshake first, and a plain one goes straight to reading. */
     void Start();
@@ -81,6 +101,8 @@ private:
     Stream mStream;
     TcpServerProducerImpl *mImpl;
     size_t mId;
+    jspdlog::json_logger mLog;
+    size_t mReceivedBytes = 0;
 
     std::vector<char> mReadBuffer;
     std::string mCarry;
@@ -143,6 +165,9 @@ private:
 
     TcpServerProducer::Options mOptions;
 
+    /** Has the listen address bound, so it is assigned once the port is known. */
+    jspdlog::json_logger mLog;
+
     asio::io_context mIoContext;
     asio::ip::tcp::acceptor mAcceptor;
 
@@ -167,20 +192,28 @@ private:
 };
 
 template <class Stream>
-Session<Stream>::Session(Stream stream, TcpServerProducerImpl *impl, size_t id, size_t readChunkBytes)
-    : mStream(std::move(stream)), mImpl(impl), mId(id), mReadBuffer(readChunkBytes)
+Session<Stream>::Session(
+    Stream stream, TcpServerProducerImpl *impl, size_t id, size_t readChunkBytes, jspdlog::json_logger log
+)
+    : mStream(std::move(stream)), mImpl(impl), mId(id), mLog(std::move(log)), mReadBuffer(readChunkBytes)
 {
 }
 
 template <class Stream> void Session<Stream>::Start()
 {
     auto self = this->shared_from_this();
+    mLog.info("client connected");
 #ifdef LOGLIB_HAS_TLS
     if constexpr (std::is_same_v<Stream, asio::ssl::stream<asio::ip::tcp::socket>>)
     {
         mStream.async_handshake(asio::ssl::stream_base::server, [self](const asio::error_code &ec) {
             if (ec)
             {
+                // Stop closes the socket under a handshake in flight, which is not a failure of the client.
+                if (ec != asio::error::operation_aborted)
+                {
+                    self->mLog.warn(std::system_error(ec), "TLS handshake failed");
+                }
                 self->Finalize();
                 return;
             }
@@ -221,6 +254,8 @@ template <class Stream> void Session<Stream>::OnRead(const asio::error_code &ec,
         DoRead();
         return;
     }
+
+    mReceivedBytes += bytes;
 
     // Append into the carry of the session, then split out only the complete lines (ended by a newline) and forward
     // those to the shared queue. The trailing partial line stays in the carry until the next chunk, which keeps lines
@@ -291,6 +326,7 @@ template <class Stream> void Session<Stream>::Finalize()
     }
 
     Close();
+    mLog.info({field::BYTES, mReceivedBytes}, "client disconnected");
     mImpl->OnSessionEnded(mId);
 }
 
@@ -402,6 +438,9 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
     const std::string scheme = mOptions.tls.has_value() ? "tcp+tls://" : "tcp://";
     mDisplayName = scheme + mOptions.bindAddress + ":" + std::to_string(mBoundPort);
 
+    mLog = mOptions.logger.with({field::LISTEN, mDisplayName});
+    mLog.info("listening");
+
     StartAccept();
     mWorker = std::thread([this] {
         try
@@ -411,8 +450,9 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
         catch (...)
         {
             // Asio handlers in this TU never throw; defensive only.
-            static_cast<void>(0);
+            mLog.error(std::current_exception(), "the network worker stopped on an exception");
         }
+        mLog.info("stopped listening");
         mWorkerExited.store(true, std::memory_order_release);
         mCv.notify_all();
     });
@@ -472,6 +512,7 @@ void TcpServerProducerImpl::Stop() noexcept
     {
         // asio::post can theoretically throw on allocator failure. Fall back to a hard stop then, so that the producer
         // still ends and the worker thread does not hang.
+        mLog.error(std::current_exception(), "posting the stop failed, stopping hard");
         mIoContext.stop();
     }
     WakeWaiters();
@@ -578,8 +619,10 @@ void TcpServerProducerImpl::OnAcceptPlain(const asio::error_code &ec, asio::ip::
         {
             const std::scoped_lock lock(mMutex);
             id = mNextSessionId++;
-            session =
-                std::make_shared<Session<asio::ip::tcp::socket>>(std::move(socket), this, id, mOptions.readChunkBytes);
+            jspdlog::json_logger log = mLog.with({field::PEER, PeerName(socket)});
+            session = std::make_shared<Session<asio::ip::tcp::socket>>(
+                std::move(socket), this, id, mOptions.readChunkBytes, std::move(log)
+            );
             mActiveSessions[id] = session;
         }
         mTotalAccepted.fetch_add(1, std::memory_order_acq_rel);
@@ -611,8 +654,11 @@ void TcpServerProducerImpl::OnAcceptTls(const asio::error_code &ec, asio::ip::tc
         {
             const std::scoped_lock lock(mMutex);
             id = mNextSessionId++;
+            jspdlog::json_logger log = mLog.with({field::PEER, PeerName(socket)});
             TlsStream stream(std::move(socket), *mSslContext);
-            session = std::make_shared<Session<TlsStream>>(std::move(stream), this, id, mOptions.readChunkBytes);
+            session = std::make_shared<Session<TlsStream>>(
+                std::move(stream), this, id, mOptions.readChunkBytes, std::move(log)
+            );
             mActiveSessions[id] = session;
         }
         mTotalAccepted.fetch_add(1, std::memory_order_acq_rel);

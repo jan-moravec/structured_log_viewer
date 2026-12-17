@@ -1,5 +1,6 @@
 #include "loglib/input/udp_server_producer.hpp"
 
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/input/internal/queued_producer_state.hpp"
 
@@ -44,6 +45,15 @@ private:
     void StartReceive();
 
     UdpServerProducer::Options mOptions;
+
+    /** Has the listen address bound, so it is assigned once the port is known. */
+    jspdlog::json_logger mLog;
+
+    /**
+     * The bytes of the datagrams dropped for their size, which DroppedByteCount adds to the bytes dropped from a full
+     * queue. Worker thread only.
+     */
+    size_t mTruncatedBytes = 0;
 
     asio::io_context mIoContext;
     asio::ip::udp::socket mSocket;
@@ -94,6 +104,9 @@ UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
     mBoundPort = mSocket.local_endpoint().port();
     mDisplayName = "udp://" + mOptions.bindAddress + ":" + std::to_string(mBoundPort);
 
+    mLog = mOptions.logger.with({field::LISTEN, mDisplayName});
+    mLog.info("listening");
+
     StartReceive();
     mWorker = std::thread([this] {
         // run() returns when no work is left, so the completion handler keeps work alive by arming the receive again.
@@ -107,8 +120,13 @@ UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
         {
             // The asio handlers in this file never throw. This is a defensive guard, so that a future change that does
             // throw makes the worker exit gracefully and does not terminate the process.
-            static_cast<void>(0);
+            mLog.error(std::current_exception(), "the network worker stopped on an exception");
         }
+        if (mTruncatedBytes > 0)
+        {
+            mLog.warn({field::BYTES, mTruncatedBytes}, "datagrams truncated");
+        }
+        mLog.info("stopped listening");
         mWorkerExited.store(true, std::memory_order_release);
         mCv.notify_all();
     });
@@ -184,7 +202,9 @@ void UdpServerProducerImpl::StartReceive()
             {
                 // The datagram is longer than the limit and was cut off. Delivering the cut part would give the parser
                 // a partial line, so the whole datagram is dropped and counted.
-                mDroppedByteCount.fetch_add(std::max<size_t>(bytes, mRecvBuffer.size()), std::memory_order_acq_rel);
+                const size_t dropped = std::max<size_t>(bytes, mRecvBuffer.size());
+                mTruncatedBytes += dropped;
+                mDroppedByteCount.fetch_add(dropped, std::memory_order_acq_rel);
                 mDatagramCount.fetch_add(1, std::memory_order_acq_rel);
                 StartReceive();
                 return;

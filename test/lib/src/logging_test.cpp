@@ -3,10 +3,14 @@
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/input/table_loader.hpp>
+#include <loglib/input/tcp_server_producer.hpp>
+#include <loglib/input/udp_server_producer.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <test_common/network_log_client.hpp>
 #include <test_common/temp_dir.hpp>
+#include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
 #include <glaze/glaze.hpp>
@@ -287,4 +291,62 @@ TEST_CASE("A logger at info gets no debug line from loglib", "[logging]")
     CheckLines(*sink);
     CHECK(LinesWith(*sink, "file parse finished").size() == 1);
     CHECK(LinesWith(*sink, "file parse started").empty());
+}
+
+TEST_CASE("TcpServerProducer logs a client's connection and its end", "[logging][network]")
+{
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+    {
+        TcpServerProducer::Options options;
+        options.bindAddress = "127.0.0.1";
+        options.logger = log;
+        TcpServerProducer producer(options);
+
+        {
+            test_common::TcpLogClient client("127.0.0.1", producer.BoundPort());
+            client.Send("hello");
+            REQUIRE(test_common::WaitUntil([&] { return producer.TotalClientsAccepted() == 1; }));
+        }
+        REQUIRE(test_common::WaitUntil([&] { return producer.ActiveClientCount() == 0; }));
+    }
+
+    CheckLines(*sink);
+    auto connected = LinesWith(*sink, "client connected");
+    auto disconnected = LinesWith(*sink, "client disconnected");
+    REQUIRE(connected.size() == 1);
+    REQUIRE(disconnected.size() == 1);
+    CHECK(connected[0]["peer"].get<std::string>().starts_with("127.0.0.1:"));
+    CHECK(connected[0]["peer"].get<std::string>() == disconnected[0]["peer"].get<std::string>());
+    CHECK(connected[0]["listen"].get<std::string>().starts_with("tcp://127.0.0.1:"));
+    CHECK(disconnected[0]["bytes"].get<double>() > 0);
+    CHECK(LinesWith(*sink, "listening").size() == 1);
+    CHECK(LinesWith(*sink, "stopped listening").size() == 1);
+}
+
+TEST_CASE("UdpServerProducer logs truncated datagrams once, at stop", "[logging][network]")
+{
+    auto [log, sink] = jspdlog::testing::make_capture_logger();
+    {
+        UdpServerProducer::Options options;
+        options.bindAddress = "127.0.0.1";
+        options.maxDatagramBytes = 128;
+        options.logger = log;
+        UdpServerProducer producer(options);
+
+        test_common::UdpLogClient client("127.0.0.1", producer.BoundPort());
+        const std::string oversize(1000, 'x');
+        for (std::size_t sent = 1; sent <= 3; ++sent)
+        {
+            client.Send(oversize);
+            REQUIRE(test_common::WaitUntil([&] { return producer.DatagramCount() == sent; }));
+        }
+        CHECK(LinesWith(*sink, "datagrams truncated").empty());
+    }
+
+    CheckLines(*sink);
+    auto truncated = LinesWith(*sink, "datagrams truncated");
+    REQUIRE(truncated.size() == 1);
+    CHECK(truncated[0]["level"].get<std::string>() == "warning");
+    CHECK(truncated[0]["bytes"].get<double>() > 0);
+    CHECK(truncated[0]["listen"].get<std::string>().starts_with("udp://127.0.0.1:"));
 }
