@@ -1,0 +1,12 @@
+# rows
+row 0: a.b.c.d=owned:{"e":1}
+row 1: a.b.c.d=int:1
+row 2: a.b.c.d=owned:[1,{"x":2}]
+# errors
+# offsets
+ 32 58 94
+# spans
+# keys
+a.b.c.d
+# last line 3
+# finished 1 cancelled false

@@ -78,6 +78,9 @@ constexpr size_t INSERT_SORTED_LOWER_BOUND_THRESHOLD = 8;
 constexpr size_t INITIAL_OBJECT_FIELD_CAPACITY = 16;
 constexpr size_t LINE_PADDED_EXTRA_SLACK_BYTES = 64;
 
+/** The most segments a flattened key has. An object at a path this long is stored as its JSON text. */
+constexpr size_t MAX_JSON_KEY_SEGMENTS = 4;
+
 void InsertSorted(std::vector<loglib::CompactLogValue> &out, KeyId id, loglib::CompactLogValue value)
 {
     if (out.size() < INSERT_SORTED_LOWER_BOUND_THRESHOLD)
@@ -163,6 +166,30 @@ loglib::CompactLogValue ExtractStringValue(
     return loglib::CompactLogValue::MakeMonostate();
 }
 
+std::string_view TrimTrailingJsonWhitespace(std::string_view text)
+{
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\r' || text.back() == '\t'))
+    {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+/** Turns the source text of a value into a string value that holds that text. */
+loglib::CompactLogValue MakeRawTextCompact(
+    std::string_view text, bool sourceIsStable, const char *fileBegin, size_t fileSize, std::string &ownedArena
+)
+{
+    if (sourceIsStable)
+    {
+        return MakeStringCompact(text, fileBegin, fileSize, ownedArena);
+    }
+    // Padded-scratch fallback: copy into the per-batch arena.
+    const uint64_t offset = ownedArena.size();
+    ownedArena.append(text.data(), text.size());
+    return loglib::CompactLogValue::MakeOwnedString(offset, static_cast<uint32_t>(text.size()));
+}
+
 template <class Value>
 loglib::CompactLogValue ExtractRawJsonValue(
     Value &value, bool sourceIsStable, const char *fileBegin, size_t fileSize, std::string &ownedArena
@@ -171,19 +198,7 @@ loglib::CompactLogValue ExtractRawJsonValue(
     std::string_view rawJson;
     if (!value.raw_json().get(rawJson))
     {
-        while (!rawJson.empty() &&
-               (rawJson.back() == ' ' || rawJson.back() == '\n' || rawJson.back() == '\r' || rawJson.back() == '\t'))
-        {
-            rawJson.remove_suffix(1);
-        }
-        if (sourceIsStable)
-        {
-            return MakeStringCompact(rawJson, fileBegin, fileSize, ownedArena);
-        }
-        // Padded-scratch fallback: copy into the per-batch arena.
-        const uint64_t offset = ownedArena.size();
-        ownedArena.append(rawJson.data(), rawJson.size());
-        return loglib::CompactLogValue::MakeOwnedString(offset, static_cast<uint32_t>(rawJson.size()));
+        return MakeRawTextCompact(TrimTrailingJsonWhitespace(rawJson), sourceIsStable, fileBegin, fileSize, ownedArena);
     }
     return loglib::CompactLogValue::MakeMonostate();
 }
@@ -226,6 +241,8 @@ struct JsonLineState
     const char *fileBegin;
     size_t fileSize;
     std::string &ownedArena;
+    /** The dotted path of the object being read. Empty between the fields of the line itself. */
+    std::string &path;
 };
 
 /**
@@ -403,11 +420,35 @@ simdjson::error_code ParseValue(
     }
 }
 
-simdjson::error_code ParseJsonLine(JsonLineState &state, simdjson::ondemand::object &object)
+/**
+ * Stores a value that is neither an object nor an array and could not be read, such as NaN or 01234, as a string with
+ * its raw text. A structural character in the place of a value means the line itself is broken, and then the error of
+ * the failed read is returned. Reading a scalar does not move past its start, so its token is still available here.
+ */
+simdjson::error_code StoreUnreadableValue(
+    JsonLineState &state, simdjson::ondemand::value &value, KeyId id, simdjson::error_code error
+)
 {
-    state.result.clear();
-    state.result.reserve(INITIAL_OBJECT_FIELD_CAPACITY);
+    const std::string_view token = TrimTrailingJsonWhitespace(value.raw_json_token());
+    if (token.empty() || std::string_view("{}[],:").contains(token.front()))
+    {
+        return error;
+    }
+    InsertSorted(
+        state.result,
+        id,
+        MakeRawTextCompact(token, state.sourceIsStable, state.fileBegin, state.fileSize, state.ownedArena)
+    );
+    return simdjson::SUCCESS;
+}
 
+/**
+ * Parses the fields of an object. depth is the number of segments in the object's own path: 0 for the line itself. A
+ * field whose value is an object is not stored: its fields are parsed in its place. A top-level key is interned from
+ * the line with no copy. A nested key is the path, a dot and the field name.
+ */
+simdjson::error_code ParseObject(JsonLineState &state, simdjson::ondemand::object &object, size_t depth)
+{
     for (auto field : object)
     {
         if (field.error())
@@ -419,28 +460,77 @@ simdjson::error_code ParseJsonLine(JsonLineState &state, simdjson::ondemand::obj
         {
             return simdjson::STRING_ERROR;
         }
+        const std::string_view name = fk.isView ? fk.view : std::string_view(fk.owned);
 
         simdjson::ondemand::value value;
         if (const auto error = field.value().get(value); error)
         {
             return error;
         }
-        // The type is read before the key is interned. It only looks at the first character of the value.
+        // The type is read before the key is interned, because the key of an object that is flattened must not be
+        // interned: it would become an empty column. Reading the type only looks at the first character of the value.
         simdjson::ondemand::json_type type{};
-        if (const auto error = value.type().get(type); error)
+        if (value.type().get(type))
         {
-            return error;
+            type = simdjson::ondemand::json_type::unknown;
+        }
+        const bool isObject = type == simdjson::ondemand::json_type::object;
+
+        // A top-level leaf needs no path, so its name is not copied.
+        const size_t parentLength = state.path.size();
+        std::string_view key = name;
+        if (depth > 0 || isObject)
+        {
+            if (depth > 0)
+            {
+                state.path.push_back('.');
+            }
+            state.path.append(name);
+            key = state.path;
         }
 
-        const KeyId id =
-            internal::InternKeyVia(fk.isView ? fk.view : std::string_view(fk.owned), state.keys, state.keyCache);
-        EnsureCacheCapacity(state.cache, id);
-        if (const auto error = ParseValue(state, value, type, id); error)
+        if (isObject && depth + 1 < MAX_JSON_KEY_SEGMENTS)
         {
-            return error;
+            simdjson::ondemand::object child;
+            if (const auto error = value.get_object().get(child); error)
+            {
+                return error;
+            }
+            if (const auto error = ParseObject(state, child, depth + 1); error)
+            {
+                return error;
+            }
         }
+        else
+        {
+            const KeyId id = internal::InternKeyVia(key, state.keys, state.keyCache);
+            EnsureCacheCapacity(state.cache, id);
+            if (auto error = ParseValue(state, value, type, id); error)
+            {
+                // Reading a malformed container has already moved the parser past its start, so only a scalar can
+                // still be stored as text.
+                if (!isObject && type != simdjson::ondemand::json_type::array)
+                {
+                    error = StoreUnreadableValue(state, value, id, error);
+                }
+                if (error)
+                {
+                    return error;
+                }
+            }
+        }
+        state.path.resize(parentLength);
     }
     return simdjson::SUCCESS;
+}
+
+simdjson::error_code ParseJsonLine(JsonLineState &state, simdjson::ondemand::object &object)
+{
+    state.result.clear();
+    state.result.reserve(INITIAL_OBJECT_FIELD_CAPACITY);
+    // A line that failed can leave a partial path behind.
+    state.path.clear();
+    return ParseObject(state, object, 0);
 }
 
 } // namespace
@@ -528,6 +618,7 @@ public:
                 .fileBegin = ctx.stableBytes.data(),
                 .fileSize = ctx.stableBytes.size(),
                 .ownedArena = ctx.ownedBytes,
+                .path = mPath,
             };
             const simdjson::error_code parseError = ParseJsonLine(state, objectValue);
             if (parseError)
@@ -569,6 +660,7 @@ private:
     std::string mLinePadded;
     size_t mMaxLineSize = 0;
     ParseCache mCache;
+    std::string mPath;
 };
 
 static_assert(internal::LineDecoder<JsonLineDecoder>, "JsonLineDecoder must satisfy the LineDecoder concept");
