@@ -121,7 +121,7 @@ void CheckLines(const jspdlog::testing::capture_sink &sink, std::string_view log
     for (const std::string &line : sink.lines())
     {
         INFO(line);
-        glz::json_t json;
+        glz::generic json;
         REQUIRE_FALSE(glz::read_json(json, line));
         CHECK(json["logger"].get<std::string>() == loggerName);
 
@@ -137,12 +137,12 @@ void CheckLines(const jspdlog::testing::capture_sink &sink, std::string_view log
 }
 
 /** The captured lines with the given message, parsed. */
-[[nodiscard]] std::vector<glz::json_t> LinesWith(const jspdlog::testing::capture_sink &sink, std::string_view message)
+[[nodiscard]] std::vector<glz::generic> LinesWith(const jspdlog::testing::capture_sink &sink, std::string_view message)
 {
-    std::vector<glz::json_t> found;
+    std::vector<glz::generic> found;
     for (const std::string &line : sink.lines())
     {
-        glz::json_t json;
+        glz::generic json;
         REQUIRE_FALSE(glz::read_json(json, line));
         if (json.contains("message") && json["message"].get<std::string>() == message)
         {
