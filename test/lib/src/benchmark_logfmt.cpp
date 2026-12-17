@@ -87,8 +87,9 @@ void RegisterLogfmtBenchmarks()
     );
 
     // Wide-row streaming benchmark, mirror of the JSON one. Stresses the per-field hot loop in LogfmtLineDecoder.
-    // Nested array/object fields land as quoted JSON strings in logfmt (see Logfmt()), so the field count matches
-    // the JSON benchmark but per-field work differs -- treat cross-format lines/s as broadly comparable, not exactly.
+    // Nested array/object fields land as quoted JSON strings in logfmt (see Logfmt()), while the JSON parser flattens
+    // an object into one column per field and so has a column more. Treat cross-format lines/s as broadly comparable,
+    // not exactly.
     RegisterStreaming(
         "Stream 200'000 wide logfmt log entries to LogTable",
         [] {
