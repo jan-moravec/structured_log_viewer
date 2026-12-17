@@ -10,6 +10,10 @@
 #include "workspace_persistence.hpp"
 
 #include <loglib/core/worker_threads.hpp>
+#include <loglib/support/user_paths.hpp>
+
+#include <jspdlog/factories.h>
+#include <jspdlog/jspdlog.h>
 
 #include <QApplication>
 #include <QAtomicInt>
@@ -29,6 +33,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <memory>
 
 namespace
@@ -36,6 +41,52 @@ namespace
 
 // Bound startup work for unusually large persisted workspaces.
 constexpr std::size_t MAX_RESTORE_PEERS = logapp::persistence::WorkspacePersistence::DEFAULT_RESTORE_CAP;
+
+/** The level named by SLV_LOG_LEVEL, or info when it is unset or names no level. */
+[[nodiscard]] jspdlog::level LevelFromEnvironment()
+{
+    const auto value = loglib::EnvironmentPath("SLV_LOG_LEVEL");
+    if (!value.has_value())
+    {
+        return jspdlog::level::info;
+    }
+    const std::u8string name = value->u8string();
+    return jspdlog::level_from_name({reinterpret_cast<const char *>(name.data()), name.size()})
+        .value_or(jspdlog::level::info);
+}
+
+/**
+ * The logger that writes the program's diagnostics log, or a null logger if it cannot be made. Only one process may
+ * have it, because the rotating sink is not safe for several.
+ */
+[[nodiscard]] jspdlog::json_logger MakeFileLogger()
+{
+    jspdlog::json_logger log;
+    try
+    {
+        const std::filesystem::path directory = loglib::UserDataDirectory();
+        if (directory.empty())
+        {
+            return log;
+        }
+        jspdlog::rotating_options rotation;
+        rotation.max_size = std::size_t{5} * 1024 * 1024;
+        rotation.max_files = 3;
+        jspdlog::json_options format;
+        format.source.enabled = true;
+        // The native string is what spdlog takes on every platform, so a folder name outside the code page works.
+        const std::filesystem::path file = directory / "logs" / "structured-log-viewer.log";
+        log = jspdlog::make_rotating_file_logger("app", file.native(), rotation, format);
+        log.set_level(LevelFromEnvironment());
+        // The log is read while the program runs, and the last lines before a crash matter.
+        log.flush_on(jspdlog::level::info);
+    }
+    catch (const std::exception &e)
+    {
+        logapp::LogWarning() << "diagnostics log disabled:" << e.what();
+    }
+    return log;
+}
 
 // Queue macOS file-open events until a live window can receive them.
 class FileOpenEventFilter : public QObject
@@ -157,6 +208,10 @@ private:
     // Only the canonical primary publishes shared quit state.
     SessionHistoryManager::SetPublishingEnabled(!effectiveAllowNewInstance);
 
+    const jspdlog::json_logger appLog = effectiveAllowNewInstance ? jspdlog::json_logger{} : MakeFileLogger();
+    // Made after the level is set, so it starts with it. The clone of a null logger is null.
+    const jspdlog::json_logger loglibLog = appLog.clone("loglib");
+
     // Restored filters may format timestamps during window construction.
     if (!MainWindow::InitializeTimezoneDatabase())
     {
@@ -171,7 +226,9 @@ private:
     // Reconcile snapshots that were written without an index update.
     const SessionHistoryManager::CleanupReport cleanupReport = historyManager.CleanupOrphanFiles();
 
-    MainWindow w(&themeControl, &historyManager, &regexTemplateRegistry, nullptr, MainWindow::ChromeRestore::Deferred);
+    MainWindow w(
+        &themeControl, &historyManager, &regexTemplateRegistry, nullptr, MainWindow::ChromeRestore::Deferred, loglibLog
+    );
     fileOpenFilter.setLiveWindow(&w);
 
     // Capture OS-open events delivered during startup.
@@ -246,7 +303,8 @@ private:
                         &historyManager,
                         &regexTemplateRegistry,
                         nullptr,
-                        MainWindow::ChromeRestore::Deferred
+                        MainWindow::ChromeRestore::Deferred,
+                        loglibLog
                     );
                     peer->setAttribute(Qt::WA_DeleteOnClose);
                     appendPeer(peer);
@@ -324,7 +382,14 @@ private:
                         }
                         continue;
                     }
-                    auto *peer = new MainWindow(&themeControl, &historyManager, &regexTemplateRegistry, nullptr);
+                    auto *peer = new MainWindow(
+                        &themeControl,
+                        &historyManager,
+                        &regexTemplateRegistry,
+                        nullptr,
+                        MainWindow::ChromeRestore::FromSettings,
+                        loglibLog
+                    );
                     peer->setAttribute(Qt::WA_DeleteOnClose);
                     peer->RestoreLastSessionFromPath(peerPath);
                     peer->show();
@@ -420,7 +485,7 @@ private:
         &instanceGuard,
         &SingleInstanceGuard::openWindowRequested,
         &a,
-        [&themeControl, &historyManager, &regexTemplateRegistry, &appendPeer](
+        [&themeControl, &historyManager, &regexTemplateRegistry, &appendPeer, &loglibLog](
             const QStringList &files, int truncatedCount, SingleInstanceGuard::LaunchFlagsBitmask forwardedFlags
         ) {
             // Fall back from Qt's active window to any existing main window.
@@ -467,7 +532,14 @@ private:
                 return;
             }
             // Empty requests and missing route targets need a fresh window.
-            auto *child = new MainWindow(&themeControl, &historyManager, &regexTemplateRegistry, nullptr);
+            auto *child = new MainWindow(
+                &themeControl,
+                &historyManager,
+                &regexTemplateRegistry,
+                nullptr,
+                MainWindow::ChromeRestore::FromSettings,
+                loglibLog
+            );
             child->setAttribute(Qt::WA_DeleteOnClose);
             child->show();
             child->raise();

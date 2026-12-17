@@ -8,6 +8,8 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/input/file_loading.hpp>
 
+#include <jspdlog/jspdlog.h>
+
 #include <QAtomicInteger>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
@@ -65,12 +67,16 @@ public:
      * @param historyManager Non-owning persistence service; may be null.
      * @param regexTemplateRegistry Non-owning regex-template service; may be null.
      * @param parent Optional Qt owner.
+     * @param logger Diagnostics logger. The session binds its identity to it.
+     * @param id Identity of the session. An invalid value takes the next one.
      */
     explicit LogSession(
         ThemeControl *theme = nullptr,
         SessionHistoryManager *historyManager = nullptr,
         RegexTemplateRegistry *regexTemplateRegistry = nullptr,
-        QObject *parent = nullptr
+        QObject *parent = nullptr,
+        const jspdlog::json_logger &logger = {},
+        SessionInstanceId id = {}
     );
     /**
      * @brief Waits for active watchers and destroys owned models safely.
@@ -1652,6 +1658,14 @@ public:
         return mInstanceId;
     }
 
+    /**
+     * @brief The diagnostics logger for this session's loglib calls, with the session's identity bound.
+     */
+    [[nodiscard]] const jspdlog::json_logger &Logger() const noexcept
+    {
+        return mLogger;
+    }
+
 signals:
     /**
      * @brief Signals that presentation state may have changed.
@@ -1811,5 +1825,6 @@ private:
     DecompressionWatcher *mDecompressionWatcher = nullptr;
     ExportWatcher *mExportWatcher = nullptr;
 
-    SessionInstanceId mInstanceId = SessionInstanceId::Next();
+    SessionInstanceId mInstanceId;
+    jspdlog::json_logger mLogger;
 };
