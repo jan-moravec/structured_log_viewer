@@ -116,6 +116,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/core/ascii_case.hpp
     include/loglib/core/bytes_producer.hpp
     include/loglib/core/compact_log_value.hpp
+    include/loglib/core/diagnostic_fields.hpp
     include/loglib/core/enum_dictionary.hpp
     include/loglib/core/error.hpp
     include/loglib/core/file_line_source.hpp
@@ -214,10 +215,12 @@ target_compile_definitions(loglib PRIVATE "LOGLIB_VERSION_STRING=\"${PROJECT_VER
 
 target_link_libraries(
     loglib
-    # tsl::robin_map appears in core/enum_dictionary.hpp. It is the only third-party type in the supported header set.
-    # Its headers are installed next to loglib so the exported loglib::loglib target can compile that header without a
-    # separate find_package.
-    PUBLIC robin_map
+    # tsl::robin_map appears in core/enum_dictionary.hpp, and jspdlog::json_logger in the options of the input and parse
+    # modules. They are the third-party types in the supported header set. Their headers, and those of spdlog and fmt
+    # that jspdlog needs, are installed next to loglib so the exported loglib::loglib target can compile those headers
+    # without a separate find_package. jspdlog has no export set, so it is linked for the build tree only, and the
+    # package config recreates the usage requirements.
+    PUBLIC robin_map $<BUILD_INTERFACE:jspdlog::jspdlog>
     # $<BUILD_INTERFACE:...> keeps the private libraries off the installed link interface. cmake/LoglibInstall.cmake
     # reattaches the compiled archives as $<LINK_ONLY:...> imported targets. Header-only private libraries are compiled
     # into loglib and are not installed. The repository warning flags stay PRIVATE so that installing or consuming
@@ -225,7 +228,8 @@ target_link_libraries(
     # mio backs the memory mapping of FileLineSource. The public header holds an incomplete Backing type, so mio stays
     # private.
     # date and date-tz back TimeZoneContext and timestamp parsing. No date:: type appears in a supported signature.
-    # simdjson, glaze and fmt are used in implementation files and in internal headers only.
+    # simdjson and glaze are used in implementation files and in internal headers only. So is fmt, directly; public
+    # headers reach it through jspdlog.
     # TBB runs the file parsing pipeline of every format, the parallel filtering, sorting and column encoding, and the
     # chunked writing of exports and session bundles. No
     # public loglib header exposes a TBB type, so the link is private. Widen it to public if a public API ever returns a

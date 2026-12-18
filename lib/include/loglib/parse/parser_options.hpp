@@ -15,6 +15,8 @@
 #include "loglib/core/stop_token.hpp"
 #include "loglib/time/source_time.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <cstddef>
 #include <vector>
 
@@ -79,6 +81,9 @@ struct ParserOptions
      * limit, the extra continuation lines are dropped and reported in one error, and the record is kept.
      */
     std::size_t maxLineBytes = DEFAULT_MAX_LINE_BYTES;
+
+    /** @brief Receives the diagnostics of this parse. The default writes nothing. */
+    jspdlog::json_logger logger;
 };
 
 } // namespace loglib

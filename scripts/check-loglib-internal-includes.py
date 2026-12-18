@@ -4,7 +4,8 @@ lib/src and test/lib may include internals. Supported headers,
 app/, test/app/, cli/, and test/cli/ must not. cli/ and test/cli/
 must also stay Qt-free. Supported headers must stay Qt-free and
 must not include implementation libraries (`mio`, `date`, simdjson,
-glaze, fmt, TBB, PCRE2).
+glaze, fmt, TBB, PCRE2). Of jspdlog and spdlog they may include
+only jspdlog/jspdlog.h, the header of the logger type in the API.
 
 Each loglib header and source file belongs to the module named by its
 directory under lib/include/loglib and lib/src. A file may include headers
@@ -48,6 +49,12 @@ LOGLIB_INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]loglib/([a-z]+)/[^>"]+[>"
 QT_INCLUDE_RE = re.compile(r"^\s*#\s*include\s*<Q(?:t)?[A-Za-z0-9_/]+>", re.M)
 VENDOR_INCLUDE_RE = re.compile(
     r"^\s*#\s*include\s*[<\"](?:mio/|date/|simdjson|glaze/|fmt/|oneapi/|pcre2)[^>\"]*[>\"]",
+    re.M,
+)
+# jspdlog::json_logger is part of the public API, so its core header is the one header of the logging libraries a
+# supported header may include.
+LOGGING_INCLUDE_RE = re.compile(
+    r"^\s*#\s*include\s*[<\"](?!jspdlog/jspdlog\.h[>\"])(?:jspdlog/|spdlog/)[^>\"]*[>\"]",
     re.M,
 )
 
@@ -123,6 +130,8 @@ def main() -> int:
             violations.append(f"{rel(path)}: supported header includes a Qt header")
         if VENDOR_INCLUDE_RE.search(text):
             violations.append(f"{rel(path)}: supported header includes an implementation library")
+        if LOGGING_INCLUDE_RE.search(text):
+            violations.append(f"{rel(path)}: supported header includes a logging header other than jspdlog/jspdlog.h")
 
     violations.extend(module_violations())
 

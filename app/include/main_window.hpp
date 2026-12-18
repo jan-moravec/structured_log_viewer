@@ -23,6 +23,8 @@
 #include "session_operation_controller.hpp"
 #include "workspace_persistence.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <QUuid>
 
 #include <loglib/config/anchor_entry.hpp>
@@ -226,13 +228,17 @@ public:
      * @param chromeRestore Whether to restore `QSettings` chrome in the
      * constructor. Workspace launch uses `Deferred` and applies chrome
      * after tabs exist, before the first `show()`.
+     * @param logger The program's diagnostics logger. The window and its
+     * sessions log their own events with it and give loglib a clone named
+     * loglib. The default writes nothing.
      */
     MainWindow(
         ThemeControl *theme,
         SessionHistoryManager *historyManager,
         RegexTemplateRegistry *regexTemplateRegistry,
         QWidget *parent = nullptr,
-        ChromeRestore chromeRestore = ChromeRestore::FromSettings
+        ChromeRestore chromeRestore = ChromeRestore::FromSettings,
+        jspdlog::json_logger logger = {}
     );
 
     ~MainWindow();
@@ -634,12 +640,17 @@ public:
     void RestoreWindowChrome();
 
     /**
+     * @brief True when the active tab has no source and no rows, so an open reuses it.
+     */
+    [[nodiscard]] bool ActiveTabIsEmpty() const;
+
+    /**
      * @brief Ensures a destructive open targets an empty active tab.
      *
      * A tab with a source or retained rows is preserved by creating and
      * activating a new tab; an already empty tab is reused.
      */
-    void EnsureFreshActiveTab();
+    void EnsureFreshActiveTab(SessionInstanceId newTabId = {});
 
     /**
      * @brief Applies the session close-decision model to @p closing.
@@ -2010,7 +2021,7 @@ private:
      * @param makeActive Whether to activate the new tab.
      * @return The new session identifier, or an invalid identifier if the tab widget is unavailable.
      */
-    SessionInstanceId AddNewTab(bool makeActive = true);
+    SessionInstanceId AddNewTab(bool makeActive = true, SessionInstanceId id = {});
 
     /**
      * @brief Closes a tab and schedules its session and view for deletion.
@@ -3626,6 +3637,11 @@ private:
      * auto-save / Recent Sessions / restore-on-launch are no-ops.
      */
     SessionHistoryManager *mHistoryManager = nullptr;
+
+    /** @brief The program's diagnostics logger, which each hosted session binds its identity to. */
+    jspdlog::json_logger mAppLogger;
+    /** @brief The clone of mAppLogger that loglib calls made before a session exists log through. */
+    jspdlog::json_logger mLogger;
 
     /**
      * @brief Non-owning. Provided by `main()` so `OpenNetworkStream` can

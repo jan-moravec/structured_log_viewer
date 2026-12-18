@@ -13,6 +13,8 @@
 
 #include "loglib/core/stop_token.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <cstddef>
 #include <exception>
 #include <filesystem>
@@ -72,6 +74,9 @@ public:
 
         /** @brief Checked between input chunks. A stop throws OperationCancelled. */
         StopToken stopToken;
+
+        /** @brief Receives the diagnostics of the decompression. The default writes nothing. */
+        jspdlog::json_logger logger;
     };
 
     /** @brief Detects the codec of a file and, if it is compressed, decompresses the whole file into a temporary file.

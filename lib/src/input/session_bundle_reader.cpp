@@ -1,5 +1,6 @@
 #include "loglib/input/internal/session_bundle_reader.hpp"
 
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/core/internal/temp_file.hpp"
@@ -7,6 +8,7 @@
 
 #include <fmt/format.h>
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -31,6 +33,8 @@ OpenedFile OpenSessionBundle(const std::filesystem::path &path, const Decompress
         throw FormatError(fmt::format("Session bundle '{}' is not a zstd file", PathToUtf8(path)));
     }
 
+    const auto log = options.logger.with({field::INPUT, PathToUtf8(path)});
+    const auto started = std::chrono::steady_clock::now();
     auto rows = std::make_shared<TempFile>();
     std::string metadataLine;
     std::optional<SessionBundleMetadata> metadata;
@@ -73,6 +77,15 @@ OpenedFile OpenSessionBundle(const std::filesystem::path &path, const Decompress
         throw FormatError(fmt::format("Session bundle '{}' has no metadata line terminator", PathToUtf8(path)));
     }
     rows->Close();
+    log.debug(
+        {field::CODEC,
+         CodecName(info.codec),
+         field::BYTES,
+         rowBytes,
+         field::ELAPSED_MS,
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started)},
+        "file decompressed"
+    );
 
     OpenedFile opened;
     opened.bundle = std::move(metadata);

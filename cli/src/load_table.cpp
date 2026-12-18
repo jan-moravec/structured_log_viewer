@@ -236,7 +236,9 @@ public:
         std::unique_ptr<loglib::StdinBytesProducer> producer;
         try
         {
-            producer = std::make_unique<loglib::StdinBytesProducer>();
+            loglib::StdinBytesProducer::Options options;
+            options.logger = mRuntime->logger;
+            producer = std::make_unique<loglib::StdinBytesProducer>(std::move(options));
         }
         catch (const std::exception &ex)
         {
@@ -285,8 +287,10 @@ private:
             loglib::OpenedFile opened;
             try
             {
-                opened =
-                    loglib::OpenFileSource(displayPath, loglib::DecompressedFile::Options{.stopToken = mRuntime->stop});
+                opened = loglib::OpenFileSource(
+                    displayPath,
+                    loglib::DecompressedFile::Options{.stopToken = mRuntime->stop, .logger = mRuntime->logger}
+                );
             }
             catch (const loglib::FormatError &ex)
             {
@@ -402,7 +406,7 @@ private:
                 mLoaded.table,
                 std::move(source),
                 format,
-                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop)
+                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop, mRuntime->logger)
             )
         );
     }
@@ -420,7 +424,7 @@ private:
                 producer,
                 std::move(source),
                 format,
-                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop),
+                MakeParserOptions(*mGlobal, *mInput, mLoaded.table, mRuntime->stop, mRuntime->logger),
                 std::move(readAhead)
             )
         );
@@ -582,10 +586,15 @@ std::expected<std::optional<loglib::FormatSpec>, Failure> StreamFormat(
 }
 
 loglib::ParserOptions MakeParserOptions(
-    const GlobalOptions &global, const InputOptions &input, const loglib::LogTable &table, const loglib::StopToken &stop
+    const GlobalOptions &global,
+    const InputOptions &input,
+    const loglib::LogTable &table,
+    const loglib::StopToken &stop,
+    const jspdlog::json_logger &logger
 )
 {
     loglib::ParserOptions parserOptions = loglib::ParserOptionsFor(table, stop);
+    parserOptions.logger = logger;
     parserOptions.threads = global.threads;
     if (input.batchSizeBytes)
     {

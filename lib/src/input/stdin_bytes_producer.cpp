@@ -1,6 +1,7 @@
 #include "loglib/input/stdin_bytes_producer.hpp"
 #include "loglib/input/internal/stdin_bytes_producer_test_access.hpp"
 
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/input/internal/queued_producer_state.hpp"
 
@@ -16,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -187,6 +189,7 @@ class StdinBytesProducerImpl : public QueuedProducerState
 public:
     StdinBytesProducerImpl(NativeHandle handle, StdinBytesProducer::Options options)
         : QueuedProducerState(QueueFullPolicy::WaitForReader, options.maxQueueBytes),
+          mLog(options.logger.with({field::INPUT, "-"})),
           mHandle(handle),
           mReadChunkBytes(options.readChunkBytes)
     {
@@ -205,6 +208,7 @@ public:
         mWakeRead = wakeFds[0];
         mWakeWrite = wakeFds[1];
 #endif
+        mLog.info("reading standard input");
         mWorker = std::thread([this] { WorkerMain(); });
     }
 
@@ -351,7 +355,33 @@ public:
     }
 
 private:
-    void WorkerMain()
+    /** Runs the worker and ends it the same way whether the input ended, was stopped or failed. */
+    void WorkerMain() noexcept
+    {
+        try
+        {
+            ReadUntilEnd();
+        }
+        catch (...)
+        {
+            // An exception that left the thread would end the program. The input ends instead, and the reader sees
+            // the end of the stream.
+            mLog.error(std::current_exception(), "the standard input worker stopped on an exception");
+        }
+
+        mLog.info(
+            {field::BYTES, mReadBytes, field::CANCELLED, mStopRequested.load(std::memory_order_acquire)},
+            "standard input closed"
+        );
+        {
+            const std::scoped_lock lock(mMutex);
+            mWorkerExited.store(true, std::memory_order_release);
+        }
+        mCv.notify_all();
+    }
+
+    /** Reads and queues the input until it ends, fails or a stop is requested. */
+    void ReadUntilEnd()
     {
         std::vector<char> chunk(mReadChunkBytes);
         while (!mStopRequested.load(std::memory_order_acquire))
@@ -391,6 +421,7 @@ private:
                 {
                     continue;
                 }
+                mLog.warn(std::system_error(errno, std::generic_category()), "waiting for standard input failed");
                 break;
             }
             if ((pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0)
@@ -405,6 +436,7 @@ private:
             const long long got = ReadNative(handle, chunk.data(), chunk.size());
             if (got > 0)
             {
+                mReadBytes += static_cast<std::size_t>(got);
                 // Waits while the queue is full. False means Stop was called while waiting.
                 if (!AppendFromWorker(std::string_view(chunk.data(), static_cast<std::size_t>(got))))
                 {
@@ -414,16 +446,17 @@ private:
             }
             // got == 0 is EOF and got == -1 is a hard error. Both are terminal for stdin, and there is nothing to
             // recover.
+            if (got < 0 && !mStopRequested.load(std::memory_order_acquire))
+            {
+                mLog.warn("reading standard input failed");
+            }
             break;
         }
-
-        {
-            const std::scoped_lock lock(mMutex);
-            mWorkerExited.store(true, std::memory_order_release);
-        }
-        mCv.notify_all();
     }
 
+    jspdlog::json_logger mLog;
+    /** The bytes read so far. Worker thread only. */
+    std::size_t mReadBytes = 0;
     /** The input handle. mMutex guards it, so Stop can take it away from the worker. */
     NativeHandle mHandle = INVALID_NATIVE;
 #ifndef _WIN32

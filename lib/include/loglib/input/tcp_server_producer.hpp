@@ -10,6 +10,8 @@
 
 #include "loglib/core/bytes_producer.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -77,6 +79,9 @@ public:
     // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
     struct Options
     {
+        /** @brief Receives the diagnostics of this producer. The default writes nothing. */
+        jspdlog::json_logger logger;
+
         /**
          * @brief The address to listen on: "0.0.0.0" for any IPv4 address, "::" for IPv6 and IPv4, or the address of
          * one interface.

@@ -11,6 +11,8 @@
 
 #include "loglib/core/bytes_producer.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -52,6 +54,9 @@ public:
     // NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers,readability-magic-numbers)
     struct Options
     {
+        /** @brief Receives the diagnostics of this producer. The default writes nothing. */
+        jspdlog::json_logger logger;
+
         /** @brief How often the worker checks the file when the operating system reports nothing. */
         std::chrono::milliseconds pollInterval = std::chrono::milliseconds(250);
 

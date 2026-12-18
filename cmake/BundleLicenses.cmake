@@ -8,8 +8,8 @@
 # install tree.
 #
 # Background: Qt (LGPLv3), TBB / simdjson / OpenSSL (Apache-2.0),
-# fmt / glaze / mio / robin_map / date / utf8proc / efsw (MIT or
-# BSD), Asio / Catch2 (BSL-1.0), and PCRE2 / CLI11 (BSD-3-Clause) all
+# fmt / spdlog / jspdlog / glaze / mio / robin_map / date / utf8proc /
+# efsw (MIT or BSD), Asio / Catch2 (BSL-1.0), and PCRE2 / CLI11 (BSD-3-Clause) all
 # require source attribution in redistributed binary form. lnav
 # (BSD-2-Clause) and logstash-patterns-core (Apache-2.0) aren't
 # linked, but their regex patterns are adapted into
@@ -77,6 +77,8 @@ function(bundle_third_party_licenses target_name)
     # populated inside `block()` scopes.
     set(FETCHED_DEPS
         "fmt:LICENSE:fmt (MIT)"
+        "spdlog:LICENSE:spdlog (MIT)"
+        "jspdlog:LICENSE:jspdlog (MIT)"
         "glaze:LICENSE:glaze (MIT)"
         "date:LICENSE.txt:Howard Hinnant date (MIT)"
         "simdjson:LICENSE:simdjson (Apache-2.0)"

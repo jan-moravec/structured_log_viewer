@@ -33,6 +33,7 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/bytes_producer.hpp>
+#include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/core/enum_dictionary.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -128,6 +129,8 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -531,9 +534,12 @@ FormatSpec DetectFileFormat(const std::filesystem::path &file, const loglib::Reg
  * like times, and the application's display zone as the zone in which timestamps without an offset were written. The
  * table is given the same zone by LogModel, so both agree.
  */
-loglib::ParserOptions MakeParserOptionsFor(const loglib::ColumnLayout &layout, const loglib::TimeZoneContext &timeZone)
+loglib::ParserOptions MakeParserOptionsFor(
+    const loglib::ColumnLayout &layout, const loglib::TimeZoneContext &timeZone, const jspdlog::json_logger &logger
+)
 {
     loglib::ParserOptions options;
+    options.logger = logger;
     options.columns = layout.Columns();
     options.sourceTime.zone = timeZone;
     return options;
@@ -562,12 +568,15 @@ MainWindow::MainWindow(
     SessionHistoryManager *historyManager,
     RegexTemplateRegistry *regexTemplateRegistry,
     QWidget *parent,
-    ChromeRestore chromeRestore
+    ChromeRestore chromeRestore,
+    jspdlog::json_logger logger
 )
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
       mTheme(theme),
       mHistoryManager(historyManager),
+      mAppLogger(std::move(logger)),
+      mLogger(mAppLogger.clone("loglib")),
       mRegexTemplateRegistry(regexTemplateRegistry),
       mOperations(std::make_unique<SessionOperationController>(*this))
 {
@@ -583,7 +592,7 @@ MainWindow::MainWindow(
     setAcceptDrops(true);
 
     // The active session owns the model objects; the shell keeps non-owning aliases.
-    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this);
+    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mAppLogger);
     mSession->Model()->SetTimeZone(mTimeZone);
     // Seed model aliases before constructing the view that supplies widget aliases.
     SetActiveSessionAliases(mSession, /*view=*/nullptr);
@@ -1944,7 +1953,7 @@ LogSessionView *MainWindow::ViewAtTab(int index) const noexcept
     return mTabs[index]->view.data();
 }
 
-SessionInstanceId MainWindow::AddNewTab(bool makeActive)
+SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
 {
     if (mTabWidget == nullptr)
     {
@@ -1956,7 +1965,7 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive)
     // shape as the ctor's initial `mSession` construction. The view
     // is parented to nullptr because `QTabWidget::addTab` reparents
     // it onto the strip's internal stacked widget in one step.
-    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this);
+    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mAppLogger, id);
     session->Model()->SetTimeZone(mTimeZone);
     auto *view = new LogSessionView(session, mTheme);
 
@@ -3291,7 +3300,9 @@ void MainWindow::NewWindow()
     }
 
     // Top-level peer with `WA_DeleteOnClose` so Qt owns lifetime.
-    auto *child = new MainWindow(mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr);
+    auto *child = new MainWindow(
+        mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mAppLogger
+    );
     child->setAttribute(Qt::WA_DeleteOnClose);
     child->show();
     child->raise();
@@ -4685,7 +4696,7 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
     loglib::FileLineSource *fileSourcePtr = fileSource.get();
     QtStreamingLogSink *sink = model->Sink();
 
-    loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone);
+    loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone, origin->Logger());
 
     // Per-file parser detection runs against the effective (possibly
     // decompressed) path so the sniff sees the actual bytes.
@@ -4770,50 +4781,57 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
     // bundle names survive the hop into the worker (see the
     // `file_size` note above).
     const std::filesystem::path input = logapp::QStringToFsPath(originalPath);
+    const bool isSessionBundle = loglib::HasSessionBundleExtension(input);
     // `clang-analyzer-webkit.UncountedLambdaCapturesChecker` is WebKit-specific
     // and misclassifies `QAtomicInteger *` captures -- they are `this` members
     // guarded by `mSession->IsDecompressionInFlight()`. `bugprone-exception-escape` is a
     // false positive on `QtConcurrent::run`, which stores any escaped
     // exception into the returned `QFuture`.
-    // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
-    const bool isSessionBundle = loglib::HasSessionBundleExtension(input);
-    auto future = QtConcurrent::run([input, sharedBytesIn, sharedTotal, stopToken, isSessionBundle]() {
-        // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-        auto progressCb = [sharedBytesIn, sharedTotal](const loglib::DecompressedFile::Progress &p) {
-            // Relaxed: the GUI only needs a recent-enough snapshot.
-            sharedBytesIn->storeRelaxed(static_cast<qint64>(p.bytesIn));
-            sharedTotal->storeRelaxed(static_cast<qint64>(p.totalBytesIn));
-        };
-        LogSession::OpenResult result;
-        try
-        {
-            result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(
-                input, loglib::DecompressedFile::Options{.progress = std::move(progressCb), .stopToken = stopToken}
-            ));
-        }
-        catch (const loglib::OperationCancelled &)
-        {
-            result.cancelled = true;
-        }
-        catch (const loglib::FormatError &e)
-        {
-            // The metadata errors of a bundle do not name the file, and a drop of several files needs to say which
-            // one failed.
-            result.error = isSessionBundle ? "'" + logapp::FsPathToQString(input).toStdString() +
-                                                 "' is not a valid session bundle: " + e.what()
-                                           : std::string(e.what());
-        }
-        catch (const std::exception &e)
-        {
-            result.error = e.what();
-        }
-        catch (...)
-        {
-            // The result is read on the GUI thread, where an escaped exception would end the program.
-            result.error = "Failed to open '" + logapp::FsPathToQString(input).toStdString() + "'";
-        }
-        return result;
-    });
+    // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
+    const auto future =
+        QtConcurrent::run([input, sharedBytesIn, sharedTotal, stopToken, isSessionBundle, logger = origin->Logger()] {
+            // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
+            auto progressCb = [sharedBytesIn, sharedTotal](const loglib::DecompressedFile::Progress &p) {
+                // Relaxed: the GUI only needs a recent-enough snapshot.
+                sharedBytesIn->storeRelaxed(static_cast<qint64>(p.bytesIn));
+                sharedTotal->storeRelaxed(static_cast<qint64>(p.totalBytesIn));
+            };
+            LogSession::OpenResult result;
+            try
+            {
+                result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(
+                    input,
+                    loglib::DecompressedFile::Options{
+                        .progress = std::move(progressCb),
+                        .stopToken = stopToken,
+                        .logger = logger,
+                    }
+                ));
+            }
+            catch (const loglib::OperationCancelled &)
+            {
+                result.cancelled = true;
+            }
+            catch (const loglib::FormatError &e)
+            {
+                // The metadata errors of a bundle do not name the file, and a drop of several files needs to say which
+                // one failed.
+                result.error = isSessionBundle ? "'" + logapp::FsPathToQString(input).toStdString() +
+                                                     "' is not a valid session bundle: " + e.what()
+                                               : std::string(e.what());
+            }
+            catch (const std::exception &e)
+            {
+                result.error = e.what();
+            }
+            catch (...)
+            {
+                // The result is read on the GUI thread, where an escaped exception would end the program.
+                result.error = "Failed to open '" + logapp::FsPathToQString(input).toStdString() + "'";
+            }
+            return result;
+        });
+    // NOLINTEND(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
 
     // Own our own watcher: `LogModel::mStreamingWatcher` asserts
     // its own future is idle before a parse job, so reusing it
@@ -5097,6 +5115,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
 
     if (cancelled)
     {
+        origin->AppLogger().info(
+            {loglib::field::INPUT, origin->DecompressionOriginalPath().toStdString()}, "opening the file cancelled"
+        );
         origin->ClearApplyEmbeddedBundleConfig();
         // User cancels surface as a status-bar toast, not a modal.
         // The queue drain continues so the rest of the batch still
@@ -5117,6 +5138,11 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
 
     if (!errorEntry.isEmpty())
     {
+        origin->AppLogger().warn(
+            std::runtime_error(errorEntry.toStdString()),
+            {loglib::field::INPUT, origin->DecompressionOriginalPath().toStdString()},
+            "opening the file failed"
+        );
         origin->ClearApplyEmbeddedBundleConfig();
         origin->MutablePendingOpenErrors().push_back(errorEntry.toStdString());
         // Clear scratch fields BEFORE draining -- a follow-up
@@ -5478,6 +5504,9 @@ void MainWindow::BeginAsyncExport(
     }
     catch (const std::exception &e)
     {
+        mSession->AppLogger().warn(
+            e, {loglib::field::INPUT, destination.toStdString()}, "opening the export file failed"
+        );
         // Open failed synchronously: tear down and toast.
         mSession->SetExportInFlight(false);
         const QPointer<LogSessionView> originViewToReEnable = LogSessionViewForSession(mSession);
@@ -6007,6 +6036,7 @@ void MainWindow::OnExportFinishedFor(LogSession *origin)
     }
     else if (!errorEntry.isEmpty())
     {
+        origin->AppLogger().warn(std::runtime_error(errorEntry.toStdString()), "exporting failed");
         const QString failureTitle = wasBundle ? tr("Session Bundle Export Failed") : tr("Export Failed");
         ShowParseErrors(failureTitle, {errorEntry.toStdString()}, origin);
         if (originIsActive)
@@ -6275,10 +6305,13 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     std::unique_ptr<loglib::TailingBytesProducer> source;
     try
     {
-        source = std::make_unique<loglib::TailingBytesProducer>(filePath, retention);
+        source = std::make_unique<loglib::TailingBytesProducer>(
+            filePath, retention, loglib::TailingBytesProducer::Options{.logger = mSession->Logger()}
+        );
     }
     catch (const std::exception &e)
     {
+        mSession->AppLogger().warn(e, {loglib::field::INPUT, tailPath.toStdString()}, "opening the tail failed");
         ShowParseErrors(
             tr("Error Opening Log Stream"),
             {std::string("Failed to open '") + tailPath.toStdString() + "' for streaming: " + e.what()}
@@ -6312,7 +6345,7 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     UpdateWindowTitle();
     ApplyDisplayOrder();
 
-    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
+    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
     // The `StreamLineSource` keeps each line so a `LogLine` can resolve
     // its bytes later; the model keeps the producer the worker reads.
@@ -6364,10 +6397,13 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
     std::unique_ptr<loglib::TailingBytesProducer> producer;
     try
     {
-        producer = std::make_unique<loglib::TailingBytesProducer>(filePath, retention);
+        producer = std::make_unique<loglib::TailingBytesProducer>(
+            filePath, retention, loglib::TailingBytesProducer::Options{.logger = origin->Logger()}
+        );
     }
     catch (const std::exception &e)
     {
+        origin->AppLogger().warn(e, {loglib::field::INPUT, primary.toStdString()}, "opening the tail failed");
         ShowParseErrors(
             tr("Error Opening Log Stream"),
             {std::string("Failed to open '") + primary.toStdString() + "' for streaming: " + e.what()},
@@ -6447,7 +6483,7 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
     }
     ApplyDisplayOrder(origin, LogSessionViewForSession(origin));
 
-    loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone);
+    loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone, origin->Logger());
 
     auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
     std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
@@ -6499,13 +6535,18 @@ void MainWindow::OpenStdinStream()
     constexpr auto STDIN_PEEK_TIMEOUT = std::chrono::milliseconds(500);
     std::string peek = loglib::PeekStdin(loglib::PROBE_BYTES_BUDGET, STDIN_PEEK_TIMEOUT);
 
+    // The producer is made before its tab, so the identity of that tab's session is decided here.
+    const SessionInstanceId sessionId = ActiveTabIsEmpty() ? mSession->InstanceId() : SessionInstanceId::Next();
     std::unique_ptr<loglib::StdinBytesProducer> producer;
     try
     {
-        producer = std::make_unique<loglib::StdinBytesProducer>();
+        loglib::StdinBytesProducer::Options opts;
+        opts.logger = mLogger.with({loglib::field::SESSION, sessionId.value()});
+        producer = std::make_unique<loglib::StdinBytesProducer>(std::move(opts));
     }
     catch (const std::exception &e)
     {
+        mAppLogger.warn(e, "opening standard input failed");
         ShowParseErrors(
             tr("Error Opening Standard Input"),
             {tr("Failed to attach to stdin: %1").arg(QString::fromUtf8(e.what())).toStdString()}
@@ -6519,7 +6560,7 @@ void MainWindow::OpenStdinStream()
     // investigation is already open). Only a truly empty active
     // tab is reused. Runs AFTER the peek + producer construction
     // so a producer-create failure does not leave a stray tab.
-    EnsureFreshActiveTab();
+    EnsureFreshActiveTab(sessionId);
 
     OpenStdinStreamFromProducer(std::move(producer), std::move(peek));
 }
@@ -6603,7 +6644,7 @@ void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProduc
     UpdateWindowTitle();
     ApplyDisplayOrder();
 
-    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
+    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
     auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
     // The peeked bytes go first, so the stream is parsed in full (peek + subsequent bytes).
@@ -6634,6 +6675,9 @@ void MainWindow::OpenNetworkStream()
 
 void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std::optional<std::size_t> maxQueueBytes)
 {
+    // The producer is made before its tab, so the identity of that tab's session is decided here.
+    const SessionInstanceId sessionId = ActiveTabIsEmpty() ? mSession->InstanceId() : SessionInstanceId::Next();
+    const jspdlog::json_logger sessionLogger = mLogger.with({loglib::field::SESSION, sessionId.value()});
     std::unique_ptr<loglib::BytesProducer> producer;
     std::string displayName;
     try
@@ -6641,6 +6685,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
         if (cfg.protocol == NetworkStreamDialog::Protocol::Tcp)
         {
             loglib::TcpServerProducer::Options opts;
+            opts.logger = sessionLogger;
             opts.bindAddress = cfg.bindAddress.toStdString();
             opts.port = cfg.port;
             opts.maxConcurrentClients = cfg.maxConcurrentClients;
@@ -6663,6 +6708,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
         else
         {
             loglib::UdpServerProducer::Options opts;
+            opts.logger = sessionLogger;
             opts.bindAddress = cfg.bindAddress.toStdString();
             opts.port = cfg.port;
             if (maxQueueBytes.has_value())
@@ -6676,6 +6722,11 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     }
     catch (const std::exception &e)
     {
+        mAppLogger.warn(
+            e,
+            {loglib::field::LISTEN, cfg.bindAddress.toStdString() + ":" + std::to_string(cfg.port)},
+            "starting the network listener failed"
+        );
         ShowParseErrors(
             tr("Error Opening Network Stream"),
             {std::string("Failed to start network listener on ") + cfg.bindAddress.toStdString() + ":" +
@@ -6689,7 +6740,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     // is reused. This runs AFTER the dialog + producer construction
     // so a bind / TLS failure surfaces without gratuitously
     // spawning a fresh tab.
-    EnsureFreshActiveTab();
+    EnsureFreshActiveTab(sessionId);
 
     // Same rationale as `OpenLogStreamFromPath`: surface and drop
     // the pending queue before AutoSave + reset.
@@ -6788,7 +6839,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     UpdateWindowTitle();
     ApplyDisplayOrder();
 
-    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone);
+    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
     // Network streams have no real filesystem path; the producer's
     // display string serves as the LineSource's opaque identity.
@@ -9020,7 +9071,7 @@ bool MainWindow::PromptSaveDiscardCancel(LogSession *closing)
     return saved;
 }
 
-void MainWindow::EnsureFreshActiveTab()
+bool MainWindow::ActiveTabIsEmpty() const
 {
     // Reuse a blank landing tab when it has no bound
     // source AND zero rows is the fresh / just-cleared state
@@ -9028,11 +9079,15 @@ void MainWindow::EnsureFreshActiveTab()
     // tab behind. We intentionally do NOT gate on
     // `IsFiltersDirty()`: a user who cleared the filters of an
     // empty tab before an open still gets the slot reused.
-    const bool activeTabIsEmpty = (mSession != nullptr) && !mSession->CurrentSource().has_value() &&
-                                  (mModel == nullptr || mModel->rowCount(QModelIndex{}) == 0);
-    if (!activeTabIsEmpty)
+    return (mSession != nullptr) && !mSession->CurrentSource().has_value() &&
+           (mModel == nullptr || mModel->rowCount(QModelIndex{}) == 0);
+}
+
+void MainWindow::EnsureFreshActiveTab(SessionInstanceId newTabId)
+{
+    if (!ActiveTabIsEmpty())
     {
-        AddNewTab(/*makeActive=*/true);
+        AddNewTab(/*makeActive=*/true, newTabId);
     }
 }
 

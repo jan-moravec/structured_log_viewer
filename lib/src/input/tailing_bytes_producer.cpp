@@ -1,5 +1,6 @@
 #include "loglib/input/tailing_bytes_producer.hpp"
 
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/error.hpp"
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/input/internal/file_identity.hpp"
@@ -280,7 +281,10 @@ public:
     void OnWatcherEvent() noexcept;
 
 private:
-    void WorkerMain();
+    /** Runs the worker and ends it the same way whether the tail stopped or failed. */
+    void WorkerMain() noexcept;
+    /** Pre-fills, then follows the file until a stop, and flushes the partial line. */
+    void FollowFile();
     /**
      * Queues the last retention lines of the file before tailing starts. If they do not fit in the scan budget,
      * it queues the complete lines inside the scanned range.
@@ -307,6 +311,7 @@ private:
     std::filesystem::path mPath;
     std::string mFileName; // basename used for filtering watcher events
     std::string mDisplayName;
+    jspdlog::json_logger mLog;
     size_t mRetentionLines;
     TailingBytesProducer::Options mOptions;
 
@@ -380,6 +385,7 @@ TailingBytesProducerImpl::TailingBytesProducerImpl(
     : mPath(CanonicalizeWatchedPath(std::move(path))),
       mFileName(PathToUtf8(mPath.filename())),
       mDisplayName(PathToUtf8(mPath)),
+      mLog(options.logger.with({field::INPUT, mDisplayName})),
       mRetentionLines(std::max<size_t>(retentionLines, 1)),
       mOptions(options),
       mHandle(OpenForTail(mPath))
@@ -423,16 +429,22 @@ TailingBytesProducerImpl::TailingBytesProducerImpl(
             {
                 mWatcher->watch();
             }
-            // Negative WatchID = efsw failure; fall through to polling.
+            else
+            {
+                // efsw reports the failure as an id that is not positive. The worker polls.
+                mLog.warn("file watching failed, polling instead");
+            }
         }
         catch (...)
         {
+            mLog.warn(std::current_exception(), "file watching failed, polling instead");
             // efsw can throw on resource exhaustion, and polling is the graceful fallback.
             mWatcher.reset();
             mWatcherListener.reset();
         }
     }
 
+    mLog.info("tail started");
     mWorker = std::thread([this] { WorkerMain(); });
 }
 
@@ -567,7 +579,26 @@ void TailingBytesProducerImpl::OnWatcherEvent() noexcept
     mCv.notify_all();
 }
 
-void TailingBytesProducerImpl::WorkerMain()
+void TailingBytesProducerImpl::WorkerMain() noexcept
+{
+    try
+    {
+        FollowFile();
+    }
+    catch (...)
+    {
+        // An exception that left the thread would end the program. The tail ends instead, and the reader sees the end
+        // of the stream.
+        mLog.error(std::current_exception(), "the tail worker stopped on an exception");
+    }
+
+    CloseHandle();
+    mLog.info({field::DROPPED_BYTES, mDroppedByteCount.load(std::memory_order_acquire)}, "tail stopped");
+    mWorkerExited.store(true, std::memory_order_release);
+    mCv.notify_all();
+}
+
+void TailingBytesProducerImpl::FollowFile()
 {
     // Pre-fill runs from the prologue of the worker and not from the constructor, so that a backwards newline scan of a
     // multi-gigabyte file never blocks the caller.
@@ -634,10 +665,6 @@ void TailingBytesProducerImpl::WorkerMain()
             mPartialLine.clear();
         }
     }
-
-    CloseHandle();
-    mWorkerExited.store(true, std::memory_order_release);
-    mCv.notify_all();
 }
 
 void TailingBytesProducerImpl::Prefill()
@@ -772,10 +799,15 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         }
         mCv.notify_all();
 
+        mLog.debug("file rotated");
         mRotationCount.fetch_add(1, std::memory_order_acq_rel);
         FireRotationCallbackIfDebounced();
         if (wasWaiting != mWaiting)
         {
+            if (mWaiting)
+            {
+                mLog.info("file missing, waiting for it");
+            }
             FireStatusCallbackIfChanged(mWaiting ? SourceStatus::Waiting : SourceStatus::Running);
         }
         mRotationInProgress = false;
@@ -795,6 +827,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
                 const std::scoped_lock lock(mMutex);
                 mPartialLine.clear();
             }
+            mLog.info("file missing, waiting for it");
             FireStatusCallbackIfChanged(SourceStatus::Waiting);
         }
         return false;
@@ -820,6 +853,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
             mPartialLine.clear();
         }
 
+        mLog.info("file reopened");
         mRotationCount.fetch_add(1, std::memory_order_acq_rel);
         FireRotationCallbackIfDebounced();
         FireStatusCallbackIfChanged(SourceStatus::Running);
@@ -831,6 +865,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
         // The path reappeared while our handle stayed open. That is rare on POSIX and possible on Windows with
         // FILE_SHARE_DELETE.
         mWaiting = false;
+        mLog.info("file reappeared");
         FireStatusCallbackIfChanged(SourceStatus::Running);
     }
 
@@ -850,6 +885,7 @@ bool TailingBytesProducerImpl::DetectAndRecoverRotation()
             mPartialLine.clear();
         }
 
+        mLog.debug("file truncated");
         mRotationCount.fetch_add(1, std::memory_order_acq_rel);
         FireRotationCallbackIfDebounced();
         mRotationInProgress = false;

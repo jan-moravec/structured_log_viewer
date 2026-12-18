@@ -1,16 +1,20 @@
 #include "loglib/parse/parse.hpp"
 
 #include "loglib/core/bytes_producer.hpp"
+#include "loglib/core/diagnostic_fields.hpp"
 #include "loglib/core/file_line_source.hpp"
+#include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/core/stop_token.hpp"
 #include "loglib/core/stream_line_source.hpp"
 #include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/internal/format_parsers.hpp"
+#include "loglib/parse/internal/static_parser_pipeline.hpp"
 #include "loglib/parse/parse_sink.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,8 +25,127 @@
 namespace loglib
 {
 
+/**
+ * Gives a format its name in a log field. It is a member of loglib and not of the anonymous namespace, because jspdlog
+ * finds it by argument-dependent lookup.
+ */
+// NOLINTNEXTLINE(misc-use-anonymous-namespace,readability-identifier-naming)
+static std::string_view format_as(LogFormat format) noexcept
+{
+    switch (format)
+    {
+    case LogFormat::Json:
+        return "json";
+    case LogFormat::Logfmt:
+        return "logfmt";
+    case LogFormat::Csv:
+        return "csv";
+    case LogFormat::Regex:
+        return "regex";
+    }
+    return "unknown";
+}
+
 namespace
 {
+
+/** Passes a parse on to the caller's sink and counts what goes by, for the line that ends the parse. */
+class CountingSink final : public ParseSink
+{
+public:
+    explicit CountingSink(ParseSink &inner) noexcept
+        : mInner(inner)
+    {
+    }
+
+    KeyIndex &Keys() override
+    {
+        return mInner.Keys();
+    }
+
+    void OnBatch(RowBatch batch) override
+    {
+        mRows += batch.lines.size();
+        mErrors += batch.errors.size();
+        mInner.OnBatch(std::move(batch));
+    }
+
+    void OnFinished(bool cancelled) override
+    {
+        mCancelled = cancelled;
+        mInner.OnFinished(cancelled);
+    }
+
+    [[nodiscard]] std::uint64_t Rows() const noexcept
+    {
+        return mRows;
+    }
+
+    [[nodiscard]] std::uint64_t Errors() const noexcept
+    {
+        return mErrors;
+    }
+
+    [[nodiscard]] bool Cancelled() const noexcept
+    {
+        return mCancelled;
+    }
+
+private:
+    ParseSink &mInner; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+    std::uint64_t mRows = 0;
+    std::uint64_t mErrors = 0;
+    bool mCancelled = false;
+};
+
+void RunFileParser(FileLineSource &source, const FormatSpec &format, ParseSink &sink, const ParserOptions &options)
+{
+    switch (format.format)
+    {
+    case LogFormat::Json:
+        internal::ParseJsonFile(source, sink, options);
+        return;
+    case LogFormat::Logfmt:
+        internal::ParseLogfmtFile(source, sink, options, format.continuation);
+        return;
+    case LogFormat::Csv:
+        internal::ParseCsvFile(source, sink, options);
+        return;
+    case LogFormat::Regex:
+        internal::ParseRegexFile(source, sink, options, format.regex, format.continuation);
+        return;
+    }
+    internal::ParseJsonFile(source, sink, options);
+}
+
+void RunStreamParser(
+    BytesProducer &producer,
+    StreamLineSource &source,
+    const FormatSpec &format,
+    ParseSink &sink,
+    const ParserOptions &options,
+    std::string readAhead
+)
+{
+    switch (format.format)
+    {
+    case LogFormat::Json:
+        internal::ParseJsonStream(producer, source, sink, options, std::move(readAhead));
+        return;
+    case LogFormat::Logfmt:
+        internal::ParseLogfmtStream(producer, source, sink, options, std::move(readAhead), format.continuation);
+        return;
+    case LogFormat::Csv:
+        internal::ParseCsvStream(producer, source, sink, options, std::move(readAhead));
+        return;
+    case LogFormat::Regex:
+        internal::ParseRegexStream(
+            producer, source, sink, options, std::move(readAhead), format.regex, format.continuation
+        );
+        return;
+    }
+    internal::ParseJsonStream(producer, source, sink, options, std::move(readAhead));
+}
 
 /**
  * The size of one peek chunk. It is small enough to keep the memory footprint tight while the probe budget drains, and
@@ -105,22 +228,32 @@ std::string DrainPeek(
 
 void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink, const ParserOptions &options)
 {
-    switch (format.format)
-    {
-    case LogFormat::Json:
-        internal::ParseJsonFile(source, sink, options);
-        return;
-    case LogFormat::Logfmt:
-        internal::ParseLogfmtFile(source, sink, options, format.continuation);
-        return;
-    case LogFormat::Csv:
-        internal::ParseCsvFile(source, sink, options);
-        return;
-    case LogFormat::Regex:
-        internal::ParseRegexFile(source, sink, options, format.regex, format.continuation);
-        return;
-    }
-    internal::ParseJsonFile(source, sink, options);
+    const auto log = options.logger.with({field::INPUT, internal::PathToUtf8(source.Path())});
+    log.debug(
+        {field::FORMAT,
+         format.format,
+         field::THREADS,
+         internal::ResolvePipelineSettings(options).effectiveThreads,
+         field::BYTES,
+         source.StableBytes().size()},
+        "file parse started"
+    );
+    const auto started = std::chrono::steady_clock::now();
+
+    CountingSink counted(sink);
+    RunFileParser(source, format, counted, options);
+
+    log.info(
+        {field::ROWS,
+         counted.Rows(),
+         field::ERRORS,
+         counted.Errors(),
+         field::ELAPSED_MS,
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started),
+         field::CANCELLED,
+         counted.Cancelled()},
+        "file parse finished"
+    );
 }
 
 void ParseStream(
@@ -132,24 +265,24 @@ void ParseStream(
     std::string readAhead
 )
 {
-    switch (format.format)
-    {
-    case LogFormat::Json:
-        internal::ParseJsonStream(producer, source, sink, options, std::move(readAhead));
-        return;
-    case LogFormat::Logfmt:
-        internal::ParseLogfmtStream(producer, source, sink, options, std::move(readAhead), format.continuation);
-        return;
-    case LogFormat::Csv:
-        internal::ParseCsvStream(producer, source, sink, options, std::move(readAhead));
-        return;
-    case LogFormat::Regex:
-        internal::ParseRegexStream(
-            producer, source, sink, options, std::move(readAhead), format.regex, format.continuation
-        );
-        return;
-    }
-    internal::ParseJsonStream(producer, source, sink, options, std::move(readAhead));
+    const auto log = options.logger.with({field::INPUT, producer.DisplayName()});
+    log.info({field::FORMAT, format.format}, "stream parse started");
+    const auto started = std::chrono::steady_clock::now();
+
+    CountingSink counted(sink);
+    RunStreamParser(producer, source, format, counted, options, std::move(readAhead));
+
+    log.info(
+        {field::ROWS,
+         counted.Rows(),
+         field::ERRORS,
+         counted.Errors(),
+         field::ELAPSED_MS,
+         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started),
+         field::CANCELLED,
+         counted.Cancelled()},
+        "stream parse finished"
+    );
 }
 
 FormatSpec DetectAndParseStream(
@@ -170,8 +303,17 @@ FormatSpec DetectAndParseStream(
 
     // Stop, timeout or the end of the stream may leave no bytes to detect. JSON then runs, so the sink still gets its
     // usual calls.
-    FormatSpec detected =
-        sample.empty() ? FormatSpec{} : DetectFormat(sample, detection.templates).value_or(FormatSpec{});
+    const std::optional<FormatSpec> found = sample.empty() ? std::nullopt : DetectFormat(sample, detection.templates);
+    FormatSpec detected = found.value_or(FormatSpec{});
+    const auto log = options.logger.with({field::INPUT, producer.DisplayName()});
+    if (found.has_value())
+    {
+        log.debug({field::FORMAT, detected.format, field::BYTES, sample.size()}, "stream format detected");
+    }
+    else
+    {
+        log.info({field::BYTES, sample.size()}, "stream format not detected, parsing as JSON");
+    }
     if (detection.onDetected)
     {
         detection.onDetected(detected);

@@ -10,7 +10,7 @@ From a tree already configured and built with a CMake preset:
 cmake --install build/release --prefix <prefix> --component loglib
 ```
 
-`--component loglib` stages the static archive, supported headers, bundled `tsl/robin_map.h`, private link archives, and the CMake package. It does not install the GUI. Headers in `internal/` folders are not installed.
+`--component loglib` stages the static archive, supported headers, bundled `tsl/robin_map.h`, the headers of jspdlog, spdlog and fmt, private link archives, and the CMake package. It does not install the GUI. Headers in `internal/` folders are not installed.
 
 ## Consume
 
@@ -23,7 +23,7 @@ add_executable(example main.cpp)
 target_link_libraries(example PRIVATE loglib::loglib)
 ```
 
-Configure with `-DCMAKE_PREFIX_PATH=<prefix>`. Do not add `lib/include` or name loglib's third-party packages (`fmt`, TBB, simdjson, PCRE2, …) in the consumer `CMakeLists.txt`.
+Configure with `-DCMAKE_PREFIX_PATH=<prefix>`. Do not add `lib/include` or name loglib's third-party packages (`fmt`, spdlog, TBB, simdjson, PCRE2, …) in the consumer `CMakeLists.txt`. The public headers include jspdlog, which needs spdlog and fmt, and `loglib::loglib` brings the include paths and definitions of all three.
 
 `loglib` is a static library. Private compiled archives are linked automatically as `$<LINK_ONLY:>` imported targets so vendor types stay out of the public compile interface. Header-only private dependencies (mio, glaze, asio, Howard Hinnant `date`) are compiled into the archive and are not installed. When TLS was enabled at build time, the package calls `find_dependency(OpenSSL)`; the consumer still does not name OpenSSL.
 
@@ -62,7 +62,7 @@ Rules that `scripts/check-loglib-internal-includes.py` enforces in pre-commit an
 
 - A file includes only its own module and the modules it may depend on. `input` may use `core`, `config`, `time`, `parse` and `table`; `output` may use `core`, `config`, `time` and `table`; `table` does not use `parse`.
 - Headers in `internal/` folders are for `lib/src` and `test/lib` only. The application and the command line tool must not include them.
-- Public headers do not include Qt or implementation libraries such as simdjson, glaze, fmt, PCRE2 or TBB.
+- Public headers do not include Qt or implementation libraries such as simdjson, glaze, fmt, spdlog, PCRE2 or TBB. The one exception is `<jspdlog/jspdlog.h>`: a caller passes its own logger in, so the logger type is part of the API (see [Diagnostics](#diagnostics)).
 
 ## Walkthrough: from a line to an exported row
 
@@ -117,6 +117,8 @@ The library keeps little state outside the objects that use it. What remains is 
 
 A TBB pipeline for a static file runs in its own task arena with the thread count of that parse, so it does not limit other TBB users in the process.
 
+Logging adds no process-wide state. loglib has no global logger and does not use the spdlog registry or its default logger.
+
 ## Errors
 
 The rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), section Error handling. Parsing user data never throws: a bad line becomes a parse error in the result. Validating user input, such as a query text, returns `std::expected`. A failed resource throws a subclass of `loglib::Error` from `core/error.hpp`: `IoError` for a file, pipe or socket operation, `FormatError` for a saved file whose content is invalid, and `LimitError` for a size limit or a full capacity. `IoError::Code()` returns the system error code when the failure has one, for example when a socket cannot be bound or a tailed file cannot be opened. `OperationCancelled` and `BrokenPipe` are not `Error` subclasses, so a handler for `Error` does not swallow a cancel or a closed pipe. A programming error, such as writing to a finished export sink, is an assertion.
@@ -132,6 +134,26 @@ The rules are in [CONTRIBUTING.md](../CONTRIBUTING.md), section Error handling. 
 | query   | Nothing. `ParseQuery` returns `std::expected`.                                                                                                                                                                                                                                               |
 | output  | `IoError` and `LimitError` while writing files and bundles, `IoError` and `BrokenPipe` from export sinks, `OperationCancelled` from exports and bundle writes, `std::invalid_argument` for an export format outside the enumeration.                                                         |
 | support | `FormatError` for a theme whose JSON is invalid.                                                                                                                                                                                                                                             |
+
+## Diagnostics
+
+loglib writes nothing unless the caller gives it a `jspdlog::json_logger`. A default-constructed logger is null and drops everything.
+
+- **Where to pass it.** `ParserOptions`, `LoadOptions`, `DecompressedFile::Options` and the `Options` of the four producers each have a `logger` member. `LoadFile` passes its logger on to the decompression and the parse.
+- **Name and level.** loglib logs through the logger as it is, so the caller chooses both. The desktop program and `slp` pass a clone named `loglib`.
+- **Context.** Each component binds its own context once: `input` for a file, a stream or a tail, `listen` for a network producer, and `peer` for one TCP client. A caller can bind fields of its own before passing the logger, such as a session id, but must not bind a key that loglib binds, or the key appears twice in a line.
+- **Keys.** Every key loglib writes is a constant in `core/diagnostic_fields.hpp`.
+- **Call site.** Turn on `source.enabled` in the `jspdlog::json_options` of the logger to get the file, line and function of each line.
+- **Levels.** `error` is a failure that loglib cannot report to the caller, such as an exception on a worker thread. `warn` is something that works worse than it should, such as a tail that fell back to polling or a failed TLS handshake. `info` is the start or end of a piece of work. `debug` is detail within one. An exception that is thrown to the caller is not logged.
+- **Volume.** Nothing is logged per line or per batch.
+
+```cpp
+// native() because spdlog takes a wide file name on Windows.
+auto log = jspdlog::make_file_logger("loglib", std::filesystem::path("diagnostics.log").native());
+loglib::LoadOptions options;
+options.logger = log.with({"job", jobId});
+auto result = loglib::LoadFile(path, std::move(options));
+```
 
 ## Saved files
 

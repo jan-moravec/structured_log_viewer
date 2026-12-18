@@ -104,6 +104,7 @@ add_executable(
     "src/test_time_input.cpp"
     "src/test_version.cpp"
     "src/test_worker_threads.cpp"
+    "src/logging_test.cpp"
 )
 
 # The TLS test programmatically generates a self-signed cert via

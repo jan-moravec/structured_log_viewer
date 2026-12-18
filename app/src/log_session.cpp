@@ -14,6 +14,7 @@
 #include "theme_control.hpp"
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/core/log_value.hpp>
 
 #include <QAbstractItemModel>
@@ -47,7 +48,9 @@ LogSession::LogSession(
     ThemeControl *theme,
     SessionHistoryManager *historyManager,
     RegexTemplateRegistry *regexTemplateRegistry,
-    QObject *parent
+    QObject *parent,
+    const jspdlog::json_logger &logger,
+    SessionInstanceId id
 )
     : QObject(parent),
       mTheme(theme),
@@ -60,6 +63,11 @@ LogSession::LogSession(
       mRowOrderProxyModel(new RowOrderProxyModel(this)),
       mSortFilterProxyModel(new LogFilterModel(this))
 {
+    mInstanceId = id.isValid() ? id : SessionInstanceId::Next();
+    mAppLogger = logger.with({loglib::field::SESSION, mInstanceId.value()});
+    // The clone keeps the session field, so loglib's lines and the program's own lines of one session match.
+    mLogger = mAppLogger.clone("loglib");
+    mModel->SetLogger(mAppLogger);
     mRowOrderProxyModel->setSourceModel(mModel);
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
     mSortFilterProxyModel->SetLogModel(mModel);

@@ -26,6 +26,8 @@
 #include "loglib/table/log_table.hpp"
 #include "loglib/time/time_zone_context.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -91,6 +93,9 @@ struct LoadOptions
 
     /** @brief The regex templates format detection tries. The built-in templates by default. */
     RegexTemplateCatalog regexTemplates = RegexTemplateCatalog::Builtin();
+
+    /** @brief Receives the diagnostics of opening and parsing the file. The default writes nothing. */
+    jspdlog::json_logger logger;
 };
 
 /** @brief A loaded table with what the load found. */

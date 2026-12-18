@@ -11,6 +11,8 @@
 
 #include "loglib/core/bytes_producer.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -52,6 +54,9 @@ public:
     /** @brief Settings, mostly for tests. */
     struct Options
     {
+        /** @brief Receives the diagnostics of this producer. The default writes nothing. */
+        jspdlog::json_logger logger;
+
         /** @brief How many bytes one read takes. */
         std::size_t readChunkBytes = DEFAULT_READ_CHUNK_BYTES;
 

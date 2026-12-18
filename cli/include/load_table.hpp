@@ -4,6 +4,8 @@
 #include "diagnostics.hpp"
 #include "options.hpp"
 
+#include <jspdlog/jspdlog.h>
+
 #include <loglib/config/format_spec.hpp>
 #include <loglib/config/session_view.hpp>
 #include <loglib/core/row_batch.hpp>
@@ -96,7 +98,11 @@ struct LoadedTable
  * @param stop Token the parser polls between batches.
  */
 [[nodiscard]] loglib::ParserOptions MakeParserOptions(
-    const GlobalOptions &global, const InputOptions &input, const loglib::LogTable &table, const loglib::StopToken &stop
+    const GlobalOptions &global,
+    const InputOptions &input,
+    const loglib::LogTable &table,
+    const loglib::StopToken &stop,
+    const jspdlog::json_logger &logger
 );
 
 } // namespace slp
