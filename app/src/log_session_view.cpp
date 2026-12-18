@@ -446,12 +446,12 @@ void LogSessionView::GotoParseErrorLines(const QString &source, quint64 firstLin
     }
 
     // Line numbers restart in every file, so the row must come from the error's own source.
-    const loglib::LogData &data = model->Table().Data();
+    const loglib::LogData &logData = model->Table().Data();
     std::vector<const loglib::LineSource *> sources;
     if (!source.isEmpty())
     {
         const std::filesystem::path sourcePath = logapp::QStringToFsPath(source);
-        for (const auto &candidate : data.Sources())
+        for (const auto &candidate : logData.Sources())
         {
             if (candidate != nullptr && candidate->Path() == sourcePath)
             {
@@ -463,7 +463,7 @@ void LogSessionView::GotoParseErrorLines(const QString &source, quint64 firstLin
     // A line that did not parse has no row, so the jump goes to the first row at or after the error. Rows of one source
     // are in line order. Error lines count from 1 and row line ids from 0.
     int sourceRow = -1;
-    const std::span<const loglib::LogLine> lines = data.Lines();
+    const std::span<const loglib::LogLine> lines = logData.Lines();
     for (std::size_t i = 0; i < lines.size(); ++i)
     {
         if (!source.isEmpty() && std::ranges::find(sources, lines[i].Source()) == sources.end())
