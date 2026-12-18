@@ -353,7 +353,7 @@ loglib::StopToken LogModel::BeginStreaming(
     QtStreamingLogSink *sinkForWorker = mSink;
     auto callable = std::move(parseCallable);
     const QFuture<void> future =
-        QtConcurrent::run([sinkForWorker, stopToken, log = mLog, callable = std::move(callable)]() {
+        QtConcurrent::run([sinkForWorker, stopToken, log = mLog, callable = std::move(callable)] {
             RunParserWorkerWithBoundary(sinkForWorker, log, [&] { callable(stopToken); });
         });
 
@@ -386,7 +386,7 @@ loglib::StopToken LogModel::AppendStreaming(
     QtStreamingLogSink *sinkForWorker = mSink;
     auto callable = std::move(parseCallable);
     const QFuture<void> future =
-        QtConcurrent::run([sinkForWorker, stopToken, log = mLog, callable = std::move(callable)]() {
+        QtConcurrent::run([sinkForWorker, stopToken, log = mLog, callable = std::move(callable)] {
             RunParserWorkerWithBoundary(sinkForWorker, log, [&] { callable(stopToken); });
         });
 
