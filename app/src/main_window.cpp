@@ -129,6 +129,8 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <stdexcept>
+#include <string>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -573,7 +575,8 @@ MainWindow::MainWindow(
       ui(new Ui::MainWindow),
       mTheme(theme),
       mHistoryManager(historyManager),
-      mLogger(std::move(logger)),
+      mAppLogger(std::move(logger)),
+      mLogger(mAppLogger.clone("loglib")),
       mRegexTemplateRegistry(regexTemplateRegistry),
       mOperations(std::make_unique<SessionOperationController>(*this))
 {
@@ -589,7 +592,7 @@ MainWindow::MainWindow(
     setAcceptDrops(true);
 
     // The active session owns the model objects; the shell keeps non-owning aliases.
-    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLogger);
+    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mAppLogger);
     mSession->Model()->SetTimeZone(mTimeZone);
     // Seed model aliases before constructing the view that supplies widget aliases.
     SetActiveSessionAliases(mSession, /*view=*/nullptr);
@@ -1962,7 +1965,7 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
     // shape as the ctor's initial `mSession` construction. The view
     // is parented to nullptr because `QTabWidget::addTab` reparents
     // it onto the strip's internal stacked widget in one step.
-    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLogger, id);
+    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mAppLogger, id);
     session->Model()->SetTimeZone(mTimeZone);
     auto *view = new LogSessionView(session, mTheme);
 
@@ -3297,8 +3300,9 @@ void MainWindow::NewWindow()
     }
 
     // Top-level peer with `WA_DeleteOnClose` so Qt owns lifetime.
-    auto *child =
-        new MainWindow(mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mLogger);
+    auto *child = new MainWindow(
+        mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mAppLogger
+    );
     child->setAttribute(Qt::WA_DeleteOnClose);
     child->show();
     child->raise();
@@ -5111,6 +5115,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
 
     if (cancelled)
     {
+        origin->AppLogger().info(
+            {loglib::field::INPUT, origin->DecompressionOriginalPath().toStdString()}, "opening the file cancelled"
+        );
         origin->ClearApplyEmbeddedBundleConfig();
         // User cancels surface as a status-bar toast, not a modal.
         // The queue drain continues so the rest of the batch still
@@ -5131,6 +5138,11 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
 
     if (!errorEntry.isEmpty())
     {
+        origin->AppLogger().warn(
+            std::runtime_error(errorEntry.toStdString()),
+            {loglib::field::INPUT, origin->DecompressionOriginalPath().toStdString()},
+            "opening the file failed"
+        );
         origin->ClearApplyEmbeddedBundleConfig();
         origin->MutablePendingOpenErrors().push_back(errorEntry.toStdString());
         // Clear scratch fields BEFORE draining -- a follow-up
@@ -5492,6 +5504,9 @@ void MainWindow::BeginAsyncExport(
     }
     catch (const std::exception &e)
     {
+        mSession->AppLogger().warn(
+            e, {loglib::field::INPUT, destination.toStdString()}, "opening the export file failed"
+        );
         // Open failed synchronously: tear down and toast.
         mSession->SetExportInFlight(false);
         const QPointer<LogSessionView> originViewToReEnable = LogSessionViewForSession(mSession);
@@ -6021,6 +6036,7 @@ void MainWindow::OnExportFinishedFor(LogSession *origin)
     }
     else if (!errorEntry.isEmpty())
     {
+        origin->AppLogger().warn(std::runtime_error(errorEntry.toStdString()), "exporting failed");
         const QString failureTitle = wasBundle ? tr("Session Bundle Export Failed") : tr("Export Failed");
         ShowParseErrors(failureTitle, {errorEntry.toStdString()}, origin);
         if (originIsActive)
@@ -6295,6 +6311,7 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     }
     catch (const std::exception &e)
     {
+        mSession->AppLogger().warn(e, {loglib::field::INPUT, tailPath.toStdString()}, "opening the tail failed");
         ShowParseErrors(
             tr("Error Opening Log Stream"),
             {std::string("Failed to open '") + tailPath.toStdString() + "' for streaming: " + e.what()}
@@ -6386,6 +6403,7 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
     }
     catch (const std::exception &e)
     {
+        origin->AppLogger().warn(e, {loglib::field::INPUT, primary.toStdString()}, "opening the tail failed");
         ShowParseErrors(
             tr("Error Opening Log Stream"),
             {std::string("Failed to open '") + primary.toStdString() + "' for streaming: " + e.what()},
@@ -6528,6 +6546,7 @@ void MainWindow::OpenStdinStream()
     }
     catch (const std::exception &e)
     {
+        mAppLogger.warn(e, "opening standard input failed");
         ShowParseErrors(
             tr("Error Opening Standard Input"),
             {tr("Failed to attach to stdin: %1").arg(QString::fromUtf8(e.what())).toStdString()}
@@ -6703,6 +6722,11 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     }
     catch (const std::exception &e)
     {
+        mAppLogger.warn(
+            e,
+            {loglib::field::LISTEN, cfg.bindAddress.toStdString() + ":" + std::to_string(cfg.port)},
+            "starting the network listener failed"
+        );
         ShowParseErrors(
             tr("Error Opening Network Stream"),
             {std::string("Failed to start network listener on ") + cfg.bindAddress.toStdString() + ":" +

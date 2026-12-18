@@ -228,8 +228,9 @@ public:
      * @param chromeRestore Whether to restore `QSettings` chrome in the
      * constructor. Workspace launch uses `Deferred` and applies chrome
      * after tabs exist, before the first `show()`.
-     * @param logger Diagnostics logger for the loglib calls of this window's
-     * sessions. The default writes nothing.
+     * @param logger The program's diagnostics logger. The window and its
+     * sessions log their own events with it and give loglib a clone named
+     * loglib. The default writes nothing.
      */
     MainWindow(
         ThemeControl *theme,
@@ -3637,7 +3638,9 @@ private:
      */
     SessionHistoryManager *mHistoryManager = nullptr;
 
-    /** @brief Diagnostics logger that each hosted session binds its identity to. */
+    /** @brief The program's diagnostics logger, which each hosted session binds its identity to. */
+    jspdlog::json_logger mAppLogger;
+    /** @brief The clone of mAppLogger that loglib calls made before a session exists log through. */
     jspdlog::json_logger mLogger;
 
     /**

@@ -60,14 +60,16 @@ public:
     return log.with({loglib::field::COMMAND, slp::CommandName(options.command)});
 }
 
-/** @brief Runs `slp` and maps every failure to an exit code. */
-[[nodiscard]] int RunSlp(int argc, char **argv)
+/**
+ * Runs the command and maps every failure to an exit code. The logger is set once the log file is open, so the caller
+ * can log how the command ended.
+ */
+[[nodiscard]] int RunCommand(int argc, char **argv, jspdlog::json_logger &logger)
 {
     slp::PrepareStandardStreams();
     const ConsoleRestore restoreConsole;
     loglib::StopSource stop;
     slp::InstallSignalHandlers(stop);
-    jspdlog::json_logger logger;
 
     try
     {
@@ -124,9 +126,7 @@ public:
             .timeZone = zone.context,
             .logger = logger.clone("loglib"),
         };
-        const int exitCode = slp::Execute(*parsed, runtime);
-        logger.info({loglib::field::EXIT_CODE, exitCode}, "command finished");
-        return exitCode;
+        return slp::Execute(*parsed, runtime);
     }
     catch (const loglib::BrokenPipe &)
     {
@@ -146,9 +146,19 @@ public:
     }
     catch (...)
     {
+        logger.error(std::current_exception(), "command failed on an internal error");
         slp::WriteError({}, "internal error: an unexpected exception was thrown");
         return Exit(slp::ExitCode::Internal);
     }
+}
+
+/** Runs slp and logs how the command ended, also when it was cancelled or failed. */
+[[nodiscard]] int RunSlp(int argc, char **argv)
+{
+    jspdlog::json_logger logger;
+    const int exitCode = RunCommand(argc, argv, logger);
+    logger.info({loglib::field::EXIT_CODE, exitCode}, "command finished");
+    return exitCode;
 }
 
 /** @brief Runs `slp` and reports a failure of the error reporting itself. */

@@ -67,7 +67,8 @@ public:
      * @param historyManager Non-owning persistence service; may be null.
      * @param regexTemplateRegistry Non-owning regex-template service; may be null.
      * @param parent Optional Qt owner.
-     * @param logger Diagnostics logger. The session binds its identity to it.
+     * @param logger The program's diagnostics logger. The session binds its identity to it and gives loglib a clone
+     * named loglib.
      * @param id Identity of the session. An invalid value takes the next one.
      */
     explicit LogSession(
@@ -1666,6 +1667,14 @@ public:
         return mLogger;
     }
 
+    /**
+     * @brief The program's own diagnostics logger for this session, with the session's identity bound.
+     */
+    [[nodiscard]] const jspdlog::json_logger &AppLogger() const noexcept
+    {
+        return mAppLogger;
+    }
+
 signals:
     /**
      * @brief Signals that presentation state may have changed.
@@ -1826,5 +1835,6 @@ private:
     ExportWatcher *mExportWatcher = nullptr;
 
     SessionInstanceId mInstanceId;
+    jspdlog::json_logger mAppLogger;
     jspdlog::json_logger mLogger;
 };

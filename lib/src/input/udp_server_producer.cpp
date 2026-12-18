@@ -169,6 +169,7 @@ void UdpServerProducerImpl::Stop() noexcept
     {
         // asio::post can theoretically throw on allocator failure. A hard stop is the safety net, so that the producer
         // always ends.
+        mLog.error(std::current_exception(), "posting the stop failed, stopping hard");
         mIoContext.stop();
     }
     WakeWaiters();
@@ -217,6 +218,7 @@ void UdpServerProducerImpl::StartReceive()
                 // stream.
                 if (ec != asio::error::operation_aborted)
                 {
+                    mLog.debug(std::system_error(ec), "receiving a datagram failed");
                     StartReceive();
                 }
                 return;

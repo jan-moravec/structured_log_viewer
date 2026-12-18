@@ -98,6 +98,28 @@ TEST_CASE("slp --log-level debug adds the debug lines", "[cli][e2e][logging]")
     CHECK_FALSE(LineWith(ReadAll(log), "\"file parse started\"").empty());
 }
 
+TEST_CASE("slp logs how a failing command ended", "[cli][e2e][logging]")
+{
+    const std::filesystem::path log = ScratchRoot() / "diagnostics-failure.log";
+    std::filesystem::remove(log);
+    const auto result = RunSlp({
+        "query",
+        "--tz",
+        "UTC",
+        "--template-dir",
+        EmptyTemplates(),
+        "--log-file",
+        log.string(),
+        (ScratchRoot() / "no-such-file.jsonl").string(),
+    });
+    INFO("stderr:\n" << result.err);
+    REQUIRE(result.exitCode != 0);
+
+    const std::string finished = LineWith(ReadAll(log), "\"command finished\"");
+    REQUIRE_FALSE(finished.empty());
+    CHECK(finished.contains(R"("exit_code":)" + std::to_string(result.exitCode)));
+}
+
 TEST_CASE("slp --log-level without --log-file is a usage error", "[cli][e2e][logging]")
 {
     const auto result = RunSlp({"query", "--log-level", "debug", TwoLines()});

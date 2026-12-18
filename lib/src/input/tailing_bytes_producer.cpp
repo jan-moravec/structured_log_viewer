@@ -281,7 +281,10 @@ public:
     void OnWatcherEvent() noexcept;
 
 private:
-    void WorkerMain();
+    /** Runs the worker and ends it the same way whether the tail stopped or failed. */
+    void WorkerMain() noexcept;
+    /** Pre-fills, then follows the file until a stop, and flushes the partial line. */
+    void FollowFile();
     /**
      * Queues the last retention lines of the file before tailing starts. If they do not fit in the scan budget,
      * it queues the complete lines inside the scanned range.
@@ -576,7 +579,26 @@ void TailingBytesProducerImpl::OnWatcherEvent() noexcept
     mCv.notify_all();
 }
 
-void TailingBytesProducerImpl::WorkerMain()
+void TailingBytesProducerImpl::WorkerMain() noexcept
+{
+    try
+    {
+        FollowFile();
+    }
+    catch (...)
+    {
+        // An exception that left the thread would end the program. The tail ends instead, and the reader sees the end
+        // of the stream.
+        mLog.error(std::current_exception(), "the tail worker stopped on an exception");
+    }
+
+    CloseHandle();
+    mLog.info({field::DROPPED_BYTES, mDroppedByteCount.load(std::memory_order_acquire)}, "tail stopped");
+    mWorkerExited.store(true, std::memory_order_release);
+    mCv.notify_all();
+}
+
+void TailingBytesProducerImpl::FollowFile()
 {
     // Pre-fill runs from the prologue of the worker and not from the constructor, so that a backwards newline scan of a
     // multi-gigabyte file never blocks the caller.
@@ -643,11 +665,6 @@ void TailingBytesProducerImpl::WorkerMain()
             mPartialLine.clear();
         }
     }
-
-    CloseHandle();
-    mLog.info({field::DROPPED_BYTES, mDroppedByteCount.load(std::memory_order_acquire)}, "tail stopped");
-    mWorkerExited.store(true, std::memory_order_release);
-    mCv.notify_all();
 }
 
 void TailingBytesProducerImpl::Prefill()

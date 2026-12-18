@@ -64,7 +64,10 @@ LogSession::LogSession(
       mSortFilterProxyModel(new LogFilterModel(this))
 {
     mInstanceId = id.isValid() ? id : SessionInstanceId::Next();
-    mLogger = logger.with({loglib::field::SESSION, mInstanceId.value()});
+    mAppLogger = logger.with({loglib::field::SESSION, mInstanceId.value()});
+    // The clone keeps the session field, so loglib's lines and the program's own lines of one session match.
+    mLogger = mAppLogger.clone("loglib");
+    mModel->SetLogger(mAppLogger);
     mRowOrderProxyModel->setSourceModel(mModel);
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
     mSortFilterProxyModel->SetLogModel(mModel);

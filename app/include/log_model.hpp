@@ -12,6 +12,8 @@
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <jspdlog/jspdlog.h>
+
 #include <QAbstractTableModel>
 #include <QFuture>
 #include <QIcon>
@@ -205,6 +207,9 @@ public:
     /// stops until `Reset()`. Zero for files and producers that never
     /// drop.
     [[nodiscard]] std::size_t DroppedByteCount() const noexcept;
+
+    /** @brief Sets the logger that records a parse worker that ends on an exception. The default writes nothing. */
+    void SetLogger(jspdlog::json_logger logger);
 
     /// Test-only: install @p source and arm the sink without spawning a
     /// worker. Pair with `EndStreaming(...)` or `Reset()`.
@@ -465,6 +470,9 @@ private:
     /// the GUI thread may stop it, so both hold a reference. Kept after
     /// a stop so its counters stay readable; dropped by `Reset()`.
     std::shared_ptr<loglib::BytesProducer> mProducer;
+
+    /** @brief The program's diagnostics logger for this model's session. */
+    jspdlog::json_logger mLog;
 
     /// Wires the callbacks of `mProducer` to the model's signals and runs
     /// the parse of @p source on a worker: `ParseStream` with @p format,

@@ -286,6 +286,11 @@ std::size_t LogModel::DroppedByteCount() const noexcept
     return mProducer ? mProducer->DroppedByteCount() : 0;
 }
 
+void LogModel::SetLogger(jspdlog::json_logger logger)
+{
+    mLog = std::move(logger);
+}
+
 namespace
 {
 
@@ -293,7 +298,8 @@ namespace
 /// itself when a parse throws, so this only steps in when the exception came from code before the parse, such as the
 /// detection peek of a stream: it sends one terminal error batch and `OnFinished(false)`, so the GUI watchdog always
 /// observes a `finished()`.
-template <class Body> void RunParserWorkerWithBoundary(QtStreamingLogSink *sink, Body &&workerBody)
+template <class Body>
+void RunParserWorkerWithBoundary(QtStreamingLogSink *sink, const jspdlog::json_logger &log, Body &&workerBody)
 {
     const auto finishWithError = [sink](std::string message) {
         if (sink->OnFinishedCalled())
@@ -311,10 +317,12 @@ template <class Body> void RunParserWorkerWithBoundary(QtStreamingLogSink *sink,
     }
     catch (const std::exception &e)
     {
+        log.warn(e, "parsing failed");
         finishWithError(std::string("Streaming parse failed: ") + e.what());
     }
     catch (...)
     {
+        log.warn(std::current_exception(), "parsing failed");
         finishWithError("Streaming parse failed: unknown exception");
     }
 }
@@ -344,9 +352,10 @@ loglib::StopToken LogModel::BeginStreaming(
 
     QtStreamingLogSink *sinkForWorker = mSink;
     auto callable = std::move(parseCallable);
-    const QFuture<void> future = QtConcurrent::run([sinkForWorker, stopToken, callable = std::move(callable)]() {
-        RunParserWorkerWithBoundary(sinkForWorker, [&] { callable(stopToken); });
-    });
+    const QFuture<void> future =
+        QtConcurrent::run([sinkForWorker, stopToken, log = mLog, callable = std::move(callable)]() {
+            RunParserWorkerWithBoundary(sinkForWorker, log, [&] { callable(stopToken); });
+        });
 
     mStreamingWatcher->setFuture(future);
     return stopToken;
@@ -376,9 +385,10 @@ loglib::StopToken LogModel::AppendStreaming(
 
     QtStreamingLogSink *sinkForWorker = mSink;
     auto callable = std::move(parseCallable);
-    const QFuture<void> future = QtConcurrent::run([sinkForWorker, stopToken, callable = std::move(callable)]() {
-        RunParserWorkerWithBoundary(sinkForWorker, [&] { callable(stopToken); });
-    });
+    const QFuture<void> future =
+        QtConcurrent::run([sinkForWorker, stopToken, log = mLog, callable = std::move(callable)]() {
+            RunParserWorkerWithBoundary(sinkForWorker, log, [&] { callable(stopToken); });
+        });
 
     mStreamingWatcher->setFuture(future);
     return stopToken;
@@ -458,8 +468,9 @@ void LogModel::StartLiveWorker(
                                                     capturedOptions = std::move(options),
                                                     capturedFormat = std::move(format),
                                                     capturedReadAhead = std::move(readAhead),
-                                                    capturedDetection = std::move(detection)] mutable {
-        RunParserWorkerWithBoundary(sinkForWorker, [&] {
+                                                    capturedDetection = std::move(detection),
+                                                    log = mLog] mutable {
+        RunParserWorkerWithBoundary(sinkForWorker, log, [&] {
             Q_ASSERT(producerForWorker);
             if (capturedFormat.has_value())
             {

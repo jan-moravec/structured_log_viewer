@@ -214,8 +214,6 @@ private:
     SessionHistoryManager::SetPublishingEnabled(!effectiveAllowNewInstance);
 
     const jspdlog::json_logger appLog = effectiveAllowNewInstance ? jspdlog::json_logger{} : MakeFileLogger();
-    // Made after the level is set, so it starts with it. The clone of a null logger is null.
-    const jspdlog::json_logger loglibLog = appLog.clone("loglib");
     // The log rotates across runs, so each run is marked where it starts and ends.
     appLog.info({loglib::field::VERSION, std::string_view(SLV_VERSION_STRING)}, "program started");
 
@@ -235,7 +233,7 @@ private:
     const SessionHistoryManager::CleanupReport cleanupReport = historyManager.CleanupOrphanFiles();
 
     MainWindow w(
-        &themeControl, &historyManager, &regexTemplateRegistry, nullptr, MainWindow::ChromeRestore::Deferred, loglibLog
+        &themeControl, &historyManager, &regexTemplateRegistry, nullptr, MainWindow::ChromeRestore::Deferred, appLog
     );
     fileOpenFilter.setLiveWindow(&w);
 
@@ -312,7 +310,7 @@ private:
                         &regexTemplateRegistry,
                         nullptr,
                         MainWindow::ChromeRestore::Deferred,
-                        loglibLog
+                        appLog
                     );
                     peer->setAttribute(Qt::WA_DeleteOnClose);
                     appendPeer(peer);
@@ -396,7 +394,7 @@ private:
                         &regexTemplateRegistry,
                         nullptr,
                         MainWindow::ChromeRestore::FromSettings,
-                        loglibLog
+                        appLog
                     );
                     peer->setAttribute(Qt::WA_DeleteOnClose);
                     peer->RestoreLastSessionFromPath(peerPath);
@@ -493,7 +491,7 @@ private:
         &instanceGuard,
         &SingleInstanceGuard::openWindowRequested,
         &a,
-        [&themeControl, &historyManager, &regexTemplateRegistry, &appendPeer, &loglibLog](
+        [&themeControl, &historyManager, &regexTemplateRegistry, &appendPeer, &appLog](
             const QStringList &files, int truncatedCount, SingleInstanceGuard::LaunchFlagsBitmask forwardedFlags
         ) {
             // Fall back from Qt's active window to any existing main window.
@@ -546,7 +544,7 @@ private:
                 &regexTemplateRegistry,
                 nullptr,
                 MainWindow::ChromeRestore::FromSettings,
-                loglibLog
+                appLog
             );
             child->setAttribute(Qt::WA_DeleteOnClose);
             child->show();
