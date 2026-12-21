@@ -5,7 +5,8 @@ For every TEST_CASE, TEST_CASE_METHOD and TEMPLATE_TEST_CASE in test/lib/unit an
 - a case without tags;
 - a first tag that is not the file name without test_ and .cpp;
 - a tag that is not lowercase words joined by underscores, other than fs-events and tags starting with !;
-- brackets in a case name.
+- brackets in a case name;
+- a case whose name or tags are not plain string literals, so the check cannot read them.
 
 Invoked from pre-commit.
 """
@@ -20,9 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ROOTS = [ROOT / "test" / "lib" / "unit", ROOT / "test" / "fuzz"]
 CASE_RE = re.compile(
-    r'\b(?:TEST_CASE|TEST_CASE_METHOD|TEMPLATE_TEST_CASE)\s*\(\s*(?:\w+\s*,\s*)?((?:"(?:[^"\\]|\\.)*"\s*)+)'
+    r'\b(?:TEST_CASE_METHOD\s*\(\s*\w+\s*,|(?:TEST_CASE|TEMPLATE_TEST_CASE)\s*\()\s*((?:"(?:[^"\\]|\\.)*"\s*)+)'
     r'(?:,\s*((?:"(?:[^"\\]|\\.)*"\s*)+))?'
 )
+MACRO_RE = re.compile(r"\b(?:TEST_CASE|TEST_CASE_METHOD|TEMPLATE_TEST_CASE)\s*\(")
 LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 TAG_RE = re.compile(r"^(?:[a-z0-9]+(?:_[a-z0-9]+)*|fs-events|!\w+)$")
 BRACKETED_RE = re.compile(r"\[([^\]]*)\]")
@@ -37,6 +39,12 @@ def check(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     stem = path.stem.removeprefix("test_")
     problems = []
+    # A case the pattern cannot read would escape every rule below, so it is a problem of its own.
+    read = {match.start() for match in CASE_RE.finditer(text)}
+    for start in (match.start() for match in MACRO_RE.finditer(text)):
+        if start not in read:
+            line = text.count("\n", 0, start) + 1
+            problems.append(f"{line}: a test case whose name and tags are not plain string literals")
     for match in CASE_RE.finditer(text):
         line = text.count("\n", 0, match.start()) + 1
         name = joined(match.group(1))
