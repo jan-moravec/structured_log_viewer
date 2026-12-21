@@ -9,6 +9,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
+#include <loglib_test/fixture_params.hpp>
 #include <loglib_test/row_memory.hpp>
 
 #include <loglib/core/stream_line_source.hpp>
@@ -109,7 +110,8 @@ void RegisterMemoryOf(
 )
 {
     RegisterLarge<MemoryInput>(
-        TierName(name, tier),
+        name,
+        tier,
         std::move(make),
         [rows](MemoryInput &input, benchmark::State &state, bool /*first*/) {
             RowMemory memory;
@@ -133,7 +135,7 @@ void RegisterMemoryOf(
             state.counters["total_bytes"] = static_cast<double>(memory.Total());
             state.counters["bytes_per_row"] = memory.BytesPerRow();
         },
-        LargeOptions{.repetitions = tier.largeRepetitions, .iterations = FAST_LARGE_ITERATIONS}
+        LargeOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 }
 
@@ -146,35 +148,26 @@ struct TeardownInput
 
 void RegisterMemoryBenchmarks()
 {
-    for (const Tier &tier : {FULL_TIER, SMOKE_TIER})
+    for (const Tier &tier : BOTH_TIERS)
     {
         const std::size_t rows = tier.rows;
-        const std::string suffix = tier.smoke ? "_smoke" : "";
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " loaded JSON rows",
-            [rows, suffix] {
-                return LoadFileInput(
-                    MakeFile(rows, test_common::JsonLines(), "bench_memory" + suffix + ".jsonl"), rows
-                );
-            },
+            [rows] { return LoadFileInput(MakeFile(rows, test_common::JsonLines(), "bench_memory.jsonl"), rows); },
             rows,
             tier
         );
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " loaded logfmt rows",
-            [rows, suffix] {
-                return LoadFileInput(
-                    MakeFile(rows, test_common::Logfmt(), "bench_memory_logfmt" + suffix + ".logfmt"), rows
-                );
-            },
+            [rows] { return LoadFileInput(MakeFile(rows, test_common::Logfmt(), "bench_memory_logfmt.logfmt"), rows); },
             rows,
             tier
         );
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " loaded Apache combined rows",
-            [rows, suffix] {
+            [rows] {
                 return LoadFileInput(
-                    MakeFile(rows, test_common::ApacheCombinedFormat(), "bench_memory_apache" + suffix + ".log"), rows
+                    MakeFile(rows, test_common::ApacheCombinedFormat(), "bench_memory_apache.log"), rows
                 );
             },
             rows,
@@ -182,7 +175,7 @@ void RegisterMemoryBenchmarks()
         );
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " streamed JSON rows",
-            [rows, suffix] { return LoadStreamInput(rows, "bench_memory_stream" + suffix + ".jsonl"); },
+            [rows] { return LoadStreamInput(rows, "bench_memory_stream.jsonl"); },
             rows,
             tier
         );
@@ -191,6 +184,7 @@ void RegisterMemoryBenchmarks()
     // The time to destroy a loaded table, which frees every row. Loading is not timed.
     RegisterLarge<TeardownInput>(
         "Table teardown of 1'000'000 loaded JSON rows",
+        FULL_TIER,
         [] {
             auto input = std::make_unique<TeardownInput>();
             input->file = MakeFile(FULL_TIER.rows, test_common::JsonLines(), "bench_teardown.jsonl");

@@ -5,6 +5,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/parse.hpp>
@@ -44,11 +45,10 @@ void RegisterLogfmtBenchmarks()
     // Large-file streaming benchmark (1'000'000 lines). Mirrors the JSON one. The streaming constructor avoids
     // materializing the 1M records, and the pinned seed and timestamps make the bytes match the JSON fixture.
     // It is registered a second time at the smoke size.
-    for (const Tier &tier : {FULL_TIER, SMOKE_TIER})
+    for (const Tier &tier : BOTH_TIERS)
     {
         RegisterStreaming(
-            TierName("Stream " + CountText(tier.rows) + " logfmt log entries to LogTable", tier),
-            [rows = tier.rows] {
+            "Stream " + CountText(tier.rows) + " logfmt log entries to LogTable", tier, [rows = tier.rows] {
                 return StreamingFixture{
                     .logFile = std::make_unique<GeneratedLogFile>(
                         "test.logfmt",
@@ -61,10 +61,7 @@ void RegisterLogfmtBenchmarks()
                     ),
                     .parser = LogfmtStream,
                 };
-            },
-            /*parseLoopOnly=*/false,
-            MEDIUM_LARGE_ITERATIONS,
-            tier.largeRepetitions
+            }
         );
     }
 
@@ -81,14 +78,12 @@ void RegisterLogfmtBenchmarks()
             test_common::Logfmt()
         );
     };
-    RegisterLoadFile("LoadFile on 1'000'000 logfmt log entries", makeFullFile);
+    RegisterLoadFile("LoadFile on 1'000'000 logfmt log entries", FULL_TIER, makeFullFile);
     RegisterStreaming(
         "Stream 1'000'000 logfmt log entries to LogTable (declared configuration)",
+        FULL_TIER,
         [makeFullFile] { return StreamingFixture{.logFile = makeFullFile(), .parser = LogfmtStream}; },
-        /*parseLoopOnly=*/false,
-        MEDIUM_LARGE_ITERATIONS,
-        LARGE_REPETITIONS,
-        /*declaredConfiguration=*/true
+        StreamingOptions{.declaredConfiguration = true}
     );
 
     // Wide-row streaming benchmark, mirror of the JSON one. Stresses the per-field hot loop in LogfmtLineDecoder.
@@ -97,6 +92,7 @@ void RegisterLogfmtBenchmarks()
     // not exactly.
     RegisterStreaming(
         "Stream 200'000 wide logfmt log entries to LogTable",
+        FULL_TIER,
         [] {
             return StreamingFixture{
                 .logFile = std::make_unique<GeneratedLogFile>(
@@ -109,8 +105,7 @@ void RegisterLogfmtBenchmarks()
                 .parser = LogfmtStream,
             };
         },
-        /*parseLoopOnly=*/false,
-        FAST_LARGE_ITERATIONS
+        StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 }
 

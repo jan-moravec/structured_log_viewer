@@ -6,6 +6,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib_test/common.hpp>
 
@@ -82,6 +83,7 @@ void RegisterFormat(const std::string &label, const std::string &format)
 
     RegisterSmall(
         "TimestampFormat::Parse" + count,
+        FULL_TIER,
         [values, format](benchmark::State &state) {
             const TimestampFormat prepared(format);
             const auto reference = std::chrono::system_clock::now();
@@ -95,6 +97,7 @@ void RegisterFormat(const std::string &label, const std::string &format)
     );
     RegisterSmall(
         "date::parse" + count,
+        FULL_TIER,
         [values, format](benchmark::State &state) {
             RunParse(
                 state, values->Get(), [&](const std::string &value, TimestampParseScratch &scratch, TimeStamp &out) {
@@ -126,6 +129,7 @@ void RegisterFormatting(const std::string &label, const std::string &zoneName)
         MakeLazy<std::vector<TimeStamp>>([] { return std::make_unique<std::vector<TimeStamp>>(MakeTimes()); });
     RegisterSmall(
         "TimeZoneContext::Format 10'000 times (" + label + ")",
+        FULL_TIER,
         [times, zoneName](benchmark::State &state) {
             TimeZoneContext zone;
             if (!zoneName.empty())

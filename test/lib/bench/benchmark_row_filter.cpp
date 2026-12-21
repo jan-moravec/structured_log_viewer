@@ -11,6 +11,7 @@
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
 #include <loglib_test/filters.hpp>
+#include <loglib_test/fixture_params.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
 #include <loglib_test/table_fixture.hpp>
 #include <test_common/log_line_debug.hpp>
@@ -363,6 +364,7 @@ void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, 
 {
     RegisterLarge<TableScratch>(
         name,
+        FULL_TIER,
         [table] {
             auto scratch = std::make_unique<TableScratch>();
             scratch->table = table;
@@ -410,7 +412,7 @@ void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, 
  */
 void RegisterSortPermutation(const std::string &name, const SharedTable &table, bool useEnumRank)
 {
-    RegisterSmall(name, [table, useEnumRank](benchmark::State &state) {
+    RegisterSmall(name, FULL_TIER, [table, useEnumRank](benchmark::State &state) {
         const TableInput &input = table->Get();
         const LogTable &logTable = input.Table();
         std::vector<std::size_t> logRows(ROW_COUNT);
@@ -472,7 +474,7 @@ void RegisterFilterAcceptedRows(
     const std::string &name, const SharedTable &table, MakeExpression makeExpression, bool expectAny
 )
 {
-    RegisterSmall(name, [table, makeExpression, expectAny](benchmark::State &state) {
+    RegisterSmall(name, FULL_TIER, [table, makeExpression, expectAny](benchmark::State &state) {
         const TableInput &input = table->Get();
         const LogTable &logTable = input.Table();
         const CompiledFilterExpression expr = makeExpression(logTable, input.dict);
@@ -505,7 +507,7 @@ void RegisterRowFilterBenchmarks()
     const SharedTable stringTable =
         MakeLazy<TableInput>([] { return MakeStringInput("benchmark_log_filter_string.json"); });
 
-    RegisterSmall("EnumRowPredicate over 1000000 rows", [enumTable](benchmark::State &state) {
+    RegisterSmall("EnumRowPredicate over 1000000 rows", FULL_TIER, [enumTable](benchmark::State &state) {
         const TableInput &input = enumTable->Get();
         const std::vector<std::string> selectedOwned = {"warn", "error"};
         std::vector<std::string_view> selected(selectedOwned.begin(), selectedOwned.end());
@@ -522,6 +524,7 @@ void RegisterRowFilterBenchmarks()
     // without case-folding). Captured by value so the predicate owns its own state.
     RegisterLarge<TableScratch>(
         "TextRowPredicate over 1000000 rows",
+        FULL_TIER,
         [stringTable] {
             auto scratch = std::make_unique<TableScratch>();
             scratch->table = stringTable;

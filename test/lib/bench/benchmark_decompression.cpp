@@ -7,6 +7,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
@@ -371,6 +372,7 @@ void RegisterCodec(
 {
     RegisterLarge<CodecFixture>(
         name,
+        FULL_TIER,
         [plain, suffix, compress] {
             auto fixture = std::make_unique<CodecFixture>();
             fixture->plain = plain;
@@ -420,6 +422,7 @@ void RegisterDecompressionBenchmarks()
     };
     RegisterLarge<PlainRun>(
         "Baseline: ParseFile on uncompressed JSONL",
+        FULL_TIER,
         [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
@@ -443,6 +446,7 @@ void RegisterDecompressionBenchmarks()
     // figure is the reference for the table path, not a replacement for the parse-only baseline above.
     RegisterLarge<PlainRun>(
         "LoadFile on uncompressed JSONL",
+        FULL_TIER,
         [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();

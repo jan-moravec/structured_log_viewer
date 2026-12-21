@@ -8,6 +8,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
@@ -78,7 +79,7 @@ void RegisterTemplateBenchmark(
     const std::string &name, std::string_view templateName, test_common::LogFormat (*factory)(), std::string fileName
 )
 {
-    RegisterStreaming(name, [templateName, factory, fileName = std::move(fileName)] {
+    RegisterStreaming(name, FULL_TIER, [templateName, factory, fileName = std::move(fileName)] {
         return MakeTemplateFixture(templateName, factory, fileName);
     });
 }
@@ -246,6 +247,7 @@ void RegisterRegexBenchmarks()
 {
     RegisterSmall(
         "Detect format of a 16 KiB sample, built-in catalog",
+        FULL_TIER,
         [sample = DetectionSample()](benchmark::State &state) {
             // The first call builds the compiled patterns, so it stays out of the timed part.
             benchmark::DoNotOptimize(loglib::DetectFormat(sample));
@@ -270,7 +272,7 @@ void RegisterRegexBenchmarks()
     );
     // The Apache combined rows through LoadFile with no configuration, and through the stream flow with every column
     // declared up front.
-    RegisterLoadFile("LoadFile on 1'000'000 Apache/nginx Combined entries", [] {
+    RegisterLoadFile("LoadFile on 1'000'000 Apache/nginx Combined entries", FULL_TIER, [] {
         return std::make_unique<GeneratedLogFile>(
             "bench_regex_apache_combined_load.log",
             StreamedRecords{
@@ -283,6 +285,7 @@ void RegisterRegexBenchmarks()
     });
     RegisterStreaming(
         "Stream 1'000'000 Apache/nginx Combined entries to LogTable (declared configuration)",
+        FULL_TIER,
         [] {
             return MakeTemplateFixture(
                 "Apache/nginx Combined Log Format",
@@ -290,10 +293,7 @@ void RegisterRegexBenchmarks()
                 "bench_regex_apache_combined_declared.log"
             );
         },
-        /*parseLoopOnly=*/false,
-        MEDIUM_LARGE_ITERATIONS,
-        LARGE_REPETITIONS,
-        /*declaredConfiguration=*/true
+        StreamingOptions{.declaredConfiguration = true}
     );
 
     RegisterTemplateBenchmark(
@@ -315,7 +315,7 @@ void RegisterRegexBenchmarks()
         "bench_regex_java_log.log"
     );
 
-    RegisterStreaming("Stream 1'000'000 Java multi-line (indented) records to LogTable", [] {
+    RegisterStreaming("Stream 1'000'000 Java multi-line (indented) records to LogTable", FULL_TIER, [] {
         const RegexTemplate *tmpl = FindTemplateByName("Java / log4j / SLF4J Logback");
         if (tmpl == nullptr || tmpl->continuation != ContinuationMode::Indented)
         {
@@ -344,7 +344,7 @@ void RegisterRegexBenchmarks()
         };
     });
 
-    RegisterStreaming("Stream 1'000'000 Python traceback (UntilNextHeader) records to LogTable", [] {
+    RegisterStreaming("Stream 1'000'000 Python traceback (UntilNextHeader) records to LogTable", FULL_TIER, [] {
         return MakePythonTracebackFixture("test-python-traceback", "", "bench_regex_python_traceback.log");
     });
 
@@ -353,21 +353,21 @@ void RegisterRegexBenchmarks()
     // excluded), so the gap between them is the speedup of the anchor.
     RegisterStreaming(
         "Python-traceback header anchor (parse-loop only): baseline (main-pattern probe)",
+        FULL_TIER,
         [] {
             return MakePythonTracebackFixture("test-python-traceback-anchor", "", "bench_regex_header_baseline.log");
         },
-        /*parseLoopOnly=*/true,
-        FAST_LARGE_ITERATIONS
+        StreamingOptions{.parseLoopOnly = true, .iterations = FAST_LARGE_ITERATIONS}
     );
     RegisterStreaming(
         "Python-traceback header anchor (parse-loop only): anchored",
+        FULL_TIER,
         [] {
             return MakePythonTracebackFixture(
                 "test-python-traceback-anchor", PYTHON_TRACEBACK_ANCHOR, "bench_regex_header_anchored.log"
             );
         },
-        /*parseLoopOnly=*/true,
-        FAST_LARGE_ITERATIONS
+        StreamingOptions{.parseLoopOnly = true, .iterations = FAST_LARGE_ITERATIONS}
     );
 }
 

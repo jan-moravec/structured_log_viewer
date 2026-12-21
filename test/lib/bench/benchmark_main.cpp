@@ -47,10 +47,9 @@ int main(int argc, char **argv)
     bench::RegisterRowFilterBenchmarks();
     bench::RegisterLogfmtBenchmarks();
     bench::RegisterMemoryBenchmarks();
-    bench::RegisterNetworkBenchmarks();
+    bench::RegisterLiveSourceBenchmarks();
     bench::RegisterRegexBenchmarks();
     bench::RegisterSessionBundleBenchmarks();
-    bench::RegisterStdinBenchmarks();
     bench::RegisterStreamBenchmarks();
     bench::RegisterTableBenchmarks();
     bench::RegisterTimeConversionBenchmarks();

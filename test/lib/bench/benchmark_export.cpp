@@ -6,6 +6,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
+#include <loglib_test/fixture_params.hpp>
 #include <loglib_test/row_memory.hpp>
 
 #include <loglib/core/stop_token.hpp>
@@ -87,9 +88,9 @@ using SharedExportTable = std::shared_ptr<LazyInput<ExportTable>>;
 
 SharedExportTable MakeSharedExportTable(const Tier &tier)
 {
-    return MakeLazy<ExportTable>([rows = tier.rows, smoke = tier.smoke] {
+    return MakeLazy<ExportTable>([rows = tier.rows] {
         auto input = std::make_unique<ExportTable>();
-        input->generated = LoadGeneratedJsonTable(rows, smoke ? "bench_export_smoke.jsonl" : "bench_export.jsonl");
+        input->generated = LoadGeneratedJsonTable(rows, "bench_export.jsonl");
         const LogTable &table = input->Table();
         input->rows.resize(table.RowCount());
         std::iota(input->rows.begin(), input->rows.end(), std::size_t{0});
@@ -127,7 +128,8 @@ void RegisterExport(
         headerLines = 2;
     }
     RegisterLarge<ExportInput>(
-        TierName(std::string(label) + " export of " + CountText(tier.rows) + " rows", tier),
+        std::string(label) + " export of " + CountText(tier.rows) + " rows",
+        tier,
         [table] { return std::make_unique<ExportInput>(ExportInput{.table = table}); },
         [format, headerLines, shuffled, rows = tier.rows](ExportInput &input, benchmark::State &state, bool first) {
             const ExportTable &fixture = input.table->Get();
@@ -164,8 +166,7 @@ void RegisterExport(
             state.SetBytesProcessed(iterations * static_cast<std::int64_t>(bytes));
             state.SetItemsProcessed(iterations * static_cast<std::int64_t>(rows));
             state.counters["output_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
-        },
-        LargeOptions{.repetitions = tier.largeRepetitions}
+        }
     );
 }
 
@@ -205,7 +206,8 @@ private:
 void RegisterBundleWrite(const Tier &tier, const SharedExportTable &table)
 {
     RegisterLarge<ExportInput>(
-        TierName("WriteSessionBundle " + CountText(tier.rows) + " JSON entries (no compression)", tier),
+        "WriteSessionBundle " + CountText(tier.rows) + " JSON entries (no compression)",
+        tier,
         [table] { return std::make_unique<ExportInput>(ExportInput{.table = table}); },
         [rows = tier.rows](ExportInput &input, benchmark::State &state, bool first) {
             const ExportTable &fixture = input.table->Get();
@@ -240,8 +242,7 @@ void RegisterBundleWrite(const Tier &tier, const SharedExportTable &table)
             state.SetBytesProcessed(iterations * static_cast<std::int64_t>(bytes));
             state.SetItemsProcessed(iterations * static_cast<std::int64_t>(rows));
             state.counters["bundle_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
-        },
-        LargeOptions{.repetitions = tier.largeRepetitions}
+        }
     );
 }
 
