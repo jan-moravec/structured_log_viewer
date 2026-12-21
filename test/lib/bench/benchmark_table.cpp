@@ -25,6 +25,8 @@
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
+#include <test_common/temp_dir.hpp>
+
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
@@ -70,6 +72,9 @@ constexpr std::string_view CASE_INSENSITIVE_PATTERN = "(?i)TIMEOUT after \\d+ MS
 
 struct MixedTable
 {
+    // The table reads from an empty file on disk, not an empty memory source: the cell formatting figures are 3 to 7
+    // percent slower with a memory source.
+    test_common::TempDir directory{"table_bench"};
     std::unique_ptr<LogTable> table;
     std::size_t rows = 0;
     std::size_t timeoutRows = 0;
@@ -113,7 +118,7 @@ std::unique_ptr<MixedTable> BuildMixedTable(std::size_t rows, const char *fileNa
     result->table = std::make_unique<LogTable>(manager);
     LogTable &table = *result->table;
     table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
-    auto source = MemorySource("", fileName);
+    auto source = std::make_unique<FileLineSource>(result->directory.Write(std::string(fileName), ""));
     FileLineSource &sourceRef = *source;
     table.AddSource(std::move(source));
 
