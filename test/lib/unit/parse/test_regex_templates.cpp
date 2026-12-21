@@ -57,10 +57,8 @@ ParseResult ParseLinesWith(std::string_view pattern, std::span<const std::string
         content.append(line);
         content.push_back('\n');
     }
-    std::string fileText = content;
-
     const loglib::FormatSpec format = RegexSpec({.pattern = std::string(pattern)});
-    return ParseSource(format, MemorySource(fileText));
+    return ParseSource(format, MemorySource(std::move(content), filePath));
 }
 
 /// The template that detection picks for the head of @p file, or nullopt.

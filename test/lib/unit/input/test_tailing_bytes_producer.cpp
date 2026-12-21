@@ -407,7 +407,9 @@ TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[tailing_
     source.SetRotationCallback([&] { rotationFires.fetch_add(1, std::memory_order_release); });
 
     // Drain pre-rotation.
-    DrainUntil(source, 60000ms, [](const std::string &acc) { return std::count(acc.begin(), acc.end(), '\n') >= 3; });
+    (void)DrainUntil(source, 60000ms, [](const std::string &acc) {
+        return std::count(acc.begin(), acc.end(), '\n') >= 3;
+    });
 
     // Simulate copytruncate: copy elsewhere (we ignore the copy), then
     // truncate in place.
@@ -433,7 +435,9 @@ TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[tailing_byte
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
-    DrainUntil(source, 60000ms, [](const std::string &acc) { return std::count(acc.begin(), acc.end(), '\n') >= 3; });
+    (void)DrainUntil(source, 60000ms, [](const std::string &acc) {
+        return std::count(acc.begin(), acc.end(), '\n') >= 3;
+    });
 
     // Truncate in place via overwrite (`: > path` equivalent).
     Overwrite(path, "");
@@ -589,7 +593,7 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
 
     // Wait for pre-fill to consume the seed and for the worker to settle
     // on a steady mReadOffset.
-    DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
+    (void)DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
 
     // Rename-and-create rotations flip the path's inode; identity
     // detection (branch i) is state-based, so the worker reliably
@@ -613,7 +617,7 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
     }
 
     // Drain so we know the worker has processed at least the last rotation.
-    DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("rot2\n"); });
+    (void)DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("rot2\n"); });
 
     // RotationCount counts every detected rotation; the callback
     // collapses them into one per debounce window.
@@ -688,7 +692,7 @@ TEST_CASE(
 
     // Drain the pre-fill so the worker is in its steady-state tail loop
     // before we perturb the file.
-    DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
+    (void)DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
 
     // Delete the file → branch (ii) → Waiting.
     std::filesystem::remove(path);
