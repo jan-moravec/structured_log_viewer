@@ -32,6 +32,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::BytesProducer;
 using loglib::DetectAndParseStream;
 using loglib::KeyIndex;

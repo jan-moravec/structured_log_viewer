@@ -37,6 +37,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -623,7 +624,7 @@ TEST_CASE(
     linesA.push_back(MakeLine(keysA, *sourceAPtr, {{"level", std::string("error")}}));
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
-    test_common_lib::AppendData(table, std::move(dataA));
+    loglib_test::AppendData(table, std::move(dataA));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.RowCount() == 4);
@@ -1252,7 +1253,7 @@ TEST_CASE(
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
     REQUIRE(table.RowCount() == 600);
     REQUIRE(table.ColumnCount() == 1);
@@ -1277,7 +1278,7 @@ TEST_CASE(
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
     // A stream promotes a column after two rows, but FinishTypeDetection demotes an enumeration whose values never
     // repeat, so these three distinct values end as plain text.
@@ -1302,7 +1303,7 @@ TEST_CASE(
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("level"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("level"));
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
 }
@@ -1327,7 +1328,7 @@ TEST_CASE(
     lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("beta")}}));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 4);
     REQUIRE(table.ColumnCount() == 1);
@@ -1359,7 +1360,7 @@ TEST_CASE(
     lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("alpha")}}));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 1);
     REQUIRE(table.ColumnCount() == 1);
@@ -1384,7 +1385,7 @@ TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encod
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 100);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);

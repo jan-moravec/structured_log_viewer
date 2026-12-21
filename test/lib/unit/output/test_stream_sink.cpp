@@ -27,6 +27,8 @@
 #include <unistd.h>
 #endif
 
+using namespace loglib_test;
+
 namespace
 {
 

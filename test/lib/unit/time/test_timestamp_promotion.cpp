@@ -23,6 +23,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using loglib::internal::PromoteLineTimestamps;
 using loglib::internal::TimeColumnSpec;
 using loglib::internal::TimeColumnState;

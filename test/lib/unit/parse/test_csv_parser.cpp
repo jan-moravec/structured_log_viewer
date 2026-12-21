@@ -32,6 +32,8 @@
 #include <variant>
 #include <vector>
 
+using namespace loglib_test;
+
 TEST_CASE("CSV format: validate non-existent file", "[csv_parser]")
 {
     CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead("non_existent_file.csv")));
@@ -139,7 +141,7 @@ TEST_CASE("Parse minimal CSV", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("level,message\ninfo,hello\nerror,boom\n"));
+    auto result = loglib_test::ParseSource(format, MemorySource("level,message\ninfo,hello\nerror,boom\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
@@ -165,7 +167,7 @@ TEST_CASE("CSV format: parse typed bare cells", "[csv_parser]")
     // Mirrors logfmt: bool / int / uint / double classify; quoted cells stay strings.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "i,u,d,b,f,n,q\n"
@@ -194,7 +196,7 @@ TEST_CASE("CSV format: quoted cell with embedded comma / quote / newline", "[csv
     // Embedded newlines (multi-line cells) are unsupported in v1.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "label,text\n"
@@ -218,7 +220,7 @@ TEST_CASE("CSV format: unterminated quoted cell surfaces as error", "[csv_parser
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "a,b\n"
@@ -237,7 +239,7 @@ TEST_CASE("CSV format: ragged row with extra cells surfaces as error", "[csv_par
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "a,b\n"
@@ -257,7 +259,7 @@ TEST_CASE("CSV format: empty cells are omitted, missing trailing cells materiali
     // key; both lookups yield monostate.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "a,b,c\n"
@@ -288,7 +290,7 @@ TEST_CASE("CSV format: UTF-8 BOM on the header is stripped", "[csv_parser]")
     file.Write("\xEF\xBB\xBFlevel,message\ninfo,hello\n");
     REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
 
-    auto result = loglib::ParseFile(format, file.GetFilePath());
+    auto result = loglib_test::ParseFile(format, file.GetFilePath());
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
@@ -301,7 +303,7 @@ TEST_CASE("CSV format: CRLF line endings work", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("a,b\r\n1,2\r\n3,4\r\n"));
+    auto result = loglib_test::ParseSource(format, MemorySource("a,b\r\n1,2\r\n3,4\r\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b")) == 2u);
@@ -312,7 +314,7 @@ TEST_CASE("CSV format: last data line lacks trailing newline", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("a,b\n1,2\n3,4"));
+    auto result = loglib_test::ParseSource(format, MemorySource("a,b\n1,2\n3,4"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "a")) == 3u);
@@ -325,7 +327,7 @@ TEST_CASE("CSV format: LineSource::RawLine alignment skips the header", "[csv_pa
     // bytes even though the header was swallowed; header is line 0.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("a,b,c\n10,20,30\n40,50,60\n"));
+    auto result = loglib_test::ParseSource(format, MemorySource("a,b,c\n10,20,30\n40,50,60\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
@@ -342,7 +344,7 @@ TEST_CASE("CSV format: parse file via FactoryParser auto-detect", "[csv_parser]"
 {
     const TestLogFile file;
     file.Write("level,message\ninfo,hello\n");
-    auto result = loglib::ParseFile(file.GetFilePath());
+    auto result = loglib_test::ParseFile(file.GetFilePath());
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(

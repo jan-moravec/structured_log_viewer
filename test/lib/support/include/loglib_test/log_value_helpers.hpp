@@ -15,17 +15,17 @@
 #include <string_view>
 #include <variant>
 
-namespace loglib
+namespace loglib_test
 {
 
 /** @brief True if the value holds text, as a string or as a string_view. */
-[[nodiscard]] inline bool HoldsString(const LogValue &value)
+[[nodiscard]] inline bool HoldsString(const loglib::LogValue &value)
 {
     return std::holds_alternative<std::string_view>(value) || std::holds_alternative<std::string>(value);
 }
 
 /** @brief Copies a string_view into a string and returns every other alternative unchanged. */
-[[nodiscard]] inline LogValue ToOwnedLogValue(const LogValue &value)
+[[nodiscard]] inline loglib::LogValue ToOwnedLogValue(const loglib::LogValue &value)
 {
     if (const auto *view = std::get_if<std::string_view>(&value))
     {
@@ -35,10 +35,10 @@ namespace loglib
 }
 
 /** @brief Treats string_view and string alternatives as equal when their bytes match. */
-[[nodiscard]] inline bool LogValueEquivalent(const LogValue &lhs, const LogValue &rhs)
+[[nodiscard]] inline bool LogValueEquivalent(const loglib::LogValue &lhs, const loglib::LogValue &rhs)
 {
-    const auto lhsString = AsStringView(lhs);
-    const auto rhsString = AsStringView(rhs);
+    const auto lhsString = loglib::AsStringView(lhs);
+    const auto rhsString = loglib::AsStringView(rhs);
     if (lhsString.has_value() || rhsString.has_value())
     {
         return lhsString.has_value() && rhsString.has_value() && *lhsString == *rhsString;
@@ -46,4 +46,4 @@ namespace loglib
     return lhs == rhs;
 }
 
-} // namespace loglib
+} // namespace loglib_test

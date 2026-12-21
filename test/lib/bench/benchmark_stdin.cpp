@@ -36,6 +36,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace bench

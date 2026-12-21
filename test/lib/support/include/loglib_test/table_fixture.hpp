@@ -6,6 +6,9 @@
 #include <optional>
 #include <utility>
 
+namespace loglib_test
+{
+
 // Test fixtures often fill a table only to exercise something else, and never look at the column moves and enumeration
 // demotions that AppendBatch and FinishTypeDetection report. The production API is [[nodiscard]] so real callers
 // cannot drop that result by accident; fixtures that do not need it go through these helpers, which say so once.
@@ -34,3 +37,5 @@ inline std::optional<std::pair<std::size_t, std::size_t>> RewrittenColumns(
     }
     return std::nullopt;
 }
+
+} // namespace loglib_test

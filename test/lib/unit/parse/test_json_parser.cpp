@@ -42,6 +42,7 @@
 #include <variant>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -49,16 +50,16 @@ constexpr uint64_t LARGE_UINT = 10000000000000000000ULL;
 
 // Drives a synchronous parse against the streaming pipeline for tests that
 // need to dial tuning knobs but still consume a `ParseResult`.
-loglib::ParseResult ParseWithSink(
+loglib_test::ParseResult ParseWithSink(
     std::unique_ptr<loglib::FileLineSource> source, const loglib::ParserOptions &options = {}
 )
 {
     loglib::FileLineSource *sourcePtr = source.get();
-    loglib::internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
     ParseFile(*sourcePtr, JsonSpec(), sink, options);
     loglib::LogData data = sink.TakeData();
     std::vector<loglib::ParseError> errors = sink.TakeErrors();
-    return loglib::ParseResult{.data = std::move(data), .errors = std::move(errors)};
+    return loglib_test::ParseResult{.data = std::move(data), .errors = std::move(errors)};
 }
 } // namespace
 
@@ -1353,13 +1354,13 @@ namespace
 {
 
 /// The rows and errors of a JSON parse of text held in a file.
-loglib::ParseResult ParseJsonText(std::string text, const loglib::ParserOptions &options = {})
+loglib_test::ParseResult ParseJsonText(std::string text, const loglib::ParserOptions &options = {})
 {
     return ParseWithSink(MemorySource(std::move(text)), options);
 }
 
 /// The value of key on a row, or an empty string view's worth of text for a test failure message.
-std::string TextOf(const loglib::ParseResult &result, size_t row, std::string_view key)
+std::string TextOf(const loglib_test::ParseResult &result, size_t row, std::string_view key)
 {
     const loglib::KeyId id = result.data.Keys().Find(key);
     if (id == loglib::INVALID_KEY_ID)
@@ -1370,14 +1371,14 @@ std::string TextOf(const loglib::ParseResult &result, size_t row, std::string_vi
     return std::string(loglib::AsStringView(value).value_or("<not a string>"));
 }
 
-loglib::LogValue CellOf(const loglib::ParseResult &result, size_t row, std::string_view key)
+loglib::LogValue CellOf(const loglib_test::ParseResult &result, size_t row, std::string_view key)
 {
     const loglib::KeyId id = result.data.Keys().Find(key);
     REQUIRE(id != loglib::INVALID_KEY_ID);
     return result.data.Lines()[row].Value(id);
 }
 
-std::vector<std::string> KeysOf(const loglib::ParseResult &result)
+std::vector<std::string> KeysOf(const loglib_test::ParseResult &result)
 {
     return SortedKeys(result.data);
 }
@@ -1388,7 +1389,7 @@ using Keys = std::vector<std::string>;
 
 TEST_CASE("A nested JSON object gives one typed field for each leaf", "[json_parser][nested]")
 {
-    const loglib::ParseResult result = ParseJsonText(
+    const loglib_test::ParseResult result = ParseJsonText(
         R"({"source":{"file":"a.go","line":42,"function":"f"}})"
         "\n"
     );
@@ -1404,7 +1405,7 @@ TEST_CASE("A flattened JSON key has at most four segments", "[json_parser][neste
 {
     SECTION("an object at the limit is stored as text")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":{"b":{"c":{"d":{"e":1}}}}})"
             "\n"
         );
@@ -1414,7 +1415,7 @@ TEST_CASE("A flattened JSON key has at most four segments", "[json_parser][neste
     }
     SECTION("a scalar at the limit keeps its type")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":{"b":{"c":{"d":1}}}})"
             "\n"
         );
@@ -1434,14 +1435,14 @@ TEST_CASE("An ECS log object is flattened and its level is a Level column", "[js
         text += R"(","origin":{"file":{"name":"x.java","line":7},"function":"run"}}})";
         text += '\n';
     }
-    loglib::ParseResult result = ParseJsonText(std::move(text));
+    loglib_test::ParseResult result = ParseJsonText(std::move(text));
     REQUIRE(result.errors.empty());
     CHECK(KeysOf(result) == Keys{"log.level", "log.origin.file.line", "log.origin.file.name", "log.origin.function"});
     CHECK(TextOf(result, 0, "log.origin.file.name") == "x.java");
     CHECK(std::get<int64_t>(CellOf(result, 0, "log.origin.file.line")) == 7);
     CHECK(TextOf(result, 0, "log.origin.function") == "run");
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(result.data), loglib::ColumnLayout{});
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(result.data), loglib::ColumnLayout{});
     const auto &columns = table.Layout().Columns();
     const auto level =
         std::ranges::find_if(columns, [](const loglib::Column &column) { return column.keys == Keys{"log.level"}; });
@@ -1453,7 +1454,7 @@ TEST_CASE("JSON arrays and empty objects are not flattened", "[json_parser][nest
 {
     SECTION("an array stays text, with the objects inside it")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"tags":[{"a":1}],"o":{"list":[1,{"b":2}]}})"
             "\n"
         );
@@ -1464,7 +1465,7 @@ TEST_CASE("JSON arrays and empty objects are not flattened", "[json_parser][nest
     }
     SECTION("an empty object gives no key")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":{},"b":1,"c":{"d":{ }}})"
             "\n"
         );
@@ -1473,7 +1474,7 @@ TEST_CASE("JSON arrays and empty objects are not flattened", "[json_parser][nest
     }
     SECTION("a line with only an empty object is a row with no fields")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":{}})"
             "\n"
         );
@@ -1487,7 +1488,7 @@ TEST_CASE("A nested JSON path and a dotted key are the same key", "[json_parser]
 {
     SECTION("the later value of a leaf wins")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a.b":1,"a":{"b":2}})"
             "\n"
             R"({"a":{"b":2},"a.b":1})"
@@ -1500,7 +1501,7 @@ TEST_CASE("A nested JSON path and a dotted key are the same key", "[json_parser]
     }
     SECTION("a repeated parent merges per leaf")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":{"b":1},"a":{"c":2}})"
             "\n"
         );
@@ -1511,7 +1512,7 @@ TEST_CASE("A nested JSON path and a dotted key are the same key", "[json_parser]
     }
     SECTION("an escaped nested key is decoded")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":{"key":1},"parent":{"x":2}})"
             "\n"
         );
@@ -1524,7 +1525,7 @@ TEST_CASE("A JSON parent that is not always an object keeps its own column", "[j
 {
     SECTION("null on one line")
     {
-        loglib::ParseResult result = ParseJsonText(
+        loglib_test::ParseResult result = ParseJsonText(
             R"({"error":null})"
             "\n"
             R"({"error":{"code":5}})"
@@ -1533,7 +1534,7 @@ TEST_CASE("A JSON parent that is not always an object keeps its own column", "[j
         REQUIRE(result.errors.empty());
         CHECK(std::get<int64_t>(CellOf(result, 1, "error.code")) == 5);
 
-        const loglib::LogTable table = test_common_lib::TableFromData(std::move(result.data), loglib::ColumnLayout{});
+        const loglib::LogTable table = loglib_test::TableFromData(std::move(result.data), loglib::ColumnLayout{});
         Keys keys;
         for (const loglib::Column &column : table.Layout().Columns())
         {
@@ -1544,7 +1545,7 @@ TEST_CASE("A JSON parent that is not always an object keeps its own column", "[j
     }
     SECTION("a number on one line")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"a":1})"
             "\n"
             R"({"a":{"b":2}})"
@@ -1591,7 +1592,7 @@ TEST_CASE("A JSON value that cannot be read is stored as its raw text", "[json_p
 
     loglib::ParserOptions options;
     options.threads = 1;
-    const loglib::ParseResult result = ParseJsonText(std::move(text), options);
+    const loglib_test::ParseResult result = ParseJsonText(std::move(text), options);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == (warmed ? 2 : 1));
     const size_t row = warmed ? 1 : 0;
@@ -1619,7 +1620,7 @@ TEST_CASE("A JSON line with a broken structure is still an error", "[json_parser
         R"({"a":{"b":1 "c":2}})"
     );
     INFO("line = " << line);
-    const loglib::ParseResult result = ParseJsonText(line + "\n" + R"({"ok":1})" + "\n");
+    const loglib_test::ParseResult result = ParseJsonText(line + "\n" + R"({"ok":1})" + "\n");
     CHECK(result.errors.size() == 1);
     CHECK(result.data.Lines().size() == 1);
 }
@@ -1628,7 +1629,7 @@ TEST_CASE("Nested JSON parses the same in place, from the padded copy and from a
 {
     const std::string line = R"({"s":{"text":"plain","esc":"a\tb","n":42,"f":1.5,"bad":NaN,"list":[1,2]}})";
     // The first line has plenty of bytes after it and is read in place. The last one is read from the padded copy.
-    const loglib::ParseResult file =
+    const loglib_test::ParseResult file =
         ParseJsonText(line + "\n" + R"({"filler":")" + std::string(256, 'x') + "\"}\n" + line + "\n");
     REQUIRE(file.errors.empty());
     REQUIRE(file.data.Lines().size() == 3);
@@ -1684,8 +1685,8 @@ TEST_CASE("Nested JSON parses the same on one thread and on many", "[json_parser
     multiThread.threads = std::max(2U, std::thread::hardware_concurrency());
     multiThread.batchSizeBytes = 16 * 1024;
 
-    const loglib::ParseResult single = ParseJsonText(text, singleThread);
-    const loglib::ParseResult multi = ParseJsonText(text, multiThread);
+    const loglib_test::ParseResult single = ParseJsonText(text, singleThread);
+    const loglib_test::ParseResult multi = ParseJsonText(text, multiThread);
     REQUIRE(single.errors.empty());
     REQUIRE(multi.errors.empty());
     REQUIRE(single.data.Lines().size() == 6'000);
@@ -1702,7 +1703,7 @@ TEST_CASE("Nested JSON parses the same on one thread and on many", "[json_parser
         {
             const loglib::LogValue lhs = test_common::ValueByName(single.data.Lines()[row], single.data.Keys(), key);
             const loglib::LogValue rhs = test_common::ValueByName(multi.data.Lines()[row], multi.data.Keys(), key);
-            mismatches += loglib::LogValueEquivalent(lhs, rhs) ? 0 : 1;
+            mismatches += loglib_test::LogValueEquivalent(lhs, rhs) ? 0 : 1;
         }
     }
     CHECK(mismatches == 0);
@@ -1743,7 +1744,7 @@ TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_par
 
     SECTION("a top-level object")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"source":{"file":"a.go"},"n":1})"
             "\n",
             OptionsWith(ColumnOf("source", ColumnType::String, false))
@@ -1754,7 +1755,7 @@ TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_par
     }
     SECTION("a nested object, with the rest of its parent still flattened")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"log":{"level":"warn","origin":{"file":{"name":"x"},"function":"run"}}})"
             "\n",
             OptionsWith(ColumnOf("log.origin", ColumnType::String, false))
@@ -1765,7 +1766,7 @@ TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_par
     }
     SECTION("a value that is not an object is not affected")
     {
-        const loglib::ParseResult result = ParseJsonText(
+        const loglib_test::ParseResult result = ParseJsonText(
             R"({"source":"main.go"})"
             "\n",
             OptionsWith(ColumnOf("source", ColumnType::String, false))
@@ -1798,7 +1799,7 @@ TEST_CASE("Other columns do not keep a JSON object whole", "[json_parser][nested
         ColumnOf("source", ColumnType::Integer, false)
     );
     INFO("type = " << static_cast<int>(column.type) << ", autoDetect = " << column.autoDetect);
-    const loglib::ParseResult result = ParseJsonText(
+    const loglib_test::ParseResult result = ParseJsonText(
         R"({"source":{"file":"a.go"}})"
         "\n",
         OptionsWith(column)

@@ -19,60 +19,57 @@
 #include "loglib/parse/parse.hpp"
 #include "loglib/parse/parse_sink.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
-namespace loglib
+namespace loglib_test
 {
 
 /** @brief Buffered output of a synchronous parse. */
 struct ParseResult
 {
-    LogData data;
-    std::vector<ParseError> errors;
+    loglib::LogData data;
+    std::vector<loglib::ParseError> errors;
 
     /** @brief The file the rows came from, or null when the parse had no file source. */
-    [[nodiscard]] const FileLineSource *FileSource() const noexcept
+    [[nodiscard]] const loglib::FileLineSource *FileSource() const noexcept
     {
-        return data.Sources().empty() ? nullptr : dynamic_cast<const FileLineSource *>(data.Sources().front().get());
+        return data.Sources().empty() ? nullptr
+                                      : dynamic_cast<const loglib::FileLineSource *>(data.Sources().front().get());
     }
 };
-
-namespace internal
-{
 
 /**
  * @brief A sink that collects every batch of one parse into a single LogData. Use one sink for each parse.
  */
-class BufferingSink : public ParseSink
+class BufferingSink : public loglib::ParseSink
 {
 public:
     /** @brief Takes ownership of the source. The line offsets arrive with the batches and are applied by TakeData. */
-    explicit BufferingSink(std::unique_ptr<FileLineSource> source);
+    explicit BufferingSink(std::unique_ptr<loglib::FileLineSource> source);
 
-    KeyIndex &Keys() override;
+    loglib::KeyIndex &Keys() override;
 
-    void OnBatch(RowBatch batch) override;
+    void OnBatch(loglib::RowBatch batch) override;
     void OnFinished(bool cancelled) override;
 
     /** @brief Returns the collected data. Call it once, after OnFinished. */
-    LogData TakeData();
+    loglib::LogData TakeData();
     /** @brief Returns the collected errors. */
-    std::vector<ParseError> TakeErrors();
+    std::vector<loglib::ParseError> TakeErrors();
 
 private:
-    std::unique_ptr<FileLineSource> mSource;
-    KeyIndex mKeys;
-    std::vector<LogLine> mLines;
-    std::vector<uint64_t> mLineOffsets;
-    std::vector<MultiLineRecordSpan> mMultiLineSpans;
-    std::vector<ParseError> mErrors;
+    std::unique_ptr<loglib::FileLineSource> mSource;
+    loglib::KeyIndex mKeys;
+    std::vector<loglib::LogLine> mLines;
+    std::vector<std::uint64_t> mLineOffsets;
+    std::vector<loglib::MultiLineRecordSpan> mMultiLineSpans;
+    std::vector<loglib::ParseError> mErrors;
     bool mFinished = false;
 };
-
-} // namespace internal
 
 /**
  * @brief Parses a whole file in the given format and returns everything it found.
@@ -88,7 +85,9 @@ private:
  * of a file. With the default options, the values of keys that are named like times become timestamps.
  */
 [[nodiscard]] ParseResult ParseSource(
-    const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> source, const ParserOptions &options = {}
+    const loglib::FormatSpec &format,
+    std::unique_ptr<loglib::FileLineSource> source,
+    const loglib::ParserOptions &options = {}
 );
 
 /**
@@ -99,9 +98,9 @@ private:
 [[nodiscard]] ParseResult ParseFile(const std::filesystem::path &file);
 
 /** @brief The keys of an index in sorted order. */
-[[nodiscard]] std::vector<std::string> SortedKeys(const KeyIndex &keys);
+[[nodiscard]] std::vector<std::string> SortedKeys(const loglib::KeyIndex &keys);
 
 /** @brief The keys of a parsed log in sorted order. */
-[[nodiscard]] std::vector<std::string> SortedKeys(const LogData &data);
+[[nodiscard]] std::vector<std::string> SortedKeys(const loglib::LogData &data);
 
-} // namespace loglib
+} // namespace loglib_test

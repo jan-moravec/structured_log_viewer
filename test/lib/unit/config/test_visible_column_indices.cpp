@@ -26,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::Column;
 using loglib::ColumnLayout;
 using loglib::ColumnType;
@@ -90,7 +92,7 @@ loglib::LogTable BuildSparseTable()
 
     ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    return test_common_lib::TableFromData(std::move(data), std::move(manager));
+    return loglib_test::TableFromData(std::move(data), std::move(manager));
 }
 
 std::string ExportFormatBytes(

@@ -30,6 +30,8 @@
 #include <windows.h>
 #endif
 
+using namespace loglib_test;
+
 using namespace loglib;
 
 namespace

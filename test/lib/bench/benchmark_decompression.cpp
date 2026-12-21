@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::DecompressedFile;
 using loglib::LoadFile;
 using loglib::LoadResult;

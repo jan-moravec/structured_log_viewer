@@ -16,6 +16,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using loglib::internal::TimestampFormatter;
 
 namespace

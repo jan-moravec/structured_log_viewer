@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+using namespace loglib_test;
+
 namespace
 {
 
@@ -21,8 +23,8 @@ constexpr double MAX_BYTES_PER_ROW = 133.17;
 
 TEST_CASE("A loaded table stays within the memory limit per row", "[row_memory]")
 {
-    const bench::GeneratedJsonTable generated = bench::LoadGeneratedJsonTable(ROW_COUNT, "test_row_memory.jsonl");
-    const bench::RowMemory memory = bench::MeasureRowMemory(generated.loaded->table);
+    const GeneratedJsonTable generated = LoadGeneratedJsonTable(ROW_COUNT, "test_row_memory.jsonl");
+    const RowMemory memory = MeasureRowMemory(generated.loaded->table);
     INFO(
         "line objects " << memory.lineObjects << ", owned by rows " << memory.ownedByRows << ", line offsets "
                         << memory.lineOffsets << ", arena " << memory.arena << ", key index " << memory.keyIndex

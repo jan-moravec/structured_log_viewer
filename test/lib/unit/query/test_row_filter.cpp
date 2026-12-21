@@ -30,6 +30,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {

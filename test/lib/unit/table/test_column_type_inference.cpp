@@ -22,6 +22,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace loglib::internal;
 
 namespace
@@ -353,7 +354,7 @@ TEST_CASE(
     {
         lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(value)}}));
     }
-    const LogTable table = test_common_lib::TableFromData(
+    const LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")
     );
 

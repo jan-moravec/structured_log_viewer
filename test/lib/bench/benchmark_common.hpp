@@ -292,7 +292,7 @@ struct StructuralBytesWithEnums : StructuralBytes
 
 inline StructuralBytes ComputeStructuralBytes(const loglib::LogTable &table)
 {
-    const RowMemory memory = MeasureRowMemory(table);
+    const loglib_test::RowMemory memory = loglib_test::MeasureRowMemory(table);
     return StructuralBytes{
         .lines = memory.ownedByRows,
         .lineOffsets = memory.lineOffsets,
@@ -365,7 +365,7 @@ struct StreamSink : loglib::ParseSink
     {
         const std::size_t lines = batch.lines.size();
         const auto start = std::chrono::steady_clock::now();
-        AppendFixtureBatch(*table, std::move(batch));
+        loglib_test::AppendFixtureBatch(*table, std::move(batch));
         appendTotal += std::chrono::steady_clock::now() - start;
         ++appendBatches;
         appendLines += lines;
@@ -438,7 +438,9 @@ inline StreamingRunResult RunStreamingFlow(
     {
         loglib::LogTable table{loglib::ColumnLayout(configuration->columns)};
         // The benchmarks measure parsing in the machine's zone, as the application does.
-        table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
+        table.SetTimeSettings(
+            {.displayZone = loglib_test::TestTimeZone(), .sourceTime = {.zone = loglib_test::TestTimeZone()}}
+        );
 
         // Mirror MainWindow::OpenJsonStreaming: the parser borrows the
         // same FileLineSource the table owns, so the delivery stage's offsets and
@@ -495,7 +497,7 @@ inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(con
  */
 struct StreamingFixture
 {
-    std::unique_ptr<TestStructuredLogFile> logFile;
+    std::unique_ptr<loglib_test::TestStructuredLogFile> logFile;
     ParserStreamFn parser;
     /**
      * Anything that must stay alive while the benchmark runs, such as a registered extra template.
@@ -535,7 +537,7 @@ inline void RegisterStreaming(
             input->fixture = makeFixture();
             input->bytes = std::filesystem::file_size(input->fixture.logFile->GetFilePath());
             input->rows = input->fixture.logFile->RecordCount();
-            InitializeTimezoneData();
+            loglib_test::InitializeTimezoneData();
             input->configuration = declaredConfiguration ? DetectedConfiguration(input->fixture.logFile->GetFilePath())
                                                          : MakeTimestampConfiguration();
             return input;
@@ -592,14 +594,14 @@ inline void RegisterStreaming(
  */
 inline void RegisterLoadFile(
     const std::string &name,
-    std::function<std::unique_ptr<TestStructuredLogFile>()> makeFile,
+    std::function<std::unique_ptr<loglib_test::TestStructuredLogFile>()> makeFile,
     bool declaredConfiguration = false,
     int iterations = FAST_LARGE_ITERATIONS
 )
 {
     struct LoadInput
     {
-        std::unique_ptr<TestStructuredLogFile> file;
+        std::unique_ptr<loglib_test::TestStructuredLogFile> file;
         std::optional<loglib::LogConfiguration> configuration;
         std::size_t bytes = 0;
     };
@@ -609,7 +611,7 @@ inline void RegisterLoadFile(
             auto input = std::make_unique<LoadInput>();
             input->file = makeFile();
             input->bytes = std::filesystem::file_size(input->file->GetFilePath());
-            InitializeTimezoneData();
+            loglib_test::InitializeTimezoneData();
             if (declaredConfiguration)
             {
                 input->configuration = *DetectedConfiguration(input->file->GetFilePath());

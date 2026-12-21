@@ -36,7 +36,7 @@
 #include <variant>
 #include <vector>
 
-namespace test_support
+namespace loglib_test
 {
 
 /** @brief What the dump of one run holds. */
@@ -270,4 +270,4 @@ private:
     return sink.Text();
 }
 
-} // namespace test_support
+} // namespace loglib_test

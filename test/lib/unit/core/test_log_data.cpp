@@ -15,6 +15,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE(
     "Constructor should correctly initialize LogData with a single source and provided lines and keys", "[log_data]"

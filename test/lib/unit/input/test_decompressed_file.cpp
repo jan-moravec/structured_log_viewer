@@ -34,6 +34,8 @@
 #include <type_traits>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::DecompressedFile;
 using loglib::OperationCancelled;
 using loglib::StopSource;
@@ -794,7 +796,7 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
     plainFile.WriteBytes(std::vector<std::uint8_t>(jsonl.begin(), jsonl.end()));
 
     const loglib::FormatSpec format = JsonSpec();
-    const auto reference = loglib::ParseFile(format, plainFile.Path());
+    const auto reference = loglib_test::ParseFile(format, plainFile.Path());
     REQUIRE(reference.data.Lines().size() == LINE_COUNT);
     REQUIRE(reference.errors.empty());
 
@@ -805,7 +807,7 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
         DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
         REQUIRE(file.WasDecompressed());
 
-        const auto result = loglib::ParseFile(format, file.EffectivePath());
+        const auto result = loglib_test::ParseFile(format, file.EffectivePath());
         CHECK(result.data.Lines().size() == reference.data.Lines().size());
         CHECK(result.errors.size() == reference.errors.size());
     };

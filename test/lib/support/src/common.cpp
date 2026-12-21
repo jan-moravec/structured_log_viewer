@@ -21,6 +21,9 @@
 
 using namespace loglib;
 
+namespace loglib_test
+{
+
 namespace
 {
 
@@ -326,3 +329,5 @@ void InitializeTimezoneData()
 {
     static_cast<void>(TestTimeZone());
 }
+
+} // namespace loglib_test

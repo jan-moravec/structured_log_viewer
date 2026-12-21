@@ -22,6 +22,8 @@
 #include <sys/stat.h>
 #endif
 
+using namespace loglib_test;
+
 namespace
 {
 

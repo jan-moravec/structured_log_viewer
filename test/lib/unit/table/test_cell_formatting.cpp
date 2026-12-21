@@ -26,6 +26,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -61,7 +62,7 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     );
     ColumnLayout manager;
     manager.SetColumns(std::move(configuration).columns);
-    return test_common_lib::TableFromData(std::move(data), std::move(manager));
+    return loglib_test::TableFromData(std::move(data), std::move(manager));
 }
 
 /** @brief Checks that every cell reads as fmt writes the value with the print format. */

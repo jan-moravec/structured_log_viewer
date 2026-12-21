@@ -33,6 +33,8 @@
 #include <windows.h>
 #endif
 
+using namespace loglib_test;
+
 using namespace loglib;
 using namespace loglib::internal;
 

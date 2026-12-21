@@ -17,6 +17,8 @@
 #include <string>
 #include <string_view>
 
+using namespace loglib_test;
+
 using loglib::DetectFormat;
 using loglib::FormatSpec;
 using loglib::ReadProbeHead;
@@ -233,7 +235,7 @@ TEST_CASE("ParseFile parses each format with its own decoder", "[format_detectio
     for (const Case &c : cases)
     {
         CAPTURE(static_cast<int>(c.format.format));
-        const loglib::ParseResult result = loglib::ParseSource(c.format, MemorySource(c.text));
+        const loglib_test::ParseResult result = loglib_test::ParseSource(c.format, MemorySource(c.text));
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
         const loglib::LogValue b = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b");

@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::ParseTimeInput;
 using loglib::internal::FormatHasZoneSpecifier;
 

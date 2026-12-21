@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::FileLineSource;
 
 TEST_CASE("FileLineSource: Path() reports the file path", "[file_line_source]")

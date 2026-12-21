@@ -32,6 +32,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -248,7 +249,7 @@ TEST_CASE("Regex format: optional unmatched groups -> monostate", "[regex_parser
 
 TEST_CASE("Regex format: auto-detect through ParseFile picks the matched template", "[regex_parser]")
 {
-    // End-to-end: `loglib::ParseFile(path)` runs the full auto-
+    // End-to-end: `loglib_test::ParseFile(path)` runs the full auto-
     // detect loop, including the Regex special case. Two syslog-
     // shaped lines with no header.
     const TestLogFile file("regex_e2e.log");
@@ -846,7 +847,7 @@ TEST_CASE(
 
     auto source = file.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
@@ -918,7 +919,7 @@ TEST_CASE(
 
     auto source = file.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
@@ -982,7 +983,7 @@ TEST_CASE(
 
     auto source = file.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
@@ -1211,7 +1212,7 @@ TEST_CASE(
 
     auto source = file.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(anchored.regex, anchored.continuation), sink, options);
 
@@ -1300,7 +1301,7 @@ TEST_CASE(
 
     auto source = file.OpenSource();
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(bad.regex, bad.continuation), sink, ParserOptions{});
 

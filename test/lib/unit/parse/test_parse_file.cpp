@@ -13,6 +13,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("Parse JSON log file via ParseFile auto-detect", "[parse_file]")
 {

@@ -12,7 +12,7 @@
 #include <span>
 #include <vector>
 
-namespace row_compare_helpers
+namespace loglib_test
 {
 
 using loglib::internal::EnumSortRank;
@@ -60,4 +60,4 @@ using loglib::internal::EnumSortRank;
     );
 }
 
-} // namespace row_compare_helpers
+} // namespace loglib_test

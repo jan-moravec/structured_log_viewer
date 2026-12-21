@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <memory>
 
-namespace bench
+namespace loglib_test
 {
 
 /**
@@ -77,4 +77,4 @@ struct GeneratedJsonTable
  */
 [[nodiscard]] GeneratedJsonTable LoadGeneratedJsonTable(std::size_t rows, const std::string &fileName);
 
-} // namespace bench
+} // namespace loglib_test

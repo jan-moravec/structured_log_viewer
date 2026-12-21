@@ -29,6 +29,8 @@
 #include <stdexcept>
 #include <string>
 
+using namespace loglib_test;
+
 namespace bench
 {
 

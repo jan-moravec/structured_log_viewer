@@ -42,7 +42,7 @@
 #include <vector>
 
 using namespace loglib;
-using namespace row_compare_helpers;
+using namespace loglib_test;
 
 namespace bench
 {

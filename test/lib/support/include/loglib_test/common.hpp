@@ -28,6 +28,9 @@
 #include <utility>
 #include <vector>
 
+namespace loglib_test
+{
+
 // Streaming-fixture spec: generate and write `count` random records on the
 // fly, seeded for reproducibility. Used by the large benchmark so we don't
 // materialize millions of `LogRecord`s in RAM. Pass a fixed `baseTime` via
@@ -386,3 +389,5 @@ inline bool HasTempSiblings(const std::filesystem::path &path)
         return name != basename && name.starts_with(basename) && name.ends_with(".tmp");
     });
 }
+
+} // namespace loglib_test

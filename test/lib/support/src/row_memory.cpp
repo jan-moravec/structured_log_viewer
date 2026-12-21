@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace bench
+namespace loglib_test
 {
 
 RowMemory MeasureRowMemory(const loglib::LogTable &table)
@@ -67,4 +67,4 @@ GeneratedJsonTable LoadGeneratedJsonTable(std::size_t rows, const std::string &f
     return result;
 }
 
-} // namespace bench
+} // namespace loglib_test

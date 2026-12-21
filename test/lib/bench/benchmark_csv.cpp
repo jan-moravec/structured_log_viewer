@@ -21,6 +21,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using test_common::GenerateWideLogRecords;
 
 namespace bench

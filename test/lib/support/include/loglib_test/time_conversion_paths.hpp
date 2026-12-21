@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-namespace test_support
+namespace loglib_test
 {
 
 /** @brief How the time columns of a file get converted. */
@@ -161,4 +161,4 @@ struct PathLoad
     return load;
 }
 
-} // namespace test_support
+} // namespace loglib_test

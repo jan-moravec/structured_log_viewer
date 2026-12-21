@@ -39,6 +39,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::Column;
 using loglib::ColumnType;
 using loglib::FileLineSource;

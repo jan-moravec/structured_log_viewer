@@ -17,6 +17,7 @@
 #include <utility>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -37,7 +38,7 @@ std::size_t ParseLineCount(const std::filesystem::path &path)
 {
     auto source = std::make_unique<FileLineSource>(path);
     FileLineSource &sourceRef = *source;
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
     ParseFile(sourceRef, LogfmtSpec(), sink, ParserOptions{});
     return sink.TakeData().Lines().size();
 }

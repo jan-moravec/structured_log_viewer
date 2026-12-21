@@ -17,6 +17,7 @@
 #include <memory>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]")
 {

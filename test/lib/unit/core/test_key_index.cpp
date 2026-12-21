@@ -14,6 +14,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("KeyIndex assigns dense, monotonically increasing ids starting at 0", "[key_index]")
 {

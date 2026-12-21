@@ -30,9 +30,7 @@
 #include <vector>
 
 using namespace loglib;
-using test_support::LoadFileViaPath;
-using test_support::PathLoad;
-using test_support::TimePath;
+using namespace loglib_test;
 
 namespace bench
 {

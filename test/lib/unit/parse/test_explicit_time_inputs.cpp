@@ -41,6 +41,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace loglib::internal;
 
 namespace
@@ -119,7 +120,7 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     file.Write(content);
     auto source = std::make_unique<FileLineSource>(file.GetFilePath());
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
     ParseFile(*sourcePtr, JsonSpec(), sink, options);
     const LogData data = sink.TakeData();
     REQUIRE(data.Lines().size() >= 1);
@@ -161,7 +162,7 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         LogConfiguration configuration;
         configuration.columns.push_back(TimeColumn("ts", "%F %T"));
         manager.SetColumns(std::move(configuration).columns);
-        return test_common_lib::TableFromData(std::move(data), std::move(manager));
+        return loglib_test::TableFromData(std::move(data), std::move(manager));
     };
 
     const LogTable utcTable = makeTable();
@@ -239,7 +240,7 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
     file.Write(content);
     auto source = std::make_unique<FileLineSource>(file.GetFilePath());
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     std::atomic<int> reads = 0;
     ParserOptions options;
@@ -264,7 +265,7 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         file.Write(content);
         auto source = std::make_unique<FileLineSource>(file.GetFilePath());
         FileLineSource *sourcePtr = source.get();
-        internal::BufferingSink sink(std::move(source));
+        loglib_test::BufferingSink sink(std::move(source));
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
         options.sourceTime.clock = FixedClock(reference);
@@ -500,7 +501,7 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
         std::vector<LogLine> lines;
         lines.push_back(test_common::MakeLine(test_common::LogMap{{"ok", 1.5}}, keys, *sourcePtr, 0));
         LogData data(std::move(source), std::move(lines), std::move(keys));
-        loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+        loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
         // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
         CHECK_NOTHROW(table.FormattedValueAt(0, 1));

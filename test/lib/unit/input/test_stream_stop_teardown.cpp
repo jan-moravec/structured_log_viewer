@@ -31,6 +31,8 @@
 #include <thread>
 #include <utility>
 
+using namespace loglib_test;
+
 using loglib::KeyIndex;
 using loglib::ParserOptions;
 using loglib::ParseSink;

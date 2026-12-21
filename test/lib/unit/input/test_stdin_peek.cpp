@@ -30,6 +30,8 @@
 #include <unistd.h>
 #endif
 
+using namespace loglib_test;
+
 using loglib::IsStdinInteractive;
 using loglib::PeekStdin;
 using test_common::Pipe;

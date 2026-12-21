@@ -40,6 +40,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::ExportFormat;
 using loglib::ExportRequest;
 using namespace loglib;
@@ -291,7 +293,7 @@ loglib::LogTable BuildFixtureTable(std::vector<std::string> rawLines, std::size_
 
     loglib::ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    return test_common_lib::TableFromData(std::move(data), std::move(manager));
+    return loglib_test::TableFromData(std::move(data), std::move(manager));
 }
 
 std::string ReadFile(const std::filesystem::path &path)
@@ -545,7 +547,7 @@ TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[expo
     );
     loglib::ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
 
     std::vector<std::size_t> rows = {0, 1, 2, 3};
     std::vector<std::size_t> cols = {0};
@@ -596,7 +598,7 @@ TEST_CASE("exports: JSON Lines keeps a trailing .0 on whole-valued doubles", "[e
     );
     loglib::ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
 
     std::vector<std::size_t> rows = {0, 1, 2, 3};
     std::vector<std::size_t> cols;
@@ -705,7 +707,7 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
     }
     loglib::ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
 
     std::vector<std::size_t> rows(texts.size());
     std::iota(rows.begin(), rows.end(), std::size_t{0});
@@ -755,7 +757,7 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
     );
     loglib::ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
 
     std::vector<std::size_t> rows = {0};
     std::vector<std::size_t> cols = {0};
@@ -818,7 +820,7 @@ TEST_CASE("exports: RawLines skips unavailable source rows", "[exports][row_expo
     );
     loglib::ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
 
     std::vector<std::size_t> rows = {0, 1, 2, 3};
     std::vector<std::size_t> cols;

@@ -37,6 +37,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_table]")
 {
@@ -69,7 +70,7 @@ TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_tab
     ColumnLayout manager(logConfiguration.columns);
 
     // Initialize LogTable with the data and configuration
-    const loglib::LogTable logTable = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    const loglib::LogTable logTable = loglib_test::TableFromData(std::move(logData), std::move(manager));
 
     // Verify LogTable correctly initialized with the provided data and configuration
     REQUIRE(logTable.RowCount() == 2);
@@ -119,7 +120,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     ColumnLayout manager(logConfiguration.columns);
 
     // Initialize LogTable with the initial data and configuration
-    loglib::LogTable logTable = test_common_lib::TableFromData(std::move(initialData), std::move(manager));
+    loglib::LogTable logTable = loglib_test::TableFromData(std::move(initialData), std::move(manager));
 
     // Verify initial state
     REQUIRE(logTable.RowCount() == 1);
@@ -142,7 +143,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     LogData newData(std::move(newSource), std::move(newLines), std::move(newKeys));
 
     // Append the new data
-    test_common_lib::AppendData(logTable, std::move(newData));
+    loglib_test::AppendData(logTable, std::move(newData));
     logTable.ApplyColumnMoves(logTable.FinishTypeDetection().columnMoves);
 
     // Verify the LogTable was updated correctly
@@ -194,7 +195,7 @@ TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
     );
     ColumnLayout manager(logConfiguration.columns);
 
-    loglib::LogTable logTable = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    loglib::LogTable logTable = loglib_test::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(logTable.RowCount() == 2);
     REQUIRE(logTable.ColumnCount() == 2);
 
@@ -575,7 +576,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     );
     ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(dataA), std::move(mgr));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(dataA), std::move(mgr));
     REQUIRE(table.ColumnCount() == 2);
     REQUIRE(table.ColumnHeader(0) == "alpha");
     REQUIRE(table.ColumnHeader(1) == "beta");
@@ -595,7 +596,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     );
 
     LogData dataB(std::move(sourceB), std::move(linesB), std::move(keysB));
-    test_common_lib::AppendData(table, std::move(dataB));
+    loglib_test::AppendData(table, std::move(dataB));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 3);
@@ -618,7 +619,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     );
 
     LogData dataC(std::move(sourceC), std::move(linesC), std::move(keysC));
-    test_common_lib::AppendData(table, std::move(dataC));
+    loglib_test::AppendData(table, std::move(dataC));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 4);
@@ -1467,7 +1468,7 @@ TEST_CASE(
     });
     ColumnLayout manager(cfg.columns);
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(table.RowCount() == values.size());
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Integer);
 
@@ -1530,7 +1531,7 @@ TEST_CASE(
     });
     ColumnLayout manager(cfg.columns);
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(table.RowCount() == 32);
 
     const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
@@ -1615,7 +1616,7 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
     {
         lines.push_back(MakeLine(keys, *sourcePtr, {{"seen", std::string(value)}}));
     }
-    LogTable table = test_common_lib::TableFromData(
+    LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("seen")
     );
     const KeyId seenKey = table.Keys().Find("seen");
@@ -1669,7 +1670,7 @@ TEST_CASE(
             {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
         );
     }
-    LogTable table = test_common_lib::TableFromData(
+    LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), ColumnLayout(cfg.columns)
     );
 
