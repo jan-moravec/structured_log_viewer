@@ -3,6 +3,7 @@
 // contract of FormatExpression.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include "loglib/query/query_format.hpp"
 #include "loglib/query/query_parser.hpp"
@@ -15,7 +16,7 @@
 #include <string>
 #include <string_view>
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzQuery(const std::uint8_t *data, std::size_t size)
 {
     static const loglib::TimeZoneContext ZONE = loglib::TimeZoneContext{};
 

@@ -137,12 +137,14 @@ target_link_libraries(
 # The version the library must report, taken from the same project() call that sets it.
 target_compile_definitions(tests PRIVATE "LOGLIB_TEST_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
 
-# The golden dumps the parser output tests compare with, and the fuzz seed corpora they also parse.
+# The golden dumps the parser output tests compare with, and the fuzz corpora and regression inputs that the tests parse
+# and replay.
 target_compile_definitions(
     tests
     PRIVATE
         "LOGLIB_TEST_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/test/lib/data/golden\""
         "LOGLIB_TEST_FUZZ_CORPUS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/corpus\""
+        "LOGLIB_TEST_FUZZ_REGRESSIONS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/regressions\""
 )
 
 # The configuration files the round-trip test loads. They are also the seed corpus of the configuration fuzz target.

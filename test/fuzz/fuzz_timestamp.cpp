@@ -6,6 +6,7 @@
 // general parser refuses some of them to stay safe while the steps read them as plain characters.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include "loglib/core/log_value.hpp"
 #include "loglib/time/internal/generic_timestamp_parsing.hpp"
@@ -19,7 +20,7 @@
 #include <string>
 #include <string_view>
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzTimestamp(const std::uint8_t *data, std::size_t size)
 {
     if (size == 0)
     {

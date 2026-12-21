@@ -2,13 +2,14 @@
 // run on every input.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include <loglib/parse/parse.hpp>
 
 #include <cstddef>
 #include <cstdint>
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzLogfmt(const std::uint8_t *data, std::size_t size)
 {
     const loglib::FormatSpec multiline =
         loglib::FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = loglib::ContinuationMode::Indented};

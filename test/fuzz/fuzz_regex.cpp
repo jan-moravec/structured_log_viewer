@@ -2,6 +2,7 @@
 // indented continuation lines, so the multi-line record code runs as well as the matcher. The input is the log text.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include "loglib/config/source_descriptor.hpp"
 #include "loglib/parse/regex_template_catalog.hpp"
@@ -37,7 +38,7 @@ const loglib::RegexTemplate &MultiLineTemplate()
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzRegex(const std::uint8_t *data, std::size_t size)
 {
     // Built once: compiling the pattern for every input would cost more than most parses.
     static const loglib::FormatSpec PARSER = [] {

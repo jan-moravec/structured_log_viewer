@@ -878,18 +878,18 @@ Capture **before** (clean-tree baseline) and **after** (your branch tip) numbers
 
 ## Fuzzing
 
-The code that reads untrusted input has fuzz targets in `test/fuzz/`: the filter query parser, the JSON, logfmt, CSV and regex parsers, the regex template reader, the configuration reader, the timestamp parsers and the decompressors. Each target is one file with an `LLVMFuzzerTestOneInput` function and no call into libFuzzer, so the same file runs under libFuzzer, under another engine such as AFL++, and under the replay driver. The rule for every target is that any input must not crash, hang, read out of bounds or leak. A `loglib::Error` from the documented failure paths counts as a result. Any other exception is a finding.
+The code that reads untrusted input has fuzz targets in `test/fuzz/`: the filter query parser, the JSON, logfmt, CSV and regex parsers, the regex template reader, the configuration reader, the timestamp parsers and the decompressors. Each target is one file with a function in `loglib::fuzz` and no call into libFuzzer, so the same file runs under libFuzzer (through `fuzz_entry.cpp`, which supplies `LLVMFuzzerTestOneInput`), under another engine such as AFL++ with the same entry file, and in the replay inside the `tests` binary. The rule for every target is that any input must not crash, hang, read out of bounds or leak. A `loglib::Error` from the documented failure paths counts as a result. Any other exception is a finding.
 
 Every target has two builds:
 
-- `fuzz_replay_<target>` is built with the tests on every platform. It runs each file in `test/fuzz/corpus/<target>/` and `test/fuzz/regressions/<target>/` once and prints the name of each file first, so a failure names its input. It is a CTest test with the label `fuzz-replay`, so the sanitizer presets run it too.
+- The `tests` binary replays every target's corpus and regression inputs as Catch cases tagged `fuzz_replay`, on every platform. Each case runs each file in `test/fuzz/corpus/<target>/` and `test/fuzz/regressions/<target>/` once and prints the name of each file first, so a failure names its input. The sanitizer presets run it too.
 - `fuzz_<target>` is the libFuzzer executable. It needs Clang and Linux.
 
 Run the replay tests with:
 
 ```sh
 cmake --build --preset local
-ctest --preset local -L fuzz-replay
+ctest --preset local -L fuzz_replay
 ```
 
 Build and run a libFuzzer target (Linux, Clang 23):

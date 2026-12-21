@@ -2,6 +2,7 @@
 // compiled and run against its sample lines, because a user can save any text as a template.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include "loglib/parse/regex_pattern_checks.hpp"
 #include "loglib/parse/regex_templates.hpp"
@@ -11,7 +12,7 @@
 #include <stdexcept>
 #include <string>
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzRegexTemplate(const std::uint8_t *data, std::size_t size)
 {
     try
     {

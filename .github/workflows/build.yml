@@ -196,7 +196,7 @@ jobs:
 
   fuzz:
     # Runs each libFuzzer target for a short time, so a change that breaks a parser on hostile input fails the PR. The
-    # saved corpora also run as ordinary tests (label fuzz-replay) in every build. Start the job by hand with a longer
+    # saved corpora also run as ordinary tests (label fuzz_replay) in every build. Start the job by hand with a longer
     # fuzz_seconds for a deeper run.
     needs: pre-commit
     runs-on: ubuntu-24.04
