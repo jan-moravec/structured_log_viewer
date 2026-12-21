@@ -38,7 +38,7 @@ void ThrowIfNotOpen(bool isOpen)
 }
 
 // Open @p fsPath for binary writing (no '\n' translation, so offsets match
-// `FileLineSource`), emit the format header if non-empty, and return the stream.
+// FileLineSource), emit the format header if non-empty, and return the stream.
 std::ofstream OpenStructuredFile(
     const std::filesystem::path &fsPath, const test_common::LogFormat &format, const test_common::RecordSchema &schema
 )

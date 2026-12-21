@@ -1,8 +1,8 @@
 """Check loglib comments against the rules in AGENTS.md.
 
-In lib/include and lib/src the check fails on:
+In lib/include, lib/src and the test support folders (TEST_ROOTS) the check fails on:
 
-- a header under lib/include that does not start with a /** */ file comment
+- a header under lib/include or TEST_ROOTS that does not start with a /** */ file comment
   with an @brief, placed above #pragma once. Source files need no file comment;
 - a backtick in a comment;
 - a triple-slash comment;
@@ -27,6 +27,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HEADER_ROOT = ROOT / "lib" / "include"
 SOURCE_ROOT = ROOT / "lib" / "src"
+# Test code that is shared between test files. The unit test files themselves are not checked.
+TEST_ROOTS = [
+    ROOT / "test" / "common",
+    ROOT / "test" / "lib" / "support",
+    ROOT / "test" / "lib" / "bench",
+    ROOT / "test" / "fuzz",
+]
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 DOC_RE = re.compile(r"/\*\*(?!/).*?\*/", re.S)
 
@@ -48,7 +55,7 @@ def check_doc_comment(body: str, is_header: bool) -> list[str]:
 def check(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     problems = []
-    if path.is_relative_to(HEADER_ROOT):
+    if path.suffix == ".hpp" and any(path.is_relative_to(root) for root in [HEADER_ROOT, *TEST_ROOTS]):
         head = text.lstrip()
         pragma = head.find("#pragma once")
         if not head.startswith("/**") or "@brief" not in head[: max(pragma, 0)]:
@@ -77,6 +84,7 @@ def main() -> int:
     files = args.files or [
         *sorted(HEADER_ROOT.rglob("*.hpp")),
         *sorted(p for p in SOURCE_ROOT.rglob("*") if p.suffix in (".cpp", ".hpp")),
+        *sorted(p for root in TEST_ROOTS for p in root.rglob("*") if p.suffix in (".cpp", ".hpp")),
     ]
     total = 0
     for path in files:

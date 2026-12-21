@@ -61,7 +61,7 @@ void Check(bool ok)
 }
 
 /**
- * Delete @p path (best-effort) when the RAII guard goes out of scope.
+ * Delete path (best-effort) when the RAII guard goes out of scope.
  */
 class FileScrubGuard
 {

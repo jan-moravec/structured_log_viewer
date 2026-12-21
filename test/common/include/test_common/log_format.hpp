@@ -1,3 +1,12 @@
+/**
+ * @brief Serializers that turn LogRecord values into the text of each log format.
+ *
+ * Tests and benchmarks need the same data in several formats. Each LogFormat writes records as JSON lines, logfmt, CSV
+ * or one of the regex-template shapes, so the same record sequence can go through different formats and the figures
+ * stay comparable. The record type is in log_record.hpp and the random records are in log_generator.hpp.
+ *
+ * This is a test helper. It is not part of the library.
+ */
 #pragma once
 
 #include <test_common/log_record.hpp>
@@ -9,88 +18,82 @@
 namespace test_common
 {
 
-// Pluggable serializer turning `LogRecord`s into a format's on-disk text.
-// Feeding the same record sequence through different `LogFormat`s keeps
-// cross-format benchmark numbers directly comparable.
-//
-// `writeHeader` runs once before any records (empty for self-describing
-// formats; non-empty for schema-bearing ones like CSV). `writeLine`
-// serializes one record per output line and MUST NOT add a trailing
-// newline — the caller terminates the line. SerializeRecords and
-// GeneratedLogFile assert this in debug builds.
-//
-// Formats may lower types their syntax cannot express (e.g. logfmt
-// flattens nested arrays/objects to a quoted JSON string). The
-// `[logfmt_parser][round_trip]` tests pin which value families survive
-// each format; extend them when adding a new `LogFormat`.
+/**
+ * @brief A serializer from LogRecord to the text of one format.
+ *
+ * The header writer runs once before any record. It is empty for formats that describe themselves, and it is not empty
+ * for formats with a schema such as CSV. The line writer writes one record per line and must not add the trailing
+ * newline, because the caller ends the line. SerializeRecords and GeneratedLogFile check this in debug builds.
+ *
+ * A format may lower values its syntax cannot express. Logfmt, for example, writes a nested array or object as a quoted
+ * JSON string. The round-trip tests of the logfmt parser pin which value families survive each format. Extend them when
+ * adding a LogFormat.
+ */
 struct LogFormat
 {
+    /** @brief The file extension that suits the format, with the dot. */
     std::string_view suggestedExtension;
+    /** @brief Writes the text that comes before the first record, given the column order. */
     std::function<std::string(const RecordSchema &)> writeHeader;
+    /** @brief Writes one record as one line, without the newline. */
     std::function<std::string(const LogRecord &)> writeLine;
 };
 
-// JSON Lines: one compact JSON object per line. Lossless round-trip
-// through the JSON format.
+/** @brief JSON Lines, one compact JSON object per line. The round trip through the JSON format is lossless. */
 LogFormat JsonLines();
 
-// logfmt (Heroku / `kr/logfmt` flavour): whitespace-separated `key=value`
-// pairs in lexicographic key order, quoted only when not bare-safe.
-//
-// Lossy: nulls become empty values (`key=`); nested arrays/objects are
-// emitted as a quoted JSON string (matching field count, not structure).
-// Booleans and numbers serialize bare and are re-typed by the parser.
-//
-// Keys must be bare-safe (no whitespace / '=' / '"' / '\\'); the writer
-// asserts this in debug builds since logfmt has no key-quoting syntax.
+/**
+ * @brief Logfmt, whitespace-separated key=value pairs in sorted key order, quoted only when a value is not bare-safe.
+ *
+ * The format is lossy. A null becomes an empty value, and a nested array or object becomes a quoted JSON string, so
+ * the field count survives and the structure does not. Booleans and numbers are written bare, and the parser types
+ * them again. Keys must be bare-safe, with no whitespace, equals sign, quote or backslash, because logfmt cannot quote
+ * a key. The writer checks this in debug builds.
+ */
 LogFormat Logfmt();
 
-// CSV (RFC 4180 strict, comma-only). Each record emits cells in
-// @p schema order, RFC-4180-quoting any cell with `,` / `"` / CR / LF.
-// `writeHeader` returns the schema as a CSV header line.
-//
-// Lossy: nested arrays/objects emit as a quoted compact-JSON cell.
-// Bools / numbers emit bare. Null and missing keys render as the
-// empty cell (which the CSV format then omits from the row).
-//
-// An empty @p schema produces a headerless CSV-shaped stream walked
-// in the record's lex order; real fixtures should pass a schema.
+/**
+ * @brief CSV as in RFC 4180, with commas only.
+ *
+ * Each record writes its cells in schema order, and a cell with a comma, quote, CR or LF is quoted. The header writer
+ * returns the schema as the header line. A nested array or object becomes a quoted compact JSON cell, booleans and
+ * numbers are written bare, and a null or missing key is an empty cell, which the CSV format then leaves out of the
+ * row. An empty schema gives CSV lines without a header in the sorted key order of each record. Real fixtures should
+ * pass a schema.
+ */
 LogFormat Csv(RecordSchema schema = {});
 
-// Per-template synthesizers for the most common shipped
-// `RegexTemplate`s. Each factory returns a `LogFormat` whose
-// `writeLine` emits a line that the corresponding template pattern
-// in `loglib::RegexTemplateCatalog::Builtin()` parses without error. They
-// reuse the canonical fields `GenerateRandomLogRecord` populates
-// (`timestamp` / `level` / `message`) and synthesize any format
-// extras (client IP, HTTP verb, logger, pid, ...) from small static
-// pools via a per-line RNG seeded from `line_number` — so runs
-// stay deterministic under a pinned seed.
-//
-// The `test_regex_template_generators` round-trip tests guard
-// against drift between each factory's output and its template.
+/*
+ * The factories below write lines that a built-in regex template of loglib::RegexTemplateCatalog parses without
+ * error. They reuse the fields that GenerateRandomLogRecord sets, which are timestamp, level and message. They make the
+ * extra fields of each format, such as the client address, HTTP verb, logger and process id, from small fixed pools
+ * with a random generator seeded from the line number, so a fixed seed gives the same lines. The round-trip tests in
+ * test_regex_template_generators guard against drift between a factory and its template.
+ */
 
-// `Syslog (RFC3164)` -> "MMM DD HH:MM:SS <host> <program>[<pid>]: <message>".
+/** @brief Syslog as in RFC 3164: "MMM DD HH:MM:SS host program[pid]: message". */
 LogFormat SyslogRfc3164Format();
 
-// `Apache/nginx Combined Log Format` -> Apache/nginx CLF + referrer + agent.
+/** @brief The Apache and nginx Combined Log Format, which adds the referrer and the user agent to the common format. */
 LogFormat ApacheCombinedFormat();
 
-// `Apache/nginx Common Log Format` -> Apache/nginx CLF without the trailing
-// referrer / user-agent fields.
+/** @brief The Apache and nginx Common Log Format, without the referrer and the user agent. */
 LogFormat ApacheCommonFormat();
 
-// `Apache error log` -> "[<Www Mon DD HH:MM:SS YYYY>] [<module>:<level>]
-// [pid <n>] [client <ip>:<port>] <message>", with the legacy
-// "[<time>] [<level>] [client <ip>] <message>" shape on ~1/4 of lines.
+/**
+ * @brief The Apache error log: "[Www Mon DD HH:MM:SS YYYY] [module:level] [pid n] [client ip:port] message".
+ *
+ * About a quarter of the lines use the older shape "[time] [level] [client ip] message".
+ */
 LogFormat ApacheErrorFormat();
 
-// `Java / log4j / SLF4J Logback` -> "YYYY-MM-DD HH:MM:SS,mmm LEVEL
-// [<thread>] <logger> - <message>". Levels normalised to SLF4J tokens.
+/** @brief Java logging as log4j and Logback write it: "YYYY-MM-DD HH:MM:SS,mmm LEVEL [thread] logger - message". */
 LogFormat JavaLogFormat();
 
-// Lex-ordered list of @p record's object keys; empty if @p record
-// is not an object. Used to derive a CSV header from a sample record.
+/**
+ * @brief The keys of a record in sorted order, or an empty list if the record is not an object. Use it for a CSV
+ * header.
+ */
 RecordSchema DeriveSchemaFromRecord(const LogRecord &record);
 
 } // namespace test_common

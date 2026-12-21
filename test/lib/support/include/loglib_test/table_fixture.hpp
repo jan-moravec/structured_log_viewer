@@ -1,3 +1,12 @@
+/**
+ * @brief Helpers that fill a LogTable in a test without reading what the append reports.
+ *
+ * Many tests only fill a table to exercise something else. AppendBatch and FinishTypeDetection return the column moves
+ * and enumeration demotions they made, and the library marks those results nodiscard so real callers cannot drop them
+ * by accident. A test that does not need them goes through these helpers, which say so once.
+ *
+ * This is a test helper. It is not part of the library.
+ */
 #pragma once
 
 #include <loglib/table/log_table.hpp>
@@ -9,21 +18,19 @@
 namespace loglib_test
 {
 
-// Test fixtures often fill a table only to exercise something else, and never look at the column moves and enumeration
-// demotions that AppendBatch and FinishTypeDetection report. The production API is [[nodiscard]] so real callers
-// cannot drop that result by accident; fixtures that do not need it go through these helpers, which say so once.
-
+/** @brief Appends the batch to the table and ignores the report of the append. */
 inline void AppendFixtureBatch(loglib::LogTable &table, loglib::RowBatch batch)
 {
     (void)table.AppendBatch(std::move(batch));
 }
 
+/** @brief Finishes the type detection of the table and ignores the report. */
 inline void FinalizeFixture(loglib::LogTable &table)
 {
     (void)table.FinishTypeDetection();
 }
 
-// The inclusive range of columns whose rows the call rewrote, if it reported one.
+/** @brief The inclusive range of columns whose rows the append rewrote, if it reported one. */
 inline std::optional<std::pair<std::size_t, std::size_t>> RewrittenColumns(
     const loglib::LogTable::AppendBatchResult &result
 )

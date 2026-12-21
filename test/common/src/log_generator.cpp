@@ -16,9 +16,9 @@ namespace test_common
 namespace
 {
 
-// Canonical level pool. Order is load-bearing (matched by `SlfjLevel`,
+// Canonical level pool. Order is load-bearing (matched by SlfjLevel,
 // the Java / Apache-error regex synthesizers, and the enum-promotion
-// benchmarks). Sampled via `LEVEL_WEIGHTS` (geometric pyramid, `trace`
+// benchmarks). Sampled via LEVEL_WEIGHTS (geometric pyramid, trace
 // most frequent) so fixtures see a production-ish mix. All weights are
 // positive so all six aliases appear in any long corpus (relied on by
 // dictionary-promotion benchmarks).
@@ -45,7 +45,7 @@ std::string StampTimestamp(const TimestampPolicy &policy, std::size_t lineIndex)
 }
 
 // Shared factory so both generators pick from the same weighted
-// distribution. `std::discrete_distribution` is cheap enough to
+// distribution. std::discrete_distribution is cheap enough to
 // build per record and keeps call sites self-contained.
 std::discrete_distribution<std::size_t> MakeLevelDist()
 {

@@ -63,30 +63,30 @@ namespace bench
 {
 
 /**
- * Repetitions of a large benchmark. Each repetition is one timed iteration.
+ * @brief Repetitions of a large benchmark. Each repetition is one timed iteration.
  */
 inline constexpr int LARGE_REPETITIONS = 5;
 
 /**
- * Repetitions of a small benchmark. Each repetition runs for at least SMALL_MIN_TIME_SECONDS.
+ * @brief Repetitions of a small benchmark. Each repetition runs for at least SMALL_MIN_TIME_SECONDS.
  */
 inline constexpr int SMALL_REPETITIONS = 5;
 
 /**
- * Minimum time of one repetition of a small benchmark.
+ * @brief Minimum time of one repetition of a small benchmark.
  */
 inline constexpr double SMALL_MIN_TIME_SECONDS = 0.3;
 
 /**
- * Timed iterations per repetition of a large benchmark whose operation takes about 150 ms or less, and of one that
- * takes up to about 500 ms. More work per repetition averages out the noise of a shared machine. A benchmark of
+ * @brief Timed iterations per repetition of a large benchmark whose operation takes about 150 ms or less, and of one
+ * that takes up to about 500 ms. More work per repetition averages out the noise of a shared machine. A benchmark of
  * about a second or more runs one iteration.
  */
 inline constexpr int FAST_LARGE_ITERATIONS = 5;
 inline constexpr int MEDIUM_LARGE_ITERATIONS = 3;
 
 /**
- * How big a benchmark is and how often it repeats. The full tier is the one whose figures are compared between
+ * @brief How big a benchmark is and how often it repeats. The full tier is the one whose figures are compared between
  * builds. The smoke tier registers the same benchmarks again at a smaller size and with fewer repetitions, to check
  * that they work and to give rough figures. Its names end in " (smoke)" so the two never mix in a comparison.
  */
@@ -109,7 +109,7 @@ inline constexpr Tier SMOKE_TIER{
 };
 
 /**
- * A count with a quote between groups of three digits, as the benchmark names write it: 1'000'000.
+ * @brief A count with a quote between groups of three digits, as the benchmark names write it: 1'000'000.
  */
 inline std::string CountText(std::size_t count)
 {
@@ -127,7 +127,7 @@ inline std::string CountText(std::size_t count)
 }
 
 /**
- * The name a benchmark gets in a tier: unchanged in the full tier, with " (smoke)" added in the smoke tier.
+ * @brief The name a benchmark gets in a tier: unchanged in the full tier, with " (smoke)" added in the smoke tier.
  */
 inline std::string TierName(const std::string &name, const Tier &tier)
 {
@@ -141,7 +141,7 @@ inline std::atomic<bool> &FailureFlag()
 }
 
 /**
- * Marks the benchmark as failed. Google Benchmark drops a skipped run from its output, so the flag is what makes
+ * @brief Marks the benchmark as failed. Google Benchmark drops a skipped run from its output, so the flag is what makes
  * the executable exit non-zero.
  */
 inline void Fail(benchmark::State &state, const std::string &message)
@@ -151,7 +151,7 @@ inline void Fail(benchmark::State &state, const std::string &message)
 }
 
 /**
- * True when any benchmark reported a wrong result.
+ * @brief True when any benchmark reported a wrong result.
  */
 inline bool AnyFailure()
 {
@@ -159,9 +159,10 @@ inline bool AnyFailure()
 }
 
 /**
- * How a large benchmark is timed. The default is one iteration per repetition, timed by the clock, in milliseconds.
- * Operations that take less than about a second set iterations to FAST_LARGE_ITERATIONS or MEDIUM_LARGE_ITERATIONS.
- * A benchmark that measures an interval itself sets manualTime and calls SetIterationTime in every iteration.
+ * @brief How a large benchmark is timed. The default is one iteration per repetition, timed by the clock, in
+ * milliseconds. Operations that take less than about a second set iterations to FAST_LARGE_ITERATIONS or
+ * MEDIUM_LARGE_ITERATIONS. A benchmark that measures an interval itself sets manualTime and calls SetIterationTime in
+ * every iteration.
  */
 struct LargeOptions
 {
@@ -172,7 +173,7 @@ struct LargeOptions
 };
 
 /**
- * Registers a benchmark for an operation of about 50 ms or more: five repetitions of a few timed iterations,
+ * @brief Registers a benchmark for an operation of about 50 ms or more: five repetitions of a few timed iterations,
  * aggregates only. The first call of body gets true as its last argument; it is the warm-up, so it runs the
  * operation once untimed before the timed loop. setup builds the input on the first call, outside the timed part.
  * The input is freed after the last repetition so that large fixtures do not pile up.
@@ -221,7 +222,7 @@ void RegisterLarge(
 }
 
 /**
- * Builds an input on first use and keeps it for the rest of the process. Small benchmarks share one with it.
+ * @brief Builds an input on first use and keeps it for the rest of the process. Small benchmarks share one with it.
  */
 template <typename Input> class LazyInput
 {
@@ -251,8 +252,8 @@ template <typename Input> std::shared_ptr<LazyInput<Input>> MakeLazy(std::functi
 }
 
 /**
- * Registers a benchmark for an operation under about 50 ms. Google Benchmark picks the iteration count so that one
- * repetition lasts at least SMALL_MIN_TIME_SECONDS. fn builds nothing itself: capture the prepared input.
+ * @brief Registers a benchmark for an operation under about 50 ms. Google Benchmark picks the iteration count so that
+ * one repetition lasts at least SMALL_MIN_TIME_SECONDS. fn builds nothing itself: capture the prepared input.
  */
 inline void RegisterSmall(
     const std::string &name,
@@ -270,7 +271,7 @@ inline void RegisterSmall(
 }
 
 /**
- * Heap bytes owned by a parsed LogTable (mmap'd file content excluded).
+ * @brief Heap bytes owned by a parsed LogTable (mmap'd file content excluded).
  */
 struct StructuralBytes
 {
@@ -310,7 +311,7 @@ inline StructuralBytesWithEnums ComputeStructuralBytesWithEnums(const loglib::Lo
 }
 
 /**
- * Process peak working set (Windows) / max RSS (POSIX), in bytes.
+ * @brief Process peak working set (Windows) / max RSS (POSIX), in bytes.
  * OS-level cross-check against StructuralBytes; noisier across runs.
  */
 inline std::size_t SamplePeakWorkingSetBytes()
@@ -347,7 +348,7 @@ inline std::size_t SamplePeakWorkingSetBytes()
 }
 
 /**
- * Sink mirroring LogModel::OnBatch: forwards every batch to
+ * @brief Sink mirroring LogModel::OnBatch: forwards every batch to
  * LogTable::AppendBatch (the GUI-thread back-fill loop).
  */
 struct StreamSink : loglib::ParseSink
@@ -376,7 +377,7 @@ struct StreamSink : loglib::ParseSink
 };
 
 /**
- * LogConfiguration with one Type::Time column for timestamp, so the
+ * @brief LogConfiguration with one Type::Time column for timestamp, so the
  * parser does real inline timestamp promotion (the GUI's typical shape).
  */
 inline std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguration()
@@ -393,7 +394,7 @@ inline std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguratio
 }
 
 /**
- * Parser-agnostic streaming entry point: matches the static
+ * @brief Parser-agnostic streaming entry point: matches the static
  * Parse overload shared by every parser, so benchmarks can plug
  * in the parse functions of each format.
  */
@@ -401,7 +402,7 @@ using ParserStreamFn =
     std::function<void(loglib::FileLineSource &, loglib::ParseSink &, const loglib::ParserOptions &)>;
 
 /**
- * Results of one end-to-end streaming run. The timed window covers
+ * @brief Results of one end-to-end streaming run. The timed window covers
  * LogTable construction + mmap + Parse
  * + ~LogTable. Sink stats and row count are copied out before the inner
  * scope closes so the caller can inspect them after the timer stops.
@@ -414,7 +415,7 @@ struct StreamingRunResult
     std::size_t appendLines = 0;
     std::size_t rowCount = 0;
     /**
-     * Populated only when captureMemory == true. Sampled while the
+     * @brief Populated only when captureMemory == true. Sampled while the
      * LogTable is still alive so the counters reflect steady state.
      */
     bool memoryCaptured = false;
@@ -481,8 +482,8 @@ inline StreamingRunResult RunStreamingFlow(
 }
 
 /**
- * Loads a file without a configuration and returns the configuration that detection made for it. A benchmark that
- * uses it as the declared configuration parses the same file with every column and type named up front.
+ * @brief Loads a file without a configuration and returns the configuration that detection made for it. A benchmark
+ * that uses it as the declared configuration parses the same file with every column and type named up front.
  */
 inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std::filesystem::path &path)
 {
@@ -493,14 +494,14 @@ inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(con
 }
 
 /**
- * The input of one streaming benchmark: the log file to parse and the parser that reads it.
+ * @brief The input of one streaming benchmark: the log file to parse and the parser that reads it.
  */
 struct StreamingFixture
 {
     std::unique_ptr<loglib_test::GeneratedLogFile> logFile;
     ParserStreamFn parser;
     /**
-     * Anything that must stay alive while the benchmark runs, such as a registered extra template.
+     * @brief Anything that must stay alive while the benchmark runs, such as a registered extra template.
      */
     std::shared_ptr<void> keepAlive;
 };
@@ -515,7 +516,7 @@ struct StreamingInput
 };
 
 /**
- * Registers an end-to-end streaming benchmark. The first call parses once untimed to capture the memory counters
+ * @brief Registers an end-to-end streaming benchmark. The first call parses once untimed to capture the memory counters
  * (AppendBatch wall time, structural bytes, peak working set); the timed repetitions follow. Each repetition checks
  * the row count after the timed part. With parseLoopOnly the time of an iteration excludes the LogTable::AppendBatch
  * time of the sink. With declaredConfiguration the table starts with the configuration that detection makes for the
@@ -588,9 +589,9 @@ inline void RegisterStreaming(
 }
 
 /**
- * Registers a benchmark of LoadFile on a generated file, the path the application and slp use. The table starts with no
- * configuration, or with the configuration that detection makes for the file when declaredConfiguration is set. The
- * check is the row count; the load must report no errors.
+ * @brief Registers a benchmark of LoadFile on a generated file, the path the application and slp use. The table starts
+ * with no configuration, or with the configuration that detection makes for the file when declaredConfiguration is set.
+ * The check is the row count; the load must report no errors.
  */
 inline void RegisterLoadFile(
     const std::string &name,

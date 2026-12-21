@@ -19,7 +19,7 @@ namespace
 {
 
 // True when @p value has no byte that would end a logfmt token or need
-// escaping. Mirrors `loglib::BareValueIsSafe`; the `[logfmt_parser][round_trip]`
+// escaping. Mirrors loglib::BareValueIsSafe; the [logfmt_parser][round_trip]
 // tests guard against drift between the two copies.
 bool BareValueIsSafe(std::string_view value)
 {
@@ -34,7 +34,7 @@ bool BareValueIsSafe(std::string_view value)
 }
 
 // Append @p value as a double-quoted logfmt string with C-style escapes.
-// Mirrors `loglib::AppendQuotedString`.
+// Mirrors loglib::AppendQuotedString.
 void AppendQuotedString(std::string &out, std::string_view value)
 {
     out.push_back('"');
@@ -74,7 +74,7 @@ void AppendLogfmtValue(std::string &out, const LogRecord &value)
 {
     if (value.is_null())
     {
-        // Null serializes as `key=` (empty value).
+        // Null serializes as key= (empty value).
         return;
     }
     if (value.is_string())
@@ -153,7 +153,7 @@ LogFormat Logfmt()
 namespace
 {
 
-// Keeps `test_common` loglib-free; `[csv_parser][round_trip]` tests check
+// Keeps test_common loglib-free; [csv_parser][round_trip] tests check
 // that the CSV format reads these cells back.
 bool CsvCellIsBareSafe(std::string_view value) noexcept
 {
@@ -309,9 +309,9 @@ namespace
 {
 
 // Parse the pinned ISO-8601 timestamp shape from
-// `test_common::GenerateRandomLogRecord` (`date::format("%FT%T", ...)`,
-// e.g. `2026-01-01T00:00:00.001`). Fixed-width so a manual scan
-// avoids the `istringstream` + `date::parse` allocation cost on
+// test_common::GenerateRandomLogRecord (date::format("%FT%T", ...),
+// e.g. 2026-01-01T00:00:00.001). Fixed-width so a manual scan
+// avoids the istringstream + date::parse allocation cost on
 // the per-line hot path.
 struct IsoTimestamp
 {
@@ -360,7 +360,7 @@ constexpr std::array<std::string_view, 12> MONTH_ABBREV = {
 constexpr std::array<std::string_view, 7> WEEKDAY_ABBREV = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
 // Sakamoto's day-of-week algorithm: returns 0=Sun..6=Sat for a
-// proleptic Gregorian date. Avoids pulling `date::sys_days` on
+// proleptic Gregorian date. Avoids pulling date::sys_days on
 // the hot path for the two templates that need a weekday name.
 unsigned WeekdayIndex(int y, unsigned m, unsigned d) noexcept
 {
@@ -388,8 +388,8 @@ void AppendPadded(std::string &out, int value, std::size_t width)
 // Append @p value as unpadded decimal digits ("1", "42",
 // "65535"). Used for variable-width numeric fields (pid, response
 // bytes) where zero padding would falsify the shape. The 16-byte
-// buffer exceeds the decimal expansion of any `unsigned`, so
-// `to_chars` cannot fail.
+// buffer exceeds the decimal expansion of any unsigned, so
+// to_chars cannot fail.
 void AppendUInt(std::string &out, unsigned value)
 {
     std::array<char, 16> buf{};
@@ -397,7 +397,7 @@ void AppendUInt(std::string &out, unsigned value)
     out.append(buf.data(), static_cast<std::size_t>(res.ptr - buf.data()));
 }
 
-// `d` padded to width 2 with a leading space (BSD syslog: " 4", "12").
+// d padded to width 2 with a leading space (BSD syslog: " 4", "12").
 void AppendSpacePadded2(std::string &out, unsigned value)
 {
     if (value < 10)
@@ -411,9 +411,9 @@ void AppendSpacePadded2(std::string &out, unsigned value)
     }
 }
 
-// Read a scalar object field as `string_view`. Returns @p fallback
+// Read a scalar object field as string_view. Returns @p fallback
 // for missing / non-string values so the synthesizer's output
-// stays well-formed even for minimal records (e.g. no `message`).
+// stays well-formed even for minimal records (e.g. no message).
 std::string_view FieldOr(const LogRecord &record, const std::string &key, std::string_view fallback)
 {
     const LogRecord *value = FindObjectField(record, key);
@@ -424,12 +424,12 @@ std::string_view FieldOr(const LogRecord &record, const std::string &key, std::s
     return value->get_string();
 }
 
-// Per-line RNG seed. Uses the record's `line_number` when present,
-// otherwise an FNV-1a hash of its `timestamp` and `message`, so
+// Per-line RNG seed. Uses the record's line_number when present,
+// otherwise an FNV-1a hash of its timestamp and message, so
 // generated records without line numbers still vary their
 // synthesized extras while staying deterministic under a pinned
-// generator seed. Uses `as<uint64_t>()` rather than `get_number()`
-// so callers storing the value as `int64_t` don't trip glaze's
+// generator seed. Uses as<uint64_t>() rather than get_number()
+// so callers storing the value as int64_t don't trip glaze's
 // "cannot get reference to double" abort.
 std::uint64_t LineSeed(const LogRecord &record)
 {
@@ -450,15 +450,15 @@ std::uint64_t LineSeed(const LogRecord &record)
     return hash;
 }
 
-// Deterministic per-line PRNG. `minstd_rand` is cheap and keeps
+// Deterministic per-line PRNG. minstd_rand is cheap and keeps
 // the per-record synthesizer cost near-zero; we only need enough
 // entropy to spread pool picks across a large fixture.
 using LineRng = std::minstd_rand;
 
-// SplitMix64-style hash so consecutive `lineNumber`s land on
-// distant PRNG trajectories. Necessary because `minstd_rand`'s
+// SplitMix64-style hash so consecutive lineNumbers land on
+// distant PRNG trajectories. Necessary because minstd_rand's
 // first output correlates strongly with its seed — near-identical
-// seeds would pick the same pool entry on the first `Pick(...)`.
+// seeds would pick the same pool entry on the first Pick(...).
 LineRng MakeLineRng(std::uint64_t lineNumber) noexcept
 {
     std::uint64_t x = lineNumber + 0x9E3779B97F4A7C15ULL;
@@ -466,7 +466,7 @@ LineRng MakeLineRng(std::uint64_t lineNumber) noexcept
     x = (x ^ (x >> 27U)) * 0x94D049BB133111EBULL;
     x = x ^ (x >> 31U);
     const auto seed = static_cast<std::uint32_t>(x);
-    // `minstd_rand` disallows a zero seed.
+    // minstd_rand disallows a zero seed.
     return LineRng{seed == 0 ? 0x9E3779B9U : seed};
 }
 
@@ -521,7 +521,7 @@ constexpr std::array<std::string_view, 4> JAVA_THREADS = {
     "main", "http-nio-8080-exec-1", "pool-1-thread-3", "scheduler-2"
 };
 
-// Map the lowercase LEVELS pool from `log_generator.cpp` onto the SLF4J
+// Map the lowercase LEVELS pool from log_generator.cpp onto the SLF4J
 // tokens the Java template accepts. Unknown levels fall through to INFO.
 std::string_view SlfjLevel(std::string_view level)
 {
@@ -630,7 +630,7 @@ void AppendApacheErrorTimestamp(std::string &out, const IsoTimestamp &t)
     AppendPadded(out, t.year, 4);
 }
 
-// Strip characters that would terminate a `"..."` field in Apache
+// Strip characters that would terminate a "..." field in Apache
 // CLF (quotes and control characters). The generator's message
 // pool is already safe; user-injected records may not be, so
 // scrub defensively.
@@ -667,7 +667,7 @@ LogFormat SyslogRfc3164Format()
                 out.append(Pick(SYSLOG_HOSTS, rng));
                 out.push_back(' ');
                 out.append(Pick(SYSLOG_PROGRAMS, rng));
-                // Emit `[pid]` on odd lines so both sample-line
+                // Emit [pid] on odd lines so both sample-line
                 // variants of the pattern get exercised at ~50/50.
                 if ((std::uniform_int_distribution<int>{0, 1}(rng)) != 0)
                 {
@@ -705,7 +705,7 @@ LogFormat ApacheCombinedFormat()
                 out.append(" HTTP/1.1\" ");
                 out.append(Pick(APACHE_STATUSES, rng));
                 out.push_back(' ');
-                // Response bytes: `-` (unknown) on ~1/4 of lines,
+                // Response bytes: - (unknown) on ~1/4 of lines,
                 // digits otherwise.
                 if ((std::uniform_int_distribution<int>{0, 3}(rng)) == 0)
                 {
@@ -775,9 +775,9 @@ LogFormat ApacheErrorFormat()
                 out.push_back('[');
                 AppendApacheErrorTimestamp(out, ts);
                 out.append("] [");
-                // Emit the legacy `[level] [client ip]` shape on ~1/4 of
-                // lines and the Apache 2.4 `[module:level] [pid N]
-                // [client ip:port]` shape otherwise.
+                // Emit the legacy [level] [client ip] shape on ~1/4 of
+                // lines and the Apache 2.4 [module:level] [pid N]
+                // [client ip:port] shape otherwise.
                 if ((std::uniform_int_distribution<int>{0, 3}(rng)) == 0)
                 {
                     out.append(Pick(APACHE_ERROR_LEVELS, rng));
@@ -812,7 +812,7 @@ LogFormat JavaLogFormat()
             [](const LogRecord &record) {
                 LineRng rng = MakeLineRng(LineSeed(record));
                 IsoTimestamp ts = ParseIsoTimestamp(FieldOr(record, "timestamp", ""));
-                // Force a millisecond field so `AppendJavaTimestamp`
+                // Force a millisecond field so AppendJavaTimestamp
                 // always emits the comma-decimal fractional part the
                 // template accepts.
                 ts.hasMillis = true;

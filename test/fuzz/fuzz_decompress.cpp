@@ -21,10 +21,10 @@ namespace
 
 namespace fs = std::filesystem;
 
-/** @brief The most output a run may produce. A bigger stream is a LimitError, which keeps a bomb cheap. */
+/** The most output a run may produce. A bigger stream is a LimitError, which keeps a bomb cheap. */
 constexpr std::size_t MAX_OUTPUT_BYTES = std::size_t{8} << 20U;
 
-/** @brief A temporary file that is removed when it goes out of scope. */
+/** A temporary file that is removed when it goes out of scope. */
 class TempFile
 {
 public:

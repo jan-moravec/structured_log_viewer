@@ -59,9 +59,9 @@ struct LargeTable
 };
 
 /**
- * Build a Type::Enumeration LogTable with @p rowCount rows over a
+ * Build a Type::Enumeration LogTable with rowCount rows over a
  * fixed four-value vocabulary. The column key is taken from
- * @p columnKey so callers can pick one that does *not* match the
+ * columnKey so callers can pick one that does *not* match the
  * log-level field-name heuristic (e.g. region); otherwise the
  * auto-promotion logic on LogTable::AppendBatch would flip the
  * column to Type::Level once the dictionary fills with
@@ -122,7 +122,7 @@ LargeTable BuildLargeEnumTable(std::string_view fileName, size_t rowCount, std::
 }
 
 /**
- * Build a Type::Level LogTable with @p rowCount rows over the
+ * Build a Type::Level LogTable with rowCount rows over the
  * canonical six-level vocabulary. The configuration pins the column
  * to Type::Level so the table does *not* depend on the
  * auto-promotion heuristic in LogTable::AppendBatch, which is
@@ -184,7 +184,7 @@ LargeTable BuildLargeLevelTable(std::string_view fileName, size_t rowCount)
 }
 
 /**
- * Build a Type::String LogTable with @p rowCount rows over a
+ * Build a Type::String LogTable with rowCount rows over a
  * pool of short message templates. Used by the
  * TextRowPredicate benchmark below.
  */
@@ -400,7 +400,7 @@ void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, 
     );
 }
 
-// Registers SortPermutationByColumn over @p table. Rank is the enum rank, or null for a level column, which reads its
+// Registers SortPermutationByColumn over table. Rank is the enum rank, or null for a level column, which reads its
 // own rank cache the way the production proxy chain calls the helper.
 void RegisterSortPermutation(const std::string &name, const SharedTable &table, bool useEnumRank)
 {
@@ -460,7 +460,7 @@ void RegisterSortPermutation(const std::string &name, const SharedTable &table, 
     });
 }
 
-// Registers FilterAcceptedRows over a tree that @p makeExpression builds from the enum table.
+// Registers FilterAcceptedRows over a tree that makeExpression builds from the enum table.
 template <typename MakeExpression>
 void RegisterFilterAcceptedRows(
     const std::string &name, const SharedTable &table, MakeExpression makeExpression, bool expectAny

@@ -1,3 +1,14 @@
+/**
+ * @brief The main support header of the loglib tests: sources, generated files, format specs and a few producers.
+ *
+ * Most tests need some input without a real log behind it. This header makes that input. A MemorySource and its indexed
+ * forms serve text from memory, GeneratedLogFile writes a log file in a temporary folder, the Spec helpers build the
+ * format specs tests parse with, and InMemoryBytesProducer feeds bytes to a stream parser without a socket or a file.
+ * It also loads the time zone data that the time tests use.
+ *
+ * This is a test helper. It is not part of the library. Parse helpers are in parse_only.hpp, sinks in sinks.hpp, and
+ * rows and tables in rows.hpp and table_fixture.hpp.
+ */
 #pragma once
 
 #include <loglib/config/format_spec.hpp>
@@ -32,15 +43,19 @@
 namespace loglib_test
 {
 
-// Streaming-fixture spec: generate and write `count` random records on the
-// fly, seeded for reproducibility. Used by the large benchmark so we don't
-// materialize millions of `LogRecord`s in RAM. Pass a fixed `baseTime` via
-// `bench::DeterministicBenchmarkTimestamps()` for byte-identical fixtures
-// across runs and formats.
+/**
+ * @brief Describes records that a GeneratedLogFile makes and writes as it goes.
+ *
+ * The large benchmarks use it so that millions of records never sit in memory. Set a fixed base time in the timestamp
+ * policy, as bench::DeterministicBenchmarkTimestamps does, to get byte-identical files across runs and formats.
+ */
 struct StreamedRecords
 {
+    /** @brief The number of records. */
     std::size_t count = 0;
+    /** @brief The seed of the random generator. Print it, or fix it, to repeat a run. */
     std::uint32_t seed = test_common::MakeRandomSeed();
+    /** @brief How the timestamps are set. */
     test_common::TimestampPolicy timestamps{};
 };
 
@@ -82,12 +97,14 @@ struct StreamedRecords
 class GeneratedLogFile
 {
 public:
+    /** @brief Writes the records of the description to a file of the given name, in the format and the schema. */
     GeneratedLogFile(
         std::string_view fileName,
         StreamedRecords records,
         const test_common::LogFormat &format,
         const test_common::RecordSchema &schema = {}
     );
+    /** @brief Writes the given records to a file of the given name, in the format and the schema. */
     GeneratedLogFile(
         std::string_view fileName,
         const std::vector<test_common::LogRecord> &records,
@@ -95,11 +112,13 @@ public:
         const test_common::RecordSchema &schema = {}
     );
 
+    /** @brief The path of the file. */
     [[nodiscard]] const std::filesystem::path &Path() const noexcept
     {
         return mPath;
     }
 
+    /** @brief The number of records written. */
     [[nodiscard]] std::size_t RecordCount() const noexcept
     {
         return mRecordCount;
@@ -111,16 +130,19 @@ private:
     std::size_t mRecordCount = 0;
 };
 
-/// The offsets a parser records for text: one past each line feed, and for a last line without a line feed, the text
-/// size plus one.
+/**
+ * @brief The offsets a parser records for text: one past each line feed, and for a last line without a line feed, the
+ * text size plus one.
+ */
 [[nodiscard]] std::vector<std::uint64_t> LineEndOffsets(std::string_view text);
 
-/// The format specs tests parse with most.
+/** @brief The format spec of JSON lines. */
 [[nodiscard]] inline loglib::FormatSpec JsonSpec()
 {
     return loglib::FormatSpec{.format = loglib::LogFormat::Json};
 }
 
+/** @brief The format spec of logfmt. A record may continue on indented lines when multiline is true. */
 [[nodiscard]] inline loglib::FormatSpec LogfmtSpec(bool multiline = true)
 {
     return loglib::FormatSpec{
@@ -129,11 +151,13 @@ private:
     };
 }
 
+/** @brief The format spec of CSV. */
 [[nodiscard]] inline loglib::FormatSpec CsvSpec()
 {
     return loglib::FormatSpec{.format = loglib::LogFormat::Csv};
 }
 
+/** @brief The format spec of a regex format with the given settings and continuation mode. */
 [[nodiscard]] inline loglib::FormatSpec RegexSpec(
     loglib::RegexSettings settings, loglib::ContinuationMode continuation = loglib::ContinuationMode::None
 )
@@ -145,22 +169,27 @@ private:
     };
 }
 
-/// Serves a string through the BytesProducer interface, optionally in chunks of chunkSize bytes. Parser and detection
-/// tests use it to feed bytes without a socket or a file.
-///
-/// By default the stream ends after the last byte, and WaitForBytes returns at once because the bytes are always there.
-/// With Ending::OnStop the stream stays open until Stop, which models a live source that is idle. Then WaitForBytes
-/// blocks until Append, Stop or the timeout, and WaitCalls counts the calls so a test can wait until the reader is
-/// parked in a wait.
+/**
+ * @brief Serves a string through the BytesProducer interface, optionally in chunks of chunkSize bytes.
+ *
+ * Parser and detection tests use it to feed bytes without a socket or a file. By default the stream ends after the last
+ * byte, and WaitForBytes returns at once because the bytes are always there. With Ending::OnStop the stream stays open
+ * until Stop, which models a live source that is idle. Then WaitForBytes blocks until Append, Stop or the timeout, and
+ * WaitCalls counts the calls so a test can wait until the reader is parked in a wait.
+ */
 class InMemoryBytesProducer final : public loglib::BytesProducer
 {
 public:
+    /** @brief When the stream reports that it is closed. */
     enum class Ending : std::uint8_t
     {
+        /** @brief After the last byte was read. */
         AfterLastByte,
+        /** @brief Only after Stop. */
         OnStop,
     };
 
+    /** @brief Serves the bytes, chunkSize at most per read, and ends as the ending says. */
     explicit InMemoryBytesProducer(
         std::string bytes, std::size_t chunkSize = std::string::npos, Ending ending = Ending::AfterLastByte
     )
@@ -208,7 +237,7 @@ public:
         return "in-memory";
     }
 
-    /// Makes more bytes readable and wakes a reader parked in WaitForBytes.
+    /** @brief Makes more bytes readable and wakes a reader parked in WaitForBytes. */
     void Append(std::string_view more)
     {
         {
@@ -218,7 +247,7 @@ public:
         mCv.notify_all();
     }
 
-    /// Ends the stream after the bytes appended so far, as the default ending does.
+    /** @brief Ends the stream after the bytes appended so far, as the default ending does. */
     void Finish()
     {
         {
@@ -228,7 +257,7 @@ public:
         mCv.notify_all();
     }
 
-    /// How many times WaitForBytes was called.
+    /** @brief How many times WaitForBytes was called. */
     [[nodiscard]] std::size_t WaitCalls() const
     {
         const std::scoped_lock lock(mLock);
@@ -251,21 +280,26 @@ private:
     bool mStopped = false;
 };
 
+/** @brief Loads the staged tzdata for the time zone code. Call it once before a test that needs zone names. */
 void InitializeTimezoneData();
 
-/// The zone that tests and benchmarks use for display, loaded from the staged tzdata on first use. It follows the
-/// machine's zone, as the application does.
+/**
+ * @brief The zone that tests and benchmarks use for display, loaded from the staged tzdata on first use.
+ *
+ * It follows the machine's zone, as the application does.
+ */
 [[nodiscard]] const loglib::TimeZoneContext &TestTimeZone();
 
+/** @brief The folder of the staged tzdata that the tests load. */
 [[nodiscard]] std::filesystem::path FindTestTzdata();
 
-/// Look up a shipped `loglib::RegexTemplate` by exact display name.
-/// Small linear scan (~30 entries, only used in test setup).
-/// Returns nullptr when @p name matches no built-in so the caller
-/// can REQUIRE non-null with a clear error message. Shared between
-/// the synthesizer round-trip tests and the per-template
-/// `[regex_parser][large]` benchmarks so both look up the same
-/// source-of-truth pattern.
+/**
+ * @brief Finds a built-in regex template by its exact display name.
+ *
+ * It is a linear scan over about thirty entries, meant for test setup. It returns nullptr when no built-in has the
+ * name, so the caller can require a non-null result with a clear message. The round-trip tests of the generators and
+ * the regex benchmarks both use it, so they look up the same pattern.
+ */
 inline const loglib::RegexTemplate *FindTemplateByName(std::string_view name) noexcept
 {
     for (const auto &tmpl : loglib::RegexTemplateCatalog::Builtin().Builtins())
@@ -279,7 +313,8 @@ inline const loglib::RegexTemplate *FindTemplateByName(std::string_view name) no
 }
 
 /**
- * Returns whether a temporary sibling of path exists: a file in its folder that starts with its name and ends in .tmp.
+ * @brief Returns whether a temporary sibling of path exists: a file in its folder that starts with its name and ends in
+ * .tmp.
  */
 inline bool HasTempSiblings(const std::filesystem::path &path)
 {
