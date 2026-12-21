@@ -141,7 +141,7 @@ struct LiveSource
 
 LiveSource OpenStandardInput()
 {
-    auto pipe = std::make_shared<test_common::Pipe>();
+    const auto pipe = std::make_shared<test_common::Pipe>();
     LiveSource source;
     source.producer =
         internal::StdinBytesProducerTestAccess::Create(pipe->TakeReadEndOpaque(), StdinBytesProducer::Options{});
@@ -167,7 +167,7 @@ LiveSource OpenTcp()
     const std::uint16_t port = created->BoundPort();
 
     // The client connects before the timer starts.
-    auto client = std::make_shared<test_common::TcpLogClient>("127.0.0.1", port);
+    const auto client = std::make_shared<test_common::TcpLogClient>("127.0.0.1", port);
     const auto connectDeadline = std::chrono::steady_clock::now() + 5s;
     while (tcp->ActiveClientCount() == 0 && std::chrono::steady_clock::now() < connectDeadline)
     {
@@ -193,9 +193,9 @@ LiveSource OpenUdp()
     options.bindAddress = "127.0.0.1";
     options.maxQueueBytes = 0;
     auto created = std::make_unique<UdpServerProducer>(options);
-    UdpServerProducer *udp = created.get();
+    const UdpServerProducer *udp = created.get();
     const std::uint16_t port = created->BoundPort();
-    auto client = std::make_shared<test_common::UdpLogClient>("127.0.0.1", port);
+    const auto client = std::make_shared<test_common::UdpLogClient>("127.0.0.1", port);
 
     LiveSource source;
     source.producer = std::move(created);

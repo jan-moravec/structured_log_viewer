@@ -277,7 +277,7 @@ struct StreamingRunResult
 
 StreamingRunResult RunStreamingFlow(
     const std::filesystem::path &logPath,
-    std::shared_ptr<const loglib::LogConfiguration> configuration,
+    const std::shared_ptr<const loglib::LogConfiguration> &configuration,
     const ParserStreamFn &parserStream,
     bool captureMemory = false
 );

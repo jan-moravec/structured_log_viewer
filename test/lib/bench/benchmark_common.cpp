@@ -40,7 +40,11 @@ namespace
 {
 
 /** Set by Fail, read by AnyFailure. */
-std::atomic<bool> failed{false};
+std::atomic<bool> &FailureFlag()
+{
+    static std::atomic<bool> failed{false};
+    return failed;
+}
 
 /** The input of one streaming benchmark and what its untimed first run measured. */
 struct StreamingInput
@@ -76,13 +80,13 @@ std::string TierName(const std::string &name, const Tier &tier)
 
 void Fail(benchmark::State &state, const std::string &message)
 {
-    failed.store(true);
+    FailureFlag().store(true);
     state.SkipWithError(message);
 }
 
 bool AnyFailure()
 {
-    return failed.load();
+    return FailureFlag().load();
 }
 
 void RegisterSmall(
@@ -164,7 +168,7 @@ std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguration()
 
 StreamingRunResult RunStreamingFlow(
     const std::filesystem::path &logPath,
-    std::shared_ptr<const loglib::LogConfiguration> configuration,
+    const std::shared_ptr<const loglib::LogConfiguration> &configuration,
     const ParserStreamFn &parserStream,
     bool captureMemory
 )
