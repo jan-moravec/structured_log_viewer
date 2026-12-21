@@ -85,8 +85,8 @@ else()
     find_package(fmt REQUIRED)
 endif()
 
-# spdlog and jspdlog, the JSON-lines layer over it, carry loglib's diagnostics. Both are always fetched: jspdlog is
-# pinned to a commit that no system package matches, and a system spdlog may bring another fmt.
+# spdlog and jspdlog, the JSON-lines layer over it, carry loglib's diagnostics. Both are always fetched: the project builds
+# spdlog with its own fmt and with wide file names, and a system spdlog may bring another fmt.
 FetchContent_Declare(spdlog GIT_REPOSITORY https://github.com/gabime/spdlog.git GIT_TAG v1.17.0 SYSTEM EXCLUDE_FROM_ALL)
 block()
     set(SPDLOG_FMT_EXTERNAL ON) # use the project's fmt, not the copy bundled in spdlog
@@ -102,7 +102,7 @@ endblock()
 FetchContent_Declare(
     jspdlog
     GIT_REPOSITORY https://github.com/jan-moravec/jspdlog.git
-    GIT_TAG e8b5aab0b57edb1fee8e2a5a75cf1f2c5e1a294b
+    GIT_TAG v0.10.0
     SYSTEM
     EXCLUDE_FROM_ALL
 )
