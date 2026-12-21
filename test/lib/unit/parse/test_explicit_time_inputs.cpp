@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/table_from_data.hpp>
 
 #include <loglib/config/column_layout.hpp>
@@ -58,49 +59,6 @@ std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute
                        std::chrono::hours{hour} + std::chrono::minutes{minute} + std::chrono::seconds{second};
     return total.count();
 }
-
-struct CollectingSink : ParseSink
-{
-    KeyIndex keys;
-    std::vector<RowBatch> batches;
-    bool finished = false;
-
-    KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-        finished = true;
-    }
-
-    [[nodiscard]] std::vector<const LogLine *> Lines() const
-    {
-        std::vector<const LogLine *> lines;
-        for (const RowBatch &batch : batches)
-        {
-            for (const LogLine &line : batch.lines)
-            {
-                lines.push_back(&line);
-            }
-        }
-        return lines;
-    }
-
-    [[nodiscard]] std::vector<loglib::ParseError> Errors() const
-    {
-        std::vector<loglib::ParseError> errors;
-        for (const RowBatch &batch : batches)
-        {
-            errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
-        }
-        return errors;
-    }
-};
 
 Column TimeColumn(std::string key, std::string parseFormat)
 {
@@ -317,7 +275,7 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
     {
         CollectingSink sink;
         ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}, readAhead);
-        REQUIRE(sink.finished);
+        REQUIRE(sink.finishedCalls == 1);
         REQUIRE(sink.Errors().empty());
 
         const auto lines = sink.Lines();
@@ -342,7 +300,7 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
             StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
             readAhead
         ));
-        REQUIRE(sink.finished);
+        REQUIRE(sink.finishedCalls == 1);
 
         const auto lines = sink.Lines();
         REQUIRE(lines.size() == 3);
@@ -365,7 +323,7 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
         StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
         ParseStream(producer, source, format, sink, ParserOptions{});
-        REQUIRE(sink.finished);
+        REQUIRE(sink.finishedCalls == 1);
         return sink.Lines().size();
     };
 
@@ -431,7 +389,7 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);
 }

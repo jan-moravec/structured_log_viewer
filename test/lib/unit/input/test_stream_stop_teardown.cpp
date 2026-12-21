@@ -1,4 +1,5 @@
 #include <loglib_test/common.hpp>
+#include <loglib_test/sinks.hpp>
 // Stop-teardown coverage for `TailingBytesProducer` +
 // `loglib::ParseFile`. Stop must reach the parser worker quickly, both for an
 // idle source and for a worker mid-decode of a 100 KiB buffered batch.
@@ -89,32 +90,6 @@ void Append(const std::filesystem::path &path, std::string_view text)
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
     out.flush();
 }
-
-/// Counts batches and reports `OnFinished` so we can assert clean exit.
-/// (Library tests don't link Qt, so `QtStreamingLogSink` isn't available.)
-struct CountingSink final : ParseSink
-{
-    KeyIndex keys;
-    std::atomic<size_t> batchCount{0};
-    std::atomic<size_t> rowCount{0};
-    std::atomic<bool> finished{false};
-    std::atomic<bool> finishedCancelled{false};
-
-    KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        rowCount.fetch_add(batch.lines.size(), std::memory_order_relaxed);
-        batchCount.fetch_add(1, std::memory_order_relaxed);
-    }
-    void OnFinished(bool cancelled) override
-    {
-        finishedCancelled.store(cancelled, std::memory_order_release);
-        finished.store(true, std::memory_order_release);
-    }
-};
 
 TailingBytesProducer::Options TestOptions()
 {
@@ -218,8 +193,8 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
     CHECK(sink.finished.load(std::memory_order_acquire));
     INFO(
         "Mid-decode Stop teardown elapsed: " << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
-                                             << " ms; consumed batches=" << sink.batchCount.load()
-                                             << " rows=" << sink.rowCount.load()
+                                             << " ms; consumed batches=" << sink.batches.load()
+                                             << " rows=" << sink.rows.load()
     );
     CHECK(elapsed < STOP_DEADLINE);
 }

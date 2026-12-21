@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -402,41 +403,6 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
 namespace
 {
 
-struct CollectingStreamSink final : loglib::ParseSink
-{
-    loglib::KeyIndex keys;
-    std::vector<loglib::RowBatch> batches;
-    bool finished = false;
-    bool finishedCancelled = false;
-
-    loglib::KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool cancelled) override
-    {
-        finished = true;
-        finishedCancelled = cancelled;
-    }
-};
-
-std::vector<loglib::LogLine *> FlattenLines(std::vector<loglib::RowBatch> &batches)
-{
-    std::vector<loglib::LogLine *> lines;
-    for (auto &b : batches)
-    {
-        for (auto &l : b.lines)
-        {
-            lines.push_back(&l);
-        }
-    }
-    return lines;
-}
-
 } // namespace
 
 TEST_CASE(
@@ -455,14 +421,14 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
 
-    auto lines = FlattenLines(sink.batches);
+    auto lines = sink.Lines();
     REQUIRE(lines.size() == 3);
 
     const KeyId kLevel = sink.keys.Find("level");
@@ -508,12 +474,12 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = LogfmtSpec(false);
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    auto lines = FlattenLines(sink.batches);
+    REQUIRE(sink.finishedCalls == 1);
+    auto lines = sink.Lines();
     REQUIRE(lines.size() == 2);
 
     const KeyId kTab = sink.keys.Find("tab-indented");
@@ -535,12 +501,12 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    auto lines = FlattenLines(sink.batches);
+    REQUIRE(sink.finishedCalls == 1);
+    auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
     std::vector<loglib::ParseError> errors;
@@ -569,12 +535,12 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    auto lines = FlattenLines(sink.batches);
+    REQUIRE(sink.finishedCalls == 1);
+    auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
     std::vector<loglib::ParseError> errors;
@@ -598,12 +564,12 @@ TEST_CASE("Logfmt stream: orphan run open at EOF still emits its summary", "[log
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    auto lines = FlattenLines(sink.batches);
+    REQUIRE(sink.finishedCalls == 1);
+    auto lines = sink.Lines();
     REQUIRE(lines.empty());
 
     std::vector<loglib::ParseError> errors;
@@ -627,12 +593,12 @@ TEST_CASE("Logfmt stream: final pending record commits on EOF", "[logfmt_parser]
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    auto lines = FlattenLines(sink.batches);
+    REQUIRE(sink.finishedCalls == 1);
+    auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
     const KeyId kMsg = sink.keys.Find("msg");
@@ -820,27 +786,6 @@ ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
     return ParseSource(format, MemorySource(std::string(text), "input.log"));
 }
 
-class CollectingSink : public ParseSink
-{
-public:
-    KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        std::ranges::move(batch.lines, std::back_inserter(lines));
-        std::ranges::move(batch.errors, std::back_inserter(errors));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
-
-    KeyIndex keys;
-    std::vector<LogLine> lines;
-    std::vector<loglib::ParseError> errors;
-};
-
 } // namespace
 
 TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars][regression]")
@@ -874,6 +819,6 @@ TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom][regression]")
     StreamLineSource source("<test>");
     CollectingSink sink;
     ParseStream(producer, source, LogfmtSpec(), sink, ParserOptions{});
-    CHECK(sink.lines.size() == 2);
+    CHECK(sink.RowCount() == 2);
     CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 }

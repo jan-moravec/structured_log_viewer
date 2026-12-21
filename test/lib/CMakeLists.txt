@@ -7,6 +7,7 @@ add_library(
     "support/src/common.cpp"
     "support/src/parse_only.cpp"
     "support/src/row_memory.cpp"
+    "support/src/sinks.cpp"
     "support/src/table_from_data.cpp"
 )
 

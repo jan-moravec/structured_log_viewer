@@ -1,6 +1,7 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/table_from_data.hpp>
 
 #include <loglib/config/column_layout.hpp>
@@ -1206,32 +1207,6 @@ TEST_CASE(
 namespace
 {
 
-/// Captures `OnBatch` deliveries for the streaming-parser unit test
-/// without depending on Qt. Owns the `KeyIndex` (parser interns keys
-/// here) and the move-collected `RowBatch`es so the test can
-/// inspect emitted `LogLine`s after `OnFinished`.
-struct CollectingStreamSink final : loglib::ParseSink
-{
-    loglib::KeyIndex keys;
-    std::vector<loglib::RowBatch> batches;
-    bool finished = false;
-    bool finishedCancelled = false;
-
-    loglib::KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool cancelled) override
-    {
-        finished = true;
-        finishedCancelled = cancelled;
-    }
-};
-
 } // namespace
 
 TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_parser][stream_line_source]")
@@ -1248,12 +1223,12 @@ TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = JsonSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
 
     // Collect every LogLine across the (potentially-coalesced) batches.
     std::vector<LogLine *> lines;
@@ -1307,11 +1282,11 @@ TEST_CASE(
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     const loglib::FormatSpec format = JsonSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     size_t goodLines = 0;
     std::vector<loglib::ParseError> errors;
@@ -1631,7 +1606,7 @@ TEST_CASE("Nested JSON parses the same in place, from the padded copy and from a
 
     InMemoryBytesProducer producer(line + "\n");
     loglib::StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, JsonSpec(), sink, loglib::ParserOptions{});
     std::vector<loglib::LogLine *> lines;
     for (auto &batch : sink.batches)
@@ -1767,7 +1742,7 @@ TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_par
             "\n"
         );
         loglib::StreamLineSource source(std::filesystem::path("memory.log"));
-        CollectingStreamSink sink;
+        CollectingSink sink;
         ParseStream(producer, source, JsonSpec(), sink, OptionsWith(ColumnOf("source", ColumnType::String, false)));
         CHECK(sink.keys.Find("source") != loglib::INVALID_KEY_ID);
         CHECK(sink.keys.Find("source.file") == loglib::INVALID_KEY_ID);
@@ -1859,27 +1834,6 @@ ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
     return ParseSource(format, MemorySource(std::string(text), "input.log"));
 }
 
-class CollectingSink : public ParseSink
-{
-public:
-    KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        std::ranges::move(batch.lines, std::back_inserter(lines));
-        std::ranges::move(batch.errors, std::back_inserter(errors));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
-
-    KeyIndex keys;
-    std::vector<LogLine> lines;
-    std::vector<loglib::ParseError> errors;
-};
-
 } // namespace
 
 TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[json_parser][malformed][regression]")
@@ -1916,10 +1870,11 @@ TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser]
     CollectingSink sink;
     ParseStream(producer, source, JsonSpec(), sink, ParserOptions{});
 
-    CHECK(sink.lines.size() == 2);
-    REQUIRE(sink.errors.size() == 6);
-    CHECK(loglib::FormatParseError(sink.errors[0]).starts_with("Error on line 2:"));
-    CHECK(loglib::FormatParseError(sink.errors[5]).starts_with("Error on line 7:"));
+    CHECK(sink.RowCount() == 2);
+    const auto errors = sink.Errors();
+    REQUIRE(errors.size() == 6);
+    CHECK(loglib::FormatParseError(errors[0]).starts_with("Error on line 2:"));
+    CHECK(loglib::FormatParseError(errors[5]).starts_with("Error on line 7:"));
 }
 
 TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed][regression]")

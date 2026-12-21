@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/table_fixture.hpp>
 
 #include <loglib/config/log_configuration.hpp>
@@ -9,6 +10,7 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/internal/format_parsers.hpp>
 #include <loglib/parse/parse.hpp>
@@ -91,28 +93,6 @@ TEST_CASE("CSV format: validate file with mismatched cell count", "[csv_parser]"
     CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
 
-namespace
-{
-// Forwards batches into a `LogTable`, mirroring the GUI sink path.
-// Exercises column creation via `RowBatch::newKeys` (which the
-// value-only `BufferingSink` from `ParseFile` does not).
-struct TableSink : loglib::ParseSink
-{
-    loglib::LogTable *table = nullptr;
-    loglib::KeyIndex &Keys() override
-    {
-        return table->Keys();
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        AppendFixtureBatch(*table, std::move(batch));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
-};
-} // namespace
-
 TEST_CASE("Static parse builds LogTable columns from the CSV header", "[csv_parser]")
 {
     // Regression guard: header columns are interned before the
@@ -130,8 +110,7 @@ TEST_CASE("Static parse builds LogTable columns from the CSV header", "[csv_pars
     loglib::FileLineSource *sourceRaw = source.get();
     table.AddSource(std::move(source));
 
-    TableSink sink;
-    sink.table = &table;
+    loglib::TableSink sink(table);
     ParseFile(*sourceRaw, CsvSpec(), sink, loglib::ParserOptions{});
 
     CHECK(table.RowCount() == 2);
@@ -481,8 +460,7 @@ TEST_CASE("CSV format: static parse skips the header even when leading blanks pu
     FileLineSource *sourceRaw = source.get();
     table.AddSource(std::move(source));
 
-    TableSink sink;
-    sink.table = &table;
+    loglib::TableSink sink(table);
 
     ParserOptions options;
     options.threads = 1;
@@ -519,26 +497,6 @@ TEST_CASE("Malformed CSV header surfaces a single error and zero data rows", "[c
 namespace
 {
 
-struct StreamCollector final : loglib::ParseSink
-{
-    loglib::KeyIndex keys;
-    std::vector<loglib::RowBatch> batches;
-    bool finished = false;
-
-    loglib::KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-        finished = true;
-    }
-};
-
 } // namespace
 
 TEST_CASE("A stream with a malformed CSV header gives one error, no rows and no keys", "[csv_parser]")
@@ -549,18 +507,12 @@ TEST_CASE("A stream with a malformed CSV header gives one error, no rows and no 
     // next line.
     InMemoryBytesProducer producer("\"name,value\n1,2\n3,4\n");
     StreamLineSource source(std::filesystem::path("memory.log"));
-    StreamCollector sink;
+    CollectingSink sink;
     ParseStream(producer, source, CsvSpec(), sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    std::size_t rows = 0;
-    std::vector<ParseError> errors;
-    for (const RowBatch &batch : sink.batches)
-    {
-        rows += batch.lines.size();
-        errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
-    }
-    CHECK(rows == 0);
+    REQUIRE(sink.finishedCalls == 1);
+    const std::vector<ParseError> errors = sink.Errors();
+    CHECK(sink.RowCount() == 0);
     REQUIRE(errors.size() == 1);
     CHECK(errors[0].message == "Invalid CSV header.");
     CHECK(errors[0].firstLine == 1);

@@ -1,4 +1,5 @@
 #include <loglib_test/common.hpp>
+#include <loglib_test/sinks.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -233,31 +234,6 @@ private:
     std::filesystem::path mFsPath;
 };
 
-/// Test sink: gathers every batch the harness emits so cases can assert on the
-/// aggregate parsed output, the new-keys diff, and the cancellation flag.
-class CollectingSink : public ParseSink
-{
-public:
-    KeyIndex &Keys() override
-    {
-        return mKeys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool wasCancelled) override
-    {
-        cancelled = wasCancelled;
-        ++finishedCount;
-    }
-
-    KeyIndex mKeys;
-    std::vector<RowBatch> batches;
-    bool cancelled = false;
-    int finishedCount = 0;
-};
-
 std::string GenerateRecords(size_t count)
 {
     std::string content;
@@ -288,7 +264,7 @@ TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "
     FileLineSource source(fixture.Path());
     KeyValueLineParser::Parse(source, sink, options);
 
-    REQUIRE(sink.finishedCount == 1);
+    REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(sink.batches.size() == 1);
     REQUIRE(sink.batches.front().lines.size() == 1);
@@ -310,7 +286,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
         FileLineSource source(fixture.Path());
         KeyValueLineParser::Parse(source, sink, options);
 
-        CHECK(sink.finishedCount == 1);
+        CHECK(sink.finishedCalls == 1);
         CHECK_FALSE(sink.cancelled);
         REQUIRE(sink.batches.size() == 1);
         CHECK(sink.batches.front().lines.empty());
@@ -330,7 +306,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
         FileLineSource source(fixture.Path());
         KeyValueLineParser::Parse(source, sink, options);
 
-        CHECK(sink.finishedCount == 1);
+        CHECK(sink.finishedCalls == 1);
         CHECK(sink.cancelled);
         REQUIRE(sink.batches.size() == 1);
         CHECK(sink.batches.front().lines.empty());
@@ -393,7 +369,7 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_
     FileLineSource source(fixture.Path());
     KeyValueLineParser::Parse(source, sink, options);
 
-    REQUIRE(sink.finishedCount == 1);
+    REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
 
@@ -1055,7 +1031,7 @@ TEST_CASE(
     FileLineSource source(fixture.Path());
     MultilineKeyValueLineParser::Parse(source, sink, options);
 
-    CHECK(sink.finishedCount == 1);
+    CHECK(sink.finishedCalls == 1);
     // Whatever was read of the last record is delivered as one row, with an unbroken run of its continuation lines.
     for (const std::string &message : MessagesOf(sink))
     {
@@ -1084,7 +1060,7 @@ TEST_CASE(
     FileLineSource source(fixture.Path());
     CHECK_THROWS_AS(MultilineKeyValueLineParser::Parse(source, sink, options), std::runtime_error);
 
-    CHECK(sink.finishedCount == 1);
+    CHECK(sink.finishedCalls == 1);
     bool failureReported = false;
     for (const loglib::ParseError &error : ErrorsOf(sink))
     {
@@ -1102,76 +1078,23 @@ TEST_CASE(
 namespace
 {
 
-/// Applies each batch to the file the way a consumer does, one flush at a time.
-class CoalescingFileSink : public ParseSink
-{
-public:
-    explicit CoalescingFileSink(FileLineSource &file)
-        : mFile(&file)
-    {
-    }
-
-    KeyIndex &Keys() override
-    {
-        return mKeys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        mFile->AppendLineOffsets(batch.localLineOffsets);
-        for (const MultiLineRecordSpan &span : batch.multiLineSpans)
-        {
-            mFile->RegisterMultiLineRecord(span.headerLineId, span.lastLineId);
-        }
-        std::ranges::move(batch.lines, std::back_inserter(lines));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
-
-    std::vector<LogLine> lines;
-
-private:
-    FileLineSource *mFile;
-    KeyIndex mKeys;
-};
-
 std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std::size_t batchSizeBytes)
 {
     FileLineSource source(path);
-    CoalescingFileSink sink(source);
+    CollectingSink sink;
+    sink.fileSource = &source;
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
     ParseFile(source, LogfmtSpec(), sink, options);
 
     std::vector<std::string> raw;
-    raw.reserve(sink.lines.size());
-    for (const LogLine &line : sink.lines)
+    raw.reserve(sink.RowCount());
+    for (const LogLine *line : sink.Lines())
     {
-        raw.push_back(source.RawLine(line.LineId()));
+        raw.push_back(source.RawLine(line->LineId()));
     }
     return raw;
 }
-
-class LineCollectingSink : public ParseSink
-{
-public:
-    KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        std::ranges::move(batch.lines, std::back_inserter(lines));
-        std::ranges::move(batch.errors, std::back_inserter(errors));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
-
-    KeyIndex keys;
-    std::vector<LogLine> lines;
-    std::vector<loglib::ParseError> errors;
-};
 
 } // namespace
 
@@ -1199,14 +1122,15 @@ TEST_CASE(
     std::string bytes = "a=1\n" + std::string(100000, 'x') + "\na=2\n";
     InMemoryBytesProducer producer(std::move(bytes));
     StreamLineSource source("<test>");
-    LineCollectingSink sink;
+    CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
     ParseStream(producer, source, LogfmtSpec(), sink, options);
 
-    CHECK(sink.lines.size() == 2);
-    REQUIRE(sink.errors.size() == 1);
-    CHECK(loglib::FormatParseError(sink.errors[0]).starts_with("Error on line 2:"));
+    CHECK(sink.RowCount() == 2);
+    const auto errors = sink.Errors();
+    REQUIRE(errors.size() == 1);
+    CHECK(loglib::FormatParseError(errors[0]).starts_with("Error on line 2:"));
     CHECK(source.RawLine(2) == "a=2");
 }
 
@@ -1220,15 +1144,16 @@ TEST_CASE("The stream loop bounds a record's continuation bytes", "[parser_pipel
     bytes += "a=second\n";
     InMemoryBytesProducer producer(std::move(bytes));
     StreamLineSource source("<test>");
-    LineCollectingSink sink;
+    CollectingSink sink;
     ParserOptions options;
     options.maxLineBytes = 1024;
     ParseStream(producer, source, LogfmtSpec(), sink, options);
 
-    CHECK(sink.lines.size() == 2);
+    CHECK(sink.RowCount() == 2);
     CHECK(source.RawLine(1).size() <= 2 * options.maxLineBytes);
-    REQUIRE(sink.errors.size() == 1);
+    const auto errors = sink.Errors();
+    REQUIRE(errors.size() == 1);
     // One error covers the whole run of lines that did not fit, from the first of them to the last.
-    CHECK(sink.errors[0].lastLine == 1001);
-    CHECK(sink.errors[0].message.ends_with("continuation lines dropped: the record reached the 1024-byte limit."));
+    CHECK(errors[0].lastLine == 1001);
+    CHECK(errors[0].message.ends_with("continuation lines dropped: the record reached the 1024-byte limit."));
 }

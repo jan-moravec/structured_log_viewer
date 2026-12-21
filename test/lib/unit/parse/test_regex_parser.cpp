@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -388,32 +389,6 @@ TEST_CASE("Regex format: surfaces columns in pattern-source order", "[regex_pars
 namespace
 {
 
-/// `ParseSink` that records every emitted batch verbatim so
-/// the test can assert on `newKeys`. Owns its `KeyIndex` so the
-/// streaming parser interns into a sink-local index rather than
-/// mutating a shared one.
-struct CollectingStreamSink final : loglib::ParseSink
-{
-    loglib::KeyIndex keys;
-    std::vector<loglib::RowBatch> batches;
-    bool finished = false;
-    bool finishedCancelled = false;
-
-    loglib::KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool cancelled) override
-    {
-        finished = true;
-        finishedCancelled = cancelled;
-    }
-};
-
 } // namespace
 
 // The pattern's named capture groups are interned into `KeyIndex` before
@@ -434,11 +409,11 @@ TEST_CASE("Regex format: streaming surfaces named-group columns via newKeys", "[
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
 
     // `level` and `message` must appear in the union of `newKeys`
     // across all emitted batches; without the baseline fix both
@@ -467,26 +442,6 @@ TEST_CASE("Regex format: streaming surfaces named-group columns via newKeys", "[
 namespace
 {
 
-/// Aggregate the per-batch errors a `CollectingStreamSink`
-/// captured into one flat list so the error-path streaming tests
-/// below can assert on the message the parser produced without
-/// hard-coding a batch index. The failure mode a caller cares
-/// about is "did the streaming pipeline surface this error at
-/// all" — the batch boundary the coalescer picked is an
-/// implementation detail.
-std::vector<loglib::ParseError> FlattenSinkErrors(const CollectingStreamSink &sink)
-{
-    std::vector<loglib::ParseError> all;
-    for (const auto &batch : sink.batches)
-    {
-        for (const auto &err : batch.errors)
-        {
-            all.push_back(err);
-        }
-    }
-    return all;
-}
-
 /// Drive `ParseStream` with a regex spec
 /// with @p pattern and a two-line payload, then return the
 /// collected errors. Wraps the boilerplate the three streaming
@@ -499,10 +454,10 @@ std::vector<loglib::ParseError> RunStreamingParseCollectingErrors(std::string_vi
     const loglib::FormatSpec format = RegexSpec({.pattern = std::string{pattern}});
     InMemoryBytesProducer producer(std::string{payload});
     StreamLineSource source(std::filesystem::path("regex_stream_error.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
-    REQUIRE(sink.finished);
-    return FlattenSinkErrors(sink);
+    REQUIRE(sink.finishedCalls == 1);
+    return sink.Errors();
 }
 
 } // namespace
@@ -519,12 +474,12 @@ TEST_CASE("Regex format: streaming with empty pattern surfaces error", "[regex_p
     const loglib::FormatSpec format = RegexSpec(RegexSettings{});
     InMemoryBytesProducer producer("one\ntwo\n");
     StreamLineSource source(std::filesystem::path("regex_stream_empty_pattern.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
-    const auto errors = FlattenSinkErrors(sink);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
+    const auto errors = sink.Errors();
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors[0]).contains("non-empty pattern"));
 }
@@ -580,11 +535,11 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -646,10 +601,10 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -705,10 +660,10 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -756,10 +711,10 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     std::vector<loglib::ParseError> errors;
@@ -1152,11 +1107,11 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_stream.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK(FlattenSinkErrors(sink).empty());
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK(sink.Errors().empty());
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -1262,10 +1217,10 @@ TEST_CASE(
     const std::string payload = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_bad_stream.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -1275,7 +1230,7 @@ TEST_CASE(
             lines.push_back(&l);
         }
     }
-    const auto errors = FlattenSinkErrors(sink);
+    const auto errors = sink.Errors();
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors.front()).contains("Header anchor compile failed"));
     CHECK(lines.empty());
@@ -1340,10 +1295,10 @@ TEST_CASE(
         const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("anchor_ignored.log"));
-        CollectingStreamSink sink;
+        CollectingSink sink;
         ParseStream(producer, source, format, sink, ParserOptions{});
-        REQUIRE(sink.finished);
-        CHECK(FlattenSinkErrors(sink).empty());
+        REQUIRE(sink.finishedCalls == 1);
+        CHECK(sink.Errors().empty());
 
         std::vector<std::string> joined;
         for (auto &b : sink.batches)
