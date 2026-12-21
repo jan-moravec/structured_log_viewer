@@ -99,6 +99,8 @@ ctest --preset release -L network              # socket cases; -L fs-events sele
 ctest --preset release -L log_table -V         # verbose failure reproduction
 ```
 
+The first tag of every unit test case is its file name without `test_`, so `-L log_table` selects `test_log_table.cpp`. Tags are lowercase words joined by underscores, a case name has no brackets, and `scripts/check-test-tags.py` checks it in pre-commit.
+
 ## CLI tests
 
 The `slp` tests (`test/cli/`) carry the CTest label `cli`. They run the real `slp` binary, so rebuild first and select them with the preset:

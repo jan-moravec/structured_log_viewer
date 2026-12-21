@@ -1,24 +1,24 @@
 cmake_minimum_required(VERSION 3.28)
 
-# Fuzz targets for the code that reads untrusted input. Each target is one file with an LLVMFuzzerTestOneInput function
-# and no call into libFuzzer, so the same file builds three ways:
+# Fuzz targets for the code that reads untrusted input. Each target is one file with a function in loglib::fuzz and no
+# call into libFuzzer, so the same file builds two ways:
 #
-# - fuzz_replay_<name>: always built with the tests. It runs the saved corpus and regression inputs as an ordinary
-#   CTest test with the label fuzz-replay, on every platform and compiler.
-# - fuzz_<name>: built only with -DLOGLIB_FUZZ=ON and Clang, linked with libFuzzer, ASan and UBSan. Not a CTest test.
-# - any other engine can link the same file against its own driver.
+# - in tests: test_fuzz_replay.cpp runs the saved corpus and regression inputs of every target as Catch cases tagged
+#   fuzz_replay, on every platform and compiler.
+# - fuzz_<name>: built only with -DLOGLIB_FUZZ=ON and Clang, linked with fuzz_entry.cpp, libFuzzer, ASan and UBSan.
+#   Not a CTest test. Any other engine can link a target file and fuzz_entry.cpp the same way.
 option(LOGLIB_FUZZ "Build the libFuzzer fuzz targets (Clang only)" OFF)
 
 set(LOGLIB_FUZZ_TARGETS
-    query
-    json
-    logfmt
-    csv
-    regex
-    regex_template
-    log_configuration
-    timestamp
-    decompress
+    query:FuzzQuery
+    json:FuzzJson
+    logfmt:FuzzLogfmt
+    csv:FuzzCsv
+    regex:FuzzRegex
+    regex_template:FuzzRegexTemplate
+    log_configuration:FuzzLogConfiguration
+    timestamp:FuzzTimestamp
+    decompress:FuzzDecompress
 )
 
 set(LOGLIB_FUZZ_BUILD OFF)
@@ -30,38 +30,19 @@ if(LOGLIB_FUZZ)
     endif()
 endif()
 
-foreach(fuzz_name IN LISTS LOGLIB_FUZZ_TARGETS)
+target_sources(tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test_fuzz_replay.cpp")
+
+foreach(entry IN LISTS LOGLIB_FUZZ_TARGETS)
+    string(REPLACE ":" ";" parts "${entry}")
+    list(GET parts 0 fuzz_name)
+    list(GET parts 1 fuzz_function)
     set(fuzz_source "${CMAKE_CURRENT_SOURCE_DIR}/fuzz_${fuzz_name}.cpp")
 
-    add_executable(fuzz_replay_${fuzz_name} "${fuzz_source}" replay_main.cpp)
-    target_link_libraries(fuzz_replay_${fuzz_name} PRIVATE loglib project_warnings)
-    target_include_directories(
-        fuzz_replay_${fuzz_name}
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
-    )
-    add_test(
-        NAME fuzz_replay_${fuzz_name}
-        COMMAND
-            fuzz_replay_${fuzz_name} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${fuzz_name}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/regressions/${fuzz_name}"
-    )
-    set_tests_properties(fuzz_replay_${fuzz_name} PROPERTIES LABELS "fuzz-replay")
-
-    # The TBB runtime DLL must sit next to each executable on Windows.
-    if(WIN32)
-        add_custom_command(
-            TARGET fuzz_replay_${fuzz_name}
-            POST_BUILD
-            COMMAND
-                ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:TBB::tbb>
-                $<TARGET_FILE_DIR:fuzz_replay_${fuzz_name}>
-            COMMENT "Copying TBB runtime DLL next to fuzz_replay_${fuzz_name}.exe"
-            VERBATIM
-        )
-    endif()
+    target_sources(tests PRIVATE "${fuzz_source}")
 
     if(LOGLIB_FUZZ_BUILD)
-        add_executable(fuzz_${fuzz_name} "${fuzz_source}")
+        add_executable(fuzz_${fuzz_name} "${fuzz_source}" fuzz_entry.cpp)
+        target_compile_definitions(fuzz_${fuzz_name} PRIVATE "LOGLIB_FUZZ_FUNCTION=${fuzz_function}")
         target_link_libraries(fuzz_${fuzz_name} PRIVATE loglib project_warnings)
         target_include_directories(
             fuzz_${fuzz_name}

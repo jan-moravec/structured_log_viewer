@@ -3,6 +3,7 @@
 // result. Any other exception is a finding.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include "loglib/core/error.hpp"
 #include "loglib/input/decompressed_file.hpp"
@@ -71,7 +72,7 @@ template <typename Read> void ExpectDocumentedFailures(Read read)
 
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzDecompress(const std::uint8_t *data, std::size_t size)
 {
     const TempFile input(UniqueInputPath());
     // The same bytes under the bundle extension go through the session bundle reader.

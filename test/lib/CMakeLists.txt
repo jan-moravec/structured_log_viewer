@@ -4,128 +4,168 @@ cmake_minimum_required(VERSION 3.28)
 add_library(
     loglib_test_support
     STATIC
-    "src/common.cpp"
-    "src/parse_only.cpp"
-    "src/row_memory.cpp"
-    "src/table_from_data.cpp"
+    "support/src/common.cpp"
+    "support/src/parse_only.cpp"
+    "support/src/row_memory.cpp"
+    "support/src/table_from_data.cpp"
 )
 
-target_include_directories(loglib_test_support PUBLIC include)
+target_include_directories(loglib_test_support PUBLIC support/include)
 
-# TBB and fmt are linked PUBLIC because the helper headers include loglib/internal/** pipeline headers (which use
-# fmt::format) and the tests use TBB directly; loglib keeps both PRIVATE.
-target_link_libraries(
-    loglib_test_support
-    PUBLIC loglib test_common log_generator_core Catch2::Catch2 TBB::tbb fmt::fmt
-    PRIVATE project_warnings
+# loglib and test_common are PUBLIC because the helper headers include them. fmt is PRIVATE: only parse_only.cpp uses it.
+# Catch2, TBB and the log generator CLI are not linked here, so the benchmarks do not carry them; each executable below
+# links what its own sources use.
+target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE fmt::fmt project_warnings)
+
+# Unit tests, listed by the folder of the library module they test. The benchmarks are a separate executable,
+# `loglib_benchmarks`, defined below.
+set(LOGLIB_UNIT_CONFIG_TESTS
+    "unit/config/test_column_layout.cpp"
+    "unit/config/test_log_configuration.cpp"
+    "unit/config/test_visible_column_indices.cpp"
 )
 
-# Unit tests. The benchmarks are a separate executable, `loglib_benchmarks`, defined below.
+set(LOGLIB_UNIT_CORE_TESTS
+    "unit/core/test_enum_dictionary.cpp"
+    "unit/core/test_error.cpp"
+    "unit/core/test_file_busy_retry.cpp"
+    "unit/core/test_file_line_source.cpp"
+    "unit/core/test_key_index.cpp"
+    "unit/core/test_log_data.cpp"
+    "unit/core/test_log_level.cpp"
+    "unit/core/test_log_line.cpp"
+    "unit/core/test_logging.cpp"
+    "unit/core/test_path_key.cpp"
+    "unit/core/test_row_batch.cpp"
+    "unit/core/test_stable_byte_arena.cpp"
+    "unit/core/test_stream_line_source.cpp"
+    "unit/core/test_temp_file.cpp"
+    "unit/core/test_version.cpp"
+    "unit/core/test_worker_threads.cpp"
+)
+
+set(LOGLIB_UNIT_INPUT_TESTS
+    "unit/input/test_decompressed_file.cpp"
+    "unit/input/test_file_identity.cpp"
+    "unit/input/test_file_loading.cpp"
+    "unit/input/test_line_bytes_queue.cpp"
+    "unit/input/test_queued_producer_state.cpp"
+    "unit/input/test_rotation_siblings.cpp"
+    "unit/input/test_source_plan.cpp"
+    "unit/input/test_stdin_bytes_producer.cpp"
+    "unit/input/test_stdin_peek.cpp"
+    "unit/input/test_stream_stop_teardown.cpp"
+    "unit/input/test_table_loader.cpp"
+    "unit/input/test_tailing_bytes_producer.cpp"
+    "unit/input/test_tcp_server_producer.cpp"
+    "unit/input/test_udp_server_producer.cpp"
+    "unit/input/test_unicode_paths.cpp"
+)
+
+set(LOGLIB_UNIT_OUTPUT_TESTS
+    "unit/output/test_exports.cpp"
+    "unit/output/test_session_bundle.cpp"
+    "unit/output/test_stream_sink.cpp"
+)
+
+set(LOGLIB_UNIT_PARSE_TESTS
+    "unit/parse/test_automatic_time_keys.cpp"
+    "unit/parse/test_batch_contract.cpp"
+    "unit/parse/test_csv_parser.cpp"
+    "unit/parse/test_csv_tokenize.cpp"
+    "unit/parse/test_detect_and_parse_stream.cpp"
+    "unit/parse/test_explicit_time_inputs.cpp"
+    "unit/parse/test_format_detection.cpp"
+    "unit/parse/test_golden_output.cpp"
+    "unit/parse/test_json_parser.cpp"
+    "unit/parse/test_logfmt_parser.cpp"
+    "unit/parse/test_parse_file.cpp"
+    "unit/parse/test_parser_pipeline.cpp"
+    "unit/parse/test_record_assembler.cpp"
+    "unit/parse/test_regex_parser.cpp"
+    "unit/parse/test_regex_setup.cpp"
+    "unit/parse/test_regex_template_generators.cpp"
+    "unit/parse/test_regex_template_io.cpp"
+    "unit/parse/test_regex_templates.cpp"
+    "unit/parse/test_time_conversion_paths.cpp"
+)
+
+set(LOGLIB_UNIT_QUERY_TESTS
+    "unit/query/test_filter_compile.cpp"
+    "unit/query/test_log_string_matcher.cpp"
+    "unit/query/test_query_parser.cpp"
+    "unit/query/test_row_compare.cpp"
+    "unit/query/test_row_filter.cpp"
+    "unit/query/test_row_ordering.cpp"
+    "unit/query/test_time_histogram.cpp"
+)
+
+set(LOGLIB_UNIT_SUPPORT_TESTS
+    "unit/support/test_theme.cpp"
+    "unit/support/test_tzdata_search.cpp"
+    "unit/support/test_user_paths.cpp"
+)
+
+set(LOGLIB_UNIT_TABLE_TESTS
+    "unit/table/test_append_report.cpp"
+    "unit/table/test_cell_formatting.cpp"
+    "unit/table/test_column_key_id_cache.cpp"
+    "unit/table/test_column_type_health.cpp"
+    "unit/table/test_column_type_inference.cpp"
+    "unit/table/test_concurrent_reader.cpp"
+    "unit/table/test_enum_encoding.cpp"
+    "unit/table/test_level_detection.cpp"
+    "unit/table/test_log_table.cpp"
+    "unit/table/test_row_memory.cpp"
+    "unit/table/test_timestamp_backfill.cpp"
+)
+
+set(LOGLIB_UNIT_TIME_TESTS
+    "unit/time/test_time_input.cpp"
+    "unit/time/test_time_zone_context.cpp"
+    "unit/time/test_timestamp_corpus.cpp"
+    "unit/time/test_timestamp_formatter.cpp"
+    "unit/time/test_timestamp_parsing.cpp"
+    "unit/time/test_timestamp_promotion.cpp"
+)
+
+set(LOGLIB_UNIT_TOOL_TESTS "unit/test_tools/test_arrival_clock.cpp" "unit/test_tools/test_log_generator_tool.cpp")
+
 add_executable(
     tests
-    "src/test_append_report.cpp"
-    "src/test_detect_and_parse_stream.cpp"
-    "src/test_batch_contract.cpp"
-    "src/test_cell_formatting.cpp"
-    "src/test_visible_column_indices.cpp"
-    "src/test_column_key_id_cache.cpp"
-    "src/test_column_type_health.cpp"
-    "src/test_concurrent_reader.cpp"
-    "src/test_correctness_regressions.cpp"
-    "src/test_csv_parser.cpp"
-    "src/test_csv_tokenize.cpp"
-    "src/test_decompressed_file.cpp"
-    "src/test_documented_exceptions.cpp"
-    "src/test_enum_dictionary.cpp"
-    "src/test_column_type_inference.cpp"
-    "src/test_exports.cpp"
-    "src/test_explicit_time_inputs.cpp"
-    "src/test_file_busy_retry.cpp"
-    "src/test_file_identity.cpp"
-    "src/test_file_line_source.cpp"
-    "src/test_file_loading.cpp"
-    "src/test_format_detection.cpp"
-    "src/test_golden_output.cpp"
-    "src/test_time_histogram.cpp"
-    "src/test_json_parser.cpp"
-    "src/test_key_index.cpp"
-    "src/test_filter_compile.cpp"
-    "src/test_line_bytes_queue.cpp"
-    "src/test_queued_producer_state.cpp"
-    "src/test_column_layout.cpp"
-    "src/test_log_configuration.cpp"
-    "src/test_row_compare.cpp"
-    "src/test_log_data.cpp"
-    "src/test_arrival_clock.cpp"
-    "src/test_log_generator_tool.cpp"
-    "src/test_row_filter.cpp"
-    "src/test_log_level.cpp"
-    "src/test_log_line.cpp"
-    "src/test_log_processing.cpp"
-    "src/test_log_string_matcher.cpp"
-    "src/test_log_table.cpp"
-    "src/test_logfmt_parser.cpp"
-    "src/test_parse_file.cpp"
-    "src/test_parser_pipeline.cpp"
-    "src/test_path_key.cpp"
-    "src/test_query_parser.cpp"
-    "src/test_record_assembler.cpp"
-    "src/test_regex_parser.cpp"
-    "src/test_regex_setup.cpp"
-    "src/test_regex_template_generators.cpp"
-    "src/test_regex_template_io.cpp"
-    "src/test_regex_templates.cpp"
-    "src/test_rotation_siblings.cpp"
-    "src/test_row_batch.cpp"
-    "src/test_row_memory.cpp"
-    "src/test_row_ordering.cpp"
-    "src/test_session_bundle.cpp"
-    "src/test_source_plan.cpp"
-    "src/test_stdin_bytes_producer.cpp"
-    "src/test_stdin_peek.cpp"
-    "src/test_stream_line_source.cpp"
-    "src/test_stream_sink.cpp"
-    "src/test_stream_stop_teardown.cpp"
-    "src/test_table_loader.cpp"
-    "src/test_tailing_bytes_producer.cpp"
-    "src/test_tcp_server_producer.cpp"
-    "src/test_temp_file.cpp"
-    "src/test_theme.cpp"
-    "src/test_timestamp_corpus.cpp"
-    "src/test_timestamp_format.cpp"
-    "src/test_timestamp_formatter.cpp"
-    "src/test_time_conversion_paths.cpp"
-    "src/test_automatic_time_keys.cpp"
-    "src/test_timestamp_promotion.cpp"
-    "src/test_udp_server_producer.cpp"
-    "src/test_tzdata_search.cpp"
-    "src/test_unicode_paths.cpp"
-    "src/test_user_paths.cpp"
-    "src/test_time_input.cpp"
-    "src/test_version.cpp"
-    "src/test_worker_threads.cpp"
-    "src/logging_test.cpp"
+    ${LOGLIB_UNIT_CONFIG_TESTS}
+    ${LOGLIB_UNIT_CORE_TESTS}
+    ${LOGLIB_UNIT_INPUT_TESTS}
+    ${LOGLIB_UNIT_OUTPUT_TESTS}
+    ${LOGLIB_UNIT_PARSE_TESTS}
+    ${LOGLIB_UNIT_QUERY_TESTS}
+    ${LOGLIB_UNIT_SUPPORT_TESTS}
+    ${LOGLIB_UNIT_TABLE_TESTS}
+    ${LOGLIB_UNIT_TIME_TESTS}
+    ${LOGLIB_UNIT_TOOL_TESTS}
 )
 
 # The TLS test programmatically generates a self-signed cert via
 # OpenSSL APIs at startup, so it only compiles when TLS support is
 # in. Gated by the same `LOGLIB_NETWORK_TLS` flag the producer uses.
 if(LOGLIB_NETWORK_TLS)
-    target_sources(tests PRIVATE "src/test_tcp_server_producer_tls.cpp")
+    target_sources(tests PRIVATE "unit/input/test_tcp_server_producer_tls.cpp")
     target_link_libraries(tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
-# TBB linked directly here for the concurrent KeyIndex test; loglib keeps it PRIVATE.
-# fmt is linked directly so TUs that include `loglib/internal/**` pipeline headers
-# (which use `fmt::format`) still see the header. loglib keeps fmt PRIVATE.
-# The compression codecs are linked directly too so the decompression tests can
-# build reference compressed fixtures with the same libraries loglib decodes.
-# PCRE2 is linked directly so the regex setup tests can include the internal headers that use its C API.
+# Catch2 is the test framework. TBB is used by the concurrent KeyIndex test and fmt by the cases that include
+# loglib/internal pipeline headers; loglib keeps both PRIVATE. log_generator_core is the generator under test. The
+# compression codecs are linked directly so the decompression tests can build reference compressed fixtures with the
+# same libraries loglib decodes. PCRE2 is linked directly so the regex setup tests can include the internal headers
+# that use its C API.
 target_link_libraries(
     tests
     PRIVATE
         loglib_test_support
+        log_generator_core
         Catch2::Catch2WithMain
+        TBB::tbb
+        fmt::fmt
         project_warnings
         PCRE2::pcre2-8
         ZLIB::ZLIB
@@ -137,12 +177,14 @@ target_link_libraries(
 # The version the library must report, taken from the same project() call that sets it.
 target_compile_definitions(tests PRIVATE "LOGLIB_TEST_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
 
-# The golden dumps the parser output tests compare with, and the fuzz seed corpora they also parse.
+# The golden dumps the parser output tests compare with, and the fuzz corpora and regression inputs that the tests parse
+# and replay.
 target_compile_definitions(
     tests
     PRIVATE
         "LOGLIB_TEST_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/test/lib/data/golden\""
         "LOGLIB_TEST_FUZZ_CORPUS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/corpus\""
+        "LOGLIB_TEST_FUZZ_REGRESSIONS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/regressions\""
 )
 
 # The configuration files the round-trip test loads. They are also the seed corpus of the configuration fuzz target.
@@ -155,25 +197,27 @@ target_compile_definitions(
 # can be compared by copying only this binary. It has its own main (benchmark_main.cpp).
 add_executable(
     loglib_benchmarks
-    "src/benchmark_csv.cpp"
-    "src/benchmark_decompression.cpp"
-    "src/benchmark_export.cpp"
-    "src/benchmark_time_histogram.cpp"
-    "src/benchmark_json.cpp"
-    "src/benchmark_row_filter.cpp"
-    "src/benchmark_logfmt.cpp"
-    "src/benchmark_main.cpp"
-    "src/benchmark_memory.cpp"
-    "src/benchmark_network.cpp"
-    "src/benchmark_regex.cpp"
-    "src/benchmark_session_bundle.cpp"
-    "src/benchmark_stdin.cpp"
-    "src/benchmark_stream.cpp"
-    "src/benchmark_table.cpp"
-    "src/benchmark_time_conversion.cpp"
-    "src/benchmark_timestamp.cpp"
+    "bench/benchmark_csv.cpp"
+    "bench/benchmark_decompression.cpp"
+    "bench/benchmark_export.cpp"
+    "bench/benchmark_json.cpp"
+    "bench/benchmark_logfmt.cpp"
+    "bench/benchmark_main.cpp"
+    "bench/benchmark_memory.cpp"
+    "bench/benchmark_network.cpp"
+    "bench/benchmark_regex.cpp"
+    "bench/benchmark_row_filter.cpp"
+    "bench/benchmark_session_bundle.cpp"
+    "bench/benchmark_stdin.cpp"
+    "bench/benchmark_stream.cpp"
+    "bench/benchmark_table.cpp"
+    "bench/benchmark_time_conversion.cpp"
+    "bench/benchmark_time_histogram.cpp"
+    "bench/benchmark_timestamp.cpp"
 )
 
+# The benchmarks use Google Benchmark, the helper library and the compression codecs that build their fixtures. They
+# link neither Catch2 nor the generator CLI.
 target_link_libraries(
     loglib_benchmarks
     PRIVATE

@@ -1,6 +1,7 @@
 // Fuzz target for loading a saved configuration from text.
 
 #include "fuzz_common.hpp"
+#include "fuzz_targets.hpp"
 
 #include "loglib/config/log_configuration.hpp"
 #include "loglib/core/error.hpp"
@@ -8,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size)
+int loglib::fuzz::FuzzLogConfiguration(const std::uint8_t *data, std::size_t size)
 {
     try
     {
