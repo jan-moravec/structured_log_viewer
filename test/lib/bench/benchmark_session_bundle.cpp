@@ -42,8 +42,10 @@ namespace bench
 namespace
 {
 
-// 250'000 lines (about 43 MiB of JSONL). The write benchmark takes about a second per run, so a benchmark with its
-// warm-up and five repetitions stays within the time budget.
+/**
+ * 250'000 lines (about 43 MiB of JSONL). The write benchmark takes about a second per run, so a benchmark with its
+ * warm-up and five repetitions stays within the time budget.
+ */
 constexpr std::size_t BUNDLE_RECORDS = 250'000;
 
 /**
@@ -117,9 +119,11 @@ private:
     std::filesystem::path mPath;
 };
 
-// A large LogTable built from a JSON fixture with the same seed, timestamps and record shape as the parser
-// benchmarks. The fixture file stays alive because the table reads from it. Requires timezone init for the timestamp
-// columns.
+/**
+ * A large LogTable built from a JSON fixture with the same seed, timestamps and record shape as the parser
+ * benchmarks. The fixture file stays alive because the table reads from it. Requires timezone init for the timestamp
+ * columns.
+ */
 struct TableFixture
 {
     std::unique_ptr<GeneratedLogFile> file;
@@ -175,7 +179,7 @@ struct BundleTextInput
     std::unique_ptr<TempBundlePath> textPath;
 };
 
-// Level 3 with the given number of zstd workers. A negative number compresses on the calling thread.
+/** Level 3 with the given number of zstd workers. A negative number compresses on the calling thread. */
 SessionBundleWriteOptions WriteOptions(int workers = -1)
 {
     SessionBundleWriteOptions opts;
@@ -184,7 +188,7 @@ SessionBundleWriteOptions WriteOptions(int workers = -1)
     return opts;
 }
 
-// Decodes a bundle and parses its rows; true when the metadata and the parse agree with @p recordCount.
+/** Decodes a bundle and parses its rows; true when the metadata and the parse agree with the record count. */
 bool DecodeAndParse(const std::filesystem::path &bundle, std::size_t recordCount)
 {
     const OpenedFile decoded = OpenFileSource(bundle);

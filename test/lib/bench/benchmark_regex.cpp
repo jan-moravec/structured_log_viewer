@@ -43,8 +43,10 @@ namespace
 
 constexpr std::size_t REGEX_BENCH_LINES = 1'000'000;
 
-// Streams a fixture produced by @p factory through the shipped template called @p templateName. The pattern is copied
-// into a local string so the parser closure outlives every run.
+/**
+ * Streams a fixture that the factory produces through the shipped template of the given name. The pattern is copied
+ * into a local string so the parser closure outlives every run.
+ */
 StreamingFixture MakeTemplateFixture(
     std::string_view templateName, test_common::LogFormat (*factory)(), const std::string &fileName
 )
@@ -170,7 +172,7 @@ constexpr const char PYTHON_TRACEBACK_PATTERN[] =
     R"(^(?<level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL): (?<message>.*)$)";
 constexpr const char PYTHON_TRACEBACK_ANCHOR[] = R"(^(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL): )";
 
-// Holds the Python-traceback template that one fixture parses with.
+/** Holds the Python-traceback template that one fixture parses with. */
 class TracebackTemplateHolder
 {
 public:
@@ -223,7 +225,7 @@ StreamingFixture MakePythonTracebackFixture(
     };
 }
 
-// A 16 KiB sample of Apache combined lines, as detection reads it from a file head.
+/** A 16 KiB sample of Apache combined lines, as detection reads it from a file head. */
 std::string DetectionSample()
 {
     constexpr std::string_view LINE =

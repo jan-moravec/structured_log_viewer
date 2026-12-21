@@ -1,17 +1,12 @@
 #include <loglib_test/parse_only.hpp>
 
-#include "loglib/core/internal/path_encoding.hpp"
-#include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/parse.hpp"
 #include "loglib/parse/parser_options.hpp"
-
-#include <fmt/format.h>
 
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>

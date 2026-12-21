@@ -30,16 +30,20 @@ namespace bench
 namespace
 {
 
-// Free-function adapter (a bench::ParserStreamFn global would trip
-// bugprone-throwing-static-initialization from std::function's ctor).
+/**
+ * Free-function adapter (a bench::ParserStreamFn global would trip
+ * bugprone-throwing-static-initialization from std::function's ctor).
+ */
 void CsvStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     ParseFile(source, CsvSpec(), sink, options);
 }
 
-// Derive the CSV schema by peeking one streamed record on a throwaway
-// RNG seeded the same way as the real run (so the schema matches what
-// the benchmark will emit, without materialising the full vector).
+/**
+ * Derive the CSV schema by peeking one streamed record on a throwaway
+ * RNG seeded the same way as the real run (so the schema matches what
+ * the benchmark will emit, without materialising the full vector).
+ */
 test_common::RecordSchema SampleStreamingSchema(std::uint32_t seed, const test_common::TimestampPolicy &timestamps)
 {
     // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)

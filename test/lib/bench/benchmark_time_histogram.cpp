@@ -26,8 +26,10 @@ namespace bench
 namespace
 {
 
-// Synthetic (ts, level) stream. Timestamps step by step from BenchBase(); levels come from a fixed info-heavy
-// vocabulary.
+/**
+ * Synthetic (ts, level) stream. Timestamps step by step from BenchBase(); levels come from a fixed info-heavy
+ * vocabulary.
+ */
 struct Event
 {
     TimeStamp ts;

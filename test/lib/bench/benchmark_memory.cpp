@@ -81,7 +81,7 @@ std::unique_ptr<MemoryInput> LoadFileInput(std::unique_ptr<GeneratedLogFile> fil
     return input;
 }
 
-// The JSON bytes of a file, fed to a stream source through the parser the way a live tail does.
+/** The JSON bytes of a file, fed to a stream source through the parser the way a live tail does. */
 std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string &name)
 {
     auto input = std::make_unique<MemoryInput>();
@@ -103,7 +103,7 @@ std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string
     return input;
 }
 
-// The load happens once, outside the timed part. The timed part is the walk that adds up the memory of the rows.
+/** The load happens once, outside the timed part. The timed part is the walk that adds up the memory of the rows. */
 void RegisterMemoryOf(
     const std::string &name, std::function<std::unique_ptr<MemoryInput>()> make, std::size_t rows, const Tier &tier
 )

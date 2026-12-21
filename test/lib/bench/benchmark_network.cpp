@@ -51,17 +51,19 @@ namespace bench
 namespace
 {
 
-// Lines are grouped into chunks of about this size. One chunk is one datagram, and complete lines only.
+/** Lines are grouped into chunks of about this size. One chunk is one datagram, and complete lines only. */
 constexpr std::size_t CHUNK_BYTES = 8000;
 
-// How many datagrams the UDP sender may have in flight. Together they stay below the smallest socket buffer.
+/** How many datagrams the UDP sender may have in flight. Together they stay below the smallest socket buffer. */
 constexpr std::size_t UDP_WINDOW = 4;
 
-// A run takes about 3 microseconds a line over loopback, so the full tier uses a quarter of the rows of the other
-// tables to keep a benchmark with its warm-up and repetitions near 10 seconds.
+/**
+ * A run takes about 3 microseconds a line over loopback, so the full tier uses a quarter of the rows of the other
+ * tables to keep a benchmark with its warm-up and repetitions near 10 seconds.
+ */
 constexpr std::size_t NETWORK_ROWS = 250'000;
 
-// The longest the run waits for the last row.
+/** The longest the run waits for the last row. */
 constexpr auto RUN_TIMEOUT = 60s;
 
 enum class Transport
@@ -70,7 +72,7 @@ enum class Transport
     Udp,
 };
 
-// The lines to send, in chunks of whole lines.
+/** The lines to send, in chunks of whole lines. */
 struct Payload
 {
     std::vector<std::string> chunks;
@@ -106,7 +108,7 @@ std::unique_ptr<Payload> MakePayload(std::size_t rows)
     return payload;
 }
 
-// Appends every batch to the table like the application does, and counts the rows as they arrive.
+/** Appends every batch to the table like the application does, and counts the rows as they arrive. */
 struct CountingSink final : StreamSink
 {
     std::atomic<std::size_t> rows{0};
@@ -119,8 +121,10 @@ struct CountingSink final : StreamSink
     }
 };
 
-// One run over a fresh producer, table and parser. Returns the seconds from the first byte sent to the last row, or a
-// negative number when rows were lost.
+/**
+ * One run over a fresh producer, table and parser. Returns the seconds from the first byte sent to the last row, or a
+ * negative number when rows were lost.
+ */
 double RunOnce(const Payload &payload, Transport transport)
 {
     const TcpServerProducer *tcp = nullptr;

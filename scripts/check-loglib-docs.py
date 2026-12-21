@@ -8,7 +8,7 @@ In lib/include, lib/src and the test support folders (TEST_ROOTS) the check fail
 - a triple-slash comment;
 - a /** */ comment in a header that does not start with @brief;
 - a /** */ comment in a source file that uses @brief;
-- a /** */ comment that uses @p;
+- a comment that uses @p;
 - a multi-line /** */ comment whose */ is not on its own line.
 
 The rules that need a reader are not checked, such as // above a top-level
@@ -45,8 +45,6 @@ def check_doc_comment(body: str, is_header: bool) -> list[str]:
         problems.append("header comment without @brief")
     if not is_header and "@brief" in body:
         problems.append("@brief in a source file")
-    if re.search(r"(?<![\w@])@p\b", body):
-        problems.append("@p in a comment, name the parameter in plain words")
     if "\n" in body and not re.search(r"\n[ \t]*\*/$", body):
         problems.append("*/ at the end of a text line, put it on its own line")
     return problems
@@ -67,6 +65,9 @@ def check(path: Path) -> list[str]:
         if "`" in match.group():
             line = text.count("\n", 0, match.start() + match.group().index("`")) + 1
             problems.append(f"{line}: backtick in comment")
+        if re.search(r"(?<![\w@])@p\b", match.group()):
+            line = text.count("\n", 0, match.start()) + 1
+            problems.append(f"{line}: @p in a comment, name the parameter in plain words")
     is_header = path.suffix == ".hpp"
     for index, match in enumerate(DOC_RE.finditer(text)):
         # The file comment of a header has its own rule, checked above.

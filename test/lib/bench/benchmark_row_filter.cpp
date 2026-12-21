@@ -249,7 +249,7 @@ LargeTable BuildLargeStringTable(std::string_view fileName, size_t rowCount)
 
 constexpr std::size_t ROW_COUNT = 1'000'000;
 
-// A 1'000'000-row table, built once and shared by the benchmarks that read it.
+/** A 1'000'000-row table, built once and shared by the benchmarks that read it. */
 struct TableInput
 {
     std::unique_ptr<LargeTable> owned;
@@ -308,7 +308,7 @@ std::unique_ptr<TableInput> MakeStringInput(const char *fileName)
 
 using SharedTable = std::shared_ptr<LazyInput<TableInput>>;
 
-// Counts the rows a predicate accepts, one pass per iteration.
+/** Counts the rows a predicate accepts, one pass per iteration. */
 template <typename Predicate>
 void RunPredicateWalk(benchmark::State &state, const LogTable &table, const Predicate &predicate, bool warmUp = false)
 {
@@ -338,22 +338,26 @@ void RunPredicateWalk(benchmark::State &state, const LogTable &table, const Pred
     state.counters["accepted"] = static_cast<double>(accepted);
 }
 
-// A shared table plus the scratch permutation a sort benchmark reuses.
+/** A shared table plus the scratch permutation a sort benchmark reuses. */
 struct TableScratch
 {
     SharedTable table;
     std::vector<std::size_t> indices;
 };
 
-// The formatting buffers that CompareRows wants. The comparators of the sorts below hold one, so timing a comparison
-// does not include looking up a buffer, as in a parallel sort whose workers each own one.
+/**
+ * The formatting buffers that CompareRows wants. The comparators of the sorts below hold one, so timing a comparison
+ * does not include looking up a buffer, as in a parallel sort whose workers each own one.
+ */
 struct ScratchHolder
 {
     mutable loglib::internal::CompareScratch value;
 };
 
-// Sorts a fresh identity permutation with CompareRows each iteration; the reset is not timed. The sorted order is
-// checked after the timed part with inOrder(input, table, lhsRow, rhsRow).
+/**
+ * Sorts a fresh identity permutation with CompareRows each iteration; the reset is not timed. The sorted order is
+ * checked after the timed part with inOrder(input, table, lhsRow, rhsRow).
+ */
 template <typename Compare, typename InOrder>
 void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, Compare compare, InOrder inOrder)
 {
@@ -400,8 +404,10 @@ void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, 
     );
 }
 
-// Registers SortPermutationByColumn over table. Rank is the enum rank, or null for a level column, which reads its
-// own rank cache the way the production proxy chain calls the helper.
+/**
+ * Registers SortPermutationByColumn over table. Rank is the enum rank, or null for a level column, which reads its
+ * own rank cache the way the production proxy chain calls the helper.
+ */
 void RegisterSortPermutation(const std::string &name, const SharedTable &table, bool useEnumRank)
 {
     RegisterSmall(name, [table, useEnumRank](benchmark::State &state) {
@@ -460,7 +466,7 @@ void RegisterSortPermutation(const std::string &name, const SharedTable &table, 
     });
 }
 
-// Registers FilterAcceptedRows over a tree that makeExpression builds from the enum table.
+/** Registers FilterAcceptedRows over a tree that makeExpression builds from the enum table. */
 template <typename MakeExpression>
 void RegisterFilterAcceptedRows(
     const std::string &name, const SharedTable &table, MakeExpression makeExpression, bool expectAny

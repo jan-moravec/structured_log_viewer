@@ -46,12 +46,14 @@ namespace bench
 namespace
 {
 
-// 250'000 lines, about 43 MiB of JSONL. Large enough for the multi-threaded xz decoder to see several blocks, small
-// enough that the slowest codec (bzip2) stays within the time budget of a benchmark.
+/**
+ * 250'000 lines, about 43 MiB of JSONL. Large enough for the multi-threaded xz decoder to see several blocks, small
+ * enough that the slowest codec (bzip2) stays within the time budget of a benchmark.
+ */
 constexpr std::size_t BENCH_LINE_COUNT = 250'000;
 constexpr std::size_t IO_CHUNK = 256 * 1024;
 
-// The fixture writers throw instead of asserting: the benchmark executable has no test session.
+/** The fixture writers throw instead of asserting: the benchmark executable has no test session. */
 void Check(bool ok)
 {
     if (!ok)
@@ -214,12 +216,14 @@ void CompressToXz(const std::filesystem::path &input, const std::filesystem::pat
     ::lzma_end(&strm);
 }
 
-// Multi-block .xz fixture (equivalent to xz -T <N>).
-// lzma_stream_encoder_mt emits per-block headers with populated
-// compressed-size fields -- both preconditions for the MT decoder.
-// The single-block CompressToXz fixture is invisible to the MT
-// decoder (it falls back to ST), so this variant is what actually
-// exercises the MT decoder path.
+/**
+ * Multi-block .xz fixture (equivalent to xz -T <N>).
+ * lzma_stream_encoder_mt emits per-block headers with populated
+ * compressed-size fields -- both preconditions for the MT decoder.
+ * The single-block CompressToXz fixture is invisible to the MT
+ * decoder (it falls back to ST), so this variant is what actually
+ * exercises the MT decoder path.
+ */
 void CompressToXzMt(const std::filesystem::path &input, const std::filesystem::path &output)
 {
     std::ifstream in(input, std::ios::binary);
@@ -317,7 +321,7 @@ void CompressToZstd(const std::filesystem::path &input, const std::filesystem::p
 
 using CompressFn = void (*)(const std::filesystem::path &, const std::filesystem::path &);
 
-// The plain JSONL file, written on first use and kept for the other benchmarks of this file.
+/** The plain JSONL file, written on first use and kept for the other benchmarks of this file. */
 struct PlainFixture
 {
     std::unique_ptr<GeneratedLogFile> file;
@@ -342,7 +346,7 @@ std::unique_ptr<PlainFixture> MakePlainFixture()
 
 using SharedPlain = std::shared_ptr<LazyInput<PlainFixture>>;
 
-// One compressed copy of the plain file, removed when the benchmark is done.
+/** One compressed copy of the plain file, removed when the benchmark is done. */
 struct CodecFixture
 {
     SharedPlain plain;

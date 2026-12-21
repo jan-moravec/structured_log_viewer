@@ -18,9 +18,10 @@ namespace test_common
 namespace
 {
 
-// True when @p value has no byte that would end a logfmt token or need
-// escaping. Mirrors loglib::BareValueIsSafe; the [logfmt_parser][round_trip]
-// tests guard against drift between the two copies.
+/**
+ * True when the value has no byte that would end a logfmt token or need escaping. Mirrors loglib::BareValueIsSafe; the
+ * logfmt parser round-trip tests guard against drift between the two copies.
+ */
 bool BareValueIsSafe(std::string_view value)
 {
     if (value.empty())
@@ -33,8 +34,7 @@ bool BareValueIsSafe(std::string_view value)
     });
 }
 
-// Append @p value as a double-quoted logfmt string with C-style escapes.
-// Mirrors loglib::AppendQuotedString.
+/** Appends the value as a double-quoted logfmt string with C-style escapes. Mirrors loglib::AppendQuotedString. */
 void AppendQuotedString(std::string &out, std::string_view value)
 {
     out.push_back('"');
@@ -153,8 +153,10 @@ LogFormat Logfmt()
 namespace
 {
 
-// Keeps test_common loglib-free; [csv_parser][round_trip] tests check
-// that the CSV format reads these cells back.
+/**
+ * Keeps test_common loglib-free; [csv_parser][round_trip] tests check
+ * that the CSV format reads these cells back.
+ */
 bool CsvCellIsBareSafe(std::string_view value) noexcept
 {
     return std::ranges::all_of(value, [](char c) { return c != ',' && c != '"' && c != '\r' && c != '\n'; });
@@ -216,8 +218,7 @@ void AppendCsvValue(std::string &out, const LogRecord &value)
     AppendCsvQuoted(out, CompactJson(value));
 }
 
-// Returns a pointer to @p key inside @p record, or nullptr if absent
-// or @p record is not an object.
+/** Returns the field of the record with the given key, or nullptr when it is absent or the record is not an object. */
 const LogRecord *FindObjectField(const LogRecord &record, const std::string &key)
 {
     if (!record.is_object())
@@ -308,11 +309,13 @@ LogFormat Csv(RecordSchema schema)
 namespace
 {
 
-// Parse the pinned ISO-8601 timestamp shape from
-// test_common::GenerateRandomLogRecord (date::format("%FT%T", ...),
-// e.g. 2026-01-01T00:00:00.001). Fixed-width so a manual scan
-// avoids the istringstream + date::parse allocation cost on
-// the per-line hot path.
+/**
+ * Parse the pinned ISO-8601 timestamp shape from
+ * test_common::GenerateRandomLogRecord (date::format("%FT%T", ...),
+ * e.g. 2026-01-01T00:00:00.001). Fixed-width so a manual scan
+ * avoids the istringstream + date::parse allocation cost on
+ * the per-line hot path.
+ */
 struct IsoTimestamp
 {
     int year = 1970;
@@ -359,9 +362,11 @@ constexpr std::array<std::string_view, 12> MONTH_ABBREV = {
 };
 constexpr std::array<std::string_view, 7> WEEKDAY_ABBREV = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 
-// Sakamoto's day-of-week algorithm: returns 0=Sun..6=Sat for a
-// proleptic Gregorian date. Avoids pulling date::sys_days on
-// the hot path for the two templates that need a weekday name.
+/**
+ * Sakamoto's day-of-week algorithm: returns 0=Sun..6=Sat for a
+ * proleptic Gregorian date. Avoids pulling date::sys_days on
+ * the hot path for the two templates that need a weekday name.
+ */
 unsigned WeekdayIndex(int y, unsigned m, unsigned d) noexcept
 {
     static constexpr std::array<int, 12> T = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
@@ -371,9 +376,10 @@ unsigned WeekdayIndex(int y, unsigned m, unsigned d) noexcept
     return static_cast<unsigned>(idx);
 }
 
-// Zero-pad @p value to @p width digits (@p width in [1, 4]).
-// Values wider than @p width are truncated to the low digits;
-// callers pass a matching width for their field.
+/**
+ * Appends the value zero-padded to width digits, for a width from 1 to 4. A wider value keeps only its low digits, so
+ * callers pass the width of their field.
+ */
 void AppendPadded(std::string &out, int value, std::size_t width)
 {
     std::array<char, 8> buf{};
@@ -385,11 +391,13 @@ void AppendPadded(std::string &out, int value, std::size_t width)
     out.append(buf.data(), width);
 }
 
-// Append @p value as unpadded decimal digits ("1", "42",
-// "65535"). Used for variable-width numeric fields (pid, response
-// bytes) where zero padding would falsify the shape. The 16-byte
-// buffer exceeds the decimal expansion of any unsigned, so
-// to_chars cannot fail.
+/**
+ * Appends the value as unpadded decimal digits ("1", "42",
+ * "65535"). Used for variable-width numeric fields (pid, response
+ * bytes) where zero padding would falsify the shape. The 16-byte
+ * buffer exceeds the decimal expansion of any unsigned, so
+ * to_chars cannot fail.
+ */
 void AppendUInt(std::string &out, unsigned value)
 {
     std::array<char, 16> buf{};
@@ -397,7 +405,7 @@ void AppendUInt(std::string &out, unsigned value)
     out.append(buf.data(), static_cast<std::size_t>(res.ptr - buf.data()));
 }
 
-// d padded to width 2 with a leading space (BSD syslog: " 4", "12").
+/** d padded to width 2 with a leading space (BSD syslog: " 4", "12"). */
 void AppendSpacePadded2(std::string &out, unsigned value)
 {
     if (value < 10)
@@ -411,9 +419,11 @@ void AppendSpacePadded2(std::string &out, unsigned value)
     }
 }
 
-// Read a scalar object field as string_view. Returns @p fallback
-// for missing / non-string values so the synthesizer's output
-// stays well-formed even for minimal records (e.g. no message).
+/**
+ * Read a scalar object field as string_view. Returns the fallback
+ * for missing / non-string values so the synthesizer's output
+ * stays well-formed even for minimal records (e.g. no message).
+ */
 std::string_view FieldOr(const LogRecord &record, const std::string &key, std::string_view fallback)
 {
     const LogRecord *value = FindObjectField(record, key);
@@ -424,13 +434,15 @@ std::string_view FieldOr(const LogRecord &record, const std::string &key, std::s
     return value->get_string();
 }
 
-// Per-line RNG seed. Uses the record's line_number when present,
-// otherwise an FNV-1a hash of its timestamp and message, so
-// generated records without line numbers still vary their
-// synthesized extras while staying deterministic under a pinned
-// generator seed. Uses as<uint64_t>() rather than get_number()
-// so callers storing the value as int64_t don't trip glaze's
-// "cannot get reference to double" abort.
+/**
+ * Per-line RNG seed. Uses the record's line_number when present,
+ * otherwise an FNV-1a hash of its timestamp and message, so
+ * generated records without line numbers still vary their
+ * synthesized extras while staying deterministic under a pinned
+ * generator seed. Uses as<uint64_t>() rather than get_number()
+ * so callers storing the value as int64_t don't trip glaze's
+ * "cannot get reference to double" abort.
+ */
 std::uint64_t LineSeed(const LogRecord &record)
 {
     const LogRecord *value = FindObjectField(record, "line_number");
@@ -450,15 +462,19 @@ std::uint64_t LineSeed(const LogRecord &record)
     return hash;
 }
 
-// Deterministic per-line PRNG. minstd_rand is cheap and keeps
-// the per-record synthesizer cost near-zero; we only need enough
-// entropy to spread pool picks across a large fixture.
+/**
+ * Deterministic per-line PRNG. minstd_rand is cheap and keeps
+ * the per-record synthesizer cost near-zero; we only need enough
+ * entropy to spread pool picks across a large fixture.
+ */
 using LineRng = std::minstd_rand;
 
-// SplitMix64-style hash so consecutive lineNumbers land on
-// distant PRNG trajectories. Necessary because minstd_rand's
-// first output correlates strongly with its seed — near-identical
-// seeds would pick the same pool entry on the first Pick(...).
+/**
+ * SplitMix64-style hash so consecutive lineNumbers land on
+ * distant PRNG trajectories. Necessary because minstd_rand's
+ * first output correlates strongly with its seed — near-identical
+ * seeds would pick the same pool entry on the first Pick(...).
+ */
 LineRng MakeLineRng(std::uint64_t lineNumber) noexcept
 {
     std::uint64_t x = lineNumber + 0x9E3779B97F4A7C15ULL;
@@ -475,10 +491,12 @@ template <std::size_t N> std::string_view Pick(const std::array<std::string_view
     return pool[std::uniform_int_distribution<std::size_t>{0, N - 1}(rng)];
 }
 
-// Static pools shared across the Apache / syslog synthesizers.
-// Small on purpose — each pool only needs enough entropy to
-// spread bytes across a large fixture without dominating the
-// per-line cost.
+/**
+ * Static pools shared across the Apache / syslog synthesizers.
+ * Small on purpose — each pool only needs enough entropy to
+ * spread bytes across a large fixture without dominating the
+ * per-line cost.
+ */
 constexpr std::array<std::string_view, 6> SYSLOG_HOSTS = {"host-a", "host-b", "host-c", "web01", "db02", "edge03"};
 constexpr std::array<std::string_view, 6> SYSLOG_PROGRAMS = {"systemd", "sshd", "kernel", "cron", "networkd", "auditd"};
 
@@ -521,8 +539,10 @@ constexpr std::array<std::string_view, 4> JAVA_THREADS = {
     "main", "http-nio-8080-exec-1", "pool-1-thread-3", "scheduler-2"
 };
 
-// Map the lowercase LEVELS pool from log_generator.cpp onto the SLF4J
-// tokens the Java template accepts. Unknown levels fall through to INFO.
+/**
+ * Map the lowercase LEVELS pool from log_generator.cpp onto the SLF4J
+ * tokens the Java template accepts. Unknown levels fall through to INFO.
+ */
 std::string_view SlfjLevel(std::string_view level)
 {
     if (level == "trace")
@@ -552,7 +572,7 @@ std::string_view SlfjLevel(std::string_view level)
     return "INFO";
 }
 
-// Append "YYYY-MM-DD HH:MM:SS,mmm" (comma-decimal, Logback default).
+/** Append "YYYY-MM-DD HH:MM:SS,mmm" (comma-decimal, Logback default). */
 void AppendJavaTimestamp(std::string &out, const IsoTimestamp &t)
 {
     AppendPadded(out, t.year, 4);
@@ -570,7 +590,7 @@ void AppendJavaTimestamp(std::string &out, const IsoTimestamp &t)
     AppendPadded(out, t.millisecond, 3);
 }
 
-// Append "MMM DD HH:MM:SS" (BSD syslog, day is space-padded to width 2).
+/** Append "MMM DD HH:MM:SS" (BSD syslog, day is space-padded to width 2). */
 void AppendSyslogTimestamp(std::string &out, const IsoTimestamp &t)
 {
     const unsigned monthIdx = t.month == 0 ? 0U : t.month - 1U;
@@ -585,7 +605,7 @@ void AppendSyslogTimestamp(std::string &out, const IsoTimestamp &t)
     AppendPadded(out, t.second, 2);
 }
 
-// Append "DD/Mon/YYYY:HH:MM:SS +0000" (Apache CLF).
+/** Append "DD/Mon/YYYY:HH:MM:SS +0000" (Apache CLF). */
 void AppendApacheClfTimestamp(std::string &out, const IsoTimestamp &t)
 {
     AppendPadded(out, static_cast<int>(t.day), 2);
@@ -603,9 +623,11 @@ void AppendApacheClfTimestamp(std::string &out, const IsoTimestamp &t)
     out.append(" +0000");
 }
 
-// Append "Www Mon DD HH:MM:SS.mmm YYYY" (Apache error log form).
-// Emits millis only when the source record carried them, so both
-// sample-line variants of the pattern get covered.
+/**
+ * Append "Www Mon DD HH:MM:SS.mmm YYYY" (Apache error log form).
+ * Emits millis only when the source record carried them, so both
+ * sample-line variants of the pattern get covered.
+ */
 void AppendApacheErrorTimestamp(std::string &out, const IsoTimestamp &t)
 {
     const unsigned wd = WeekdayIndex(t.year, t.month == 0 ? 1U : t.month, t.day == 0 ? 1U : t.day);
@@ -630,10 +652,12 @@ void AppendApacheErrorTimestamp(std::string &out, const IsoTimestamp &t)
     AppendPadded(out, t.year, 4);
 }
 
-// Strip characters that would terminate a "..." field in Apache
-// CLF (quotes and control characters). The generator's message
-// pool is already safe; user-injected records may not be, so
-// scrub defensively.
+/**
+ * Strip characters that would terminate a "..." field in Apache
+ * CLF (quotes and control characters). The generator's message
+ * pool is already safe; user-injected records may not be, so
+ * scrub defensively.
+ */
 void AppendCleanQuotedText(std::string &out, std::string_view text)
 {
     for (const char c : text)

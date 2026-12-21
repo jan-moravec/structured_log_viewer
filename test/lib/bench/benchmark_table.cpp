@@ -59,13 +59,13 @@ constexpr std::size_t MESSAGE_COLUMN = 1;
 constexpr std::size_t COUNT_COLUMN = 2;
 constexpr std::size_t RATIO_COLUMN = 3;
 constexpr std::size_t REGION_COLUMN = 4;
-// Only in the table that is built with text columns.
+/** Only in the table that is built with text columns. */
 constexpr std::size_t PATH_COLUMN = 5;
 constexpr std::size_t SPACED_COLUMN = 6;
 
 constexpr std::size_t BATCH_ROWS = 50'000;
 
-// One row in ten has this message, so the regex filters accept about 10 % of the rows.
+/** One row in ten has this message, so the regex filters accept about 10 % of the rows. */
 constexpr std::string_view TIMEOUT_PREFIX = "request failed: timeout after ";
 constexpr std::string_view CASE_SENSITIVE_PATTERN = "timeout after \\d+ ms";
 constexpr std::string_view CASE_INSENSITIVE_PATTERN = "(?i)TIMEOUT after \\d+ MS";
@@ -90,9 +90,11 @@ Column MakeColumn(const std::string &name, ColumnType type, const std::string &p
     return column;
 }
 
-// A table of rows rows with a Time, a String, an Integer, a Floating and an Enumeration column. The Time column holds
-// shuffled values, so sorting it has work to do. With textColumns it also has a path column, whose cells share a long
-// prefix, and a spaced column, which holds the message with every space doubled in half of the rows.
+/**
+ * A table of rows rows with a Time, a String, an Integer, a Floating and an Enumeration column. The Time column holds
+ * shuffled values, so sorting it has work to do. With textColumns it also has a path column, whose cells share a long
+ * prefix, and a spaced column, which holds the message with every space doubled in half of the rows.
+ */
 std::unique_ptr<MixedTable> BuildMixedTable(std::size_t rows, const char *fileName, bool textColumns = false)
 {
     InitializeTimezoneData();
@@ -227,7 +229,7 @@ SharedMixed MakeSharedMixed(const Tier &tier)
     });
 }
 
-// The table with the path and spaced columns, for the sorts and filters that need them.
+/** The table with the path and spaced columns, for the sorts and filters that need them. */
 SharedMixed MakeSharedTextMixed(const Tier &tier)
 {
     return MakeLazy<MixedTable>([rows = tier.rows] {
@@ -235,8 +237,10 @@ SharedMixed MakeSharedTextMixed(const Tier &tier)
     });
 }
 
-// A table of rows from a live stream with one String column. Each message is a slice of the row's raw JSON line, as the
-// stream parser stores it, so every read of the cell goes through the stream source. One row in ten is a timeout row.
+/**
+ * A table of rows from a live stream with one String column. Each message is a slice of the row's raw JSON line, as the
+ * stream parser stores it, so every read of the cell goes through the stream source. One row in ten is a timeout row.
+ */
 SharedMixed MakeSharedStreamMessages(const Tier &tier)
 {
     return MakeLazy<MixedTable>([rows = tier.rows] {
@@ -299,7 +303,7 @@ struct MixedInput
     SharedMixed table;
 };
 
-// Formats every cell of one column. The check is that every cell has text and the first one looks like its type.
+/** Formats every cell of one column. The check is that every cell has text and the first one looks like its type. */
 void RegisterFormatting(
     const Tier &tier,
     const SharedMixed &table,
@@ -345,7 +349,7 @@ void RegisterFormatting(
     );
 }
 
-// SortPermutationByColumn over all rows. After the timed part the permutation is checked against CompareRows.
+/** SortPermutationByColumn over all rows. After the timed part the permutation is checked against CompareRows. */
 void RegisterSort(
     const Tier &tier, const SharedMixed &table, const char *label, std::size_t column, bool ascending, std::size_t rows
 )
@@ -386,7 +390,8 @@ void RegisterSort(
     );
 }
 
-// A filter whose only leaf is a regular expression on the message. The accepted rows must be exactly the timeout rows.
+/** A filter whose only leaf is a regular expression on the message. The accepted rows must be exactly the timeout rows.
+ */
 void RegisterRegexFilter(const Tier &tier, const SharedMixed &table, const char *label, std::string_view pattern)
 {
     RegisterSmall(
@@ -425,8 +430,10 @@ void RegisterRegexFilter(const Tier &tier, const SharedMixed &table, const char 
     );
 }
 
-// A filter with one leaf, compiled and run over the whole table. The accepted rows must be as many as expected counts
-// with plain reads, outside the timed part.
+/**
+ * A filter with one leaf, compiled and run over the whole table. The accepted rows must be as many as expected counts
+ * with plain reads, outside the timed part.
+ */
 template <typename Expected>
 void RegisterLeafFilter(
     const Tier &tier,
@@ -468,8 +475,10 @@ void RegisterLeafFilter(
     );
 }
 
-// The first count rows of a sort by one column, which is what a query with a limit needs. The rows must be in order
-// and the first one must be the row a plain scan finds.
+/**
+ * The first count rows of a sort by one column, which is what a query with a limit needs. The rows must be in order
+ * and the first one must be the row a plain scan finds.
+ */
 void RegisterTopRows(
     const Tier &tier, const SharedMixed &table, const char *label, std::size_t column, std::size_t count
 )
@@ -516,8 +525,10 @@ void RegisterTopRows(
     );
 }
 
-// A batch of count rows with one Integer cell, backed by lines appended to the stream source. The cell holds the line
-// number, so the surviving rows can be told after eviction.
+/**
+ * A batch of count rows with one Integer cell, backed by lines appended to the stream source. The cell holds the line
+ * number, so the surviving rows can be told after eviction.
+ */
 RowBatch MakeStreamBatch(
     StreamLineSource &source, KeyId valueKey, std::size_t firstLineId, std::size_t count, bool declareKey
 )
@@ -543,9 +554,11 @@ struct NoInput
 {
 };
 
-// A stream of rows into a LogTable that keeps the newest tenth, evicting after every batch of 1000, as a live tail with
-// a retention limit does. Building the batch is the parser's work and is not timed; the figure is AppendBatch and
-// EvictPrefixRows.
+/**
+ * A stream of rows into a LogTable that keeps the newest tenth, evicting after every batch of 1000, as a live tail with
+ * a retention limit does. Building the batch is the parser's work and is not timed; the figure is AppendBatch and
+ * EvictPrefixRows.
+ */
 void RegisterRetention(const Tier &tier)
 {
     constexpr std::size_t BATCH = 1000;

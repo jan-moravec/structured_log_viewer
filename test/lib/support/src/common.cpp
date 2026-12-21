@@ -27,8 +27,10 @@ namespace loglib_test
 namespace
 {
 
-// Fixture helpers throw instead of using a Catch assertion so the benchmark executable, which has no Catch session,
-// can use them too. A throw inside a test case still fails that case.
+/**
+ * Fixture helpers throw instead of using a Catch assertion so the benchmark executable, which has no Catch session,
+ * can use them too. A throw inside a test case still fails that case.
+ */
 void ThrowIfNotOpen(bool isOpen)
 {
     if (!isOpen)
@@ -37,8 +39,10 @@ void ThrowIfNotOpen(bool isOpen)
     }
 }
 
-// Open @p fsPath for binary writing (no '\n' translation, so offsets match
-// FileLineSource), emit the format header if non-empty, and return the stream.
+/**
+ * Opens the path for binary writing, so line feeds are not translated and the offsets match FileLineSource, writes the
+ * header of the format if it has one, and returns the stream.
+ */
 std::ofstream OpenStructuredFile(
     const std::filesystem::path &fsPath, const test_common::LogFormat &format, const test_common::RecordSchema &schema
 )

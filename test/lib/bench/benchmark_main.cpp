@@ -12,7 +12,7 @@
 
 namespace
 {
-// CTest reports this exit code as skipped.
+/** CTest reports this exit code as skipped. */
 constexpr int SKIPPED_EXIT_CODE = 4;
 } // namespace
 

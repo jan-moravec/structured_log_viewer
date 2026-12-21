@@ -28,8 +28,10 @@ namespace bench
 namespace
 {
 
-// ParseStream adapter for RegisterStreaming. Free function (rather than a ParserStreamFn
-// global) to avoid bugprone-throwing-static-initialization from std::function's ctor.
+/**
+ * ParseStream adapter for RegisterStreaming. Free function (rather than a ParserStreamFn
+ * global) to avoid bugprone-throwing-static-initialization from std::function's ctor.
+ */
 void LogfmtStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
 {
     ParseFile(source, LogfmtSpec(), sink, options);

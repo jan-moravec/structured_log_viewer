@@ -58,8 +58,7 @@ public:
     TempDir(TempDir &&) = delete;
     TempDir &operator=(TempDir &&) = delete;
 
-    /** @brief The scratch directory itself. Build a file name in it with the slash operator when Write is too coarse.
-     */
+    /** @brief The scratch directory. Build a file name in it with the slash operator when Write is too coarse. */
     [[nodiscard]] const std::filesystem::path &Path() const noexcept
     {
         return mPath;
