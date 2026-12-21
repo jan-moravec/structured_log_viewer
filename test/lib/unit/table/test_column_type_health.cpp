@@ -6,7 +6,7 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/table/column_type_health.hpp>
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <catch2/catch_all.hpp>
 

@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>

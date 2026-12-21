@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/output/exports/export_sink.hpp>
 

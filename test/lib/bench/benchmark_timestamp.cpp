@@ -7,7 +7,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/time/internal/generic_timestamp_parsing.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>

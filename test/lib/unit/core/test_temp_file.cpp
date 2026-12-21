@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/core/error.hpp>
 #include <loglib/core/internal/temp_file.hpp>

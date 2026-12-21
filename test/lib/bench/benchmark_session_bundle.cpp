@@ -1,11 +1,11 @@
 // Session-bundle export / import benchmarks. Uses the same pinned-seed fixture as the parser benchmarks so
 // run-over-run numbers are directly comparable. See CONTRIBUTING.md ## Benchmarking for the PR process.
 
-#include "parse_only.hpp"
+#include <loglib_test/parse_only.hpp>
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>

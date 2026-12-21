@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <log_generator/formats.hpp>
 #include <log_generator/generator.hpp>

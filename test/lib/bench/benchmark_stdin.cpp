@@ -4,7 +4,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/stop_token.hpp>

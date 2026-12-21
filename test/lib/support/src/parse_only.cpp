@@ -1,4 +1,4 @@
-#include "parse_only.hpp"
+#include <loglib_test/parse_only.hpp>
 
 #include "loglib/core/internal/path_encoding.hpp"
 #include "loglib/parse/format_detection.hpp"

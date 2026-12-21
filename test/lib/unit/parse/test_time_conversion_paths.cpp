@@ -1,8 +1,8 @@
 // A time column is converted by the parser's workers or by the table, depending on how a file is loaded. These tests
 // load the same input through every path and require the same table, so the choice never shows in the result.
 
-#include "common.hpp"
-#include "time_conversion_paths.hpp"
+#include <loglib_test/common.hpp>
+#include <loglib_test/time_conversion_paths.hpp>
 
 #include <loglib/parse/parse.hpp>
 

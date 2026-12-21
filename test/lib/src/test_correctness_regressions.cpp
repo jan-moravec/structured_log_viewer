@@ -1,7 +1,3 @@
-#include "common.hpp"
-#include "parse_only.hpp"
-#include "table_fixture.hpp"
-#include "table_from_data.hpp"
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
@@ -22,6 +18,10 @@
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/query/time_histogram.hpp>
+#include <loglib_test/common.hpp>
+#include <loglib_test/parse_only.hpp>
+#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/table_from_data.hpp>
 
 #include <loglib/table/log_table.hpp>
 

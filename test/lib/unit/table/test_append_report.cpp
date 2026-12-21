@@ -1,5 +1,5 @@
-#include "common.hpp"
-#include "table_fixture.hpp"
+#include <loglib_test/common.hpp>
+#include <loglib_test/table_fixture.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>

@@ -18,7 +18,7 @@
 #include <string>
 #include <system_error>
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 using namespace loglib;
 

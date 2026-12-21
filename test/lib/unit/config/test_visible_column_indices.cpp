@@ -1,6 +1,6 @@
 
 
-#include "table_from_data.hpp"
+#include <loglib_test/table_from_data.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>

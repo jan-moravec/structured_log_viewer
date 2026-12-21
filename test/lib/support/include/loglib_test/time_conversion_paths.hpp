@@ -10,7 +10,7 @@
  */
 #pragma once
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/core/file_line_source.hpp>

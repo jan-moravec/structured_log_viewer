@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/internal/memory_stats.hpp>

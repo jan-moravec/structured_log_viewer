@@ -1,11 +1,11 @@
 // JSON parser benchmarks for loglib. See CONTRIBUTING.md ## Benchmarking for the PR-process docs (regression
 // gate, how to read the figures, how to run). The benchmark executable refuses to run in a Debug build.
 
-#include "parse_only.hpp"
+#include <loglib_test/parse_only.hpp>
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/enum_dictionary.hpp>

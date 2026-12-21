@@ -1,6 +1,6 @@
 
 
-#include "table_from_data.hpp"
+#include <loglib_test/table_from_data.hpp>
 
 #include "loglib/core/internal/log_data_test_access.hpp"
 #include "loglib/core/key_index.hpp"

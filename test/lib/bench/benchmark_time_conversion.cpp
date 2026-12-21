@@ -6,8 +6,8 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "common.hpp"
-#include "time_conversion_paths.hpp"
+#include <loglib_test/common.hpp>
+#include <loglib_test/time_conversion_paths.hpp>
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/parse.hpp>

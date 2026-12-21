@@ -2,11 +2,11 @@
 // on a JSONL fixture per codec against the uncompressed baseline. The figures are MB/s of the file that is read: the
 // compressed size for a codec, the plain size for the baseline. See CONTRIBUTING.md ## Benchmarking.
 
-#include "parse_only.hpp"
+#include <loglib_test/parse_only.hpp>
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>

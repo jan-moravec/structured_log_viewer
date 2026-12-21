@@ -6,7 +6,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "row_memory.hpp"
+#include <loglib_test/row_memory.hpp>
 
 #include <loglib/core/stop_token.hpp>
 #include <loglib/output/exports/export_sink.hpp>

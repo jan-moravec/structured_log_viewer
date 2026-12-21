@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/core/log_value.hpp>
 #include <loglib/time/internal/timestamp_formatter.hpp>

@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>

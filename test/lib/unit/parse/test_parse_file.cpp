@@ -1,7 +1,7 @@
 
-#include "parse_only.hpp"
+#include <loglib_test/parse_only.hpp>
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <test_common/log_line_debug.hpp>
 

@@ -1,6 +1,6 @@
 // Limits the memory a loaded table holds for each row. The same measurement is reported by the memory benchmark.
 
-#include "row_memory.hpp"
+#include <loglib_test/row_memory.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 

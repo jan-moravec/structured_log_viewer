@@ -3,8 +3,8 @@
 // the file pipeline at several batch sizes and thread counts and for the live-stream loop at several read sizes.
 // Set LOGLIB_UPDATE_GOLDEN in the environment to write the files again.
 
-#include "common.hpp"
 #include "golden_dump.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>

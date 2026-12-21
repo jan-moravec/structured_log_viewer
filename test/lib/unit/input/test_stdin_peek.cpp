@@ -1,8 +1,8 @@
-#include "common.hpp"
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/input/stdin_peek.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
+#include <loglib_test/common.hpp>
 
 #include <test_common/pipe.hpp>
 #include <test_common/wait.hpp>

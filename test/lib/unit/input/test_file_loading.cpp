@@ -1,4 +1,3 @@
-#include "common.hpp"
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
@@ -7,6 +6,7 @@
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
+#include <loglib_test/common.hpp>
 
 #include <test_common/temp_dir.hpp>
 

@@ -14,10 +14,6 @@
  */
 #pragma once
 
-#include "common.hpp"
-#include "fixture_params.hpp"
-#include "row_memory.hpp"
-#include "table_fixture.hpp"
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -28,6 +24,10 @@
 #include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
+#include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
+#include <loglib_test/row_memory.hpp>
+#include <loglib_test/table_fixture.hpp>
 
 #include <loglib/table/log_table.hpp>
 

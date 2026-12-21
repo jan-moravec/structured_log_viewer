@@ -7,7 +7,7 @@
  */
 #pragma once
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <loglib/input/file_loading.hpp>
 

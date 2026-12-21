@@ -10,9 +10,7 @@ add_library(
     "support/src/table_from_data.cpp"
 )
 
-# Temporary: the old include lines name support headers without their folder. The next commit rewrites them and
-# removes this line.
-target_include_directories(loglib_test_support PUBLIC support/include support/include/loglib_test)
+target_include_directories(loglib_test_support PUBLIC support/include)
 
 # loglib and test_common are PUBLIC because the helper headers include them. fmt is PRIVATE: only parse_only.cpp uses it.
 # Catch2, TBB and the log generator CLI are not linked here, so the benchmarks do not carry them; each executable below

@@ -7,7 +7,7 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/table/internal/column_type_inference.hpp>
 
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 
 #include <catch2/catch_all.hpp>
 

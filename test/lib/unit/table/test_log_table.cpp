@@ -1,6 +1,6 @@
-#include "common.hpp"
-#include "table_fixture.hpp"
-#include "table_from_data.hpp"
+#include <loglib_test/common.hpp>
+#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/table_from_data.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>

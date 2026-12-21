@@ -1,5 +1,5 @@
-#include "common.hpp"
-#include "parse_only.hpp"
+#include <loglib_test/common.hpp>
+#include <loglib_test/parse_only.hpp>
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/worker_threads.hpp>

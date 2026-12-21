@@ -1,4 +1,4 @@
-#include "common.hpp"
+#include <loglib_test/common.hpp>
 // Memory-per-row benchmark. It loads generated rows and reports where the bytes of the loaded table sit, split by the
 // type that owns them, and the total per row. The figures are deterministic, so a change in the layout of a row shows
 // up as a change in a counter. The unit test in test_row_memory.cpp limits the total for JSON rows. See CONTRIBUTING.md
@@ -9,7 +9,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include "row_memory.hpp"
+#include <loglib_test/row_memory.hpp>
 
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/parse.hpp>
