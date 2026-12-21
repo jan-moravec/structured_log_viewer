@@ -3299,9 +3299,8 @@ void MainWindow::NewWindow()
     }
 
     // Top-level peer with `WA_DeleteOnClose` so Qt owns lifetime.
-    auto *child = new MainWindow(
-        mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mLoggers
-    );
+    auto *child =
+        new MainWindow(mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mLoggers);
     child->setAttribute(Qt::WA_DeleteOnClose);
     child->show();
     child->raise();
