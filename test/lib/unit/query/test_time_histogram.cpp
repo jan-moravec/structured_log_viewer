@@ -269,3 +269,39 @@ TEST_CASE("TimeHistogram handles 100k dense rows quickly", "[time_histogram]")
     CHECK(index.Buckets().size() >= 60);
     CHECK(index.Buckets().size() <= 61);
 }
+
+TEST_CASE("An outlier timestamp widens histogram buckets instead of allocating", "[histogram][outlier][regression]")
+{
+    const auto at = [](int64_t seconds) { return TimeStamp{std::chrono::seconds{seconds}}; };
+    constexpr int64_t YEAR = 31'536'000;
+    constexpr int64_t BASE = 56 * YEAR;
+
+    TimeHistogram index(HistogramBucketSize::OneSecond);
+    index.AddRow(at(BASE), LogLevel::Info);
+    index.AddRow(at(BASE + 1), LogLevel::Warn);
+    CHECK(index.BucketSize() == HistogramBucketSize::OneSecond);
+
+    index.AddRow(at(BASE + (2 * YEAR)), LogLevel::Error);
+    CHECK(index.BucketSize() != HistogramBucketSize::OneSecond);
+    CHECK(index.Buckets().size() <= HISTOGRAM_MAX_BUCKETS);
+    CHECK(index.TotalRowCount() == 3);
+    uint64_t total = 0;
+    for (const LevelBucket &bucket : index.Buckets())
+    {
+        total += bucket.Total();
+    }
+    CHECK(total == 3);
+    CHECK(index.Buckets().front().counts[static_cast<size_t>(LogLevel::Warn)] == 1);
+
+    // Backward outliers widen too, and the rung stops at one day.
+    index.AddRow(at(-1000 * YEAR), LogLevel::Info);
+    index.AddRow(at(100000 * YEAR), LogLevel::Info);
+    CHECK(index.BucketSize() == HistogramBucketSize::OneDay);
+    CHECK(index.Buckets().size() <= HISTOGRAM_MAX_BUCKETS);
+    total = 0;
+    for (const LevelBucket &bucket : index.Buckets())
+    {
+        total += bucket.Total();
+    }
+    CHECK(total == 5);
+}

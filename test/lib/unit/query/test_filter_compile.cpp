@@ -1,10 +1,16 @@
 // Compiles conditions and expressions against a table. Covers absent conditions and combinator propagation.
+#include <loglib_test/common.hpp>
+#include <loglib_test/parse_only.hpp>
+#include <loglib_test/table_from_data.hpp>
+
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
+#include <loglib/time/time_zone_context.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -14,6 +20,8 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+using namespace loglib;
 
 namespace
 {
@@ -461,4 +469,52 @@ TEST_CASE("CompileExprNotOverResolvableLeafProducesNot", "[filter_compile]")
     REQUIRE(notNode != nullptr);
     REQUIRE(notNode->child != nullptr);
     REQUIRE(AsCompiledLeaf(*notNode->child) != nullptr);
+}
+
+namespace
+{
+
+ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
+{
+    return ParseSource(format, MemorySource(std::string(text), "input.log"));
+}
+
+LogTable TableOf(LogData data)
+{
+    return test_common_lib::TableFromData(std::move(data), ColumnLayout{});
+}
+
+} // namespace
+
+TEST_CASE("A level selection with no matching rows matches nothing", "[filter_compile][level][regression]")
+{
+    ParseResult result = ParseText(JsonSpec(), "{\"level\":\"info\"}\n{\"level\":\"warn\"}\n{\"level\":\"info\"}\n");
+    const LogTable table = TableOf(std::move(result.data));
+    const auto &columns = table.Layout().Columns();
+    REQUIRE(columns.at(0).type == ColumnType::Level);
+
+    const auto rowsFor = [&](const char *query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FilterAcceptedRows(table, CompileFilter(*expression, table)).size();
+    };
+    CHECK(rowsFor("level IN [Trace]") == 0);
+    CHECK(rowsFor("level IN [Warn]") == 1);
+    CHECK(rowsFor("NOT level IN [Trace]") == 3);
+}
+
+TEST_CASE("FindFilterProblems reports unknown columns and invalid patterns", "[filter_compile][problems][regression]")
+{
+    const ColumnLayout layout({Column{.header = "msg", .keys = {"msg"}}});
+    const auto problemsFor = [&](const char *query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FindFilterProblems(*expression, layout);
+    };
+    CHECK(problemsFor("msg:ok").empty());
+    CHECK(problemsFor("msg~/ok/").empty());
+    CHECK(problemsFor("nosuch:x").size() == 1);
+    CHECK(problemsFor("NOT nosuch:x").size() == 1);
+    CHECK(problemsFor("msg~/(/").size() == 1);
+    CHECK(problemsFor("msg:a OR (nosuch:x AND msg~/(/)").size() == 2);
 }

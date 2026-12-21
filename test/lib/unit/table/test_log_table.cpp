@@ -21,6 +21,7 @@
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_line_debug.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -28,6 +29,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <memory>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -3807,4 +3810,125 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[2].keys.front() == "level");
     CHECK(table.FinishTypeDetection().columnMoves.empty());
     CHECK(table.Layout().Columns()[2].keys.front() == "level");
+}
+
+TEST_CASE("Evicting rows trims each source by its own line ids", "[log_table][retention][regression]")
+{
+    const test_common::TempDir dir("evict");
+    const std::filesystem::path path = dir.Write("history.log", "unused\n");
+    auto fileSource = std::make_unique<FileLineSource>(path);
+    FileLineSource &fileRef = *fileSource;
+
+    LogTable table;
+    table.AddSource(std::move(fileSource));
+    KeyIndex &keys = table.Keys();
+    const KeyId valueKey = keys.GetOrInsert("value");
+
+    const auto makeLine = [&](LineSource &source, size_t lineId, const char *text) {
+        std::vector<std::pair<KeyId, LogValue>> values;
+        values.emplace_back(valueKey, LogValue{std::string(text)});
+        return LogLine(std::move(values), source, lineId);
+    };
+
+    RowBatch fileBatch;
+    fileBatch.newKeys.emplace_back("value");
+    // File line ids are far past anything the stream source has assigned.
+    fileBatch.lines.push_back(makeLine(fileRef, 5000, "file-a"));
+    fileBatch.lines.push_back(makeLine(fileRef, 5001, "file-b"));
+    AppendFixtureBatch(table, std::move(fileBatch));
+
+    auto streamSource = std::make_unique<StreamLineSource>("<stream>");
+    StreamLineSource &streamRef = *streamSource;
+    table.AddSource(std::move(streamSource));
+    RowBatch streamBatch;
+    for (const char *text : {"stream-a", "stream-b"})
+    {
+        const size_t lineId = streamRef.AppendLine(text, "");
+        streamBatch.lines.push_back(makeLine(streamRef, lineId, text));
+    }
+    AppendFixtureBatch(table, std::move(streamBatch));
+
+    // The first survivor is a file row: stream rows must keep their bytes.
+    table.EvictPrefixRows(1);
+    REQUIRE(table.RowCount() == 3);
+    CHECK(streamRef.Size() == 2);
+    CHECK(std::string(*AsStringView(table.ValueAt(1, 0))) == "stream-a");
+    CHECK(streamRef.RawLine(1) == "stream-a");
+
+    // Now the evicted rows reach the stream: only its own evicted line goes.
+    table.EvictPrefixRows(2);
+    REQUIRE(table.RowCount() == 1);
+    CHECK(streamRef.Size() == 1);
+    CHECK(std::string(*AsStringView(table.ValueAt(0, 0))) == "stream-b");
+    CHECK(streamRef.RawLine(2) == "stream-b");
+}
+
+TEST_CASE(
+    "Evicting a prefix that spans two sources keeps the bytes of the rows that remain",
+    "[log_table][retention][regression]"
+)
+{
+    LogTable table;
+    auto firstSource = std::make_unique<StreamLineSource>("<first>");
+    StreamLineSource &first = *firstSource;
+    table.AddSource(std::move(firstSource));
+    auto secondSource = std::make_unique<StreamLineSource>("<second>");
+    StreamLineSource &second = *secondSource;
+    table.AddSource(std::move(secondSource));
+
+    KeyIndex &keys = table.Keys();
+    const KeyId valueKey = keys.GetOrInsert("value");
+
+    // Rows alternate between the two sources, so any prefix of them reaches both.
+    const auto addRows = [&](std::string_view prefix, int count) {
+        RowBatch batch;
+        batch.newKeys.emplace_back("value");
+        for (int i = 0; i < count; ++i)
+        {
+            for (StreamLineSource *source : {&first, &second})
+            {
+                const std::string text =
+                    std::string(prefix) + (source == &first ? "-first-" : "-second-") + std::to_string(i);
+                const size_t lineId = source->AppendLine(text, "");
+                std::vector<std::pair<KeyId, LogValue>> values;
+                values.emplace_back(valueKey, LogValue{text});
+                batch.lines.emplace_back(std::move(values), *source, lineId);
+            }
+        }
+        AppendFixtureBatch(table, std::move(batch));
+    };
+
+    addRows("a", 4);
+    REQUIRE(table.RowCount() == 8);
+
+    // Five rows go: a-first-0..2 and a-second-0..1. Both sources keep rows.
+    table.EvictPrefixRows(5);
+    REQUIRE(table.RowCount() == 3);
+    CHECK(first.Size() == 1);
+    CHECK(second.Size() == 2);
+
+    const auto checkRow = [&](size_t row, const LineSource &source, std::string_view expected) {
+        const LogLine &line = table.Data().Lines()[row];
+        CHECK(line.Source() == &source);
+        CHECK(source.RawLine(line.LineId()) == expected);
+        CHECK(std::string(*AsStringView(table.ValueAt(row, 0))) == expected);
+    };
+    checkRow(0, second, "a-second-2");
+    checkRow(1, first, "a-first-3");
+    checkRow(2, second, "a-second-3");
+
+    // New batches from both sources append after the survivors and read their own bytes.
+    addRows("b", 2);
+    REQUIRE(table.RowCount() == 7);
+    checkRow(3, first, "b-first-0");
+    checkRow(4, second, "b-second-0");
+    checkRow(5, first, "b-first-1");
+    checkRow(6, second, "b-second-1");
+    checkRow(0, second, "a-second-2");
+
+    // Evicting everything that is left empties both sources.
+    table.EvictPrefixRows(table.RowCount());
+    CHECK(table.RowCount() == 0);
+    CHECK(first.Size() == 0);
+    CHECK(second.Size() == 0);
 }

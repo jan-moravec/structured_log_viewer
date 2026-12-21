@@ -36,6 +36,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib;
+
 namespace
 {
 
@@ -832,4 +834,18 @@ TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that 
         const auto decoded = DecodeBundle(bundle.Path());
         CHECK(decoded.bundle.value().rowCount == 5);
     }
+}
+
+TEST_CASE("Session bundle metadata rejects a very deep filter tree", "[session_bundle][nesting][regression]")
+{
+    constexpr int DEPTH = 100000;
+    std::string tree;
+    for (int i = 0; i < DEPTH; ++i)
+    {
+        tree += R"({"kind":"not","child":)";
+    }
+    tree += R"({"kind":"leaf","condition":{"kind":"text","columnKeys":["n"],"match":"contains","pattern":"1"}})";
+    tree += std::string(DEPTH, '}');
+    const std::string json = R"({"bundle":{"configuration":{"expression":)" + tree + "}}}";
+    CHECK_THROWS_AS(ParseSessionBundleMetadata(json), FormatError);
 }

@@ -32,6 +32,8 @@
 #include <variant>
 #include <vector>
 
+using namespace loglib;
+
 // logfmt fixtures are raw bytes; use `MemoryLogFile::Write(...)` from
 // common.hpp. Record-driven fixtures go through `TestStructuredLogFile`.
 
@@ -818,4 +820,70 @@ TEST_CASE(
     const KeyId kContinuation = data.Keys().Find("continuation");
     CHECK(kTab != INVALID_KEY_ID);
     CHECK(kContinuation != INVALID_KEY_ID);
+}
+
+namespace
+{
+
+ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
+{
+    return ParseSource(format, MemorySource(std::string(text), "input.log"));
+}
+
+class CollectingSink : public ParseSink
+{
+public:
+    KeyIndex &Keys() override
+    {
+        return keys;
+    }
+    void OnBatch(RowBatch batch) override
+    {
+        std::ranges::move(batch.lines, std::back_inserter(lines));
+        std::ranges::move(batch.errors, std::back_inserter(errors));
+    }
+    void OnFinished(bool /*cancelled*/) override
+    {
+    }
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    std::vector<loglib::ParseError> errors;
+};
+
+} // namespace
+
+TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars][regression]")
+{
+    const ParseResult result = ParseText(
+        LogfmtSpec(), "zip=007 big=18446744073709551616 neg=-007 small=-99999999999999999999 plus=+5 n=42 f=1.5 z=0\n"
+    );
+    REQUIRE(result.data.Lines().size() == 1);
+    const LogLine &line = result.data.Lines()[0];
+    const auto text = [&line, &result](const char *key) {
+        const LogValue value = test_common::ValueByName(line, result.data.Keys(), key);
+        return std::string(AsStringView(value).value_or("<not a string>"));
+    };
+    CHECK(text("zip") == "007");
+    CHECK(text("big") == "18446744073709551616");
+    CHECK(text("neg") == "-007");
+    CHECK(text("small") == "-99999999999999999999");
+    CHECK(text("plus") == "+5");
+    CHECK(std::holds_alternative<uint64_t>(test_common::ValueByName(line, result.data.Keys(), "n")));
+    CHECK(std::holds_alternative<double>(test_common::ValueByName(line, result.data.Keys(), "f")));
+    CHECK(std::holds_alternative<uint64_t>(test_common::ValueByName(line, result.data.Keys(), "z")));
+}
+
+TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom][regression]")
+{
+    const ParseResult result = ParseText(LogfmtSpec(), "\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
+    CHECK(result.data.Keys().Find("ts") != INVALID_KEY_ID);
+    CHECK(result.data.Keys().Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
+
+    InMemoryBytesProducer producer("\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
+    StreamLineSource source("<test>");
+    CollectingSink sink;
+    ParseStream(producer, source, LogfmtSpec(), sink, ParserOptions{});
+    CHECK(sink.lines.size() == 2);
+    CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 }

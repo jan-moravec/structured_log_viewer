@@ -3,6 +3,7 @@
 #include <loglib/input/tcp_server_producer.hpp>
 
 #include <test_common/network_log_client.hpp>
+#include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -246,4 +247,49 @@ TEST_CASE("TcpServerProducer: a port can listen again after a client session end
     opts.port = port;
     TcpServerProducer reopened(opts);
     CHECK(reopened.BoundPort() == port);
+}
+
+TEST_CASE("TcpServerProducer throws IoError for a TLS certificate that does not exist", "[errors][network]")
+{
+    const test_common::TempDir dir("documented_exceptions_tls");
+    TcpServerProducer::Options options;
+    options.bindAddress = "127.0.0.1";
+    options.tls.emplace();
+    options.tls->certificateChain = dir.Path() / "missing-cert.pem";
+    options.tls->privateKey = dir.Path() / "missing-key.pem";
+    CHECK_THROWS_AS(TcpServerProducer(options), loglib::IoError);
+}
+
+TEST_CASE("TcpServerProducer throws IoError with a code when it cannot bind", "[errors][network]")
+{
+    SECTION("an address that cannot be parsed")
+    {
+        TcpServerProducer::Options options;
+        options.bindAddress = "not-a-host";
+        try
+        {
+            const TcpServerProducer producer(options);
+            FAIL("expected IoError");
+        }
+        catch (const loglib::IoError &error)
+        {
+            CHECK(error.Code());
+        }
+    }
+    SECTION("a port that is already in use")
+    {
+        TcpServerProducer::Options options;
+        options.bindAddress = "127.0.0.1";
+        const TcpServerProducer first(options);
+        options.port = first.BoundPort();
+        try
+        {
+            const TcpServerProducer second(options);
+            FAIL("expected IoError");
+        }
+        catch (const loglib::IoError &error)
+        {
+            CHECK(error.Code());
+        }
+    }
 }

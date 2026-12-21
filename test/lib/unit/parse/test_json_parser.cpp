@@ -41,6 +41,8 @@
 #include <utility>
 #include <variant>
 
+using namespace loglib;
+
 namespace
 {
 constexpr uint64_t LARGE_UINT = 10000000000000000000ULL;
@@ -1861,4 +1863,86 @@ TEST_CASE("A table with a fixed String column shows a JSON object as its text", 
     REQUIRE(table.Layout().Columns().size() == 1);
     std::string buffer;
     CHECK(table.TextAt(0, 0, buffer) == R"({"file":"a.go"})");
+}
+
+namespace
+{
+
+ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
+{
+    return ParseSource(format, MemorySource(std::string(text), "input.log"));
+}
+
+class CollectingSink : public ParseSink
+{
+public:
+    KeyIndex &Keys() override
+    {
+        return keys;
+    }
+    void OnBatch(RowBatch batch) override
+    {
+        std::ranges::move(batch.lines, std::back_inserter(lines));
+        std::ranges::move(batch.errors, std::back_inserter(errors));
+    }
+    void OnFinished(bool /*cancelled*/) override
+    {
+    }
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    std::vector<loglib::ParseError> errors;
+};
+
+} // namespace
+
+TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[json_parser][malformed][regression]")
+{
+    const ParseResult result = ParseText(
+        JsonSpec(),
+        "{\"a\":1,\"b\":2}\n"
+        "{\"a\":1,\"b\":}\n"
+        "{\"a\":1,,\"b\":2}\n"
+        "{\"a\":1,\"b\":[1,}\n"
+        "{\"a\":1,\"b\":null}\n"
+    );
+    CHECK(result.data.Lines().size() == 2);
+    REQUIRE(result.errors.size() == 3);
+    CHECK(loglib::FormatParseError(result.errors[0]).starts_with("Error on line 2:"));
+    CHECK(loglib::FormatParseError(result.errors[1]).starts_with("Error on line 3:"));
+    CHECK(loglib::FormatParseError(result.errors[2]).starts_with("Error on line 4:"));
+}
+
+TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser][malformed][stream][regression]")
+{
+    // The first line interns b, s and n, so the broken lines cover both known and new keys.
+    InMemoryBytesProducer producer(
+        "{\"b\":true,\"s\":\"ok\",\"n\":1}\n"
+        "{\"b\":}\n"
+        "{\"s\":[1,}\n"
+        "{\"fresh\":,\"x\":1}\n"
+        "{\"other\"::1}\n"
+        "{\"num\":{\"v\":}}\n"
+        "{\"null\":{\"v\":1,,}}\n"
+        "{\"b\":false,\"s\":\"fine\",\"n\":2}\n"
+    );
+    StreamLineSource source("<test>");
+    CollectingSink sink;
+    ParseStream(producer, source, JsonSpec(), sink, ParserOptions{});
+
+    CHECK(sink.lines.size() == 2);
+    REQUIRE(sink.errors.size() == 6);
+    CHECK(loglib::FormatParseError(sink.errors[0]).starts_with("Error on line 2:"));
+    CHECK(loglib::FormatParseError(sink.errors[5]).starts_with("Error on line 7:"));
+}
+
+TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed][regression]")
+{
+    const ParseResult result = ParseText(JsonSpec(), "{\"id\":123456789012345678901234567890}\n");
+    REQUIRE(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == 1);
+    const LogValue value = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
+    const auto text = AsStringView(value);
+    REQUIRE(text.has_value());
+    CHECK(*text == "123456789012345678901234567890");
 }

@@ -1,3 +1,4 @@
+#include <loglib/core/error.hpp>
 #include <loglib/input/internal/stdin_bytes_producer_test_access.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
 
@@ -9,8 +10,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -289,4 +292,12 @@ TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the que
     }
     CHECK(total <= MAX_QUEUE_BYTES);
     CHECK(producer->IsClosed());
+}
+
+TEST_CASE("StdinBytesProducer throws IoError for an invalid standard input handle", "[errors]")
+{
+    void *const invalidHandle = std::bit_cast<void *>(static_cast<std::intptr_t>(-1));
+    CHECK_THROWS_AS(
+        StdinBytesProducerTestAccess::Create(invalidHandle, StdinBytesProducer::Options{}), loglib::IoError
+    );
 }

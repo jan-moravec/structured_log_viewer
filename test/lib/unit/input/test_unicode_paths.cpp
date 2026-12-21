@@ -4,6 +4,7 @@
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
+#include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/table/log_table.hpp>
 
@@ -221,4 +222,34 @@ TEST_CASE("TailingBytesProducer reads the same bytes through a non-ASCII path", 
 
     CHECK(readAll(paths.unicode) == CONTENT);
     CHECK(readAll(paths.unicode) == readAll(paths.ascii));
+}
+
+TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicode][fs-events][regression]")
+{
+    const test_common::TempDir dir("unicode");
+    const std::filesystem::path path = dir.Path() / std::filesystem::path(u8"日本語.log");
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << "a=1\n";
+    }
+
+    CHECK(FileLineSource(path).StableBytes().size() == 4);
+    CHECK(DecompressedFile::Open(path, {}).EffectivePath() == path);
+    CHECK_NOTHROW(TailingBytesProducer(path, 10));
+
+    const std::filesystem::path config = dir.Path() / std::filesystem::path(u8"設定.json");
+    CHECK_NOTHROW(loglib::SaveConfiguration(loglib::LogConfiguration{}, config, loglib::SaveScope::Full));
+    CHECK(std::filesystem::exists(config));
+
+    const std::filesystem::path exported = dir.Path() / std::filesystem::path(u8"出力.log");
+    {
+        FileSink sink(exported);
+        sink.Write("x");
+        CHECK_NOTHROW(sink.Finish());
+    }
+    CHECK(std::filesystem::exists(exported));
+
+    // Error messages must not throw while being built.
+    const std::filesystem::path missing = dir.Path() / std::filesystem::path(u8"無.log");
+    CHECK_THROWS_WITH(DecompressedFile::Open(missing, {}), Catch::Matchers::ContainsSubstring("does not exist"));
 }

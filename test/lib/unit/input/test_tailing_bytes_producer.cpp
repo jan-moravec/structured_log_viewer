@@ -2,6 +2,7 @@
 #include <loglib/input/internal/tailing_bytes_producer_test_access.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 
+#include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -16,6 +17,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -870,4 +872,204 @@ TEST_CASE(
         REQUIRE(lines[static_cast<size_t>(i)] + "\n" == lineText(i));
     }
     CHECK(TailingBytesProducerTestAccess::RotationCount(source) >= static_cast<size_t>(ROUNDS - 1));
+}
+
+namespace
+{
+
+using test_common::WaitUntil;
+
+std::string DrainTo(TailingBytesProducer &producer, std::string &collected)
+{
+    std::array<char, 4096> buffer{};
+    for (size_t got = producer.Read(buffer); got != 0; got = producer.Read(buffer))
+    {
+        collected.append(buffer.data(), got);
+    }
+    return collected;
+}
+
+} // namespace
+
+TEST_CASE(
+    "Tailing delivers bytes written before a rename rotation", "[TailingBytesProducer][rotation][fs-events][regression]"
+)
+{
+    const test_common::TempDir dir("rotate");
+    const std::filesystem::path path = dir.Write("app.log", "one\n");
+
+    TailingBytesProducer::Options options;
+    options.disableNativeWatcher = true;
+    options.pollInterval = 200ms;
+    TailingBytesProducer producer(path, 10, options);
+
+    std::string collected;
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("one\n"); }));
+
+    // All within one poll interval, so the worker first sees the new file.
+    {
+        std::ofstream append(path, std::ios::binary | std::ios::app);
+        append << "two\nthree-without-newline";
+    }
+    std::filesystem::rename(path, dir.Path() / "app.log.1");
+    (void)dir.Write("app.log", "four\n");
+
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("four\n"); }));
+    CHECK(collected.contains("two\n"));
+    CHECK(collected.contains("three-without-newline\n"));
+    producer.Stop();
+}
+
+TEST_CASE(
+    "Tailing drops an oversized line and resumes after it", "[TailingBytesProducer][limits][fs-events][regression]"
+)
+{
+    const test_common::TempDir dir("tail_limit");
+    const std::filesystem::path path = dir.Write("app.log", "start\n");
+
+    TailingBytesProducer::Options options;
+    options.disableNativeWatcher = true;
+    options.pollInterval = 10ms;
+    options.readChunkBytes = 1024;
+    options.maxLineBytes = 1024;
+    TailingBytesProducer producer(path, 10, options);
+
+    // Appending after pre-fill keeps the long line out of the one big pre-fill read.
+    std::string collected;
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("start\n"); }));
+    {
+        std::ofstream append(path, std::ios::binary | std::ios::app);
+        append << std::string(5000, 'x') << "\nnext\n";
+    }
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("next\n"); }));
+    CHECK(collected == "start\nnext\n");
+    CHECK(producer.DroppedByteCount() > 0);
+    producer.Stop();
+}
+
+TEST_CASE(
+    "Tailing pauses reading while the queue is full and loses nothing",
+    "[TailingBytesProducer][limits][fs-events][regression]"
+)
+{
+    const test_common::TempDir dir("tail_queue");
+    const std::filesystem::path path = dir.Write("app.log", "start\n");
+
+    TailingBytesProducer::Options options;
+    options.disableNativeWatcher = true;
+    options.pollInterval = 5ms;
+    options.readChunkBytes = 1024;
+    options.maxQueueBytes = 4096;
+    TailingBytesProducer producer(path, 10, options);
+
+    // Pre-fill keeps only the last lines, so append after it has run.
+    std::string collected;
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("start\n"); }));
+
+    std::string appended;
+    for (int i = 0; i < 2000; ++i)
+    {
+        appended += "line " + std::to_string(i) + "\n";
+    }
+    {
+        std::ofstream append(path, std::ios::binary | std::ios::app);
+        append << appended;
+    }
+    const std::string expected = "start\n" + appended;
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).size() >= expected.size(); }));
+    CHECK(collected == expected);
+    producer.Stop();
+}
+
+TEST_CASE(
+    "Tailing does not read a rotated file past the queue limit",
+    "[TailingBytesProducer][limits][rotation][fs-events][regression]"
+)
+{
+    const test_common::TempDir dir("tail_rotate_queue");
+    const std::filesystem::path path = dir.Write("app.log", "start\n");
+
+    TailingBytesProducer::Options options;
+    options.disableNativeWatcher = true;
+    options.pollInterval = 5ms;
+    options.readChunkBytes = 1024;
+    options.maxQueueBytes = 4096;
+    TailingBytesProducer producer(path, 10, options);
+
+    std::string collected;
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("start\n"); }));
+
+    std::string appended;
+    for (int i = 0; i < 2000; ++i)
+    {
+        appended += "line " + std::to_string(i) + "\n";
+    }
+    {
+        std::ofstream append(path, std::ios::binary | std::ios::app);
+        append << appended;
+    }
+    std::filesystem::rename(path, dir.Path() / "app.log.1");
+    (void)dir.Write("app.log", "after\n");
+
+    // With nothing consumed, the drain stays parked and rotation cannot finish. The parked worker finishes no pass,
+    // so nothing observable marks the end of the quiet period and time is the only signal.
+    test_common::SleepToProveAbsence(100ms);
+    CHECK(TailingBytesProducerTestAccess::RotationCount(producer) == 0);
+
+    const std::string expected = "start\n" + appended + "after\n";
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).size() >= expected.size(); }, 60s));
+    CHECK(collected == expected);
+    CHECK(TailingBytesProducerTestAccess::RotationCount(producer) >= 1);
+    producer.Stop();
+}
+
+TEST_CASE(
+    "Tailing keeps a partial line while a rotated path is missing",
+    "[TailingBytesProducer][rotation][fs-events][regression]"
+)
+{
+    const test_common::TempDir dir("tail_rotate_partial");
+    const std::filesystem::path path = dir.Write("app.log", "start\n");
+    const std::filesystem::path rotated = dir.Path() / "app.log.1";
+
+    TailingBytesProducer::Options options;
+    options.disableNativeWatcher = true;
+    options.pollInterval = 5ms;
+    TailingBytesProducer producer(path, 10, options);
+
+    std::string collected;
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("start\n"); }, 60s));
+
+    const auto append = [](const std::filesystem::path &target, std::string_view text) {
+        std::ofstream output(target, std::ios::binary | std::ios::app);
+        output << text;
+    };
+    // Each step waits for two worker passes, so the worker has read the file after the step and before the next one.
+    append(path, "first half");
+    REQUIRE(test_common::WaitForPasses([&] { return TailingBytesProducerTestAccess::PollCount(producer); }, 2));
+
+    // The worker sees the path missing while its handle can still read the file.
+    std::filesystem::rename(path, rotated);
+    REQUIRE(test_common::WaitForPasses([&] { return TailingBytesProducerTestAccess::PollCount(producer); }, 2));
+    append(rotated, ", second half\n");
+    REQUIRE(test_common::WaitForPasses([&] { return TailingBytesProducerTestAccess::PollCount(producer); }, 2));
+    (void)dir.Write("app.log", "after\n");
+
+    REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("after\n"); }, 60s));
+    CHECK(collected == "start\nfirst half, second half\nafter\n");
+    producer.Stop();
+}
+
+TEST_CASE("TailingBytesProducer throws IoError with a code for a file that does not exist", "[errors]")
+{
+    const test_common::TempDir dir("documented_exceptions_tail");
+    try
+    {
+        const TailingBytesProducer producer(dir.Path() / "missing.log", 100);
+        FAIL("expected IoError");
+    }
+    catch (const loglib::IoError &error)
+    {
+        CHECK(error.Code());
+    }
 }

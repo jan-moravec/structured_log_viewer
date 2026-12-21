@@ -408,3 +408,9 @@ TEST_CASE("Theme without highlightPalette decodes as an empty vector", "[Theme][
     CHECK(parsed.name == "Pre-highlight");
     CHECK(parsed.highlightPalette.empty());
 }
+
+TEST_CASE("ParseTheme throws FormatError for content it cannot read", "[errors]")
+{
+    CHECK_THROWS_AS(ParseTheme("{"), FormatError);
+    CHECK_THROWS_AS(ParseTheme(R"({"name": "x", "unknown": 1})"), FormatError);
+}

@@ -1,3 +1,4 @@
+#include <loglib/config/column.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
 
@@ -5,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -384,4 +386,59 @@ TEST_CASE("Kubernetes klog timestamps are read with a month-day format", "[times
     CHECK(ParsesTo("1231 23:59:59.999999", KLOG, Utc(2023, 12, 31, 23, 59, 59, 999999)));
     CHECK(ParsesTo("0229 12:00:00.500000", KLOG, Utc(2024, 2, 29, 12, 0, 0, 500000)));
     CHECK(ParsesTo("0704 10:11:12.131415", KLOG, Utc(2023, 7, 4, 10, 11, 12, 131415)));
+}
+
+namespace
+{
+
+/** @brief A fixed "now" for formats without a year, so the assumed year does not depend on the day the test runs. */
+std::chrono::system_clock::time_point ReferenceNow()
+{
+    return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
+}
+
+} // namespace
+
+TEST_CASE(
+    "Default time formats keep the instant across fraction widths and zones", "[log_processing][timestamp_corpus]"
+)
+{
+    const auto parse = [](std::string_view text) -> std::optional<TimeStamp> {
+        TimestampParseScratch scratch;
+        for (const std::string &format : DefaultTimeParseFormats())
+        {
+            TimeStamp out{};
+            if (TimestampFormat(format).Parse(text, scratch, ReferenceNow(), out))
+            {
+                return out;
+            }
+        }
+        return std::nullopt;
+    };
+    const auto at = [](std::int64_t seconds, std::int64_t fraction) {
+        return std::optional<TimeStamp>{TimeStamp{std::chrono::seconds{seconds} + std::chrono::microseconds{fraction}}};
+    };
+    constexpr std::int64_t BASE = 1704103200; // 2024-01-01T10:00:00Z
+
+    CHECK(parse("2024-01-01T10:00:00Z") == at(BASE, 0));
+    CHECK(parse("2024-01-01T10:00:00.123456Z") == at(BASE, 123456));
+    CHECK(parse("2024-01-01T10:00:00.1234567Z") == at(BASE, 123456));
+    CHECK(parse("2024-01-01T10:00:00.000000123Z") == at(BASE, 0));
+    CHECK(parse("2024-01-01T10:00:00.123456789Z") == at(BASE, 123456));
+    CHECK(parse("2024-01-01T10:00:00.999999999Z") == at(BASE, 999999));
+    CHECK(parse("2024-01-01 10:00:00.123456789") == at(BASE, 123456));
+    CHECK(parse("2024-01-01T10:00:00.12345678") == at(BASE, 123456));
+    CHECK(parse("2024-01-01T11:00:00+01:00") == at(BASE, 0));
+    CHECK(parse("2024-01-01T11:00:00.123456789+01:00") == at(BASE, 123456));
+    CHECK(parse("2024-01-01T04:30:00-05:30") == at(BASE, 0));
+    CHECK(parse("2024-01-01T11:00:00+0100") == at(BASE, 0));
+    CHECK(parse("2024-01-01T11:00:00+01") == at(BASE, 0));
+    CHECK(parse("2024-01-01 11:00:00+01:00") == at(BASE, 0));
+    CHECK(parse("01/Jan/2024:10:00:00 +0000") == at(BASE, 0));
+
+    CHECK_FALSE(parse("2024-01-01T10:00:00 garbage").has_value());
+    CHECK_FALSE(parse("2024-01-01T10:00:00+01:00 garbage").has_value());
+    CHECK_FALSE(parse("2024-01-01T10:00:00+25:00").has_value());
+    CHECK_FALSE(parse("2024-01-01T10:00:00+01:").has_value());
+    CHECK_FALSE(parse("01/Jan/2024:10:00:00 +0000 garbage").has_value());
 }

@@ -1,10 +1,10 @@
-
 #include <loglib_test/common.hpp>
 #include <loglib_test/table_from_data.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
+#include <loglib/core/error.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_data.hpp>
@@ -17,6 +17,7 @@
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_line_debug.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
 #include <fmt/format.h>
@@ -41,6 +42,7 @@
 
 using loglib::ExportFormat;
 using loglib::ExportRequest;
+using namespace loglib;
 
 namespace
 {
@@ -1165,4 +1167,11 @@ TEST_CASE(
         FailAfterBytesSink roomy(counting.total);
         CHECK_NOTHROW(loglib::ExportRows(src, roomy));
     }
+}
+
+TEST_CASE("Exporters throw IoError for a destination they cannot open", "[errors][export]")
+{
+    const test_common::TempDir dir("documented_exceptions_export");
+    const auto missingFolder = dir.Path() / "missing" / "out.json";
+    CHECK_THROWS_AS(FileSink(missingFolder), IoError);
 }

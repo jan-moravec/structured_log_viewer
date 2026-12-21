@@ -1,3 +1,5 @@
+#include <loglib_test/common.hpp>
+
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/query/query_format.hpp>
 #include <loglib/query/query_parser.hpp>
@@ -9,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -1829,5 +1832,59 @@ TEST_CASE("FilterExpression::Not equality handles null children", "[filter_expre
         CHECK(lhs == rhs);
         FilterExpression::Not other{ParseOrFail("svc:other")};
         CHECK_FALSE(lhs == other);
+    }
+}
+
+TEST_CASE(
+    "ParseQuery rejects excessive nesting instead of overflowing the stack", "[query_parser][nesting][regression]"
+)
+{
+    const auto nested = [](std::size_t depth) { return std::string(depth, '(') + "n>1" + std::string(depth, ')'); };
+    CHECK(ParseQuery(nested(MAX_QUERY_NESTING), TimeZoneContext{}).has_value());
+    CHECK_FALSE(ParseQuery(nested(MAX_QUERY_NESTING + 1), TimeZoneContext{}).has_value());
+    CHECK_FALSE(ParseQuery(nested(200000), TimeZoneContext{}).has_value());
+
+    std::string notChain;
+    for (int i = 0; i < 200000; ++i)
+    {
+        notChain += "NOT ";
+    }
+    CHECK_FALSE(ParseQuery(notChain + "n>1", TimeZoneContext{}).has_value());
+}
+
+TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given", "[query_parser][naive]")
+{
+    const auto tokyo = TimeZoneContext::Load(FindTestTzdata(), "Asia/Tokyo");
+    const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
+    const auto bound = [](std::string_view text, const TimeZoneContext &zone) -> std::optional<std::int64_t> {
+        const auto parsed = ParseQuery("ts IN [" + std::string(text) + "..]", zone);
+        REQUIRE(parsed.has_value());
+        return std::get<TimeCondition>(std::get<FilterExpression::Leaf>(parsed->node).condition.test).begin;
+    };
+    const auto utcBound = bound("2024-01-01T01:00:00Z", TimeZoneContext{});
+
+    SECTION("A zone-less time is read in the given zone")
+    {
+        CHECK(bound("2024-01-01T10:00:00", tokyo) == utcBound);
+        CHECK(bound("2024-01-01 10:00:00", tokyo) == utcBound);
+    }
+
+    SECTION("A time that names its zone ignores the given zone")
+    {
+        CHECK(bound("2024-01-01T01:00:00Z", tokyo) == utcBound);
+        CHECK(bound("2024-01-01T10:00:00+09:00", berlin) == utcBound);
+    }
+
+    SECTION("The same text gives different bounds in different zones")
+    {
+        const auto inUtc = bound("2024-01-01T10:00:00", TimeZoneContext{});
+        const auto inBerlin = bound("2024-01-01T10:00:00", berlin);
+        const auto inTokyo = bound("2024-01-01T10:00:00", tokyo);
+        REQUIRE(inUtc.has_value());
+        REQUIRE(inBerlin.has_value());
+        REQUIRE(inTokyo.has_value());
+        constexpr std::int64_t HOUR_US = 3'600'000'000;
+        CHECK(*inUtc - *inBerlin == HOUR_US);
+        CHECK(*inUtc - *inTokyo == 9 * HOUR_US);
     }
 }

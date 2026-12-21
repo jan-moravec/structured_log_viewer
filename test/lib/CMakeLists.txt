@@ -27,6 +27,7 @@ set(LOGLIB_UNIT_CONFIG_TESTS
 
 set(LOGLIB_UNIT_CORE_TESTS
     "unit/core/test_enum_dictionary.cpp"
+    "unit/core/test_error.cpp"
     "unit/core/test_file_busy_retry.cpp"
     "unit/core/test_file_line_source.cpp"
     "unit/core/test_key_index.cpp"
@@ -36,6 +37,7 @@ set(LOGLIB_UNIT_CORE_TESTS
     "unit/core/test_logging.cpp"
     "unit/core/test_path_key.cpp"
     "unit/core/test_row_batch.cpp"
+    "unit/core/test_stable_byte_arena.cpp"
     "unit/core/test_stream_line_source.cpp"
     "unit/core/test_temp_file.cpp"
     "unit/core/test_version.cpp"
@@ -113,10 +115,12 @@ set(LOGLIB_UNIT_TABLE_TESTS
     "unit/table/test_concurrent_reader.cpp"
     "unit/table/test_log_table.cpp"
     "unit/table/test_row_memory.cpp"
+    "unit/table/test_timestamp_backfill.cpp"
 )
 
 set(LOGLIB_UNIT_TIME_TESTS
     "unit/time/test_time_input.cpp"
+    "unit/time/test_time_zone_context.cpp"
     "unit/time/test_timestamp_corpus.cpp"
     "unit/time/test_timestamp_formatter.cpp"
     "unit/time/test_timestamp_parsing.cpp"
@@ -124,13 +128,6 @@ set(LOGLIB_UNIT_TIME_TESTS
 )
 
 set(LOGLIB_UNIT_TOOL_TESTS "unit/test_tools/test_arrival_clock.cpp" "unit/test_tools/test_log_generator_tool.cpp")
-
-# The grab-bag files are split up in the next commits.
-set(LOGLIB_UNIT_PENDING_TESTS
-    "src/test_correctness_regressions.cpp"
-    "src/test_documented_exceptions.cpp"
-    "src/test_log_processing.cpp"
-)
 
 add_executable(
     tests
@@ -144,7 +141,6 @@ add_executable(
     ${LOGLIB_UNIT_TABLE_TESTS}
     ${LOGLIB_UNIT_TIME_TESTS}
     ${LOGLIB_UNIT_TOOL_TESTS}
-    ${LOGLIB_UNIT_PENDING_TESTS}
 )
 
 # The TLS test programmatically generates a self-signed cert via

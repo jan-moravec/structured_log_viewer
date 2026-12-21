@@ -179,3 +179,9 @@ TEST_CASE("RegexTemplate JSON parse rejects a pattern or header anchor that the 
         );
     }
 }
+
+TEST_CASE("ParseRegexTemplate throws FormatError for content it cannot read", "[errors]")
+{
+    CHECK_THROWS_AS(ParseRegexTemplate("{"), FormatError);
+    CHECK_THROWS_AS(ParseRegexTemplate(R"({"name": "x", "unknown": 1})"), FormatError);
+}
