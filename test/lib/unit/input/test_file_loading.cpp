@@ -113,6 +113,36 @@ TEST_CASE("LoadFile loads a plain file and converts the time column", "[file_loa
     CHECK(result.table.Data().Lines().front().Source()->Path() == path);
 }
 
+TEST_CASE("LoadFile detects the format of a logfmt, a CSV and a syslog file", "[file_loading]")
+{
+    const test_common::TempDir dir("file_loading_formats");
+
+    struct Case
+    {
+        const char *name;
+        std::string text;
+        std::size_t rows;
+        const char *column;
+    };
+    const Case cases[] = {
+        {.name = "detect.logfmt", .text = "level=info msg=hello\nlevel=warn msg=again\n", .rows = 2, .column = "msg"},
+        {.name = "detect.csv", .text = "level,message\ninfo,hello\nwarn,again\n", .rows = 2, .column = "message"},
+        {.name = "detect.syslog",
+         .text =
+             "Apr 28 04:02:03 host-a systemd: System starting\nApr 28 04:02:04 host-b CRON[1234]: (root) CMD (test)\n",
+         .rows = 2,
+         .column = "hostname"},
+    };
+    for (const Case &c : cases)
+    {
+        CAPTURE(c.name);
+        const LoadResult result = LoadFile(dir.Write(c.name, c.text));
+        CHECK(result.errors.empty());
+        REQUIRE(result.table.RowCount() == c.rows);
+        CHECK(result.table.Keys().Find(c.column) != INVALID_KEY_ID);
+    }
+}
+
 TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loading][compressed]")
 {
     const test_common::TempDir dir("file_loading_compressed");

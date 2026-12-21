@@ -280,11 +280,11 @@ TEST_CASE("Logfmt format: parses bare and quoted values", "[logfmt_parser]")
     CHECK(std::get<double>(test_common::ValueByName(line, result.data.Keys(), "ratio")) == 3.14);
 }
 
-TEST_CASE("Logfmt format: parse file via FactoryParser auto-detect", "[logfmt_parser]")
+TEST_CASE("Logfmt format: parse a file on disk", "[logfmt_parser]")
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "level=info msg=\"hello\"\n");
-    auto result = loglib_test::ParseFile(filePath);
+    auto result = ParsePath(LogfmtSpec(), filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(

@@ -291,7 +291,7 @@ TEST_CASE("CSV format: UTF-8 BOM on the header is stripped", "[csv_parser]")
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "\xEF\xBB\xBFlevel,message\ninfo,hello\n");
     REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 
-    auto result = loglib_test::ParseFile(format, filePath);
+    auto result = ParsePath(format, filePath);
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
@@ -341,11 +341,11 @@ TEST_CASE("CSV format: LineSource::RawLine alignment skips the header", "[csv_pa
     CHECK(line1.Source()->RawLine(line1.LineId()) == std::string{"40,50,60"});
 }
 
-TEST_CASE("CSV format: parse file via FactoryParser auto-detect", "[csv_parser]")
+TEST_CASE("CSV format: parse a file on disk", "[csv_parser]")
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "level,message\ninfo,hello\n");
-    auto result = loglib_test::ParseFile(filePath);
+    auto result = ParsePath(CsvSpec(), filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
@@ -385,7 +385,7 @@ TEST_CASE(
 
     const loglib::FormatSpec format = CsvSpec();
     REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
-    const ParseResult result = ParseFile(format, filePath);
+    const ParseResult result = ParsePath(format, filePath);
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
@@ -509,7 +509,7 @@ TEST_CASE("Malformed CSV header surfaces a single error and zero data rows", "[c
     const loglib::FormatSpec format = CsvSpec();
     CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 
-    const ParseResult result = ParseFile(format, filePath);
+    const ParseResult result = ParsePath(format, filePath);
     CHECK(result.data.Lines().empty());
     REQUIRE(result.errors.size() == 1);
     CHECK(loglib::FormatParseError(result.errors[0]).contains("Invalid CSV header"));
@@ -607,7 +607,7 @@ TEST_CASE("Duplicate CSV column names are silently renamed", "[csv_parser]")
     const loglib::FormatSpec format = CsvSpec();
     REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 
-    const ParseResult result = ParseFile(format, filePath);
+    const ParseResult result = ParsePath(format, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 

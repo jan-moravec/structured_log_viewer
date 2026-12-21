@@ -192,7 +192,7 @@ bool DecodeAndParse(const std::filesystem::path &bundle, std::size_t recordCount
     {
         return false;
     }
-    const ParseResult parsed = ParseFile(decoded.effectivePath);
+    const ParseResult parsed = ParsePath(JsonSpec(), decoded.effectivePath);
     return parsed.errors.empty() && parsed.data.Lines().size() == recordCount;
 }
 
@@ -308,7 +308,7 @@ void RegisterSessionBundleBenchmarks()
         [](BundleTextInput &input, benchmark::State &state, bool first) {
             const TableFixture &fixture = input.table->Get();
             const auto parseOnce = [&] {
-                const ParseResult parsed = ParseFile(input.textPath->Path());
+                const ParseResult parsed = ParsePath(JsonSpec(), input.textPath->Path());
                 return parsed.errors.empty() && parsed.data.Lines().size() == fixture.recordCount;
             };
             bool ok = !first || parseOnce();

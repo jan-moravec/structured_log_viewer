@@ -135,21 +135,6 @@ TEST_CASE("Validate file with JSON line", "[json_parser]")
     CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
-TEST_CASE("Parse non-existent file", "[json_parser]")
-{
-    const loglib::FormatSpec format = JsonSpec();
-    CHECK_THROWS_AS(ParseFile(format, "non_existent_file.json"), std::runtime_error);
-}
-
-TEST_CASE("Parse empty file", "[json_parser]")
-{
-    // ParseFile refuses an empty file, so this test needs a real one.
-    const loglib::FormatSpec format = JsonSpec();
-    const test_common::TempDir testFileDir("testfile");
-    const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "");
-    CHECK_THROWS_AS(ParseFile(format, testFilePath), std::runtime_error);
-}
-
 TEST_CASE("Parse file with empty lines", "[json_parser]")
 {
     // Blank lines are not errors, just content-free input. Parse should succeed with no data

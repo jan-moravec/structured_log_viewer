@@ -129,7 +129,7 @@ std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileN
     auto input = std::make_unique<ParsedInput>();
     input->file =
         std::make_unique<GeneratedLogFile>(fileName, GenerateRandomLogRecords(records), test_common::JsonLines());
-    input->result = ParseFile(JsonSpec(), input->file->Path());
+    input->result = ParsePath(JsonSpec(), input->file->Path());
     if (!input->result.errors.empty() || input->result.data.Lines().size() != input->file->RecordCount())
     {
         throw std::runtime_error("the JSON fixture did not parse");
@@ -488,7 +488,7 @@ void RegisterEnumBenchmark()
     });
 }
 
-// Synchronous-Parse coverage for BufferingSink (the sink behind the ParseFile(format, path) test helper,
+// Synchronous-Parse coverage for BufferingSink (the sink behind the ParseSource and ParsePath test helpers,
 // used by tests and any non-GUI caller that wants a one-shot LogData). Small fixture because the synchronous path is
 // not the GUI hot path -- the large and wide streams cover that.
 void RegisterSyncBenchmark()
@@ -508,7 +508,7 @@ void RegisterSyncBenchmark()
         std::size_t errors = 0;
         for (const auto _ : state)
         {
-            ParseResult result = ParseFile(format, fixture.file->Path());
+            ParseResult result = ParsePath(format, fixture.file->Path());
             lines = result.data.Lines().size();
             errors = result.errors.size();
             benchmark::DoNotOptimize(result);

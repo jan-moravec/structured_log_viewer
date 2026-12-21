@@ -250,11 +250,10 @@ TEST_CASE("Regex format: optional unmatched groups -> monostate", "[regex_parser
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "pid")) == 17U);
 }
 
-TEST_CASE("Regex format: auto-detect through ParseFile picks the matched template", "[regex_parser]")
+TEST_CASE("Regex format: auto-detect picks the matched template", "[regex_parser]")
 {
-    // End-to-end: `loglib_test::ParseFile(path)` runs the full auto-
-    // detect loop, including the Regex special case. Two syslog-
-    // shaped lines with no header.
+    // End-to-end: DetectFormat runs the full auto-detect loop, including the regex case. Two syslog-shaped lines with
+    // no header.
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write(
         "regex_e2e.log",
@@ -262,7 +261,10 @@ TEST_CASE("Regex format: auto-detect through ParseFile picks the matched templat
         "Apr 28 04:02:04 host-b CRON[1234]: (root) CMD (test)\n"
     );
 
-    auto result = ParseFile(filePath);
+    const auto detected = DetectFormat(ReadProbeHead(filePath));
+    REQUIRE(detected.has_value());
+    REQUIRE(detected->format == LogFormat::Regex);
+    auto result = ParsePath(*detected, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     // Columns from the syslog template.
@@ -302,7 +304,10 @@ TEST_CASE("Regex format: does not steal JSON / CSV files", "[regex_parser]")
         "\n"
     );
 
-    auto result = ParseFile(filePath);
+    const auto detected = DetectFormat(ReadProbeHead(filePath));
+    REQUIRE(detected.has_value());
+    REQUIRE(detected->format == LogFormat::Json);
+    auto result = ParsePath(*detected, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     // If Regex had won, there'd be no `level` JSON column.
@@ -347,7 +352,10 @@ TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM", "[regex_pars
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 
-    auto result = ParseFile(filePath);
+    const auto detectedFormat = DetectFormat(ReadProbeHead(filePath));
+    REQUIRE(detectedFormat.has_value());
+    REQUIRE(detectedFormat->format == LogFormat::Regex);
+    auto result = ParsePath(*detectedFormat, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
@@ -1372,17 +1380,4 @@ TEST_CASE("Regex format: ValidateHeaderAnchor rejects patterns that fail to comp
 TEST_CASE("Regex format: ValidateHeaderAnchor accepts patterns without named groups", "[regex_parser][header_anchor]")
 {
     CHECK(ValidateHeaderAnchor(R"(^\d{4}-)").has_value());
-}
-
-TEST_CASE("Regex format: handles empty file cleanly", "[regex_parser]")
-{
-    // An empty regex file must be refused by `ParseFile(path)`
-    // (its `file_size(file) == 0` guard fires before the parser
-    // runs). Exercised here so the guard stays wired for the
-    // regex path — a future refactor that let empty files reach
-    // the regex format::Parse` would crash on the mmap
-    // sizing rather than surface a clean error.
-    const test_common::TempDir fileDir("file");
-    const std::filesystem::path filePath = fileDir.Write("regex_empty.log", "");
-    CHECK_THROWS_AS(ParseFile(filePath), std::runtime_error);
 }

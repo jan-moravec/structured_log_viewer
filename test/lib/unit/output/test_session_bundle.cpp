@@ -218,7 +218,7 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
     CHECK(jsonl.contains(R"("ok":true)"));
     CHECK(jsonl.contains(R"("msg":"quote: \" slash: \\ newline:\n")"));
 
-    const loglib_test::ParseResult restored = loglib_test::ParseFile(decoded.effectivePath);
+    const loglib_test::ParseResult restored = ParsePath(JsonSpec(), decoded.effectivePath);
     REQUIRE(restored.errors.empty());
     REQUIRE(restored.data.Lines().size() == 1);
     const loglib::LogLine &row = restored.data.Lines().front();

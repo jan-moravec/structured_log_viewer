@@ -385,7 +385,7 @@ void RegisterCodec(
                 {
                     return std::size_t{0};
                 }
-                return ParseFile(format, file.EffectivePath()).data.Lines().size();
+                return ParsePath(format, file.EffectivePath()).data.Lines().size();
             };
             std::size_t lines = first ? runOnce() : BENCH_LINE_COUNT;
             for (const auto _ : state)
@@ -420,10 +420,10 @@ void RegisterDecompressionBenchmarks()
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
             const loglib::FormatSpec format = JsonSpec();
-            std::size_t lines = first ? ParseFile(format, fixture.file->Path()).data.Lines().size() : BENCH_LINE_COUNT;
+            std::size_t lines = first ? ParsePath(format, fixture.file->Path()).data.Lines().size() : BENCH_LINE_COUNT;
             for (const auto _ : state)
             {
-                lines = ParseFile(format, fixture.file->Path()).data.Lines().size();
+                lines = ParsePath(format, fixture.file->Path()).data.Lines().size();
             }
             if (lines != BENCH_LINE_COUNT)
             {
