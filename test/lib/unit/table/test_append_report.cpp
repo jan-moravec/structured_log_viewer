@@ -106,11 +106,9 @@ class Stream
 {
 public:
     explicit Stream(const std::string &name, uint16_t enumCap = 0)
-        : mFile(name + ".json")
     {
         InitializeTimezoneData();
-        mFile.Write("");
-        auto source = std::make_unique<FileLineSource>(mFile.GetFilePath());
+        auto source = MemorySource("", name + ".json");
         mSource = source.get();
         if (enumCap != 0)
         {
@@ -181,7 +179,6 @@ private:
         return described;
     }
 
-    TestLogFile mFile;
     FileLineSource *mSource = nullptr;
     LogTable mTable;
     std::vector<ColumnEvent> mAllEvents;
@@ -191,9 +188,7 @@ private:
 
 TEST_CASE("Level rank cache is found when the first configured key appears after an alias", "[append_report][c20]")
 {
-    const TestLogFile testFile("append_report_c20.json");
-    testFile.Write("");
-    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table(ColumnLayout(LevelConfiguration({"level", "severity"}).columns));
@@ -228,9 +223,7 @@ TEST_CASE("A new Level column moves although its first key is in no row", "[appe
         );
     }
 
-    const TestLogFile testFile("append_report_absent_key.json");
-    testFile.Write("");
-    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table(ColumnLayout(configuration.columns));
@@ -679,9 +672,7 @@ TEST_CASE("A new time column is placed without the table having streamed its key
 
 TEST_CASE("AppendBatch returns the batch errors and the row and column counts", "[append_report][errors]")
 {
-    const TestLogFile testFile("append_report_errors.json");
-    testFile.Write("");
-    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogTable table;
     table.AddSource(std::move(source));
@@ -709,9 +700,7 @@ TEST_CASE(
     "A pinned enumeration column keeps encoding known values after its dictionary is full", "[append_report][c21]"
 )
 {
-    const TestLogFile testFile("append_report_c21.json");
-    testFile.Write("");
-    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration configuration;

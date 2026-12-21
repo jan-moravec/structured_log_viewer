@@ -247,9 +247,9 @@ private:
     std::size_t batchBytes
 )
 {
-    const TestLogFile file("golden_dump_input.log");
-    file.Write(bytes);
-    const std::unique_ptr<loglib::FileLineSource> source = std::make_unique<loglib::FileLineSource>(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("golden_dump_input.log", bytes);
+    const std::unique_ptr<loglib::FileLineSource> source = std::make_unique<loglib::FileLineSource>(filePath);
     DumpSink sink;
     ParseFile(*source, format, sink, DumpOptions(timeKeys, threads, batchBytes));
     return sink.Text();

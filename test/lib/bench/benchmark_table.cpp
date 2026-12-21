@@ -70,7 +70,6 @@ constexpr std::string_view CASE_INSENSITIVE_PATTERN = "(?i)TIMEOUT after \\d+ MS
 
 struct MixedTable
 {
-    std::unique_ptr<TestLogFile> file;
     std::unique_ptr<LogTable> table;
     std::size_t rows = 0;
     std::size_t timeoutRows = 0;
@@ -94,8 +93,6 @@ std::unique_ptr<MixedTable> BuildMixedTable(std::size_t rows, const char *fileNa
     InitializeTimezoneData();
     auto result = std::make_unique<MixedTable>();
     result->rows = rows;
-    result->file = std::make_unique<TestLogFile>(fileName);
-    result->file->Write("");
 
     LogConfiguration configuration;
     Column time = MakeColumn("time", ColumnType::Time, "%F %H:%M:%S");
@@ -116,7 +113,7 @@ std::unique_ptr<MixedTable> BuildMixedTable(std::size_t rows, const char *fileNa
     result->table = std::make_unique<LogTable>(manager);
     LogTable &table = *result->table;
     table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
-    auto source = std::make_unique<FileLineSource>(result->file->GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource &sourceRef = *source;
     table.AddSource(std::move(source));
 

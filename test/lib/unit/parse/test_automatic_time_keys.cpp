@@ -63,15 +63,14 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
     {
         bytes += std::format(R"({{"ts":"2026-01-01T10:00:{:02}Z","n":{}}})", i, i) + "\n";
     }
-    const TestLogFile file("automatic_time_keys_string.jsonl");
-    file.Write(bytes);
+    std::string fileText = bytes;
 
     LogTable table;
     table.SetLayout(
         loglib::ColumnLayout({Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}})
     );
     const ParseOutcome outcome =
-        ParseIntoTable(table, file.CreateFileLineSource(), JsonSpec(), ParserOptionsFor(table));
+        ParseIntoTable(table, IndexedMemorySource(fileText), JsonSpec(), ParserOptionsFor(table));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(outcome.errors.empty());
@@ -102,8 +101,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
         }
         bytes += '\n';
     }
-    const TestLogFile file("automatic_time_keys_late.jsonl");
-    file.Write(bytes);
+    std::string fileText = bytes;
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -137,7 +135,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
 
             LogTable table;
             table.SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
-            auto source = file.CreateFileLineSource();
+            auto source = IndexedMemorySource(fileText);
             FileLineSource &sourceRef = *source;
             table.AddSource(std::move(source));
             RecordingSink sink(table);
@@ -192,11 +190,10 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     {
         bytes += std::format(R"({{"time":{},"n":{}}})", 1'700'000'000 + i, i) + "\n";
     }
-    const TestLogFile file("automatic_time_keys_integers.jsonl");
-    file.Write(bytes);
+    std::string fileText = bytes;
 
     const loglib::FormatSpec format = JsonSpec();
-    const PathLoad load = LoadFileViaPath(TimePath::TableSink, format, file.CreateFileLineSource(), 4, 16 * 1024, {});
+    const PathLoad load = LoadFileViaPath(TimePath::TableSink, format, IndexedMemorySource(fileText), 4, 16 * 1024, {});
     const LogTable &table = *load.table;
     REQUIRE(table.RowCount() == 3000);
     const size_t column = ColumnOf(table, "time");

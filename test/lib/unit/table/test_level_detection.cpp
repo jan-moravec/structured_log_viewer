@@ -124,9 +124,7 @@ TEST_CASE(
 {
     // Key matches `IsLevelKeyName` + canonical dict entries trigger
     // the `Enumeration -> Level` second-step promotion.
-    const MemoryLogFile testFile("level_auto_promote.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -152,9 +150,7 @@ TEST_CASE(
     // moves it when the column moves are applied. Asserting both
     // halves blocks a regression to silent in-`AppendBatch`
     // rotation that would desync Qt's column-keyed state.
-    const MemoryLogFile testFile("level_slot.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -198,9 +194,7 @@ TEST_CASE(
     // index in a >2-column config, pushing the previous occupant
     // outward. (Time column moves are covered in
     // `test_log_configuration.cpp`.)
-    const MemoryLogFile testFile("level_slot_multi.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -255,9 +249,7 @@ TEST_CASE(
     // Pre-fix bug: each iteration moved the freshly-checked Level
     // column to index 1, displacing the previous occupant. Only
     // the last drained column ended up at canonical.
-    const MemoryLogFile testFile("level_slot_multi_level.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -326,9 +318,7 @@ TEST_CASE(
     // The AppendBatch result reports the `KeyId` of the column that
     // flipped to Level. Fixture uses three pre-existing columns so
     // the move is multi-step (clearly distinct from a self-move).
-    const MemoryLogFile testFile("level_slot_take.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -359,9 +349,7 @@ TEST_CASE(
     "[level_detection][log_table][append_batch][level][level_slot]"
 )
 {
-    const MemoryLogFile testFile("level_slot_canonical_at_promotion.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -395,9 +383,7 @@ TEST_CASE(
 {
     // Same dictionary, but key `tier` isn't a level key. Promotion
     // stops at `Type::Enumeration`.
-    const MemoryLogFile testFile("level_no_name_match.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -418,9 +404,7 @@ TEST_CASE(
 {
     // Key matches but most dict entries don't resolve to canonical
     // levels, so the tolerance fails and the column stays Enumeration.
-    const MemoryLogFile testFile("level_threshold.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -445,9 +429,7 @@ TEST_CASE(
     // A pinned `Type::Level` column with `levelMapping` overrides
     // keeps raw user strings in the dictionary; the rank cache holds
     // the canonical mapping separately.
-    const MemoryLogFile testFile("level_user_pinned.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -488,9 +470,7 @@ TEST_CASE(
     // tolerance holds and the column promotes to `Type::Level`. The
     // unrecognized entry stays in the dictionary (display fidelity);
     // `LevelAt` returns nullopt for its rows.
-    const MemoryLogFile testFile("level_unmapped_value.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -525,9 +505,7 @@ TEST_CASE(
     // The full pipeline (`PromoteColumnToEnum -> MaybePromoteToLevel
     // -> RefreshLevelRankCache -> LevelAt`) must round-trip
     // the single-letter input to the canonical severity ordinal.
-    const MemoryLogFile testFile("level_short_form.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -556,9 +534,7 @@ TEST_CASE(
     // Single-letter keys are accepted by `IsLevelKeyName` despite
     // false-positive risk; the dict-content check is the safety net.
     // `l` with non-canonical values must stop at Enumeration.
-    const MemoryLogFile testFile("level_short_form_safety_net.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;

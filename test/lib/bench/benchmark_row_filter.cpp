@@ -80,9 +80,9 @@ struct LargeTable
  * the benchmarks below rely on. Used by the filter and enum-sort
  * benchmarks below.
  */
-LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std::string_view columnKey)
+LargeTable BuildLargeEnumTable(std::string_view fileName, size_t rowCount, std::string_view columnKey)
 {
-    auto source = std::make_unique<FileLineSource>(fixture.GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -141,9 +141,9 @@ LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std:
  * near-identical ranks would understate the per-compare cost. Used
  * by the level-sort benchmarks below.
  */
-LargeTable BuildLargeLevelTable(const TestLogFile &fixture, size_t rowCount)
+LargeTable BuildLargeLevelTable(std::string_view fileName, size_t rowCount)
 {
-    auto source = std::make_unique<FileLineSource>(fixture.GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -196,9 +196,9 @@ LargeTable BuildLargeLevelTable(const TestLogFile &fixture, size_t rowCount)
  * pool of short message templates. Used by the
  * TextRowPredicate benchmark below.
  */
-LargeTable BuildLargeStringTable(const TestLogFile &fixture, size_t rowCount)
+LargeTable BuildLargeStringTable(std::string_view fileName, size_t rowCount)
 {
-    auto source = std::make_unique<FileLineSource>(fixture.GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -255,10 +255,9 @@ LargeTable BuildLargeStringTable(const TestLogFile &fixture, size_t rowCount)
 
 constexpr std::size_t ROW_COUNT = 1'000'000;
 
-// A 1'000'000-row table with its fixture file, built once and shared by the benchmarks that read it.
+// A 1'000'000-row table, built once and shared by the benchmarks that read it.
 struct TableInput
 {
-    std::unique_ptr<TestLogFile> fixture;
     std::unique_ptr<LargeTable> owned;
     const EnumDictionary *dict = nullptr;
     std::unique_ptr<EnumSortRank> rank;
@@ -272,10 +271,8 @@ struct TableInput
 std::unique_ptr<TableInput> MakeEnumInput(const char *fileName)
 {
     auto input = std::make_unique<TableInput>();
-    input->fixture = std::make_unique<TestLogFile>(fileName);
-    input->fixture->Write("");
     // region is not a known level key, so the column stays Type::Enumeration and exercises EnumRowPredicate.
-    input->owned = std::make_unique<LargeTable>(BuildLargeEnumTable(*input->fixture, ROW_COUNT, "region"));
+    input->owned = std::make_unique<LargeTable>(BuildLargeEnumTable(fileName, ROW_COUNT, "region"));
     LogTable &table = input->Table();
     const KeyId regionKey = table.Keys().Find("region");
     if (table.RowCount() != ROW_COUNT || regionKey == INVALID_KEY_ID)
@@ -294,9 +291,7 @@ std::unique_ptr<TableInput> MakeEnumInput(const char *fileName)
 std::unique_ptr<TableInput> MakeLevelInput(const char *fileName)
 {
     auto input = std::make_unique<TableInput>();
-    input->fixture = std::make_unique<TestLogFile>(fileName);
-    input->fixture->Write("");
-    input->owned = std::make_unique<LargeTable>(BuildLargeLevelTable(*input->fixture, ROW_COUNT));
+    input->owned = std::make_unique<LargeTable>(BuildLargeLevelTable(fileName, ROW_COUNT));
     LogTable &table = input->Table();
     if (table.RowCount() != ROW_COUNT || table.Keys().Find("level") == INVALID_KEY_ID ||
         table.Layout().Columns()[0].type != ColumnType::Level)
@@ -309,9 +304,7 @@ std::unique_ptr<TableInput> MakeLevelInput(const char *fileName)
 std::unique_ptr<TableInput> MakeStringInput(const char *fileName)
 {
     auto input = std::make_unique<TableInput>();
-    input->fixture = std::make_unique<TestLogFile>(fileName);
-    input->fixture->Write("");
-    input->owned = std::make_unique<LargeTable>(BuildLargeStringTable(*input->fixture, ROW_COUNT));
+    input->owned = std::make_unique<LargeTable>(BuildLargeStringTable(fileName, ROW_COUNT));
     if (input->Table().RowCount() != ROW_COUNT)
     {
         throw std::runtime_error("the string table was not built");

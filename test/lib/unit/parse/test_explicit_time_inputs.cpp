@@ -116,9 +116,9 @@ Column TimeColumn(std::string key, std::string parseFormat)
 /** @brief Parses a JSON Lines file and returns the TimeStamp in the first row's "ts" field, in microseconds. */
 std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptions &options)
 {
-    const TestLogFile file("explicit_time_input.json");
-    file.Write(content);
-    auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("explicit_time_input.json", content);
+    auto source = std::make_unique<FileLineSource>(filePath);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
     ParseFile(*sourcePtr, JsonSpec(), sink, options);
@@ -137,15 +137,8 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
     const TimeZoneContext berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
     const TimeZoneContext newYork = TimeZoneContext::Load(FindTestTzdata(), "America/New_York");
 
-    // The files stay alive as long as the tables that map them.
-    std::vector<std::unique_ptr<TestLogFile>> files;
-    const auto makeTable = [&files] {
-        files.push_back(
-            std::make_unique<TestLogFile>("explicit_time_display_" + std::to_string(files.size()) + ".json")
-        );
-        const TestLogFile &file = *files.back();
-        file.Write("{}\n");
-        auto source = file.CreateFileLineSource();
+    const auto makeTable = [] {
+        auto source = IndexedMemorySource("{}\n");
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
@@ -236,9 +229,9 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
     {
         content += "{\"ts\":\"Jan 10 10:00:00\"}\n";
     }
-    const TestLogFile file("explicit_time_clock_reads.json");
-    file.Write(content);
-    auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("explicit_time_clock_reads.json", content);
+    auto source = std::make_unique<FileLineSource>(filePath);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -261,9 +254,9 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
                                 "{\"ts\":\"Jan  1 00:00:00\"}\n";
 
     const auto parseYears = [&content](std::chrono::system_clock::time_point reference) {
-        const TestLogFile file("explicit_time_reference.json");
-        file.Write(content);
-        auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+        const test_common::TempDir fileDir("file");
+        const std::filesystem::path filePath = fileDir.Write("explicit_time_reference.json", content);
+        auto source = std::make_unique<FileLineSource>(filePath);
         FileLineSource *sourcePtr = source.get();
         loglib_test::BufferingSink sink(std::move(source));
         ParserOptions options;
@@ -422,10 +415,11 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
 
     LogConfiguration configuration;
     configuration.source = saved;
-    const TestLogFile configFile("explicit_time_source.json");
-    SaveConfiguration(configuration, configFile.GetFilePath(), SaveScope::Full);
+    const test_common::TempDir configFileDir("configfile");
+    const std::filesystem::path configFilePath = configFileDir.Write("explicit_time_source.json", "");
+    SaveConfiguration(configuration, configFilePath, SaveScope::Full);
 
-    const LogConfiguration loaded = LoadConfiguration(configFile.GetFilePath());
+    const LogConfiguration loaded = LoadConfiguration(configFilePath);
     REQUIRE(loaded.source.has_value());
     const SourceDescriptor &restored = *loaded.source;
     CHECK(restored.format.continuation == ContinuationMode::Indented);
@@ -493,9 +487,8 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
     {
         manager.SetColumnPrintFormat(1, "{:d}");
         REQUIRE(manager.TakeWarnings().empty());
-        const TestLogFile file("explicit_time_print.json");
-        file.Write("{}\n");
-        auto source = file.CreateFileLineSource();
+        std::string fileText = "{}\n";
+        auto source = IndexedMemorySource(fileText);
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
@@ -694,12 +687,11 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     (void)stream.AppendBatch(RowBatch{});
     CHECK(reads == 3);
 
-    const TestLogFile file("explicit_time_clock.json");
-    file.Write("{}\n");
+    std::string fileText = "{}\n";
     LogTable fixed;
     fixed.SetTimeSettings({.sourceTime = {.clock = clock}});
     reads = 0;
-    fixed.AddSource(file.CreateFileLineSource());
+    fixed.AddSource(IndexedMemorySource(fileText));
     (void)fixed.AppendBatch(RowBatch{});
     (void)fixed.AppendBatch(RowBatch{});
     CHECK(reads == 1);

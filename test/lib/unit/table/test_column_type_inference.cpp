@@ -152,9 +152,7 @@ TEST_CASE("EnumColumnHealth::ShouldDemote waits for minSamples then applies the 
 
 TEST_CASE("ColumnTypeInference encodes a pinned Enumeration column as DictRef", "[column_type_inference]")
 {
-    const TestLogFile testFile("column_type_inference_encode.json");
-    testFile.Write("a\nb\n");
-    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    auto source = MemorySource("a\nb\n");
     LineSource &sourceRef = *source;
 
     KeyIndex keys;
@@ -258,9 +256,7 @@ TEST_CASE(
     "[column_type_inference][log_table][auto_detect]"
 )
 {
-    const MemoryLogFile testFile("mixed_static.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource &sourceRef = *source;
     LogTable table;
     table.AddSource(std::move(source));
@@ -283,9 +279,7 @@ TEST_CASE(
     "[column_type_inference][log_table][auto_detect]"
 )
 {
-    const MemoryLogFile testFile("long_text_column.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource &sourceRef = *source;
     LogTable table;
     table.AddSource(std::move(source));
@@ -343,9 +337,7 @@ TEST_CASE(
     "[column_type_inference][log_table][auto_detect]"
 )
 {
-    const MemoryLogFile testFile("awaiting_enum.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;

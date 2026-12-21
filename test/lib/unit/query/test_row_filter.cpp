@@ -49,14 +49,9 @@ LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair
 }
 
 /// Single-column `Type::Enumeration` `LogTable`; rows cycle @p distinctValues.
-LogTable BuildEnumTable(
-    const MemoryLogFile &testFile,
-    const std::string &columnKey,
-    const std::vector<std::string> &distinctValues,
-    size_t rowCount
-)
+LogTable BuildEnumTable(const std::string &columnKey, const std::vector<std::string> &distinctValues, size_t rowCount)
 {
-    auto source = testFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -93,11 +88,9 @@ LogTable BuildEnumTable(
 /// Single-column `Type::Any + autoDetect=false` `LogTable`; values
 /// land as strings (no auto-promotion) so the string-fallback path
 /// can be exercised.
-LogTable BuildStringTable(
-    const MemoryLogFile &testFile, const std::string &columnKey, const std::vector<std::string> &perRowValues
-)
+LogTable BuildStringTable(const std::string &columnKey, const std::vector<std::string> &perRowValues)
 {
-    auto source = testFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -133,11 +126,9 @@ LogTable BuildStringTable(
 }
 
 /// Single-column `Type::Time` `LogTable` from microseconds since epoch.
-LogTable BuildTimeTable(
-    const MemoryLogFile &testFile, const std::string &columnKey, const std::vector<int64_t> &microsSinceEpoch
-)
+LogTable BuildTimeTable(const std::string &columnKey, const std::vector<int64_t> &microsSinceEpoch)
 {
-    auto source = testFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -198,10 +189,8 @@ TEST_CASE("EnumRowPredicate accepts rows whose value is in the selection", "[row
     // Non-level key (`category`) keeps the column Enumeration; a
     // `level`-named column with the same values would auto-promote
     // to Level and break the REQUIRE below.
-    const MemoryLogFile fixture("log_filter_enum_accept.json");
-    fixture.Write("");
     const std::vector<std::string> values = {"info", "warn", "error"};
-    LogTable table = BuildEnumTable(fixture, "category", values, 12);
+    LogTable table = BuildEnumTable("category", values, 12);
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     const EnumDictionary *dict = FindDictionary(table, "category");
     REQUIRE(dict != nullptr);
@@ -223,9 +212,7 @@ TEST_CASE("EnumRowPredicate accepts rows whose value is in the selection", "[row
 
 TEST_CASE("EnumRowPredicate rejects every row on an empty selection", "[row_filter][enum]")
 {
-    const MemoryLogFile fixture("log_filter_enum_empty.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "level", {"info", "warn"}, 6);
+    const LogTable table = BuildEnumTable("level", {"info", "warn"}, 6);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
 
@@ -243,10 +230,8 @@ TEST_CASE(
     "EnumRowPredicate falls back to the string set when the column isn't promoted", "[row_filter][enum][fallback]"
 )
 {
-    const MemoryLogFile fixture("log_filter_enum_string_fallback.json");
-    fixture.Write("");
     const std::vector<std::string> values = {"alpha", "beta", "gamma", "alpha", "beta"};
-    LogTable table = BuildStringTable(fixture, "label", values);
+    LogTable table = BuildStringTable("label", values);
     REQUIRE(table.Layout().Columns()[0].type != ColumnType::Enumeration);
 
     const std::vector<std::string> selected = {"alpha", "gamma"};
@@ -267,9 +252,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     // Fully-resolved predicate: an id past the bitset is provably for
     // an unselected value, so the predicate must reject (not fall
     // through to the string set).
-    const MemoryLogFile fixture("log_filter_enum_oob.json");
-    fixture.Write("");
-    LogTable table = BuildEnumTable(fixture, "level", {"info", "warn"}, 4);
+    LogTable table = BuildEnumTable("level", {"info", "warn"}, 4);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
     REQUIRE(dict->Size() == 2);
@@ -281,7 +264,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
 
     // Append a batch whose value mints a new id past the bitset.
     KeyIndex &keys = table.Keys();
-    auto source = fixture.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
     table.AddSource(std::move(source));
     RowBatch batch;
@@ -319,9 +302,7 @@ TEST_CASE(
     // and is later interned past the bitset must still match via the
     // string-set fallback. Predicate correctness must not rely on the
     // GUI's `enumColumnsChanged` rebuild gate.
-    const MemoryLogFile fixture("log_filter_enum_stale.json");
-    fixture.Write("");
-    LogTable table = BuildEnumTable(fixture, "level", {"info"}, 2);
+    LogTable table = BuildEnumTable("level", {"info"}, 2);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
     REQUIRE(dict->Size() == 1);
@@ -337,7 +318,7 @@ TEST_CASE(
     // Append a batch interning "debug" past the bitset, then verify the
     // stale predicate accepts the new row via the string fallback.
     KeyIndex &keys = table.Keys();
-    auto source = fixture.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
     table.AddSource(std::move(source));
     RowBatch batch;
@@ -370,11 +351,9 @@ TEST_CASE(
 // the predicate outlive it; ASan would catch a regression here.
 TEST_CASE("EnumRowPredicate does not retain references into the selection span", "[row_filter][enum][lifetime]")
 {
-    const MemoryLogFile fixture("log_filter_enum_lifetime.json");
-    fixture.Write("");
     // Two values so one selected value resolves (bitset) and one
     // doesn't (string-set fallback) -- exercises both storage paths.
-    const LogTable table = BuildEnumTable(fixture, "level", {"info", "warn"}, 4);
+    const LogTable table = BuildEnumTable("level", {"info", "warn"}, 4);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
 
@@ -412,9 +391,7 @@ TEST_CASE(
     // input length. Duplicate input must not flip the resolved-vs-
     // unresolved accounting (otherwise stale-predicate behaviour
     // diverges from caller-deduped vs caller-not-deduped paths).
-    const MemoryLogFile fixture("log_filter_enum_dedupe.json");
-    fixture.Write("");
-    LogTable table = BuildEnumTable(fixture, "level", {"info", "warn"}, 4);
+    LogTable table = BuildEnumTable("level", {"info", "warn"}, 4);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
     REQUIRE(dict->Size() == 2);
@@ -430,7 +407,7 @@ TEST_CASE(
         REQUIRE(predicate.IsFastPathArmed());
 
         KeyIndex &keys = table.Keys();
-        auto source = fixture.OpenSource();
+        auto source = MemorySource("");
         FileLineSource *sourcePtr = source.get();
         table.AddSource(std::move(source));
         RowBatch batch;
@@ -459,7 +436,7 @@ TEST_CASE(
         REQUIRE(predicate.IsFastPathArmed());
 
         KeyIndex &keys = table.Keys();
-        auto source = fixture.OpenSource();
+        auto source = MemorySource("");
         FileLineSource *sourcePtr = source.get();
         table.AddSource(std::move(source));
         RowBatch batch;
@@ -480,10 +457,8 @@ TEST_CASE(
 
 TEST_CASE("TimeRangeRowPredicate accepts the inclusive range and rejects outside", "[row_filter][time]")
 {
-    const MemoryLogFile fixture("log_filter_time.json");
-    fixture.Write("");
     const std::vector<int64_t> times = {100, 200, 300, 400, 500};
-    const LogTable table = BuildTimeTable(fixture, "ts", times);
+    const LogTable table = BuildTimeTable("ts", times);
 
     const TimeRangeRowPredicate predicate(0, /*begin=*/200, /*end=*/400);
     const std::array<bool, 5> expected = {false, true, true, true, false};
@@ -496,9 +471,7 @@ TEST_CASE("TimeRangeRowPredicate accepts the inclusive range and rejects outside
 
 TEST_CASE("TimeRangeRowPredicate rejects non-time columns", "[row_filter][time]")
 {
-    const MemoryLogFile fixture("log_filter_time_wrong_column.json");
-    fixture.Write("");
-    const LogTable table = BuildStringTable(fixture, "label", {"alpha", "beta"});
+    const LogTable table = BuildStringTable("label", {"alpha", "beta"});
 
     const TimeRangeRowPredicate predicate(0, /*begin=*/0, /*end=*/1'000'000);
     CHECK_FALSE(predicate.MatchesRow(table, 0));
@@ -507,10 +480,8 @@ TEST_CASE("TimeRangeRowPredicate rejects non-time columns", "[row_filter][time]"
 
 TEST_CASE("TextRowPredicate forwards string slots to the callback", "[row_filter][callback]")
 {
-    const MemoryLogFile fixture("log_filter_callback_string.json");
-    fixture.Write("");
     const std::vector<std::string> values = {"GET /a", "POST /b", "GET /c"};
-    const LogTable table = BuildStringTable(fixture, "path", values);
+    const LogTable table = BuildStringTable("path", values);
 
     int callCount = 0;
     const TextRowPredicate predicate(0, [&callCount](std::string_view bytes) {
@@ -526,9 +497,7 @@ TEST_CASE("TextRowPredicate forwards string slots to the callback", "[row_filter
 TEST_CASE("TextRowPredicate formats non-string slots via the column printFormat", "[row_filter][callback]")
 {
     InitializeTimezoneData();
-    const MemoryLogFile fixture("log_filter_callback_time.json");
-    fixture.Write("");
-    const LogTable table = BuildTimeTable(fixture, "ts", {1'700'000'000'000'000});
+    const LogTable table = BuildTimeTable("ts", {1'700'000'000'000'000});
 
     std::string captured;
     const TextRowPredicate predicate(0, [&captured](std::string_view bytes) {
@@ -547,13 +516,10 @@ namespace
 /// `test_log_compare.cpp` so the numeric / boolean tests can build
 /// mixed-type tables without pulling in the bigger compare helpers.
 LogTable BuildSingleColumnTable(
-    const MemoryLogFile &testFile,
-    const std::string &columnKey,
-    ColumnType type,
-    const std::vector<LogValue> &perRowValues
+    const std::string &columnKey, ColumnType type, const std::vector<LogValue> &perRowValues
 )
 {
-    auto source = testFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -585,12 +551,10 @@ LogTable BuildSingleColumnTable(
 
 TEST_CASE("NumericRangeRowPredicate accepts inclusive bounded ranges", "[row_filter][numeric_range]")
 {
-    const MemoryLogFile fixture("log_filter_numeric_bounded.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {
         int64_t{-5}, int64_t{0}, int64_t{5}, int64_t{10}, int64_t{15}, std::monostate{}
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
 
     const NumericRangeRowPredicate predicate(0, 0.0, 10.0);
     CHECK_FALSE(predicate.MatchesRow(table, 0)); // -5 < 0
@@ -606,10 +570,8 @@ TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals
     // `min == max` is a valid single-point filter. Inverted ranges
     // (`min > max`) are caught by the GUI; the predicate doesn't
     // enforce ordering itself.
-    const MemoryLogFile fixture("log_filter_numeric_single_point.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {int64_t{4}, int64_t{5}, int64_t{6}, 5.0};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Number, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Number, values);
 
     const NumericRangeRowPredicate predicate(0, 5.0, 5.0);
     CHECK_FALSE(predicate.MatchesRow(table, 0)); // 4 != 5
@@ -620,10 +582,8 @@ TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals
 
 TEST_CASE("NumericRangeRowPredicate handles unbounded sides", "[row_filter][numeric_range]")
 {
-    const MemoryLogFile fixture("log_filter_numeric_unbounded.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {int64_t{-100}, int64_t{0}, int64_t{100}, int64_t{1000}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
 
     SECTION("unbounded min keeps everything <= max")
     {
@@ -655,12 +615,10 @@ TEST_CASE("NumericRangeRowPredicate handles unbounded sides", "[row_filter][nume
 
 TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_filter][numeric_range]")
 {
-    const MemoryLogFile fixture("log_filter_numeric_mixed.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {
         int64_t{1}, uint64_t{2}, 3.5, std::numeric_limits<double>::quiet_NaN(), std::string("not-a-number")
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Number, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Number, values);
 
     const NumericRangeRowPredicate predicate(0, 1.0, 4.0);
     CHECK(predicate.MatchesRow(table, 0));       // int 1
@@ -672,10 +630,8 @@ TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_fi
 
 TEST_CASE("NumericRangeRowPredicate treats NaN bounds as unbounded", "[row_filter][numeric_range]")
 {
-    const MemoryLogFile fixture("log_filter_numeric_nan_bounds.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {int64_t{-50}, int64_t{0}, int64_t{50}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
 
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const NumericRangeRowPredicate predicate(0, nan, nan);
@@ -691,15 +647,13 @@ TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[r
     // never be a meaningful match. Reject explicitly (matches
     // `loglib::AsEpochMicroseconds`) rather than relying on uint
     // arithmetic to accidentally produce the right answer.
-    const MemoryLogFile fixture("log_filter_time_uint64_overflow.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {
         uint64_t{500},                                                   // in range
         static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),      // boundary
         static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1U, // just past
         std::numeric_limits<uint64_t>::max()                             // far past
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "ts", ColumnType::Time, values);
+    const LogTable table = BuildSingleColumnTable("ts", ColumnType::Time, values);
 
     const TimeRangeRowPredicate predicate(0, /*begin=*/0, /*end=*/std::numeric_limits<int64_t>::max());
     CHECK(predicate.MatchesRow(table, 0));
@@ -710,10 +664,8 @@ TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[r
 
 TEST_CASE("BoolRowPredicate selects by side", "[row_filter][boolean]")
 {
-    const MemoryLogFile fixture("log_filter_boolean.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {true, false, true, false, std::monostate{}};
-    const LogTable table = BuildSingleColumnTable(fixture, "flag", ColumnType::Boolean, values);
+    const LogTable table = BuildSingleColumnTable("flag", ColumnType::Boolean, values);
 
     SECTION("only true")
     {
@@ -763,9 +715,7 @@ TEST_CASE(
     // Mirrors `MainWindow::BuildRowPredicates` for Level columns:
     // canonical names ("Info", "Warn") on the UI side are translated
     // to the raw dictionary entries, then fed into `EnumRowPredicate`.
-    const MemoryLogFile fixture("log_filter_level.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -918,9 +868,7 @@ CompiledFilterExpression MakeCompiledNot(CompiledFilterExpression child)
 
 TEST_CASE("EvaluateExpression: default expression matches every row", "[row_filter][expression]")
 {
-    const MemoryLogFile fixture("log_filter_expr_matchall.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b"}, 4);
+    const LogTable table = BuildEnumTable("category", {"a", "b"}, 4);
 
     const CompiledFilterExpression matchAll;
     REQUIRE(AcceptsEverything(matchAll));
@@ -932,9 +880,7 @@ TEST_CASE("EvaluateExpression: default expression matches every row", "[row_filt
 
 TEST_CASE("EvaluateExpression: empty Or rejects every row", "[row_filter][expression]")
 {
-    const MemoryLogFile fixture("log_filter_expr_empty_or.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b"}, 4);
+    const LogTable table = BuildEnumTable("category", {"a", "b"}, 4);
 
     const CompiledFilterExpression emptyOr = MakeCompiledOr({});
     for (size_t row = 0; row < table.RowCount(); ++row)
@@ -949,9 +895,7 @@ TEST_CASE("EvaluateExpression: default Not (null child) matches every row", "[ro
     // code paths; the compile factory always seeds `child`. The
     // evaluator still needs to be well-defined: an empty NOT is
     // "NOT (match-none)" = match-all.
-    const MemoryLogFile fixture("log_filter_expr_empty_not.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b"}, 4);
+    const LogTable table = BuildEnumTable("category", {"a", "b"}, 4);
 
     CompiledFilterExpression emptyNot;
     emptyNot.node = CompiledFilterExpression::Not{};
@@ -965,9 +909,7 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
 {
     // Two-column enum table: col 0 is "category" (a/b), col 1 is
     // "region" (x/y). A row is accepted iff category=a AND region=x.
-    const MemoryLogFile fixture("log_filter_expr_and.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -1013,9 +955,7 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
 
 TEST_CASE("EvaluateExpression: OR short-circuits when a child accepts", "[row_filter][expression]")
 {
-    const MemoryLogFile fixture("log_filter_expr_or.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c", "d"}, 12);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c", "d"}, 12);
 
     std::vector<CompiledFilterExpression> children;
     children.push_back(MakeEnumLeaf(table, 0, {"a"}));
@@ -1034,9 +974,7 @@ TEST_CASE("EvaluateExpression: OR short-circuits when a child accepts", "[row_fi
 
 TEST_CASE("EvaluateExpression: NOT inverts its child", "[row_filter][expression]")
 {
-    const MemoryLogFile fixture("log_filter_expr_not.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c"}, 9);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 9);
 
     const CompiledFilterExpression notExpr = MakeCompiledNot(MakeEnumLeaf(table, 0, {"a"}));
 
@@ -1052,9 +990,7 @@ TEST_CASE("EvaluateExpression: NOT inverts its child", "[row_filter][expression]
 TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expression]")
 {
     // Same 2-column shape as the AND short-circuit test above.
-    const MemoryLogFile fixture("log_filter_expr_composite.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -1111,9 +1047,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
 
 TEST_CASE("FilterAcceptedRows: visit-path result matches sequential reference", "[row_filter][expression]")
 {
-    const MemoryLogFile fixture("log_filter_accepted_visit.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c"}, 2'000);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 2'000);
 
     std::vector<CompiledFilterExpression> orChildren;
     orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
@@ -1144,9 +1078,7 @@ TEST_CASE(
     // the eligibility heuristic engages. `BuildEnumTable` cycles the
     // vocabulary, so an OR of four disjoint values covers the whole
     // vocabulary, and the NOT then trims it back down.
-    const MemoryLogFile fixture("log_filter_accepted_bitset.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c", "d", "e"}, 4'000);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c", "d", "e"}, 4'000);
 
     std::vector<CompiledFilterExpression> orChildren;
     orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
@@ -1237,9 +1169,7 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty And{} nested inside 
 {
     // 100 rows -> `rowCount` isn't a multiple of `WORD_BITS`; the
     // tail-mask branch of `MaskTail` must fire on `FillTrue`.
-    const MemoryLogFile fixture("log_filter_bitset_empty_and.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c"}, 100);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 100);
     REQUIRE(table.RowCount() == 100);
 
     CompiledFilterExpression emptyAnd;
@@ -1261,9 +1191,7 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty And{} nested inside 
 
 TEST_CASE("FilterAcceptedRows: bitset path handles an empty Or{} nested inside Or", "[row_filter][expression][bitset]")
 {
-    const MemoryLogFile fixture("log_filter_bitset_empty_or.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c"}, 100);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 100);
 
     CompiledFilterExpression emptyOr = MakeCompiledOr({});
 
@@ -1293,9 +1221,7 @@ TEST_CASE(
     "FilterAcceptedRows: bitset path handles Not{child=null} nested inside Or", "[row_filter][expression][bitset]"
 )
 {
-    const MemoryLogFile fixture("log_filter_bitset_null_not.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b", "c"}, 100);
+    const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 100);
 
     // Direct-construct a `Not` with a null child. The compile
     // factory always seeds `child`, so this shape only reaches the
@@ -1326,9 +1252,7 @@ TEST_CASE(
     // word set), `Count()` and `CollectInto` would report rows >=
     // rowCount, which the `assert(row < mRowCount)` in `CollectInto`
     // would trip.
-    const MemoryLogFile fixture("log_filter_bitset_mask_tail.json");
-    fixture.Write("");
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b"}, 130);
+    const LogTable table = BuildEnumTable("category", {"a", "b"}, 130);
     REQUIRE(table.RowCount() == 130);
 
     // `Or` of two leaves picks up hasOr, and the enum vocabulary
@@ -1355,11 +1279,9 @@ TEST_CASE(
     // caller returns an empty vector immediately. Not a bitset-
     // path test per se, but it's the sibling degenerate case that
     // pins the top-level early-out.
-    const MemoryLogFile fixture("log_filter_empty_table.json");
-    fixture.Write("");
     // `BuildEnumTable` with 0 rows still sets up the columns and
     // dictionary; the table has zero data rows.
-    const LogTable table = BuildEnumTable(fixture, "category", {"a", "b"}, 0);
+    const LogTable table = BuildEnumTable("category", {"a", "b"}, 0);
     REQUIRE(table.RowCount() == 0);
 
     std::vector<CompiledFilterExpression> orChildren;

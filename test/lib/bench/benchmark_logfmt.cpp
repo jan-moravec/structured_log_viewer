@@ -48,7 +48,8 @@ void RegisterLogfmtBenchmarks()
             TierName("Stream " + CountText(tier.rows) + " logfmt log entries to LogTable", tier),
             [rows = tier.rows] {
                 return StreamingFixture{
-                    .logFile = std::make_unique<TestStructuredLogFile>(
+                    .logFile = std::make_unique<GeneratedLogFile>(
+                        "test.logfmt",
                         StreamedRecords{
                             .count = rows,
                             .seed = LARGE_FIXTURE_SEED,
@@ -68,7 +69,8 @@ void RegisterLogfmtBenchmarks()
     // The same rows through LoadFile with no configuration, as the application and slp load them, and through the
     // stream flow with every column declared up front.
     const auto makeFullFile = [] {
-        return std::make_unique<TestStructuredLogFile>(
+        return std::make_unique<GeneratedLogFile>(
+            "test.logfmt",
             StreamedRecords{
                 .count = FULL_TIER.rows,
                 .seed = LARGE_FIXTURE_SEED,
@@ -95,7 +97,8 @@ void RegisterLogfmtBenchmarks()
         "Stream 200'000 wide logfmt log entries to LogTable",
         [] {
             return StreamingFixture{
-                .logFile = std::make_unique<TestStructuredLogFile>(
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.logfmt",
                     GenerateWideLogRecords(
                         200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
                     ),

@@ -484,7 +484,7 @@ inline StreamingRunResult RunStreamingFlow(
  * Loads a file without a configuration and returns the configuration that detection made for it. A benchmark that
  * uses it as the declared configuration parses the same file with every column and type named up front.
  */
-inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std::string &path)
+inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std::filesystem::path &path)
 {
     const loglib::LoadResult loaded = loglib::LoadFile(path);
     auto configuration = std::make_shared<loglib::LogConfiguration>();
@@ -497,7 +497,7 @@ inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(con
  */
 struct StreamingFixture
 {
-    std::unique_ptr<loglib_test::TestStructuredLogFile> logFile;
+    std::unique_ptr<loglib_test::GeneratedLogFile> logFile;
     ParserStreamFn parser;
     /**
      * Anything that must stay alive while the benchmark runs, such as a registered extra template.
@@ -535,15 +535,15 @@ inline void RegisterStreaming(
         [makeFixture = std::move(makeFixture), declaredConfiguration] {
             auto input = std::make_unique<StreamingInput>();
             input->fixture = makeFixture();
-            input->bytes = std::filesystem::file_size(input->fixture.logFile->GetFilePath());
+            input->bytes = std::filesystem::file_size(input->fixture.logFile->Path());
             input->rows = input->fixture.logFile->RecordCount();
             loglib_test::InitializeTimezoneData();
-            input->configuration = declaredConfiguration ? DetectedConfiguration(input->fixture.logFile->GetFilePath())
+            input->configuration = declaredConfiguration ? DetectedConfiguration(input->fixture.logFile->Path())
                                                          : MakeTimestampConfiguration();
             return input;
         },
         [parseLoopOnly](StreamingInput &input, benchmark::State &state, bool first) {
-            const std::filesystem::path logPath = input.fixture.logFile->GetFilePath();
+            const std::filesystem::path logPath = input.fixture.logFile->Path();
             if (first)
             {
                 input.probe =
@@ -594,14 +594,14 @@ inline void RegisterStreaming(
  */
 inline void RegisterLoadFile(
     const std::string &name,
-    std::function<std::unique_ptr<loglib_test::TestStructuredLogFile>()> makeFile,
+    std::function<std::unique_ptr<loglib_test::GeneratedLogFile>()> makeFile,
     bool declaredConfiguration = false,
     int iterations = FAST_LARGE_ITERATIONS
 )
 {
     struct LoadInput
     {
-        std::unique_ptr<loglib_test::TestStructuredLogFile> file;
+        std::unique_ptr<loglib_test::GeneratedLogFile> file;
         std::optional<loglib::LogConfiguration> configuration;
         std::size_t bytes = 0;
     };
@@ -610,16 +610,16 @@ inline void RegisterLoadFile(
         [makeFile = std::move(makeFile), declaredConfiguration] {
             auto input = std::make_unique<LoadInput>();
             input->file = makeFile();
-            input->bytes = std::filesystem::file_size(input->file->GetFilePath());
+            input->bytes = std::filesystem::file_size(input->file->Path());
             loglib_test::InitializeTimezoneData();
             if (declaredConfiguration)
             {
-                input->configuration = *DetectedConfiguration(input->file->GetFilePath());
+                input->configuration = *DetectedConfiguration(input->file->Path());
             }
             return input;
         },
         [](LoadInput &input, benchmark::State &state, bool) {
-            const std::filesystem::path path = input.file->GetFilePath();
+            const std::filesystem::path path = input.file->Path();
             const auto load = [&] {
                 loglib::LoadOptions options;
                 options.configuration = input.configuration;

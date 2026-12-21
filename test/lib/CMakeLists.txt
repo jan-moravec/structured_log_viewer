@@ -79,7 +79,6 @@ set(LOGLIB_UNIT_PARSE_TESTS
     "unit/parse/test_golden_output.cpp"
     "unit/parse/test_json_parser.cpp"
     "unit/parse/test_logfmt_parser.cpp"
-    "unit/parse/test_parse_file.cpp"
     "unit/parse/test_parser_pipeline.cpp"
     "unit/parse/test_record_assembler.cpp"
     "unit/parse/test_regex_parser.cpp"

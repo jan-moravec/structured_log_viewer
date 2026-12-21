@@ -16,8 +16,8 @@ namespace test_common
 // `writeHeader` runs once before any records (empty for self-describing
 // formats; non-empty for schema-bearing ones like CSV). `writeLine`
 // serializes one record per output line and MUST NOT add a trailing
-// newline — the caller terminates the line. `TestStructuredLogFile`
-// asserts this in debug builds.
+// newline — the caller terminates the line. SerializeRecords and
+// GeneratedLogFile assert this in debug builds.
 //
 // Formats may lower types their syntax cannot express (e.g. logfmt
 // flattens nested arrays/objects to a quoted JSON string). The

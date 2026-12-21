@@ -122,7 +122,7 @@ private:
 // columns.
 struct TableFixture
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::unique_ptr<LoadResult> loaded;
     std::size_t bytes = 0;
     std::size_t recordCount = 0;
@@ -136,22 +136,21 @@ struct TableFixture
 std::unique_ptr<TableFixture> BuildLargeJsonTable()
 {
     auto fixture = std::make_unique<TableFixture>();
-    fixture->file = std::make_unique<TestStructuredLogFile>(
+    fixture->file = std::make_unique<GeneratedLogFile>(
+        "bench_session_bundle.jsonl",
         StreamedRecords{
             .count = BUNDLE_RECORDS,
             .seed = LARGE_FIXTURE_SEED,
             .timestamps = DeterministicBenchmarkTimestamps(),
         },
-        test_common::JsonLines(),
-        test_common::RecordSchema{},
-        "bench_session_bundle.jsonl"
+        test_common::JsonLines()
     );
-    fixture->bytes = std::filesystem::file_size(fixture->file->GetFilePath());
+    fixture->bytes = std::filesystem::file_size(fixture->file->Path());
     fixture->recordCount = fixture->file->RecordCount();
 
     InitializeTimezoneData();
 
-    fixture->loaded = std::make_unique<LoadResult>(LoadFile(fixture->file->GetFilePath()));
+    fixture->loaded = std::make_unique<LoadResult>(LoadFile(fixture->file->Path()));
     if (!fixture->loaded->errors.empty() || fixture->loaded->table.RowCount() != fixture->recordCount)
     {
         throw std::runtime_error("the bundle fixture did not load");

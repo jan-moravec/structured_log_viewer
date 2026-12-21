@@ -35,8 +35,8 @@
 using namespace loglib;
 using namespace loglib_test;
 
-// logfmt fixtures are raw bytes; use `MemoryLogFile::Write(...)` from
-// common.hpp. Record-driven fixtures go through `TestStructuredLogFile`.
+// logfmt fixtures are raw bytes; wrap them in MemorySource from common.hpp. Record-driven fixtures go through
+// SerializeRecords.
 
 TEST_CASE("Logfmt format: validate non-existent file", "[logfmt_parser]")
 {
@@ -45,34 +45,36 @@ TEST_CASE("Logfmt format: validate non-existent file", "[logfmt_parser]")
 
 TEST_CASE("Logfmt format: validate empty file", "[logfmt_parser]")
 {
-    const TestLogFile file;
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "");
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("Logfmt format: validate JSON-shaped first line", "[logfmt_parser]")
 {
     // A JSON-shaped first line must be rejected so JSON wins the
     // auto-detect race.
-    const TestLogFile file;
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "test_file.json",
         R"({"key": "value"})"
         "\n"
     );
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("Validate logfmt-shaped first line", "[logfmt_parser]")
 {
-    const TestLogFile file;
-    file.Write("level=info msg=\"hello world\"\n");
-    CHECK(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "level=info msg=\"hello world\"\n");
+    CHECK(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("Logfmt format: validate file with no key=value pair", "[logfmt_parser]")
 {
-    const TestLogFile file;
-    file.Write("just some plain text without equals\n");
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "just some plain text without equals\n");
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("Logfmt format: parse single bare key/value pair", "[logfmt_parser]")
@@ -280,9 +282,9 @@ TEST_CASE("Logfmt format: parses bare and quoted values", "[logfmt_parser]")
 
 TEST_CASE("Logfmt format: parse file via FactoryParser auto-detect", "[logfmt_parser]")
 {
-    const TestLogFile file;
-    file.Write("level=info msg=\"hello\"\n");
-    auto result = loglib_test::ParseFile(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "level=info msg=\"hello\"\n");
+    auto result = loglib_test::ParseFile(filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
@@ -366,17 +368,17 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
 
     // Move into the fixture and read back via `Records()` so we don't
     // keep two copies of the generated vector alive.
-    const MemoryStructuredLog fixture(std::move(records), test_common::Logfmt());
+    const std::string fixtureText = SerializeRecords(records, test_common::Logfmt());
 
     const loglib::FormatSpec format = LogfmtSpec();
     // The record keeps its timestamp as text, so the column is configured as text.
     ParserOptions options;
     options.columns.push_back(Column{.header = "timestamp", .keys = {"timestamp"}, .type = ColumnType::String});
-    const ParseResult result = ParseSource(format, fixture.OpenSource(), options);
+    const ParseResult result = ParseSource(format, MemorySource(fixtureText), options);
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == LINE_COUNT);
 
-    const auto &fixtureRecords = fixture.Records();
+    const auto &fixtureRecords = records;
     REQUIRE(fixtureRecords.size() == LINE_COUNT);
     for (std::size_t i = 0; i < LINE_COUNT; ++i)
     {
@@ -645,16 +647,13 @@ TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_par
 {
     using namespace loglib;
 
-    const MemoryLogFile file{"logfmt_static_multiline.log"};
-    file.Write(
-        "level=error msg=\"boom\"\n"
-        "\tgoroutine 1 [running]:\n"
-        "\tmain.main()\n"
-        "level=info msg=\"recovered\"\n"
-    );
+    std::string fileText = "level=error msg=\"boom\"\n"
+                           "\tgoroutine 1 [running]:\n"
+                           "\tmain.main()\n"
+                           "level=info msg=\"recovered\"\n";
 
     const loglib::FormatSpec format = LogfmtSpec();
-    const auto result = ParseSource(format, file.OpenSource());
+    const auto result = ParseSource(format, MemorySource(fileText));
     for (const auto &e : result.errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -687,16 +686,13 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24; // Force a cross-batch continuation.
 
-    const MemoryLogFile file{"logfmt_static_crossbatch.log"};
-    file.Write(
-        "level=error msg=\"boom\"\n"
-        "\tgoroutine 1 [running]:\n"
-        "\tmain.main()\n"
-        "\t/app/main.go:10 +0x1a\n"
-        "level=info msg=\"recovered\"\n"
-    );
+    std::string fileText = "level=error msg=\"boom\"\n"
+                           "\tgoroutine 1 [running]:\n"
+                           "\tmain.main()\n"
+                           "\t/app/main.go:10 +0x1a\n"
+                           "level=info msg=\"recovered\"\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -748,15 +744,12 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24;
 
-    const MemoryLogFile file{"logfmt_static_crossbatch_blank.log"};
-    file.Write(
-        "level=error msg=\"boom\"\n"
-        "\n"
-        "\tgoroutine 1 [running]:\n"
-        "level=info msg=\"recovered\"\n"
-    );
+    std::string fileText = "level=error msg=\"boom\"\n"
+                           "\n"
+                           "\tgoroutine 1 [running]:\n"
+                           "level=info msg=\"recovered\"\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -799,16 +792,13 @@ TEST_CASE(
 {
     using namespace loglib;
 
-    const MemoryLogFile file{"logfmt_static_multiline_disabled.log"};
-    file.Write(
-        "level=info msg=\"first record\"\n"
-        "\ttab-indented continuation\n"
-    );
+    std::string fileText = "level=info msg=\"first record\"\n"
+                           "\ttab-indented continuation\n";
 
     const loglib::FormatSpec format = LogfmtSpec(false);
     ParserOptions options;
 
-    auto fileSource = file.OpenSource();
+    auto fileSource = MemorySource(fileText);
     FileLineSource *sourcePtr = fileSource.get();
     loglib_test::BufferingSink sink(std::move(fileSource));
     ParseFile(*sourcePtr, format, sink, options);

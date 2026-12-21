@@ -57,13 +57,13 @@ ParseResult RoundTripThroughTemplate(
 )
 {
     const test_common::RecordSchema emptySchema;
-    const TestStructuredLogFile fixture(records, format, emptySchema, filePath);
+    const std::string text = SerializeRecords(records, format, emptySchema);
 
     const RegexTemplate *tmpl = FindTemplateByName(templateName);
     REQUIRE(tmpl != nullptr);
 
     const loglib::FormatSpec templateFormat = RegexSpec(tmpl->regex, tmpl->continuation);
-    ParseResult result = ParseFile(templateFormat, fixture.GetFilePath());
+    ParseResult result = ParseSource(templateFormat, MemorySource(text, filePath));
 
     // A single parse error surfaces the offending line number, so
     // the check-then-require pattern gives us the most useful

@@ -27,32 +27,6 @@ namespace loglib_test
 namespace
 {
 
-// Per-process scratch directory under `std::filesystem::temp_directory_path()`.
-// Bare relative fixture names (e.g. `"test_file.json"`,
-// `"regex_templates_<template>.log"`) resolve inside this directory so ad-hoc
-// runs of a test binary from the workspace root can't leak stray files into
-// the source tree. The random suffix keeps parallel `ctest -j` runs (and
-// concurrent test binaries) from colliding on a fixed path. The directory is
-// removed at process exit.
-const std::filesystem::path &ScratchDir()
-{
-    static const test_common::TempDir SCRATCH_DIR("tests");
-    return SCRATCH_DIR.Path();
-}
-
-// Resolve a caller-supplied path to a concrete on-disk location. Absolute
-// paths pass through unchanged (a small number of tests deliberately point
-// at fixed OS-temp locations); everything else lands inside `ScratchDir()`.
-std::string ResolveScratchPath(std::string filePath)
-{
-    const std::filesystem::path fsPath(filePath);
-    if (fsPath.is_absolute())
-    {
-        return filePath;
-    }
-    return (ScratchDir() / fsPath).string();
-}
-
 // Fixture helpers throw instead of using a Catch assertion so the benchmark executable, which has no Catch session,
 // can use them too. A throw inside a test case still fails that case.
 void ThrowIfNotOpen(bool isOpen)
@@ -79,149 +53,7 @@ std::ofstream OpenStructuredFile(
     return file;
 }
 
-// Resolve the on-disk fixture name: explicit `filePath` wins, otherwise
-// `test<format-extension>` (so different-format fixtures don't collide).
-// Both branches then land inside `ScratchDir()` via `ResolveScratchPath`.
-std::string ResolveStructuredFilePath(std::string filePath, const test_common::LogFormat &format)
-{
-    if (!filePath.empty())
-    {
-        return ResolveScratchPath(std::move(filePath));
-    }
-    std::string derived = "test";
-    derived.append(format.suggestedExtension);
-    return ResolveScratchPath(std::move(derived));
-}
-
 } // namespace
-
-TestStructuredLogFile::TestStructuredLogFile(
-    std::vector<test_common::LogRecord> records,
-    const test_common::LogFormat &format,
-    const test_common::RecordSchema &schema,
-    std::string filePath
-)
-    : mFilePath(ResolveStructuredFilePath(std::move(filePath), format)),
-      mFsPath(mFilePath),
-      mRecords(std::move(records)),
-      mRecordCount(mRecords.size())
-{
-    std::ofstream file = OpenStructuredFile(mFsPath, format, schema);
-    for (const auto &record : mRecords)
-    {
-        const std::string line = format.writeLine(record);
-        assert((line.empty() || line.back() != '\n') && "LogFormat::writeLine must not include trailing newline");
-        file << line << '\n';
-    }
-    if (!file.good())
-    {
-        // Remove the partial file before throwing — the dtor doesn't run
-        // when the ctor exits via exception.
-        std::error_code ec;
-        std::filesystem::remove(mFsPath, ec);
-        throw std::runtime_error("Failed to write structured log file: " + mFilePath);
-    }
-}
-
-TestStructuredLogFile::TestStructuredLogFile(
-    StreamedRecords streamed,
-    const test_common::LogFormat &format,
-    const test_common::RecordSchema &schema,
-    std::string filePath
-)
-    : mFilePath(ResolveStructuredFilePath(std::move(filePath), format)),
-      mFsPath(mFilePath),
-      mRecordCount(streamed.count)
-{
-    std::ofstream file = OpenStructuredFile(mFsPath, format, schema);
-    std::mt19937 rng(streamed.seed);
-    for (std::size_t i = 0; i < streamed.count; ++i)
-    {
-        const test_common::LogRecord record = test_common::GenerateRandomLogRecord(rng, i, streamed.timestamps);
-        const std::string line = format.writeLine(record);
-        // `writeLine` must not include a trailing newline; otherwise we'd
-        // emit blank-line records that every parser silently skips.
-        assert((line.empty() || line.back() != '\n') && "LogFormat::writeLine must not include trailing newline");
-        file << line << '\n';
-    }
-    if (!file.good())
-    {
-        std::error_code ec;
-        std::filesystem::remove(mFsPath, ec);
-        throw std::runtime_error("Failed to write structured log file: " + mFilePath);
-    }
-}
-
-TestStructuredLogFile::~TestStructuredLogFile() noexcept
-{
-    std::error_code ec;
-    std::filesystem::remove(mFsPath, ec);
-}
-
-const std::string &TestStructuredLogFile::GetFilePath() const
-{
-    return mFilePath;
-}
-
-std::size_t TestStructuredLogFile::RecordCount() const
-{
-    return mRecordCount;
-}
-
-const std::vector<test_common::LogRecord> &TestStructuredLogFile::Records() const
-{
-    return mRecords;
-}
-
-TestLogConfiguration::TestLogConfiguration(std::string filePath)
-    : mFilePath(ResolveScratchPath(std::move(filePath))), mFsPath(mFilePath)
-{
-    const std::ofstream file(mFsPath);
-    ThrowIfNotOpen(file.is_open());
-}
-
-TestLogConfiguration::~TestLogConfiguration() noexcept
-{
-    std::error_code ec;
-    std::filesystem::remove(mFsPath, ec);
-}
-
-const std::string &TestLogConfiguration::GetFilePath() const
-{
-    return mFilePath;
-}
-
-void TestLogConfiguration::Write(const LogConfiguration &configuration) const
-{
-    std::ofstream file(mFsPath);
-    ThrowIfNotOpen(file.is_open());
-    file << loglib::SerializeConfiguration(configuration, loglib::SaveScope::Full);
-}
-
-const std::string &TestLogFile::GetFilePath() const
-{
-    return mFilePath;
-}
-
-TestLogFile::TestLogFile(std::string filePath)
-    : mFilePath(ResolveScratchPath(std::move(filePath))), mFsPath(mFilePath)
-{
-    const std::ofstream file(mFsPath, std::ios::binary);
-    ThrowIfNotOpen(file.is_open());
-}
-
-void TestLogFile::Write(const std::string &content) const
-{
-    std::ofstream file(mFsPath, std::ios::binary);
-    ThrowIfNotOpen(file.is_open());
-    file << content;
-}
-
-TestLogFile::~TestLogFile() noexcept
-{
-    std::error_code ec;
-    std::filesystem::remove(mFsPath, ec);
-}
 
 std::vector<std::uint64_t> LineEndOffsets(std::string_view text)
 {
@@ -247,55 +79,82 @@ std::unique_ptr<loglib::FileLineSource> MemorySource(std::string text, std::stri
     return loglib::FileLineSource::FromBytes(std::move(text), std::filesystem::path(displayName));
 }
 
-std::unique_ptr<loglib::FileLineSource> TestLogFile::CreateFileLineSource() const
+std::unique_ptr<loglib::FileLineSource> IndexedMemorySource(std::string text, std::string_view displayName)
 {
-    // Binary stream so the bytes match the mapping on every platform (no CRLF translation).
-    std::ifstream file(mFsPath, std::ios::binary);
-    const std::string content{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    auto source = MemorySource(text, displayName);
+    source->AppendLineOffsets(LineEndOffsets(text));
+    return source;
+}
 
-    auto source = std::make_unique<loglib::FileLineSource>(mFsPath);
+std::unique_ptr<loglib::FileLineSource> IndexedFileSource(const std::filesystem::path &path)
+{
+    const std::string content = test_common::ReadFile(path);
+    auto source = std::make_unique<loglib::FileLineSource>(path);
     source->AppendLineOffsets(LineEndOffsets(content));
     return source;
 }
 
-std::unique_ptr<loglib::FileLineSource> MemoryLogFile::OpenSource() const
-{
-    return MemorySource(mText, mDisplayName);
-}
-
-std::unique_ptr<loglib::FileLineSource> MemoryLogFile::CreateFileLineSource() const
-{
-    auto source = MemorySource(mText, mDisplayName);
-    source->AppendLineOffsets(LineEndOffsets(mText));
-    return source;
-}
-
-std::unique_ptr<loglib::FileLineSource> MemoryStructuredLog::OpenSource() const
-{
-    return MemorySource(mText, mDisplayName);
-}
-
-MemoryStructuredLog::MemoryStructuredLog(
-    std::vector<test_common::LogRecord> records,
+std::string SerializeRecords(
+    const std::vector<test_common::LogRecord> &records,
     const test_common::LogFormat &format,
-    const test_common::RecordSchema &schema,
-    std::string displayName
+    const test_common::RecordSchema &schema
 )
-    : mDisplayName(displayName.empty() ? "test" + std::string(format.suggestedExtension) : std::move(displayName)),
-      mRecords(std::move(records))
 {
+    std::string text;
     const std::string header = format.writeHeader(schema);
     if (!header.empty())
     {
-        mText += header;
-        mText += '\n';
+        text += header;
+        text += '\n';
     }
-    for (const auto &record : mRecords)
+    for (const auto &record : records)
     {
         const std::string line = format.writeLine(record);
         assert((line.empty() || line.back() != '\n') && "LogFormat::writeLine must not include trailing newline");
-        mText += line;
-        mText += '\n';
+        text += line;
+        text += '\n';
+    }
+    return text;
+}
+
+GeneratedLogFile::GeneratedLogFile(
+    std::string_view fileName,
+    StreamedRecords records,
+    const test_common::LogFormat &format,
+    const test_common::RecordSchema &schema
+)
+    : mDirectory("generated"), mPath(mDirectory.Path() / fileName), mRecordCount(records.count)
+{
+    std::ofstream file = OpenStructuredFile(mPath, format, schema);
+    std::mt19937 rng(records.seed);
+    for (std::size_t i = 0; i < records.count; ++i)
+    {
+        const test_common::LogRecord record = test_common::GenerateRandomLogRecord(rng, i, records.timestamps);
+        const std::string line = format.writeLine(record);
+        // A trailing newline from writeLine would write a blank line after each record, which every parser skips.
+        assert((line.empty() || line.back() != '\n') && "LogFormat::writeLine must not include trailing newline");
+        file << line << '\n';
+    }
+    if (!file.good())
+    {
+        throw std::runtime_error("Failed to write the generated log file: " + mPath.string());
+    }
+}
+
+GeneratedLogFile::GeneratedLogFile(
+    std::string_view fileName,
+    const std::vector<test_common::LogRecord> &records,
+    const test_common::LogFormat &format,
+    const test_common::RecordSchema &schema
+)
+    : mDirectory("generated"), mPath(mDirectory.Path() / fileName), mRecordCount(records.size())
+{
+    std::ofstream file(mPath, std::ios::binary | std::ios::trunc);
+    ThrowIfNotOpen(file.is_open());
+    file << SerializeRecords(records, format, schema);
+    if (!file.good())
+    {
+        throw std::runtime_error("Failed to write the generated log file: " + mPath.string());
     }
 }
 

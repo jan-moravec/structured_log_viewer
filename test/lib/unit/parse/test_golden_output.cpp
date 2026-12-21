@@ -10,6 +10,8 @@
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
+#include <test_common/temp_dir.hpp>
+
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
@@ -61,13 +63,6 @@ std::string Repeat(int count, const std::function<std::string(int)> &block)
         text += block(i);
     }
     return text;
-}
-
-std::string ReadFile(const std::filesystem::path &path)
-{
-    std::ostringstream text;
-    text << std::ifstream(path, std::ios::binary).rdbuf();
-    return text.str();
 }
 
 /** The errors section of a dump, which is the text from its heading to the heading of the offsets. */
@@ -394,7 +389,9 @@ void AddFuzzCorpusCases(std::vector<GoldenCase> &cases)
         int index = 0;
         for (const auto &path : files)
         {
-            cases.emplace_back(std::format("fuzz_{}_{}", corpus.folder, index++), corpus.format, ReadFile(path));
+            cases.emplace_back(
+                std::format("fuzz_{}_{}", corpus.folder, index++), corpus.format, test_common::ReadFile(path)
+            );
         }
     }
 }
@@ -447,7 +444,7 @@ void CompareWithGolden(
     }
     INFO(description << " " << path.string());
     REQUIRE(std::filesystem::exists(path));
-    CHECK(WithoutCarriageReturns(ReadFile(path)) == actual);
+    CHECK(WithoutCarriageReturns(test_common::ReadFile(path)) == actual);
 }
 
 } // namespace

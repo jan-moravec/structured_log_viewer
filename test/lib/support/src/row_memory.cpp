@@ -48,18 +48,17 @@ RowMemory MeasureRowMemory(const loglib::LogTable &table)
 GeneratedJsonTable LoadGeneratedJsonTable(std::size_t rows, const std::string &fileName)
 {
     GeneratedJsonTable result;
-    result.file = std::make_unique<TestStructuredLogFile>(
+    result.file = std::make_unique<GeneratedLogFile>(
+        fileName,
         StreamedRecords{
             .count = rows,
             .seed = LARGE_FIXTURE_SEED,
             .timestamps = DeterministicBenchmarkTimestamps(),
         },
-        test_common::JsonLines(),
-        test_common::RecordSchema{},
-        fileName
+        test_common::JsonLines()
     );
     InitializeTimezoneData();
-    result.loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(result.file->GetFilePath()));
+    result.loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(result.file->Path()));
     if (!result.loaded->errors.empty() || result.loaded->table.RowCount() != rows)
     {
         throw std::runtime_error("the generated JSON file did not load");

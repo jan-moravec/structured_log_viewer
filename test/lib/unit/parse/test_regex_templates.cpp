@@ -35,7 +35,7 @@ namespace
 
 /// Slugify @p name into something safe to use as a file basename:
 /// the built-in template names contain `/` and other punctuation
-/// that would be interpreted as path separators by `TestLogFile`.
+/// that would be interpreted as path separators in a file name.
 std::string SlugifyName(std::string_view name)
 {
     std::string slug{name};
@@ -57,11 +57,10 @@ ParseResult ParseLinesWith(std::string_view pattern, std::span<const std::string
         content.append(line);
         content.push_back('\n');
     }
-    const MemoryLogFile file{std::string(filePath)};
-    file.Write(content);
+    std::string fileText = content;
 
     const loglib::FormatSpec format = RegexSpec({.pattern = std::string(pattern)});
-    return ParseSource(format, file.OpenSource());
+    return ParseSource(format, MemorySource(fileText));
 }
 
 /// The template that detection picks for the head of @p file, or nullopt.
@@ -124,26 +123,28 @@ TEST_CASE("Detect identifies syslog samples", "[regex_templates]")
     // Cross-template check: syslog samples aren't misidentified
     // as one of the other formats. The probe scans templates in
     // registry order and the first hit wins.
-    const TestLogFile file{"regex_templates_detect.log"};
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_templates_detect.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Jun 27 01:47:20 host-b configd[17]: network changed\n"
     );
-    const auto detected = DetectTemplate(file.GetFilePath());
+    const auto detected = DetectTemplate(filePath);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 }
 
 TEST_CASE("Detect identifies Apache CLF samples", "[regex_templates]")
 {
-    const TestLogFile file{"regex_templates_detect_clf.log"};
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_templates_detect_clf.log",
         R"(127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] "GET /apache_pb.gif HTTP/1.0" 200 2326)"
         "\n"
         R"(10.1.10.51 - - [23/Dec/2014:21:20:35 +0000] "POST /api/1/rest/foo HTTP/1.1" 200 -)"
         "\n"
     );
-    const auto detected = DetectTemplate(file.GetFilePath());
+    const auto detected = DetectTemplate(filePath);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Apache/nginx Common Log Format");
 }
@@ -305,12 +306,13 @@ TEST_CASE("autoDetect=false templates are excluded from the probe", "[regex_temp
     };
     const RegexTemplateCatalog catalog = CatalogWith({hiddenCatchAll});
 
-    const TestLogFile file{"regex_templates_autodetect_off.log"};
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_templates_autodetect_off.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Jun 27 01:47:20 host-b configd[17]: network changed\n"
     );
-    const auto detected = DetectTemplate(file.GetFilePath(), catalog);
+    const auto detected = DetectTemplate(filePath, catalog);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 }
@@ -331,12 +333,13 @@ TEST_CASE("User-registered templates with autoDetect=true participate in the pro
     };
     const RegexTemplateCatalog catalog = CatalogWith({userTemplate});
 
-    const TestLogFile file{"regex_templates_user_priority.log"};
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_templates_user_priority.log",
         "FOO 1 hello\n"
         "FOO 2 world\n"
     );
-    const auto detected = DetectTemplate(file.GetFilePath(), catalog);
+    const auto detected = DetectTemplate(filePath, catalog);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "User priority test");
 }
@@ -420,12 +423,13 @@ TEST_CASE("Built-ins probe before user templates regardless of priority", "[rege
     };
     const RegexTemplateCatalog catalog = CatalogWith({userCatchAll});
 
-    const TestLogFile file{"regex_templates_builtins_first.log"};
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_templates_builtins_first.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Jun 27 01:47:20 host-b configd[17]: network changed\n"
     );
-    const auto detected = DetectTemplate(file.GetFilePath(), catalog);
+    const auto detected = DetectTemplate(filePath, catalog);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 }
@@ -453,12 +457,13 @@ TEST_CASE("Unanchored user templates cannot substring-match the probe", "[regex_
     // Fixture lines mention "USER 42" mid-line so an unanchored
     // probe would match. The anchored probe must refuse and let
     // syslog claim the file.
-    const TestLogFile file{"regex_templates_unanchored_user.log"};
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_templates_unanchored_user.log",
         "Apr 28 04:02:03 host-a systemd: connect USER 42 ok\n"
         "Jun 27 01:47:20 host-b configd[17]: reload USER 42 done\n"
     );
-    const auto detected = DetectTemplate(file.GetFilePath(), catalog);
+    const auto detected = DetectTemplate(filePath, catalog);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 }
@@ -493,13 +498,11 @@ TEST_CASE("Java template captures logger separately from message for colon-fused
     REQUIRE_FALSE(javaPattern.empty());
     const loglib::FormatSpec format = RegexSpec({.pattern = javaPattern});
 
-    const MemoryLogFile file{"regex_templates_java_colon_fused.log"};
-    file.Write(
+    std::string fileText =
         "2024-04-28 04:02:05.789 ERROR [pool-1-thread-3] com.example.Worker$Inner: Task failed after 3 retries\n"
-        "2024-04-28 04:02:06.123 INFO  [main] com.example.App - Application starting\n"
-    );
+        "2024-04-28 04:02:06.123 INFO  [main] com.example.App - Application starting\n";
 
-    const ParseResult result = ParseSource(format, file.OpenSource());
+    const ParseResult result = ParseSource(format, MemorySource(fileText));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
@@ -531,13 +534,11 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     REQUIRE(tmpl != nullptr);
     const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
-    const MemoryLogFile file{"regex_templates_apache_error_module_level.log"};
-    file.Write(
+    std::string fileText =
         "[Sun Mar 01 00:00:00.017 2026] [authz_core:error] [pid 29982] [client 198.51.100.9:43994] AH01630: denied\n"
-        "[Wed Oct 11 14:32:52 2000] [error] [client 127.0.0.1] File does not exist: /var/www/html/foo\n"
-    );
+        "[Wed Oct 11 14:32:52 2000] [error] [client 127.0.0.1] File does not exist: /var/www/html/foo\n";
 
-    const ParseResult result = ParseSource(format, file.OpenSource());
+    const ParseResult result = ParseSource(format, MemorySource(fileText));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
@@ -570,15 +571,14 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         REQUIRE(tmpl != nullptr);
         const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
-        const MemoryLogFile file{"regex_templates_apache_dash_bytes.log"};
         const std::string tail = name.contains("Combined") ? R"( "-" "curl/8.5.0")" : "";
         std::string content = R"(10.0.0.1 - - [11/Feb/2013:06:43:36 +0000] "GET /a HTTP/1.1" 200 5778)";
         content.append(tail).append("\n");
         content.append(R"(10.0.0.1 - - [11/Feb/2013:06:43:37 +0000] "HEAD /a HTTP/1.1" 304 -)");
         content.append(tail).append("\n");
-        file.Write(content);
+        std::string fileText = content;
 
-        const ParseResult result = ParseSource(format, file.OpenSource());
+        const ParseResult result = ParseSource(format, MemorySource(fileText));
         REQUIRE(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 2);
         CHECK_FALSE(
@@ -640,11 +640,10 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
     content.append(tc.nextHeader);
     content.push_back('\n');
 
-    const MemoryLogFile file{"regex_templates_multiline_" + SlugifyName(tc.templateName) + ".log"};
-    file.Write(content);
+    std::string fileText = content;
 
     const loglib::FormatSpec format = RegexSpec(t.regex, t.continuation);
-    const ParseResult result = ParseSource(format, file.OpenSource());
+    const ParseResult result = ParseSource(format, MemorySource(fileText));
 
     for (const auto &e : result.errors)
     {

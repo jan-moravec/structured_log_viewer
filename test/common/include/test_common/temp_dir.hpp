@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -80,5 +81,16 @@ public:
 private:
     std::filesystem::path mPath;
 };
+
+/** @brief Reads a whole file in binary mode. Throws std::runtime_error when it cannot be opened. */
+[[nodiscard]] inline std::string ReadFile(const std::filesystem::path &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open())
+    {
+        throw std::runtime_error("ReadFile: could not open " + path.string());
+    }
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
 
 } // namespace test_common

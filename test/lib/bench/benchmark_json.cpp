@@ -118,7 +118,7 @@ const std::array<std::string, 5> LOOKUP_KEYS = {"timestamp", "level", "message",
 // A parsed small file that the lookup benchmarks read.
 struct ParsedInput
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     ParseResult result;
     std::array<KeyId, 5> keyIds{};
     KeyId levelKey = INVALID_KEY_ID;
@@ -127,10 +127,9 @@ struct ParsedInput
 std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileName)
 {
     auto input = std::make_unique<ParsedInput>();
-    input->file = std::make_unique<TestStructuredLogFile>(
-        GenerateRandomLogRecords(records), test_common::JsonLines(), test_common::RecordSchema{}, fileName
-    );
-    input->result = ParseFile(JsonSpec(), input->file->GetFilePath());
+    input->file =
+        std::make_unique<GeneratedLogFile>(fileName, GenerateRandomLogRecords(records), test_common::JsonLines());
+    input->result = ParseFile(JsonSpec(), input->file->Path());
     if (!input->result.errors.empty() || input->result.data.Lines().size() != input->file->RecordCount())
     {
         throw std::runtime_error("the JSON fixture did not parse");
@@ -208,18 +207,18 @@ struct LatencySink : ParseSink
 
 struct CancellationInput
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
 };
 
 struct SyncInput
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::size_t bytes = 0;
 };
 
 struct EnumInput
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::shared_ptr<const LogConfiguration> configuration;
 };
 
@@ -428,11 +427,8 @@ void RegisterEnumBenchmark()
 {
     const auto input = MakeLazy<EnumInput>([] {
         auto created = std::make_unique<EnumInput>();
-        created->file = std::make_unique<TestStructuredLogFile>(
-            GenerateRandomLogRecords(20'000),
-            test_common::JsonLines(),
-            test_common::RecordSchema{},
-            "bench_json_enum.jsonl"
+        created->file = std::make_unique<GeneratedLogFile>(
+            "bench_json_enum.jsonl", GenerateRandomLogRecords(20'000), test_common::JsonLines()
         );
         InitializeTimezoneData();
         created->configuration = MakeTimestampConfiguration();
@@ -447,7 +443,7 @@ void RegisterEnumBenchmark()
             run.table = std::make_unique<loglib::LogTable>(ColumnLayout(fixture.configuration->columns));
             run.table->SetTimeSettings({.displayZone = TestTimeZone(), .sourceTime = {.zone = TestTimeZone()}});
 
-            auto sourceForTable = std::make_unique<FileLineSource>(fixture.file->GetFilePath());
+            auto sourceForTable = std::make_unique<FileLineSource>(fixture.file->Path());
             FileLineSource *parseSource = sourceForTable.get();
             run.table->AddSource(std::move(sourceForTable));
 
@@ -499,13 +495,10 @@ void RegisterSyncBenchmark()
 {
     const auto input = MakeLazy<SyncInput>([] {
         auto created = std::make_unique<SyncInput>();
-        created->file = std::make_unique<TestStructuredLogFile>(
-            GenerateRandomLogRecords(SMALL_FILE_RECORDS),
-            test_common::JsonLines(),
-            test_common::RecordSchema{},
-            "bench_json_sync.jsonl"
+        created->file = std::make_unique<GeneratedLogFile>(
+            "bench_json_sync.jsonl", GenerateRandomLogRecords(SMALL_FILE_RECORDS), test_common::JsonLines()
         );
-        created->bytes = std::filesystem::file_size(created->file->GetFilePath());
+        created->bytes = std::filesystem::file_size(created->file->Path());
         return created;
     });
     RegisterSmall("Parse 10'000 JSON log entries (sync)", [input](benchmark::State &state) {
@@ -515,7 +508,7 @@ void RegisterSyncBenchmark()
         std::size_t errors = 0;
         for (const auto _ : state)
         {
-            ParseResult result = ParseFile(format, fixture.file->GetFilePath());
+            ParseResult result = ParseFile(format, fixture.file->Path());
             lines = result.data.Lines().size();
             errors = result.errors.size();
             benchmark::DoNotOptimize(result);
@@ -541,15 +534,14 @@ void RegisterCancellationBenchmark()
         "Cancellation latency over 20 runs (us)",
         [] {
             auto input = std::make_unique<CancellationInput>();
-            input->file = std::make_unique<TestStructuredLogFile>(
+            input->file = std::make_unique<GeneratedLogFile>(
+                "bench_json_cancel.jsonl",
                 StreamedRecords{
                     .count = 1'000'000,
                     .seed = LARGE_FIXTURE_SEED,
                     .timestamps = DeterministicBenchmarkTimestamps(),
                 },
-                test_common::JsonLines(),
-                test_common::RecordSchema{},
-                "bench_json_cancel.jsonl"
+                test_common::JsonLines()
             );
             return input;
         },
@@ -557,7 +549,7 @@ void RegisterCancellationBenchmark()
             const loglib::FormatSpec format = JsonSpec();
             // Returns the gap in seconds, or a negative number when the parse was not cancelled.
             const auto cancelOnce = [&] {
-                FileLineSource source(input.file->GetFilePath());
+                FileLineSource source(input.file->Path());
                 LatencySink sink;
                 ParserOptions opts;
                 opts.stopToken = sink.stop.GetToken();
@@ -605,7 +597,8 @@ void RegisterJsonBenchmarks()
             TierName("Stream " + CountText(tier.rows) + " JSON log entries to LogTable", tier),
             [rows = tier.rows] {
                 return StreamingFixture{
-                    .logFile = std::make_unique<TestStructuredLogFile>(
+                    .logFile = std::make_unique<GeneratedLogFile>(
+                        "test.jsonl",
                         StreamedRecords{
                             .count = rows,
                             .seed = LARGE_FIXTURE_SEED,
@@ -629,7 +622,8 @@ void RegisterJsonBenchmarks()
         "Stream 200'000 wide JSON log entries to LogTable",
         [] {
             return StreamingFixture{
-                .logFile = std::make_unique<TestStructuredLogFile>(
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.jsonl",
                     GenerateWideLogRecords(
                         200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
                     ),
@@ -648,8 +642,8 @@ void RegisterJsonBenchmarks()
         "Stream 200'000 nested JSON log entries to LogTable",
         [] {
             return StreamingFixture{
-                .logFile = std::make_unique<TestStructuredLogFile>(
-                    GenerateNestedLogRecords(200'000), test_common::JsonLines()
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.jsonl", GenerateNestedLogRecords(200'000), test_common::JsonLines()
                 ),
                 .parser = JsonStream,
             };
@@ -662,7 +656,8 @@ void RegisterJsonBenchmarks()
         "Stream 1'000'000 JSON log entries with a broken line every 100 lines to LogTable",
         [] {
             return StreamingFixture{
-                .logFile = std::make_unique<TestStructuredLogFile>(
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.jsonl",
                     StreamedRecords{
                         .count = FULL_TIER.rows,
                         .seed = LARGE_FIXTURE_SEED,

@@ -48,14 +48,15 @@ std::optional<RegexTemplate> DetectTemplate(const std::filesystem::path &file)
 
 TEST_CASE("Regex format: detection finds a built-in template for two syslog lines", "[regex_parser]")
 {
-    const TestLogFile file("regex_isvalid.log");
+    const test_common::TempDir fileDir("file");
     // Two syslog lines: enough to trip PROBE_MIN_MATCHES = 2 and identify Syslog (RFC3164).
-    file.Write(
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_isvalid.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Jun 27 01:47:20 host-b configd[17]: network changed\n"
     );
 
-    const auto detected = DetectTemplate(file.GetFilePath());
+    const auto detected = DetectTemplate(filePath);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 }
@@ -63,24 +64,26 @@ TEST_CASE("Regex format: detection finds a built-in template for two syslog line
 TEST_CASE("Regex format: detection rejects single-line files", "[regex_parser]")
 {
     // One matched line is too brittle for auto-detect; the probe requires at least two non-blank lines.
-    const TestLogFile file("regex_oneline.log");
-    file.Write("Apr 28 04:02:03 host-a systemd: System starting\n");
-    CHECK_FALSE(DetectTemplate(file.GetFilePath()).has_value());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath =
+        fileDir.Write("regex_oneline.log", "Apr 28 04:02:03 host-a systemd: System starting\n");
+    CHECK_FALSE(DetectTemplate(filePath).has_value());
 }
 
 TEST_CASE("Detection does not claim JSON files as regex", "[regex_parser]")
 {
     // Auto-detect precedence: a file another probe claims must not also be claimed by Regex. JSON is the broadest
     // non-regex shape.
-    const TestLogFile file("regex_rejects_json.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_rejects_json.log",
         R"({"level":"info","msg":"hello"})"
         "\n"
         R"({"level":"warn","msg":"world"})"
         "\n"
     );
-    CHECK_FALSE(DetectTemplate(file.GetFilePath()).has_value());
-    const auto format = DetectFormat(ReadProbeHead(file.GetFilePath()));
+    CHECK_FALSE(DetectTemplate(filePath).has_value());
+    const auto format = DetectFormat(ReadProbeHead(filePath));
     REQUIRE(format.has_value());
     CHECK(format->format == loglib::LogFormat::Json);
 }
@@ -252,13 +255,14 @@ TEST_CASE("Regex format: auto-detect through ParseFile picks the matched templat
     // End-to-end: `loglib_test::ParseFile(path)` runs the full auto-
     // detect loop, including the Regex special case. Two syslog-
     // shaped lines with no header.
-    const TestLogFile file("regex_e2e.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_e2e.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Apr 28 04:02:04 host-b CRON[1234]: (root) CMD (test)\n"
     );
 
-    auto result = ParseFile(file.GetFilePath());
+    auto result = ParseFile(filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     // Columns from the syslog template.
@@ -289,15 +293,16 @@ TEST_CASE("Regex format: does not steal JSON / CSV files", "[regex_parser]")
     // Regex. A two-line JSON file must come out as JSON — Regex
     // is the *last* fallback, so we'd see syslog-style columns
     // if the order ever drifted.
-    const TestLogFile file("regex_precedence.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_precedence.log",
         R"({"level":"info","msg":"hello"})"
         "\n"
         R"({"level":"warn","msg":"world"})"
         "\n"
     );
 
-    auto result = ParseFile(file.GetFilePath());
+    auto result = ParseFile(filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     // If Regex had won, there'd be no `level` JSON column.
@@ -330,18 +335,19 @@ TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM", "[regex_pars
     // auto-detect and parse silently refuse the file. After the
     // fix detection claims the file *and* the first
     // line emits a row (not a `did not match` error).
-    const TestLogFile file("regex_bom.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_bom.log",
         "\xEF\xBB\xBF"
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Apr 28 04:02:04 host-a systemd: another line\n"
     );
 
-    const auto detected = DetectTemplate(file.GetFilePath());
+    const auto detected = DetectTemplate(filePath);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 
-    auto result = ParseFile(file.GetFilePath());
+    auto result = ParseFile(filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
@@ -836,16 +842,13 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 32; // Force a cross-batch continuation.
 
-    const MemoryLogFile file("regex_static_crossbatch.log");
-    file.Write(
-        "error boom\n"
-        "\tat com.example.Foo.bar(Foo.java:42)\n"
-        "\tat com.example.Baz.qux(Baz.java:7)\n"
-        "\tat com.example.Wibble.wobble(Wibble.java:99)\n"
-        "info recovered\n"
-    );
+    std::string fileText = "error boom\n"
+                           "\tat com.example.Foo.bar(Foo.java:42)\n"
+                           "\tat com.example.Baz.qux(Baz.java:7)\n"
+                           "\tat com.example.Wibble.wobble(Wibble.java:99)\n"
+                           "info recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -909,15 +912,12 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 16;
 
-    const MemoryLogFile file("regex_static_crossbatch_blank.log");
-    file.Write(
-        "error boom\n"
-        "\n"
-        "\tat com.example.Foo.bar(Foo.java:42)\n"
-        "info recovered\n"
-    );
+    std::string fileText = "error boom\n"
+                           "\n"
+                           "\tat com.example.Foo.bar(Foo.java:42)\n"
+                           "info recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -974,14 +974,11 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 16;
 
-    const MemoryLogFile file("regex_static_crossbatch_blank_no_cont.log");
-    file.Write(
-        "error boom\n"
-        "\n"
-        "info recovered\n"
-    );
+    std::string fileText = "error boom\n"
+                           "\n"
+                           "info recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -1200,17 +1197,14 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24;
 
-    const MemoryLogFile file("regex_header_anchor_crossbatch.log");
-    file.Write(
-        "2026-01-01 ERROR boom\n"
-        "Traceback (most recent call last):\n"
-        "  File \"a.py\", line 7\n"
-        "During handling of the above exception, another exception occurred:\n"
-        "  File \"b.py\", line 9\n"
-        "2026-01-02 INFO recovered\n"
-    );
+    std::string fileText = "2026-01-01 ERROR boom\n"
+                           "Traceback (most recent call last):\n"
+                           "  File \"a.py\", line 7\n"
+                           "During handling of the above exception, another exception occurred:\n"
+                           "  File \"b.py\", line 9\n"
+                           "2026-01-02 INFO recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -1296,10 +1290,9 @@ TEST_CASE(
         .description = "",
     };
 
-    const MemoryLogFile file("regex_header_anchor_bad_static.log");
-    file.Write("2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n");
+    std::string fileText = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
     loglib_test::BufferingSink sink(std::move(source));
 
@@ -1389,7 +1382,7 @@ TEST_CASE("Regex format: handles empty file cleanly", "[regex_parser]")
     // regex path — a future refactor that let empty files reach
     // the regex format::Parse` would crash on the mmap
     // sizing rather than surface a clean error.
-    const TestLogFile file("regex_empty.log");
-    file.Write("");
-    CHECK_THROWS_AS(ParseFile(file.GetFilePath()), std::runtime_error);
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("regex_empty.log", "");
+    CHECK_THROWS_AS(ParseFile(filePath), std::runtime_error);
 }

@@ -320,24 +320,23 @@ using CompressFn = void (*)(const std::filesystem::path &, const std::filesystem
 // The plain JSONL file, written on first use and kept for the other benchmarks of this file.
 struct PlainFixture
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::size_t bytes = 0;
 };
 
 std::unique_ptr<PlainFixture> MakePlainFixture()
 {
     auto fixture = std::make_unique<PlainFixture>();
-    fixture->file = std::make_unique<TestStructuredLogFile>(
+    fixture->file = std::make_unique<GeneratedLogFile>(
+        "decompression_fixture.jsonl",
         StreamedRecords{
             .count = BENCH_LINE_COUNT,
             .seed = LARGE_FIXTURE_SEED,
             .timestamps = DeterministicBenchmarkTimestamps(),
         },
-        test_common::JsonLines(),
-        test_common::RecordSchema{},
-        BenchScratchPath(".jsonl")
+        test_common::JsonLines()
     );
-    fixture->bytes = std::filesystem::file_size(fixture->file->GetFilePath());
+    fixture->bytes = std::filesystem::file_size(fixture->file->Path());
     return fixture;
 }
 
@@ -374,7 +373,7 @@ void RegisterCodec(
             const PlainFixture &source = plain->Get();
             fixture->compressed = BenchScratchPath(suffix);
             fixture->scrub = std::make_unique<FileScrubGuard>(fixture->compressed);
-            compress(source.file->GetFilePath(), fixture->compressed);
+            compress(source.file->Path(), fixture->compressed);
             fixture->compressedBytes = std::filesystem::file_size(fixture->compressed);
             return fixture;
         },
@@ -421,11 +420,10 @@ void RegisterDecompressionBenchmarks()
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
             const loglib::FormatSpec format = JsonSpec();
-            std::size_t lines =
-                first ? ParseFile(format, fixture.file->GetFilePath()).data.Lines().size() : BENCH_LINE_COUNT;
+            std::size_t lines = first ? ParseFile(format, fixture.file->Path()).data.Lines().size() : BENCH_LINE_COUNT;
             for (const auto _ : state)
             {
-                lines = ParseFile(format, fixture.file->GetFilePath()).data.Lines().size();
+                lines = ParseFile(format, fixture.file->Path()).data.Lines().size();
             }
             if (lines != BENCH_LINE_COUNT)
             {
@@ -444,10 +442,10 @@ void RegisterDecompressionBenchmarks()
         [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
-            std::size_t rows = first ? LoadFile(fixture.file->GetFilePath()).table.RowCount() : BENCH_LINE_COUNT;
+            std::size_t rows = first ? LoadFile(fixture.file->Path()).table.RowCount() : BENCH_LINE_COUNT;
             for (const auto _ : state)
             {
-                const LoadResult loaded = LoadFile(fixture.file->GetFilePath());
+                const LoadResult loaded = LoadFile(fixture.file->Path());
                 rows = loaded.table.RowCount();
             }
             if (rows != BENCH_LINE_COUNT)

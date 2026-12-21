@@ -63,7 +63,8 @@ void RegisterCsvBenchmarks()
                 const test_common::TimestampPolicy timestamps = DeterministicBenchmarkTimestamps();
                 const test_common::RecordSchema schema = SampleStreamingSchema(LARGE_FIXTURE_SEED, timestamps);
                 return StreamingFixture{
-                    .logFile = std::make_unique<TestStructuredLogFile>(
+                    .logFile = std::make_unique<GeneratedLogFile>(
+                        "test.csv",
                         StreamedRecords{.count = rows, .seed = LARGE_FIXTURE_SEED, .timestamps = timestamps},
                         test_common::Csv(schema),
                         schema
@@ -83,7 +84,8 @@ void RegisterCsvBenchmarks()
             const test_common::TimestampPolicy timestamps = DeterministicBenchmarkTimestamps();
             const test_common::RecordSchema schema = SampleStreamingSchema(LARGE_FIXTURE_SEED, timestamps);
             return StreamingFixture{
-                .logFile = std::make_unique<TestStructuredLogFile>(
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.csv",
                     StreamedRecords{.count = FULL_TIER.rows, .seed = LARGE_FIXTURE_SEED, .timestamps = timestamps},
                     test_common::Csv(schema),
                     schema
@@ -108,8 +110,9 @@ void RegisterCsvBenchmarks()
             );
             const test_common::RecordSchema schema = test_common::DeriveSchemaFromRecord(records.front());
             return StreamingFixture{
-                .logFile =
-                    std::make_unique<TestStructuredLogFile>(std::move(records), test_common::Csv(schema), schema),
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.csv", std::move(records), test_common::Csv(schema), schema
+                ),
                 .parser = CsvStream,
             };
         },

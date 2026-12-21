@@ -296,14 +296,6 @@ loglib::LogTable BuildFixtureTable(std::vector<std::string> rawLines, std::size_
     return loglib_test::TableFromData(std::move(data), std::move(manager));
 }
 
-std::string ReadFile(const std::filesystem::path &path)
-{
-    const std::ifstream file(path, std::ios::binary);
-    std::stringstream ss;
-    ss << file.rdbuf();
-    return ss.str();
-}
-
 std::vector<std::string> SplitNonEmptyLines(std::string_view text)
 {
     std::vector<std::string> lines;
@@ -1056,7 +1048,7 @@ TEST_CASE("exports: FileSink atomically renames the temp file on Finish", "[expo
     }
     REQUIRE(std::filesystem::exists(destination));
     REQUIRE_FALSE(HasTempSiblings(destination));
-    REQUIRE(ReadFile(destination) == std::string("hello world\n"));
+    REQUIRE(test_common::ReadFile(destination) == std::string("hello world\n"));
 }
 
 TEST_CASE("exports: ExportRows rejects a format value outside the enum", "[exports]")

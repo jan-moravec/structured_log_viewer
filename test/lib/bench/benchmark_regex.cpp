@@ -57,15 +57,14 @@ StreamingFixture MakeTemplateFixture(
     const RegexSettings settings = tmpl->regex;
     const ContinuationMode continuation = tmpl->continuation;
     return StreamingFixture{
-        .logFile = std::make_unique<TestStructuredLogFile>(
+        .logFile = std::make_unique<GeneratedLogFile>(
+            fileName,
             StreamedRecords{
                 .count = REGEX_BENCH_LINES,
                 .seed = LARGE_FIXTURE_SEED,
                 .timestamps = DeterministicBenchmarkTimestamps(),
             },
-            factory(),
-            test_common::RecordSchema{},
-            fileName
+            factory()
         ),
         .parser = [settings, continuation](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
             ParseFile(source, RegexSpec(settings, continuation), sink, options);
@@ -208,15 +207,14 @@ StreamingFixture MakePythonTracebackFixture(
     const auto guard = std::make_shared<TracebackTemplateHolder>(name, headerAnchor);
     const RegexTemplate &extra = guard->Template();
     return StreamingFixture{
-        .logFile = std::make_unique<TestStructuredLogFile>(
+        .logFile = std::make_unique<GeneratedLogFile>(
+            fileName,
             StreamedRecords{
                 .count = REGEX_BENCH_LINES,
                 .seed = LARGE_FIXTURE_SEED,
                 .timestamps = DeterministicBenchmarkTimestamps(),
             },
-            PythonTracebackFormat(/*everyN=*/10),
-            test_common::RecordSchema{},
-            fileName
+            PythonTracebackFormat(/*everyN=*/10)
         ),
         .parser = [guard, &extra](
                       FileLineSource &source, ParseSink &sink, const ParserOptions &options
@@ -271,15 +269,14 @@ void RegisterRegexBenchmarks()
     // The Apache combined rows through LoadFile with no configuration, and through the stream flow with every column
     // declared up front.
     RegisterLoadFile("LoadFile on 1'000'000 Apache/nginx Combined entries", [] {
-        return std::make_unique<TestStructuredLogFile>(
+        return std::make_unique<GeneratedLogFile>(
+            "bench_regex_apache_combined_load.log",
             StreamedRecords{
                 .count = REGEX_BENCH_LINES,
                 .seed = LARGE_FIXTURE_SEED,
                 .timestamps = DeterministicBenchmarkTimestamps(),
             },
-            test_common::ApacheCombinedFormat(),
-            test_common::RecordSchema{},
-            "bench_regex_apache_combined_load.log"
+            test_common::ApacheCombinedFormat()
         );
     });
     RegisterStreaming(
@@ -325,15 +322,14 @@ void RegisterRegexBenchmarks()
         const std::string pattern{tmpl->regex.pattern};
         const std::string headerAnchor{tmpl->regex.headerAnchor};
         return StreamingFixture{
-            .logFile = std::make_unique<TestStructuredLogFile>(
+            .logFile = std::make_unique<GeneratedLogFile>(
+                "bench_regex_java_multiline.log",
                 StreamedRecords{
                     .count = REGEX_BENCH_LINES,
                     .seed = LARGE_FIXTURE_SEED,
                     .timestamps = DeterministicBenchmarkTimestamps(),
                 },
-                MultilineIndentedFormat(test_common::JavaLogFormat(), /*everyN=*/10),
-                test_common::RecordSchema{},
-                "bench_regex_java_multiline.log"
+                MultilineIndentedFormat(test_common::JavaLogFormat(), /*everyN=*/10)
             ),
             .parser = [pattern, headerAnchor](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
                 ParseFile(

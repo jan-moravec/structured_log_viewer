@@ -67,7 +67,7 @@ struct RowMemory
  */
 struct GeneratedJsonTable
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::unique_ptr<loglib::LoadResult> loaded;
 };
 

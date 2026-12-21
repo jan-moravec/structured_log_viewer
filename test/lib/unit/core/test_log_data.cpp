@@ -21,8 +21,9 @@ TEST_CASE(
     "Constructor should correctly initialize LogData with a single source and provided lines and keys", "[log_data]"
 )
 {
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "");
+    auto source = IndexedFileSource(testLogFilePath);
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex testKeys;
@@ -35,7 +36,7 @@ TEST_CASE(
     LogData data(std::move(source), std::move(testLines), std::move(testKeys));
 
     REQUIRE(data.Sources().size() == 1);
-    REQUIRE(data.Sources()[0]->Path() == testLogFile.GetFilePath());
+    REQUIRE(data.Sources()[0]->Path() == testLogFilePath);
     REQUIRE(data.Sources()[0].get() == sourcePtr);
 
     REQUIRE(data.Lines().size() == 2);

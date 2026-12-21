@@ -47,13 +47,10 @@ LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair
 }
 
 LogTable BuildSingleColumnTable(
-    const TestLogFile &testFile,
-    const std::string &columnKey,
-    ColumnType type,
-    const std::vector<LogValue> &perRowValues
+    const std::string &columnKey, ColumnType type, const std::vector<LogValue> &perRowValues
 )
 {
-    auto source = testFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -178,11 +175,9 @@ void RequireCompareMatchesCompareRows(const LogTable &table, std::size_t rowCoun
 
 TEST_CASE("RowOrdering Compare and Permute match CompareRows / SortPermutationByColumn", "[row_ordering]")
 {
-    const TestLogFile fixture("row_ordering_integer.json");
-    fixture.Write("");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {int64_t{42}, std::monostate{}, int64_t{-1}, nan, int64_t{0}, int64_t{42}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
     const auto logRows = IotaRows(values.size());
 
     for (const SortDirection direction : {SortDirection::Ascending, SortDirection::Descending})
@@ -196,11 +191,9 @@ TEST_CASE("RowOrdering Compare and Permute match CompareRows / SortPermutationBy
 
 TEST_CASE("RowOrdering Floating NaN and monostate join the tail bucket", "[row_ordering][floating]")
 {
-    const TestLogFile fixture("row_ordering_floating.json");
-    fixture.Write("");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {1.5, nan, std::monostate{}, -2.0, 0.0};
-    const LogTable table = BuildSingleColumnTable(fixture, "x", ColumnType::Floating, values);
+    const LogTable table = BuildSingleColumnTable("x", ColumnType::Floating, values);
     const auto logRows = IotaRows(values.size());
     const RowOrdering ordering(table, 0, SortDirection::Ascending);
     RequireCompareMatchesCompareRows(table, values.size(), ordering);
@@ -212,10 +205,8 @@ TEST_CASE("RowOrdering Floating NaN and monostate join the tail bucket", "[row_o
 
 TEST_CASE("RowOrdering Boolean false < true and sinks non-bool to tail", "[row_ordering][boolean]")
 {
-    const TestLogFile fixture("row_ordering_bool.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {true, std::monostate{}, false, true, std::string("x")};
-    const LogTable table = BuildSingleColumnTable(fixture, "ok", ColumnType::Boolean, values);
+    const LogTable table = BuildSingleColumnTable("ok", ColumnType::Boolean, values);
     const auto logRows = IotaRows(values.size());
     const RowOrdering ordering(table, 0, SortDirection::Ascending);
     RequireCompareMatchesCompareRows(table, values.size(), ordering);
@@ -225,10 +216,8 @@ TEST_CASE("RowOrdering Boolean false < true and sinks non-bool to tail", "[row_o
 
 TEST_CASE("RowOrdering String missing slots are monostate tail", "[row_ordering][string]")
 {
-    const TestLogFile fixture("row_ordering_string.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {std::string("b"), std::monostate{}, std::string("a"), std::string("b")};
-    const LogTable table = BuildSingleColumnTable(fixture, "s", ColumnType::String, values);
+    const LogTable table = BuildSingleColumnTable("s", ColumnType::String, values);
     const auto logRows = IotaRows(values.size());
     const RowOrdering ordering(table, 0, SortDirection::Ascending);
     RequireCompareMatchesCompareRows(table, values.size(), ordering);
@@ -237,12 +226,10 @@ TEST_CASE("RowOrdering String missing slots are monostate tail", "[row_ordering]
 
 TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering][time]")
 {
-    const TestLogFile fixture("row_ordering_time.json");
-    fixture.Write("");
     const TimeStamp t0{std::chrono::microseconds(1)};
     const TimeStamp t1{std::chrono::microseconds(100)};
     const std::vector<LogValue> values = {t1, std::monostate{}, t0, t1};
-    const LogTable table = BuildSingleColumnTable(fixture, "ts", ColumnType::Time, values);
+    const LogTable table = BuildSingleColumnTable("ts", ColumnType::Time, values);
     const auto logRows = IotaRows(values.size());
     const RowOrdering ordering(table, 0, SortDirection::Ascending);
     RequireCompareMatchesCompareRows(table, values.size(), ordering);
@@ -251,9 +238,7 @@ TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering][
 
 TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ties", "[row_ordering][enum]")
 {
-    const TestLogFile fixture("row_ordering_enum.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back({
@@ -306,9 +291,7 @@ TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ti
 
 TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ordering][level]")
 {
-    const TestLogFile fixture("row_ordering_level.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -343,9 +326,7 @@ TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ord
 
 TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[row_ordering][mixed]")
 {
-    const TestLogFile fixture("row_ordering_mixed.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -392,10 +373,8 @@ TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[ro
 
 TEST_CASE("RowOrdering input-index tie-break is stable across direction", "[row_ordering][stable]")
 {
-    const TestLogFile fixture("row_ordering_stable.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {int64_t{1}, int64_t{1}, int64_t{1}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
     const std::vector<std::size_t> logRows = {2, 0, 1};
 
     for (const SortDirection direction : {SortDirection::Ascending, SortDirection::Descending})
@@ -410,8 +389,6 @@ TEST_CASE("RowOrdering input-index tie-break is stable across direction", "[row_
 
 TEST_CASE("RowOrdering LessThan and Permute agree for every pair on a mixed column with ties", "[row_ordering][mixed]")
 {
-    const TestLogFile fixture("row_ordering_pairs.json");
-    fixture.Write("");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {
         int64_t{3},
@@ -425,7 +402,7 @@ TEST_CASE("RowOrdering LessThan and Permute agree for every pair on a mixed colu
         nan,
         int64_t{3},
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
     const auto logRows = IotaRows(values.size());
 
     for (const SortDirection direction : {SortDirection::Ascending, SortDirection::Descending})
@@ -437,9 +414,7 @@ TEST_CASE("RowOrdering LessThan and Permute agree for every pair on a mixed colu
 
 TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alphabetically", "[row_ordering][enum]")
 {
-    const TestLogFile fixture("row_ordering_enum_rank.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back({

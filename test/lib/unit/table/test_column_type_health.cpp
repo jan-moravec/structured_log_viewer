@@ -93,9 +93,7 @@ TEST_CASE("TagMatchesType accepts the comparators' native tags", "[column_type_h
 
 TEST_CASE("ComputeColumnTypeHealth is a stateless walk of borrowed rows", "[column_type_health]")
 {
-    const TestLogFile testFile("column_type_health_direct.json");
-    testFile.Write("");
-    auto source = std::make_unique<FileLineSource>(testFile.GetFilePath());
+    auto source = MemorySource("");
     LineSource &sourceRef = *source;
 
     KeyIndex keys;
@@ -148,9 +146,7 @@ TEST_CASE(
     // User-pinned `Type::Integer` column over data that mixes ints
     // and strings: the diagnostic should report all rows present and
     // only the int rows as matching, so the UI can flag the mismatch.
-    const MemoryLogFile testFile("column_health_int_vs_string.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -200,9 +196,7 @@ TEST_CASE(
     "[column_type_health][log_table][diagnostics][type_any]"
 )
 {
-    const MemoryLogFile testFile("column_health_any.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;

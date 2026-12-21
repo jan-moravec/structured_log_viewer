@@ -85,51 +85,54 @@ TEST_CASE("Validate non-existent file", "[json_parser]")
 
 TEST_CASE("Validate empty file", "[json_parser]")
 {
-    const TestLogFile testFile;
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "");
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with empty lines", "[json_parser]")
 {
-    const TestLogFile testFile;
-    testFile.Write("\n\n\n");
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "\n\n\n");
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with leading blank line", "[json_parser]")
 {
     // Leading blank lines are tolerated: the first non-empty line is what determines validity.
-    const TestLogFile testFile;
-    testFile.Write(
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write(
+        "test_file.json",
         "\n"
         R"({"key": "value"})"
         "\n"
     );
-    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with invalid line", "[json_parser]")
 {
-    const TestLogFile testFile;
-    testFile.Write("invalid json\n");
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "invalid json\n");
+    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with empty JSON object", "[json_parser]")
 {
-    const TestLogFile testFile;
-    testFile.Write("{}\n");
-    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "{}\n");
+    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with JSON line", "[json_parser]")
 {
-    const TestLogFile testFile;
-    testFile.Write(
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write(
+        "test_file.json",
         R"({"key": "value"})"
         "\n"
     );
-    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFile.GetFilePath())));
+    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Parse non-existent file", "[json_parser]")
@@ -142,8 +145,9 @@ TEST_CASE("Parse empty file", "[json_parser]")
 {
     // ParseFile refuses an empty file, so this test needs a real one.
     const loglib::FormatSpec format = JsonSpec();
-    const TestLogFile testFile;
-    CHECK_THROWS_AS(ParseFile(format, testFile.GetFilePath()), std::runtime_error);
+    const test_common::TempDir testFileDir("testfile");
+    const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "");
+    CHECK_THROWS_AS(ParseFile(format, testFilePath), std::runtime_error);
 }
 
 TEST_CASE("Parse file with empty lines", "[json_parser]")
@@ -229,8 +233,7 @@ TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[
         body.push_back('\n');
     }
     static_cast<void>(VALID_LINES);
-    const MemoryLogFile testFile;
-    testFile.Write(body);
+    std::string testFileText = body;
 
     // Force several batches by capping `batchSizeBytes` well below
     // the file size; the INVALID_LINE_NUMBER_A line therefore lands in batch 2+.
@@ -238,7 +241,7 @@ TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[
     options.batchSizeBytes = 8 * 1024;
     options.threads = 1;
 
-    auto result = ParseWithSink(testFile.OpenSource(), options);
+    auto result = ParseWithSink(MemorySource(testFileText), options);
 
     REQUIRE(result.errors.size() == 2);
     const std::string expectedA = "Error on line " + std::to_string(INVALID_LINE_NUMBER_A);
@@ -426,11 +429,11 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
             {"boolean", true}
         },
     };
-    const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
+    const std::string testFileText = SerializeRecords(records, test_common::JsonLines());
 
-    auto result = ParseSource(format, testFile.OpenSource());
+    auto result = ParseSource(format, MemorySource(testFileText));
     CHECK(result.errors.empty());
-    REQUIRE(result.data.Lines().size() == testFile.RecordCount());
+    REQUIRE(result.data.Lines().size() == records.size());
 
     const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("null")));
@@ -448,7 +451,7 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
     CHECK(sortedKeys1[4] == "string");
     CHECK(sortedKeys1[5] == "uinteger");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == "memory.log");
     CHECK(
         result.FileSource()->RawLine(0) ==
         R"({"boolean":true,"double":3.14,"integer":-12,"null":null,"string":"value","uinteger":10000000000000000000})"
@@ -468,11 +471,11 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
         },
         glz::generic_sorted_u64{{"5", nullptr}, {"6", "value"}, {"1", LARGE_UINT}, {"2", -12}, {"3", 3.14}, {"4", true}}
     };
-    const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
+    const std::string testFileText = SerializeRecords(records, test_common::JsonLines());
 
-    auto result = ParseSource(format, testFile.OpenSource());
+    auto result = ParseSource(format, MemorySource(testFileText));
     CHECK(result.errors.empty());
-    REQUIRE(result.data.Lines().size() == testFile.RecordCount());
+    REQUIRE(result.data.Lines().size() == records.size());
 
     const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("1")));
@@ -508,7 +511,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(sortedKeys2[5] == "6");
 
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == "memory.log");
 }
 
 TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
@@ -517,11 +520,11 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{{"key1", "value1"}}, glz::generic_sorted_u64{{"key2", "value2"}}
     };
-    const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
+    const std::string testFileText = SerializeRecords(records, test_common::JsonLines());
 
-    auto result = ParseSource(format, testFile.OpenSource());
+    auto result = ParseSource(format, MemorySource(testFileText));
     CHECK(result.errors.empty());
-    REQUIRE(result.data.Lines().size() == testFile.RecordCount());
+    REQUIRE(result.data.Lines().size() == records.size());
     CHECK(
         loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
         std::string_view{"value1"}
@@ -535,7 +538,7 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
     CHECK(sortedKeys[0] == "key1");
     CHECK(sortedKeys[1] == "key2");
     REQUIRE(result.data.Sources().size() == 1);
-    CHECK(result.FileSource()->Path() == testFile.GetFilePath());
+    CHECK(result.FileSource()->Path() == "memory.log");
     CHECK(result.FileSource()->RawLine(0) == R"({"key1":"value1"})");
     CHECK(result.FileSource()->RawLine(1) == R"({"key2":"value2"})");
 }
@@ -673,7 +676,7 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
         json["counter"] = static_cast<int64_t>(intDist(rng));
         records.emplace_back(std::move(json));
     }
-    const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
+    const std::string testFileText = SerializeRecords(records, test_common::JsonLines());
 
     ParserOptions singleThread;
     singleThread.threads = 1;
@@ -681,8 +684,8 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
     ParserOptions multiThread;
     multiThread.threads = std::max(2u, std::thread::hardware_concurrency());
 
-    auto singleResult = ParseWithSink(testFile.OpenSource(), singleThread);
-    auto multiResult = ParseWithSink(testFile.OpenSource(), multiThread);
+    auto singleResult = ParseWithSink(MemorySource(testFileText), singleThread);
+    auto multiResult = ParseWithSink(MemorySource(testFileText), multiThread);
 
     REQUIRE(singleResult.errors.empty());
     REQUIRE(multiResult.errors.empty());
@@ -900,7 +903,7 @@ TEST_CASE(
         json["message"] = std::string("hello");
         records.emplace_back(std::move(json));
     }
-    const MemoryStructuredLog testFile(std::move(records), test_common::JsonLines());
+    const std::string testFileText = SerializeRecords(records, test_common::JsonLines());
 
     // Configuration mirrors the production timestamp column shape: one key
     // (`timestamp`) and one parse format (`%FT%T`). Stage B pre-resolves the
@@ -919,7 +922,7 @@ TEST_CASE(
     opts.columns = configuration->columns;
 
     const loglib::FormatSpec format = JsonSpec();
-    const ParseResult result = ParseWithSink(testFile.OpenSource(), opts);
+    const ParseResult result = ParseWithSink(MemorySource(testFileText), opts);
 
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == LINE_COUNT);
@@ -958,19 +961,16 @@ TEST_CASE(
 
     InitializeTimezoneData();
 
-    const MemoryLogFile testFile;
-    testFile.Write(
-        R"({"timestamp": "2024-01-01T12:00:00", "msg": "ok-1"})"
-        "\n"
-        R"({"timestamp": "not-a-timestamp", "msg": "bad-1"})"
-        "\n"
-        R"({"timestamp": "2024-01-02T12:00:00", "msg": "ok-2"})"
-        "\n"
-        R"({"timestamp": "", "msg": "empty"})"
-        "\n"
-        R"({"timestamp": "2024-01-03T12:00:00", "msg": "ok-3"})"
-        "\n"
-    );
+    std::string testFileText = R"({"timestamp": "2024-01-01T12:00:00", "msg": "ok-1"})"
+                               "\n"
+                               R"({"timestamp": "not-a-timestamp", "msg": "bad-1"})"
+                               "\n"
+                               R"({"timestamp": "2024-01-02T12:00:00", "msg": "ok-2"})"
+                               "\n"
+                               R"({"timestamp": "", "msg": "empty"})"
+                               "\n"
+                               R"({"timestamp": "2024-01-03T12:00:00", "msg": "ok-3"})"
+                               "\n";
 
     auto configuration = std::make_shared<LogConfiguration>();
     Column timestampColumn;
@@ -983,7 +983,7 @@ TEST_CASE(
     ParserOptions opts;
     opts.columns = configuration->columns;
 
-    const ParseResult result = ParseWithSink(testFile.OpenSource(), opts);
+    const ParseResult result = ParseWithSink(MemorySource(testFileText), opts);
 
     // Promotion failures are silent; only genuine JSON-parse errors land in `errors`.
     CHECK(result.errors.empty());
