@@ -12,13 +12,10 @@ add_library(
 
 target_include_directories(loglib_test_support PUBLIC include)
 
-# TBB and fmt are linked PUBLIC because the helper headers include loglib/internal/** pipeline headers (which use
-# fmt::format) and the tests use TBB directly; loglib keeps both PRIVATE.
-target_link_libraries(
-    loglib_test_support
-    PUBLIC loglib test_common log_generator_core Catch2::Catch2 TBB::tbb fmt::fmt
-    PRIVATE project_warnings
-)
+# loglib and test_common are PUBLIC because the helper headers include them. fmt is PRIVATE: only parse_only.cpp uses it.
+# Catch2, TBB and the log generator CLI are not linked here, so the benchmarks do not carry them; each executable below
+# links what its own sources use.
+target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE fmt::fmt project_warnings)
 
 # Unit tests. The benchmarks are a separate executable, `loglib_benchmarks`, defined below.
 add_executable(
@@ -115,17 +112,19 @@ if(LOGLIB_NETWORK_TLS)
     target_link_libraries(tests PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
-# TBB linked directly here for the concurrent KeyIndex test; loglib keeps it PRIVATE.
-# fmt is linked directly so TUs that include `loglib/internal/**` pipeline headers
-# (which use `fmt::format`) still see the header. loglib keeps fmt PRIVATE.
-# The compression codecs are linked directly too so the decompression tests can
-# build reference compressed fixtures with the same libraries loglib decodes.
-# PCRE2 is linked directly so the regex setup tests can include the internal headers that use its C API.
+# Catch2 is the test framework. TBB is used by the concurrent KeyIndex test and fmt by the cases that include
+# loglib/internal pipeline headers; loglib keeps both PRIVATE. log_generator_core is the generator under test. The
+# compression codecs are linked directly so the decompression tests can build reference compressed fixtures with the
+# same libraries loglib decodes. PCRE2 is linked directly so the regex setup tests can include the internal headers
+# that use its C API.
 target_link_libraries(
     tests
     PRIVATE
         loglib_test_support
+        log_generator_core
         Catch2::Catch2WithMain
+        TBB::tbb
+        fmt::fmt
         project_warnings
         PCRE2::pcre2-8
         ZLIB::ZLIB
@@ -176,6 +175,8 @@ add_executable(
     "src/benchmark_timestamp.cpp"
 )
 
+# The benchmarks use Google Benchmark, the helper library and the compression codecs that build their fixtures. They
+# link neither Catch2 nor the generator CLI.
 target_link_libraries(
     loglib_benchmarks
     PRIVATE

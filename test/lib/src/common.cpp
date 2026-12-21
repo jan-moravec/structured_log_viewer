@@ -7,8 +7,6 @@
 #include <test_common/log_generator.hpp>
 #include <test_common/temp_dir.hpp>
 
-#include <catch2/catch_all.hpp>
-
 #include <cassert>
 #include <cstdint>
 #include <filesystem>
