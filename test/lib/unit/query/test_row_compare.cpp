@@ -98,7 +98,7 @@ int SignOf(int v)
 
 } // namespace
 
-TEST_CASE("EnumSortRank orders ids alphabetically by their resolved bytes", "[log_compare][enum_dict_rank]")
+TEST_CASE("EnumSortRank orders ids alphabetically by their resolved bytes", "[row_compare][enum_dict_rank]")
 {
     EnumDictionary dict{16};
     // Insertion order intentionally not alphabetical.
@@ -120,7 +120,7 @@ TEST_CASE("EnumSortRank orders ids alphabetically by their resolved bytes", "[lo
     CHECK(rank.RankOf(EnumValueId{rank.DictSize()}) == rank.DictSize());
 }
 
-TEST_CASE("EnumSortRank handles an empty dictionary", "[log_compare][enum_dict_rank]")
+TEST_CASE("EnumSortRank handles an empty dictionary", "[row_compare][enum_dict_rank]")
 {
     const EnumDictionary dict{16};
     const EnumSortRank rank{dict};
@@ -128,7 +128,7 @@ TEST_CASE("EnumSortRank handles an empty dictionary", "[log_compare][enum_dict_r
     CHECK(rank.Empty());
 }
 
-TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[log_compare][integer]")
+TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[row_compare][integer]")
 {
     const MemoryLogFile fixture("log_compare_integer.json");
     fixture.Write("");
@@ -146,7 +146,7 @@ TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[log
 
 TEST_CASE(
     "CompareRows on an Integer column clamps out-of-range doubles and tails NaN as non-numeric",
-    "[log_compare][integer][regression]"
+    "[row_compare][integer][regression]"
 )
 {
     // Regression for `CompareInteger`:
@@ -212,7 +212,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("CompareRows: NaN-in-Int sorts equal to monostate at the tail", "[log_compare][integer][regression]")
+TEST_CASE("CompareRows: NaN-in-Int sorts equal to monostate at the tail", "[row_compare][integer][regression]")
 {
     // Tail-bucket invariant: NaN-in-Int and monostate tie. Pre-fix
     // `CompareMonostateOrder` ran before `Extract` so the order was
@@ -237,7 +237,7 @@ TEST_CASE("CompareRows: NaN-in-Int sorts equal to monostate at the tail", "[log_
 }
 
 TEST_CASE(
-    "CompareRows: stray-string-in-Floating sorts equal to monostate at the tail", "[log_compare][floating][regression]"
+    "CompareRows: stray-string-in-Floating sorts equal to monostate at the tail", "[row_compare][floating][regression]"
 )
 {
     // Tail-bucket invariant for `Floating`: a stray string slot ties
@@ -263,7 +263,7 @@ TEST_CASE(
     CHECK(SignOf(CompareRows(table, 3, 2, 0)) == -1); // -3.25 < monostate
 }
 
-TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[log_compare][floating]")
+TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[row_compare][floating]")
 {
     const MemoryLogFile fixture("log_compare_floating.json");
     fixture.Write("");
@@ -277,7 +277,7 @@ TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[log_com
     CHECK(SignOf(CompareRows(table, 2, 2, 0)) == 0);  // NaN == NaN
 }
 
-TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[log_compare][time]")
+TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[row_compare][time]")
 {
     const MemoryLogFile fixture("log_compare_time.json");
     fixture.Write("");
@@ -296,7 +296,7 @@ TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[log_
 // Regression: `CompareTime` accepted only `TimeStamp`/`int64_t`, so a
 // `uint64_t` micros slot routed to the tail. `TimeRangeRowPredicate`
 // already accepted `uint64_t`; this restores parity.
-TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[log_compare][time][regression]")
+TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[row_compare][time][regression]")
 {
     const MemoryLogFile fixture("log_compare_time_uint.json");
     fixture.Write("");
@@ -321,7 +321,7 @@ TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[lo
     CHECK(SignOf(CompareRows(bigTable, 1, 0, 0)) == 1);
 }
 
-TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[log_compare][enum]")
+TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_compare][enum]")
 {
     // Non-level key (`category`) so the column stays Enumeration even
     // though the dict happens to hold canonical level names. Pins the
@@ -375,7 +375,7 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[log_comp
 // `CompareEnum` must handle non-`DictRef` slots (monostate / unpromoted)
 // via the bytewise/monostate fallback, since the rank-table path needs
 // both ids resolved. Triggered by sort over an unpromoted enum column.
-TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket order", "[log_compare][enum][monostate]")
+TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket order", "[row_compare][enum][monostate]")
 {
     const MemoryLogFile fixture("log_compare_enum_monostate.json");
     fixture.Write("");
@@ -415,7 +415,7 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
 // slow-path comparator went through `CompareLogValuesBytewise` for
 // two unpromoted sides, so a streaming `lower_bound` insert
 // disagreed with a bulk re-sort on where wrong-type slots landed.
-TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table", "[log_compare][enum][regression]")
+TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table", "[row_compare][enum][regression]")
 {
     // Non-level key (`category`) so the column stays Enumeration and
     // exercises `CompareEnum` rather than `CompareLevel`.
@@ -493,7 +493,7 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     CHECK(perm[3] == 3);
 }
 
-TEST_CASE("CompareRows on enum column without rank falls back to string compare", "[log_compare][enum][fallback]")
+TEST_CASE("CompareRows on enum column without rank falls back to string compare", "[row_compare][enum][fallback]")
 {
     // Non-level key (`category`) keeps the column Enumeration so we
     // hit the no-rank `CompareEnum` fallback (not `CompareLevel`).
@@ -529,7 +529,7 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
     CHECK(SignOf(CompareRows(table, 1, 0, 0, /*rankForEnumColumn=*/nullptr)) == -1); // info < warn
 }
 
-TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool to tail", "[log_compare][boolean]")
+TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool to tail", "[row_compare][boolean]")
 {
     const MemoryLogFile fixture("log_compare_boolean.json");
     fixture.Write("");
@@ -551,7 +551,7 @@ TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool
     CHECK(CompareRows(table, 3, 4, 0) == 0);         // tail members compare equal pairwise
 }
 
-TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[log_compare][string]")
+TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[row_compare][string]")
 {
     const MemoryLogFile fixture("log_compare_string.json");
     fixture.Write("");
@@ -569,7 +569,7 @@ TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[log_compare]
     CHECK(SignOf(CompareRows(table, 0, 3, 0)) == -1);
 }
 
-TEST_CASE("CompareRows is total: a<b iff b>a, and a=a", "[log_compare][properties]")
+TEST_CASE("CompareRows is total: a<b iff b>a, and a=a", "[row_compare][properties]")
 {
     const MemoryLogFile fixture("log_compare_total_order.json");
     fixture.Write("");
@@ -590,7 +590,7 @@ TEST_CASE("CompareRows is total: a<b iff b>a, and a=a", "[log_compare][propertie
 }
 
 TEST_CASE(
-    "CompareRows on Type::Level columns orders rows by canonical severity rank, not byte order", "[log_compare][level]"
+    "CompareRows on Type::Level columns orders rows by canonical severity rank, not byte order", "[row_compare][level]"
 )
 {
     const MemoryLogFile fixture("log_compare_level.json");
@@ -632,7 +632,7 @@ TEST_CASE(
 
 TEST_CASE(
     "SortPermutationByColumn fast path on Type::Level honours canonical rank in both directions",
-    "[log_compare][level][sort_permutation]"
+    "[row_compare][level][sort_permutation]"
 )
 {
     // Regression: the `Type::Level` fast path in
@@ -989,7 +989,7 @@ std::vector<size_t> ReferencePermutation(
 
 TEST_CASE(
     "SortPermutationByColumn gives the order of a stable comparison sort for every column type",
-    "[log_compare][sort_permutation][keys]"
+    "[row_compare][sort_permutation][keys]"
 )
 {
     constexpr size_t ROWS = 10'000;
@@ -1088,7 +1088,7 @@ TEST_CASE(
 
 TEST_CASE(
     "SortPermutationByColumn handles keys that are already in order or exactly reversed",
-    "[log_compare][sort_permutation][keys]"
+    "[row_compare][sort_permutation][keys]"
 )
 {
     constexpr size_t ROWS = 2'000;

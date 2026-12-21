@@ -181,7 +181,7 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
 
 } // namespace
 
-TEST_CASE("session bundle v1 exports documented metadata and typed normalized JSONL", "[SessionBundle]")
+TEST_CASE("session bundle v1 exports documented metadata and typed normalized JSONL", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -232,7 +232,7 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
     );
 }
 
-TEST_CASE("session bundle metadata names an unknown configuration key", "[SessionBundle]")
+TEST_CASE("session bundle metadata names an unknown configuration key", "[session_bundle]")
 {
     const std::string metadata =
         R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{"version":1,"columns":[],"extraKey":1}}})";
@@ -247,7 +247,7 @@ TEST_CASE("session bundle metadata names an unknown configuration key", "[Sessio
     }
 }
 
-TEST_CASE("session bundle metadata preserves investigation configuration and flattens source", "[SessionBundle]")
+TEST_CASE("session bundle metadata preserves investigation configuration and flattens source", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -334,7 +334,7 @@ TEST_CASE("session bundle metadata preserves investigation configuration and fla
     CHECK(restored.source->format.regex.pattern.empty());
 }
 
-TEST_CASE("session bundle rewrites Stdin source kind to File", "[SessionBundle]")
+TEST_CASE("session bundle rewrites Stdin source kind to File", "[session_bundle]")
 {
     // A stdin session's pipe is not reachable after the process
     // exits, so `WriteSessionBundle` must flatten
@@ -369,7 +369,7 @@ TEST_CASE("session bundle rewrites Stdin source kind to File", "[SessionBundle]"
     CHECK(restored.source->locators[0].key == loglib::MakePathKey(bundle.Path()));
 }
 
-TEST_CASE("session bundle anchors are densely remapped and detached anchors are dropped", "[SessionBundle]")
+TEST_CASE("session bundle anchors are densely remapped and detached anchors are dropped", "[session_bundle]")
 {
     const TempPath sourceA(".a.jsonl");
     const TempPath sourceB(".b.jsonl");
@@ -408,7 +408,7 @@ TEST_CASE("session bundle anchors are densely remapped and detached anchors are 
     CHECK(anchors[1].note == "first B");
 }
 
-TEST_CASE("session bundle matches anchors to sources by path key whatever the spelling", "[SessionBundle]")
+TEST_CASE("session bundle matches anchors to sources by path key whatever the spelling", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -445,7 +445,7 @@ TEST_CASE("session bundle matches anchors to sources by path key whatever the sp
     CHECK(anchors[1].note == "also kept");
 }
 
-TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multiple flattened rows", "[SessionBundle]")
+TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multiple flattened rows", "[session_bundle]")
 {
     // The same file loaded twice gives two rows with the same `(path key, lineId)`.
     const TempPath source(".jsonl");
@@ -469,7 +469,7 @@ TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multi
     CHECK(anchors.empty());
 }
 
-TEST_CASE("session bundle drops anchors with an empty path key", "[SessionBundle]")
+TEST_CASE("session bundle drops anchors with an empty path key", "[session_bundle]")
 {
     // An empty path key cannot identify a source row.
     const TempPath source(".jsonl");
@@ -496,7 +496,7 @@ TEST_CASE("session bundle drops anchors with an empty path key", "[SessionBundle
     CHECK(anchors.empty());
 }
 
-TEST_CASE("session bundle round-trips non-ASCII destination paths", "[SessionBundle]")
+TEST_CASE("session bundle round-trips non-ASCII destination paths", "[session_bundle]")
 {
     // Non-ASCII destinations must survive writing and reopening.
     const TempPath source(".jsonl");
@@ -536,7 +536,7 @@ TEST_CASE("session bundle round-trips non-ASCII destination paths", "[SessionBun
     std::filesystem::remove(bundlePath, cleanupError);
 }
 
-TEST_CASE("session bundle cancellation before write preserves destination and leaves no temp", "[SessionBundle]")
+TEST_CASE("session bundle cancellation before write preserves destination and leaves no temp", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -562,7 +562,7 @@ TEST_CASE("session bundle cancellation before write preserves destination and le
     CHECK_FALSE(bundle.HasStagingFiles());
 }
 
-TEST_CASE("session bundle cancellation from progress preserves destination and removes temp", "[SessionBundle]")
+TEST_CASE("session bundle cancellation from progress preserves destination and removes temp", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -595,7 +595,7 @@ TEST_CASE("session bundle cancellation from progress preserves destination and r
     CHECK_FALSE(bundle.HasStagingFiles());
 }
 
-TEST_CASE("successful session bundle write atomically replaces destination", "[SessionBundle]")
+TEST_CASE("successful session bundle write atomically replaces destination", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -616,7 +616,7 @@ TEST_CASE("successful session bundle write atomically replaces destination", "[S
     CHECK(decoded.bundle.value().rowCount == 1);
 }
 
-TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destination directory", "[SessionBundle]")
+TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destination directory", "[session_bundle]")
 {
     // The writer must not remove unrelated `.tmp` siblings.
     const TempPath source(".jsonl");
@@ -644,7 +644,7 @@ TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destin
     std::filesystem::remove(decoy, cleanupError);
 }
 
-TEST_CASE("session bundle metadata rejects malformed envelope versions and excessive rows", "[SessionBundle]")
+TEST_CASE("session bundle metadata rejects malformed envelope versions and excessive rows", "[session_bundle]")
 {
     CHECK_THROWS_AS(loglib::ParseSessionBundleMetadata("not json"), loglib::FormatError);
     CHECK_THROWS_AS(loglib::ParseSessionBundleMetadata("{}"), loglib::FormatError);
@@ -664,7 +664,7 @@ TEST_CASE("session bundle metadata rejects malformed envelope versions and exces
     );
 }
 
-TEST_CASE("HasSessionBundleExtension is the one rule for what a bundle is", "[SessionBundle]")
+TEST_CASE("HasSessionBundleExtension is the one rule for what a bundle is", "[session_bundle]")
 {
     CHECK(loglib::HasSessionBundleExtension("session.slvbundle"));
     CHECK(loglib::HasSessionBundleExtension("dir/SESSION.SLVBundle"));
@@ -674,7 +674,7 @@ TEST_CASE("HasSessionBundleExtension is the one rule for what a bundle is", "[Se
     CHECK_FALSE(loglib::HasSessionBundleExtension("session.slvbundle.gz"));
 }
 
-TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[SessionBundle]")
+TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bundle]")
 {
     // Normalized UTC timestamps must remain typed after reopening.
     const TempPath source(".jsonl");
@@ -716,7 +716,7 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[SessionBun
     );
 }
 
-TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded configuration", "[SessionBundle]")
+TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded configuration", "[session_bundle]")
 {
     // Embedded Time columns must parse the normalized bundle format.
     const TempPath source(".jsonl");
@@ -755,7 +755,7 @@ TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded
     CHECK(std::ranges::find(tsColumn->parseFormats, std::string("%d/%m/%Y %H:%M:%S")) != tsColumn->parseFormats.end());
 }
 
-TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format error", "[SessionBundle]")
+TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format error", "[session_bundle]")
 {
     const TempPath bundle(".slvbundle");
     constexpr std::size_t LIMIT = std::size_t{64} << 20U;
@@ -767,14 +767,14 @@ TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format err
     );
 }
 
-TEST_CASE("a bundle without a complete metadata line is a format error", "[SessionBundle]")
+TEST_CASE("a bundle without a complete metadata line is a format error", "[session_bundle]")
 {
     const TempPath bundle(".slvbundle");
     Write(bundle.Path(), CompressZstd(R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{}}})"));
     CHECK_THROWS_AS(loglib::OpenFileSource(bundle.Path()), loglib::FormatError);
 }
 
-TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with the same rows", "[SessionBundle]")
+TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with the same rows", "[session_bundle]")
 {
     const TempPath source(".jsonl");
     const TempPath bundle(".slvbundle");
@@ -793,7 +793,7 @@ TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with th
     }
 }
 
-TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that order", "[SessionBundle][row_list]")
+TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that order", "[session_bundle][row_list]")
 {
     const TempPath source(".jsonl");
     std::string content;

@@ -86,7 +86,7 @@ private:
 
 } // namespace
 
-TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[PeekStdin]")
+TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[stdin_peek]")
 {
     // We can't portably assert the "true" branch without a real
     // controlling terminal, but the false branch is the one that
@@ -96,7 +96,7 @@ TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[PeekStdin]"
     CHECK_FALSE(IsStdinInteractive());
 }
 
-TEST_CASE("PeekStdin delivers piped bytes up to the byte budget", "[PeekStdin]")
+TEST_CASE("PeekStdin delivers piped bytes up to the byte budget", "[stdin_peek]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -109,7 +109,7 @@ TEST_CASE("PeekStdin delivers piped bytes up to the byte budget", "[PeekStdin]")
     CHECK(peek == payload);
 }
 
-TEST_CASE("PeekStdin honours the byte budget", "[PeekStdin]")
+TEST_CASE("PeekStdin honours the byte budget", "[stdin_peek]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -126,7 +126,7 @@ TEST_CASE("PeekStdin honours the byte budget", "[PeekStdin]")
     CHECK(peek == payload.substr(0, budget));
 }
 
-TEST_CASE("PeekStdin returns immediately on EOF", "[PeekStdin]")
+TEST_CASE("PeekStdin returns immediately on EOF", "[stdin_peek]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -140,7 +140,7 @@ TEST_CASE("PeekStdin returns immediately on EOF", "[PeekStdin]")
     CHECK(elapsed < 1000ms);
 }
 
-TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[PeekStdin]")
+TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[stdin_peek]")
 {
     Pipe pipe;
     const StdinRedirect redirect(pipe);
@@ -169,7 +169,7 @@ TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[PeekSt
     pipe.CloseWrite();
 }
 
-TEST_CASE("PeekStdin bytes and a file head give the same detection for the same content", "[PeekStdin]")
+TEST_CASE("PeekStdin bytes and a file head give the same detection for the same content", "[stdin_peek]")
 {
     // The stdin path drives its format decision through the peek -> DetectFormat -> read-ahead handshake. File-backed
     // opens run DetectFormat on the head of the file. Assert both reach the same verdict for identical bytes.

@@ -243,7 +243,7 @@ void RequireBrokenPipe(const auto &action)
 
 } // namespace
 
-TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][stream_sink]")
+TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sink][exports]")
 {
     const ScopedTempDir dir;
     const auto path = dir.FilePath("out.bin");
@@ -279,7 +279,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[exports][s
     REQUIRE_FALSE(HasTempSiblings(abandoned));
 }
 
-TEST_CASE("StreamSink closed read end throws BrokenPipe", "[exports][stream_sink]")
+TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink][exports]")
 {
     STATIC_REQUIRE_FALSE(std::is_base_of_v<std::runtime_error, loglib::BrokenPipe>);
 

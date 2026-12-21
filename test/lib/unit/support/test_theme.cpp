@@ -9,7 +9,7 @@
 
 using namespace loglib;
 
-TEST_CASE("Theme JSON round-trip preserves all fields", "[Theme]")
+TEST_CASE("Theme JSON round-trip preserves all fields", "[theme]")
 {
     Theme original;
     original.name = "Dark";
@@ -49,7 +49,7 @@ TEST_CASE("Theme JSON round-trip preserves all fields", "[Theme]")
     CHECK(reloaded.app.fontSize == original.app.fontSize);
 }
 
-TEST_CASE("Theme parse rejects an unknown key and names it", "[Theme]")
+TEST_CASE("Theme parse rejects an unknown key and names it", "[theme]")
 {
     constexpr std::string_view JSON = R"({
         "name": "Unknown Key",
@@ -71,7 +71,7 @@ TEST_CASE("Theme parse rejects an unknown key and names it", "[Theme]")
     }
 }
 
-TEST_CASE("Theme parse rejects bad kind value", "[Theme]")
+TEST_CASE("Theme parse rejects bad kind value", "[theme]")
 {
     constexpr std::string_view JSON = R"({
         "name": "Bad",
@@ -84,7 +84,7 @@ TEST_CASE("Theme parse rejects bad kind value", "[Theme]")
     CHECK_THROWS_AS(ParseTheme(JSON), FormatError);
 }
 
-TEST_CASE("StyleForLevel returns default when level missing", "[Theme]")
+TEST_CASE("StyleForLevel returns default when level missing", "[theme]")
 {
     Theme theme;
     theme.levels["Error"] = LevelStyle{.foreground = "#FF0000", .background = std::nullopt, .bold = true};
@@ -99,7 +99,7 @@ TEST_CASE("StyleForLevel returns default when level missing", "[Theme]")
     CHECK(infoStyle.bold == false);
 }
 
-TEST_CASE("ChromeStyle JSON round-trips every field", "[Theme]")
+TEST_CASE("ChromeStyle JSON round-trips every field", "[theme]")
 {
     Theme original;
     original.name = "Chrome";
@@ -128,7 +128,7 @@ TEST_CASE("ChromeStyle JSON round-trips every field", "[Theme]")
     CHECK(reloaded == original);
 }
 
-TEST_CASE("Theme parses an Unknown level entry", "[Theme]")
+TEST_CASE("Theme parses an Unknown level entry", "[theme]")
 {
     constexpr std::string_view JSON = R"({
         "name": "Unknown-aware",
@@ -149,7 +149,7 @@ TEST_CASE("Theme parses an Unknown level entry", "[Theme]")
     CHECK(unknownStyle.bold == false);
 }
 
-TEST_CASE("Theme defaulted equality distinguishes one differing field", "[Theme]")
+TEST_CASE("Theme defaulted equality distinguishes one differing field", "[theme]")
 {
     Theme baseline;
     baseline.name = "Same";
@@ -163,7 +163,7 @@ TEST_CASE("Theme defaulted equality distinguishes one differing field", "[Theme]
     CHECK_FALSE(baseline == other);
 }
 
-TEST_CASE("Theme JSON round-trips a fully populated anchorPalette", "[Theme][anchor]")
+TEST_CASE("Theme JSON round-trips a fully populated anchorPalette", "[theme][anchor]")
 {
     Theme original;
     original.name = "Anchored";
@@ -190,7 +190,7 @@ TEST_CASE("Theme JSON round-trips a fully populated anchorPalette", "[Theme][anc
     CHECK(reloaded == original);
 }
 
-TEST_CASE("Theme without anchorPalette decodes as an empty vector", "[Theme][anchor]")
+TEST_CASE("Theme without anchorPalette decodes as an empty vector", "[theme][anchor]")
 {
     // Pre-feature theme JSONs must continue to parse cleanly; the app
     // layer falls back to its built-in palette when this is empty.
@@ -208,7 +208,7 @@ TEST_CASE("Theme without anchorPalette decodes as an empty vector", "[Theme][anc
     CHECK(parsed.anchorPalette.empty());
 }
 
-TEST_CASE("Theme round-trips a full levelColumnOverride block", "[Theme][levelOverride]")
+TEST_CASE("Theme round-trips a full levelColumnOverride block", "[theme][level_override]")
 {
     Theme original;
     original.name = "Iconic";
@@ -244,7 +244,7 @@ TEST_CASE("Theme round-trips a full levelColumnOverride block", "[Theme][levelOv
     CHECK(reloaded == original);
 }
 
-TEST_CASE("Theme without levelColumnOverride parses as nullopt", "[Theme][levelOverride]")
+TEST_CASE("Theme without levelColumnOverride parses as nullopt", "[theme][level_override]")
 {
     constexpr std::string_view JSON = R"({
         "name": "Pre-icon",
@@ -260,7 +260,7 @@ TEST_CASE("Theme without levelColumnOverride parses as nullopt", "[Theme][levelO
     CHECK_FALSE(parsed.levelColumnOverride.has_value());
 }
 
-TEST_CASE("Theme preserves blank-string header override through round-trip", "[Theme][levelOverride]")
+TEST_CASE("Theme preserves blank-string header override through round-trip", "[theme][level_override]")
 {
     Theme original;
     original.name = "Blank";
@@ -278,7 +278,7 @@ TEST_CASE("Theme preserves blank-string header override through round-trip", "[T
     CHECK(reloaded.levelColumnOverride->header->empty());
 }
 
-TEST_CASE("Theme round-trips a levelsHighContrast override map", "[Theme][highContrast]")
+TEST_CASE("Theme round-trips a levelsHighContrast override map", "[theme][high_contrast]")
 {
     Theme original;
     original.name = "Punchy";
@@ -303,7 +303,7 @@ TEST_CASE("Theme round-trips a levelsHighContrast override map", "[Theme][highCo
     CHECK(reloaded == original);
 }
 
-TEST_CASE("Theme without levelsHighContrast decodes as an empty map", "[Theme][highContrast]")
+TEST_CASE("Theme without levelsHighContrast decodes as an empty map", "[theme][high_contrast]")
 {
     constexpr std::string_view JSON = R"({
         "name": "Pre-toggle",
@@ -318,7 +318,7 @@ TEST_CASE("Theme without levelsHighContrast decodes as an empty map", "[Theme][h
     CHECK(parsed.levelsHighContrast.empty());
 }
 
-TEST_CASE("StyleForLevel honours useHighContrast with sparse fall-back", "[Theme][highContrast]")
+TEST_CASE("StyleForLevel honours useHighContrast with sparse fall-back", "[theme][high_contrast]")
 {
     Theme theme;
     theme.levels["Warn"] = LevelStyle{.foreground = "#AA8800", .background = "#272620"};
@@ -347,7 +347,7 @@ TEST_CASE("StyleForLevel honours useHighContrast with sparse fall-back", "[Theme
     CHECK(fatalLoud.bold == true);
 }
 
-TEST_CASE("Theme tolerates a sparse anchorPalette with empty slots", "[Theme][anchor]")
+TEST_CASE("Theme tolerates a sparse anchorPalette with empty slots", "[theme][anchor]")
 {
     // Empty strings let a theme override only a couple of slots and
     // delegate the rest to the app's built-in palette. The parse path
@@ -371,7 +371,7 @@ TEST_CASE("Theme tolerates a sparse anchorPalette with empty slots", "[Theme][an
     CHECK(parsed.anchorPalette[7].empty());
 }
 
-TEST_CASE("Theme JSON round-trips a highlightPalette", "[Theme][highlight]")
+TEST_CASE("Theme JSON round-trips a highlightPalette", "[theme][highlight]")
 {
     Theme original;
     original.name = "Highlighted";
@@ -391,7 +391,7 @@ TEST_CASE("Theme JSON round-trips a highlightPalette", "[Theme][highlight]")
     CHECK(reloaded == original);
 }
 
-TEST_CASE("Theme without highlightPalette decodes as an empty vector", "[Theme][highlight]")
+TEST_CASE("Theme without highlightPalette decodes as an empty vector", "[theme][highlight]")
 {
     // Pre-feature theme JSONs must still parse cleanly; the app
     // falls back to the built-in palette when the field is empty.
@@ -409,7 +409,7 @@ TEST_CASE("Theme without highlightPalette decodes as an empty vector", "[Theme][
     CHECK(parsed.highlightPalette.empty());
 }
 
-TEST_CASE("ParseTheme throws FormatError for content it cannot read", "[errors]")
+TEST_CASE("ParseTheme throws FormatError for content it cannot read", "[theme][errors]")
 {
     CHECK_THROWS_AS(ParseTheme("{"), FormatError);
     CHECK_THROWS_AS(ParseTheme(R"({"name": "x", "unknown": 1})"), FormatError);

@@ -17,14 +17,14 @@
 
 using namespace loglib;
 
-TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[errors][time_zone]")
+TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[time_zone_context][errors]")
 {
     const test_common::TempDir dir("documented_exceptions_tz");
     CHECK_THROWS_AS(TimeZoneContext::Load(dir.Path() / "missing"), IoError);
     CHECK_THROWS_AS(TimeZoneContext::Load(FindTestTzdata(), "Not/ARealZone"), FormatError);
 }
 
-TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process", "[errors][time_zone]")
+TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process", "[time_zone_context][errors]")
 {
     InitializeTimezoneData();
     const test_common::TempDir otherFolder("documented_exceptions_other_tzdata");
@@ -38,25 +38,25 @@ TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process
     CHECK(tokyo.IanaName() == "Asia/Tokyo");
 }
 
-TEST_CASE("TimeZoneContext::Load throws when the tzdata path is invalid", "[log_processing]")
+TEST_CASE("TimeZoneContext::Load throws when the tzdata path is invalid", "[time_zone_context]")
 {
     const auto invalidPath = std::filesystem::path("non_existent_path");
     CHECK_THROWS_AS(TimeZoneContext::Load(invalidPath), IoError);
 }
 
-TEST_CASE("TimeZoneContext::Load accepts the staged tzdata directory", "[log_processing]")
+TEST_CASE("TimeZoneContext::Load accepts the staged tzdata directory", "[time_zone_context]")
 {
     InitializeTimezoneData();
     CHECK_FALSE(TestTimeZone().IanaName().empty());
 }
 
-TEST_CASE("TimeZoneContext::Load throws for an unavailable zone", "[log_processing]")
+TEST_CASE("TimeZoneContext::Load throws for an unavailable zone", "[time_zone_context]")
 {
     InitializeTimezoneData();
     CHECK_THROWS_AS(TimeZoneContext::Load(FindTestTzdata(), "Not/ARealZone"), FormatError);
 }
 
-TEST_CASE("TimeZoneContext::UtcToLocal adds the offset of the zone", "[log_processing]")
+TEST_CASE("TimeZoneContext::UtcToLocal adds the offset of the zone", "[time_zone_context]")
 {
     InitializeTimezoneData();
 
@@ -80,7 +80,7 @@ TEST_CASE("TimeZoneContext::UtcToLocal adds the offset of the zone", "[log_proce
     }
 }
 
-TEST_CASE("TimeZoneContext::LocalToUtc undoes UtcToLocal outside daylight saving changes", "[log_processing]")
+TEST_CASE("TimeZoneContext::LocalToUtc undoes UtcToLocal outside daylight saving changes", "[time_zone_context]")
 {
     const TimeZoneContext berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
 
@@ -101,7 +101,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc undoes UtcToLocal outside daylight saving
     CHECK(TimeZoneContext{}.UtcToLocal(1672574400000000LL) == 1672574400000000LL);
 }
 
-TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[log_processing]")
+TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[time_zone_context]")
 {
     InitializeTimezoneData();
     const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
@@ -170,7 +170,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[log_processin
     }
 }
 
-TEST_CASE("TimeZoneContext::LocalToUtc gives time stamps for DST transitions", "[log_processing]")
+TEST_CASE("TimeZoneContext::LocalToUtc gives time stamps for DST transitions", "[time_zone_context]")
 {
     InitializeTimezoneData();
     const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
@@ -219,7 +219,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc gives time stamps for DST transitions", "
     }
 }
 
-TEST_CASE("TimeZoneContext::Format writes local time with the default format", "[log_processing]")
+TEST_CASE("TimeZoneContext::Format writes local time with the default format", "[time_zone_context]")
 {
     InitializeTimezoneData();
 
@@ -242,7 +242,7 @@ TEST_CASE("TimeZoneContext::Format writes local time with the default format", "
     CHECK(formattedDate == expectedDate);
 }
 
-TEST_CASE("OffsetWindowAt agrees with LocalToUtc across a year", "[time_zone][offset_window]")
+TEST_CASE("OffsetWindowAt agrees with LocalToUtc across a year", "[time_zone_context][offset_window]")
 {
     const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
     constexpr std::int64_t HALF_HOUR_US = 1'800'000'000;

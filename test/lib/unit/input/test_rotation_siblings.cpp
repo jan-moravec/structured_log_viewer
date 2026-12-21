@@ -34,7 +34,7 @@ std::vector<std::string> Basenames(const RotationSeries &series)
 
 } // namespace
 
-TEST_CASE("EnumerateRotatedSiblings numbered logrotate suffixes", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings numbered logrotate suffixes", "[rotation_siblings]")
 {
     // Higher numbered suffixes are older; the primary is last.
     const TempDir dir("rotation_numbered");
@@ -55,7 +55,7 @@ TEST_CASE("EnumerateRotatedSiblings numbered logrotate suffixes", "[RotationSibl
     CHECK(series.files.back().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("EnumerateRotatedSiblings compressed numbered variants", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings compressed numbered variants", "[rotation_siblings]")
 {
     const TempDir dir("rotation_numbered_compressed");
     (void)dir.Write("app.log", "primary");
@@ -76,7 +76,7 @@ TEST_CASE("EnumerateRotatedSiblings compressed numbered variants", "[RotationSib
     CHECK(names.back() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings dated suffix variants", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings dated suffix variants", "[rotation_siblings]")
 {
     // Earlier dates sort first across all supported separators.
     const TempDir dir("rotation_dated");
@@ -94,7 +94,7 @@ TEST_CASE("EnumerateRotatedSiblings dated suffix variants", "[RotationSiblings]"
     CHECK(names.back() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings stem-inserted dated variant", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings stem-inserted dated variant", "[rotation_siblings]")
 {
     const TempDir dir("rotation_dated_infix");
     (void)dir.Write("app.log", "primary");
@@ -110,7 +110,7 @@ TEST_CASE("EnumerateRotatedSiblings stem-inserted dated variant", "[RotationSibl
     CHECK(names.back() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings rejects unrelated stems and different extensions", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings rejects unrelated stems and different extensions", "[rotation_siblings]")
 {
     const TempDir dir("rotation_negatives");
     (void)dir.Write("app.log", "primary");
@@ -125,7 +125,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects unrelated stems and different extens
     CHECK(names.front() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings on a primary with no siblings", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings on a primary with no siblings", "[rotation_siblings]")
 {
     const TempDir dir("rotation_none");
     (void)dir.Write("solo.log", "just me");
@@ -135,7 +135,7 @@ TEST_CASE("EnumerateRotatedSiblings on a primary with no siblings", "[RotationSi
     CHECK(series.files.front().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("EnumerateRotatedSiblings finds siblings of a bare file name in the current directory", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings finds siblings of a bare file name in the current directory", "[rotation_siblings]")
 {
     const TempDir dir("rotation_bare_name");
     (void)dir.Write("app.log", "primary");
@@ -153,7 +153,7 @@ TEST_CASE("EnumerateRotatedSiblings finds siblings of a bare file name in the cu
     CHECK(series.files.back().path == std::filesystem::path("app.log"));
 }
 
-TEST_CASE("EnumerateRotatedSiblings on a non-existent primary", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings on a non-existent primary", "[rotation_siblings]")
 {
     // A missing primary is still returned as the sole series entry.
     const std::filesystem::path bogus = "/definitely/not/a/real/path/nope.log";
@@ -163,7 +163,7 @@ TEST_CASE("EnumerateRotatedSiblings on a non-existent primary", "[RotationSiblin
     CHECK(series.files.front().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("PartitionAsRotationSeries auto-sorts a single family", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries auto-sorts a single family", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_one_family");
     const auto p0 = dir.Write("app.log", "primary");
@@ -181,7 +181,7 @@ TEST_CASE("PartitionAsRotationSeries auto-sorts a single family", "[RotationSibl
     CHECK(names.back() == "app.log");
 }
 
-TEST_CASE("PartitionAsRotationSeries preserves order for unrelated files", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries preserves order for unrelated files", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_unrelated");
     const auto a = dir.Write("alpha.log", "a");
@@ -195,7 +195,7 @@ TEST_CASE("PartitionAsRotationSeries preserves order for unrelated files", "[Rot
     CHECK(partitioned.residual.back().filename().string() == "alpha.log");
 }
 
-TEST_CASE("PartitionAsRotationSeries handles multi-family drop", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries handles multi-family drop", "[rotation_siblings]")
 {
     // Family order follows each family's earliest caller-listed member.
     const TempDir dir("rotation_partition_multi");
@@ -218,7 +218,7 @@ TEST_CASE("PartitionAsRotationSeries handles multi-family drop", "[RotationSibli
     CHECK(secondNames.back() == "other.log");
 }
 
-TEST_CASE("PartitionAsRotationSeries selecting a rotated sibling alone still finds the primary", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries selecting a rotated sibling alone still finds the primary", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_lone_rotated");
     (void)dir.Write("app.log", "primary");
@@ -236,7 +236,7 @@ TEST_CASE("PartitionAsRotationSeries selecting a rotated sibling alone still fin
     CHECK(names.back() == "app.log");
 }
 
-TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compressed dated sibling", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compressed dated sibling", "[rotation_siblings]")
 {
     // A compressed tail-dated sibling derives `app.log`, not `app.log.gz`.
     const TempDir dir("rotation_partition_dated_compressed_derives");
@@ -256,7 +256,7 @@ TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compresse
     CHECK(partitioned.series.front().files.back().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residual", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residual", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_lone_primary");
     const auto lone = dir.Write("app.log", "just this");
@@ -270,7 +270,7 @@ TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residua
 TEST_CASE(
     "PartitionAsRotationSeries: caller-listed rotated input that no longer exists on disk "
     "reports Origin::CallerListed",
-    "[RotationSiblings]"
+    "[rotation_siblings]"
 )
 {
     // A missing caller-listed segment retains `CallerListed` after unioning.
@@ -293,7 +293,7 @@ TEST_CASE(
     CHECK(it->origin == RotatedFile::Origin::CallerListed);
 }
 
-TEST_CASE("PartitionAsRotationSeries: mixed families and a residual", "[RotationSiblings]")
+TEST_CASE("PartitionAsRotationSeries: mixed families and a residual", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_mixed_residual");
     const auto app0 = dir.Write("app.log", "primary");
@@ -312,7 +312,7 @@ TEST_CASE("PartitionAsRotationSeries: mixed families and a residual", "[Rotation
 }
 
 #if defined(_WIN32) || defined(__APPLE__)
-TEST_CASE("EnumerateRotatedSiblings is case-insensitive on Windows/macOS", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings is case-insensitive on Windows/macOS", "[rotation_siblings]")
 {
     // Windows and default macOS filesystems match sibling names by case-folding.
     const TempDir dir("rotation_case_insensitive");
@@ -326,7 +326,7 @@ TEST_CASE("EnumerateRotatedSiblings is case-insensitive on Windows/macOS", "[Rot
 }
 #endif
 
-TEST_CASE("EnumerateRotatedSiblings rejects pathological numbered suffixes", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings rejects pathological numbered suffixes", "[rotation_siblings]")
 {
     // Suffixes above the accepted limit are excluded from the family.
     const TempDir dir("rotation_numbered_overflow");
@@ -340,7 +340,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects pathological numbered suffixes", "[R
     CHECK(series.files.back().path.filename().string() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[rotation_siblings]")
 {
     const TempDir dir("rotation_numbered_zero");
     (void)dir.Write("app.log", "primary");
@@ -354,7 +354,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[RotationSib
 }
 
 TEST_CASE(
-    "PartitionAsRotationSeries rejects `.0` and pathological numbered suffixes for derivation", "[RotationSiblings]"
+    "PartitionAsRotationSeries rejects `.0` and pathological numbered suffixes for derivation", "[rotation_siblings]"
 )
 {
     // Derivation applies the same numbered-suffix limits as enumeration.
@@ -371,7 +371,7 @@ TEST_CASE(
     CHECK(partitioned.residual.back().filename().string() == "app.log.10000000000000");
 }
 
-TEST_CASE("EnumerateRotatedSiblings returns primary-only when the primary is compressed", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings returns primary-only when the primary is compressed", "[rotation_siblings]")
 {
     // A compressed primary never adopts the uncompressed file's siblings.
     const TempDir dir("rotation_compressed_primary_bails");
@@ -385,7 +385,7 @@ TEST_CASE("EnumerateRotatedSiblings returns primary-only when the primary is com
     CHECK(series.files.front().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("EnumerateRotatedSiblings does not throw when the primary basename is non-ASCII", "[RotationSiblings]")
+TEST_CASE("EnumerateRotatedSiblings does not throw when the primary basename is non-ASCII", "[rotation_siblings]")
 {
     // Non-ASCII primary names remain best-effort and non-throwing.
     const std::filesystem::path nonAsciiPrimary(u8"/nonexistent/\u65e5\u5fd7/\u041f\u0440\u0438\u043c\u0435\u0440.log");

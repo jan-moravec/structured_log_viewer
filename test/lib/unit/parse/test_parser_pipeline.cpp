@@ -275,7 +275,7 @@ std::string GenerateRecords(size_t count)
 // The size-bounded advance form keeps the pointer valid; this test exercises
 // the smallest possible non-empty file so the only batch the harness emits
 // goes through the `advance == remaining` branch.
-TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "[mock_parser]")
+TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "[parser_pipeline]")
 {
     const TempTextFile fixture("level=info msg=tiny\n", "test_kv_tiny.log");
     loglib::ParserOptions options;
@@ -296,7 +296,7 @@ TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "
 // least one `OnBatch` (possibly empty) before `OnFinished`. The early-exit
 // paths (empty file / `StopRequested` before Stage A starts) used to skip
 // `OnBatch` entirely. The two sub-cases below exercise both paths.
-TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", "[mock_parser]")
+TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", "[parser_pipeline]")
 {
     SECTION("Empty file")
     {
@@ -338,7 +338,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 
 // Regression for #6: `firstLineNumber` must defer its prime until the
 // first non-empty `parsed.lines`, so it never overshoots `lines.front()`.
-TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[mock_parser]")
+TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[parser_pipeline]")
 {
     // 6 errors then 6 records. `batchSizeBytes = errorBlockBytes - 1` makes
     // Stage A break at the last newline of the error block so the all-error
@@ -379,7 +379,7 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
     }
 }
 
-TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[mock_parser]")
+TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_pipeline]")
 {
     constexpr size_t RECORD_COUNT = 5'000;
     const TempTextFile fixture(GenerateRecords(RECORD_COUNT));
@@ -415,7 +415,7 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[mock_pa
     REQUIRE(std::get<std::string>(lastIndex) == std::to_string(RECORD_COUNT - 1));
 }
 
-TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[mock_parser]")
+TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[parser_pipeline]")
 {
     std::string content = "level=info msg=ok\n";
     content += "!boom\n";
@@ -454,7 +454,7 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[m
 // absolute (file-wide) line number before the error string reaches the sink.
 TEST_CASE(
     "Mock parser: error line numbers stay absolute across multiple pipeline batches",
-    "[mock_parser][error_line_numbers]"
+    "[parser_pipeline][error_line_numbers]"
 )
 {
     // Build a fixture where every 100th line is malformed, large enough that
@@ -505,7 +505,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "[mock_parser][cancellation]")
+TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "[parser_pipeline][cancellation]")
 {
     constexpr size_t RECORD_COUNT = 200'000;
     const TempTextFile fixture(GenerateRecords(RECORD_COUNT));
@@ -561,7 +561,7 @@ TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "
     REQUIRE(latencyMs < 2000.0);
 }
 
-TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[mock_parser][timestamp]")
+TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[parser_pipeline][timestamp]")
 {
     InitializeTimezoneData();
 
@@ -606,7 +606,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[mo
 
 TEST_CASE(
     "Mock parser (multiline): a continuation line in the next batch joins the open record",
-    "[mock_parser][multiline][cross_batch]"
+    "[parser_pipeline][multiline][cross_batch]"
 )
 {
     std::string content;
@@ -668,7 +668,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Mock parser (multiline): leading continuations preserve per-physical-line offsets",
-    "[mock_parser][multiline][cross_batch]"
+    "[parser_pipeline][multiline][cross_batch]"
 )
 {
     std::string content;
@@ -721,7 +721,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Mock parser (multiline): orphan continuation at file start surfaces error", "[mock_parser][multiline][orphan]"
+    "Mock parser (multiline): orphan continuation at file start surfaces error", "[parser_pipeline][multiline][orphan]"
 )
 {
     std::string content;
@@ -756,7 +756,7 @@ TEST_CASE(
     CHECK(allErrors.front().contains("1 orphaned continuation line dropped."));
 }
 
-TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[mock_parser][multiline][eof]")
+TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[parser_pipeline][multiline][eof]")
 {
     std::string content;
     content += "level=info msg=only\n";
@@ -826,7 +826,7 @@ public:
 
 } // namespace
 
-TEST_CASE("Static pipeline limits its own threads and not the process", "[mock_parser][threading]")
+TEST_CASE("Static pipeline limits its own threads and not the process", "[parser_pipeline][threads]")
 {
     const TempTextFile fixture(GenerateRecords(1000), "test_kv_arena.log");
     loglib::ParserOptions options;
@@ -887,7 +887,7 @@ std::vector<loglib::MultiLineRecordSpan> SpansOf(const CollectingSink &sink)
 
 TEST_CASE(
     "Mock parser (multiline): a record carried over many single-line batches keeps all its lines",
-    "[mock_parser][multiline][cross_batch]"
+    "[parser_pipeline][multiline][cross_batch]"
 )
 {
     std::string content = "level=info msg=first\n";
@@ -925,7 +925,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Mock parser (multiline): a time key found by name is converted on a carried record",
-    "[mock_parser][multiline][cross_batch][timestamp]"
+    "[parser_pipeline][multiline][cross_batch][timestamp]"
 )
 {
     InitializeTimezoneData();
@@ -961,7 +961,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Mock parser (multiline): an orphan run that crosses batch edges is one error", "[mock_parser][multiline][orphan]"
+    "Mock parser (multiline): an orphan run that crosses batch edges is one error",
+    "[parser_pipeline][multiline][orphan]"
 )
 {
     const TempTextFile fixture(
@@ -989,7 +990,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Mock parser (multiline): a dropped run that crosses batch edges is one error",
-    "[mock_parser][multiline][cross_batch]"
+    "[parser_pipeline][multiline][cross_batch]"
 )
 {
     const TempTextFile fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
@@ -1017,7 +1018,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Mock parser (multiline): a stop while a record is carried reports a complete prefix",
-    "[mock_parser][multiline][cross_batch][cancellation]"
+    "[parser_pipeline][multiline][cross_batch][cancellation]"
 )
 {
     std::string content;
@@ -1067,7 +1068,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Mock parser (multiline): an exception in a later batch still delivers a complete carried record",
-    "[mock_parser][multiline][cross_batch]"
+    "[parser_pipeline][multiline][cross_batch]"
 )
 {
     const TempTextFile fixture(
@@ -1189,7 +1190,9 @@ TEST_CASE("Raw lines stay aligned when batches contain no records", "[parser_pip
     CHECK(RawLinesOfParse(path, batchSize) == expected);
 }
 
-TEST_CASE("The stream loop drops an oversized line and resumes after it", "[stream][limits][regression]")
+TEST_CASE(
+    "The stream loop drops an oversized line and resumes after it", "[parser_pipeline][stream][limits][regression]"
+)
 {
     std::string bytes = "a=1\n" + std::string(100000, 'x') + "\na=2\n";
     InMemoryBytesProducer producer(std::move(bytes));
@@ -1205,7 +1208,7 @@ TEST_CASE("The stream loop drops an oversized line and resumes after it", "[stre
     CHECK(source.RawLine(2) == "a=2");
 }
 
-TEST_CASE("The stream loop bounds a record's continuation bytes", "[stream][limits][regression]")
+TEST_CASE("The stream loop bounds a record's continuation bytes", "[parser_pipeline][stream][limits][regression]")
 {
     std::string bytes = "a=first\n";
     for (int i = 0; i < 1000; ++i)

@@ -118,7 +118,7 @@ RowBatch BuildEnumBatch(
 
 TEST_CASE(
     "LogTable::AppendBatch -- stream-mode auto-promotion encodes existing rows as DictRef",
-    "[log_table][append_batch][enum][stream_mode]"
+    "[enum_encoding][log_table][append_batch][enum][stream_mode]"
 )
 {
     // Promotion happens at `ENUM_PROMOTION_MIN_ROWS = 2`; the dictionary
@@ -175,7 +175,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable::AppendBatch -- enum auto-detection observes long (>SSO) string values without dangling reads",
-    "[log_table][append_batch][enum][regression]"
+    "[enum_encoding][log_table][append_batch][enum][regression]"
 )
 {
     // Regression: `RunEnumPassForAppendBatch` used to free the backing
@@ -227,7 +227,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable::AppendBatch -- pre-configured Type::Enumeration column encodes incoming rows without re-walking",
-    "[log_table][append_batch][enum]"
+    "[enum_encoding][log_table][append_batch][enum]"
 )
 {
     // Non-level key (`category`) keeps the column Enumeration. A
@@ -276,7 +276,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::AppendBatch -- (cap+1)th distinct value demotes enum column to string", "[log_table][append_batch][enum]"
+    "LogTable::AppendBatch -- (cap+1)th distinct value demotes enum column to string",
+    "[enum_encoding][log_table][append_batch][enum]"
 )
 {
     const MemoryLogFile testFile("enum_demote.json");
@@ -348,7 +349,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- Type::Any column loaded from saved configuration is locked from auto-promotion",
-    "[log_table][append_batch][enum][lock_any][regression]"
+    "[enum_encoding][log_table][append_batch][enum][lock_any][regression]"
 )
 {
     // A loaded `Type::Any` is terminal and never re-promotes, even if
@@ -384,7 +385,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- multi-key column kill state is keyed on the configured canonical key, not the first-resolved KeyId",
-    "[log_table][append_batch][enum][multi_key][kill_once][regression]"
+    "[enum_encoding][log_table][append_batch][enum][multi_key][kill_once][regression]"
 )
 {
     // Regression: a multi-key column killed via its alias used to
@@ -441,7 +442,7 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(levelKey));
 }
 
-TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[log_table][reset][enum]")
+TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encoding][log_table][reset][enum]")
 {
     // Non-level key (`category`) so `Reset` doesn't have to walk the
     // extra `Type::Level` transition; the contract under test is
@@ -493,7 +494,7 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[log_table]
 
 TEST_CASE(
     "LogTable -- a column killed by overflow stays Type::String across subsequent batches",
-    "[log_table][append_batch][enum][kill_once]"
+    "[enum_encoding][log_table][append_batch][enum][kill_once]"
 )
 {
     // A tracker overflow flips the column to `Type::String`; the type itself
@@ -543,7 +544,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- multi-key enum column emits exactly one DictRef slot per row",
-    "[log_table][append_batch][enum][multi_key]"
+    "[enum_encoding][log_table][append_batch][enum][multi_key]"
 )
 {
     // Aliased keys share a dictionary; a row populating both ends up with
@@ -594,7 +595,10 @@ TEST_CASE(
     CHECK(dict->Size() == 1);
 }
 
-TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged KeyIndex", "[log_table][append][enum]")
+TEST_CASE(
+    "Appending data -- snapshot-enum keys are seeded against the merged KeyIndex",
+    "[enum_encoding][log_table][append][enum]"
+)
 {
     // Appending data must refresh the enum-key snapshot so configured
     // enum columns survive the merge.
@@ -635,7 +639,9 @@ TEST_CASE("Appending data -- snapshot-enum keys are seeded against the merged Ke
     }
 }
 
-TEST_CASE("LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[log_table][enum][get_value]")
+TEST_CASE(
+    "LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enum_encoding][log_table][enum][get_value]"
+)
 {
     const MemoryLogFile testFile("enum_get_value.json");
     testFile.Write("");
@@ -673,7 +679,9 @@ TEST_CASE("LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[log
     CHECK_FALSE(table.EnumValueIdAt(0, table.ColumnCount()).has_value());
 }
 
-TEST_CASE("LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[log_table][enum][get_value]")
+TEST_CASE(
+    "LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[enum_encoding][log_table][enum][get_value]"
+)
 {
     // Pin the column to `Type::Any` with `autoDetect = false` so the
     // auto-detector skips it; pre-promotion / post-demote slots stay
@@ -713,7 +721,7 @@ TEST_CASE("LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[log
 
 TEST_CASE(
     "LogTable -- auto-discovered column tolerates a single stray long value",
-    "[log_table][append_batch][enum][length_cap]"
+    "[enum_encoding][log_table][append_batch][enum][length_cap]"
 )
 {
     // Length-cap policy is percentile-based: a single overlong line in an
@@ -761,7 +769,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- auto-discovered column demotes when long values exceed the percentile tolerance",
-    "[log_table][append_batch][enum][length_cap]"
+    "[enum_encoding][log_table][append_batch][enum][length_cap]"
 )
 {
     // Inverse of the previous test: 10% long values blow the 1% tolerance
@@ -801,7 +809,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- user-pinned enum column applies the same percentile length-cap policy",
-    "[log_table][append_batch][enum][length_cap][user_pinned]"
+    "[enum_encoding][log_table][append_batch][enum][length_cap][user_pinned]"
 )
 {
     // User-pinned columns share the same tolerance. With 4 rows we are
@@ -840,7 +848,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- user-pinned enum column demotes once long-value tolerance is exceeded across batches",
-    "[log_table][append_batch][enum][length_cap][user_pinned]"
+    "[enum_encoding][log_table][append_batch][enum][length_cap][user_pinned]"
 )
 {
     // Cumulative health check: a user-pinned column's `EnumColumnHealth`
@@ -889,7 +897,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- sparse stream column with leading missing rows still promotes",
-    "[log_table][append_batch][enum][stream_mode][sparse]"
+    "[enum_encoding][log_table][append_batch][enum][stream_mode][sparse]"
 )
 {
     // Regression: leading missing rows used to trip the no-string bail
@@ -957,7 +965,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- a loaded Type::Any column with autoDetect=false opts the user out of auto-detection",
-    "[log_table][append_batch][enum][auto_detect_opt_out]"
+    "[enum_encoding][log_table][append_batch][enum][auto_detect_opt_out]"
 )
 {
     // To opt out of auto-detection per-column, save the column with
@@ -1000,7 +1008,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- user-pinned enum columns survive across batches without auto-detection running",
-    "[log_table][append_batch][enum][user_pinned]"
+    "[enum_encoding][log_table][append_batch][enum][user_pinned]"
 )
 {
     // A user-pinned `Type::Enumeration` column still encodes as
@@ -1064,7 +1072,7 @@ RowBatch BuildNumericBatch(
 
 TEST_CASE(
     "LogTable -- no-string bail routes int-only candidates to Type::Integer",
-    "[log_table][append_batch][enum][routing][integer]"
+    "[enum_encoding][log_table][append_batch][enum][routing][integer]"
 )
 {
     // The candidate scan counts `Int64`/`UInt64` tags so the no-string
@@ -1086,7 +1094,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- no-string bail routes double-only candidates to Type::Floating",
-    "[log_table][append_batch][enum][routing][double]"
+    "[enum_encoding][log_table][append_batch][enum][routing][double]"
 )
 {
     const MemoryLogFile testFile("enum_no_string_double.json");
@@ -1105,7 +1113,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- no-string bail routes mixed numeric candidates to Type::Number",
-    "[log_table][append_batch][enum][routing][number]"
+    "[enum_encoding][log_table][append_batch][enum][routing][number]"
 )
 {
     // Mixed int + double observations route to `Type::Number`.
@@ -1139,7 +1147,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- bool-only column auto-detects to Type::Boolean", "[log_table][append_batch][enum][routing][boolean]"
+    "LogTable -- bool-only column auto-detects to Type::Boolean",
+    "[enum_encoding][log_table][append_batch][enum][routing][boolean]"
 )
 {
     // Bool-only columns route through the dedicated `Type::Boolean`
@@ -1167,7 +1176,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- bool mixed with numerics still routes to Type::Any", "[log_table][append_batch][enum][routing][any]"
+    "LogTable -- bool mixed with numerics still routes to Type::Any",
+    "[enum_encoding][log_table][append_batch][enum][routing][any]"
 )
 {
     // Mixed bool + integer has no single specialised widget, so the
@@ -1221,7 +1231,7 @@ ColumnLayout MakeUnknownColumnManager(const std::string &key)
 
 TEST_CASE(
     "LogTable -- a high-cardinality column routes to Type::String",
-    "[log_table][update][enum][routing][cardinality_bail]"
+    "[enum_encoding][log_table][update][enum][routing][cardinality_bail]"
 )
 {
     // High-cardinality columns route to `Type::String` via the
@@ -1251,7 +1261,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable::FinishTypeDetection -- small all-distinct columns of a streamed load are enums",
-    "[log_table][finalize][enum]"
+    "[enum_encoding][log_table][finalize][enum]"
 )
 {
     const MemoryLogFile testFile("enum_finalize_distinct.json");
@@ -1274,7 +1284,10 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE("LogTable::FinishTypeDetection -- all-distinct level columns stay levels", "[log_table][finalize][enum]")
+TEST_CASE(
+    "LogTable::FinishTypeDetection -- all-distinct level columns stay levels",
+    "[enum_encoding][log_table][finalize][enum]"
+)
 {
     const MemoryLogFile testFile("enum_finalize_levels.json");
     testFile.Write("");
@@ -1296,7 +1309,7 @@ TEST_CASE("LogTable::FinishTypeDetection -- all-distinct level columns stay leve
 
 TEST_CASE(
     "LogTable::FinishTypeDetection -- promotes small-file candidates the per-batch threshold missed",
-    "[log_table][finalize][enum][small_file]"
+    "[enum_encoding][log_table][finalize][enum][small_file]"
 )
 {
     // A file with only 4 rows. `FinishTypeDetection` applies the
@@ -1329,7 +1342,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate", "[log_table][finalize][enum][small_file]"
+    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate",
+    "[enum_encoding][log_table][finalize][enum][small_file]"
 )
 {
     // The permissive rule needs `rowsObserved >= 2`; a 1-row file
@@ -1354,7 +1368,7 @@ TEST_CASE(
     CHECK(col.autoDetect);
 }
 
-TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[log_table][enum][threshold]")
+TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encoding][log_table][enum][threshold]")
 {
     const MemoryLogFile testFile("enum_static_threshold.json");
     testFile.Write("");
@@ -1378,7 +1392,7 @@ TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[log_table]
 
 TEST_CASE(
     "LogTable::FinishTypeDetection -- demotes small-file enum whose health budget the per-batch min-samples missed",
-    "[log_table][finalize][enum][small_file][demote]"
+    "[enum_encoding][log_table][finalize][enum][small_file][demote]"
 )
 {
     // Per-batch `ShouldDemote` is gated by a 50-sample floor, so a
@@ -1424,7 +1438,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable::FinishTypeDetection -- preserves small-file enum without long-value health breach",
-    "[log_table][finalize][enum][small_file]"
+    "[enum_encoding][log_table][finalize][enum][small_file]"
 )
 {
     // Counterpart to the demote test: a 30-row file with short,
@@ -1459,7 +1473,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable::FinishTypeDetection -- spares user-pinned (autoDetect=false) enum from finalize-time demote",
-    "[log_table][finalize][enum][user_pinned]"
+    "[enum_encoding][log_table][finalize][enum][user_pinned]"
 )
 {
     // User pinned the column to `Enumeration`; finalize-time
@@ -1507,7 +1521,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- renaming a column header mid-stream does not orphan the enum tracker",
-    "[log_table][append_batch][enum][rename_header][regression]"
+    "[enum_encoding][log_table][append_batch][enum][rename_header][regression]"
 )
 {
     // Regression: trackers and column health used to be keyed by

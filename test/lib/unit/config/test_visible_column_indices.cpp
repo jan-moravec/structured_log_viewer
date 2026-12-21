@@ -114,7 +114,7 @@ std::string ExportFormatBytes(
 
 } // namespace
 
-TEST_CASE("VisibleColumnIndices: all visible columns stay in display order", "[visible_columns]")
+TEST_CASE("VisibleColumnIndices: all visible columns stay in display order", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a"));
@@ -124,7 +124,7 @@ TEST_CASE("VisibleColumnIndices: all visible columns stay in display order", "[v
     REQUIRE(VisibleColumnIndices(config.columns) == std::vector<std::size_t>{0, 1, 2});
 }
 
-TEST_CASE("VisibleColumnIndices: mixed hidden columns are omitted", "[visible_columns]")
+TEST_CASE("VisibleColumnIndices: mixed hidden columns are omitted", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", true));
@@ -138,7 +138,7 @@ TEST_CASE("VisibleColumnIndices: mixed hidden columns are omitted", "[visible_co
     REQUIRE(fromSpan == fromVector);
 }
 
-TEST_CASE("VisibleColumnIndices: all hidden yields no indices", "[visible_columns]")
+TEST_CASE("VisibleColumnIndices: all hidden yields no indices", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", false));
@@ -147,7 +147,7 @@ TEST_CASE("VisibleColumnIndices: all hidden yields no indices", "[visible_column
     REQUIRE(VisibleColumnIndices(config.columns).empty());
 }
 
-TEST_CASE("VisibleColumnIndices: reorder then project follows display order", "[visible_columns]")
+TEST_CASE("VisibleColumnIndices: reorder then project follows display order", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", true));
@@ -165,7 +165,7 @@ TEST_CASE("VisibleColumnIndices: reorder then project follows display order", "[
     REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0, 1});
 }
 
-TEST_CASE("VisibleColumnIndices: SetColumnVisible is the hide/show source", "[visible_columns]")
+TEST_CASE("VisibleColumnIndices: SetColumnVisible is the hide/show source", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a"));
@@ -180,7 +180,7 @@ TEST_CASE("VisibleColumnIndices: SetColumnVisible is the hide/show source", "[vi
     REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0, 1});
 }
 
-TEST_CASE("VisibleColumnIndices: missing keys stay as empty CSV/Markdown cells", "[visible_columns][exports]")
+TEST_CASE("VisibleColumnIndices: missing keys stay as empty CSV/Markdown cells", "[visible_column_indices][exports]")
 {
     const auto table = BuildSparseTable();
     const std::vector<std::size_t> visible = VisibleColumnIndices(table.Layout());
@@ -195,7 +195,7 @@ TEST_CASE("VisibleColumnIndices: missing keys stay as empty CSV/Markdown cells",
     REQUIRE(markdown.contains("| x |  | z |"));
 }
 
-TEST_CASE("VisibleColumnIndices: missing keys are omitted from JSON Lines", "[visible_columns][exports]")
+TEST_CASE("VisibleColumnIndices: missing keys are omitted from JSON Lines", "[visible_column_indices][exports]")
 {
     const auto table = BuildSparseTable();
     const std::vector<std::size_t> visible = VisibleColumnIndices(table.Layout());
@@ -212,7 +212,8 @@ TEST_CASE("VisibleColumnIndices: missing keys are omitted from JSON Lines", "[vi
 }
 
 TEST_CASE(
-    "VisibleColumnIndices: JSON Lines writes only the given columns, in their order", "[visible_columns][exports]"
+    "VisibleColumnIndices: JSON Lines writes only the given columns, in their order",
+    "[visible_column_indices][exports]"
 )
 {
     const auto table = BuildSparseTable();

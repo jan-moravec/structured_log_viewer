@@ -35,7 +35,7 @@ FormatSpec DetectFile(const std::filesystem::path &file)
 
 } // namespace
 
-TEST_CASE("DetectFormat gives the same answer for a file head and for raw bytes", "[FormatDetection]")
+TEST_CASE("DetectFormat gives the same answer for a file head and for raw bytes", "[format_detection]")
 {
     // Same bytes must produce the same detection result whether the input is a path (file open + head read) or a raw
     // byte slice (network, stdin).
@@ -81,7 +81,7 @@ time=2026-01-01T00:00:01Z level=warn message=there
     }
 }
 
-TEST_CASE("DetectFormat agrees on regex-format bytes and pattern", "[FormatDetection]")
+TEST_CASE("DetectFormat agrees on regex-format bytes and pattern", "[format_detection]")
 {
     const TempDir dir("format_detection_regex");
 
@@ -117,7 +117,7 @@ TEST_CASE("DetectFormat agrees on regex-format bytes and pattern", "[FormatDetec
 TEST_CASE(
     "DetectFormat prefers a matching regex template over CSV when a comma-decimal timestamp would false-positive as "
     "CSV",
-    "[FormatDetection]"
+    "[format_detection]"
 )
 {
     // Java Logback / log4j2 / SLF4J default PatternLayout emits `2026-01-01 12:00:00,123 LEVEL ...` where the sole
@@ -135,7 +135,7 @@ TEST_CASE(
     CHECK_FALSE(detected->regex.pattern.empty());
 }
 
-TEST_CASE("ReadProbeHead on a missing file is empty", "[FormatDetection]")
+TEST_CASE("ReadProbeHead on a missing file is empty", "[format_detection]")
 {
     const std::filesystem::path missing = "definitely_not_a_real_file_1741d61e.log";
     REQUIRE_FALSE(std::filesystem::exists(missing));
@@ -144,7 +144,7 @@ TEST_CASE("ReadProbeHead on a missing file is empty", "[FormatDetection]")
     CHECK_FALSE(DetectFormat(ReadProbeHead(missing)).has_value());
 }
 
-TEST_CASE("DetectFormat returns nothing for an empty sample and for unrecognized content", "[FormatDetection]")
+TEST_CASE("DetectFormat returns nothing for an empty sample and for unrecognized content", "[format_detection]")
 {
     CHECK_FALSE(DetectFormat({}).has_value());
     CHECK_FALSE(DetectFormat("just some words\nthat nothing recognizes\n").has_value());
@@ -152,7 +152,7 @@ TEST_CASE("DetectFormat returns nothing for an empty sample and for unrecognized
     CHECK(FormatSpec{}.format == loglib::LogFormat::Json);
 }
 
-TEST_CASE("Two catalogs with different extras detect differently in the same process", "[FormatDetection]")
+TEST_CASE("Two catalogs with different extras detect differently in the same process", "[format_detection]")
 {
     RegexTemplate custom;
     custom.name = "Custom";
@@ -173,7 +173,7 @@ TEST_CASE("Two catalogs with different extras detect differently in the same pro
     }
 }
 
-TEST_CASE("SampleFitsFormat checks the pinned pattern and not the catalog", "[FormatDetection]")
+TEST_CASE("SampleFitsFormat checks the pinned pattern and not the catalog", "[format_detection]")
 {
     SECTION("A matching pattern is accepted even when no template matches")
     {
@@ -216,7 +216,7 @@ TEST_CASE("SampleFitsFormat checks the pinned pattern and not the catalog", "[Fo
     }
 }
 
-TEST_CASE("ParseFile parses each format with its own decoder", "[FormatDetection]")
+TEST_CASE("ParseFile parses each format with its own decoder", "[format_detection]")
 {
     // Each input is valid only in its own format, so a row with both values shows that the spec chose the decoder.
     struct Case
@@ -241,7 +241,7 @@ TEST_CASE("ParseFile parses each format with its own decoder", "[FormatDetection
     }
 }
 
-TEST_CASE("FormatSpec compares by format and settings", "[FormatDetection]")
+TEST_CASE("FormatSpec compares by format and settings", "[format_detection]")
 {
     const FormatSpec json;
     CHECK(json.format == loglib::LogFormat::Json);

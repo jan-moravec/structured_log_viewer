@@ -51,7 +51,7 @@ void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
 
 } // namespace
 
-TEST_CASE("Converting time columns keeps the values that do not parse", "[log_processing]")
+TEST_CASE("Converting time columns keeps the values that do not parse", "[timestamp_backfill]")
 {
     const TestLogFile testLogFile;
     auto source = testLogFile.CreateFileLineSource();
@@ -88,7 +88,7 @@ TEST_CASE("Converting time columns keeps the values that do not parse", "[log_pr
     CHECK(std::get<int64_t>(logData.Lines()[2].Value(key2)) == 42);
 }
 
-TEST_CASE("Converting time columns accepts different formats", "[log_processing]")
+TEST_CASE("Converting time columns accepts different formats", "[timestamp_backfill]")
 {
     const TestLogFile testLogFile;
     auto source = testLogFile.CreateFileLineSource();

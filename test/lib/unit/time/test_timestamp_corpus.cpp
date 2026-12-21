@@ -399,9 +399,7 @@ std::chrono::system_clock::time_point ReferenceNow()
 
 } // namespace
 
-TEST_CASE(
-    "Default time formats keep the instant across fraction widths and zones", "[log_processing][timestamp_corpus]"
-)
+TEST_CASE("Default time formats keep the instant across fraction widths and zones", "[timestamp_corpus]")
 {
     const auto parse = [](std::string_view text) -> std::optional<TimeStamp> {
         TimestampParseScratch scratch;

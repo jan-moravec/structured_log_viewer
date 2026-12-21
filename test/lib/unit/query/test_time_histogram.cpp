@@ -270,7 +270,9 @@ TEST_CASE("TimeHistogram handles 100k dense rows quickly", "[time_histogram]")
     CHECK(index.Buckets().size() <= 61);
 }
 
-TEST_CASE("An outlier timestamp widens histogram buckets instead of allocating", "[histogram][outlier][regression]")
+TEST_CASE(
+    "An outlier timestamp widens histogram buckets instead of allocating", "[time_histogram][outlier][regression]"
+)
 {
     const auto at = [](int64_t seconds) { return TimeStamp{std::chrono::seconds{seconds}}; };
     constexpr int64_t YEAR = 31'536'000;

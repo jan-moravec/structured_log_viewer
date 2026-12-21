@@ -141,7 +141,7 @@ TEST_CASE("ComputeColumnTypeHealth is a stateless walk of borrowed rows", "[colu
 
 TEST_CASE(
     "LogTable::ComputeColumnTypeHealth counts present and type-matching slots per column",
-    "[log_table][diagnostics][column_health]"
+    "[column_type_health][log_table][diagnostics]"
 )
 {
     // User-pinned `Type::Integer` column over data that mixes ints
@@ -196,7 +196,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable::ComputeColumnTypeHealth treats Type::Any as matching every present slot",
-    "[log_table][diagnostics][column_health][type_any]"
+    "[column_type_health][log_table][diagnostics][type_any]"
 )
 {
     const MemoryLogFile testFile("column_health_any.json");

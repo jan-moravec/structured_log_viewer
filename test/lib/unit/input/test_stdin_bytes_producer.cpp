@@ -88,7 +88,7 @@ std::string DrainUntil(StdinBytesProducer &producer, std::chrono::milliseconds d
 
 } // namespace
 
-TEST_CASE("StdinBytesProducer delivers pipe bytes end-to-end", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer delivers pipe bytes end-to-end", "[stdin_bytes_producer]")
 {
     Pipe pipe;
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), {});
@@ -103,7 +103,7 @@ TEST_CASE("StdinBytesProducer delivers pipe bytes end-to-end", "[StdinBytesProdu
     CHECK(drained == "hello\nworld\n");
 }
 
-TEST_CASE("StdinBytesProducer marks closed after write-end EOF", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer marks closed after write-end EOF", "[stdin_bytes_producer]")
 {
     Pipe pipe;
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), {});
@@ -126,7 +126,7 @@ TEST_CASE("StdinBytesProducer marks closed after write-end EOF", "[StdinBytesPro
     CHECK(producer->IsClosed());
 }
 
-TEST_CASE("StdinBytesProducer honours a synthetic display name", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer honours a synthetic display name", "[stdin_bytes_producer]")
 {
     Pipe pipe;
     StdinBytesProducer::Options options;
@@ -136,7 +136,7 @@ TEST_CASE("StdinBytesProducer honours a synthetic display name", "[StdinBytesPro
     CHECK(producer->DisplayName() == "test-pipe");
 }
 
-TEST_CASE("StdinBytesProducer Stop() unblocks a pending WaitForBytes", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer Stop() unblocks a pending WaitForBytes", "[stdin_bytes_producer]")
 {
     Pipe pipe;
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), {});
@@ -167,7 +167,7 @@ TEST_CASE("StdinBytesProducer Stop() unblocks a pending WaitForBytes", "[StdinBy
     CHECK(producer->IsClosed());
 }
 
-TEST_CASE("StdinBytesProducer Stop is idempotent", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer Stop is idempotent", "[stdin_bytes_producer]")
 {
     Pipe pipe;
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), {});
@@ -177,7 +177,7 @@ TEST_CASE("StdinBytesProducer Stop is idempotent", "[StdinBytesProducer]")
     CHECK(producer->IsClosed());
 }
 
-TEST_CASE("StdinBytesProducer Stop is safe under concurrent callers", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer Stop is safe under concurrent callers", "[stdin_bytes_producer]")
 {
     // Regression: two threads racing `Stop()` used to both call
     // `mWorker.join()` on the CAS-loser branch (UB). Peers now
@@ -221,7 +221,7 @@ TEST_CASE("StdinBytesProducer Stop is safe under concurrent callers", "[StdinByt
     CHECK(producer->IsClosed());
 }
 
-TEST_CASE("StdinBytesProducer waits for the reader when its queue is full and loses no byte", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer waits for the reader when its queue is full and loses no byte", "[stdin_bytes_producer]")
 {
     // Far more than the queue limit plus the pipe buffer, so the writer can only finish once the reader drains.
     constexpr std::size_t PAYLOAD_BYTES = 1024UZ * 1024UZ;
@@ -261,7 +261,7 @@ TEST_CASE("StdinBytesProducer waits for the reader when its queue is full and lo
     CHECK(test_common::WaitUntil([&] { return producer->IsClosed(); }));
 }
 
-TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the queue", "[StdinBytesProducer]")
+TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the queue", "[stdin_bytes_producer]")
 {
     constexpr std::size_t MAX_QUEUE_BYTES = 2048;
     Pipe pipe;
@@ -294,7 +294,7 @@ TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the que
     CHECK(producer->IsClosed());
 }
 
-TEST_CASE("StdinBytesProducer throws IoError for an invalid standard input handle", "[errors]")
+TEST_CASE("StdinBytesProducer throws IoError for an invalid standard input handle", "[stdin_bytes_producer][errors]")
 {
     void *const invalidHandle = std::bit_cast<void *>(static_cast<std::intptr_t>(-1));
     CHECK_THROWS_AS(

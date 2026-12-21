@@ -90,7 +90,7 @@ private:
 
 TEST_CASE(
     "A reader thread appends batches and reads cells while an enumeration column is demoted",
-    "[threading][concurrent_reader]"
+    "[concurrent_reader][threads]"
 )
 {
     constexpr int STABLE_ROWS = 600;

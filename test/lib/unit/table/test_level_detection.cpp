@@ -118,7 +118,7 @@ RowBatch BuildEnumBatch(
 
 TEST_CASE(
     "LogTable -- auto-detected `level` column with canonical values promotes to Type::Level",
-    "[log_table][append_batch][level]"
+    "[level_detection][log_table][append_batch][level]"
 )
 {
     // Key matches `IsLevelKeyName` + canonical dict entries trigger
@@ -144,7 +144,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- a promoted Level column asks for a move to the level slot",
-    "[log_table][append_batch][level][level_slot]"
+    "[level_detection][log_table][append_batch][level][level_slot]"
 )
 {
     // The table reports the move to the level slot; the consumer
@@ -190,7 +190,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- the move to the level slot keeps the order of the other columns",
-    "[log_table][append_batch][level][level_slot]"
+    "[level_detection][log_table][append_batch][level][level_slot]"
 )
 {
     // After the drain, the Level column lands at the canonical
@@ -242,7 +242,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- multiple Level columns promoted together: first wins canonical slot",
-    "[log_table][append_batch][level][level_slot][multi_level]"
+    "[level_detection][log_table][append_batch][level][level_slot][multi_level]"
 )
 {
     // Regression: with multiple level-typed keys in one batch
@@ -318,7 +318,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "LogTable -- AppendBatch reports the move of a new Level column", "[log_table][append_batch][level][level_slot]"
+    "LogTable -- AppendBatch reports the move of a new Level column",
+    "[level_detection][log_table][append_batch][level][level_slot]"
 )
 {
     // The AppendBatch result reports the `KeyId` of the column that
@@ -354,7 +355,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- a new Level column already in the level slot asks for no move",
-    "[log_table][append_batch][level][level_slot]"
+    "[level_detection][log_table][append_batch][level][level_slot]"
 )
 {
     const MemoryLogFile testFile("level_slot_canonical_at_promotion.json");
@@ -388,7 +389,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- non-level column name does not promote to Type::Level despite canonical values",
-    "[log_table][append_batch][level]"
+    "[level_detection][log_table][append_batch][level]"
 )
 {
     // Same dictionary, but key `tier` isn't a level key. Promotion
@@ -411,7 +412,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- `level` column with mostly non-canonical values stays Type::Enumeration",
-    "[log_table][append_batch][level]"
+    "[level_detection][log_table][append_batch][level]"
 )
 {
     // Key matches but most dict entries don't resolve to canonical
@@ -437,7 +438,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- user-pinned Type::Level column populates the rank cache and preserves raw bytes",
-    "[log_table][append_batch][level][user_pinned]"
+    "[level_detection][log_table][append_batch][level][user_pinned]"
 )
 {
     // A pinned `Type::Level` column with `levelMapping` overrides
@@ -479,7 +480,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- Type::Level column with a stray non-canonical value reports nullopt for that row",
-    "[log_table][append_batch][level]"
+    "[level_detection][log_table][append_batch][level]"
 )
 {
     // 4 canonical + 1 unrecognized entries: `1 * 4 <= 4` so the
@@ -514,7 +515,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- short-form key `l` + single-letter values {i,w,e,f} promote to Type::Level",
-    "[log_table][append_batch][level][short_form]"
+    "[level_detection][log_table][append_batch][level][short_form]"
 )
 {
     // End-to-end coverage for the short-form aliases:
@@ -548,7 +549,7 @@ TEST_CASE(
 
 TEST_CASE(
     "LogTable -- short-form key `l` with non-level values stays Type::Enumeration (safety net)",
-    "[log_table][append_batch][level][short_form]"
+    "[level_detection][log_table][append_batch][level][short_form]"
 )
 {
     // Single-letter keys are accepted by `IsLevelKeyName` despite

@@ -89,7 +89,7 @@ RegexTemplateCatalog CatalogWith(std::vector<RegexTemplate> extras)
 
 } // namespace
 
-TEST_CASE("Built-in regex templates compile and parse their sample lines [regex_templates]", "[regex_templates]")
+TEST_CASE("Built-in regex templates compile and parse their sample lines", "[regex_templates]")
 {
     // For every built-in entry: compile the pattern and assert
     // that every sample line emits exactly one row (no errors).
@@ -118,7 +118,7 @@ TEST_CASE("Built-in regex templates compile and parse their sample lines [regex_
     }
 }
 
-TEST_CASE("Detect identifies syslog samples [regex_templates]", "[regex_templates]")
+TEST_CASE("Detect identifies syslog samples", "[regex_templates]")
 {
     // Cross-template check: syslog samples aren't misidentified
     // as one of the other formats. The probe scans templates in
@@ -133,7 +133,7 @@ TEST_CASE("Detect identifies syslog samples [regex_templates]", "[regex_template
     CHECK(detected->name == "Syslog (RFC3164)");
 }
 
-TEST_CASE("Detect identifies Apache CLF samples [regex_templates]", "[regex_templates]")
+TEST_CASE("Detect identifies Apache CLF samples", "[regex_templates]")
 {
     const TestLogFile file{"regex_templates_detect_clf.log"};
     file.Write(
@@ -147,7 +147,7 @@ TEST_CASE("Detect identifies Apache CLF samples [regex_templates]", "[regex_temp
     CHECK(detected->name == "Apache/nginx Common Log Format");
 }
 
-TEST_CASE("Detect identifies every built-in template's sample lines [regex_templates]", "[regex_templates]")
+TEST_CASE("Detect identifies every built-in template's sample lines", "[regex_templates]")
 {
     // Exercise full registry detection for every built-in sample.
     // `KNOWN_SHADOWS` records cases where a higher-precedence
@@ -217,7 +217,7 @@ TEST_CASE("Detect identifies every built-in template's sample lines [regex_templ
     }
 }
 
-TEST_CASE("FindByPattern round-trips every built-in entry [regex_templates]", "[regex_templates]")
+TEST_CASE("FindByPattern round-trips every built-in entry", "[regex_templates]")
 {
     // GUI / config persistence uses this lookup to recover the
     // display name from a saved pattern. Regression guard against
@@ -234,9 +234,7 @@ TEST_CASE("FindByPattern round-trips every built-in entry [regex_templates]", "[
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern("definitely not a built-in pattern") == nullptr);
 }
 
-TEST_CASE(
-    "Built-in regex templates are returned in priority-then-document order [regex_templates]", "[regex_templates]"
-)
+TEST_CASE("Built-in regex templates are returned in priority-then-document order", "[regex_templates]")
 {
     // The probe loop scans templates in `priority` ascending, so
     // the curated order is load-bearing. Assert the relative
@@ -288,7 +286,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("autoDetect=false templates are excluded from the probe [regex_templates]", "[regex_templates]")
+TEST_CASE("autoDetect=false templates are excluded from the probe", "[regex_templates]")
 {
     // Register a high-priority (priority=1, would beat every
     // built-in) user template with `autoDetect=false` and a
@@ -316,9 +314,7 @@ TEST_CASE("autoDetect=false templates are excluded from the probe [regex_templat
     CHECK(detected->name == "Syslog (RFC3164)");
 }
 
-TEST_CASE(
-    "User-registered templates with autoDetect=true participate in the probe [regex_templates]", "[regex_templates]"
-)
+TEST_CASE("User-registered templates with autoDetect=true participate in the probe", "[regex_templates]")
 {
     // Symmetric of the autoDetect=false case: an extra with
     // `autoDetect=true` and a high priority beats a built-in that
@@ -344,7 +340,7 @@ TEST_CASE(
     CHECK(detected->name == "User priority test");
 }
 
-TEST_CASE("FindByPattern round-trips built-in and user templates [regex_templates]", "[regex_templates]")
+TEST_CASE("FindByPattern round-trips built-in and user templates", "[regex_templates]")
 {
     // Persistence layer dependency: saved sessions store the raw
     // pattern; `FindByPattern` is what the UI calls to
@@ -387,7 +383,7 @@ TEST_CASE("FindByPattern round-trips built-in and user templates [regex_template
     CHECK(catalog.FindByPattern("definitely not a built-in or user pattern") == nullptr);
 }
 
-TEST_CASE("Every shipped JSON declares a description [regex_templates]", "[regex_templates]")
+TEST_CASE("Every shipped JSON declares a description", "[regex_templates]")
 {
     // Cheap structural assertion: a built-in without a
     // description would slip past the source-of-truth
@@ -402,7 +398,7 @@ TEST_CASE("Every shipped JSON declares a description [regex_templates]", "[regex
     }
 }
 
-TEST_CASE("Built-ins probe before user templates regardless of priority [regex_templates]", "[regex_templates]")
+TEST_CASE("Built-ins probe before user templates regardless of priority", "[regex_templates]")
 {
     // Regression guard for `CompiledProbeSnapshot`'s ordering
     // invariant. `Syslog (RFC3164)` ships with priority=10; a
@@ -433,7 +429,7 @@ TEST_CASE("Built-ins probe before user templates regardless of priority [regex_t
     CHECK(detected->name == "Syslog (RFC3164)");
 }
 
-TEST_CASE("Unanchored user templates cannot substring-match the probe [regex_templates]", "[regex_templates]")
+TEST_CASE("Unanchored user templates cannot substring-match the probe", "[regex_templates]")
 {
     // Regression guard for `MatchesFullyForProbe` passing
     // `PCRE2_ANCHORED | PCRE2_ENDANCHORED`. Without those flags
@@ -466,9 +462,7 @@ TEST_CASE("Unanchored user templates cannot substring-match the probe [regex_tem
     CHECK(detected->name == "Syslog (RFC3164)");
 }
 
-TEST_CASE(
-    "Java template captures logger separately from message for colon-fused lines [regex_templates]", "[regex_templates]"
-)
+TEST_CASE("Java template captures logger separately from message for colon-fused lines", "[regex_templates]")
 {
     // Regression guard for the `\s*[-:]\s+` separator in the Java
     // template. Logback's default layout uses `logger - message`;
@@ -672,10 +666,7 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
 
 } // namespace
 
-TEST_CASE(
-    "Shipped indented-continuation templates fold indented follow-up lines [regex_templates]",
-    "[regex_templates][multiline]"
-)
+TEST_CASE("Shipped indented-continuation templates fold indented follow-up lines", "[regex_templates][multiline]")
 {
     const MultilineCase cases[] = {
         MultilineCase{
@@ -768,10 +759,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Shipped until-next-header templates fold mixed-indent continuation lines [regex_templates]",
-    "[regex_templates][multiline]"
-)
+TEST_CASE("Shipped until-next-header templates fold mixed-indent continuation lines", "[regex_templates][multiline]")
 {
     const MultilineCase cases[] = {
         MultilineCase{
@@ -846,8 +834,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Every shipped template's continuation contract stays in sync with its pattern [regex_templates]",
-    "[regex_templates][multiline]"
+    "Every shipped template's continuation contract stays in sync with its pattern", "[regex_templates][multiline]"
 )
 {
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
@@ -864,7 +851,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("Every built-in template passes the regex checks [regex_templates]", "[regex_templates][header_anchor]")
+TEST_CASE("Every built-in template passes the regex checks", "[regex_templates][header_anchor]")
 {
     // Reading a template runs both checks, so this covers each shipped file, including one the catalog would leave out.
     for (const auto &entry : loglib::internal::EmbeddedBuiltinRegexTemplates())
@@ -874,7 +861,7 @@ TEST_CASE("Every built-in template passes the regex checks [regex_templates]", "
     }
 }
 
-TEST_CASE("Several threads can detect with the same new catalog at once [regex_templates]", "[regex_templates]")
+TEST_CASE("Several threads can detect with the same new catalog at once", "[regex_templates]")
 {
     // The first Detect on a catalog compiles its patterns. Starting the threads together on a fresh catalog makes them
     // race for that first use.
@@ -926,10 +913,7 @@ TEST_CASE("Several threads can detect with the same new catalog at once [regex_t
     CHECK(wrongDetections.load() == 0);
 }
 
-TEST_CASE(
-    "RegexTemplateCatalog lists built-ins in priority order and extras after them [regex_templates]",
-    "[regex_templates]"
-)
+TEST_CASE("RegexTemplateCatalog lists built-ins in priority order and extras after them", "[regex_templates]")
 {
     const RegexTemplateCatalog &builtin = RegexTemplateCatalog::Builtin();
     REQUIRE_FALSE(builtin.Builtins().empty());
@@ -965,7 +949,7 @@ TEST_CASE(
     CHECK(builtin.Extras().empty());
 }
 
-TEST_CASE("RegexTemplateCatalog finds templates by slug and pattern [regex_templates]", "[regex_templates]")
+TEST_CASE("RegexTemplateCatalog finds templates by slug and pattern", "[regex_templates]")
 {
     const RegexTemplateCatalog &builtin = RegexTemplateCatalog::Builtin();
     const std::span<const std::string> slugs = builtin.BuiltinSlugs();
@@ -980,7 +964,7 @@ TEST_CASE("RegexTemplateCatalog finds templates by slug and pattern [regex_templ
     CHECK(builtin.FindBuiltinBySlug("") == nullptr);
 }
 
-TEST_CASE("Copies of a catalog share their templates and keep working [regex_templates]", "[regex_templates]")
+TEST_CASE("Copies of a catalog share their templates and keep working", "[regex_templates]")
 {
     RegexTemplate custom;
     custom.name = "Copy test";
@@ -1000,7 +984,7 @@ TEST_CASE("Copies of a catalog share their templates and keep working [regex_tem
     CHECK(copy.FindByPattern(custom.regex.pattern) == found);
 }
 
-TEST_CASE("Detect returns nothing for an empty sample and for a single line [regex_templates]", "[regex_templates]")
+TEST_CASE("Detect returns nothing for an empty sample and for a single line", "[regex_templates]")
 {
     const RegexTemplateCatalog &builtin = RegexTemplateCatalog::Builtin();
     CHECK(builtin.Detect({}) == nullptr);

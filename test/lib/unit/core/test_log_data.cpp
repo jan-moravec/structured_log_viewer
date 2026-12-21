@@ -17,7 +17,7 @@
 using namespace loglib;
 
 TEST_CASE(
-    "Constructor should correctly initialize LogData with a single source and provided lines and keys", "[LogData]"
+    "Constructor should correctly initialize LogData with a single source and provided lines and keys", "[log_data]"
 )
 {
     const TestLogFile testLogFile;

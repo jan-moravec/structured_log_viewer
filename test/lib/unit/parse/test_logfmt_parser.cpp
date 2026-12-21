@@ -37,18 +37,18 @@ using namespace loglib;
 // logfmt fixtures are raw bytes; use `MemoryLogFile::Write(...)` from
 // common.hpp. Record-driven fixtures go through `TestStructuredLogFile`.
 
-TEST_CASE("Validate non-existent file [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: validate non-existent file", "[logfmt_parser]")
 {
     CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead("non_existent_file.logfmt")));
 }
 
-TEST_CASE("Validate empty file [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: validate empty file", "[logfmt_parser]")
 {
     const TestLogFile file;
     CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
-TEST_CASE("Validate JSON-shaped first line [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: validate JSON-shaped first line", "[logfmt_parser]")
 {
     // A JSON-shaped first line must be rejected so JSON wins the
     // auto-detect race.
@@ -60,21 +60,21 @@ TEST_CASE("Validate JSON-shaped first line [logfmt]", "[logfmt_parser]")
     CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
-TEST_CASE("Validate logfmt-shaped first line [logfmt]", "[logfmt_parser]")
+TEST_CASE("Validate logfmt-shaped first line", "[logfmt_parser]")
 {
     const TestLogFile file;
     file.Write("level=info msg=\"hello world\"\n");
     CHECK(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
-TEST_CASE("Validate file with no key=value pair [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: validate file with no key=value pair", "[logfmt_parser]")
 {
     const TestLogFile file;
     file.Write("just some plain text without equals\n");
     CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(file.GetFilePath())));
 }
 
-TEST_CASE("Parse single bare key/value pair [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: parse single bare key/value pair", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -87,7 +87,7 @@ TEST_CASE("Parse single bare key/value pair [logfmt]", "[logfmt_parser]")
     );
 }
 
-TEST_CASE("Parse typed bare values [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: parse typed bare values", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -104,7 +104,7 @@ TEST_CASE("Parse typed bare values [logfmt]", "[logfmt_parser]")
     CHECK(std::holds_alternative<std::monostate>(values.at("n")));
 }
 
-TEST_CASE("Quoted values stay strings [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: quoted values stay strings", "[logfmt_parser]")
 {
     // `pid="42"` must stay the string "42", not promote to int.
     const loglib::FormatSpec format = LogfmtSpec();
@@ -118,7 +118,7 @@ TEST_CASE("Quoted values stay strings [logfmt]", "[logfmt_parser]")
     CHECK(loglib::AsStringView(values.at("msg")) == std::string_view{"hello world"});
 }
 
-TEST_CASE("Quoted value with C-style escapes [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: quoted value with C-style escapes", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -131,7 +131,7 @@ TEST_CASE("Quoted value with C-style escapes [logfmt]", "[logfmt_parser]")
     CHECK(loglib::AsStringView(values.at("msg")) == std::string_view{expected});
 }
 
-TEST_CASE("Unterminated quoted value reports a parse error [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: unterminated quoted value reports a parse error", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -140,7 +140,7 @@ TEST_CASE("Unterminated quoted value reports a parse error [logfmt]", "[logfmt_p
     CHECK(loglib::FormatParseError(result.errors[0]).contains("Unterminated quoted value"));
 }
 
-TEST_CASE("Bare key with no '=' is treated as null [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: bare key with no '=' is treated as null", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -153,7 +153,7 @@ TEST_CASE("Bare key with no '=' is treated as null [logfmt]", "[logfmt_parser]")
     CHECK(loglib::AsStringView(values.at("level")) == std::string_view{"info"});
 }
 
-TEST_CASE("Repeated keys: last write wins [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: repeated keys: last write wins", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -166,7 +166,7 @@ TEST_CASE("Repeated keys: last write wins [logfmt]", "[logfmt_parser]")
     );
 }
 
-TEST_CASE("Multiple lines parse independently [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: multiple lines parse independently", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -196,7 +196,7 @@ TEST_CASE("Multiple lines parse independently [logfmt]", "[logfmt_parser]")
     );
 }
 
-TEST_CASE("Blank lines are skipped [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: blank lines are skipped", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -209,7 +209,7 @@ TEST_CASE("Blank lines are skipped [logfmt]", "[logfmt_parser]")
     );
 }
 
-TEST_CASE("Last line lacks trailing newline [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: last line lacks trailing newline", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -220,7 +220,7 @@ TEST_CASE("Last line lacks trailing newline [logfmt]", "[logfmt_parser]")
     CHECK(std::get<uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 2u);
 }
 
-TEST_CASE("Plain text is parsed permissively as null-valued bare keys [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: plain text is parsed permissively as null-valued bare keys", "[logfmt_parser]")
 {
     // kr/logfmt treats each whitespace-separated word as a
     // (key, null) pair, so plain prose is "valid" logfmt with N
@@ -242,7 +242,7 @@ TEST_CASE("Plain text is parsed permissively as null-valued bare keys [logfmt]",
     );
 }
 
-TEST_CASE("Line of only '=' / '\"' surfaces as parse error [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: line of only '=' / '\"' surfaces as parse error", "[logfmt_parser]")
 {
     // No emitable key/value pairs: the scanner should report the
     // line instead of silently producing an empty record.
@@ -255,7 +255,7 @@ TEST_CASE("Line of only '=' / '\"' surfaces as parse error [logfmt]", "[logfmt_p
     REQUIRE(result.data.Lines().size() == 2);
 }
 
-TEST_CASE("Parses bare and quoted values [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: parses bare and quoted values", "[logfmt_parser]")
 {
     const loglib::FormatSpec format = LogfmtSpec();
 
@@ -275,7 +275,7 @@ TEST_CASE("Parses bare and quoted values [logfmt]", "[logfmt_parser]")
     CHECK(std::get<double>(test_common::ValueByName(line, result.data.Keys(), "ratio")) == 3.14);
 }
 
-TEST_CASE("Parse file via FactoryParser auto-detect [logfmt]", "[logfmt_parser]")
+TEST_CASE("Logfmt format: parse file via FactoryParser auto-detect", "[logfmt_parser]")
 {
     const TestLogFile file;
     file.Write("level=info msg=\"hello\"\n");
@@ -294,8 +294,7 @@ TEST_CASE("Parse file via FactoryParser auto-detect [logfmt]", "[logfmt_parser]"
 // stays in sync — otherwise every `[logfmt_parser]` benchmark fixture
 // would silently disagree with the parser.
 TEST_CASE(
-    "test_common::Logfmt() writes round-trip through LogfmtSpec(all value families) [logfmt]",
-    "[logfmt_parser][round_trip]"
+    "test_common::Logfmt() writes round-trip through LogfmtSpec(all value families)", "[logfmt_parser][round_trip]"
 )
 {
     using namespace loglib;
@@ -342,9 +341,7 @@ TEST_CASE(
     CHECK(std::holds_alternative<std::monostate>(values.at("nullv")));
 }
 
-TEST_CASE(
-    "test_common::Logfmt() round-trips the generator's record shape end-to-end [logfmt]", "[logfmt_parser][round_trip]"
-)
+TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to-end", "[logfmt_parser][round_trip]")
 {
     // Drive the actual benchmark fixture through write+parse so a future
     // tweak to `GenerateRandomLogRecord` lands here rather than as a silent

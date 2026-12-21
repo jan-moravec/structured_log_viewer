@@ -94,7 +94,7 @@ std::vector<std::string> CellsOf(const LogTable &table)
 
 } // namespace
 
-TEST_CASE("FileLineSource reads the same bytes through a non-ASCII path", "[paths][unicode]")
+TEST_CASE("FileLineSource reads the same bytes through a non-ASCII path", "[unicode_paths][unicode]")
 {
     const test_common::TempDir dir("unicode_file");
     const PathPair paths = MakePaths(dir, "Protokoll.log", u8"Protokoll_äöü_日本.log");
@@ -108,7 +108,7 @@ TEST_CASE("FileLineSource reads the same bytes through a non-ASCII path", "[path
     CHECK(unicode.Path() == paths.unicode);
 }
 
-TEST_CASE("OpenFileSource and LoadFile read the same rows through a non-ASCII path", "[paths][unicode]")
+TEST_CASE("OpenFileSource and LoadFile read the same rows through a non-ASCII path", "[unicode_paths][unicode]")
 {
     const test_common::TempDir dir("unicode_load");
     const PathPair paths = MakePaths(dir, "Protokoll.jsonl", u8"Protokoll_äöü_日本.jsonl");
@@ -128,7 +128,7 @@ TEST_CASE("OpenFileSource and LoadFile read the same rows through a non-ASCII pa
     CHECK(CellsOf(unicode.table) == CellsOf(plain.table));
 }
 
-TEST_CASE("A compressed copy opens through a non-ASCII path", "[paths][unicode]")
+TEST_CASE("A compressed copy opens through a non-ASCII path", "[unicode_paths][unicode]")
 {
     const test_common::TempDir dir("unicode_zstd");
     const PathPair paths = MakePaths(dir, "Protokoll.jsonl.zst", u8"Protokoll_äöü_日本.jsonl.zst");
@@ -148,7 +148,7 @@ TEST_CASE("A compressed copy opens through a non-ASCII path", "[paths][unicode]"
     CHECK(loaded.table.RowCount() == 3);
 }
 
-TEST_CASE("A session bundle is written and read through a non-ASCII path", "[paths][unicode]")
+TEST_CASE("A session bundle is written and read through a non-ASCII path", "[unicode_paths][unicode]")
 {
     const test_common::TempDir dir("unicode_bundle");
     const PathPair paths = MakePaths(dir, "Protokoll.jsonl", u8"Protokoll_äöü_日本.jsonl");
@@ -172,7 +172,7 @@ TEST_CASE("A session bundle is written and read through a non-ASCII path", "[pat
     CHECK(CellsOf(fromUnicode.table) == CellsOf(loaded.table));
 }
 
-TEST_CASE("A configuration saves and loads through a non-ASCII path", "[paths][unicode]")
+TEST_CASE("A configuration saves and loads through a non-ASCII path", "[unicode_paths][unicode]")
 {
     const test_common::TempDir dir("unicode_config");
     const PathPair paths = MakePaths(dir, "Einstellungen.json", u8"Einstellungen_äöü_日本.json");
@@ -194,7 +194,7 @@ TEST_CASE("A configuration saves and loads through a non-ASCII path", "[paths][u
     CHECK(loaded.columns.front().keys == std::vector<std::string>{"msg"});
 }
 
-TEST_CASE("TailingBytesProducer reads the same bytes through a non-ASCII path", "[paths][unicode][fs-events]")
+TEST_CASE("TailingBytesProducer reads the same bytes through a non-ASCII path", "[unicode_paths][unicode][fs-events]")
 {
     const test_common::TempDir dir("unicode_tail");
     const PathPair paths = MakePaths(dir, "Protokoll.log", u8"Protokoll_äöü_日本.log");
@@ -224,7 +224,7 @@ TEST_CASE("TailingBytesProducer reads the same bytes through a non-ASCII path", 
     CHECK(readAll(paths.unicode) == readAll(paths.ascii));
 }
 
-TEST_CASE("File APIs accept paths outside the active code page", "[paths][unicode][fs-events][regression]")
+TEST_CASE("File APIs accept paths outside the active code page", "[unicode_paths][unicode][fs-events][regression]")
 {
     const test_common::TempDir dir("unicode");
     const std::filesystem::path path = dir.Path() / std::filesystem::path(u8"日本語.log");

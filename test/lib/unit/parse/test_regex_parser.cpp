@@ -45,7 +45,7 @@ std::optional<RegexTemplate> DetectTemplate(const std::filesystem::path &file)
 
 } // namespace
 
-TEST_CASE("Detection finds a built-in template for two syslog lines [regex]", "[regex_parser]")
+TEST_CASE("Regex format: detection finds a built-in template for two syslog lines", "[regex_parser]")
 {
     const TestLogFile file("regex_isvalid.log");
     // Two syslog lines: enough to trip PROBE_MIN_MATCHES = 2 and identify Syslog (RFC3164).
@@ -59,7 +59,7 @@ TEST_CASE("Detection finds a built-in template for two syslog lines [regex]", "[
     CHECK(detected->name == "Syslog (RFC3164)");
 }
 
-TEST_CASE("Detection rejects single-line files [regex]", "[regex_parser]")
+TEST_CASE("Regex format: detection rejects single-line files", "[regex_parser]")
 {
     // One matched line is too brittle for auto-detect; the probe requires at least two non-blank lines.
     const TestLogFile file("regex_oneline.log");
@@ -67,7 +67,7 @@ TEST_CASE("Detection rejects single-line files [regex]", "[regex_parser]")
     CHECK_FALSE(DetectTemplate(file.GetFilePath()).has_value());
 }
 
-TEST_CASE("Detection does not claim JSON files as regex [regex]", "[regex_parser]")
+TEST_CASE("Detection does not claim JSON files as regex", "[regex_parser]")
 {
     // Auto-detect precedence: a file another probe claims must not also be claimed by Regex. JSON is the broadest
     // non-regex shape.
@@ -84,7 +84,7 @@ TEST_CASE("Detection does not claim JSON files as regex [regex]", "[regex_parser
     CHECK(format->format == loglib::LogFormat::Json);
 }
 
-TEST_CASE("Regex format: with an empty pattern surfaces one error [regex]", "[regex_parser]")
+TEST_CASE("Regex format: with an empty pattern surfaces one error", "[regex_parser]")
 {
     // A regex parse with an empty pattern fails closed.
     // Parsing must not crash; it surfaces one error and ends cleanly.
@@ -102,7 +102,7 @@ TEST_CASE("Regex format: with an empty pattern surfaces one error [regex]", "[re
     CHECK(result.data.Lines().empty());
 }
 
-TEST_CASE("Regex format: unparsable pattern surfaces error [regex]", "[regex_parser]")
+TEST_CASE("Regex format: unparsable pattern surfaces error", "[regex_parser]")
 {
     const loglib::FormatSpec format = RegexSpec({.pattern = R"((?<a)"}); // dangling group
 
@@ -112,7 +112,7 @@ TEST_CASE("Regex format: unparsable pattern surfaces error [regex]", "[regex_par
     CHECK(result.data.Lines().empty());
 }
 
-TEST_CASE("Regex format: pattern without named groups surfaces error [regex]", "[regex_parser]")
+TEST_CASE("Regex format: pattern without named groups surfaces error", "[regex_parser]")
 {
     // Anonymous groups don't map to columns; refuse rather than
     // producing schemaless rows.
@@ -124,7 +124,7 @@ TEST_CASE("Regex format: pattern without named groups surfaces error [regex]", "
     CHECK(result.data.Lines().empty());
 }
 
-TEST_CASE("Regex format: parses well-formed lines [regex]", "[regex_parser]")
+TEST_CASE("Regex format: parses well-formed lines", "[regex_parser]")
 {
     // Simple `LEVEL message` shape; named groups map to columns.
     const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
@@ -150,7 +150,7 @@ TEST_CASE("Regex format: parses well-formed lines [regex]", "[regex_parser]")
     );
 }
 
-TEST_CASE("Regex format: types numeric captures [regex]", "[regex_parser]")
+TEST_CASE("Regex format: types numeric captures", "[regex_parser]")
 {
     // `ClassifyBareScalar` promotes numeric / bool captures the
     // same way it does for CSV / logfmt bare cells.
@@ -178,7 +178,7 @@ TEST_CASE("Regex format: types numeric captures [regex]", "[regex_parser]")
     CHECK(std::get<bool>(test_common::ValueByName(row1, result.data.Keys(), "ok")) == false);
 }
 
-TEST_CASE("Regex format: non-matching lines surface as errors [regex]", "[regex_parser]")
+TEST_CASE("Regex format: non-matching lines surface as errors", "[regex_parser]")
 {
     // Non-match is per-line; the rest of the file still parses.
     const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+):(?<message>.+)$)"});
@@ -197,7 +197,7 @@ TEST_CASE("Regex format: non-matching lines surface as errors [regex]", "[regex_
     CHECK(loglib::FormatParseError(result.errors[0]).contains("did not match"));
 }
 
-TEST_CASE("Regex format: reports invalid UTF-8 for a pattern that turns on UTF mode [regex]", "[regex_parser]")
+TEST_CASE("Regex format: reports invalid UTF-8 for a pattern that turns on UTF mode", "[regex_parser]")
 {
     // A leading (*UTF) makes the pattern a UTF pattern. A line that is not valid UTF-8 must give an error for that line
     // and not be read as if it were valid.
@@ -217,7 +217,7 @@ TEST_CASE("Regex format: reports invalid UTF-8 for a pattern that turns on UTF m
     CHECK(loglib::FormatParseError(result.errors[0]).contains("UTF-8"));
 }
 
-TEST_CASE("Regex format: optional unmatched groups -> monostate [regex]", "[regex_parser]")
+TEST_CASE("Regex format: optional unmatched groups -> monostate", "[regex_parser]")
 {
     // `pid` is optional: absent on line 1, present on line 2.
     // Captures that didn't participate in the match drop to
@@ -246,7 +246,7 @@ TEST_CASE("Regex format: optional unmatched groups -> monostate [regex]", "[rege
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "pid")) == 17U);
 }
 
-TEST_CASE("Regex format: auto-detect through ParseFile picks the matched template [regex]", "[regex_parser]")
+TEST_CASE("Regex format: auto-detect through ParseFile picks the matched template", "[regex_parser]")
 {
     // End-to-end: `loglib::ParseFile(path)` runs the full auto-
     // detect loop, including the Regex special case. Two syslog-
@@ -282,7 +282,7 @@ TEST_CASE("Regex format: auto-detect through ParseFile picks the matched templat
     );
 }
 
-TEST_CASE("Regex format: does not steal JSON / CSV files [regex]", "[regex_parser]")
+TEST_CASE("Regex format: does not steal JSON / CSV files", "[regex_parser]")
 {
     // Regression: auto-detect order is JSON to logfmt to CSV to
     // Regex. A two-line JSON file must come out as JSON — Regex
@@ -306,7 +306,7 @@ TEST_CASE("Regex format: does not steal JSON / CSV files [regex]", "[regex_parse
     );
 }
 
-TEST_CASE("Regex format: captures named groups as values [regex]", "[regex_parser]")
+TEST_CASE("Regex format: captures named groups as values", "[regex_parser]")
 {
     const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
@@ -321,7 +321,7 @@ TEST_CASE("Regex format: captures named groups as values [regex]", "[regex_parse
     );
 }
 
-TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM [regex]", "[regex_parser]")
+TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM", "[regex_parser]")
 {
     // Some editors (Notepad, older PowerShell) prepend a UTF-8 BOM
     // to log files. Without the BOM strip the `^date` anchor in
@@ -349,7 +349,7 @@ TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM [regex]", "[re
     );
 }
 
-TEST_CASE("Regex format: surfaces columns in pattern-source order [regex]", "[regex_parser]")
+TEST_CASE("Regex format: surfaces columns in pattern-source order", "[regex_parser]")
 {
     // PCRE2's name table returns groups alphabetically, but
     // `LogTable`'s column order follows `KeyIndex` allocation
@@ -406,9 +406,7 @@ struct CollectingStreamSink final : loglib::ParseSink
 // the first batch announces them in `newKeys` and `LogTable::AppendBatch`
 // creates the columns. Without that, streaming regex sessions would ingest
 // rows with no visible columns.
-TEST_CASE(
-    "Regex format: streaming surfaces named-group columns via newKeys [regex][stream_line_source]", "[regex_parser]"
-)
+TEST_CASE("Regex format: streaming surfaces named-group columns via newKeys", "[regex_parser]")
 {
     using namespace loglib;
 
@@ -494,7 +492,7 @@ std::vector<loglib::ParseError> RunStreamingParseCollectingErrors(std::string_vi
 
 } // namespace
 
-TEST_CASE("Regex format: streaming with empty pattern surfaces error [regex][stream_line_source]", "[regex_parser]")
+TEST_CASE("Regex format: streaming with empty pattern surfaces error", "[regex_parser]")
 {
     // Streaming counterpart of the static-path "default-constructed
     // parse without pattern surfaces error" case. The default ctor
@@ -516,9 +514,7 @@ TEST_CASE("Regex format: streaming with empty pattern surfaces error [regex][str
     CHECK(loglib::FormatParseError(errors[0]).contains("non-empty pattern"));
 }
 
-TEST_CASE(
-    "Regex format: streaming with unparsable pattern surfaces error [regex][stream_line_source]", "[regex_parser]"
-)
+TEST_CASE("Regex format: streaming with unparsable pattern surfaces error", "[regex_parser]")
 {
     // Dangling group `(?<a` fails PCRE2 compile; the compile error
     // must be forwarded through the streaming sink verbatim
@@ -530,9 +526,7 @@ TEST_CASE(
     CHECK(loglib::FormatParseError(errors[0]).contains("Pattern compile failed"));
 }
 
-TEST_CASE(
-    "Regex format: streaming with anonymous groups only surfaces error [regex][stream_line_source]", "[regex_parser]"
-)
+TEST_CASE("Regex format: streaming with anonymous groups only surfaces error", "[regex_parser]")
 {
     // Anonymous groups don't map to columns. Same guarantee the
     // static path already exercises: refuse before running the
@@ -1003,7 +997,7 @@ TEST_CASE(
     CHECK(secondRaw == "info recovered");
 }
 
-TEST_CASE("ValidateRegexPattern rejects empty pattern [regex]", "[regex_parser]")
+TEST_CASE("Regex format: ValidateRegexPattern rejects empty pattern", "[regex_parser]")
 {
     // GUI pre-flight: the Network Stream dialog calls this before
     // wiring up a live tail so the user sees the "non-empty
@@ -1016,7 +1010,7 @@ TEST_CASE("ValidateRegexPattern rejects empty pattern [regex]", "[regex_parser]"
     CHECK(checked.error().message.contains("non-empty pattern"));
 }
 
-TEST_CASE("ValidateRegexPattern rejects patterns that fail to compile [regex]", "[regex_parser]")
+TEST_CASE("Regex format: ValidateRegexPattern rejects patterns that fail to compile", "[regex_parser]")
 {
     // A dangling `(?<a` is the simplest PCRE2 syntax error that
     // fits on one line; the surfaced message must include the
@@ -1029,7 +1023,7 @@ TEST_CASE("ValidateRegexPattern rejects patterns that fail to compile [regex]", 
     CHECK(checked.error().message.contains("Pattern compile failed"));
 }
 
-TEST_CASE("ValidateRegexPattern rejects patterns without named groups [regex]", "[regex_parser]")
+TEST_CASE("Regex format: ValidateRegexPattern rejects patterns without named groups", "[regex_parser]")
 {
     // Anonymous groups don't map to columns; ValidateRegexPattern
     // uses the same "no named groups" guard the parser does. The
@@ -1041,12 +1035,12 @@ TEST_CASE("ValidateRegexPattern rejects patterns without named groups [regex]", 
     CHECK(checked.error().message.contains("named capture groups"));
 }
 
-TEST_CASE("ValidateRegexPattern accepts valid patterns [regex]", "[regex_parser]")
+TEST_CASE("Regex format: ValidateRegexPattern accepts valid patterns", "[regex_parser]")
 {
     CHECK(ValidateRegexPattern(R"(^(?<level>\w+)\s+(?<message>.*)$)").has_value());
 }
 
-TEST_CASE("PatternMatchesLine returns false for empty pattern [regex]", "[regex_parser]")
+TEST_CASE("Regex format: PatternMatchesLine returns false for empty pattern", "[regex_parser]")
 {
     // The Validate button in the regex editor calls this on every
     // sample line; an empty pattern is a common intermediate
@@ -1056,7 +1050,7 @@ TEST_CASE("PatternMatchesLine returns false for empty pattern [regex]", "[regex_
     CHECK_FALSE(PatternMatchesLine("", "any line"));
 }
 
-TEST_CASE("PatternMatchesLine returns false on compile failure [regex]", "[regex_parser]")
+TEST_CASE("Regex format: PatternMatchesLine returns false on compile failure", "[regex_parser]")
 {
     // Same intermediate state as above: mid-typed dangling group.
     // The one-off compile is discarded silently — callers wanting
@@ -1064,7 +1058,7 @@ TEST_CASE("PatternMatchesLine returns false on compile failure [regex]", "[regex
     CHECK_FALSE(PatternMatchesLine(R"((?<a)", "any line"));
 }
 
-TEST_CASE("PatternMatchesLine returns true only on a full anchored match [regex]", "[regex_parser]")
+TEST_CASE("Regex format: PatternMatchesLine returns true only on a full anchored match", "[regex_parser]")
 {
     // Anchored full-match semantics mirror the auto-detect probe
     // (`MatchesFullyForProbe`): "matches" means "a regex parse
@@ -1079,7 +1073,7 @@ TEST_CASE("PatternMatchesLine returns true only on a full anchored match [regex]
     CHECK_FALSE(PatternMatchesLine(PATTERN, "USER not-a-number"));
 }
 
-TEST_CASE("Detection finds nothing in a missing file [regex]", "[regex_parser]")
+TEST_CASE("Regex format: detection finds nothing in a missing file", "[regex_parser]")
 {
     // ReadProbeHead gives an empty head for a path that cannot be opened, and detection finds nothing in it. A refactor
     // that dropped the check would start detecting formats for paths that do not exist.
@@ -1089,7 +1083,7 @@ TEST_CASE("Detection finds nothing in a missing file [regex]", "[regex_parser]")
     CHECK_FALSE(DetectTemplate(missing).has_value());
 }
 
-TEST_CASE("Regex format: leaves optional groups that did not match empty [regex]", "[regex_parser]")
+TEST_CASE("Regex format: leaves optional groups that did not match empty", "[regex_parser]")
 {
     // Optional groups that didn't participate in the match land
     // as monostate. The syslog-style optional `[pid]` group is
@@ -1368,12 +1362,12 @@ TEST_CASE(
     CHECK(control == withAnchor);
 }
 
-TEST_CASE("ValidateHeaderAnchor accepts empty [regex]", "[regex_parser][header_anchor]")
+TEST_CASE("Regex format: ValidateHeaderAnchor accepts empty", "[regex_parser][header_anchor]")
 {
     CHECK(ValidateHeaderAnchor("").has_value());
 }
 
-TEST_CASE("ValidateHeaderAnchor rejects patterns that fail to compile [regex]", "[regex_parser][header_anchor]")
+TEST_CASE("Regex format: ValidateHeaderAnchor rejects patterns that fail to compile", "[regex_parser][header_anchor]")
 {
     const auto checked = ValidateHeaderAnchor(R"((?<a)");
     REQUIRE_FALSE(checked.has_value());
@@ -1381,12 +1375,12 @@ TEST_CASE("ValidateHeaderAnchor rejects patterns that fail to compile [regex]", 
     CHECK(checked.error().offset.has_value());
 }
 
-TEST_CASE("ValidateHeaderAnchor accepts patterns without named groups [regex]", "[regex_parser][header_anchor]")
+TEST_CASE("Regex format: ValidateHeaderAnchor accepts patterns without named groups", "[regex_parser][header_anchor]")
 {
     CHECK(ValidateHeaderAnchor(R"(^\d{4}-)").has_value());
 }
 
-TEST_CASE("Regex format: handles empty file cleanly [regex]", "[regex_parser]")
+TEST_CASE("Regex format: handles empty file cleanly", "[regex_parser]")
 {
     // An empty regex file must be refused by `ParseFile(path)`
     // (its `file_size(file) == 0` guard fires before the parser

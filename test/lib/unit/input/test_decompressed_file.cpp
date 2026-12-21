@@ -234,7 +234,7 @@ std::string ReadFileContents(const std::filesystem::path &path)
 
 } // namespace
 
-TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[decompressed_file]")
 {
     const TempBinaryFile fixture(".log");
     const std::string content = SampleContent(4 * 1024);
@@ -254,7 +254,7 @@ TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[Decompressed
     CHECK(file.DecompressedSize() == 0);
 }
 
-TEST_CASE("DecompressedFile: passthrough for empty file", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: passthrough for empty file", "[decompressed_file]")
 {
     const TempBinaryFile fixture(".log");
     fixture.WriteBytes({});
@@ -267,7 +267,7 @@ TEST_CASE("DecompressedFile: passthrough for empty file", "[DecompressedFile]")
     CHECK(file.CompressedSize() == 0);
 }
 
-TEST_CASE("DecompressedFile: zstd content keeps its first line", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: zstd content keeps its first line", "[decompressed_file]")
 {
     const std::string content = "first line\nsecond line\n";
     const TempBinaryFile fixture(".log.zst");
@@ -279,7 +279,7 @@ TEST_CASE("DecompressedFile: zstd content keeps its first line", "[DecompressedF
     CHECK(file.DecompressedSize() == content.size());
 }
 
-TEST_CASE("DecompressedFile: round-trip each codec", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: round-trip each codec", "[decompressed_file]")
 {
     const std::string content = SampleContent(256 * 1024); // 256 KiB
     const auto verifyRoundTrip =
@@ -320,7 +320,7 @@ TEST_CASE("DecompressedFile: round-trip each codec", "[DecompressedFile]")
     }
 }
 
-TEST_CASE("DecompressedFile: detects codec by content, not extension", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: detects codec by content, not extension", "[decompressed_file]")
 {
     const std::string content = SampleContent(4 * 1024);
     const auto compressed = CompressGzip(content);
@@ -335,7 +335,7 @@ TEST_CASE("DecompressedFile: detects codec by content, not extension", "[Decompr
     CHECK(ReadFileContents(file.EffectivePath()) == content);
 }
 
-TEST_CASE("DecompressedFile: multi-member gzip stream", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: multi-member gzip stream", "[decompressed_file]")
 {
     const std::string first = "member-one\n";
     const std::string second = "member-two\n";
@@ -354,7 +354,7 @@ TEST_CASE("DecompressedFile: multi-member gzip stream", "[DecompressedFile]")
 // Large multi-member streams so decoder chunking straddles member
 // boundaries. Exercises the concatenation reset AND the pending-
 // output drain paths that the tiny multi-member test can't reach.
-TEST_CASE("DecompressedFile: large multi-member gzip stream", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: large multi-member gzip stream", "[decompressed_file]")
 {
     const std::string first = SampleContent(200 * 1024);
     const std::string second = SampleContent(150 * 1024);
@@ -378,7 +378,7 @@ TEST_CASE("DecompressedFile: large multi-member gzip stream", "[DecompressedFile
     CHECK(ReadFileContents(file.EffectivePath()) == expected);
 }
 
-TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[decompressed_file]")
 {
     const std::string first = SampleContent(200 * 1024);
     const std::string second = SampleContent(150 * 1024);
@@ -402,7 +402,7 @@ TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[DecompressedFil
     CHECK(ReadFileContents(file.EffectivePath()) == expected);
 }
 
-TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[decompressed_file]")
 {
     const std::string content = SampleContent(64 * 1024);
 
@@ -448,7 +448,7 @@ TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[Decompr
     }
 }
 
-TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[decompressed_file]")
 {
     const std::string content = SampleContent(64 * 1024);
 
@@ -485,7 +485,7 @@ TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[Decompr
     }
 }
 
-TEST_CASE("DecompressedFile: destructor removes the temp file", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: destructor removes the temp file", "[decompressed_file]")
 {
     const auto compressed = CompressGzip(SampleContent(16 * 1024));
     const TempBinaryFile fixture(".log.gz");
@@ -500,7 +500,7 @@ TEST_CASE("DecompressedFile: destructor removes the temp file", "[DecompressedFi
     CHECK_FALSE(std::filesystem::exists(effective));
 }
 
-TEST_CASE("DecompressedFile: progress callback observations", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: progress callback observations", "[decompressed_file]")
 {
     // ~4 MB gives >=60 chunks of 64 KiB, enough firings to see
     // monotonicity clearly.
@@ -526,7 +526,7 @@ TEST_CASE("DecompressedFile: progress callback observations", "[DecompressedFile
     CHECK(observedTotal == compressed.size());
 }
 
-TEST_CASE("DecompressedFile: StopToken cancels mid-decompress", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: StopToken cancels mid-decompress", "[decompressed_file]")
 {
     // Large enough that the cancel lands before natural completion.
     const auto compressed = CompressGzip(SampleContent(32 * 1024 * 1024));
@@ -552,7 +552,7 @@ TEST_CASE("DecompressedFile: StopToken cancels mid-decompress", "[DecompressedFi
     CHECK(std::filesystem::is_empty(std::filesystem::temp_directory_path()));
 }
 
-TEST_CASE("DecompressedFile: OperationCancelled is not a std::runtime_error", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: OperationCancelled is not a std::runtime_error", "[decompressed_file]")
 {
     // Regression guard. `MainWindow::OnDecompressionFinished` relies
     // on `catch (OperationCancelled)` matching before
@@ -565,7 +565,7 @@ TEST_CASE("DecompressedFile: OperationCancelled is not a std::runtime_error", "[
     SUCCEED();
 }
 
-TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[decompressed_file]")
 {
     // RFC 8878 §3.1.2 skippable frame: 32-bit LE magic in
     // `[0x184D2A50, 0x184D2A5F]` + 32-bit LE size + payload. Zstd
@@ -606,7 +606,7 @@ TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[Decompress
     CHECK(ReadFileContents(file.EffectivePath()) == payload);
 }
 
-TEST_CASE("DecompressedFile: max decompressed size cap trips", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: max decompressed size cap trips", "[decompressed_file]")
 {
     // Cap below the payload size guarantees a trip on the first
     // output chunk.
@@ -627,7 +627,7 @@ TEST_CASE("DecompressedFile: max decompressed size cap trips", "[DecompressedFil
     CHECK(std::filesystem::is_empty(std::filesystem::temp_directory_path()));
 }
 
-TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[decompressed_file]")
 {
     // 0 disables the cap per the Options documentation. Regression guard
     // against a `> 0` -> `>= 0` off-by-one that would reject
@@ -644,7 +644,7 @@ TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[Deco
     CHECK(ReadFileContents(file.EffectivePath()) == payload);
 }
 
-TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[decompressed_file]")
 {
     // Regression guard: after move, the destination owns the temp
     // file and the source must NOT unlink it. Historical bug
@@ -672,7 +672,7 @@ TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[De
     CHECK(!std::filesystem::exists(effective));
 }
 
-TEST_CASE("DecompressedFile: move-assign releases previous temp file", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: move-assign releases previous temp file", "[decompressed_file]")
 {
     // Move-assignment must release the destination's existing
     // temp before adopting the source's, else it leaks.
@@ -705,7 +705,7 @@ TEST_CASE("DecompressedFile: move-assign releases previous temp file", "[Decompr
 
 TEST_CASE(
     "DecompressedFile: FileLineSource::AttachLifetimeAnchor unlinks temp on FileLineSource destruction",
-    "[DecompressedFile][FileLineSource][anchor-lifetime]"
+    "[decompressed_file][file_line_source][anchor_lifetime]"
 )
 {
     // Mirrors `MainWindow::ContinueOpenAfterPrepared`: wrap the file
@@ -735,7 +735,7 @@ TEST_CASE(
     CHECK(!std::filesystem::exists(tempPath));
 }
 
-TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::None", "[DecompressedFile]")
+TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::None", "[decompressed_file]")
 {
     // `SniffCodec` gates the sync-vs-async decision in
     // `StreamNextPendingFile`. Must be noexcept on any input and
@@ -763,7 +763,7 @@ TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::N
     CHECK(DecompressedFile::SniffCodec(tiny.Path()) == Codec::None);
 }
 
-TEST_CASE("DecompressedFile: CodecName maps every enum value", "[DecompressedFile]")
+TEST_CASE("DecompressedFile: CodecName maps every enum value", "[decompressed_file]")
 {
     using Codec = DecompressedFile::Codec;
     CHECK(loglib::CodecName(Codec::None) == "none");
@@ -777,7 +777,7 @@ TEST_CASE("DecompressedFile: CodecName maps every enum value", "[DecompressedFil
 // ParseFile with JSON. Row + error counts must match the
 // uncompressed reference. Mirrors MainWindow's sniff + decompress +
 // FileLineSource + parse flow.
-TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[DecompressedFile][ParseFile]")
+TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_file][parse_file]")
 {
     constexpr std::size_t LINE_COUNT = 5000;
     std::string jsonl;

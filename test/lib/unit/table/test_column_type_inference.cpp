@@ -216,7 +216,9 @@ RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t c
 
 } // namespace
 
-TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[log_table][auto_detect]")
+TEST_CASE(
+    "A column decided as a mix of booleans and numbers stays Any", "[column_type_inference][log_table][auto_detect]"
+)
 {
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &sourceRef = *source;
@@ -242,7 +244,10 @@ TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[log_t
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
 }
 
-TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[log_table][auto_detect]")
+TEST_CASE(
+    "A mix of booleans and numbers in one batch of a file ends as Any",
+    "[column_type_inference][log_table][auto_detect]"
+)
 {
     const MemoryLogFile testFile("mixed_static.json");
     testFile.Write("");
@@ -265,7 +270,8 @@ TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[
 }
 
 TEST_CASE(
-    "A column whose first values are too long for an enumeration is decided as String", "[log_table][auto_detect]"
+    "A column whose first values are too long for an enumeration is decided as String",
+    "[column_type_inference][log_table][auto_detect]"
 )
 {
     const MemoryLogFile testFile("long_text_column.json");
@@ -291,7 +297,10 @@ TEST_CASE(
     CHECK_FALSE(table.IsAwaitingDetection(0));
 }
 
-TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[log_table][auto_detect]")
+TEST_CASE(
+    "LogTable::IsAwaitingDetection follows what detection has settled",
+    "[column_type_inference][log_table][auto_detect]"
+)
 {
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &sourceRef = *source;
@@ -320,7 +329,10 @@ TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[
     CHECK(table.IsAwaitingDetection(0));
 }
 
-TEST_CASE("LogTable::IsAwaitingDetection is false after a promotion to an enumeration", "[log_table][auto_detect]")
+TEST_CASE(
+    "LogTable::IsAwaitingDetection is false after a promotion to an enumeration",
+    "[column_type_inference][log_table][auto_detect]"
+)
 {
     const MemoryLogFile testFile("awaiting_enum.json");
     testFile.Write("");

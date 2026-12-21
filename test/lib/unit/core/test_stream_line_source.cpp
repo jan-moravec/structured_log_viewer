@@ -26,7 +26,7 @@ namespace
 
 } // namespace
 
-TEST_CASE("StreamLineSource: capability flags", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: capability flags", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("stream.log"));
 
@@ -36,7 +36,7 @@ TEST_CASE("StreamLineSource: capability flags", "[StreamLineSource]")
     CHECK(source.Size() == 0);
 }
 
-TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
 
@@ -57,7 +57,7 @@ TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[Stream
     CHECK_THROWS_AS(source.RawLine(4), std::out_of_range);
 }
 
-TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
 
@@ -86,7 +86,7 @@ TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[StreamLin
     CHECK(source.ResolveOwned(lineOneArena.size(), 1, id1).empty());
 }
 
-TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     const size_t id = source.AppendLine(R"({"msg":"hello"})", "");
@@ -99,7 +99,7 @@ TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[St
     CHECK(source.ResolveSlice(0, 1, id + 1).empty());
 }
 
-TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     const size_t id = source.AppendLine("raw", "payload");
@@ -129,7 +129,7 @@ TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk",
     CHECK(source.Size() == 2);
 }
 
-TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
 
@@ -163,7 +163,7 @@ TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[StreamLineSource
     CHECK(source.Size() == 3);
 }
 
-TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no-op", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no-op", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine("a", "");
@@ -178,7 +178,7 @@ TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no
     CHECK(source.Size() == 2);
 }
 
-TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine("a", "");
@@ -197,13 +197,13 @@ TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", 
     CHECK(source.RawLine(4) == "d");
 }
 
-TEST_CASE("Retention bounds stay ordered", "[line_source]")
+TEST_CASE("Retention bounds stay ordered", "[stream_line_source]")
 {
     CHECK(loglib::MIN_RETENTION_LINES <= loglib::DEFAULT_RETENTION_LINES);
     CHECK(loglib::DEFAULT_RETENTION_LINES <= loglib::MAX_RETENTION_LINES);
 }
 
-TEST_CASE("StreamLineSource: OwnedMemoryBytes accounts for line text and per-line arenas", "[StreamLineSource]")
+TEST_CASE("StreamLineSource: OwnedMemoryBytes accounts for line text and per-line arenas", "[stream_line_source]")
 {
     StreamLineSource emptySource(std::filesystem::path("s.log"));
     const size_t emptyBytes = loglib::internal::MemoryStats::StreamOwnedBytes(emptySource);

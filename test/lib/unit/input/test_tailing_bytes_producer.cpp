@@ -187,7 +187,9 @@ TailingBytesProducer::Options FastPollOptions()
 
 } // namespace
 
-TEST_CASE("TailingBytesProducer pre-fill of last N complete lines on a small file", "[TailingBytesProducer][fs-events]")
+TEST_CASE(
+    "TailingBytesProducer pre-fill of last N complete lines on a small file", "[tailing_bytes_producer][fs-events]"
+)
 {
     const TempDir dir;
     const auto path = dir.File("preset_lines.log");
@@ -223,7 +225,7 @@ TEST_CASE("TailingBytesProducer pre-fill of last N complete lines on a small fil
     CHECK(source.DisplayName() == expected.string());
 }
 
-TEST_CASE("TailingBytesProducer pre-fill on a file shorter than N", "[TailingBytesProducer][fs-events]")
+TEST_CASE("TailingBytesProducer pre-fill on a file shorter than N", "[tailing_bytes_producer][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("short.log");
@@ -247,7 +249,7 @@ TEST_CASE("TailingBytesProducer pre-fill on a file shorter than N", "[TailingByt
 // `pollInterval` elapses. We stretch `Prefill` with many small
 // backwards reads so the test thread reliably parks before the
 // pre-fill bytes land — exposing a missing notify.
-TEST_CASE("TailingBytesProducer Prefill notifies WaitForBytes immediately", "[TailingBytesProducer][fs-events]")
+TEST_CASE("TailingBytesProducer Prefill notifies WaitForBytes immediately", "[tailing_bytes_producer][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("notify_prefill.log");
@@ -290,7 +292,7 @@ TEST_CASE("TailingBytesProducer Prefill notifies WaitForBytes immediately", "[Ta
 
 TEST_CASE(
     "TailingBytesProducer pre-fill aborts gracefully on a file with no newlines within the scan budget",
-    "[TailingBytesProducer][fs-events]"
+    "[tailing_bytes_producer][fs-events]"
 )
 {
     // 2 MiB file with no newlines and a 128 KiB scan budget must not
@@ -329,7 +331,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "TailingBytesProducer pre-fill keeps the complete lines inside the scan budget", "[TailingBytesProducer][fs-events]"
+    "TailingBytesProducer pre-fill keeps the complete lines inside the scan budget",
+    "[tailing_bytes_producer][fs-events]"
 )
 {
     // The last 10 lines are about 10 KiB, far more than the 4 KiB scan budget. Pre-fill still delivers the complete
@@ -374,7 +377,7 @@ TEST_CASE(
     CHECK(lines.back().starts_with("line-19-"));
 }
 
-TEST_CASE("TailingBytesProducer detects growth across many small writes", "[TailingBytesProducer][fs-events]")
+TEST_CASE("TailingBytesProducer detects growth across many small writes", "[tailing_bytes_producer][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("growth.log");
@@ -405,7 +408,7 @@ TEST_CASE("TailingBytesProducer detects growth across many small writes", "[Tail
 }
 
 TEST_CASE(
-    "TailingBytesProducer recovers from rename-and-create rotation", "[TailingBytesProducer][rotation][fs-events]"
+    "TailingBytesProducer recovers from rename-and-create rotation", "[tailing_bytes_producer][rotation][fs-events]"
 )
 {
     const TempDir dir;
@@ -441,7 +444,7 @@ TEST_CASE(
     CHECK(TailingBytesProducerTestAccess::RotationCount(source) >= 1);
 }
 
-TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[TailingBytesProducer][rotation][fs-events]")
+TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[tailing_bytes_producer][rotation][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("copytrunc.log");
@@ -470,7 +473,7 @@ TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[TailingB
     CHECK(rotationFires.load(std::memory_order_acquire) >= 1);
 }
 
-TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[TailingBytesProducer][rotation][fs-events]")
+TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[tailing_bytes_producer][rotation][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("inplace_trunc.log");
@@ -496,7 +499,7 @@ TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[TailingBytes
 
 TEST_CASE(
     "TailingBytesProducer keeps ingesting while the consumer is paused (rotation included)",
-    "[TailingBytesProducer][rotation][fs-events]"
+    "[tailing_bytes_producer][rotation][fs-events]"
 )
 {
     const TempDir dir;
@@ -529,7 +532,7 @@ TEST_CASE(
     CHECK(lines[3] == "q2");
 }
 
-TEST_CASE("TailingBytesProducer discards partial line on rotation", "[TailingBytesProducer][rotation][fs-events]")
+TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_bytes_producer][rotation][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("partial_rot.log");
@@ -560,7 +563,7 @@ TEST_CASE("TailingBytesProducer discards partial line on rotation", "[TailingByt
     CHECK(!post.contains("incomplete"));
 }
 
-TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[TailingBytesProducer][fs-events]")
+TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[tailing_bytes_producer][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("partial_stop.log");
@@ -586,7 +589,9 @@ TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[TailingByte
     CHECK(source.IsClosed());
 }
 
-TEST_CASE("TailingBytesProducer Stop unblocks WaitForBytes parked on an idle file", "[TailingBytesProducer][fs-events]")
+TEST_CASE(
+    "TailingBytesProducer Stop unblocks WaitForBytes parked on an idle file", "[tailing_bytes_producer][fs-events]"
+)
 {
     const TempDir dir;
     const auto path = dir.File("idle.log");
@@ -614,7 +619,7 @@ TEST_CASE("TailingBytesProducer Stop unblocks WaitForBytes parked on an idle fil
     CHECK(elapsed < 5000ms);
 }
 
-TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[TailingBytesProducer][rotation][fs-events]")
+TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing_bytes_producer][rotation][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("debounce.log");
@@ -664,7 +669,7 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[Tailing
     CHECK(rotationFires.load(std::memory_order_acquire) == 1);
 }
 
-TEST_CASE("TailingBytesProducer throws on initial open failure", "[TailingBytesProducer][fs-events]")
+TEST_CASE("TailingBytesProducer throws on initial open failure", "[tailing_bytes_producer][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("does_not_exist.log");
@@ -672,7 +677,7 @@ TEST_CASE("TailingBytesProducer throws on initial open failure", "[TailingBytesP
     CHECK_THROWS_AS(TailingBytesProducer(path, 100, FastPollOptions()), loglib::IoError);
 }
 
-TEST_CASE("TailingBytesProducer Stop after natural drain leaves IsClosed true", "[TailingBytesProducer][fs-events]")
+TEST_CASE("TailingBytesProducer Stop after natural drain leaves IsClosed true", "[tailing_bytes_producer][fs-events]")
 {
     const TempDir dir;
     const auto path = dir.File("simple.log");
@@ -696,7 +701,7 @@ TEST_CASE("TailingBytesProducer Stop after natural drain leaves IsClosed true", 
 
 TEST_CASE(
     "TailingBytesProducer reports SourceStatus::Waiting while the file is missing",
-    "[TailingBytesProducer][status][fs-events]"
+    "[tailing_bytes_producer][status][fs-events]"
 )
 {
     // When the watched file disappears the source transitions to
@@ -797,7 +802,7 @@ TEST_CASE(
 
 TEST_CASE(
     "TailingBytesProducer delivers every line once and in order across repeated rotations",
-    "[TailingBytesProducer][rotation][fs-events]"
+    "[tailing_bytes_producer][rotation][fs-events]"
 )
 {
     constexpr int ROUNDS = 6;
@@ -892,7 +897,8 @@ std::string DrainTo(TailingBytesProducer &producer, std::string &collected)
 } // namespace
 
 TEST_CASE(
-    "Tailing delivers bytes written before a rename rotation", "[TailingBytesProducer][rotation][fs-events][regression]"
+    "Tailing delivers bytes written before a rename rotation",
+    "[tailing_bytes_producer][rotation][fs-events][regression]"
 )
 {
     const test_common::TempDir dir("rotate");
@@ -921,7 +927,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Tailing drops an oversized line and resumes after it", "[TailingBytesProducer][limits][fs-events][regression]"
+    "Tailing drops an oversized line and resumes after it", "[tailing_bytes_producer][limits][fs-events][regression]"
 )
 {
     const test_common::TempDir dir("tail_limit");
@@ -949,7 +955,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Tailing pauses reading while the queue is full and loses nothing",
-    "[TailingBytesProducer][limits][fs-events][regression]"
+    "[tailing_bytes_producer][limits][fs-events][regression]"
 )
 {
     const test_common::TempDir dir("tail_queue");
@@ -983,7 +989,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Tailing does not read a rotated file past the queue limit",
-    "[TailingBytesProducer][limits][rotation][fs-events][regression]"
+    "[tailing_bytes_producer][limits][rotation][fs-events][regression]"
 )
 {
     const test_common::TempDir dir("tail_rotate_queue");
@@ -1025,7 +1031,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Tailing keeps a partial line while a rotated path is missing",
-    "[TailingBytesProducer][rotation][fs-events][regression]"
+    "[tailing_bytes_producer][rotation][fs-events][regression]"
 )
 {
     const test_common::TempDir dir("tail_rotate_partial");
@@ -1060,7 +1066,9 @@ TEST_CASE(
     producer.Stop();
 }
 
-TEST_CASE("TailingBytesProducer throws IoError with a code for a file that does not exist", "[errors]")
+TEST_CASE(
+    "TailingBytesProducer throws IoError with a code for a file that does not exist", "[tailing_bytes_producer][errors]"
+)
 {
     const test_common::TempDir dir("documented_exceptions_tail");
     try

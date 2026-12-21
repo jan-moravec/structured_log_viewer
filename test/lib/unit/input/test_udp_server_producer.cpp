@@ -47,7 +47,7 @@ std::string DrainUntil(UdpServerProducer &producer, size_t target, std::chrono::
 
 } // namespace
 
-TEST_CASE("UdpServerProducer: receives single datagram and queues bytes", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: receives single datagram and queues bytes", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -64,7 +64,9 @@ TEST_CASE("UdpServerProducer: receives single datagram and queues bytes", "[udp_
     REQUIRE(producer.DatagramCount() >= 1);
 }
 
-TEST_CASE("UdpServerProducer: counts an oversize datagram and delivers no partial line", "[udp_producer][network]")
+TEST_CASE(
+    "UdpServerProducer: counts an oversize datagram and delivers no partial line", "[udp_server_producer][network]"
+)
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -83,7 +85,7 @@ TEST_CASE("UdpServerProducer: counts an oversize datagram and delivers no partia
     CHECK(drained == "after\n");
 }
 
-TEST_CASE("UdpServerProducer: appends synthetic newline only when missing", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: appends synthetic newline only when missing", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -97,7 +99,7 @@ TEST_CASE("UdpServerProducer: appends synthetic newline only when missing", "[ud
     REQUIRE(drained == "with-newline\nwithout-newline\n");
 }
 
-TEST_CASE("UdpServerProducer: multi-line datagrams pass through verbatim", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: multi-line datagrams pass through verbatim", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -110,7 +112,7 @@ TEST_CASE("UdpServerProducer: multi-line datagrams pass through verbatim", "[udp
     REQUIRE(drained == "line-a\nline-b\nline-c\n");
 }
 
-TEST_CASE("UdpServerProducer: many datagrams interleave in arrival order", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: many datagrams interleave in arrival order", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -133,7 +135,7 @@ TEST_CASE("UdpServerProducer: many datagrams interleave in arrival order", "[udp
     REQUIRE(newlines >= COUNT * 9 / 10);
 }
 
-TEST_CASE("UdpServerProducer: Stop() unblocks WaitForBytes", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: Stop() unblocks WaitForBytes", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -155,14 +157,14 @@ TEST_CASE("UdpServerProducer: Stop() unblocks WaitForBytes", "[udp_producer][net
     producer.Stop();
 }
 
-TEST_CASE("UdpServerProducer: invalid bind address throws", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: invalid bind address throws", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "not-a-host";
     REQUIRE_THROWS_AS(UdpServerProducer(opts), loglib::IoError);
 }
 
-TEST_CASE("UdpServerProducer: DisplayName reflects bound port", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: DisplayName reflects bound port", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -172,7 +174,7 @@ TEST_CASE("UdpServerProducer: DisplayName reflects bound port", "[udp_producer][
     REQUIRE(display.ends_with(std::to_string(producer.BoundPort())));
 }
 
-TEST_CASE("UdpServerProducer: a port in use fails to bind", "[udp_producer][network]")
+TEST_CASE("UdpServerProducer: a port in use fails to bind", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";

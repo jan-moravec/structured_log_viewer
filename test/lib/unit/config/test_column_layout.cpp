@@ -113,7 +113,7 @@ namespace
 
 } // namespace
 
-TEST_CASE("AppendKeys with no keys should not modify configuration", "[ColumnLayout]")
+TEST_CASE("AppendKeys with no keys should not modify configuration", "[column_layout]")
 {
     LogConfiguration logConfiguration;
     const Column defaultColumn = {
@@ -140,7 +140,7 @@ TEST_CASE("AppendKeys with no keys should not modify configuration", "[ColumnLay
 
 TEST_CASE(
     "AppendKeys recognises common timestamp aliases as Type::Time and ignores bare 't'",
-    "[ColumnLayout][timestamp_keys][regression]"
+    "[column_layout][timestamp_keys][regression]"
 )
 {
     // Regression: bare `t` used to be auto-promoted to a date column.
@@ -173,7 +173,7 @@ TEST_CASE(
     checkType("tag", ColumnType::Any);
 }
 
-TEST_CASE("AppendKeys with mixed keys seeds the timestamp column", "[ColumnLayout]")
+TEST_CASE("AppendKeys with mixed keys seeds the timestamp column", "[column_layout]")
 {
     LogConfiguration logConfiguration;
     logConfiguration.columns.push_back(
@@ -205,7 +205,7 @@ TEST_CASE("AppendKeys with mixed keys seeds the timestamp column", "[ColumnLayou
 // `IsKeyInAnyColumn` cache-invalidation tests: every mutating path
 // (`Load`, `AppendKeys`) must invalidate the cache.
 
-TEST_CASE("Cache: AppendKeys after a query sees the freshly appended key", "[ColumnLayout][cache_invalidation]")
+TEST_CASE("Cache: AppendKeys after a query sees the freshly appended key", "[column_layout][cache_invalidation]")
 {
     ColumnLayout manager;
 
@@ -221,7 +221,7 @@ TEST_CASE("Cache: AppendKeys after a query sees the freshly appended key", "[Col
 }
 
 TEST_CASE(
-    "Cache: a second AppendKeys auto-promotes timestamps with the cache fresh", "[ColumnLayout][cache_invalidation]"
+    "Cache: a second AppendKeys auto-promotes timestamps with the cache fresh", "[column_layout][cache_invalidation]"
 )
 {
     ColumnLayout manager;
@@ -238,7 +238,7 @@ TEST_CASE(
     CHECK(manager.Columns()[1].type == ColumnType::Time);
 }
 
-TEST_CASE("Cache: parity with the pre-cache O(M*K) walk on the existing fixture", "[ColumnLayout][cache_invalidation]")
+TEST_CASE("Cache: parity with the pre-cache O(M*K) walk on the existing fixture", "[column_layout][cache_invalidation]")
 {
     // Regression: the cached path matches the old O(M*K) walk on the
     // "timestamp first" fixture.
@@ -257,7 +257,7 @@ TEST_CASE("Cache: parity with the pre-cache O(M*K) walk on the existing fixture"
     CHECK(manager.Columns()[2].header == "timestamp");
 }
 
-TEST_CASE("Cache: a column whose `keys` differs from `header` is matched by key", "[ColumnLayout][cache_invalidation]")
+TEST_CASE("Cache: a column whose `keys` differs from `header` is matched by key", "[column_layout][cache_invalidation]")
 {
     // Cache keys on `column.keys`, not `column.header`: AppendKeys must
     // skip keys already listed under any column's `keys`.
@@ -284,7 +284,7 @@ TEST_CASE("Cache: a column whose `keys` differs from `header` is matched by key"
 
 TEST_CASE(
     "Newly-discovered keys default to Type::Any with autoDetect=true so the auto-detector scans them",
-    "[log_configuration][auto_detect_default]"
+    "[column_layout][log_configuration][auto_detect_default]"
 )
 {
     // Provenance is carried by the `(type, autoDetect)` pair: a fresh
@@ -315,7 +315,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "ColumnLayout::SetColumnHeader renames the display label without touching keys", "[ColumnLayout][column_header]"
+    "ColumnLayout::SetColumnHeader renames the display label without touching keys", "[column_layout][column_header]"
 )
 {
     // `header` is the display string the GUI shows; `keys` are the
@@ -345,7 +345,7 @@ TEST_CASE(
     CHECK(manager.Columns()[0].header == "Alpha");
 }
 
-TEST_CASE("FirstTimeColumnIndex returns the first Type::Time column or nullopt", "[ColumnLayout][time_column]")
+TEST_CASE("FirstTimeColumnIndex returns the first Type::Time column or nullopt", "[column_layout][time_column]")
 {
     using Type = ColumnType;
 
@@ -383,7 +383,7 @@ TEST_CASE("FirstTimeColumnIndex returns the first Type::Time column or nullopt",
 // field) would throw on load.
 // -----------------------------------------------------------------------------
 
-TEST_CASE("MoveColumn rotates the columns and keeps their keys", "[ColumnLayout][move_column]")
+TEST_CASE("MoveColumn rotates the columns and keeps their keys", "[column_layout][move_column]")
 {
     ColumnLayout layout;
     layout.AppendKeys({"a", "b", "c", "d"});

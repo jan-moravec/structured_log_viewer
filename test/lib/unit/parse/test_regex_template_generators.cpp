@@ -81,15 +81,18 @@ constexpr std::size_t GENERATOR_TEST_LINES = 1000;
 
 } // namespace
 
-TEST_CASE("Synthesized syslog lines parse under Syslog (RFC3164) [regex_templates]", "[regex_templates][regex_parser]")
+TEST_CASE(
+    "Synthesized syslog lines parse under Syslog (RFC3164)",
+    "[regex_template_generators][regex_templates][regex_parser]"
+)
 {
     const auto records = test_common::GenerateRandomLogRecords(GENERATOR_TEST_LINES, GENERATOR_TEST_SEED);
     RoundTripThroughTemplate(records, test_common::SyslogRfc3164Format(), "Syslog (RFC3164)", "regex_gen_syslog.log");
 }
 
 TEST_CASE(
-    "Synthesized Apache Combined lines parse under Apache/nginx Combined Log Format [regex_templates]",
-    "[regex_templates][regex_parser]"
+    "Synthesized Apache Combined lines parse under Apache/nginx Combined Log Format",
+    "[regex_template_generators][regex_templates][regex_parser]"
 )
 {
     const auto records = test_common::GenerateRandomLogRecords(GENERATOR_TEST_LINES, GENERATOR_TEST_SEED);
@@ -102,8 +105,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Synthesized Apache Common lines parse under Apache/nginx Common Log Format [regex_templates]",
-    "[regex_templates][regex_parser]"
+    "Synthesized Apache Common lines parse under Apache/nginx Common Log Format",
+    "[regex_template_generators][regex_templates][regex_parser]"
 )
 {
     const auto records = test_common::GenerateRandomLogRecords(GENERATOR_TEST_LINES, GENERATOR_TEST_SEED);
@@ -113,7 +116,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Synthesized Apache error lines parse under Apache error log [regex_templates]", "[regex_templates][regex_parser]"
+    "Synthesized Apache error lines parse under Apache error log",
+    "[regex_template_generators][regex_templates][regex_parser]"
 )
 {
     const auto records = test_common::GenerateRandomLogRecords(GENERATOR_TEST_LINES, GENERATOR_TEST_SEED);
@@ -140,8 +144,8 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Synthesized Java log lines parse under Java / log4j / SLF4J Logback [regex_templates]",
-    "[regex_templates][regex_parser]"
+    "Synthesized Java log lines parse under Java / log4j / SLF4J Logback",
+    "[regex_template_generators][regex_templates][regex_parser]"
 )
 {
     const auto records = test_common::GenerateRandomLogRecords(GENERATOR_TEST_LINES, GENERATOR_TEST_SEED);

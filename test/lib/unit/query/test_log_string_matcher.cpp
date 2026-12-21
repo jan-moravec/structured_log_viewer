@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 
-TEST_CASE("string matcher differential corpus covers the required axes", "[string_matcher][corpus]")
+TEST_CASE("string matcher differential corpus covers the required axes", "[log_string_matcher][corpus]")
 {
     const std::vector<StringMatcherCase> &cases = StringMatcherCorpus();
     REQUIRE(cases.size() >= 60);
@@ -90,7 +90,7 @@ bool Pcre2ExpectsMatch(const StringMatcherCase &entry)
 
 } // namespace
 
-TEST_CASE("PCRE2 string matcher matches the Qt corpus except separator wildcards", "[string_matcher]")
+TEST_CASE("PCRE2 string matcher matches the Qt corpus except separator wildcards", "[log_string_matcher]")
 {
     for (const StringMatcherCase &entry : StringMatcherCorpus())
     {
@@ -141,7 +141,7 @@ std::string EscapeLiteral(std::string_view text)
 
 TEST_CASE(
     "Contains, Exactly and star-text wildcard agree with a regular expression on cells that need simplifying",
-    "[string_matcher][fast_path]"
+    "[log_string_matcher][fast_path]"
 )
 {
     using Match = loglib::TextMatch;

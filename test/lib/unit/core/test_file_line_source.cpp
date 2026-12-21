@@ -14,7 +14,7 @@
 
 using loglib::FileLineSource;
 
-TEST_CASE("FileLineSource: Path() reports the file path", "[FileLineSource]")
+TEST_CASE("FileLineSource: Path() reports the file path", "[file_line_source]")
 {
     const TestLogFile testLogFile;
     testLogFile.Write("hello\n");
@@ -23,7 +23,7 @@ TEST_CASE("FileLineSource: Path() reports the file path", "[FileLineSource]")
     CHECK(source.Path() == testLogFile.GetFilePath());
 }
 
-TEST_CASE("FileLineSource: the two-path constructor maps one file and reports another", "[FileLineSource]")
+TEST_CASE("FileLineSource: the two-path constructor maps one file and reports another", "[file_line_source]")
 {
     const TestLogFile testLogFile;
     testLogFile.Write("hello\n");
@@ -33,12 +33,12 @@ TEST_CASE("FileLineSource: the two-path constructor maps one file and reports an
     CHECK(source.StableBytes().size() == 6);
 }
 
-TEST_CASE("FileLineSource: throws IoError when the file does not exist", "[FileLineSource]")
+TEST_CASE("FileLineSource: throws IoError when the file does not exist", "[file_line_source]")
 {
     CHECK_THROWS_AS(FileLineSource("non_existent_file.txt"), loglib::IoError);
 }
 
-TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[FileLineSource]")
+TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[file_line_source]")
 {
     const MemoryLogFile testLogFile;
     testLogFile.Write("Line 1\nLine 2\nLine 3\n");
@@ -51,7 +51,7 @@ TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[FileLin
     CHECK(source->RawLine(2) == "Line 3");
 }
 
-TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[FileLineSource]")
+TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[file_line_source]")
 {
     // Byte offsets and CRLF stripping must work regardless of the host's line-ending conventions.
     const MemoryLogFile testLogFile;
@@ -64,7 +64,7 @@ TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[FileLineSource]"
     CHECK(source->RawLine(2) == "Line 3");
 }
 
-TEST_CASE("FileLineSource: RawLine reads a last line without a trailing newline", "[FileLineSource]")
+TEST_CASE("FileLineSource: RawLine reads a last line without a trailing newline", "[file_line_source]")
 {
     // The parsers push a virtual terminator one byte past the end for such a line.
     const MemoryLogFile testLogFile;
@@ -77,7 +77,7 @@ TEST_CASE("FileLineSource: RawLine reads a last line without a trailing newline"
     CHECK(source->RawLine(1) == "Line 2");
 }
 
-TEST_CASE("FileLineSource: an empty file maps no bytes", "[FileLineSource]")
+TEST_CASE("FileLineSource: an empty file maps no bytes", "[file_line_source]")
 {
     const TestLogFile testLogFile;
     testLogFile.Write("");
@@ -89,7 +89,7 @@ TEST_CASE("FileLineSource: an empty file maps no bytes", "[FileLineSource]")
     CHECK(source.LineCount() == 0);
 }
 
-TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records", "[FileLineSource][multiline]")
+TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records", "[file_line_source][multiline]")
 {
     const MemoryLogFile testLogFile;
     testLogFile.Write(
@@ -117,7 +117,7 @@ TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records",
     CHECK(source->RawLine(4) == "\tframe B1");
 }
 
-TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[FileLineSource][multiline]")
+TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[file_line_source][multiline]")
 {
     const MemoryLogFile testLogFile;
     testLogFile.Write("Line 1\nLine 2\nLine 3\n");
@@ -131,7 +131,7 @@ TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[Fil
     CHECK(source->RawLine(2) == "Line 3");
 }
 
-TEST_CASE("FileLineSource: ResolveSlice indexes into the mapped bytes", "[FileLineSource]")
+TEST_CASE("FileLineSource: ResolveSlice indexes into the mapped bytes", "[file_line_source]")
 {
     const TestLogFile testLogFile;
     const std::string content = "abcdef\nghijkl\n";
@@ -151,7 +151,7 @@ TEST_CASE("FileLineSource: ResolveSlice indexes into the mapped bytes", "[FileLi
     CHECK(source.ResolveSlice(content.size() + 1, 1, /*lineId=*/0).empty());
 }
 
-TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[FileLineSource]")
+TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[file_line_source]")
 {
     const TestLogFile testLogFile;
     testLogFile.Write("x\n");
@@ -173,7 +173,7 @@ TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[
 
 // Regression: AttachLifetimeAnchor used to overwrite the previous anchor, dropping it before the mapping was released
 // (a silent temporary file leak on Windows). Anchors are composed and both survive until the source is destroyed.
-TEST_CASE("FileLineSource: AttachLifetimeAnchor composes multiple anchors", "[FileLineSource]")
+TEST_CASE("FileLineSource: AttachLifetimeAnchor composes multiple anchors", "[file_line_source]")
 {
     const TestLogFile testLogFile;
     testLogFile.Write("Line 1\nLine 2\n");
@@ -219,7 +219,7 @@ TEST_CASE("FileLineSource: AttachLifetimeAnchor composes multiple anchors", "[Fi
     CHECK(secondDestructed == 1);
 }
 
-TEST_CASE("FileLineSource::FromBytes serves the given bytes", "[FileLineSource][FromBytes]")
+TEST_CASE("FileLineSource::FromBytes serves the given bytes", "[file_line_source][from_bytes]")
 {
     const std::string content = "abcdef\nghijkl\n";
     const auto source = FileLineSource::FromBytes(content, "memory.log");
@@ -241,7 +241,7 @@ TEST_CASE("FileLineSource::FromBytes serves the given bytes", "[FileLineSource][
     CHECK(source->RawLine(1) == "ghijkl");
 }
 
-TEST_CASE("FileLineSource::FromBytes with no bytes behaves like an empty file", "[FileLineSource][FromBytes]")
+TEST_CASE("FileLineSource::FromBytes with no bytes behaves like an empty file", "[file_line_source][from_bytes]")
 {
     const auto source = FileLineSource::FromBytes(std::string{}, "empty.log");
 
@@ -252,7 +252,7 @@ TEST_CASE("FileLineSource::FromBytes with no bytes behaves like an empty file", 
     CHECK(source->ResolveSlice(0, 1, /*lineId=*/0).empty());
 }
 
-TEST_CASE("FileLineSource::FromBytes reads a last line without a trailing newline", "[FileLineSource][FromBytes]")
+TEST_CASE("FileLineSource::FromBytes reads a last line without a trailing newline", "[file_line_source][from_bytes]")
 {
     const std::string content = "Line 1\r\nLine 2";
     const auto source = FileLineSource::FromBytes(content, "no-newline.log");
@@ -263,7 +263,9 @@ TEST_CASE("FileLineSource::FromBytes reads a last line without a trailing newlin
     CHECK(source->RawLine(1) == "Line 2");
 }
 
-TEST_CASE("FileLineSource::FromBytes joins the lines of a multi-line record", "[FileLineSource][FromBytes][multiline]")
+TEST_CASE(
+    "FileLineSource::FromBytes joins the lines of a multi-line record", "[file_line_source][from_bytes][multiline]"
+)
 {
     const std::string content = "ERROR boom\n\tat A\n\tat B\nINFO next\n";
     const auto source = FileLineSource::FromBytes(content, "multi.log");
@@ -276,7 +278,7 @@ TEST_CASE("FileLineSource::FromBytes joins the lines of a multi-line record", "[
     CHECK(source->RawLine(3) == "INFO next");
 }
 
-TEST_CASE("FileLineSource::FromBytes keeps views valid while the arena grows", "[FileLineSource][FromBytes]")
+TEST_CASE("FileLineSource::FromBytes keeps views valid while the arena grows", "[file_line_source][from_bytes]")
 {
     // A short string keeps its characters inside the string object, so this also checks that the bytes do not move
     // when the source is built.

@@ -47,7 +47,7 @@ std::string DrainUntil(TcpServerProducer &producer, size_t target, std::chrono::
 
 } // namespace
 
-TEST_CASE("TcpServerProducer: single client send-receive", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: single client send-receive", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -62,7 +62,7 @@ TEST_CASE("TcpServerProducer: single client send-receive", "[tcp_producer][netwo
     REQUIRE(drained == "hello\nworld\n");
 }
 
-TEST_CASE("TcpServerProducer: drops an oversized line and resumes after it", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: drops an oversized line and resumes after it", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -79,7 +79,7 @@ TEST_CASE("TcpServerProducer: drops an oversized line and resumes after it", "[t
     CHECK(producer.DroppedByteCount() > 0);
 }
 
-TEST_CASE("TcpServerProducer: a full queue drops the oldest lines and counts them", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: a full queue drops the oldest lines and counts them", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -100,7 +100,9 @@ TEST_CASE("TcpServerProducer: a full queue drops the oldest lines and counts the
     CHECK(test_common::WaitUntil([&] { return producer->DroppedByteCount() > 0; }));
 }
 
-TEST_CASE("TcpServerProducer: per-session carry preserves line boundaries with two clients", "[tcp_producer][network]")
+TEST_CASE(
+    "TcpServerProducer: per-session carry preserves line boundaries with two clients", "[tcp_server_producer][network]"
+)
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -126,7 +128,7 @@ TEST_CASE("TcpServerProducer: per-session carry preserves line boundaries with t
     REQUIRE((drained == "AAAAAAAA\nBBBBBBBB\n" || drained == "BBBBBBBB\nAAAAAAAA\n"));
 }
 
-TEST_CASE("TcpServerProducer: client disconnect flushes partial-line carry", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: client disconnect flushes partial-line carry", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -143,7 +145,7 @@ TEST_CASE("TcpServerProducer: client disconnect flushes partial-line carry", "[t
     REQUIRE(producer.TotalClientsAccepted() == 1);
 }
 
-TEST_CASE("TcpServerProducer: accept cap rejects extra connections", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: accept cap rejects extra connections", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -181,7 +183,7 @@ TEST_CASE("TcpServerProducer: accept cap rejects extra connections", "[tcp_produ
     REQUIRE(producer.ActiveClientCount() == 2);
 }
 
-TEST_CASE("TcpServerProducer: Stop() unblocks WaitForBytes", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: Stop() unblocks WaitForBytes", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -201,7 +203,7 @@ TEST_CASE("TcpServerProducer: Stop() unblocks WaitForBytes", "[tcp_producer][net
     producer.Stop(); // idempotent
 }
 
-TEST_CASE("TcpServerProducer: DisplayName starts with tcp:// scheme", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: DisplayName starts with tcp:// scheme", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -211,14 +213,14 @@ TEST_CASE("TcpServerProducer: DisplayName starts with tcp:// scheme", "[tcp_prod
     REQUIRE(display.ends_with(std::to_string(producer.BoundPort())));
 }
 
-TEST_CASE("TcpServerProducer: invalid bind address throws", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: invalid bind address throws", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "not-a-host";
     REQUIRE_THROWS_AS(TcpServerProducer(opts), loglib::IoError);
 }
 
-TEST_CASE("TcpServerProducer: a port in use fails to bind", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: a port in use fails to bind", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -230,7 +232,7 @@ TEST_CASE("TcpServerProducer: a port in use fails to bind", "[tcp_producer][netw
     REQUIRE_THROWS_AS(TcpServerProducer(again), loglib::IoError);
 }
 
-TEST_CASE("TcpServerProducer: a port can listen again after a client session ends", "[tcp_producer][network]")
+TEST_CASE("TcpServerProducer: a port can listen again after a client session ends", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -249,7 +251,10 @@ TEST_CASE("TcpServerProducer: a port can listen again after a client session end
     CHECK(reopened.BoundPort() == port);
 }
 
-TEST_CASE("TcpServerProducer throws IoError for a TLS certificate that does not exist", "[errors][network]")
+TEST_CASE(
+    "TcpServerProducer throws IoError for a TLS certificate that does not exist",
+    "[tcp_server_producer][errors][network]"
+)
 {
     const test_common::TempDir dir("documented_exceptions_tls");
     TcpServerProducer::Options options;
@@ -260,7 +265,7 @@ TEST_CASE("TcpServerProducer throws IoError for a TLS certificate that does not 
     CHECK_THROWS_AS(TcpServerProducer(options), loglib::IoError);
 }
 
-TEST_CASE("TcpServerProducer throws IoError with a code when it cannot bind", "[errors][network]")
+TEST_CASE("TcpServerProducer throws IoError with a code when it cannot bind", "[tcp_server_producer][errors][network]")
 {
     SECTION("an address that cannot be parsed")
     {
