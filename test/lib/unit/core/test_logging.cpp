@@ -20,10 +20,13 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 using namespace loglib;
@@ -31,6 +34,11 @@ using namespace loglib_test;
 
 namespace
 {
+
+using jspdlog::testing::duplicate_keys;
+using jspdlog::testing::keys_of;
+using jspdlog::testing::string_of;
+using jspdlog::testing::value_of;
 
 constexpr int ROW_COUNT = 12;
 
@@ -81,39 +89,15 @@ constexpr auto KNOWN_KEYS = std::to_array<std::string_view>({
     "error",          "source",
 });
 
-/**
- * The top-level keys of one JSON line, in the order they are written and with repeats. A JSON library would merge a
- * repeated key, which is what has to be seen here.
- */
-[[nodiscard]] std::vector<std::string> TopLevelKeys(std::string_view line)
+/** The number under a key of a line. A missing key fails the test. */
+[[nodiscard]] double NumberOf(const std::string &line, std::string_view key)
 {
-    std::vector<std::string> keys;
-    int depth = 0;
-    for (std::size_t i = 0; i < line.size(); ++i)
-    {
-        const char c = line[i];
-        if (c == '{' || c == '[')
-        {
-            ++depth;
-        }
-        else if (c == '}' || c == ']')
-        {
-            --depth;
-        }
-        else if (c == '"')
-        {
-            const std::size_t start = ++i;
-            while (i < line.size() && line[i] != '"')
-            {
-                i += line[i] == '\\' ? 2 : 1;
-            }
-            if (depth == 1 && i + 1 < line.size() && line[i + 1] == ':')
-            {
-                keys.emplace_back(line.substr(start, i - start));
-            }
-        }
-    }
-    return keys;
+    const std::optional<std::string> text = value_of(line, key);
+    REQUIRE(text.has_value());
+    double number = 0;
+    const auto result = std::from_chars(text->data(), text->data() + text->size(), number);
+    REQUIRE(result.ec == std::errc());
+    return number;
 }
 
 /** Checks what every line loglib writes must satisfy. */
@@ -124,33 +108,14 @@ void CheckLines(const jspdlog::testing::capture_sink &sink, std::string_view log
         INFO(line);
         glz::generic json;
         REQUIRE_FALSE(glz::read_json(json, line));
-        CHECK(json["logger"].get<std::string>() == loggerName);
-
-        std::vector<std::string> keys = TopLevelKeys(line);
-        for (const std::string &key : keys)
+        CHECK(string_of(line, "logger") == loggerName);
+        for (const std::string &key : keys_of(line))
         {
             INFO("key " << key);
             CHECK(std::ranges::find(KNOWN_KEYS, std::string_view(key)) != KNOWN_KEYS.end());
         }
-        std::ranges::sort(keys);
-        CHECK(std::ranges::adjacent_find(keys) == keys.end());
+        CHECK(duplicate_keys(line).empty());
     }
-}
-
-/** The captured lines with the given message, parsed. */
-[[nodiscard]] std::vector<glz::generic> LinesWith(const jspdlog::testing::capture_sink &sink, std::string_view message)
-{
-    std::vector<glz::generic> found;
-    for (const std::string &line : sink.lines())
-    {
-        glz::generic json;
-        REQUIRE_FALSE(glz::read_json(json, line));
-        if (json.contains("message") && json["message"].get<std::string>() == message)
-        {
-            found.push_back(std::move(json));
-        }
-    }
-    return found;
 }
 
 void ParseWith(const std::filesystem::path &path, const jspdlog::json_logger &logger)
@@ -175,19 +140,19 @@ TEST_CASE("ParseFile logs its start and its end", "[logging]")
     ParseWith(path, log);
 
     CheckLines(*sink);
-    auto started = LinesWith(*sink, "file parse started");
+    auto started = sink->lines_with("file parse started");
     REQUIRE(started.size() == 1);
-    CHECK(started[0]["format"].get<std::string>() == "json");
-    CHECK(started[0]["bytes"].get<double>() == static_cast<double>(JsonRows().size()));
-    CHECK(started[0]["threads"].get<double>() >= 1);
+    CHECK(string_of(started[0], "format") == "json");
+    CHECK(value_of(started[0], "bytes") == std::to_string(JsonRows().size()));
+    CHECK(NumberOf(started[0], "threads") >= 1);
 
-    auto finished = LinesWith(*sink, "file parse finished");
+    auto finished = sink->lines_with("file parse finished");
     REQUIRE(finished.size() == 1);
-    CHECK(finished[0]["input"].get<std::string>() == Utf8(path));
-    CHECK(finished[0]["rows"].get<double>() == ROW_COUNT);
-    CHECK(finished[0]["errors"].get<double>() == 0);
-    CHECK(finished[0]["cancelled"].get<bool>() == false);
-    CHECK(finished[0].contains("elapsed_ms"));
+    CHECK(string_of(finished[0], "input") == Utf8(path));
+    CHECK(value_of(finished[0], "rows") == std::to_string(ROW_COUNT));
+    CHECK(value_of(finished[0], "errors") == "0");
+    CHECK(value_of(finished[0], "cancelled") == "false");
+    CHECK(value_of(finished[0], "elapsed_ms").has_value());
 }
 
 TEST_CASE("ParseIntoTable logs the input once", "[logging]")
@@ -202,7 +167,7 @@ TEST_CASE("ParseIntoTable logs the input once", "[logging]")
     REQUIRE_FALSE(sink->lines().empty());
     for (const std::string &line : sink->lines())
     {
-        const std::vector<std::string> keys = TopLevelKeys(line);
+        const std::vector<std::string> keys = keys_of(line);
         CHECK(std::ranges::count(keys, std::string(field::INPUT)) == 1);
     }
 }
@@ -218,10 +183,12 @@ TEST_CASE("A loglib line records the call site", "[logging]")
     ParseWith(path, log);
 
     CheckLines(*sink);
-    auto finished = LinesWith(*sink, "file parse finished");
+    auto finished = sink->lines_with("file parse finished");
     REQUIRE(finished.size() == 1);
-    CHECK(finished[0]["source"]["file"].get<std::string>() == "parse.cpp");
-    CHECK(finished[0]["source"]["function"].get<std::string>().find("ParseFile") != std::string::npos);
+    const auto source = value_of(finished[0], "source");
+    REQUIRE(source);
+    CHECK(string_of(*source, "file") == "parse.cpp");
+    CHECK(string_of(*source, "function").value_or("").find("ParseFile") != std::string::npos);
 }
 
 TEST_CASE("A field the caller bound is in every loglib line", "[logging]")
@@ -249,12 +216,12 @@ TEST_CASE("OpenFileSource logs a decompression with its codec", "[logging]")
     const OpenedFile opened = OpenFileSource(path, DecompressedFile::Options{.logger = log});
 
     CheckLines(*sink);
-    auto decompressed = LinesWith(*sink, "file decompressed");
+    auto decompressed = sink->lines_with("file decompressed");
     REQUIRE(decompressed.size() == 1);
-    CHECK(decompressed[0]["level"].get<std::string>() == "debug");
-    CHECK(decompressed[0]["input"].get<std::string>() == Utf8(path));
-    CHECK(decompressed[0]["codec"].get<std::string>() == "gzip");
-    CHECK(decompressed[0]["bytes"].get<double>() == static_cast<double>(JsonRows().size()));
+    CHECK(string_of(decompressed[0], "level") == "debug");
+    CHECK(string_of(decompressed[0], "input") == Utf8(path));
+    CHECK(string_of(decompressed[0], "codec") == "gzip");
+    CHECK(value_of(decompressed[0], "bytes") == std::to_string(JsonRows().size()));
 }
 
 TEST_CASE("LoadFile passes its logger to the decompression and the parse", "[logging]")
@@ -269,8 +236,8 @@ TEST_CASE("LoadFile passes its logger to the decompression and the parse", "[log
     REQUIRE(result.table.RowCount() == ROW_COUNT);
 
     CheckLines(*sink);
-    CHECK(LinesWith(*sink, "file decompressed").size() == 1);
-    CHECK(LinesWith(*sink, "file parse finished").size() == 1);
+    CHECK(sink->lines_with("file decompressed").size() == 1);
+    CHECK(sink->lines_with("file parse finished").size() == 1);
 }
 
 TEST_CASE("A logger at info gets no debug line from loglib", "[logging]")
@@ -283,8 +250,8 @@ TEST_CASE("A logger at info gets no debug line from loglib", "[logging]")
     ParseWith(path, log);
 
     CheckLines(*sink);
-    CHECK(LinesWith(*sink, "file parse finished").size() == 1);
-    CHECK(LinesWith(*sink, "file parse started").empty());
+    CHECK(sink->lines_with("file parse finished").size() == 1);
+    CHECK(sink->lines_with("file parse started").empty());
 }
 
 TEST_CASE("TcpServerProducer logs a client's connection and its end", "[logging][network]")
@@ -305,19 +272,19 @@ TEST_CASE("TcpServerProducer logs a client's connection and its end", "[logging]
     }
 
     CheckLines(*sink);
-    auto connected = LinesWith(*sink, "client connected");
-    auto disconnected = LinesWith(*sink, "client disconnected");
+    auto connected = sink->lines_with("client connected");
+    auto disconnected = sink->lines_with("client disconnected");
     REQUIRE(connected.size() == 1);
     REQUIRE(disconnected.size() == 1);
-    CHECK(connected[0]["peer"].get<std::string>().starts_with("127.0.0.1:"));
-    CHECK(connected[0]["peer"].get<std::string>() == disconnected[0]["peer"].get<std::string>());
-    CHECK(connected[0]["listen"].get<std::string>().starts_with("tcp://127.0.0.1:"));
-    CHECK(disconnected[0]["bytes"].get<double>() > 0);
-    CHECK(LinesWith(*sink, "listening").size() == 1);
-    auto stopped = LinesWith(*sink, "stopped listening");
+    CHECK(string_of(connected[0], "peer").value_or("").starts_with("127.0.0.1:"));
+    CHECK(string_of(connected[0], "peer") == string_of(disconnected[0], "peer"));
+    CHECK(string_of(connected[0], "listen").value_or("").starts_with("tcp://127.0.0.1:"));
+    CHECK(NumberOf(disconnected[0], "bytes") > 0);
+    CHECK(sink->lines_with("listening").size() == 1);
+    auto stopped = sink->lines_with("stopped listening");
     REQUIRE(stopped.size() == 1);
-    CHECK(stopped[0]["clients"].get<double>() == 1);
-    CHECK(stopped[0]["dropped_bytes"].get<double>() == 0);
+    CHECK(value_of(stopped[0], "clients") == "1");
+    CHECK(value_of(stopped[0], "dropped_bytes") == "0");
 }
 
 TEST_CASE("TcpServerProducer logs a client it rejects", "[logging][network]")
@@ -338,11 +305,11 @@ TEST_CASE("TcpServerProducer logs a client it rejects", "[logging][network]")
     }
 
     CheckLines(*sink);
-    auto rejected = LinesWith(*sink, "client rejected, too many clients");
+    auto rejected = sink->lines_with("client rejected, too many clients");
     REQUIRE(rejected.size() == 1);
-    CHECK(rejected[0]["level"].get<std::string>() == "warning");
-    CHECK(rejected[0]["peer"].get<std::string>().starts_with("127.0.0.1:"));
-    CHECK(rejected[0]["clients"].get<double>() == 1);
+    CHECK(string_of(rejected[0], "level") == "warning");
+    CHECK(string_of(rejected[0], "peer").value_or("").starts_with("127.0.0.1:"));
+    CHECK(value_of(rejected[0], "clients") == "1");
 }
 
 TEST_CASE("UdpServerProducer logs truncated datagrams once, at stop", "[logging][network]")
@@ -362,13 +329,13 @@ TEST_CASE("UdpServerProducer logs truncated datagrams once, at stop", "[logging]
             client.Send(oversize);
             REQUIRE(test_common::WaitUntil([&] { return producer.DatagramCount() == sent; }));
         }
-        CHECK(LinesWith(*sink, "datagrams truncated").empty());
+        CHECK(sink->lines_with("datagrams truncated").empty());
     }
 
     CheckLines(*sink);
-    auto truncated = LinesWith(*sink, "datagrams truncated");
+    auto truncated = sink->lines_with("datagrams truncated");
     REQUIRE(truncated.size() == 1);
-    CHECK(truncated[0]["level"].get<std::string>() == "warning");
-    CHECK(truncated[0]["bytes"].get<double>() > 0);
-    CHECK(truncated[0]["listen"].get<std::string>().starts_with("udp://127.0.0.1:"));
+    CHECK(string_of(truncated[0], "level") == "warning");
+    CHECK(NumberOf(truncated[0], "bytes") > 0);
+    CHECK(string_of(truncated[0], "listen").value_or("").starts_with("udp://127.0.0.1:"));
 }
