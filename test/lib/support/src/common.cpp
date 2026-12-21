@@ -85,8 +85,9 @@ std::unique_ptr<loglib::FileLineSource> MemorySource(std::string text, std::stri
 
 std::unique_ptr<loglib::FileLineSource> IndexedMemorySource(std::string text, std::string_view displayName)
 {
-    auto source = MemorySource(text, displayName);
-    source->AppendLineOffsets(LineEndOffsets(text));
+    const std::vector<std::uint64_t> offsets = LineEndOffsets(text);
+    auto source = MemorySource(std::move(text), displayName);
+    source->AppendLineOffsets(offsets);
     return source;
 }
 

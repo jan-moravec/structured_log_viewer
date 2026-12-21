@@ -103,7 +103,7 @@ TEST_CASE("Static parse builds LogTable columns from the CSV header", "[csv_pars
     // IndexedMemorySource records the line offsets up front; the static pipeline also writes its own,
     // which trips `FileLineSource::AppendLineOffsets`'s strict-monotonic
     // debug assert.
-    std::string fileText = "level,message\ninfo,hello\nerror,boom\n";
+    const std::string fileText = "level,message\ninfo,hello\nerror,boom\n";
 
     loglib::LogTable table;
     auto source = MemorySource(fileText);
@@ -453,7 +453,7 @@ TEST_CASE("CSV format: static parse skips the header even when leading blanks pu
     }
     content += "level,message\ninfo,hello\nerror,boom\n";
 
-    std::string fileText = content;
+    const std::string fileText = content;
 
     loglib::LogTable table;
     auto source = MemorySource(fileText);

@@ -479,7 +479,7 @@ TEST_CASE(
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
-    auto lines = sink.Lines();
+    const auto lines = sink.Lines();
     REQUIRE(lines.size() == 2);
 
     const KeyId kTab = sink.keys.Find("tab-indented");
@@ -506,7 +506,7 @@ TEST_CASE(
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
-    auto lines = sink.Lines();
+    const auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
     std::vector<loglib::ParseError> errors;
@@ -540,7 +540,7 @@ TEST_CASE(
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
-    auto lines = sink.Lines();
+    const auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
     std::vector<loglib::ParseError> errors;
@@ -569,7 +569,7 @@ TEST_CASE("Logfmt stream: orphan run open at EOF still emits its summary", "[log
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
-    auto lines = sink.Lines();
+    const auto lines = sink.Lines();
     REQUIRE(lines.empty());
 
     std::vector<loglib::ParseError> errors;
@@ -613,10 +613,10 @@ TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_par
 {
     using namespace loglib;
 
-    std::string fileText = "level=error msg=\"boom\"\n"
-                           "\tgoroutine 1 [running]:\n"
-                           "\tmain.main()\n"
-                           "level=info msg=\"recovered\"\n";
+    const std::string fileText = "level=error msg=\"boom\"\n"
+                                 "\tgoroutine 1 [running]:\n"
+                                 "\tmain.main()\n"
+                                 "level=info msg=\"recovered\"\n";
 
     const loglib::FormatSpec format = LogfmtSpec();
     const auto result = ParseSource(format, MemorySource(fileText));
@@ -652,11 +652,11 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24; // Force a cross-batch continuation.
 
-    std::string fileText = "level=error msg=\"boom\"\n"
-                           "\tgoroutine 1 [running]:\n"
-                           "\tmain.main()\n"
-                           "\t/app/main.go:10 +0x1a\n"
-                           "level=info msg=\"recovered\"\n";
+    const std::string fileText = "level=error msg=\"boom\"\n"
+                                 "\tgoroutine 1 [running]:\n"
+                                 "\tmain.main()\n"
+                                 "\t/app/main.go:10 +0x1a\n"
+                                 "level=info msg=\"recovered\"\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
@@ -710,10 +710,10 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24;
 
-    std::string fileText = "level=error msg=\"boom\"\n"
-                           "\n"
-                           "\tgoroutine 1 [running]:\n"
-                           "level=info msg=\"recovered\"\n";
+    const std::string fileText = "level=error msg=\"boom\"\n"
+                                 "\n"
+                                 "\tgoroutine 1 [running]:\n"
+                                 "level=info msg=\"recovered\"\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
@@ -758,8 +758,8 @@ TEST_CASE(
 {
     using namespace loglib;
 
-    std::string fileText = "level=info msg=\"first record\"\n"
-                           "\ttab-indented continuation\n";
+    const std::string fileText = "level=info msg=\"first record\"\n"
+                                 "\ttab-indented continuation\n";
 
     const loglib::FormatSpec format = LogfmtSpec(false);
     ParserOptions options;

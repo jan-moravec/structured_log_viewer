@@ -805,11 +805,11 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 32; // Force a cross-batch continuation.
 
-    std::string fileText = "error boom\n"
-                           "\tat com.example.Foo.bar(Foo.java:42)\n"
-                           "\tat com.example.Baz.qux(Baz.java:7)\n"
-                           "\tat com.example.Wibble.wobble(Wibble.java:99)\n"
-                           "info recovered\n";
+    const std::string fileText = "error boom\n"
+                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
+                                 "\tat com.example.Baz.qux(Baz.java:7)\n"
+                                 "\tat com.example.Wibble.wobble(Wibble.java:99)\n"
+                                 "info recovered\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
@@ -875,10 +875,10 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 16;
 
-    std::string fileText = "error boom\n"
-                           "\n"
-                           "\tat com.example.Foo.bar(Foo.java:42)\n"
-                           "info recovered\n";
+    const std::string fileText = "error boom\n"
+                                 "\n"
+                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
+                                 "info recovered\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
@@ -937,9 +937,9 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 16;
 
-    std::string fileText = "error boom\n"
-                           "\n"
-                           "info recovered\n";
+    const std::string fileText = "error boom\n"
+                                 "\n"
+                                 "info recovered\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
@@ -1160,12 +1160,12 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24;
 
-    std::string fileText = "2026-01-01 ERROR boom\n"
-                           "Traceback (most recent call last):\n"
-                           "  File \"a.py\", line 7\n"
-                           "During handling of the above exception, another exception occurred:\n"
-                           "  File \"b.py\", line 9\n"
-                           "2026-01-02 INFO recovered\n";
+    const std::string fileText = "2026-01-01 ERROR boom\n"
+                                 "Traceback (most recent call last):\n"
+                                 "  File \"a.py\", line 7\n"
+                                 "During handling of the above exception, another exception occurred:\n"
+                                 "  File \"b.py\", line 9\n"
+                                 "2026-01-02 INFO recovered\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
@@ -1253,7 +1253,7 @@ TEST_CASE(
         .description = "",
     };
 
-    std::string fileText = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
+    const std::string fileText = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();

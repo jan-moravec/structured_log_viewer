@@ -388,7 +388,7 @@ TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / Owned
 
 TEST_CASE("Rows that borrow their fields from an arena behave like other rows", "[log_line][field_arena]")
 {
-    std::string testLogFileText = "abcd\nefgh\n";
+    const std::string testLogFileText = "abcd\nefgh\n";
     auto source = IndexedMemorySource(testLogFileText);
 
     KeyIndex keys;
@@ -460,7 +460,7 @@ TEST_CASE("The test support helpers give back the map a line was made from", "[l
         {"when", TimeStamp{std::chrono::microseconds{1'700'000'000'000'000}}},
     };
 
-    std::string testLogFileText = "abcd\n";
+    const std::string testLogFileText = "abcd\n";
     auto source = IndexedMemorySource(testLogFileText);
 
     KeyIndex keys;

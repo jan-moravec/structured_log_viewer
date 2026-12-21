@@ -752,7 +752,8 @@ std::vector<ColumnType> TypesAfterSplit(const std::string &name, size_t rowCount
             for (size_t i = next; i < end; ++i)
             {
                 test_common::Fields fields{
-                    {"count", static_cast<int64_t>(i)}, {"tag", std::string(i % 3 == 0 ? "a" : "b")}
+                    {"count", static_cast<int64_t>(i)},
+                    {"tag", std::string(i % 3 == 0 ? "a" : "b")},
                 };
                 if (i >= lateFrom)
                 {
@@ -826,7 +827,8 @@ TEST_CASE(
     Stream stream("append_report_over_cap", 1);
     const Described events = stream.Append([](KeyIndex &keys, LineSource &source) {
         const std::vector<test_common::Fields> rows = {
-            {{"status", std::string("ok")}}, {{"status", std::string("bad")}}
+            {{"status", std::string("ok")}},
+            {{"status", std::string("bad")}},
         };
         return MakeBatch(keys, source, rows, 1);
     });

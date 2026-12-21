@@ -42,7 +42,7 @@ using namespace loglib_test;
 TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_table]")
 {
     // Setup test data
-    std::string testFileText = "line1\nline2";
+    const std::string testFileText = "line1\nline2";
     auto source = IndexedMemorySource(testFileText, "test_file.json");
     FileLineSource *sourcePtr = source.get();
 
@@ -95,7 +95,7 @@ TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_tab
 TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_table]")
 {
     // Setup initial test data
-    std::string testFileText = "file1\nfile2";
+    const std::string testFileText = "file1\nfile2";
     auto source = IndexedMemorySource(testFileText, "log_file.json");
     FileLineSource *sourcePtr = source.get();
 
@@ -125,7 +125,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     CHECK(std::get<std::string>(logTable.ValueAt(0, 0)) == "value1");
 
     // Create new test data to update with
-    std::string newTestFileText = "newfile1\nnewfile2";
+    const std::string newTestFileText = "newfile1\nnewfile2";
     auto newSource = IndexedMemorySource(newTestFileText, "new_log_file.json");
     FileLineSource *newSourcePtr = newSource.get();
 
@@ -167,7 +167,7 @@ TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
 {
     // Regression: `Reset()` clears data but must keep the configuration
     // (otherwise `LoadConfiguration → File → Open` would lose column layout).
-    std::string testFileText = "line1\nline2";
+    const std::string testFileText = "line1\nline2";
     auto source = IndexedMemorySource(testFileText);
     FileLineSource *sourcePtr = source.get();
 
@@ -522,7 +522,7 @@ TEST_CASE(
 // Avoids timestamp keys so the auto-promotion reorder stays out of scope.
 TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][append_only]")
 {
-    std::string fileAText = "a1\n";
+    const std::string fileAText = "a1\n";
     auto sourceA = IndexedMemorySource(fileAText);
     FileLineSource *sourceAPtr = sourceA.get();
 
@@ -552,7 +552,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     // Append a separate LogData that introduces a single new key (gamma).
     // gamma must land at index 2; alpha and beta keep their positions.
-    std::string fileBText = "b1\n";
+    const std::string fileBText = "b1\n";
     auto sourceB = IndexedMemorySource(fileBText);
     FileLineSource *sourceBPtr = sourceB.get();
 
@@ -575,7 +575,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     // Append a third LogData that introduces yet another key (delta).
     // delta lands at index 3; everything else stays put.
-    std::string fileCText = "c1\n";
+    const std::string fileCText = "c1\n";
     auto sourceC = IndexedMemorySource(fileCText);
     FileLineSource *sourceCPtr = sourceC.get();
 
@@ -1222,8 +1222,8 @@ TEST_CASE(
     "[log_table][append_streaming]"
 )
 {
-    std::string fileAText = "alpha\nbeta\n";
-    std::string fileBText = "gamma\ndelta\n";
+    const std::string fileAText = "alpha\nbeta\n";
+    const std::string fileBText = "gamma\ndelta\n";
 
     auto sourceA = MemorySource(fileAText);
     FileLineSource *sourceAPtr = sourceA.get();

@@ -63,7 +63,7 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
     {
         bytes += std::format(R"({{"ts":"2026-01-01T10:00:{:02}Z","n":{}}})", i, i) + "\n";
     }
-    std::string fileText = bytes;
+    const std::string fileText = bytes;
 
     LogTable table;
     table.SetLayout(
@@ -101,7 +101,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
         }
         bytes += '\n';
     }
-    std::string fileText = bytes;
+    const std::string fileText = bytes;
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -190,7 +190,7 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     {
         bytes += std::format(R"({{"time":{},"n":{}}})", 1'700'000'000 + i, i) + "\n";
     }
-    std::string fileText = bytes;
+    const std::string fileText = bytes;
 
     const loglib::FormatSpec format = JsonSpec();
     const PathLoad load = LoadFileViaPath(TimePath::TableSink, format, IndexedMemorySource(fileText), 4, 16 * 1024, {});

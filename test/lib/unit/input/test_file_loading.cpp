@@ -127,11 +127,13 @@ TEST_CASE("LoadFile detects the format of a logfmt, a CSV and a syslog file", "[
     const Case cases[] = {
         {.name = "detect.logfmt", .text = "level=info msg=hello\nlevel=warn msg=again\n", .rows = 2, .column = "msg"},
         {.name = "detect.csv", .text = "level,message\ninfo,hello\nwarn,again\n", .rows = 2, .column = "message"},
-        {.name = "detect.syslog",
-         .text =
-             "Apr 28 04:02:03 host-a systemd: System starting\nApr 28 04:02:04 host-b CRON[1234]: (root) CMD (test)\n",
-         .rows = 2,
-         .column = "hostname"},
+        {
+            .name = "detect.syslog",
+            .text = "Apr 28 04:02:03 host-a systemd: System starting\nApr 28 04:02:04 host-b CRON[1234]: (root) CMD "
+                    "(test)\n",
+            .rows = 2,
+            .column = "hostname",
+        },
     };
     for (const Case &c : cases)
     {

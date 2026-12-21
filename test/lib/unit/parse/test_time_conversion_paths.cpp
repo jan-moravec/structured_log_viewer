@@ -241,7 +241,7 @@ void RequireTimeColumns(const PathLoad &load, const std::vector<std::string> &ti
 
 void RequireEveryPathAgrees(const InputCase &input)
 {
-    std::string fileText = input.bytes;
+    const std::string fileText = input.bytes;
 
     for (const unsigned threads : {1U, 4U})
     {

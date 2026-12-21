@@ -445,14 +445,14 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
     {
         manager.SetColumnPrintFormat(1, "{:d}");
         REQUIRE(manager.TakeWarnings().empty());
-        std::string fileText = "{}\n";
+        const std::string fileText = "{}\n";
         auto source = IndexedMemorySource(fileText);
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
         lines.push_back(test_common::MakeLine(test_common::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
         LogData data(std::move(source), std::move(lines), std::move(keys));
-        loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
+        const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
         // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
         CHECK_NOTHROW(table.FormattedValueAt(0, 1));
@@ -645,7 +645,7 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     (void)stream.AppendBatch(RowBatch{});
     CHECK(reads == 3);
 
-    std::string fileText = "{}\n";
+    const std::string fileText = "{}\n";
     LogTable fixed;
     fixed.SetTimeSettings({.sourceTime = {.clock = clock}});
     reads = 0;

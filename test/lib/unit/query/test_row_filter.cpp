@@ -183,7 +183,7 @@ TEST_CASE("EnumRowPredicate accepts rows whose value is in the selection", "[row
     // `level`-named column with the same values would auto-promote
     // to Level and break the REQUIRE below.
     const std::vector<std::string> values = {"info", "warn", "error"};
-    LogTable table = BuildEnumTable("category", values, 12);
+    const LogTable table = BuildEnumTable("category", values, 12);
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     const EnumDictionary *dict = FindDictionary(table, "category");
     REQUIRE(dict != nullptr);
@@ -224,7 +224,7 @@ TEST_CASE(
 )
 {
     const std::vector<std::string> values = {"alpha", "beta", "gamma", "alpha", "beta"};
-    LogTable table = BuildStringTable("label", values);
+    const LogTable table = BuildStringTable("label", values);
     REQUIRE(table.Layout().Columns()[0].type != ColumnType::Enumeration);
 
     const std::vector<std::string> selected = {"alpha", "gamma"};

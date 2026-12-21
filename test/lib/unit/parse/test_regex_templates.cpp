@@ -496,7 +496,7 @@ TEST_CASE("Java template captures logger separately from message for colon-fused
     REQUIRE_FALSE(javaPattern.empty());
     const loglib::FormatSpec format = RegexSpec({.pattern = javaPattern});
 
-    std::string fileText =
+    const std::string fileText =
         "2024-04-28 04:02:05.789 ERROR [pool-1-thread-3] com.example.Worker$Inner: Task failed after 3 retries\n"
         "2024-04-28 04:02:06.123 INFO  [main] com.example.App - Application starting\n";
 
@@ -532,7 +532,7 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     REQUIRE(tmpl != nullptr);
     const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
-    std::string fileText =
+    const std::string fileText =
         "[Sun Mar 01 00:00:00.017 2026] [authz_core:error] [pid 29982] [client 198.51.100.9:43994] AH01630: denied\n"
         "[Wed Oct 11 14:32:52 2000] [error] [client 127.0.0.1] File does not exist: /var/www/html/foo\n";
 
@@ -574,7 +574,7 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         content.append(tail).append("\n");
         content.append(R"(10.0.0.1 - - [11/Feb/2013:06:43:37 +0000] "HEAD /a HTTP/1.1" 304 -)");
         content.append(tail).append("\n");
-        std::string fileText = content;
+        const std::string fileText = content;
 
         const ParseResult result = ParseSource(format, MemorySource(fileText));
         REQUIRE(result.errors.empty());
@@ -638,7 +638,7 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
     content.append(tc.nextHeader);
     content.push_back('\n');
 
-    std::string fileText = content;
+    const std::string fileText = content;
 
     const loglib::FormatSpec format = RegexSpec(t.regex, t.continuation);
     const ParseResult result = ParseSource(format, MemorySource(fileText));

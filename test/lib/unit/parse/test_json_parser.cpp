@@ -219,7 +219,7 @@ TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[
         body.push_back('\n');
     }
     static_cast<void>(VALID_LINES);
-    std::string testFileText = body;
+    const std::string testFileText = body;
 
     // Force several batches by capping `batchSizeBytes` well below
     // the file size; the INVALID_LINE_NUMBER_A line therefore lands in batch 2+.
@@ -947,16 +947,16 @@ TEST_CASE(
 
     InitializeTimezoneData();
 
-    std::string testFileText = R"({"timestamp": "2024-01-01T12:00:00", "msg": "ok-1"})"
-                               "\n"
-                               R"({"timestamp": "not-a-timestamp", "msg": "bad-1"})"
-                               "\n"
-                               R"({"timestamp": "2024-01-02T12:00:00", "msg": "ok-2"})"
-                               "\n"
-                               R"({"timestamp": "", "msg": "empty"})"
-                               "\n"
-                               R"({"timestamp": "2024-01-03T12:00:00", "msg": "ok-3"})"
-                               "\n";
+    const std::string testFileText = R"({"timestamp": "2024-01-01T12:00:00", "msg": "ok-1"})"
+                                     "\n"
+                                     R"({"timestamp": "not-a-timestamp", "msg": "bad-1"})"
+                                     "\n"
+                                     R"({"timestamp": "2024-01-02T12:00:00", "msg": "ok-2"})"
+                                     "\n"
+                                     R"({"timestamp": "", "msg": "empty"})"
+                                     "\n"
+                                     R"({"timestamp": "2024-01-03T12:00:00", "msg": "ok-3"})"
+                                     "\n";
 
     auto configuration = std::make_shared<LogConfiguration>();
     Column timestampColumn;

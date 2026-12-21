@@ -27,13 +27,13 @@ loglib::LogTable SingleColumnTable(
     loglib::FileLineSource *sourcePtr = source.get();
 
     loglib::LogConfiguration configuration;
-    configuration.columns.push_back(
-        {.header = columnKey,
-         .keys = {columnKey},
-         .printFormat = std::move(printFormat),
-         .type = type,
-         .parseFormats = {}}
-    );
+    configuration.columns.push_back({
+        .header = columnKey,
+        .keys = {columnKey},
+        .printFormat = std::move(printFormat),
+        .type = type,
+        .parseFormats = {},
+    });
     const loglib::ColumnLayout layout(configuration.columns);
 
     loglib::LogTable table(layout);

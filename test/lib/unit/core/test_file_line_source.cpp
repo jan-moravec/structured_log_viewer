@@ -42,7 +42,7 @@ TEST_CASE("FileLineSource: throws IoError when the file does not exist", "[file_
 
 TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[file_line_source]")
 {
-    std::string testLogFileText = "Line 1\nLine 2\nLine 3\n";
+    const std::string testLogFileText = "Line 1\nLine 2\nLine 3\n";
 
     const auto source = IndexedMemorySource(testLogFileText);
 
@@ -55,7 +55,7 @@ TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[file_li
 TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[file_line_source]")
 {
     // Byte offsets and CRLF stripping must work regardless of the host's line-ending conventions.
-    std::string testLogFileText = "Line 1\r\nLine 2\r\nLine 3\r\n";
+    const std::string testLogFileText = "Line 1\r\nLine 2\r\nLine 3\r\n";
 
     const auto source = IndexedMemorySource(testLogFileText);
 
@@ -67,7 +67,7 @@ TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[file_line_source
 TEST_CASE("FileLineSource: RawLine reads a last line without a trailing newline", "[file_line_source]")
 {
     // The parsers push a virtual terminator one byte past the end for such a line.
-    std::string testLogFileText = "Line 1\nLine 2";
+    const std::string testLogFileText = "Line 1\nLine 2";
 
     const auto source = IndexedMemorySource(testLogFileText);
 
@@ -90,11 +90,11 @@ TEST_CASE("FileLineSource: an empty file maps no bytes", "[file_line_source]")
 
 TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records", "[file_line_source][multiline]")
 {
-    std::string testLogFileText = "level=info msg=first\n"
-                                  "\tframe A1\n"
-                                  "\tframe A2\n"
-                                  "level=warn msg=second\n"
-                                  "\tframe B1\n";
+    const std::string testLogFileText = "level=info msg=first\n"
+                                        "\tframe A1\n"
+                                        "\tframe A2\n"
+                                        "level=warn msg=second\n"
+                                        "\tframe B1\n";
 
     const auto source = IndexedMemorySource(testLogFileText);
     REQUIRE(source->LineCount() == 5);
@@ -115,7 +115,7 @@ TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records",
 
 TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[file_line_source][multiline]")
 {
-    std::string testLogFileText = "Line 1\nLine 2\nLine 3\n";
+    const std::string testLogFileText = "Line 1\nLine 2\nLine 3\n";
 
     const auto source = IndexedMemorySource(testLogFileText);
     source->RegisterMultiLineRecord(1, 1);
