@@ -837,7 +837,7 @@ The figures are also written as JSON to `benchmark-results/loglib_benchmarks.jso
 
 ### Smoke tier
 
-The smoke tier is a quick run for checking that the benchmarks work and for rough figures. Do not use it for speed decisions. It registers nine benchmarks a second time, with the same code at about 50'000 rows and three repetitions: the JSON, logfmt and CSV parse, a stream into a `LogTable` with retention, a regex filter, a sort, the JSON Lines export, the memory benchmark and the time conversion through the table sink. Their names end in "(smoke)", so they never mix with the full figures in a comparison. The full `loglib_benchmarks` test leaves them out.
+The smoke tier is a quick run for checking that the benchmarks work and for rough figures. Do not use it for speed decisions. It registers twelve benchmarks a second time, with the same code at about 50'000 rows and three repetitions: the JSON, logfmt and CSV parse, a stream into a `LogTable` with retention, a regex filter, a sort, the JSON Lines export, the four memory benchmarks and the time conversion through the table sink. Their names end in "(smoke)", so they never mix with the full figures in a comparison. The full `loglib_benchmarks` test leaves them out.
 
 ```sh
 ctest --preset release-benchmark-smoke
