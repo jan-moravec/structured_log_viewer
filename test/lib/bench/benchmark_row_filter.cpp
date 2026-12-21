@@ -10,8 +10,10 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/filters.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
 #include <loglib_test/table_fixture.hpp>
+#include <test_common/log_line_debug.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -42,25 +44,13 @@
 #include <vector>
 
 using namespace loglib;
-using namespace row_compare_helpers;
+using namespace loglib_test;
 
 namespace bench
 {
 
 namespace
 {
-
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
 
 struct LargeTable
 {
@@ -69,9 +59,9 @@ struct LargeTable
 };
 
 /**
- * Build a Type::Enumeration LogTable with @p rowCount rows over a
+ * Build a Type::Enumeration LogTable with rowCount rows over a
  * fixed four-value vocabulary. The column key is taken from
- * @p columnKey so callers can pick one that does *not* match the
+ * columnKey so callers can pick one that does *not* match the
  * log-level field-name heuristic (e.g. region); otherwise the
  * auto-promotion logic on LogTable::AppendBatch would flip the
  * column to Type::Level once the dictionary fills with
@@ -80,9 +70,9 @@ struct LargeTable
  * the benchmarks below rely on. Used by the filter and enum-sort
  * benchmarks below.
  */
-LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std::string_view columnKey)
+LargeTable BuildLargeEnumTable(std::string_view fileName, size_t rowCount, std::string_view columnKey)
 {
-    auto source = std::make_unique<FileLineSource>(fixture.GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -118,7 +108,9 @@ LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std:
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{columnKeyOwned, std::string(values[pick(rng)])}}));
+            batch.lines.push_back(
+                test_common::MakeLine({{columnKeyOwned, std::string(values[pick(rng)])}}, keys, *sourcePtr)
+            );
         }
         if (base == 0)
         {
@@ -130,7 +122,7 @@ LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std:
 }
 
 /**
- * Build a Type::Level LogTable with @p rowCount rows over the
+ * Build a Type::Level LogTable with rowCount rows over the
  * canonical six-level vocabulary. The configuration pins the column
  * to Type::Level so the table does *not* depend on the
  * auto-promotion heuristic in LogTable::AppendBatch, which is
@@ -141,9 +133,9 @@ LargeTable BuildLargeEnumTable(const TestLogFile &fixture, size_t rowCount, std:
  * near-identical ranks would understate the per-compare cost. Used
  * by the level-sort benchmarks below.
  */
-LargeTable BuildLargeLevelTable(const TestLogFile &fixture, size_t rowCount)
+LargeTable BuildLargeLevelTable(std::string_view fileName, size_t rowCount)
 {
-    auto source = std::make_unique<FileLineSource>(fixture.GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -180,7 +172,7 @@ LargeTable BuildLargeLevelTable(const TestLogFile &fixture, size_t rowCount)
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string(values[pick(rng)])}}));
+            batch.lines.push_back(test_common::MakeLine({{"level", std::string(values[pick(rng)])}}, keys, *sourcePtr));
         }
         if (base == 0)
         {
@@ -192,13 +184,13 @@ LargeTable BuildLargeLevelTable(const TestLogFile &fixture, size_t rowCount)
 }
 
 /**
- * Build a Type::String LogTable with @p rowCount rows over a
+ * Build a Type::String LogTable with rowCount rows over a
  * pool of short message templates. Used by the
  * TextRowPredicate benchmark below.
  */
-LargeTable BuildLargeStringTable(const TestLogFile &fixture, size_t rowCount)
+LargeTable BuildLargeStringTable(std::string_view fileName, size_t rowCount)
 {
-    auto source = std::make_unique<FileLineSource>(fixture.GetFilePath());
+    auto source = MemorySource("", fileName);
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -242,7 +234,9 @@ LargeTable BuildLargeStringTable(const TestLogFile &fixture, size_t rowCount)
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"msg", std::string(templates[pick(rng)])}}));
+            batch.lines.push_back(
+                test_common::MakeLine({{"msg", std::string(templates[pick(rng)])}}, keys, *sourcePtr)
+            );
         }
         if (base == 0)
         {
@@ -255,10 +249,9 @@ LargeTable BuildLargeStringTable(const TestLogFile &fixture, size_t rowCount)
 
 constexpr std::size_t ROW_COUNT = 1'000'000;
 
-// A 1'000'000-row table with its fixture file, built once and shared by the benchmarks that read it.
+/** A 1'000'000-row table, built once and shared by the benchmarks that read it. */
 struct TableInput
 {
-    std::unique_ptr<TestLogFile> fixture;
     std::unique_ptr<LargeTable> owned;
     const EnumDictionary *dict = nullptr;
     std::unique_ptr<EnumSortRank> rank;
@@ -272,10 +265,8 @@ struct TableInput
 std::unique_ptr<TableInput> MakeEnumInput(const char *fileName)
 {
     auto input = std::make_unique<TableInput>();
-    input->fixture = std::make_unique<TestLogFile>(fileName);
-    input->fixture->Write("");
     // region is not a known level key, so the column stays Type::Enumeration and exercises EnumRowPredicate.
-    input->owned = std::make_unique<LargeTable>(BuildLargeEnumTable(*input->fixture, ROW_COUNT, "region"));
+    input->owned = std::make_unique<LargeTable>(BuildLargeEnumTable(fileName, ROW_COUNT, "region"));
     LogTable &table = input->Table();
     const KeyId regionKey = table.Keys().Find("region");
     if (table.RowCount() != ROW_COUNT || regionKey == INVALID_KEY_ID)
@@ -294,9 +285,7 @@ std::unique_ptr<TableInput> MakeEnumInput(const char *fileName)
 std::unique_ptr<TableInput> MakeLevelInput(const char *fileName)
 {
     auto input = std::make_unique<TableInput>();
-    input->fixture = std::make_unique<TestLogFile>(fileName);
-    input->fixture->Write("");
-    input->owned = std::make_unique<LargeTable>(BuildLargeLevelTable(*input->fixture, ROW_COUNT));
+    input->owned = std::make_unique<LargeTable>(BuildLargeLevelTable(fileName, ROW_COUNT));
     LogTable &table = input->Table();
     if (table.RowCount() != ROW_COUNT || table.Keys().Find("level") == INVALID_KEY_ID ||
         table.Layout().Columns()[0].type != ColumnType::Level)
@@ -309,9 +298,7 @@ std::unique_ptr<TableInput> MakeLevelInput(const char *fileName)
 std::unique_ptr<TableInput> MakeStringInput(const char *fileName)
 {
     auto input = std::make_unique<TableInput>();
-    input->fixture = std::make_unique<TestLogFile>(fileName);
-    input->fixture->Write("");
-    input->owned = std::make_unique<LargeTable>(BuildLargeStringTable(*input->fixture, ROW_COUNT));
+    input->owned = std::make_unique<LargeTable>(BuildLargeStringTable(fileName, ROW_COUNT));
     if (input->Table().RowCount() != ROW_COUNT)
     {
         throw std::runtime_error("the string table was not built");
@@ -319,30 +306,9 @@ std::unique_ptr<TableInput> MakeStringInput(const char *fileName)
     return input;
 }
 
-// Build the same enum leaf shape the filter tests do, but laid out inline so the benchmark file stays self-contained.
-[[nodiscard]] CompiledFilterExpression MakeEnumLeaf(
-    const LogTable &table, size_t columnIndex, const std::vector<std::string> &selectedOwned
-)
-{
-    const KeyId key = table.Keys().Find(table.Layout().Columns()[columnIndex].keys.front());
-    const EnumDictionary *dict = table.EnumDictionaries().Find(key);
-    std::vector<std::string_view> views;
-    views.reserve(selectedOwned.size());
-    for (const auto &v : selectedOwned)
-    {
-        views.emplace_back(v);
-    }
-    CompiledFilterExpression expr;
-    expr.node = CompiledFilterExpression::Leaf{
-        RowPredicate{std::in_place_type<EnumRowPredicate>, columnIndex, std::span<const std::string_view>(views), dict}
-    };
-    expr.referencedColumns.push_back(columnIndex);
-    return expr;
-}
-
 using SharedTable = std::shared_ptr<LazyInput<TableInput>>;
 
-// Counts the rows a predicate accepts, one pass per iteration.
+/** Counts the rows a predicate accepts, one pass per iteration. */
 template <typename Predicate>
 void RunPredicateWalk(benchmark::State &state, const LogTable &table, const Predicate &predicate, bool warmUp = false)
 {
@@ -372,22 +338,26 @@ void RunPredicateWalk(benchmark::State &state, const LogTable &table, const Pred
     state.counters["accepted"] = static_cast<double>(accepted);
 }
 
-// A shared table plus the scratch permutation a sort benchmark reuses.
+/** A shared table plus the scratch permutation a sort benchmark reuses. */
 struct TableScratch
 {
     SharedTable table;
     std::vector<std::size_t> indices;
 };
 
-// The formatting buffers that CompareRows wants. The comparators of the sorts below hold one, so timing a comparison
-// does not include looking up a buffer, as in a parallel sort whose workers each own one.
+/**
+ * The formatting buffers that CompareRows wants. The comparators of the sorts below hold one, so timing a comparison
+ * does not include looking up a buffer, as in a parallel sort whose workers each own one.
+ */
 struct ScratchHolder
 {
     mutable loglib::internal::CompareScratch value;
 };
 
-// Sorts a fresh identity permutation with CompareRows each iteration; the reset is not timed. The sorted order is
-// checked after the timed part with inOrder(input, table, lhsRow, rhsRow).
+/**
+ * Sorts a fresh identity permutation with CompareRows each iteration; the reset is not timed. The sorted order is
+ * checked after the timed part with inOrder(input, table, lhsRow, rhsRow).
+ */
 template <typename Compare, typename InOrder>
 void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, Compare compare, InOrder inOrder)
 {
@@ -434,8 +404,10 @@ void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, 
     );
 }
 
-// Registers SortPermutationByColumn over @p table. Rank is the enum rank, or null for a level column, which reads its
-// own rank cache the way the production proxy chain calls the helper.
+/**
+ * Registers SortPermutationByColumn over table. Rank is the enum rank, or null for a level column, which reads its
+ * own rank cache the way the production proxy chain calls the helper.
+ */
 void RegisterSortPermutation(const std::string &name, const SharedTable &table, bool useEnumRank)
 {
     RegisterSmall(name, [table, useEnumRank](benchmark::State &state) {
@@ -494,7 +466,7 @@ void RegisterSortPermutation(const std::string &name, const SharedTable &table, 
     });
 }
 
-// Registers FilterAcceptedRows over a tree that @p makeExpression builds from the enum table.
+/** Registers FilterAcceptedRows over a tree that makeExpression builds from the enum table. */
 template <typename MakeExpression>
 void RegisterFilterAcceptedRows(
     const std::string &name, const SharedTable &table, MakeExpression makeExpression, bool expectAny
@@ -638,10 +610,10 @@ void RegisterRowFilterBenchmarks()
         enumTable,
         [](const LogTable &table, const EnumDictionary *) {
             std::vector<CompiledFilterExpression> children;
-            children.push_back(MakeEnumLeaf(table, 0, {"info"}));
-            children.push_back(MakeEnumLeaf(table, 0, {"warn"}));
-            children.push_back(MakeEnumLeaf(table, 0, {"error"}));
-            children.push_back(MakeEnumLeaf(table, 0, {"debug"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"info"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"warn"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"error"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"debug"}));
             CompiledFilterExpression expr;
             CompiledFilterExpression::And andNode;
             andNode.children = std::move(children);
@@ -661,9 +633,9 @@ void RegisterRowFilterBenchmarks()
         enumTable,
         [](const LogTable &table, const EnumDictionary *) {
             std::vector<CompiledFilterExpression> orChildren;
-            orChildren.push_back(MakeEnumLeaf(table, 0, {"warn"}));
-            orChildren.push_back(MakeEnumLeaf(table, 0, {"error"}));
-            orChildren.push_back(MakeEnumLeaf(table, 0, {"debug"}));
+            orChildren.push_back(CompiledEnumLeaf(table, 0, {"warn"}));
+            orChildren.push_back(CompiledEnumLeaf(table, 0, {"error"}));
+            orChildren.push_back(CompiledEnumLeaf(table, 0, {"debug"}));
             CompiledFilterExpression orExpr;
             CompiledFilterExpression::Or orNode;
             orNode.children = std::move(orChildren);
@@ -671,7 +643,7 @@ void RegisterRowFilterBenchmarks()
             orExpr.referencedColumns.push_back(0);
 
             CompiledFilterExpression notExpr;
-            notExpr.node = CompiledFilterExpression::Not{MakeEnumLeaf(table, 0, {"debug"})};
+            notExpr.node = CompiledFilterExpression::Not{CompiledEnumLeaf(table, 0, {"debug"})};
             notExpr.referencedColumns.push_back(0);
 
             std::vector<CompiledFilterExpression> andChildren;

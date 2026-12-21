@@ -19,6 +19,8 @@
 #include <thread>
 #include <utility>
 
+using namespace loglib_test;
+
 using loglib::StreamLineSource;
 
 namespace

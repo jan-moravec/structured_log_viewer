@@ -12,23 +12,25 @@
 #include <string_view>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::FileLineSource;
 
 TEST_CASE("FileLineSource: Path() reports the file path", "[file_line_source]")
 {
-    const TestLogFile testLogFile;
-    testLogFile.Write("hello\n");
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "hello\n");
 
-    const FileLineSource source(testLogFile.GetFilePath());
-    CHECK(source.Path() == testLogFile.GetFilePath());
+    const FileLineSource source(testLogFilePath);
+    CHECK(source.Path() == testLogFilePath);
 }
 
 TEST_CASE("FileLineSource: the two-path constructor maps one file and reports another", "[file_line_source]")
 {
-    const TestLogFile testLogFile;
-    testLogFile.Write("hello\n");
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "hello\n");
 
-    const FileLineSource source(testLogFile.GetFilePath(), "logical.log");
+    const FileLineSource source(testLogFilePath, "logical.log");
     CHECK(source.Path() == std::filesystem::path("logical.log"));
     CHECK(source.StableBytes().size() == 6);
 }
@@ -40,10 +42,9 @@ TEST_CASE("FileLineSource: throws IoError when the file does not exist", "[file_
 
 TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[file_line_source]")
 {
-    const MemoryLogFile testLogFile;
-    testLogFile.Write("Line 1\nLine 2\nLine 3\n");
+    const std::string testLogFileText = "Line 1\nLine 2\nLine 3\n";
 
-    const auto source = testLogFile.CreateFileLineSource();
+    const auto source = IndexedMemorySource(testLogFileText);
 
     CHECK(source->LineCount() == 3);
     CHECK(source->RawLine(0) == "Line 1");
@@ -54,10 +55,9 @@ TEST_CASE("FileLineSource: RawLine returns CR-stripped per-line text", "[file_li
 TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[file_line_source]")
 {
     // Byte offsets and CRLF stripping must work regardless of the host's line-ending conventions.
-    const MemoryLogFile testLogFile;
-    testLogFile.Write("Line 1\r\nLine 2\r\nLine 3\r\n");
+    const std::string testLogFileText = "Line 1\r\nLine 2\r\nLine 3\r\n";
 
-    const auto source = testLogFile.CreateFileLineSource();
+    const auto source = IndexedMemorySource(testLogFileText);
 
     CHECK(source->RawLine(0) == "Line 1");
     CHECK(source->RawLine(1) == "Line 2");
@@ -67,10 +67,9 @@ TEST_CASE("FileLineSource: RawLine strips CRLF line endings", "[file_line_source
 TEST_CASE("FileLineSource: RawLine reads a last line without a trailing newline", "[file_line_source]")
 {
     // The parsers push a virtual terminator one byte past the end for such a line.
-    const MemoryLogFile testLogFile;
-    testLogFile.Write("Line 1\nLine 2");
+    const std::string testLogFileText = "Line 1\nLine 2";
 
-    const auto source = testLogFile.CreateFileLineSource();
+    const auto source = IndexedMemorySource(testLogFileText);
 
     CHECK(source->LineCount() == 2);
     CHECK(source->RawLine(0) == "Line 1");
@@ -79,11 +78,11 @@ TEST_CASE("FileLineSource: RawLine reads a last line without a trailing newline"
 
 TEST_CASE("FileLineSource: an empty file maps no bytes", "[file_line_source]")
 {
-    const TestLogFile testLogFile;
-    testLogFile.Write("");
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "");
 
-    const FileLineSource source(testLogFile.GetFilePath());
-    CHECK(source.Path() == testLogFile.GetFilePath());
+    const FileLineSource source(testLogFilePath);
+    CHECK(source.Path() == testLogFilePath);
     CHECK(source.StableBytes().empty());
     CHECK(source.StableBytes().empty());
     CHECK(source.LineCount() == 0);
@@ -91,16 +90,13 @@ TEST_CASE("FileLineSource: an empty file maps no bytes", "[file_line_source]")
 
 TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records", "[file_line_source][multiline]")
 {
-    const MemoryLogFile testLogFile;
-    testLogFile.Write(
-        "level=info msg=first\n"
-        "\tframe A1\n"
-        "\tframe A2\n"
-        "level=warn msg=second\n"
-        "\tframe B1\n"
-    );
+    const std::string testLogFileText = "level=info msg=first\n"
+                                        "\tframe A1\n"
+                                        "\tframe A2\n"
+                                        "level=warn msg=second\n"
+                                        "\tframe B1\n";
 
-    const auto source = testLogFile.CreateFileLineSource();
+    const auto source = IndexedMemorySource(testLogFileText);
     REQUIRE(source->LineCount() == 5);
     CHECK_FALSE(source->HasMultiLineRecords());
 
@@ -119,10 +115,9 @@ TEST_CASE("FileLineSource: RawLine returns joined bytes for multi-line records",
 
 TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[file_line_source][multiline]")
 {
-    const MemoryLogFile testLogFile;
-    testLogFile.Write("Line 1\nLine 2\nLine 3\n");
+    const std::string testLogFileText = "Line 1\nLine 2\nLine 3\n";
 
-    const auto source = testLogFile.CreateFileLineSource();
+    const auto source = IndexedMemorySource(testLogFileText);
     source->RegisterMultiLineRecord(1, 1);
 
     CHECK_FALSE(source->HasMultiLineRecords());
@@ -133,11 +128,11 @@ TEST_CASE("FileLineSource: a single-line span is not a multi-line record", "[fil
 
 TEST_CASE("FileLineSource: ResolveSlice indexes into the mapped bytes", "[file_line_source]")
 {
-    const TestLogFile testLogFile;
+    const test_common::TempDir testLogFileDir("testlogfile");
     const std::string content = "abcdef\nghijkl\n";
-    testLogFile.Write(content);
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", content);
 
-    const FileLineSource source(testLogFile.GetFilePath());
+    const FileLineSource source(testLogFilePath);
     REQUIRE(source.StableBytes().size() == content.size());
 
     CHECK_FALSE(source.StableBytes().empty());
@@ -153,10 +148,10 @@ TEST_CASE("FileLineSource: ResolveSlice indexes into the mapped bytes", "[file_l
 
 TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[file_line_source]")
 {
-    const TestLogFile testLogFile;
-    testLogFile.Write("x\n");
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "x\n");
 
-    FileLineSource source(testLogFile.GetFilePath());
+    FileLineSource source(testLogFilePath);
 
     const auto firstOffset = source.AppendOwnedBytes("first");
     const auto secondOffset = source.AppendOwnedBytes("second");
@@ -175,8 +170,8 @@ TEST_CASE("FileLineSource: ResolveOwned indexes into the owned-string arena", "[
 // (a silent temporary file leak on Windows). Anchors are composed and both survive until the source is destroyed.
 TEST_CASE("FileLineSource: AttachLifetimeAnchor composes multiple anchors", "[file_line_source]")
 {
-    const TestLogFile testLogFile;
-    testLogFile.Write("Line 1\nLine 2\n");
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "Line 1\nLine 2\n");
 
     struct Sentinel
     {
@@ -198,7 +193,7 @@ TEST_CASE("FileLineSource: AttachLifetimeAnchor composes multiple anchors", "[fi
     int firstDestructed = 0;
     int secondDestructed = 0;
     {
-        FileLineSource source(testLogFile.GetFilePath());
+        FileLineSource source(testLogFilePath);
 
         auto first = std::make_shared<Sentinel>(&firstDestructed);
         auto second = std::make_shared<Sentinel>(&secondDestructed);

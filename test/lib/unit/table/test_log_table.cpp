@@ -37,23 +37,23 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_table]")
 {
     // Setup test data
-    const MemoryLogFile testFile;
-    testFile.Write("line1\nline2");
-    auto source = testFile.CreateFileLineSource();
+    const std::string testFileText = "line1\nline2";
+    auto source = IndexedMemorySource(testFileText, "test_file.json");
     FileLineSource *sourcePtr = source.get();
 
     // Create test log lines
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
+        test_common::MakeLine(test_common::Fields{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
     );
 
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
@@ -69,7 +69,7 @@ TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_tab
     ColumnLayout manager(logConfiguration.columns);
 
     // Initialize LogTable with the data and configuration
-    const loglib::LogTable logTable = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    const loglib::LogTable logTable = loglib_test::TableFromData(std::move(logData), std::move(manager));
 
     // Verify LogTable correctly initialized with the provided data and configuration
     REQUIRE(logTable.RowCount() == 2);
@@ -86,27 +86,24 @@ TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_tab
     REQUIRE(line1.Source() != nullptr);
     CHECK(line0.LineId() == 0);
     CHECK(line0.Source()->RawLine(line0.LineId()) == "line1");
-    CHECK(line0.Source()->Path() == testFile.GetFilePath());
+    CHECK(line0.Source()->Path() == "test_file.json");
     CHECK(line1.LineId() == 1);
     CHECK(line1.Source()->RawLine(line1.LineId()) == "line2");
-    CHECK(line1.Source()->Path() == testFile.GetFilePath());
+    CHECK(line1.Source()->Path() == "test_file.json");
 }
 
 TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_table]")
 {
-    const MemoryLogFile testFile("log_file.json");
-    const MemoryLogFile newTestFile("new_log_file.json");
-
     // Setup initial test data
-    testFile.Write("file1\nfile2");
-    auto source = testFile.CreateFileLineSource();
+    const std::string testFileText = "file1\nfile2";
+    auto source = IndexedMemorySource(testFileText, "log_file.json");
     FileLineSource *sourcePtr = source.get();
 
     // Create initial log lines
     KeyIndex initialKeys;
     std::vector<LogLine> initialLines;
     initialLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, initialKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, initialKeys, *sourcePtr, 0)
     );
 
     LogData initialData(std::move(source), std::move(initialLines), std::move(initialKeys));
@@ -119,7 +116,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     ColumnLayout manager(logConfiguration.columns);
 
     // Initialize LogTable with the initial data and configuration
-    loglib::LogTable logTable = test_common_lib::TableFromData(std::move(initialData), std::move(manager));
+    loglib::LogTable logTable = loglib_test::TableFromData(std::move(initialData), std::move(manager));
 
     // Verify initial state
     REQUIRE(logTable.RowCount() == 1);
@@ -128,21 +125,21 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     CHECK(std::get<std::string>(logTable.ValueAt(0, 0)) == "value1");
 
     // Create new test data to update with
-    newTestFile.Write("newfile1\nnewfile2");
-    auto newSource = newTestFile.CreateFileLineSource();
+    const std::string newTestFileText = "newfile1\nnewfile2";
+    auto newSource = IndexedMemorySource(newTestFileText, "new_log_file.json");
     FileLineSource *newSourcePtr = newSource.get();
 
     // Create new log lines with new keys
     KeyIndex newKeys;
     std::vector<LogLine> newLines;
     newLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key2", std::string("value2")}}, newKeys, *newSourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key2", std::string("value2")}}, newKeys, *newSourcePtr, 0)
     );
 
     LogData newData(std::move(newSource), std::move(newLines), std::move(newKeys));
 
     // Append the new data
-    test_common_lib::AppendData(logTable, std::move(newData));
+    loglib_test::AppendData(logTable, std::move(newData));
     logTable.ApplyColumnMoves(logTable.FinishTypeDetection().columnMoves);
 
     // Verify the LogTable was updated correctly
@@ -160,28 +157,27 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     REQUIRE(line1.Source() != nullptr);
     CHECK(line0.LineId() == 0);
     CHECK(line0.Source()->RawLine(line0.LineId()) == "file1");
-    CHECK(line0.Source()->Path() == testFile.GetFilePath());
+    CHECK(line0.Source()->Path() == "log_file.json");
     CHECK(line1.LineId() == 0);
     CHECK(line1.Source()->RawLine(line1.LineId()) == "newfile1");
-    CHECK(line1.Source()->Path() == newTestFile.GetFilePath());
+    CHECK(line1.Source()->Path() == "new_log_file.json");
 }
 
 TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
 {
     // Regression: `Reset()` clears data but must keep the configuration
     // (otherwise `LoadConfiguration → File → Open` would lose column layout).
-    const MemoryLogFile testFile;
-    testFile.Write("line1\nline2");
-    auto source = testFile.CreateFileLineSource();
+    const std::string testFileText = "line1\nline2";
+    auto source = IndexedMemorySource(testFileText);
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
+        test_common::MakeLine(test_common::Fields{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
     );
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -194,7 +190,7 @@ TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
     );
     ColumnLayout manager(logConfiguration.columns);
 
-    loglib::LogTable logTable = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    loglib::LogTable logTable = loglib_test::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(logTable.RowCount() == 2);
     REQUIRE(logTable.ColumnCount() == 2);
 
@@ -211,18 +207,6 @@ namespace
 
 // Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
 // GetOrInsert so the test does not have to spell KeyIds explicitly.
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
 // Helper that snapshots a column → KeyId range from a given KeyIndex into a RowBatch::newKeys.
 RowBatch BuildRowBatch(
     KeyIndex &keys,
@@ -237,7 +221,7 @@ RowBatch BuildRowBatch(
     batch.lines.reserve(lines.size());
     for (const auto &fields : lines)
     {
-        batch.lines.push_back(MakeLine(keys, source, fields));
+        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
     }
     const size_t currentKeyCount = keys.Size();
     if (currentKeyCount > prevKeyCount)
@@ -306,9 +290,7 @@ TEST_CASE(
     "LogTable::AppendBatch -- steady-state batches with no new keys do not extend columns", "[log_table][append_batch]"
 )
 {
-    const MemoryLogFile testFile("steady.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -338,9 +320,7 @@ TEST_CASE(
 
 TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", "[log_table][append_batch]")
 {
-    const MemoryLogFile testFile("append_columns.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -373,9 +353,7 @@ TEST_CASE("LogTable::ApplyColumnMoves moves a new time column to the front", "[l
 {
     InitializeTimezoneData();
 
-    const MemoryLogFile testFile("arranged_time_column.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -405,9 +383,7 @@ TEST_CASE("LogTable::ApplyColumnMoves moves a new time column to the front", "[l
 
 TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log_table][append_batch]")
 {
-    const MemoryLogFile testFile("empty_rows.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
 
     LogTable table;
     table.AddSource(std::move(source));
@@ -445,9 +421,7 @@ TEST_CASE(
     "LogTable column to KeyId cache is append-only across appended data and AppendBatch", "[log_table][append_only]"
 )
 {
-    const MemoryLogFile testFile("append_only.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -548,19 +522,15 @@ TEST_CASE(
 // Avoids timestamp keys so the auto-promotion reorder stays out of scope.
 TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][append_only]")
 {
-    const MemoryLogFile fileA("log_file_initial.json");
-    const MemoryLogFile fileB("log_file_second.json");
-    const MemoryLogFile fileC("log_file_third.json");
-
-    fileA.Write("a1\n");
-    auto sourceA = fileA.CreateFileLineSource();
+    const std::string fileAText = "a1\n";
+    auto sourceA = IndexedMemorySource(fileAText);
     FileLineSource *sourceAPtr = sourceA.get();
 
     KeyIndex keysA;
     std::vector<LogLine> linesA;
     linesA.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"alpha", std::string("a1")}, {"beta", std::string("b1")}}, keysA, *sourceAPtr, 0
+            test_common::Fields{{"alpha", std::string("a1")}, {"beta", std::string("b1")}}, keysA, *sourceAPtr, 0
         )
     );
 
@@ -575,27 +545,27 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     );
     ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(dataA), std::move(mgr));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(dataA), std::move(mgr));
     REQUIRE(table.ColumnCount() == 2);
     REQUIRE(table.ColumnHeader(0) == "alpha");
     REQUIRE(table.ColumnHeader(1) == "beta");
 
     // Append a separate LogData that introduces a single new key (gamma).
     // gamma must land at index 2; alpha and beta keep their positions.
-    fileB.Write("b1\n");
-    auto sourceB = fileB.CreateFileLineSource();
+    const std::string fileBText = "b1\n";
+    auto sourceB = IndexedMemorySource(fileBText);
     FileLineSource *sourceBPtr = sourceB.get();
 
     KeyIndex keysB;
     std::vector<LogLine> linesB;
     linesB.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"alpha", std::string("a2")}, {"gamma", std::string("g1")}}, keysB, *sourceBPtr, 0
+            test_common::Fields{{"alpha", std::string("a2")}, {"gamma", std::string("g1")}}, keysB, *sourceBPtr, 0
         )
     );
 
     LogData dataB(std::move(sourceB), std::move(linesB), std::move(keysB));
-    test_common_lib::AppendData(table, std::move(dataB));
+    loglib_test::AppendData(table, std::move(dataB));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 3);
@@ -605,20 +575,20 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
 
     // Append a third LogData that introduces yet another key (delta).
     // delta lands at index 3; everything else stays put.
-    fileC.Write("c1\n");
-    auto sourceC = fileC.CreateFileLineSource();
+    const std::string fileCText = "c1\n";
+    auto sourceC = IndexedMemorySource(fileCText);
     FileLineSource *sourceCPtr = sourceC.get();
 
     KeyIndex keysC;
     std::vector<LogLine> linesC;
     linesC.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"beta", std::string("b3")}, {"delta", std::string("d1")}}, keysC, *sourceCPtr, 0
+            test_common::Fields{{"beta", std::string("b3")}, {"delta", std::string("d1")}}, keysC, *sourceCPtr, 0
         )
     );
 
     LogData dataC(std::move(sourceC), std::move(linesC), std::move(keysC));
-    test_common_lib::AppendData(table, std::move(dataC));
+    loglib_test::AppendData(table, std::move(dataC));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.ColumnCount() == 4);
@@ -635,9 +605,7 @@ TEST_CASE(
 {
     InitializeTimezoneData();
 
-    const MemoryLogFile testFile("backfill.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -746,9 +714,7 @@ TEST_CASE(
 {
     InitializeTimezoneData();
 
-    const MemoryLogFile testFile("snapshot_time_keys.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -851,9 +817,7 @@ TEST_CASE(
     constexpr int KEY_COUNT = 100;
     constexpr int BATCHES = 1'000;
 
-    const MemoryLogFile testFile("refresh_no_alloc.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     // Single column with KEY_COUNT keys; an empty `newKeys` must short-circuit
@@ -887,7 +851,7 @@ TEST_CASE(
     {
         RowBatch batch;
         batch.firstLineNumber = static_cast<size_t>(batchIdx) + 1u;
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"k0", std::string("steady")}}));
+        batch.lines.push_back(test_common::MakeLine({{"k0", std::string("steady")}}, keys, *sourcePtr));
         REQUIRE(batch.newKeys.empty());
         AppendFixtureBatch(table, std::move(batch));
     }
@@ -916,9 +880,7 @@ TEST_CASE(
 {
     constexpr int UNTOUCHED_KEY_COUNT = 50;
 
-    const MemoryLogFile testFile("refresh_no_alloc_incremental.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -961,7 +923,7 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys = {"k0_new"};
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"k0_new", std::string("hello")}}));
+    batch.lines.push_back(test_common::MakeLine({{"k0_new", std::string("hello")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     CHECK(table.RowCount() == 1);
@@ -1073,15 +1035,13 @@ namespace
 /** @brief A table with a file of two rows, then two streams of three rows each, in that order. */
 struct FileAndTwoStreams
 {
-    TestLogFile file{"file_and_two_streams.json"};
     LogTable table;
     StreamLineSource *first = nullptr;
     StreamLineSource *second = nullptr;
 
     FileAndTwoStreams()
     {
-        file.Write("");
-        auto fileSource = std::make_unique<FileLineSource>(file.GetFilePath());
+        auto fileSource = MemorySource("", "file_and_two_streams.json");
         FileLineSource &fileRef = *fileSource;
         table.AddSource(std::move(fileSource));
         const KeyId valueKey = table.Keys().GetOrInsert("value");
@@ -1124,11 +1084,9 @@ TEST_CASE("A LogTable reads the clock per batch once a stream follows its file",
         return std::chrono::system_clock::time_point{std::chrono::seconds{++readings}};
     };
 
-    const TestLogFile file("live_after_file.json");
-    file.Write("");
     LogTable table;
     table.SetTimeSettings(settings);
-    table.AddSource(std::make_unique<FileLineSource>(file.GetFilePath()));
+    table.AddSource(MemorySource(""));
 
     const int afterFile = readings;
     AppendFixtureBatch(table, RowBatch{});
@@ -1264,12 +1222,10 @@ TEST_CASE(
     "[log_table][append_streaming]"
 )
 {
-    const MemoryLogFile fileA("multifile_a.json");
-    fileA.Write("alpha\nbeta\n");
-    const MemoryLogFile fileB("multifile_b.json");
-    fileB.Write("gamma\ndelta\n");
+    const std::string fileAText = "alpha\nbeta\n";
+    const std::string fileBText = "gamma\ndelta\n";
 
-    auto sourceA = fileA.OpenSource();
+    auto sourceA = MemorySource(fileAText);
     FileLineSource *sourceAPtr = sourceA.get();
 
     LogTable table;
@@ -1281,7 +1237,9 @@ TEST_CASE(
     // routing of the *next* batch's offsets, not on first-file accounting.
     RowBatch batchA;
     batchA.firstLineNumber = 1;
-    batchA.lines.push_back(MakeLine(keys, *sourceAPtr, {{"key1", std::string("a1")}, {"key2", std::string("a2")}}));
+    batchA.lines.push_back(
+        test_common::MakeLine({{"key1", std::string("a1")}, {"key2", std::string("a2")}}, keys, *sourceAPtr)
+    );
     batchA.newKeys.emplace_back("key1");
     batchA.newKeys.emplace_back("key2");
     AppendFixtureBatch(table, std::move(batchA));
@@ -1299,7 +1257,7 @@ TEST_CASE(
 
     // Append a second file. Existing rows / KeyIndex / column cache must
     // survive.
-    auto sourceB = fileB.OpenSource();
+    auto sourceB = MemorySource(fileBText);
     FileLineSource *sourceBPtr = sourceB.get();
 
     table.AddSource(std::move(sourceB));
@@ -1317,7 +1275,9 @@ TEST_CASE(
     // plus a per-line offset that must land in fileB, not fileA.
     RowBatch batchB;
     batchB.firstLineNumber = 1;
-    batchB.lines.push_back(MakeLine(keys, *sourceBPtr, {{"key1", std::string("b1")}, {"key2", std::string("b2")}}));
+    batchB.lines.push_back(
+        test_common::MakeLine({{"key1", std::string("b1")}, {"key2", std::string("b2")}}, keys, *sourceBPtr)
+    );
     // The `FileLineSource` ctor seeds `mLineOffsets = [0]`, so any strictly
     // greater offset suffices to test routing.
     batchB.localLineOffsets = {6};
@@ -1350,9 +1310,7 @@ TEST_CASE(
     // as a literal -- every freshly-arriving row then renders the
     // raw format string instead of its value. Clearing the format
     // pair on the way out keeps rendering sane.
-    const MemoryLogFile testFile("on_user_changed_time_format_reset.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1364,7 +1322,9 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys.emplace_back("value");
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{std::string("not a timestamp")}}}));
+    batch.lines.push_back(
+        test_common::MakeLine({{"value", LogValue{std::string("not a timestamp")}}}, keys, *sourcePtr)
+    );
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.Layout().Columns().size() == 1);
@@ -1399,9 +1359,7 @@ TEST_CASE(
     // demotes outside a batch when the user picks a non-enum type
     // from the editor; the application announces that itself, so
     // the next batch result must not repeat it.
-    const MemoryLogFile testFile("demote_record_for_batch.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1440,9 +1398,7 @@ TEST_CASE(
     // streaming path can't help (no more batches arrive), so
     // Detection walks every row for the single
     // column and applies the finalize-style thresholds.
-    const MemoryLogFile testFile;
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex testKeys;
@@ -1451,7 +1407,7 @@ TEST_CASE(
     testLines.reserve(values.size());
     for (size_t i = 0; i < values.size(); ++i)
     {
-        testLines.push_back(test_common::MakeLine(test_common::LogMap{{"tier", values[i]}}, testKeys, *sourcePtr, i));
+        testLines.push_back(test_common::MakeLine(test_common::Fields{{"tier", values[i]}}, testKeys, *sourcePtr, i));
     }
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -1467,7 +1423,7 @@ TEST_CASE(
     });
     ColumnLayout manager(cfg.columns);
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(table.RowCount() == values.size());
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Integer);
 
@@ -1503,9 +1459,7 @@ TEST_CASE(
     // distinct from the enum-promote branch above prevents a
     // regression where someone reorders the decision ladder and
     // accidentally drops the numeric route.
-    const MemoryLogFile testFile;
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex testKeys;
@@ -1514,7 +1468,7 @@ TEST_CASE(
     for (int64_t i = 0; i < 32; ++i)
     {
         testLines.push_back(
-            test_common::MakeLine(test_common::LogMap{{"count", i}}, testKeys, *sourcePtr, static_cast<size_t>(i))
+            test_common::MakeLine(test_common::Fields{{"count", i}}, testKeys, *sourcePtr, static_cast<size_t>(i))
         );
     }
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
@@ -1530,7 +1484,7 @@ TEST_CASE(
     });
     ColumnLayout manager(cfg.columns);
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(logData), std::move(manager));
     REQUIRE(table.RowCount() == 32);
 
     const auto resolved = table.SetColumnType(0, ColumnType::Any, true);
@@ -1579,9 +1533,10 @@ TEST_CASE(
     big.columns.push_back({.header = "A", .keys = {"a"}, .printFormat = "{}", .type = ColumnType::Any});
     big.columns.push_back({.header = "B", .keys = {"b"}, .printFormat = "{}", .type = ColumnType::Any});
     big.columns.push_back({.header = "C", .keys = {"c"}, .printFormat = "{}", .type = ColumnType::Any});
-    const TestLogConfiguration cfgFileBig("test_reload_big.json");
-    cfgFileBig.Write(big);
-    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileBig.GetFilePath()).columns));
+    const test_common::TempDir cfgDir("log_table_reload");
+    const std::filesystem::path cfgFileBigPath =
+        cfgDir.Write("test_reload_big.json", loglib::SerializeConfiguration(big, loglib::SaveScope::Full));
+    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileBigPath).columns));
     REQUIRE(table.Layout().Columns().size() == 3);
 
     // Reload a SMALLER configuration through the same manager. Without
@@ -1589,9 +1544,9 @@ TEST_CASE(
     // stale tail entries past `columns.size()`.
     LogConfiguration small;
     small.columns.push_back({.header = "Z", .keys = {"z"}, .printFormat = "{}", .type = ColumnType::Any});
-    const TestLogConfiguration cfgFileSmall("test_reload_small.json");
-    cfgFileSmall.Write(small);
-    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileSmall.GetFilePath()).columns));
+    const std::filesystem::path cfgFileSmallPath =
+        cfgDir.Write("test_reload_small.json", loglib::SerializeConfiguration(small, loglib::SaveScope::Full));
+    table.SetLayout(ColumnLayout(loglib::LoadConfiguration(cfgFileSmallPath).columns));
 
     REQUIRE(table.Layout().Columns().size() == 1);
     CHECK(table.Layout().Columns()[0].header == "Z");
@@ -1603,9 +1558,7 @@ TEST_CASE(
 
 TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log_table][set_column_type]")
 {
-    const MemoryLogFile testFile("set_column_type.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
@@ -1613,9 +1566,9 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
     for (const char *value :
          {"2026-01-02T03:04:05", "2026-01-02T03:04:06", "2026-01-02T03:04:05", "2026-01-02T03:04:06"})
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"seen", std::string(value)}}));
+        lines.push_back(test_common::MakeLine({{"seen", std::string(value)}}, keys, *sourcePtr));
     }
-    LogTable table = test_common_lib::TableFromData(
+    LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("seen")
     );
     const KeyId seenKey = table.Keys().Find("seen");
@@ -1649,18 +1602,20 @@ TEST_CASE(
     "[log_table][set_column_type][level]"
 )
 {
-    const MemoryLogFile testFile("set_column_type_level.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
     for (const char *level : {"info", "warn", "error", "info"})
     {
-        lines.push_back(MakeLine(
-            keys, *sourcePtr, {{"msg", std::string("hello")}, {"host", std::string("a")}, {"level", std::string(level)}}
-        ));
+        lines.push_back(
+            test_common::MakeLine(
+                {{"msg", std::string("hello")}, {"host", std::string("a")}, {"level", std::string(level)}},
+                keys,
+                *sourcePtr
+            )
+        );
     }
     LogConfiguration cfg;
     for (const char *key : {"msg", "host", "level"})
@@ -1669,7 +1624,7 @@ TEST_CASE(
             {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
         );
     }
-    LogTable table = test_common_lib::TableFromData(
+    LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), ColumnLayout(cfg.columns)
     );
 

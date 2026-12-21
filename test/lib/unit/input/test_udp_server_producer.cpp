@@ -1,6 +1,7 @@
 #include <loglib/core/error.hpp>
 #include <loglib/input/udp_server_producer.hpp>
 
+#include <loglib_test/producers.hpp>
 #include <test_common/network_log_client.hpp>
 #include <test_common/wait.hpp>
 
@@ -15,35 +16,11 @@
 #include <thread>
 
 using loglib::UdpServerProducer;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace
 {
-
-/// Drain the producer until at least @p target bytes accumulate or
-/// the timeout elapses. Returns the accumulated text. Useful instead
-/// of repeatedly hand-rolling the same WaitForBytes / Read loop in
-/// every assertion.
-std::string DrainUntil(UdpServerProducer &producer, size_t target, std::chrono::milliseconds budget)
-{
-    std::string buf;
-    std::array<char, 4096> chunk{};
-    const auto deadline = std::chrono::steady_clock::now() + budget;
-    while (buf.size() < target && std::chrono::steady_clock::now() < deadline)
-    {
-        producer.WaitForBytes(50ms);
-        for (;;)
-        {
-            const size_t n = producer.Read(std::span<char>(chunk));
-            if (n == 0)
-            {
-                break;
-            }
-            buf.append(chunk.data(), n);
-        }
-    }
-    return buf;
-}
 
 } // namespace
 
@@ -59,7 +36,7 @@ TEST_CASE("UdpServerProducer: receives single datagram and queues bytes", "[udp_
     test_common::UdpLogClient client("127.0.0.1", port);
     client.Send("hello world");
 
-    const std::string drained = DrainUntil(producer, /*target*/ 12, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 12, 60000ms);
     REQUIRE(drained == "hello world\n");
     REQUIRE(producer.DatagramCount() >= 1);
 }
@@ -81,7 +58,7 @@ TEST_CASE(
 
     // A datagram after it still arrives, and nothing from the long one does.
     client.Send("after");
-    const std::string drained = DrainUntil(producer, /*target*/ 6, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 6, 60000ms);
     CHECK(drained == "after\n");
 }
 
@@ -95,7 +72,7 @@ TEST_CASE("UdpServerProducer: appends synthetic newline only when missing", "[ud
     client.Send("with-newline\n");
     client.Send("without-newline");
 
-    const std::string drained = DrainUntil(producer, /*target*/ 29, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 29, 60000ms);
     REQUIRE(drained == "with-newline\nwithout-newline\n");
 }
 
@@ -108,7 +85,7 @@ TEST_CASE("UdpServerProducer: multi-line datagrams pass through verbatim", "[udp
     test_common::UdpLogClient client("127.0.0.1", producer.BoundPort());
     client.Send("line-a\nline-b\nline-c\n");
 
-    const std::string drained = DrainUntil(producer, /*target*/ 21, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 21, 60000ms);
     REQUIRE(drained == "line-a\nline-b\nline-c\n");
 }
 
@@ -127,7 +104,7 @@ TEST_CASE("UdpServerProducer: many datagrams interleave in arrival order", "[udp
 
     // Each line is "line-N\n" so the lower bound is at least 7 bytes
     // per datagram; we just want to know we have all 64 lines.
-    const std::string drained = DrainUntil(producer, /*target*/ 7 * COUNT, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 7 * COUNT, 60000ms);
     // Count newlines as a structural assertion: even if datagram drops
     // happen on a lossy localhost (rare but possible on Windows), we
     // demand at least 90% landed.

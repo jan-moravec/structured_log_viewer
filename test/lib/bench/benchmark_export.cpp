@@ -31,6 +31,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using loglib::ExportFormat;
 using loglib::ExportRequest;
 using loglib::ExportRows;
@@ -42,7 +43,7 @@ namespace bench
 namespace
 {
 
-// Counts the bytes and the line breaks of an export and keeps nothing.
+/** Counts the bytes and the line breaks of an export and keeps nothing. */
 class CountingSink final : public ExportSink
 {
 public:
@@ -68,7 +69,7 @@ private:
     std::size_t mLines = 0;
 };
 
-// A loaded table with every row and every column selected for export.
+/** A loaded table with every row and every column selected for export. */
 struct ExportTable
 {
     GeneratedJsonTable generated;
@@ -108,8 +109,10 @@ struct ExportInput
     SharedExportTable table;
 };
 
-// One export of every row, in table order or in a fixed random order. The header of a CSV adds one line and the header
-// and separator of a Markdown table add two.
+/**
+ * One export of every row, in table order or in a fixed random order. The header of a CSV adds one line and the header
+ * and separator of a Markdown table add two.
+ */
 void RegisterExport(
     const Tier &tier, const SharedExportTable &table, const char *label, ExportFormat format, bool shuffled = false
 )
@@ -166,7 +169,7 @@ void RegisterExport(
     );
 }
 
-// A path in the temporary folder that is removed when it goes out of scope.
+/** A path in the temporary folder that is removed when it goes out of scope. */
 class TempFile
 {
 public:
@@ -195,8 +198,10 @@ private:
     std::filesystem::path mPath;
 };
 
-// The session bundle write at the lowest zstd level, which stores almost every block as it is, so the figure is the
-// serialization and the framing and not the compressor.
+/**
+ * The session bundle write at the lowest zstd level, which stores almost every block as it is, so the figure is the
+ * serialization and the framing and not the compressor.
+ */
 void RegisterBundleWrite(const Tier &tier, const SharedExportTable &table)
 {
     RegisterLarge<ExportInput>(

@@ -34,6 +34,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace bench
 {
@@ -41,8 +42,10 @@ namespace bench
 namespace
 {
 
-// 250'000 lines (about 43 MiB of JSONL). The write benchmark takes about a second per run, so a benchmark with its
-// warm-up and five repetitions stays within the time budget.
+/**
+ * 250'000 lines (about 43 MiB of JSONL). The write benchmark takes about a second per run, so a benchmark with its
+ * warm-up and five repetitions stays within the time budget.
+ */
 constexpr std::size_t BUNDLE_RECORDS = 250'000;
 
 /**
@@ -116,12 +119,14 @@ private:
     std::filesystem::path mPath;
 };
 
-// A large LogTable built from a JSON fixture with the same seed, timestamps and record shape as the parser
-// benchmarks. The fixture file stays alive because the table reads from it. Requires timezone init for the timestamp
-// columns.
+/**
+ * A large LogTable built from a JSON fixture with the same seed, timestamps and record shape as the parser
+ * benchmarks. The fixture file stays alive because the table reads from it. Requires timezone init for the timestamp
+ * columns.
+ */
 struct TableFixture
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::unique_ptr<LoadResult> loaded;
     std::size_t bytes = 0;
     std::size_t recordCount = 0;
@@ -135,22 +140,21 @@ struct TableFixture
 std::unique_ptr<TableFixture> BuildLargeJsonTable()
 {
     auto fixture = std::make_unique<TableFixture>();
-    fixture->file = std::make_unique<TestStructuredLogFile>(
+    fixture->file = std::make_unique<GeneratedLogFile>(
+        "bench_session_bundle.jsonl",
         StreamedRecords{
             .count = BUNDLE_RECORDS,
             .seed = LARGE_FIXTURE_SEED,
             .timestamps = DeterministicBenchmarkTimestamps(),
         },
-        test_common::JsonLines(),
-        test_common::RecordSchema{},
-        "bench_session_bundle.jsonl"
+        test_common::JsonLines()
     );
-    fixture->bytes = std::filesystem::file_size(fixture->file->GetFilePath());
+    fixture->bytes = std::filesystem::file_size(fixture->file->Path());
     fixture->recordCount = fixture->file->RecordCount();
 
     InitializeTimezoneData();
 
-    fixture->loaded = std::make_unique<LoadResult>(LoadFile(fixture->file->GetFilePath()));
+    fixture->loaded = std::make_unique<LoadResult>(LoadFile(fixture->file->Path()));
     if (!fixture->loaded->errors.empty() || fixture->loaded->table.RowCount() != fixture->recordCount)
     {
         throw std::runtime_error("the bundle fixture did not load");
@@ -175,7 +179,7 @@ struct BundleTextInput
     std::unique_ptr<TempBundlePath> textPath;
 };
 
-// Level 3 with the given number of zstd workers. A negative number compresses on the calling thread.
+/** Level 3 with the given number of zstd workers. A negative number compresses on the calling thread. */
 SessionBundleWriteOptions WriteOptions(int workers = -1)
 {
     SessionBundleWriteOptions opts;
@@ -184,7 +188,7 @@ SessionBundleWriteOptions WriteOptions(int workers = -1)
     return opts;
 }
 
-// Decodes a bundle and parses its rows; true when the metadata and the parse agree with @p recordCount.
+/** Decodes a bundle and parses its rows; true when the metadata and the parse agree with the record count. */
 bool DecodeAndParse(const std::filesystem::path &bundle, std::size_t recordCount)
 {
     const OpenedFile decoded = OpenFileSource(bundle);
@@ -192,7 +196,7 @@ bool DecodeAndParse(const std::filesystem::path &bundle, std::size_t recordCount
     {
         return false;
     }
-    const ParseResult parsed = ParseFile(decoded.effectivePath);
+    const ParseResult parsed = ParsePath(JsonSpec(), decoded.effectivePath);
     return parsed.errors.empty() && parsed.data.Lines().size() == recordCount;
 }
 
@@ -308,7 +312,7 @@ void RegisterSessionBundleBenchmarks()
         [](BundleTextInput &input, benchmark::State &state, bool first) {
             const TableFixture &fixture = input.table->Get();
             const auto parseOnce = [&] {
-                const ParseResult parsed = ParseFile(input.textPath->Path());
+                const ParseResult parsed = ParsePath(JsonSpec(), input.textPath->Path());
                 return parsed.errors.empty() && parsed.data.Lines().size() == fixture.recordCount;
             };
             bool ok = !first || parseOnce();

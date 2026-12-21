@@ -34,6 +34,8 @@
 #include <type_traits>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::DecompressedFile;
 using loglib::OperationCancelled;
 using loglib::StopSource;
@@ -76,8 +78,7 @@ private:
 };
 
 /// RAII fixture with a unique on-disk path removed on destruction.
-/// Used for raw-byte writes (compressed streams); `TestLogFile` is
-/// text-oriented.
+/// Used for raw-byte writes, such as compressed streams.
 class TempBinaryFile
 {
 public:
@@ -225,13 +226,6 @@ std::string SampleContent(std::size_t targetBytes)
     return out;
 }
 
-std::string ReadFileContents(const std::filesystem::path &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    REQUIRE(in.is_open());
-    return {(std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()};
-}
-
 } // namespace
 
 TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[decompressed_file]")
@@ -275,7 +269,7 @@ TEST_CASE("DecompressedFile: zstd content keeps its first line", "[decompressed_
 
     const DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
 
-    CHECK(ReadFileContents(file.EffectivePath()) == content);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == content);
     CHECK(file.DecompressedSize() == content.size());
 }
 
@@ -298,7 +292,7 @@ TEST_CASE("DecompressedFile: round-trip each codec", "[decompressed_file]")
             CHECK(file.CompressedSize() == compressed.size());
             CHECK(file.DecompressedSize() == content.size());
 
-            const std::string decoded = ReadFileContents(file.EffectivePath());
+            const std::string decoded = test_common::ReadFile(file.EffectivePath());
             CHECK(decoded == content);
         };
 
@@ -332,7 +326,7 @@ TEST_CASE("DecompressedFile: detects codec by content, not extension", "[decompr
     DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
     CHECK(file.DetectedCodec() == DecompressedFile::Codec::Gzip);
     CHECK(file.WasDecompressed());
-    CHECK(ReadFileContents(file.EffectivePath()) == content);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == content);
 }
 
 TEST_CASE("DecompressedFile: multi-member gzip stream", "[decompressed_file]")
@@ -348,7 +342,7 @@ TEST_CASE("DecompressedFile: multi-member gzip stream", "[decompressed_file]")
 
     DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
     CHECK(file.DetectedCodec() == DecompressedFile::Codec::Gzip);
-    CHECK(ReadFileContents(file.EffectivePath()) == first + second);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == first + second);
 }
 
 // Large multi-member streams so decoder chunking straddles member
@@ -375,7 +369,7 @@ TEST_CASE("DecompressedFile: large multi-member gzip stream", "[decompressed_fil
     std::string expected = first;
     expected += second;
     expected += third;
-    CHECK(ReadFileContents(file.EffectivePath()) == expected);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == expected);
 }
 
 TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[decompressed_file]")
@@ -399,7 +393,7 @@ TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[decompressed_fi
     std::string expected = first;
     expected += second;
     expected += third;
-    CHECK(ReadFileContents(file.EffectivePath()) == expected);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == expected);
 }
 
 TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[decompressed_file]")
@@ -603,7 +597,7 @@ TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[decompress
     DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
     REQUIRE(file.WasDecompressed());
     REQUIRE(file.DetectedCodec() == DecompressedFile::Codec::Zstd);
-    CHECK(ReadFileContents(file.EffectivePath()) == payload);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == payload);
 }
 
 TEST_CASE("DecompressedFile: max decompressed size cap trips", "[decompressed_file]")
@@ -641,7 +635,7 @@ TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[deco
     options.maxDecompressedBytes = 0;
     const DecompressedFile file = DecompressedFile::Open(fixture.Path(), options);
     REQUIRE(file.WasDecompressed());
-    CHECK(ReadFileContents(file.EffectivePath()) == payload);
+    CHECK(test_common::ReadFile(file.EffectivePath()) == payload);
 }
 
 TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[decompressed_file]")
@@ -794,7 +788,7 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
     plainFile.WriteBytes(std::vector<std::uint8_t>(jsonl.begin(), jsonl.end()));
 
     const loglib::FormatSpec format = JsonSpec();
-    const auto reference = loglib::ParseFile(format, plainFile.Path());
+    const auto reference = ParsePath(format, plainFile.Path());
     REQUIRE(reference.data.Lines().size() == LINE_COUNT);
     REQUIRE(reference.errors.empty());
 
@@ -805,7 +799,7 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
         DecompressedFile file = DecompressedFile::Open(fixture.Path(), {});
         REQUIRE(file.WasDecompressed());
 
-        const auto result = loglib::ParseFile(format, file.EffectivePath());
+        const auto result = ParsePath(format, file.EffectivePath());
         CHECK(result.data.Lines().size() == reference.data.Lines().size());
         CHECK(result.errors.size() == reference.errors.size());
     };

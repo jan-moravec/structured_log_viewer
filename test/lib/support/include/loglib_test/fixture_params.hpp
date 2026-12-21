@@ -11,7 +11,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace bench
+namespace loglib_test
 {
 
 /**
@@ -43,4 +43,4 @@ inline test_common::TimestampPolicy DeterministicBenchmarkTimestamps()
     };
 }
 
-} // namespace bench
+} // namespace loglib_test

@@ -1,6 +1,8 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
+#include <loglib_test/rows.hpp>
 #include <loglib_test/table_fixture.hpp>
+#include <test_common/log_line_debug.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -33,63 +35,10 @@
 #include <vector>
 
 using namespace loglib;
-using namespace row_compare_helpers;
+using namespace loglib_test;
 
 namespace
 {
-
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
-/// Single-column `LogTable` of @p type seeded with one slot per row.
-LogTable BuildSingleColumnTable(
-    const MemoryLogFile &testFile,
-    const std::string &columnKey,
-    ColumnType type,
-    const std::vector<LogValue> &perRowValues,
-    std::string printFormat = "{}"
-)
-{
-    auto source = testFile.CreateFileLineSource();
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = columnKey,
-         .keys = {columnKey},
-         .printFormat = std::move(printFormat),
-         .type = type,
-         .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    batch.lines.reserve(perRowValues.size());
-    for (const auto &v : perRowValues)
-    {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{columnKey, v}}));
-    }
-    if (!perRowValues.empty())
-    {
-        batch.newKeys.emplace_back(columnKey);
-    }
-    AppendFixtureBatch(table, std::move(batch));
-    return table;
-}
 
 int SignOf(int v)
 {
@@ -130,10 +79,8 @@ TEST_CASE("EnumSortRank handles an empty dictionary", "[row_compare][enum_dict_r
 
 TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[row_compare][integer]")
 {
-    const MemoryLogFile fixture("log_compare_integer.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {int64_t{3}, int64_t{1}, std::monostate{}, int64_t{2}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     // 1 < 2 < 3 < monostate
     CHECK(SignOf(CompareRows(table, 0, 1, 0)) == 1);  // 3 vs 1
@@ -153,8 +100,6 @@ TEST_CASE(
     //  - NaN -> tail (was UB via `static_cast<int64_t>`).
     //  - +inf / large positive -> clamped to `INT64_MAX`.
     //  - -inf / large negative -> clamped to `INT64_MIN`.
-    const MemoryLogFile fixture("log_compare_integer_double_slot.json");
-    fixture.Write("");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double posInf = std::numeric_limits<double>::infinity();
     const double negInf = -posInf;
@@ -169,7 +114,7 @@ TEST_CASE(
         nhuge,      // 5: clamps to INT64_MIN (== row 3 numerically)
         int64_t{42} // 6: a plain int sandwich
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     // We pin: no UB, clamping is order-preserving, NaN tails after
     // every integer.
@@ -217,11 +162,9 @@ TEST_CASE("CompareRows: NaN-in-Int sorts equal to monostate at the tail", "[row_
     // Tail-bucket invariant: NaN-in-Int and monostate tie. Pre-fix
     // `CompareMonostateOrder` ran before `Extract` so the order was
     // `representable < NaN < monostate`.
-    const MemoryLogFile fixture("log_compare_int_nan_vs_monostate.json");
-    fixture.Write("");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {int64_t{0}, nan, std::monostate{}, int64_t{42}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     // Tail-bucket equality: NaN <=> monostate is 0.
     CHECK(SignOf(CompareRows(table, 1, 2, 0)) == 0); // NaN == monostate
@@ -242,15 +185,13 @@ TEST_CASE(
 {
     // Tail-bucket invariant for `Floating`: a stray string slot ties
     // with monostate rather than sorting below it.
-    const MemoryLogFile fixture("log_compare_float_string_vs_monostate.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {
         1.5,                 // 0: representable double
         std::string("oops"), // 1: stray string -> tail bucket
         std::monostate{},    // 2: monostate -> tail bucket
         -3.25,               // 3: representable double
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "x", ColumnType::Floating, values);
+    const LogTable table = SingleColumnTable("x", ColumnType::Floating, values);
 
     // Tail-bucket equality.
     CHECK(SignOf(CompareRows(table, 1, 2, 0)) == 0); // stray-string == monostate
@@ -265,11 +206,9 @@ TEST_CASE(
 
 TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[row_compare][floating]")
 {
-    const MemoryLogFile fixture("log_compare_floating.json");
-    fixture.Write("");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {1.5, -2.0, nan, 4.25};
-    const LogTable table = BuildSingleColumnTable(fixture, "x", ColumnType::Floating, values);
+    const LogTable table = SingleColumnTable("x", ColumnType::Floating, values);
 
     CHECK(SignOf(CompareRows(table, 1, 0, 0)) == -1); // -2 < 1.5
     CHECK(SignOf(CompareRows(table, 0, 3, 0)) == -1); // 1.5 < 4.25
@@ -279,13 +218,11 @@ TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[row_com
 
 TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[row_compare][time]")
 {
-    const MemoryLogFile fixture("log_compare_time.json");
-    fixture.Write("");
     const TimeStamp t100{std::chrono::microseconds{100}};
     const TimeStamp t300{std::chrono::microseconds{300}};
     const TimeStamp t200{std::chrono::microseconds{200}};
     const std::vector<LogValue> values = {t100, t300, t200, std::monostate{}};
-    const LogTable table = BuildSingleColumnTable(fixture, "ts", ColumnType::Time, values, "{:%FT%T}");
+    const LogTable table = SingleColumnTable("ts", ColumnType::Time, values, "{:%FT%T}");
 
     CHECK(SignOf(CompareRows(table, 0, 1, 0)) == -1); // 100 < 300
     CHECK(SignOf(CompareRows(table, 1, 2, 0)) == 1);  // 300 > 200
@@ -298,12 +235,10 @@ TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[row_
 // already accepted `uint64_t`; this restores parity.
 TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[row_compare][time][regression]")
 {
-    const MemoryLogFile fixture("log_compare_time_uint.json");
-    fixture.Write("");
     const TimeStamp t100{std::chrono::microseconds{100}};
     const TimeStamp t300{std::chrono::microseconds{300}};
     const std::vector<LogValue> values = {t100, uint64_t{200}, t300};
-    const LogTable table = BuildSingleColumnTable(fixture, "ts", ColumnType::Time, values, "{:%FT%T}");
+    const LogTable table = SingleColumnTable("ts", ColumnType::Time, values, "{:%FT%T}");
 
     CHECK(SignOf(CompareRows(table, 0, 1, 0)) == -1); // 100 < 200(u)
     CHECK(SignOf(CompareRows(table, 1, 2, 0)) == -1); // 200(u) < 300
@@ -312,11 +247,9 @@ TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[ro
 
     // Oversized `uint64_t` (past `int64_t::max`) clamps so it
     // sorts strictly above every representable `TimeStamp`.
-    const MemoryLogFile fixtureBig("log_compare_time_uint_big.json");
-    fixtureBig.Write("");
     const uint64_t huge = static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 100;
     const std::vector<LogValue> bigValues = {t100, huge};
-    const LogTable bigTable = BuildSingleColumnTable(fixtureBig, "ts", ColumnType::Time, bigValues, "{:%FT%T}");
+    const LogTable bigTable = SingleColumnTable("ts", ColumnType::Time, bigValues, "{:%FT%T}");
     CHECK(SignOf(CompareRows(bigTable, 0, 1, 0)) == -1); // t100 < clamped uint
     CHECK(SignOf(CompareRows(bigTable, 1, 0, 0)) == 1);
 }
@@ -326,10 +259,8 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
     // Non-level key (`category`) so the column stays Enumeration even
     // though the dict happens to hold canonical level names. Pins the
     // rank-table compare path against alphabetic order.
-    const MemoryLogFile fixture("log_compare_enum.json");
-    fixture.Write("");
 
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -351,7 +282,7 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
     const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string(v)}}));
+        batch.lines.push_back(test_common::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -377,9 +308,7 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
 // both ids resolved. Triggered by sort over an unpromoted enum column.
 TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket order", "[row_compare][enum][monostate]")
 {
-    const MemoryLogFile fixture("log_compare_enum_monostate.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -393,9 +322,9 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
     RowBatch batch;
     batch.firstLineNumber = 1;
     // Row 1 has no field -> monostate -> takes the fallback branch.
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("info")}}));
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {}));
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("warn")}}));
+    batch.lines.push_back(test_common::MakeLine({{"level", std::string("info")}}, keys, *sourcePtr));
+    batch.lines.push_back(test_common::MakeLine({}, keys, *sourcePtr));
+    batch.lines.push_back(test_common::MakeLine({{"level", std::string("warn")}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
 
@@ -419,9 +348,7 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
 {
     // Non-level key (`category`) so the column stays Enumeration and
     // exercises `CompareEnum` rather than `CompareLevel`.
-    const MemoryLogFile fixture("log_compare_enum_tail_bucket.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -439,14 +366,14 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     RowBatch batch;
     batch.firstLineNumber = 1;
     // Row 0: dict-resolved "info".
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string("info")}}));
+    batch.lines.push_back(test_common::MakeLine({{"category", std::string("info")}}, keys, *sourcePtr));
     // Row 1: dict-resolved "warn".
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string("warn")}}));
+    batch.lines.push_back(test_common::MakeLine({{"category", std::string("warn")}}, keys, *sourcePtr));
     // Row 2: monostate (no field) -> non-DictRef.
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {}));
+    batch.lines.push_back(test_common::MakeLine({}, keys, *sourcePtr));
     // Row 3: wrong-type slot (int instead of string) -> encode pass
     // refuses to dict-encode it, leaving the slot as Int64 -> non-DictRef.
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", LogValue(int64_t{42})}}));
+    batch.lines.push_back(test_common::MakeLine({{"category", LogValue(int64_t{42})}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
 
@@ -497,9 +424,7 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
 {
     // Non-level key (`category`) keeps the column Enumeration so we
     // hit the no-rank `CompareEnum` fallback (not `CompareLevel`).
-    const MemoryLogFile fixture("log_compare_enum_no_rank.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -519,7 +444,7 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
     const std::vector<std::string> rowValues = {"warn", "info", "error"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string(v)}}));
+        batch.lines.push_back(test_common::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -531,8 +456,6 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
 
 TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool to tail", "[row_compare][boolean]")
 {
-    const MemoryLogFile fixture("log_compare_boolean.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {
         true,
         false,
@@ -540,7 +463,7 @@ TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool
         std::monostate{},
         std::string("not-a-bool"), // wrong-type slot joins the tail bucket
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "flag", ColumnType::Boolean, values);
+    const LogTable table = SingleColumnTable("flag", ColumnType::Boolean, values);
 
     CHECK(SignOf(CompareRows(table, 0, 1, 0)) == 1);  // true > false
     CHECK(SignOf(CompareRows(table, 1, 0, 0)) == -1); // false < true
@@ -553,15 +476,13 @@ TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool
 
 TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[row_compare][string]")
 {
-    const MemoryLogFile fixture("log_compare_string.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {
         std::string("delta"),
         std::string("alpha"),
         std::string("charlie"),
         std::monostate{},
     };
-    const LogTable table = BuildSingleColumnTable(fixture, "label", ColumnType::Any, values);
+    const LogTable table = SingleColumnTable("label", ColumnType::Any, values);
 
     CHECK(SignOf(CompareRows(table, 0, 1, 0)) == 1);  // delta > alpha
     CHECK(SignOf(CompareRows(table, 2, 0, 0)) == -1); // charlie < delta
@@ -571,10 +492,8 @@ TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[row_compare]
 
 TEST_CASE("CompareRows is total: a<b iff b>a, and a=a", "[row_compare][properties]")
 {
-    const MemoryLogFile fixture("log_compare_total_order.json");
-    fixture.Write("");
     const std::vector<LogValue> values = {int64_t{42}, int64_t{-7}, std::monostate{}, int64_t{42}};
-    const LogTable table = BuildSingleColumnTable(fixture, "n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     for (size_t a = 0; a < table.RowCount(); ++a)
     {
@@ -593,12 +512,10 @@ TEST_CASE(
     "CompareRows on Type::Level columns orders rows by canonical severity rank, not byte order", "[row_compare][level]"
 )
 {
-    const MemoryLogFile fixture("log_compare_level.json");
-    fixture.Write("");
     // Pinned `Type::Level` with mixed-case aliases. Sort must use
     // canonical rank (Info < Warn < Error < Fatal), not bytes
     // ("ERROR" < "INFO" alphabetically).
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -615,7 +532,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"WARN", "INFO", "ERROR", "FATAL", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string(v)}}));
+        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -639,9 +556,7 @@ TEST_CASE(
     // `SortPermutationByColumn` (pre-materialised `uint8_t` ranks +
     // sentinel for unmapped slots) must agree with `CompareLevel` for
     // both ascending and descending sorts.
-    const MemoryLogFile fixture("log_compare_level_sort_perm.json");
-    fixture.Write("");
-    auto source = fixture.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
     cfg.columns.push_back(
@@ -664,7 +579,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"info", "warn", "error", "fatal", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string(v)}}));
+        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -1014,12 +929,10 @@ TEST_CASE(
             {
                 cells.push_back(RandomCell(rng, type));
             }
-            const MemoryLogFile fixture("log_compare_sort_keys.json");
-            fixture.Write("");
             // In a text column, a print format that changes strings too, so a string must compare by its bytes and
             // every other cell by its formatted text.
             const bool textColumn = type == ColumnType::String || type == ColumnType::Any;
-            const LogTable table = BuildSingleColumnTable(fixture, "v", type, cells, textColumn ? "[{}]" : "{}");
+            const LogTable table = SingleColumnTable("v", type, cells, textColumn ? "[{}]" : "{}");
             REQUIRE(table.RowCount() == ROWS);
 
             std::vector<size_t> all(ROWS);
@@ -1125,9 +1038,7 @@ TEST_CASE(
                     );
                 }
                 cells[ROWS / 2] = std::monostate{};
-                const MemoryLogFile fixture("log_compare_sort_keys_shape.json");
-                fixture.Write("");
-                const LogTable table = BuildSingleColumnTable(fixture, "v", type, cells);
+                const LogTable table = SingleColumnTable("v", type, cells);
                 std::vector<size_t> all(ROWS);
                 std::iota(all.begin(), all.end(), size_t{0});
                 for (const bool ascending : {true, false})

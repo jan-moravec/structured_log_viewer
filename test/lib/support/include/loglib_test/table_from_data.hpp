@@ -15,7 +15,7 @@
 #include "loglib/core/log_data.hpp"
 #include "loglib/table/log_table.hpp"
 
-namespace test_common_lib
+namespace loglib_test
 {
 
 /**
@@ -31,4 +31,4 @@ void AppendData(loglib::LogTable &table, loglib::LogData data);
  */
 [[nodiscard]] loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout configuration);
 
-} // namespace test_common_lib
+} // namespace loglib_test

@@ -24,6 +24,8 @@
 #include <string_view>
 #include <vector>
 
+using namespace loglib_test;
+
 namespace bench
 {
 
@@ -35,7 +37,7 @@ using namespace loglib::internal;
 
 constexpr std::size_t VALUE_COUNT = 10'000;
 
-/** @brief VALUE_COUNT different times written with format, 1.7 s apart so every second field changes. */
+/** VALUE_COUNT different times written with format, 1.7 s apart so every second field changes. */
 std::vector<std::string> MakeValues(const std::string &format)
 {
     std::vector<std::string> values;
@@ -49,7 +51,7 @@ std::vector<std::string> MakeValues(const std::string &format)
     return values;
 }
 
-/** @brief Parses every value once per iteration with parse, and fails the benchmark if one does not parse. */
+/** Parses every value once per iteration with parse, and fails the benchmark if one does not parse. */
 template <typename Parse> void RunParse(benchmark::State &state, const std::vector<std::string> &values, Parse parse)
 {
     TimestampParseScratch scratch;
@@ -104,7 +106,7 @@ void RegisterFormat(const std::string &label, const std::string &format)
     );
 }
 
-/** @brief VALUE_COUNT times 53 minutes apart, about a year, so a zone with daylight saving time changes its offset. */
+/** VALUE_COUNT times 53 minutes apart, about a year, so a zone with daylight saving time changes its offset. */
 std::vector<TimeStamp> MakeTimes()
 {
     std::vector<TimeStamp> times;
@@ -117,7 +119,7 @@ std::vector<TimeStamp> MakeTimes()
     return times;
 }
 
-/** @brief Formats every time once per iteration with the date and time format, and checks the length of the text. */
+/** Formats every time once per iteration with the date and time format, and checks the length of the text. */
 void RegisterFormatting(const std::string &label, const std::string &zoneName)
 {
     const auto times =

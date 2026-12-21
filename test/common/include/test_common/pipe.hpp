@@ -1,3 +1,12 @@
+/**
+ * @brief A pipe that a test writes into and a producer reads from, on Windows and POSIX.
+ *
+ * The stdin producer tests need a real file descriptor or handle to read from. Pipe creates one, lets the test write
+ * bytes into it and close the write end to signal end of input, and can hand the read end to another owner. It is
+ * header-only so that the tests share the platform-specific code without a library of their own.
+ *
+ * This is a test helper. It is not part of the library.
+ */
 #pragma once
 
 #include <bit>
@@ -23,14 +32,13 @@
 namespace test_common
 {
 
-/// RAII wrapper around a platform pipe. The read end can be borrowed
-/// with `ReadEnd` or transferred with `TakeReadEndOpaque`; after a
-/// transfer, `CloseRead` is a no-op.
-///
-/// Header-only so tests can share platform-specific Windows/POSIX code
-/// without a separate static library. Setup / write failures throw
-/// `std::runtime_error`; Catch2 surfaces the exception message
-/// alongside the failing assertion with no extra plumbing.
+/**
+ * @brief An owning wrapper around a platform pipe.
+ *
+ * The read end can be borrowed with ReadEnd or handed over with TakeReadEndOpaque. After a hand-over CloseRead does
+ * nothing. A failure to create the pipe or to write throws std::runtime_error, and Catch shows the message with the
+ * failing assertion.
+ */
 class Pipe
 {
 public:
@@ -61,8 +69,7 @@ public:
 #endif
     }
 
-    // Teardown ignores errors because the test may already have
-    // closed both ends manually.
+    // Teardown ignores errors, because the test may have closed both ends already.
     // NOLINTNEXTLINE(bugprone-exception-escape)
     ~Pipe() noexcept
     {
@@ -73,10 +80,12 @@ public:
     Pipe(const Pipe &) = delete;
     Pipe &operator=(const Pipe &) = delete;
 
-    /// Return the read-end without transferring ownership. Used
-    /// by `StdinRedirect` to install the pipe as FD 0 for the
-    /// duration of a test; the pipe still owns the handle and
-    /// will close it on teardown.
+    /**
+     * @brief The read end, without giving up ownership.
+     *
+     * StdinRedirect uses it to install the pipe as file descriptor 0 for the length of a test. The pipe still owns the
+     * handle and closes it on teardown.
+     */
 #ifdef _WIN32
     [[nodiscard]] HANDLE ReadEnd() const noexcept
     {
@@ -89,11 +98,12 @@ public:
     }
 #endif
 
-    /// Transfer the read-end to another owner (usually
-    /// `StdinBytesProducerTestAccess::Create`). After the
-    /// transfer the pipe drops its own reference so
-    /// `CloseRead` becomes a no-op. Opaque `void *` return
-    /// keeps the API portable between HANDLE and int fd.
+    /**
+     * @brief Hands the read end to another owner, usually StdinBytesProducerTestAccess::Create.
+     *
+     * The pipe then drops its own reference, so CloseRead does nothing. The result is an opaque pointer, which keeps
+     * the interface the same for a Windows handle and a POSIX descriptor.
+     */
     [[nodiscard]] void *TakeReadEndOpaque() noexcept
     {
 #ifdef _WIN32
@@ -103,20 +113,15 @@ public:
 #else
         const int fd = mRead;
         mRead = -1;
-        // Packing a POSIX fd into an opaque `void *` matches the
-        // convention documented on
-        // `StdinBytesProducerTestAccess::Create`. `std::bit_cast`
-        // makes the fabricated pointer value explicit (no
-        // implicit int-to-ptr conversion) and requires equal-size
-        // source and destination; on every supported platform
-        // `intptr_t` and `void *` are the same width.
+        // A POSIX descriptor goes into the opaque pointer as StdinBytesProducerTestAccess::Create expects. bit_cast
+        // makes the pointer value explicit and needs equal sizes, and intptr_t and void pointers are the same size on
+        // every supported platform.
         static_assert(sizeof(std::intptr_t) == sizeof(void *));
         return std::bit_cast<void *>(static_cast<std::intptr_t>(fd));
 #endif
     }
 
-    /// Write @p bytes to the write end. For these small fixtures, a
-    /// short write is treated as an error.
+    /** @brief Writes the bytes to the write end. A short write counts as an error, which suits these small fixtures. */
     void Write(std::string_view bytes) const
     {
 #ifdef _WIN32
@@ -143,9 +148,7 @@ public:
 #endif
     }
 
-    /// Close the write-end so consumers observe EOF. Idempotent;
-    /// tests that manually close mid-run don't have to guard the
-    /// destructor call.
+    /** @brief Closes the write end so the reader sees end of input. Safe to call twice, and the destructor calls it. */
     void CloseWrite() noexcept
     {
 #ifdef _WIN32
@@ -163,8 +166,7 @@ public:
 #endif
     }
 
-    /// Close the read-end if we still own it. No-op after
-    /// `TakeReadEndOpaque` transferred ownership elsewhere.
+    /** @brief Closes the read end if the pipe still owns it. It does nothing after TakeReadEndOpaque. */
     void CloseRead() noexcept
     {
 #ifdef _WIN32

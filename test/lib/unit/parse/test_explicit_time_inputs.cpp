@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/table_from_data.hpp>
 
 #include <loglib/config/column_layout.hpp>
@@ -41,6 +42,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace loglib::internal;
 
 namespace
@@ -58,49 +60,6 @@ std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute
     return total.count();
 }
 
-struct CollectingSink : ParseSink
-{
-    KeyIndex keys;
-    std::vector<RowBatch> batches;
-    bool finished = false;
-
-    KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-        finished = true;
-    }
-
-    [[nodiscard]] std::vector<const LogLine *> Lines() const
-    {
-        std::vector<const LogLine *> lines;
-        for (const RowBatch &batch : batches)
-        {
-            for (const LogLine &line : batch.lines)
-            {
-                lines.push_back(&line);
-            }
-        }
-        return lines;
-    }
-
-    [[nodiscard]] std::vector<loglib::ParseError> Errors() const
-    {
-        std::vector<loglib::ParseError> errors;
-        for (const RowBatch &batch : batches)
-        {
-            errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
-        }
-        return errors;
-    }
-};
-
 Column TimeColumn(std::string key, std::string parseFormat)
 {
     Column column;
@@ -115,11 +74,11 @@ Column TimeColumn(std::string key, std::string parseFormat)
 /** @brief Parses a JSON Lines file and returns the TimeStamp in the first row's "ts" field, in microseconds. */
 std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptions &options)
 {
-    const TestLogFile file("explicit_time_input.json");
-    file.Write(content);
-    auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("explicit_time_input.json", content);
+    auto source = std::make_unique<FileLineSource>(filePath);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
     ParseFile(*sourcePtr, JsonSpec(), sink, options);
     const LogData data = sink.TakeData();
     REQUIRE(data.Lines().size() >= 1);
@@ -136,21 +95,14 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
     const TimeZoneContext berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
     const TimeZoneContext newYork = TimeZoneContext::Load(FindTestTzdata(), "America/New_York");
 
-    // The files stay alive as long as the tables that map them.
-    std::vector<std::unique_ptr<TestLogFile>> files;
-    const auto makeTable = [&files] {
-        files.push_back(
-            std::make_unique<TestLogFile>("explicit_time_display_" + std::to_string(files.size()) + ".json")
-        );
-        const TestLogFile &file = *files.back();
-        file.Write("{}\n");
-        auto source = file.CreateFileLineSource();
+    const auto makeTable = [] {
+        auto source = IndexedMemorySource("{}\n");
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
         lines.push_back(
             test_common::MakeLine(
-                test_common::LogMap{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
+                test_common::Fields{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
                 keys,
                 *sourcePtr,
                 0
@@ -161,7 +113,7 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         LogConfiguration configuration;
         configuration.columns.push_back(TimeColumn("ts", "%F %T"));
         manager.SetColumns(std::move(configuration).columns);
-        return test_common_lib::TableFromData(std::move(data), std::move(manager));
+        return loglib_test::TableFromData(std::move(data), std::move(manager));
     };
 
     const LogTable utcTable = makeTable();
@@ -235,11 +187,11 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
     {
         content += "{\"ts\":\"Jan 10 10:00:00\"}\n";
     }
-    const TestLogFile file("explicit_time_clock_reads.json");
-    file.Write(content);
-    auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("explicit_time_clock_reads.json", content);
+    auto source = std::make_unique<FileLineSource>(filePath);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     std::atomic<int> reads = 0;
     ParserOptions options;
@@ -260,11 +212,11 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
                                 "{\"ts\":\"Jan  1 00:00:00\"}\n";
 
     const auto parseYears = [&content](std::chrono::system_clock::time_point reference) {
-        const TestLogFile file("explicit_time_reference.json");
-        file.Write(content);
-        auto source = std::make_unique<FileLineSource>(file.GetFilePath());
+        const test_common::TempDir fileDir("file");
+        const std::filesystem::path filePath = fileDir.Write("explicit_time_reference.json", content);
+        auto source = std::make_unique<FileLineSource>(filePath);
         FileLineSource *sourcePtr = source.get();
-        internal::BufferingSink sink(std::move(source));
+        loglib_test::BufferingSink sink(std::move(source));
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
         options.sourceTime.clock = FixedClock(reference);
@@ -323,7 +275,7 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
     {
         CollectingSink sink;
         ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}, readAhead);
-        REQUIRE(sink.finished);
+        REQUIRE(sink.finishedCalls == 1);
         REQUIRE(sink.Errors().empty());
 
         const auto lines = sink.Lines();
@@ -348,7 +300,7 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
             StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
             readAhead
         ));
-        REQUIRE(sink.finished);
+        REQUIRE(sink.finishedCalls == 1);
 
         const auto lines = sink.Lines();
         REQUIRE(lines.size() == 3);
@@ -371,7 +323,7 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_tim
         StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
         ParseStream(producer, source, format, sink, ParserOptions{});
-        REQUIRE(sink.finished);
+        REQUIRE(sink.finishedCalls == 1);
         return sink.Lines().size();
     };
 
@@ -421,10 +373,11 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
 
     LogConfiguration configuration;
     configuration.source = saved;
-    const TestLogFile configFile("explicit_time_source.json");
-    SaveConfiguration(configuration, configFile.GetFilePath(), SaveScope::Full);
+    const test_common::TempDir configFileDir("configfile");
+    const std::filesystem::path configFilePath = configFileDir.Write("explicit_time_source.json", "");
+    SaveConfiguration(configuration, configFilePath, SaveScope::Full);
 
-    const LogConfiguration loaded = LoadConfiguration(configFile.GetFilePath());
+    const LogConfiguration loaded = LoadConfiguration(configFilePath);
     REQUIRE(loaded.source.has_value());
     const SourceDescriptor &restored = *loaded.source;
     CHECK(restored.format.continuation == ContinuationMode::Indented);
@@ -436,7 +389,7 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     StreamLineSource source(std::filesystem::path("regex.log"));
     CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);
 }
@@ -492,15 +445,14 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
     {
         manager.SetColumnPrintFormat(1, "{:d}");
         REQUIRE(manager.TakeWarnings().empty());
-        const TestLogFile file("explicit_time_print.json");
-        file.Write("{}\n");
-        auto source = file.CreateFileLineSource();
+        const std::string fileText = "{}\n";
+        auto source = IndexedMemorySource(fileText);
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
-        lines.push_back(test_common::MakeLine(test_common::LogMap{{"ok", 1.5}}, keys, *sourcePtr, 0));
+        lines.push_back(test_common::MakeLine(test_common::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
         LogData data(std::move(source), std::move(lines), std::move(keys));
-        loglib::LogTable table = test_common_lib::TableFromData(std::move(data), std::move(manager));
+        const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
         // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
         CHECK_NOTHROW(table.FormattedValueAt(0, 1));
@@ -693,12 +645,11 @@ TEST_CASE("A table reads the clock per batch for a stream and once for a file", 
     (void)stream.AppendBatch(RowBatch{});
     CHECK(reads == 3);
 
-    const TestLogFile file("explicit_time_clock.json");
-    file.Write("{}\n");
+    const std::string fileText = "{}\n";
     LogTable fixed;
     fixed.SetTimeSettings({.sourceTime = {.clock = clock}});
     reads = 0;
-    fixed.AddSource(file.CreateFileLineSource());
+    fixed.AddSource(IndexedMemorySource(fileText));
     (void)fixed.AppendBatch(RowBatch{});
     (void)fixed.AppendBatch(RowBatch{});
     CHECK(reads == 1);

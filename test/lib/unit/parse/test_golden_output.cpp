@@ -10,6 +10,8 @@
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
+#include <test_common/temp_dir.hpp>
+
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
@@ -26,6 +28,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -60,13 +63,6 @@ std::string Repeat(int count, const std::function<std::string(int)> &block)
         text += block(i);
     }
     return text;
-}
-
-std::string ReadFile(const std::filesystem::path &path)
-{
-    std::ostringstream text;
-    text << std::ifstream(path, std::ios::binary).rdbuf();
-    return text.str();
 }
 
 /** The errors section of a dump, which is the text from its heading to the heading of the offsets. */
@@ -393,7 +389,9 @@ void AddFuzzCorpusCases(std::vector<GoldenCase> &cases)
         int index = 0;
         for (const auto &path : files)
         {
-            cases.emplace_back(std::format("fuzz_{}_{}", corpus.folder, index++), corpus.format, ReadFile(path));
+            cases.emplace_back(
+                std::format("fuzz_{}_{}", corpus.folder, index++), corpus.format, test_common::ReadFile(path)
+            );
         }
     }
 }
@@ -446,7 +444,7 @@ void CompareWithGolden(
     }
     INFO(description << " " << path.string());
     REQUIRE(std::filesystem::exists(path));
-    CHECK(WithoutCarriageReturns(ReadFile(path)) == actual);
+    CHECK(WithoutCarriageReturns(test_common::ReadFile(path)) == actual);
 }
 
 } // namespace
@@ -461,7 +459,7 @@ TEST_CASE("Parsers report the same output as the golden files through the file p
         {
             for (const unsigned threads : {1U, 2U, 8U})
             {
-                const std::string dump = test_support::DumpFileParse(
+                const std::string dump = loglib_test::DumpFileParse(
                     *testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes
                 );
                 CompareWithGolden(
@@ -484,7 +482,7 @@ TEST_CASE("Parsers report the same output as the golden files through the stream
         for (const std::size_t chunkBytes : {std::size_t{1}, std::size_t{7}, std::size_t{4096}})
         {
             const std::string dump =
-                test_support::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes);
+                loglib_test::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes);
             CompareWithGolden(
                 testCase.name,
                 "stream",
@@ -508,7 +506,7 @@ TEST_CASE(
         for (const std::size_t chunkBytes : {std::size_t{1}, std::size_t{7}, std::size_t{4096}})
         {
             streamErrors.push_back(ErrorsSection(
-                test_support::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes)
+                loglib_test::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes)
             ));
             // A parse without errors still has the heading, so an empty section means the helper found nothing.
             REQUIRE_FALSE(streamErrors.back().empty());
@@ -519,9 +517,7 @@ TEST_CASE(
             for (const unsigned threads : {1U, 2U, 8U})
             {
                 const std::string fileErrors = ErrorsSection(
-                    test_support::DumpFileParse(
-                        *testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes
-                    )
+                    loglib_test::DumpFileParse(*testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes)
                 );
                 INFO(testCase.name << " batch bytes " << batchBytes << " threads " << threads);
                 for (const std::string &expected : streamErrors)

@@ -22,14 +22,10 @@
 #include <sys/stat.h>
 #endif
 
+using namespace loglib_test;
+
 namespace
 {
-
-std::string ReadAll(const std::filesystem::path &path)
-{
-    std::ifstream stream(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-}
 
 } // namespace
 
@@ -89,7 +85,7 @@ TEST_CASE("ReplaceDestination replaces an existing destination and leaves no sib
         file.ReplaceDestination(destination);
     }
 
-    CHECK(ReadAll(destination) == "new content");
+    CHECK(test_common::ReadFile(destination) == "new content");
     CHECK_FALSE(HasTempSiblings(destination));
 }
 

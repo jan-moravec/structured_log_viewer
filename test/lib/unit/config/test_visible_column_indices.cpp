@@ -26,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::Column;
 using loglib::ColumnLayout;
 using loglib::ColumnType;
@@ -75,9 +77,9 @@ loglib::LogTable BuildSparseTable()
     auto *sourcePtr = stream.get();
 
     loglib::KeyIndex keys;
-    test_common::LogMap map;
-    map["a"] = std::string("x");
-    map["c"] = std::string("z");
+    test_common::Fields map;
+    map.emplace_back("a", std::string("x"));
+    map.emplace_back("c", std::string("z"));
     std::vector<loglib::LogLine> lines;
     lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, 1));
 
@@ -90,7 +92,7 @@ loglib::LogTable BuildSparseTable()
 
     ColumnLayout manager;
     manager.SetColumns(std::move(config).columns);
-    return test_common_lib::TableFromData(std::move(data), std::move(manager));
+    return loglib_test::TableFromData(std::move(data), std::move(manager));
 }
 
 std::string ExportFormatBytes(

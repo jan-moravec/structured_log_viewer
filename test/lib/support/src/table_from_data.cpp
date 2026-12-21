@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace test_common_lib
+namespace loglib_test
 {
 
 void AppendData(loglib::LogTable &table, loglib::LogData data)
@@ -67,4 +67,4 @@ loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout config
     return table;
 }
 
-} // namespace test_common_lib
+} // namespace loglib_test

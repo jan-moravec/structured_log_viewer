@@ -37,24 +37,13 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
 
 // Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
 // GetOrInsert so the test does not have to spell KeyIds explicitly.
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
 // Helper that snapshots a column → KeyId range from a given KeyIndex into a RowBatch::newKeys.
 RowBatch BuildRowBatch(
     KeyIndex &keys,
@@ -69,7 +58,7 @@ RowBatch BuildRowBatch(
     batch.lines.reserve(lines.size());
     for (const auto &fields : lines)
     {
-        batch.lines.push_back(MakeLine(keys, source, fields));
+        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
     }
     const size_t currentKeyCount = keys.Size();
     if (currentKeyCount > prevKeyCount)
@@ -123,9 +112,7 @@ TEST_CASE(
 {
     // Promotion happens at `ENUM_PROMOTION_MIN_ROWS = 2`; the dictionary
     // cap and length cap still bound false positives.
-    const MemoryLogFile testFile("enum_promote.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -181,9 +168,7 @@ TEST_CASE(
     // Regression: `RunEnumPassForAppendBatch` used to free the backing
     // `LogValue` before `Observe` ran, dangling non-SSO `OwnedString`
     // payloads. Long values reach the heap so ASan catches a regression.
-    const MemoryLogFile testFile("enum_promote_long_strings.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -233,9 +218,7 @@ TEST_CASE(
     // Non-level key (`category`) keeps the column Enumeration. A
     // `level`-named column would flip to Level here, which is not
     // what this test is exercising.
-    const MemoryLogFile testFile("enum_preconfigured.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -280,9 +263,7 @@ TEST_CASE(
     "[enum_encoding][log_table][append_batch][enum]"
 )
 {
-    const MemoryLogFile testFile("enum_demote.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -354,9 +335,7 @@ TEST_CASE(
 {
     // A loaded `Type::Any` is terminal and never re-promotes, even if
     // the data shape looks enum-like.
-    const MemoryLogFile testFile("enum_locked_any.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -390,9 +369,7 @@ TEST_CASE(
 {
     // Regression: a multi-key column killed via its alias used to
     // re-promote once the canonical key arrived in a later batch.
-    const MemoryLogFile testFile("enum_multi_key_kill_stable.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -447,9 +424,7 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encod
     // Non-level key (`category`) so `Reset` doesn't have to walk the
     // extra `Type::Level` transition; the contract under test is
     // "configured type survives `Reset`".
-    const MemoryLogFile testFile("enum_reset.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -499,9 +474,7 @@ TEST_CASE(
 {
     // A tracker overflow flips the column to `Type::String`; the type itself
     // blocks future re-promotion via `TakesPartInDetection`.
-    const MemoryLogFile testFile("enum_kill_once.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -549,9 +522,7 @@ TEST_CASE(
 {
     // Aliased keys share a dictionary; a row populating both ends up with
     // a single `DictRef` slot.
-    const MemoryLogFile testFile("enum_multi_key.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -572,7 +543,7 @@ TEST_CASE(
     batch.firstLineNumber = 1;
     batch.newKeys = {"level", "severity"};
     batch.lines.push_back(
-        MakeLine(keys, *sourcePtr, {{"level", std::string("info")}, {"severity", std::string("warn")}})
+        test_common::MakeLine({{"level", std::string("info")}, {"severity", std::string("warn")}}, keys, *sourcePtr)
     );
     AppendFixtureBatch(table, std::move(batch));
 
@@ -602,9 +573,7 @@ TEST_CASE(
 {
     // Appending data must refresh the enum-key snapshot so configured
     // enum columns survive the merge.
-    const MemoryLogFile testFile("enum_update.json");
-    testFile.Write("");
-    auto sourceA = testFile.OpenSource();
+    auto sourceA = MemorySource("");
     FileLineSource *sourceAPtr = sourceA.get();
 
     LogConfiguration cfg;
@@ -617,13 +586,13 @@ TEST_CASE(
 
     KeyIndex keysA;
     std::vector<LogLine> linesA;
-    linesA.push_back(MakeLine(keysA, *sourceAPtr, {{"level", std::string("info")}}));
-    linesA.push_back(MakeLine(keysA, *sourceAPtr, {{"level", std::string("warn")}}));
-    linesA.push_back(MakeLine(keysA, *sourceAPtr, {{"level", std::string("info")}}));
-    linesA.push_back(MakeLine(keysA, *sourceAPtr, {{"level", std::string("error")}}));
+    linesA.push_back(test_common::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
+    linesA.push_back(test_common::MakeLine({{"level", std::string("warn")}}, keysA, *sourceAPtr));
+    linesA.push_back(test_common::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
+    linesA.push_back(test_common::MakeLine({{"level", std::string("error")}}, keysA, *sourceAPtr));
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
-    test_common_lib::AppendData(table, std::move(dataA));
+    loglib_test::AppendData(table, std::move(dataA));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.RowCount() == 4);
@@ -643,9 +612,7 @@ TEST_CASE(
     "LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enum_encoding][log_table][enum][get_value]"
 )
 {
-    const MemoryLogFile testFile("enum_get_value.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -686,9 +653,7 @@ TEST_CASE(
     // Pin the column to `Type::Any` with `autoDetect = false` so the
     // auto-detector skips it; pre-promotion / post-demote slots stay
     // `OwnedString` for the filter's string-set fallback path.
-    const MemoryLogFile testFile("enum_get_value_owned.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -727,9 +692,7 @@ TEST_CASE(
     // Length-cap policy is percentile-based: a single overlong line in an
     // otherwise enum-shaped column stays under the 1% tolerance and the
     // column still promotes.
-    const MemoryLogFile testFile("enum_length_cap.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -750,7 +713,7 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", LogValue{value}}}));
+        batch.lines.push_back(test_common::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -774,9 +737,7 @@ TEST_CASE(
 {
     // Inverse of the previous test: 10% long values blow the 1% tolerance
     // once the 50-sample min is satisfied; column flips to `Type::String`.
-    const MemoryLogFile testFile("enum_length_cap_demote.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -796,7 +757,7 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", LogValue{value}}}));
+        batch.lines.push_back(test_common::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -816,9 +777,7 @@ TEST_CASE(
     // under the 50-sample min, so the column stays `Type::Enumeration`
     // even though 50% of slots are over-cap; long values stay as
     // `OwnedString` and never enter the dictionary.
-    const MemoryLogFile testFile("enum_length_cap_pinned.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -855,9 +814,7 @@ TEST_CASE(
     // accumulates across batches. Once the sample size is large enough
     // and the over-cap fraction breaks 1%, the column demotes to
     // `Type::String` (no more "pinned forever" escape hatch).
-    const MemoryLogFile testFile("enum_length_cap_pinned_demote.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -883,7 +840,7 @@ TEST_CASE(
     batch.newKeys = {"tag"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"tag", LogValue{value}}}));
+        batch.lines.push_back(test_common::MakeLine({{"tag", LogValue{value}}}, keys, *sourcePtr));
     }
     const auto appendResult9 = table.AppendBatch(std::move(batch));
 
@@ -903,9 +860,7 @@ TEST_CASE(
     // Regression: leading missing rows used to trip the no-string bail
     // and route the column to `Type::Any` permanently. `presenceCount`
     // now gates that bail and the candidate stays alive across batches.
-    const MemoryLogFile testFile("enum_sparse_stream.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -926,7 +881,9 @@ TEST_CASE(
     batch1.newKeys = {"unrelated", "feature"};
     for (size_t i = 0; i < 6; ++i)
     {
-        batch1.lines.push_back(MakeLine(keys, *sourcePtr, {{"unrelated", LogValue{static_cast<int64_t>(i)}}}));
+        batch1.lines.push_back(
+            test_common::MakeLine({{"unrelated", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
+        );
     }
     AppendFixtureBatch(table, std::move(batch1));
 
@@ -946,7 +903,7 @@ TEST_CASE(
     for (size_t i = 0; i < 4; ++i)
     {
         const char *value = (i % 2 == 0) ? "info" : "warn";
-        batch2.lines.push_back(MakeLine(keys, *sourcePtr, {{"feature", LogValue{std::string(value)}}}));
+        batch2.lines.push_back(test_common::MakeLine({{"feature", LogValue{std::string(value)}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch2));
 
@@ -971,9 +928,7 @@ TEST_CASE(
     // To opt out of auto-detection per-column, save the column with
     // `autoDetect = false`. The candidate-scan gate
     // (`TakesPartInDetection`) requires `Type::Any + autoDetect == true`.
-    const MemoryLogFile testFile("enum_loaded_any_opt_out.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -1014,9 +969,7 @@ TEST_CASE(
     // A user-pinned `Type::Enumeration` column still encodes as
     // `DictRef`. Non-level key (`category`) so the data doesn't flip
     // to `Type::Level` -- that path has its own tests.
-    const MemoryLogFile testFile("enum_user_pinned.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -1077,9 +1030,7 @@ TEST_CASE(
 {
     // The candidate scan counts `Int64`/`UInt64` tags so the no-string
     // bail flips int-only columns straight to `Type::Integer`.
-    const MemoryLogFile testFile("enum_no_string_int.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1097,9 +1048,7 @@ TEST_CASE(
     "[enum_encoding][log_table][append_batch][enum][routing][double]"
 )
 {
-    const MemoryLogFile testFile("enum_no_string_double.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1117,9 +1066,7 @@ TEST_CASE(
 )
 {
     // Mixed int + double observations route to `Type::Number`.
-    const MemoryLogFile testFile("enum_no_string_mixed.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1133,11 +1080,11 @@ TEST_CASE(
     {
         if (i % 2 == 0)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{int64_t{17}}}}));
+            batch.lines.push_back(test_common::MakeLine({{"value", LogValue{int64_t{17}}}}, keys, *sourcePtr));
         }
         else
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{2.5}}}));
+            batch.lines.push_back(test_common::MakeLine({{"value", LogValue{2.5}}}, keys, *sourcePtr));
         }
     }
     AppendFixtureBatch(table, std::move(batch));
@@ -1153,9 +1100,7 @@ TEST_CASE(
 {
     // Bool-only columns route through the dedicated `Type::Boolean`
     // branch instead of the historical `Type::Any` fallback.
-    const MemoryLogFile testFile("enum_no_string_bool.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1167,7 +1112,7 @@ TEST_CASE(
     batch.newKeys = {"flag"};
     for (size_t i = 0; i < 8; ++i)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"flag", LogValue{i % 2 == 0}}}));
+        batch.lines.push_back(test_common::MakeLine({{"flag", LogValue{i % 2 == 0}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1182,9 +1127,7 @@ TEST_CASE(
 {
     // Mixed bool + integer has no single specialised widget, so the
     // no-string bail falls through to `Type::Any`.
-    const MemoryLogFile testFile("enum_no_string_bool_mixed.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1198,11 +1141,13 @@ TEST_CASE(
     {
         if (i % 2 == 0)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"flag", LogValue{i % 4 == 0}}}));
+            batch.lines.push_back(test_common::MakeLine({{"flag", LogValue{i % 4 == 0}}}, keys, *sourcePtr));
         }
         else
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"flag", LogValue{static_cast<int64_t>(i)}}}));
+            batch.lines.push_back(
+                test_common::MakeLine({{"flag", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
+            );
         }
     }
     AppendFixtureBatch(table, std::move(batch));
@@ -1236,9 +1181,7 @@ TEST_CASE(
 {
     // High-cardinality columns route to `Type::String` via the
     // dict-cap kill in `ColumnEvidence::Observe` (cap = 64).
-    const MemoryLogFile testFile("enum_cardinality_bail.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
@@ -1248,11 +1191,11 @@ TEST_CASE(
     lines.reserve(600);
     for (size_t i = 0; i < 600; ++i)
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"id", std::string("id-" + std::to_string(i))}}));
+        lines.push_back(test_common::MakeLine({{"id", std::string("id-" + std::to_string(i))}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
     REQUIRE(table.RowCount() == 600);
     REQUIRE(table.ColumnCount() == 1);
@@ -1264,20 +1207,18 @@ TEST_CASE(
     "[enum_encoding][log_table][finalize][enum]"
 )
 {
-    const MemoryLogFile testFile("enum_finalize_distinct.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
     for (const char *value : {"a1", "a2", "a3"})
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"id", std::string(value)}}));
+        lines.push_back(test_common::MakeLine({{"id", std::string(value)}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
     // A stream promotes a column after two rows, but FinishTypeDetection demotes an enumeration whose values never
     // repeat, so these three distinct values end as plain text.
@@ -1289,20 +1230,18 @@ TEST_CASE(
     "[enum_encoding][log_table][finalize][enum]"
 )
 {
-    const MemoryLogFile testFile("enum_finalize_levels.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
     for (const char *value : {"info", "warn", "error"})
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string(value)}}));
+        lines.push_back(test_common::MakeLine({{"level", std::string(value)}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("level"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("level"));
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
 }
@@ -1314,20 +1253,18 @@ TEST_CASE(
 {
     // A file with only 4 rows. `FinishTypeDetection` applies the
     // permissive end-of-parse rule, so the column is an enumeration.
-    const MemoryLogFile testFile("enum_finalize_small.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("alpha")}}));
-    lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("beta")}}));
-    lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("alpha")}}));
-    lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("beta")}}));
+    lines.push_back(test_common::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(test_common::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
+    lines.push_back(test_common::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(test_common::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 4);
     REQUIRE(table.ColumnCount() == 1);
@@ -1349,17 +1286,15 @@ TEST_CASE(
     // The permissive rule needs `rowsObserved >= 2`; a 1-row file
     // leaves the column at `Type::Any + autoDetect = true` so a later
     // re-load can decide.
-    const MemoryLogFile testFile("enum_finalize_one_row.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("alpha")}}));
+    lines.push_back(test_common::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 1);
     REQUIRE(table.ColumnCount() == 1);
@@ -1370,9 +1305,7 @@ TEST_CASE(
 
 TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encoding][log_table][enum][threshold]")
 {
-    const MemoryLogFile testFile("enum_static_threshold.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
@@ -1380,11 +1313,13 @@ TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encod
     lines.reserve(100);
     for (size_t i = 0; i < 100; ++i)
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}));
+        lines.push_back(
+            test_common::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
+        );
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 100);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -1399,9 +1334,7 @@ TEST_CASE(
     // 30-row file where most slots are over-cap-length stays stuck
     // at `Enumeration`. `FinishTypeDetection` rechecks the ratio
     // without the floor and demotes at end-of-parse.
-    const MemoryLogFile testFile("enum_finalize_small_demote.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1417,7 +1350,7 @@ TEST_CASE(
         // Mostly over the 64-byte cap; one short value keeps the
         // candidate scan flipping to `Enumeration` after a few rows.
         const std::string value = (i == 1) ? "short" : longValue;
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"message", LogValue{value}}}));
+        batch.lines.push_back(test_common::MakeLine({{"message", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1443,9 +1376,7 @@ TEST_CASE(
 {
     // Counterpart to the demote test: a 30-row file with short,
     // genuinely-enum values must keep the streaming promotion.
-    const MemoryLogFile testFile("enum_finalize_small_keep.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
@@ -1457,7 +1388,9 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (size_t i = 0; i < 30; ++i)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}));
+        batch.lines.push_back(
+            test_common::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
+        );
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1479,9 +1412,7 @@ TEST_CASE(
     // User pinned the column to `Enumeration`; finalize-time
     // demote must respect that. Only the dictionary cap and the
     // per-batch `ShouldDemote` (firing >=50 samples) override a pin.
-    const MemoryLogFile testFile("enum_finalize_pinned_keep.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
@@ -1507,7 +1438,7 @@ TEST_CASE(
     // must not demote a user-pinned one.
     for (size_t i = 0; i < 30; ++i)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"tag", LogValue{longValue}}}));
+        batch.lines.push_back(test_common::MakeLine({{"tag", LogValue{longValue}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1536,9 +1467,7 @@ TEST_CASE(
     // would promote -- before the fix that meant the column
     // permanently stayed at `Type::Any` because batch-2 started
     // with a fresh, empty tracker keyed on the new header.
-    const MemoryLogFile testFile("enum_rename_header.json");
-    testFile.Write("");
-    auto source = testFile.OpenSource();
+    auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;

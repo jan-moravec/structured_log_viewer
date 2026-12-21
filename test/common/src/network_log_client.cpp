@@ -30,9 +30,7 @@ public:
     void Close();
 
 private:
-    /// Single point of byte-level write so plain and TLS share the
-    /// error-handling path. Used by both `Send` (with newline-fixup)
-    /// and `SendRaw` (verbatim).
+    /** The single place that writes bytes, so plain and TLS connections share the error handling. */
     void WriteAll(const char *data, size_t size);
 
     asio::io_context mIoContext;
@@ -115,7 +113,7 @@ TcpLogClientImpl::TcpLogClientImpl(const std::string &host, uint16_t port, std::
 
         // Choose the SNI value carefully: RFC 6066 forbids sending an
         // IP literal as SNI, and OpenSSL >= 3 actively rejects it.
-        // When the caller did not pin an explicit SNI and `host`
+        // When the caller did not pin an explicit SNI and host
         // happens to be an IPv4 / IPv6 literal, omit the extension
         // altogether -- TLS still works (handshake just doesn't carry
         // SNI). Caller-supplied SNI is always passed through unchanged
@@ -132,7 +130,7 @@ TcpLogClientImpl::TcpLogClientImpl(const std::string &host, uint16_t port, std::
             asio::ip::make_address(host, parseEc);
             if (parseEc)
             {
-                // `host` is not a valid IPv4 / IPv6 literal -> treat it
+                // host is not a valid IPv4 / IPv6 literal -> treat it
                 // as a hostname and use it for SNI.
                 sni = host;
             }
@@ -283,7 +281,7 @@ size_t UdpLogClientImpl::Send(std::string_view line)
     const bool needsNewline = line.empty() || line.back() != '\n';
 
     // Build a single datagram so the network sees one packet per
-    // call. Two `send_to`s would split the record across packets.
+    // call. Two send_tos would split the record across packets.
     std::vector<char> buf;
     buf.reserve(line.size() + (needsNewline ? 1 : 0));
     buf.insert(buf.end(), line.begin(), line.end());
@@ -296,7 +294,7 @@ size_t UdpLogClientImpl::Send(std::string_view line)
     const size_t sent = mSocket.send_to(asio::buffer(buf.data(), buf.size()), mPeer, 0, ec);
     if (ec)
     {
-        // Windows reports `connection_refused` on UDP if a previous
+        // Windows reports connection_refused on UDP if a previous
         // datagram triggered an ICMP unreachable; the kernel caches
         // it and surfaces it to the *next* send. Swallow that
         // specific transient -- we have no peer state to clean up.
@@ -321,7 +319,7 @@ namespace test_common
 {
 
 TcpLogClient::TcpLogClient(const std::string &host, uint16_t port, std::optional<TlsOptions> tls)
-    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDelete): Asio `win_thread` false positive under MSVC headers.
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDelete): Asio win_thread false positive under MSVC headers.
     : mImpl(std::make_unique<internal::TcpLogClientImpl>(host, port, std::move(tls)))
 {
 }

@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <memory>
 
-namespace bench
+namespace loglib_test
 {
 
 /**
@@ -67,7 +67,7 @@ struct RowMemory
  */
 struct GeneratedJsonTable
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::unique_ptr<loglib::LoadResult> loaded;
 };
 
@@ -77,4 +77,4 @@ struct GeneratedJsonTable
  */
 [[nodiscard]] GeneratedJsonTable LoadGeneratedJsonTable(std::size_t rows, const std::string &fileName);
 
-} // namespace bench
+} // namespace loglib_test

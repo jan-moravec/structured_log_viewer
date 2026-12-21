@@ -1,25 +1,19 @@
 #include <loglib_test/parse_only.hpp>
 
-#include "loglib/core/internal/path_encoding.hpp"
-#include "loglib/parse/format_detection.hpp"
 #include "loglib/parse/parse.hpp"
 #include "loglib/parse/parser_options.hpp"
-
-#include <fmt/format.h>
 
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace loglib
-{
+using namespace loglib;
 
-namespace internal
+namespace loglib_test
 {
 
 BufferingSink::BufferingSink(std::unique_ptr<FileLineSource> source)
@@ -98,25 +92,6 @@ std::vector<ParseError> BufferingSink::TakeErrors()
     return std::move(mErrors);
 }
 
-} // namespace internal
-
-// MSVC's <filesystem> casts a combined bitmask back to __std_fs_stats_flags (for example _Follow_symlinks | _File_size
-// = 9), and clang's analyzer flags the resulting value as out-of-range. False positive originating in stdlib.
-// NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
-ParseResult ParseFile(const loglib::FormatSpec &format, const std::filesystem::path &file)
-{
-    if (!std::filesystem::exists(file))
-    {
-        throw std::runtime_error(fmt::format("File '{}' does not exist.", internal::PathToUtf8(file)));
-    }
-    if (std::filesystem::file_size(file) == 0)
-    {
-        throw std::runtime_error(fmt::format("File '{}' is empty.", internal::PathToUtf8(file)));
-    }
-
-    return ParseSource(format, std::make_unique<FileLineSource>(file));
-}
-
 ParseResult ParseSource(
     const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> fileSource, const ParserOptions &options
 )
@@ -124,32 +99,19 @@ ParseResult ParseSource(
     // The sink owns the FileLineSource for the duration of the parse. TakeData moves it into the LogData, so the
     // back-pointers of the rows stay valid.
     FileLineSource *sourceRaw = fileSource.get();
-    internal::BufferingSink sink(std::move(fileSource));
+    BufferingSink sink(std::move(fileSource));
 
-    ParseFile(*sourceRaw, format, sink, options);
+    loglib::ParseFile(*sourceRaw, format, sink, options);
 
     LogData data = sink.TakeData();
     std::vector<ParseError> errors = sink.TakeErrors();
     return ParseResult{.data = std::move(data), .errors = std::move(errors)};
 }
 
-ParseResult ParseFile(const std::filesystem::path &file)
+ParseResult ParsePath(const loglib::FormatSpec &format, const std::filesystem::path &path)
 {
-    const std::string head = ReadProbeHead(file, PROBE_BYTES_BUDGET);
-    if (head.empty())
-    {
-        throw std::runtime_error(fmt::format("Input file '{}' could not be parsed.", internal::PathToUtf8(file)));
-    }
-
-    const std::optional<FormatSpec> detected = DetectFormat(head);
-    if (!detected)
-    {
-        throw std::runtime_error(fmt::format("Input file '{}' could not be parsed.", internal::PathToUtf8(file)));
-    }
-
-    return ParseFile(*detected, file);
+    return ParseSource(format, std::make_unique<FileLineSource>(path));
 }
-// NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
 
 std::vector<std::string> SortedKeys(const KeyIndex &keys)
 {
@@ -168,4 +130,4 @@ std::vector<std::string> SortedKeys(const LogData &data)
     return SortedKeys(data.Keys());
 }
 
-} // namespace loglib
+} // namespace loglib_test

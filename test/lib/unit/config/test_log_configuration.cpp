@@ -30,6 +30,8 @@
 #include <windows.h>
 #endif
 
+using namespace loglib_test;
+
 using namespace loglib;
 
 namespace
@@ -47,12 +49,6 @@ namespace
     FilterExpression expression;
     expression.node = std::move(node);
     return expression;
-}
-
-[[nodiscard]] std::string ReadAll(const std::string &path)
-{
-    std::ifstream stream(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
 /** A configuration that sets every part: columns of each kind, a full view and a source. */
@@ -156,10 +152,11 @@ constexpr std::string_view MINIMAL = R"({"version":1,"columns":[]})";
 TEST_CASE("A full configuration round-trips through a file", "[log_configuration]")
 {
     const LogConfiguration original = MakeFullConfiguration();
-    const TestLogConfiguration file("test_log_configuration_full.json");
-    SaveConfiguration(original, file.GetFilePath(), SaveScope::Full);
+    const test_common::TempDir fileDir("log_configuration");
+    const std::filesystem::path filePath = fileDir.Path() / "test_log_configuration_full.json";
+    SaveConfiguration(original, filePath, SaveScope::Full);
 
-    const LogConfiguration loaded = LoadConfiguration(file.GetFilePath());
+    const LogConfiguration loaded = LoadConfiguration(filePath);
     CheckSameColumns(loaded.columns, original.columns);
     CHECK(loaded.view.expression == original.view.expression);
     CHECK(loaded.view.sort.columnKeys == original.view.sort.columnKeys);
@@ -173,17 +170,23 @@ TEST_CASE("A full configuration round-trips through a file", "[log_configuration
 
 TEST_CASE("Saving a loaded configuration again gives the same bytes", "[log_configuration]")
 {
-    const TestLogConfiguration first("test_log_configuration_first.json");
-    const TestLogConfiguration second("test_log_configuration_second.json");
-    SaveConfiguration(MakeFullConfiguration(), first.GetFilePath(), SaveScope::Full);
-    SaveConfiguration(LoadConfiguration(first.GetFilePath()), second.GetFilePath(), SaveScope::Full);
-    CHECK(ReadAll(first.GetFilePath()) == ReadAll(second.GetFilePath()));
+    const test_common::TempDir firstDir("log_configuration");
+    const std::filesystem::path firstPath = firstDir.Path() / "test_log_configuration_first.json";
+    const test_common::TempDir secondDir("log_configuration");
+    const std::filesystem::path secondPath = secondDir.Path() / "test_log_configuration_second.json";
+    SaveConfiguration(MakeFullConfiguration(), firstPath, SaveScope::Full);
+    SaveConfiguration(LoadConfiguration(firstPath), secondPath, SaveScope::Full);
+    CHECK(test_common::ReadFile(firstPath) == test_common::ReadFile(secondPath));
 
-    const TestLogConfiguration columnsFirst("test_log_configuration_columns_first.json");
-    const TestLogConfiguration columnsSecond("test_log_configuration_columns_second.json");
-    SaveConfiguration(MakeFullConfiguration(), columnsFirst.GetFilePath(), SaveScope::Columns);
-    SaveConfiguration(LoadConfiguration(columnsFirst.GetFilePath()), columnsSecond.GetFilePath(), SaveScope::Columns);
-    CHECK(ReadAll(columnsFirst.GetFilePath()) == ReadAll(columnsSecond.GetFilePath()));
+    const test_common::TempDir columnsFirstDir("log_configuration");
+
+    const std::filesystem::path columnsFirstPath = columnsFirstDir.Path() / "test_log_configuration_columns_first.json";
+    const test_common::TempDir columnsSecondDir("log_configuration");
+    const std::filesystem::path columnsSecondPath =
+        columnsSecondDir.Path() / "test_log_configuration_columns_second.json";
+    SaveConfiguration(MakeFullConfiguration(), columnsFirstPath, SaveScope::Columns);
+    SaveConfiguration(LoadConfiguration(columnsFirstPath), columnsSecondPath, SaveScope::Columns);
+    CHECK(test_common::ReadFile(columnsFirstPath) == test_common::ReadFile(columnsSecondPath));
 }
 
 TEST_CASE("Every configuration fixture loads, saves and loads again to equal values", "[log_configuration]")
@@ -214,10 +217,11 @@ TEST_CASE("Every configuration fixture loads, saves and loads again to equal val
 
 TEST_CASE("A Columns save writes the columns and nothing else", "[log_configuration][save_scope]")
 {
-    const TestLogConfiguration file("test_log_configuration_scope.json");
-    SaveConfiguration(MakeFullConfiguration(), file.GetFilePath(), SaveScope::Columns);
+    const test_common::TempDir fileDir("log_configuration");
+    const std::filesystem::path filePath = fileDir.Path() / "test_log_configuration_scope.json";
+    SaveConfiguration(MakeFullConfiguration(), filePath, SaveScope::Columns);
 
-    const std::string raw = ReadAll(file.GetFilePath());
+    const std::string raw = test_common::ReadFile(filePath);
     CHECK(raw.contains("\"version\""));
     CHECK(raw.contains("\"columns\""));
     CHECK_FALSE(raw.contains("\"view\""));
@@ -225,7 +229,7 @@ TEST_CASE("A Columns save writes the columns and nothing else", "[log_configurat
     CHECK_FALSE(raw.contains("\"highlightRules\""));
     CHECK_FALSE(raw.contains("\"source\""));
 
-    const LogConfiguration loaded = LoadConfiguration(file.GetFilePath());
+    const LogConfiguration loaded = LoadConfiguration(filePath);
     CHECK(loaded.columns.size() == 4);
     CHECK(AcceptsEverything(loaded.view.expression));
     CHECK(loaded.view.sort.columnKeys.empty());
@@ -486,20 +490,22 @@ TEST_CASE("A missing file is an IoError and an empty file a FormatError", "[log_
 {
     CHECK_THROWS_AS(LoadConfiguration("non_existent_file.json"), IoError);
 
-    const TestLogConfiguration empty("test_log_configuration_empty.json");
-    CHECK_THROWS_AS(LoadConfiguration(empty.GetFilePath()), FormatError);
+    const test_common::TempDir emptyDir("log_configuration");
+    const std::filesystem::path emptyPath = emptyDir.Write("test_log_configuration_empty.json", "");
+    CHECK_THROWS_AS(LoadConfiguration(emptyPath), FormatError);
 }
 
 TEST_CASE("A file error names the file", "[log_configuration]")
 {
-    const TestLogConfiguration file("test_log_configuration_named.json");
+    const test_common::TempDir fileDir("log_configuration");
+    const std::filesystem::path filePath = fileDir.Path() / "test_log_configuration_named.json";
     {
-        std::ofstream stream(file.GetFilePath());
+        std::ofstream stream(filePath);
         stream << R"({"version":1,"columns":[],"nope":true})";
     }
     try
     {
-        static_cast<void>(LoadConfiguration(file.GetFilePath()));
+        static_cast<void>(LoadConfiguration(filePath));
         FAIL("the file was accepted");
     }
     catch (const FormatError &error)

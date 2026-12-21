@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::DecompressedFile;
 using loglib::LoadFile;
 using loglib::LoadResult;
@@ -44,12 +46,14 @@ namespace bench
 namespace
 {
 
-// 250'000 lines, about 43 MiB of JSONL. Large enough for the multi-threaded xz decoder to see several blocks, small
-// enough that the slowest codec (bzip2) stays within the time budget of a benchmark.
+/**
+ * 250'000 lines, about 43 MiB of JSONL. Large enough for the multi-threaded xz decoder to see several blocks, small
+ * enough that the slowest codec (bzip2) stays within the time budget of a benchmark.
+ */
 constexpr std::size_t BENCH_LINE_COUNT = 250'000;
 constexpr std::size_t IO_CHUNK = 256 * 1024;
 
-// The fixture writers throw instead of asserting: the benchmark executable has no test session.
+/** The fixture writers throw instead of asserting: the benchmark executable has no test session. */
 void Check(bool ok)
 {
     if (!ok)
@@ -59,7 +63,7 @@ void Check(bool ok)
 }
 
 /**
- * Delete @p path (best-effort) when the RAII guard goes out of scope.
+ * Delete path (best-effort) when the RAII guard goes out of scope.
  */
 class FileScrubGuard
 {
@@ -212,12 +216,14 @@ void CompressToXz(const std::filesystem::path &input, const std::filesystem::pat
     ::lzma_end(&strm);
 }
 
-// Multi-block .xz fixture (equivalent to xz -T <N>).
-// lzma_stream_encoder_mt emits per-block headers with populated
-// compressed-size fields -- both preconditions for the MT decoder.
-// The single-block CompressToXz fixture is invisible to the MT
-// decoder (it falls back to ST), so this variant is what actually
-// exercises the MT decoder path.
+/**
+ * Multi-block .xz fixture (equivalent to xz -T <N>).
+ * lzma_stream_encoder_mt emits per-block headers with populated
+ * compressed-size fields -- both preconditions for the MT decoder.
+ * The single-block CompressToXz fixture is invisible to the MT
+ * decoder (it falls back to ST), so this variant is what actually
+ * exercises the MT decoder path.
+ */
 void CompressToXzMt(const std::filesystem::path &input, const std::filesystem::path &output)
 {
     std::ifstream in(input, std::ios::binary);
@@ -315,33 +321,32 @@ void CompressToZstd(const std::filesystem::path &input, const std::filesystem::p
 
 using CompressFn = void (*)(const std::filesystem::path &, const std::filesystem::path &);
 
-// The plain JSONL file, written on first use and kept for the other benchmarks of this file.
+/** The plain JSONL file, written on first use and kept for the other benchmarks of this file. */
 struct PlainFixture
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::size_t bytes = 0;
 };
 
 std::unique_ptr<PlainFixture> MakePlainFixture()
 {
     auto fixture = std::make_unique<PlainFixture>();
-    fixture->file = std::make_unique<TestStructuredLogFile>(
+    fixture->file = std::make_unique<GeneratedLogFile>(
+        "decompression_fixture.jsonl",
         StreamedRecords{
             .count = BENCH_LINE_COUNT,
             .seed = LARGE_FIXTURE_SEED,
             .timestamps = DeterministicBenchmarkTimestamps(),
         },
-        test_common::JsonLines(),
-        test_common::RecordSchema{},
-        BenchScratchPath(".jsonl")
+        test_common::JsonLines()
     );
-    fixture->bytes = std::filesystem::file_size(fixture->file->GetFilePath());
+    fixture->bytes = std::filesystem::file_size(fixture->file->Path());
     return fixture;
 }
 
 using SharedPlain = std::shared_ptr<LazyInput<PlainFixture>>;
 
-// One compressed copy of the plain file, removed when the benchmark is done.
+/** One compressed copy of the plain file, removed when the benchmark is done. */
 struct CodecFixture
 {
     SharedPlain plain;
@@ -372,7 +377,7 @@ void RegisterCodec(
             const PlainFixture &source = plain->Get();
             fixture->compressed = BenchScratchPath(suffix);
             fixture->scrub = std::make_unique<FileScrubGuard>(fixture->compressed);
-            compress(source.file->GetFilePath(), fixture->compressed);
+            compress(source.file->Path(), fixture->compressed);
             fixture->compressedBytes = std::filesystem::file_size(fixture->compressed);
             return fixture;
         },
@@ -384,7 +389,7 @@ void RegisterCodec(
                 {
                     return std::size_t{0};
                 }
-                return ParseFile(format, file.EffectivePath()).data.Lines().size();
+                return ParsePath(format, file.EffectivePath()).data.Lines().size();
             };
             std::size_t lines = first ? runOnce() : BENCH_LINE_COUNT;
             for (const auto _ : state)
@@ -419,11 +424,10 @@ void RegisterDecompressionBenchmarks()
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
             const loglib::FormatSpec format = JsonSpec();
-            std::size_t lines =
-                first ? ParseFile(format, fixture.file->GetFilePath()).data.Lines().size() : BENCH_LINE_COUNT;
+            std::size_t lines = first ? ParsePath(format, fixture.file->Path()).data.Lines().size() : BENCH_LINE_COUNT;
             for (const auto _ : state)
             {
-                lines = ParseFile(format, fixture.file->GetFilePath()).data.Lines().size();
+                lines = ParsePath(format, fixture.file->Path()).data.Lines().size();
             }
             if (lines != BENCH_LINE_COUNT)
             {
@@ -442,10 +446,10 @@ void RegisterDecompressionBenchmarks()
         [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
         [](PlainRun &run, benchmark::State &state, bool first) {
             const PlainFixture &fixture = run.plain->Get();
-            std::size_t rows = first ? LoadFile(fixture.file->GetFilePath()).table.RowCount() : BENCH_LINE_COUNT;
+            std::size_t rows = first ? LoadFile(fixture.file->Path()).table.RowCount() : BENCH_LINE_COUNT;
             for (const auto _ : state)
             {
-                const LoadResult loaded = LoadFile(fixture.file->GetFilePath());
+                const LoadResult loaded = LoadFile(fixture.file->Path());
                 rows = loaded.table.RowCount();
             }
             if (rows != BENCH_LINE_COUNT)

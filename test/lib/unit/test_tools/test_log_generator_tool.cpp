@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+using namespace loglib_test;
+
 namespace
 {
 
@@ -60,12 +62,6 @@ std::int64_t LineNumberOf(const std::string &jsonLine)
 void WriteFile(const std::filesystem::path &path, const std::string &contents)
 {
     std::ofstream(path, std::ios::binary) << contents;
-}
-
-std::string ReadFile(const std::filesystem::path &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 } // namespace
@@ -218,15 +214,15 @@ TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_to
         WriteFile(backup(2), "oldest");
         log_generator::RotateFile(path, log_generator::RollStrategy::Rename, 2);
         CHECK_FALSE(std::filesystem::exists(path));
-        CHECK(ReadFile(backup(1)) == "current");
-        CHECK(ReadFile(backup(2)) == "older");
+        CHECK(test_common::ReadFile(backup(1)) == "current");
+        CHECK(test_common::ReadFile(backup(2)) == "older");
     }
     SECTION("copytruncate keeps the file for the caller to truncate")
     {
         WriteFile(path, "current");
         log_generator::RotateFile(path, log_generator::RollStrategy::CopyTruncate, 3);
-        CHECK(ReadFile(path) == "current");
-        CHECK(ReadFile(backup(1)) == "current");
+        CHECK(test_common::ReadFile(path) == "current");
+        CHECK(test_common::ReadFile(backup(1)) == "current");
     }
     SECTION("rename without backups deletes the file")
     {

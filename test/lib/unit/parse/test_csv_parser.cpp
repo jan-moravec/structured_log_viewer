@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/table_fixture.hpp>
 
 #include <loglib/config/log_configuration.hpp>
@@ -9,6 +10,7 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/internal/format_parsers.hpp>
 #include <loglib/parse/parse.hpp>
@@ -32,6 +34,8 @@
 #include <variant>
 #include <vector>
 
+using namespace loglib_test;
+
 TEST_CASE("CSV format: validate non-existent file", "[csv_parser]")
 {
     CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead("non_existent_file.csv")));
@@ -39,74 +43,55 @@ TEST_CASE("CSV format: validate non-existent file", "[csv_parser]")
 
 TEST_CASE("CSV format: validate empty file", "[csv_parser]")
 {
-    const TestLogFile file;
-    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "");
+    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("CSV format: validate header-only file", "[csv_parser]")
 {
     // False-positive guard: requires a second non-blank line.
-    const TestLogFile file;
-    file.Write("a,b,c\n");
-    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "a,b,c\n");
+    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("CSV format: validate JSON-shaped first line", "[csv_parser]")
 {
     // No commas -> rejected, so JSON wins the auto-detect race.
-    const TestLogFile file;
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "test_file.json",
         R"({"key": "value"})"
         "\n"
         R"({"key": "value2"})"
         "\n"
     );
-    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("CSV format: validate logfmt-shaped first line", "[csv_parser]")
 {
     // No commas -> rejected, so logfmt wins the auto-detect race.
-    const TestLogFile file;
-    file.Write("level=info msg=hello\nlevel=warn msg=world\n");
-    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath =
+        fileDir.Write("test_file.json", "level=info msg=hello\nlevel=warn msg=world\n");
+    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("Validate well-formed CSV", "[csv_parser]")
 {
-    const TestLogFile file;
-    file.Write("level,message\ninfo,hello\n");
-    CHECK(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "level,message\ninfo,hello\n");
+    CHECK(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
 
 TEST_CASE("CSV format: validate file with mismatched cell count", "[csv_parser]")
 {
-    const TestLogFile file;
-    file.Write("level,message,extra\ninfo,hello\n");
-    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "level,message,extra\ninfo,hello\n");
+    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 }
-
-namespace
-{
-// Forwards batches into a `LogTable`, mirroring the GUI sink path.
-// Exercises column creation via `RowBatch::newKeys` (which the
-// value-only `BufferingSink` from `ParseFile` does not).
-struct TableSink : loglib::ParseSink
-{
-    loglib::LogTable *table = nullptr;
-    loglib::KeyIndex &Keys() override
-    {
-        return table->Keys();
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        AppendFixtureBatch(*table, std::move(batch));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
-};
-} // namespace
 
 TEST_CASE("Static parse builds LogTable columns from the CSV header", "[csv_parser]")
 {
@@ -115,20 +100,17 @@ TEST_CASE("Static parse builds LogTable columns from the CSV header", "[csv_pars
     // hand-off no `newKeys` reach the table and rows show no columns.
     //
     // Note: build the `FileLineSource` directly from the path.
-    // `MemoryLogFile::CreateFileLineSource()` pre-scans the
-    // file's line offsets; the static pipeline also writes its own,
+    // IndexedMemorySource records the line offsets up front; the static pipeline also writes its own,
     // which trips `FileLineSource::AppendLineOffsets`'s strict-monotonic
     // debug assert.
-    const MemoryLogFile file("static_columns.csv");
-    file.Write("level,message\ninfo,hello\nerror,boom\n");
+    const std::string fileText = "level,message\ninfo,hello\nerror,boom\n";
 
     loglib::LogTable table;
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     loglib::FileLineSource *sourceRaw = source.get();
     table.AddSource(std::move(source));
 
-    TableSink sink;
-    sink.table = &table;
+    loglib::TableSink sink(table);
     ParseFile(*sourceRaw, CsvSpec(), sink, loglib::ParserOptions{});
 
     CHECK(table.RowCount() == 2);
@@ -139,7 +121,7 @@ TEST_CASE("Parse minimal CSV", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("level,message\ninfo,hello\nerror,boom\n"));
+    auto result = loglib_test::ParseSource(format, MemorySource("level,message\ninfo,hello\nerror,boom\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
@@ -165,7 +147,7 @@ TEST_CASE("CSV format: parse typed bare cells", "[csv_parser]")
     // Mirrors logfmt: bool / int / uint / double classify; quoted cells stay strings.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "i,u,d,b,f,n,q\n"
@@ -194,7 +176,7 @@ TEST_CASE("CSV format: quoted cell with embedded comma / quote / newline", "[csv
     // Embedded newlines (multi-line cells) are unsupported in v1.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "label,text\n"
@@ -218,7 +200,7 @@ TEST_CASE("CSV format: unterminated quoted cell surfaces as error", "[csv_parser
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "a,b\n"
@@ -237,7 +219,7 @@ TEST_CASE("CSV format: ragged row with extra cells surfaces as error", "[csv_par
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "a,b\n"
@@ -257,7 +239,7 @@ TEST_CASE("CSV format: empty cells are omitted, missing trailing cells materiali
     // key; both lookups yield monostate.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(
+    auto result = loglib_test::ParseSource(
         format,
         MemorySource(
             "a,b,c\n"
@@ -284,11 +266,11 @@ TEST_CASE("CSV format: empty cells are omitted, missing trailing cells materiali
 TEST_CASE("CSV format: UTF-8 BOM on the header is stripped", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
-    const TestLogFile file;
-    file.Write("\xEF\xBB\xBFlevel,message\ninfo,hello\n");
-    REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "\xEF\xBB\xBFlevel,message\ninfo,hello\n");
+    REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 
-    auto result = loglib::ParseFile(format, file.GetFilePath());
+    auto result = ParsePath(format, filePath);
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
@@ -301,7 +283,7 @@ TEST_CASE("CSV format: CRLF line endings work", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("a,b\r\n1,2\r\n3,4\r\n"));
+    auto result = loglib_test::ParseSource(format, MemorySource("a,b\r\n1,2\r\n3,4\r\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b")) == 2u);
@@ -312,7 +294,7 @@ TEST_CASE("CSV format: last data line lacks trailing newline", "[csv_parser]")
 {
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("a,b\n1,2\n3,4"));
+    auto result = loglib_test::ParseSource(format, MemorySource("a,b\n1,2\n3,4"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "a")) == 3u);
@@ -325,7 +307,7 @@ TEST_CASE("CSV format: LineSource::RawLine alignment skips the header", "[csv_pa
     // bytes even though the header was swallowed; header is line 0.
     const loglib::FormatSpec format = CsvSpec();
 
-    auto result = loglib::ParseSource(format, MemorySource("a,b,c\n10,20,30\n40,50,60\n"));
+    auto result = loglib_test::ParseSource(format, MemorySource("a,b,c\n10,20,30\n40,50,60\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
@@ -338,11 +320,11 @@ TEST_CASE("CSV format: LineSource::RawLine alignment skips the header", "[csv_pa
     CHECK(line1.Source()->RawLine(line1.LineId()) == std::string{"40,50,60"});
 }
 
-TEST_CASE("CSV format: parse file via FactoryParser auto-detect", "[csv_parser]")
+TEST_CASE("CSV format: parse a file on disk", "[csv_parser]")
 {
-    const TestLogFile file;
-    file.Write("level,message\ninfo,hello\n");
-    auto result = loglib::ParseFile(file.GetFilePath());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", "level,message\ninfo,hello\n");
+    auto result = ParsePath(CsvSpec(), filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
@@ -377,12 +359,12 @@ TEST_CASE(
     const std::string headerLine = writer.writeHeader(schema);
     const std::string dataLine = writer.writeLine(record);
 
-    const TestLogFile file;
-    file.Write(headerLine + "\n" + dataLine + "\n");
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("test_file.json", headerLine + "\n" + dataLine + "\n");
 
     const loglib::FormatSpec format = CsvSpec();
-    REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
-    const ParseResult result = ParseFile(format, file.GetFilePath());
+    REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
+    const ParseResult result = ParsePath(format, filePath);
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
@@ -424,17 +406,17 @@ TEST_CASE("test_common::Csv() round-trips the generator's record shape end-to-en
     REQUIRE(records.front().is_object());
     const auto schema = test_common::DeriveSchemaFromRecord(records.front());
 
-    const MemoryStructuredLog fixture(std::move(records), test_common::Csv(schema), schema);
+    const std::string fixtureText = SerializeRecords(records, test_common::Csv(schema), schema);
 
     const loglib::FormatSpec format = CsvSpec();
     // The record keeps its timestamp as text, so the column is configured as text.
     ParserOptions options;
     options.columns.push_back(Column{.header = "timestamp", .keys = {"timestamp"}, .type = ColumnType::String});
-    const ParseResult result = ParseSource(format, fixture.OpenSource(), options);
+    const ParseResult result = ParseSource(format, MemorySource(fixtureText), options);
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == LINE_COUNT);
 
-    const auto &fixtureRecords = fixture.Records();
+    const auto &fixtureRecords = records;
     REQUIRE(fixtureRecords.size() == LINE_COUNT);
     for (std::size_t i = 0; i < LINE_COUNT; ++i)
     {
@@ -461,8 +443,7 @@ TEST_CASE("CSV format: static parse skips the header even when leading blanks pu
     // recording the header's byte offset and skipping that exact
     // offset in the decoder.
     //
-    // See the static-columns test for why we bypass
-    // `MemoryLogFile::CreateFileLineSource()`.
+    // See the static-columns test for why we bypass IndexedMemorySource.
     using namespace loglib;
 
     std::string content;
@@ -472,16 +453,14 @@ TEST_CASE("CSV format: static parse skips the header even when leading blanks pu
     }
     content += "level,message\ninfo,hello\nerror,boom\n";
 
-    const MemoryLogFile file("header_in_late_batch.csv");
-    file.Write(content);
+    const std::string fileText = content;
 
     loglib::LogTable table;
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourceRaw = source.get();
     table.AddSource(std::move(source));
 
-    TableSink sink;
-    sink.table = &table;
+    loglib::TableSink sink(table);
 
     ParserOptions options;
     options.threads = 1;
@@ -499,15 +478,16 @@ TEST_CASE("Malformed CSV header surfaces a single error and zero data rows", "[c
     // with a single `Invalid CSV header.`.
     using namespace loglib;
 
-    const TestLogFile file("malformed_header.csv");
+    const test_common::TempDir fileDir("file");
     // Unterminated quote (`"name` never closes); the CSV check rejects it,
     // so we drive the parser directly.
-    file.Write("\"name,value\ninfo,hello\nerror,boom\n");
+    const std::filesystem::path filePath =
+        fileDir.Write("malformed_header.csv", "\"name,value\ninfo,hello\nerror,boom\n");
 
     const loglib::FormatSpec format = CsvSpec();
-    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    CHECK_FALSE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 
-    const ParseResult result = ParseFile(format, file.GetFilePath());
+    const ParseResult result = ParsePath(format, filePath);
     CHECK(result.data.Lines().empty());
     REQUIRE(result.errors.size() == 1);
     CHECK(loglib::FormatParseError(result.errors[0]).contains("Invalid CSV header"));
@@ -516,26 +496,6 @@ TEST_CASE("Malformed CSV header surfaces a single error and zero data rows", "[c
 
 namespace
 {
-
-struct StreamCollector final : loglib::ParseSink
-{
-    loglib::KeyIndex keys;
-    std::vector<loglib::RowBatch> batches;
-    bool finished = false;
-
-    loglib::KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-        finished = true;
-    }
-};
 
 } // namespace
 
@@ -547,18 +507,12 @@ TEST_CASE("A stream with a malformed CSV header gives one error, no rows and no 
     // next line.
     InMemoryBytesProducer producer("\"name,value\n1,2\n3,4\n");
     StreamLineSource source(std::filesystem::path("memory.log"));
-    StreamCollector sink;
+    CollectingSink sink;
     ParseStream(producer, source, CsvSpec(), sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    std::size_t rows = 0;
-    std::vector<ParseError> errors;
-    for (const RowBatch &batch : sink.batches)
-    {
-        rows += batch.lines.size();
-        errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
-    }
-    CHECK(rows == 0);
+    REQUIRE(sink.finishedCalls == 1);
+    const std::vector<ParseError> errors = sink.Errors();
+    CHECK(sink.RowCount() == 0);
     REQUIRE(errors.size() == 1);
     CHECK(errors[0].message == "Invalid CSV header.");
     CHECK(errors[0].firstLine == 1);
@@ -599,13 +553,13 @@ TEST_CASE("Duplicate CSV column names are silently renamed", "[csv_parser]")
     // addressable.
     using namespace loglib;
 
-    const TestLogFile file("duplicate_headers.csv");
-    file.Write("id,name,id\n1,foo,2\n3,bar,4\n");
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write("duplicate_headers.csv", "id,name,id\n1,foo,2\n3,bar,4\n");
 
     const loglib::FormatSpec format = CsvSpec();
-    REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(file.GetFilePath())));
+    REQUIRE(loglib::internal::LooksLikeCsv(loglib::ReadProbeHead(filePath)));
 
-    const ParseResult result = ParseFile(format, file.GetFilePath());
+    const ParseResult result = ParsePath(format, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 

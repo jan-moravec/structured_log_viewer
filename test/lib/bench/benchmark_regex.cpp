@@ -33,6 +33,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace bench
 {
@@ -42,8 +43,10 @@ namespace
 
 constexpr std::size_t REGEX_BENCH_LINES = 1'000'000;
 
-// Streams a fixture produced by @p factory through the shipped template called @p templateName. The pattern is copied
-// into a local string so the parser closure outlives every run.
+/**
+ * Streams a fixture that the factory produces through the shipped template of the given name. The pattern is copied
+ * into a local string so the parser closure outlives every run.
+ */
 StreamingFixture MakeTemplateFixture(
     std::string_view templateName, test_common::LogFormat (*factory)(), const std::string &fileName
 )
@@ -56,15 +59,14 @@ StreamingFixture MakeTemplateFixture(
     const RegexSettings settings = tmpl->regex;
     const ContinuationMode continuation = tmpl->continuation;
     return StreamingFixture{
-        .logFile = std::make_unique<TestStructuredLogFile>(
+        .logFile = std::make_unique<GeneratedLogFile>(
+            fileName,
             StreamedRecords{
                 .count = REGEX_BENCH_LINES,
                 .seed = LARGE_FIXTURE_SEED,
                 .timestamps = DeterministicBenchmarkTimestamps(),
             },
-            factory(),
-            test_common::RecordSchema{},
-            fileName
+            factory()
         ),
         .parser = [settings, continuation](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
             ParseFile(source, RegexSpec(settings, continuation), sink, options);
@@ -170,7 +172,7 @@ constexpr const char PYTHON_TRACEBACK_PATTERN[] =
     R"(^(?<level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL): (?<message>.*)$)";
 constexpr const char PYTHON_TRACEBACK_ANCHOR[] = R"(^(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL): )";
 
-// Holds the Python-traceback template that one fixture parses with.
+/** Holds the Python-traceback template that one fixture parses with. */
 class TracebackTemplateHolder
 {
 public:
@@ -207,15 +209,14 @@ StreamingFixture MakePythonTracebackFixture(
     const auto guard = std::make_shared<TracebackTemplateHolder>(name, headerAnchor);
     const RegexTemplate &extra = guard->Template();
     return StreamingFixture{
-        .logFile = std::make_unique<TestStructuredLogFile>(
+        .logFile = std::make_unique<GeneratedLogFile>(
+            fileName,
             StreamedRecords{
                 .count = REGEX_BENCH_LINES,
                 .seed = LARGE_FIXTURE_SEED,
                 .timestamps = DeterministicBenchmarkTimestamps(),
             },
-            PythonTracebackFormat(/*everyN=*/10),
-            test_common::RecordSchema{},
-            fileName
+            PythonTracebackFormat(/*everyN=*/10)
         ),
         .parser = [guard, &extra](
                       FileLineSource &source, ParseSink &sink, const ParserOptions &options
@@ -224,7 +225,7 @@ StreamingFixture MakePythonTracebackFixture(
     };
 }
 
-// A 16 KiB sample of Apache combined lines, as detection reads it from a file head.
+/** A 16 KiB sample of Apache combined lines, as detection reads it from a file head. */
 std::string DetectionSample()
 {
     constexpr std::string_view LINE =
@@ -270,15 +271,14 @@ void RegisterRegexBenchmarks()
     // The Apache combined rows through LoadFile with no configuration, and through the stream flow with every column
     // declared up front.
     RegisterLoadFile("LoadFile on 1'000'000 Apache/nginx Combined entries", [] {
-        return std::make_unique<TestStructuredLogFile>(
+        return std::make_unique<GeneratedLogFile>(
+            "bench_regex_apache_combined_load.log",
             StreamedRecords{
                 .count = REGEX_BENCH_LINES,
                 .seed = LARGE_FIXTURE_SEED,
                 .timestamps = DeterministicBenchmarkTimestamps(),
             },
-            test_common::ApacheCombinedFormat(),
-            test_common::RecordSchema{},
-            "bench_regex_apache_combined_load.log"
+            test_common::ApacheCombinedFormat()
         );
     });
     RegisterStreaming(
@@ -324,15 +324,14 @@ void RegisterRegexBenchmarks()
         const std::string pattern{tmpl->regex.pattern};
         const std::string headerAnchor{tmpl->regex.headerAnchor};
         return StreamingFixture{
-            .logFile = std::make_unique<TestStructuredLogFile>(
+            .logFile = std::make_unique<GeneratedLogFile>(
+                "bench_regex_java_multiline.log",
                 StreamedRecords{
                     .count = REGEX_BENCH_LINES,
                     .seed = LARGE_FIXTURE_SEED,
                     .timestamps = DeterministicBenchmarkTimestamps(),
                 },
-                MultilineIndentedFormat(test_common::JavaLogFormat(), /*everyN=*/10),
-                test_common::RecordSchema{},
-                "bench_regex_java_multiline.log"
+                MultilineIndentedFormat(test_common::JavaLogFormat(), /*everyN=*/10)
             ),
             .parser = [pattern, headerAnchor](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
                 ParseFile(

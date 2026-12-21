@@ -29,6 +29,8 @@
 #include <stdexcept>
 #include <string>
 
+using namespace loglib_test;
+
 namespace bench
 {
 
@@ -41,7 +43,7 @@ namespace
  */
 struct MemoryInput
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
     std::unique_ptr<loglib::LoadResult> loaded;
     std::unique_ptr<loglib::LogTable> streamed;
 
@@ -51,28 +53,27 @@ struct MemoryInput
     }
 };
 
-std::unique_ptr<TestStructuredLogFile> MakeFile(
+std::unique_ptr<GeneratedLogFile> MakeFile(
     std::size_t rows, const test_common::LogFormat &format, const std::string &name
 )
 {
-    return std::make_unique<TestStructuredLogFile>(
+    return std::make_unique<GeneratedLogFile>(
+        name,
         StreamedRecords{
             .count = rows,
             .seed = LARGE_FIXTURE_SEED,
             .timestamps = DeterministicBenchmarkTimestamps(),
         },
-        format,
-        test_common::RecordSchema{},
-        name
+        format
     );
 }
 
-std::unique_ptr<MemoryInput> LoadFileInput(std::unique_ptr<TestStructuredLogFile> file, std::size_t rows)
+std::unique_ptr<MemoryInput> LoadFileInput(std::unique_ptr<GeneratedLogFile> file, std::size_t rows)
 {
     auto input = std::make_unique<MemoryInput>();
     input->file = std::move(file);
     InitializeTimezoneData();
-    input->loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(input->file->GetFilePath()));
+    input->loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(input->file->Path()));
     if (!input->loaded->errors.empty() || input->loaded->table.RowCount() != rows)
     {
         throw std::runtime_error("the generated file did not load");
@@ -80,12 +81,12 @@ std::unique_ptr<MemoryInput> LoadFileInput(std::unique_ptr<TestStructuredLogFile
     return input;
 }
 
-// The JSON bytes of a file, fed to a stream source through the parser the way a live tail does.
+/** The JSON bytes of a file, fed to a stream source through the parser the way a live tail does. */
 std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string &name)
 {
     auto input = std::make_unique<MemoryInput>();
     input->file = MakeFile(rows, test_common::JsonLines(), name);
-    std::ifstream in(input->file->GetFilePath(), std::ios::binary);
+    std::ifstream in(input->file->Path(), std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     input->streamed = std::make_unique<loglib::LogTable>();
     auto producer = std::make_unique<InMemoryBytesProducer>(std::move(bytes));
@@ -102,7 +103,7 @@ std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string
     return input;
 }
 
-// The load happens once, outside the timed part. The timed part is the walk that adds up the memory of the rows.
+/** The load happens once, outside the timed part. The timed part is the walk that adds up the memory of the rows. */
 void RegisterMemoryOf(
     const std::string &name, std::function<std::unique_ptr<MemoryInput>()> make, std::size_t rows, const Tier &tier
 )
@@ -138,7 +139,7 @@ void RegisterMemoryOf(
 
 struct TeardownInput
 {
-    std::unique_ptr<TestStructuredLogFile> file;
+    std::unique_ptr<GeneratedLogFile> file;
 };
 
 } // namespace
@@ -199,7 +200,7 @@ void RegisterMemoryBenchmarks()
         [](TeardownInput &input, benchmark::State &state, bool /*first*/) {
             for (const auto _ : state)
             {
-                auto loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(input.file->GetFilePath()));
+                auto loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(input.file->Path()));
                 if (loaded->table.RowCount() != FULL_TIER.rows)
                 {
                     Fail(state, "the table has the wrong number of rows");

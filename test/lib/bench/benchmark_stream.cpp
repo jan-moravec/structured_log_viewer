@@ -36,6 +36,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib_test;
+
 using loglib::KeyIndex;
 using loglib::ParserOptions;
 using loglib::ParseSink;
@@ -185,12 +187,14 @@ double Percentile(std::vector<double> sorted, double pct)
     return sorted[std::min(idx, sorted.size() - 1)];
 }
 
-// One run: the producer writes LINE_COUNT lines at a steady rate well below saturation while the parser drains in real
-// time. Returns the per-line write-to-row deltas in milliseconds, empty when the run failed. The full GUI latency is
-// verified separately by the offscreen Qt smoke test in test/app/src/main_window_test.cpp.
-//
-// 100 lines at 10 ms give the worker plenty of poll-tick cycles to coalesce several lines per batch, so the
-// measurement stresses the coalesce window and not only the syscall round-trip, and a run takes about a second.
+/**
+ * One run: the producer writes LINE_COUNT lines at a steady rate well below saturation while the parser drains in real
+ * time. Returns the per-line write-to-row deltas in milliseconds, empty when the run failed. The full GUI latency is
+ * verified separately by the offscreen Qt smoke test in test/app/src/main_window_test.cpp.
+ *
+ * 100 lines at 10 ms give the worker plenty of poll-tick cycles to coalesce several lines per batch, so the
+ * measurement stresses the coalesce window and not only the syscall round-trip, and a run takes about a second.
+ */
 std::vector<double> RunLatencyOnce()
 {
     constexpr int LINE_COUNT = 100;

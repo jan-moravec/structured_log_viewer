@@ -26,6 +26,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -45,7 +46,7 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     lines.reserve(values.size());
     for (std::size_t i = 0; i < values.size(); ++i)
     {
-        lines.push_back(test_common::MakeLine(test_common::LogMap{{"v", values[i]}}, keys, *source, i + 1));
+        lines.push_back(test_common::MakeLine(test_common::Fields{{"v", values[i]}}, keys, *source, i + 1));
     }
     LogData data(std::move(stream), std::move(lines), std::move(keys));
 
@@ -61,7 +62,7 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     );
     ColumnLayout manager;
     manager.SetColumns(std::move(configuration).columns);
-    return test_common_lib::TableFromData(std::move(data), std::move(manager));
+    return loglib_test::TableFromData(std::move(data), std::move(manager));
 }
 
 /** @brief Checks that every cell reads as fmt writes the value with the print format. */

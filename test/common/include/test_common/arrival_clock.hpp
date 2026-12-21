@@ -1,3 +1,12 @@
+/**
+ * @brief A virtual clock that stamps generated log lines with realistic arrival times.
+ *
+ * The log generator and the benchmarks need lines that arrive like real traffic: in bursts and with a day and night
+ * cycle. ArrivalClock produces those times without waiting, so hours of log can be made instantly. The output depends
+ * only on the options and on the random generator passed in, so a fixed seed gives the same times every run.
+ *
+ * This is a test helper. It is not part of the library.
+ */
 #pragma once
 
 #include <chrono>
@@ -6,49 +15,47 @@
 namespace test_common
 {
 
-/** @brief Shape of the average arrival rate over a day. */
+/** @brief The shape of the average arrival rate over a day. */
 enum class TrafficProfile
 {
-    /** Constant rate. */
+    /** @brief A constant rate. */
     Flat,
-    /** Sinusoidal day/night cycle, peaking at 14:00 UTC and bottoming out at 02:00 UTC. */
+    /** @brief A sinusoidal day and night cycle that peaks at 14:00 UTC and bottoms out at 02:00 UTC. */
     Daily,
 };
 
-/** @brief Tunables for `ArrivalClock`. */
+/** @brief The settings of an ArrivalClock. */
 struct ArrivalClockOptions
 {
-    /** First virtual instant. `Next()` returns times strictly after it. */
+    /** @brief The first virtual instant. Next returns times strictly after it. */
     std::chrono::system_clock::time_point start;
-    /** Average lines per second; for `Daily` this is the mean over a full day. */
+    /** @brief The average lines per second. For the daily profile this is the mean over a full day. */
     double linesPerSecond = 20.0;
+    /** @brief How the rate changes over a day. */
     TrafficProfile profile = TrafficProfile::Daily;
-    /** Whether short high-rate bursts occur at random. */
+    /** @brief Whether short high-rate bursts occur at random. */
     bool bursts = false;
 };
 
 /**
- * @brief Virtual clock that stamps log lines with realistic arrival times.
+ * @brief A virtual clock that stamps log lines with realistic arrival times.
  *
- * Gaps between lines are exponentially distributed (a Poisson process) whose
- * rate follows the configured `TrafficProfile` and, when enabled, short
- * bursts. No real time passes, so hours of log can be produced instantly.
- * The output is fully determined by the options and the supplied RNG.
+ * The gaps between lines are exponentially distributed, like a Poisson process. The rate follows the traffic profile
+ * and, when enabled, short bursts. No real time passes.
  */
 class ArrivalClock
 {
 public:
-    /** @brief Creates a clock positioned at `options.start`. */
+    /** @brief Creates a clock positioned at the start time of the options. */
     explicit ArrivalClock(const ArrivalClockOptions &options);
 
     /**
      * @brief Advances to the next arrival and returns its virtual time.
-     *
-     * @param rng Random source for the gap and burst scheduling.
+     * @param rng The random source for the gap and the burst scheduling.
      */
     std::chrono::system_clock::time_point Next(std::mt19937 &rng);
 
-    /** @brief Returns whether the most recent `Next()` fell inside a burst. */
+    /** @brief True when the most recent call to Next fell inside a burst. */
     bool InBurst() const noexcept
     {
         return mInBurst;

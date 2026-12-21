@@ -16,6 +16,7 @@
 #include <string>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[time_zone_context][errors]")
 {

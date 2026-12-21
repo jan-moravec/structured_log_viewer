@@ -23,12 +23,15 @@
 namespace test_common
 {
 
-/** A row as a map from key name to value. */
-using LogMap = std::unordered_map<std::string, loglib::LogValue>;
+/** @brief The fields of a row by key name, in any order. */
+using Fields = std::vector<std::pair<std::string, loglib::LogValue>>;
 
-/** Builds a row from a map, adding unknown keys to keys. The row does not keep keys. */
+/** @brief All fields of a row by key name, for lookups. */
+using ValueMap = std::unordered_map<std::string, loglib::LogValue>;
+
+/** @brief Builds a row from fields, adding unknown keys to keys. The row does not keep keys. */
 [[nodiscard]] inline loglib::LogLine MakeLine(
-    const LogMap &values, loglib::KeyIndex &keys, loglib::LineSource &source, size_t lineId
+    const Fields &values, loglib::KeyIndex &keys, loglib::LineSource &source, size_t lineId = 0
 )
 {
     std::vector<std::pair<loglib::KeyId, loglib::LogValue>> sorted;
@@ -41,7 +44,7 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
     return {std::move(sorted), source, lineId};
 }
 
-/** The value of a field by key name, or std::monostate if the key is unknown or the row has no such field. */
+/** @brief The value of a field by key name, or std::monostate if the key is unknown or the row has no such field. */
 [[nodiscard]] inline loglib::LogValue ValueByName(
     const loglib::LogLine &line, const loglib::KeyIndex &keys, std::string_view key
 )
@@ -58,7 +61,7 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
     return line.Value(id);
 }
 
-/** All fields of the row as key id and value pairs, sorted by key id. */
+/** @brief All fields of the row as key id and value pairs, sorted by key id. */
 [[nodiscard]] inline std::vector<std::pair<loglib::KeyId, loglib::LogValue>> IndexedValues(const loglib::LogLine &line)
 {
     std::vector<std::pair<loglib::KeyId, loglib::LogValue>> result;
@@ -70,7 +73,7 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
     return result;
 }
 
-/** The names of the fields of the row, sorted by key id. */
+/** @brief The names of the fields of the row, sorted by key id. */
 [[nodiscard]] inline std::vector<std::string> KeyNames(const loglib::LogLine &line, const loglib::KeyIndex &keys)
 {
     std::vector<std::string> names;
@@ -81,10 +84,10 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
     return names;
 }
 
-/** All fields of the row by key name. */
-[[nodiscard]] inline LogMap ToMap(const loglib::LogLine &line, const loglib::KeyIndex &keys)
+/** @brief All fields of the row by key name. */
+[[nodiscard]] inline ValueMap ToMap(const loglib::LogLine &line, const loglib::KeyIndex &keys)
 {
-    LogMap map;
+    ValueMap map;
     for (auto &[id, value] : IndexedValues(line))
     {
         map.emplace(std::string(keys.KeyOf(id)), std::move(value));

@@ -1,8 +1,18 @@
+/**
+ * @brief A scratch directory that a test owns, and a helper to read a file back.
+ *
+ * Many tests need a real file on disk. TempDir makes a directory with a unique name under the system temp folder,
+ * so tests that run in parallel do not collide, and removes it when the test ends. ReadFile reads a file back for
+ * a comparison. Both are header-only, so every test target gets the same behavior.
+ *
+ * This is a test helper. It is not part of the library.
+ */
 #pragma once
 
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -11,16 +21,16 @@
 namespace test_common
 {
 
-/// RAII scratch directory rooted under `std::filesystem::temp_directory_path()`.
-/// Each instance owns a uniquely-suffixed subdirectory so parallel
-/// `ctest -j` runs (or concurrent test binaries) don't collide.
-/// Removes the directory (and everything in it) on destruction on
-/// a best-effort basis; a failed cleanup only leaks a temp dir.
-///
-/// Header-only so test targets share identical fixture behaviour.
+/**
+ * @brief A scratch directory under the system temp directory, removed when the object goes away.
+ *
+ * Each instance owns a subdirectory with a unique suffix, so parallel test runs do not collide. The removal is best
+ * effort. A failed cleanup leaves a temp directory behind and nothing else.
+ */
 class TempDir
 {
 public:
+    /** @brief Creates the directory. The label becomes part of its name, which helps when one is left behind. */
     explicit TempDir(std::string_view label = "tmp")
     {
         auto base = std::filesystem::temp_directory_path();
@@ -48,19 +58,18 @@ public:
     TempDir(TempDir &&) = delete;
     TempDir &operator=(TempDir &&) = delete;
 
-    /// Path to the scratch directory itself. Callers can compose
-    /// their own file names with `Path() / "sub.log"` when they
-    /// need finer control than `Write`.
+    /** @brief The scratch directory. Build a file name in it with the slash operator when Write is too coarse. */
     [[nodiscard]] const std::filesystem::path &Path() const noexcept
     {
         return mPath;
     }
 
-    /// Write @p contents to @p name inside the scratch directory
-    /// (binary mode; no line-ending translation). Returns the
-    /// absolute path to the created file. Throws
-    /// `std::runtime_error` on open / write failure so tests
-    /// surface the reason instead of racing an empty file.
+    /**
+     * @brief Writes the contents to a file of the given name in the directory and returns its path.
+     *
+     * The file is written in binary mode, so line endings are not translated. Throws std::runtime_error when the file
+     * cannot be opened or written, so a test shows the reason instead of reading an empty file.
+     */
     [[nodiscard]] std::filesystem::path Write(const std::string &name, std::string_view contents) const
     {
         const auto path = mPath / name;
@@ -80,5 +89,16 @@ public:
 private:
     std::filesystem::path mPath;
 };
+
+/** @brief Reads a whole file in binary mode. Throws std::runtime_error when it cannot be opened. */
+[[nodiscard]] inline std::string ReadFile(const std::filesystem::path &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open())
+    {
+        throw std::runtime_error("ReadFile: could not open " + path.string());
+    }
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
 
 } // namespace test_common

@@ -19,10 +19,7 @@
 #include <vector>
 
 using namespace loglib;
-using test_support::LoadFileViaPath;
-using test_support::PathLoad;
-using test_support::TimePath;
-using test_support::TimePathName;
+using namespace loglib_test;
 
 namespace
 {
@@ -244,8 +241,7 @@ void RequireTimeColumns(const PathLoad &load, const std::vector<std::string> &ti
 
 void RequireEveryPathAgrees(const InputCase &input)
 {
-    const TestLogFile file("time_conversion_paths.log");
-    file.Write(input.bytes);
+    const std::string fileText = input.bytes;
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -253,7 +249,7 @@ void RequireEveryPathAgrees(const InputCase &input)
         {
             INFO(input.name << ", threads " << threads << ", batch bytes " << batchBytes);
             const PathLoad reference = LoadFileViaPath(
-                TimePath::NoFeedback, *input.format, file.CreateFileLineSource(), threads, batchBytes, input.timeKeys
+                TimePath::NoFeedback, *input.format, IndexedMemorySource(fileText), threads, batchBytes, input.timeKeys
             );
             REQUIRE(reference.table->RowCount() > 0);
             RequireTimeColumns(reference, input.timeKeys);
@@ -261,7 +257,7 @@ void RequireEveryPathAgrees(const InputCase &input)
             {
                 INFO("path " << TimePathName(path));
                 const PathLoad other = LoadFileViaPath(
-                    path, *input.format, file.CreateFileLineSource(), threads, batchBytes, input.timeKeys
+                    path, *input.format, IndexedMemorySource(fileText), threads, batchBytes, input.timeKeys
                 );
                 RequireSameTable(reference, other);
             }

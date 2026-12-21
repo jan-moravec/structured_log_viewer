@@ -1,3 +1,12 @@
+/**
+ * @brief Small blocking TCP and UDP clients that send log lines to a server.
+ *
+ * The tests of the network producers and the log generator tool need to send lines to a listening port. These clients
+ * connect or create a socket in the constructor and send one line per call. They are single-threaded and block, which
+ * is what a test wants. TcpLogClient can use TLS.
+ *
+ * This is a test helper. It is not part of the library.
+ */
 #pragma once
 
 #include <chrono>
@@ -18,41 +27,43 @@ class TcpLogClientImpl;
 class UdpLogClientImpl;
 } // namespace internal
 
-/// Synchronous TCP client used by both the network-producer unit
-/// tests and the `log_generator` manual driver. Connects on
-/// construction and sends one log line per `Send` call.
-///
-/// The implementation owns its own `asio::io_context` (run on the
-/// caller's thread for `Send`) so the helper is single-threaded and
-/// blocking, which is what tests want.
+/**
+ * @brief A blocking TCP client that connects when it is constructed and sends one log line per call.
+ *
+ * The implementation owns an asio io_context that runs on the calling thread during a send.
+ */
 class TcpLogClient
 {
 public:
+    /** @brief The TLS settings of a connection. */
     struct TlsOptions
     {
-        /// Optional CA bundle used to verify the server certificate.
-        /// Empty path means the system trust store is used; a self-
-        /// signed dev cert needs a dedicated bundle here (or
-        /// `insecureSkipVerify`).
+        /**
+         * @brief A CA bundle to verify the server certificate with.
+         *
+         * An empty path means the system trust store. A self-signed certificate needs a bundle here or
+         * insecureSkipVerify.
+         */
         std::filesystem::path caBundle;
 
-        /// Skip server certificate validation entirely. Tests with
-        /// self-signed certs use this; production code never should.
+        /** @brief Skips the check of the server certificate. For tests with self-signed certificates only. */
         bool insecureSkipVerify = false;
 
-        /// Client cert + key for mutual TLS. Both empty disables
-        /// client-cert auth.
+        /** @brief The client certificate for mutual TLS. Leave both certificate and key empty to send none. */
         std::filesystem::path clientCert;
+        /** @brief The private key that goes with the client certificate. */
         std::filesystem::path clientKey;
 
-        /// SNI hostname to send during the handshake. Defaults to
-        /// the connection host when empty.
+        /** @brief The server name to send in the handshake. Empty means the host of the connection. */
         std::string serverNameIndication;
     };
 
-    /// Connect (and TLS-handshake when @p tls is non-nullopt). Throws
-    /// `std::runtime_error` on connect / handshake failure.
-    /// `tls` non-nullopt in a build without `LOGLIB_HAS_TLS` throws.
+    /**
+     * @brief Connects to the host, and runs the TLS handshake when tls is set.
+     *
+     * Throws std::runtime_error when the connection or the handshake fails, and when tls is set in a build without TLS
+     * support.
+     */
     TcpLogClient(const std::string &host, uint16_t port, std::optional<TlsOptions> tls = std::nullopt);
 
     ~TcpLogClient();
@@ -62,32 +73,34 @@ public:
     TcpLogClient(TcpLogClient &&) noexcept;
     TcpLogClient &operator=(TcpLogClient &&) noexcept;
 
-    /// Send @p line. A trailing `\n` is appended if the line does not
-    /// already end with one. Throws on write failure.
+    /** @brief Sends the line, with a newline added if it does not end in one. Throws when the write fails. */
     void Send(std::string_view line);
 
-    /// Send @p bytes verbatim. No newline is appended. Used by tests
-    /// that want to demonstrate line-fragment interleave and by
-    /// adversarial drivers that craft byte patterns the framer must
-    /// tolerate.
+    /**
+     * @brief Sends the bytes as they are, without adding a newline.
+     *
+     * Tests use it to split a line across writes, and to send byte patterns that the line framing must tolerate.
+     */
     void SendRaw(std::string_view bytes);
 
-    /// Cleanly shut down the connection. Idempotent; the destructor
-    /// also calls this.
+    /** @brief Shuts the connection down cleanly. Safe to call twice. The destructor calls it. */
     void Close();
 
 private:
     std::unique_ptr<internal::TcpLogClientImpl> mImpl;
 };
 
-/// Synchronous UDP client. Each `Send` emits exactly one datagram
-/// to the configured peer; `\n` is appended if missing so the
-/// matching `UdpServerProducer` framing is preserved.
+/**
+ * @brief A blocking UDP client. Each send is exactly one datagram.
+ *
+ * A newline is added to a line that lacks one, so the framing of the matching UDP server producer is kept.
+ */
 class UdpLogClient
 {
 public:
-    /// Resolve @p host and create an unconnected UDP socket. Throws
-    /// `std::runtime_error` if @p host cannot be resolved.
+    /**
+     * @brief Resolves the host and creates an unconnected UDP socket. Throws std::runtime_error if the host is unknown.
+     */
     UdpLogClient(const std::string &host, uint16_t port);
 
     ~UdpLogClient();
@@ -97,13 +110,15 @@ public:
     UdpLogClient(UdpLogClient &&) noexcept;
     UdpLogClient &operator=(UdpLogClient &&) noexcept;
 
-    /// Send one datagram. Returns the number of bytes sent (= line
-    /// length, possibly + 1 for the appended `\n`). Throws on
-    /// permanent send failure; transient ICMP-derived errors on
-    /// Windows are swallowed.
+    /**
+     * @brief Sends the line as one datagram and returns the number of bytes sent, the line length plus one if a
+     * newline was added.
+     *
+     * Throws when the send fails for good. Short-lived errors that Windows reports from ICMP are ignored.
+     */
     size_t Send(std::string_view line);
 
-    /// Closes the socket. Idempotent.
+    /** @brief Closes the socket. Safe to call twice. */
     void Close();
 
 private:

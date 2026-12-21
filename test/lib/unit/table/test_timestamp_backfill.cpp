@@ -20,6 +20,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace loglib::internal;
 
 namespace
@@ -53,18 +54,17 @@ void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
 
 TEST_CASE("Converting time columns keeps the values that do not parse", "[timestamp_backfill]")
 {
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value2")}}, testKeys, *sourcePtr, 1)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value2")}}, testKeys, *sourcePtr, 1)
     );
-    testLines.push_back(test_common::MakeLine(test_common::LogMap{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 2));
+    testLines.push_back(test_common::MakeLine(test_common::Fields{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 2));
 
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -90,26 +90,25 @@ TEST_CASE("Converting time columns keeps the values that do not parse", "[timest
 
 TEST_CASE("Converting time columns accepts different formats", "[timestamp_backfill]")
 {
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"key", std::string("2025-04-25T12:34:56+00:00")}}, testKeys, *sourcePtr, 0
+            test_common::Fields{{"key", std::string("2025-04-25T12:34:56+00:00")}}, testKeys, *sourcePtr, 0
         )
     );
     testLines.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"key", std::string("2025-04-25 12:34:56+00:00")}}, testKeys, *sourcePtr, 1
+            test_common::Fields{{"key", std::string("2025-04-25 12:34:56+00:00")}}, testKeys, *sourcePtr, 1
         )
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key", std::string("2025-04-25T12:34:56")}}, testKeys, *sourcePtr, 2)
+        test_common::MakeLine(test_common::Fields{{"key", std::string("2025-04-25T12:34:56")}}, testKeys, *sourcePtr, 2)
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key", std::string("2025-04-25 12:34:56")}}, testKeys, *sourcePtr, 3)
+        test_common::MakeLine(test_common::Fields{{"key", std::string("2025-04-25 12:34:56")}}, testKeys, *sourcePtr, 3)
     );
 
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));

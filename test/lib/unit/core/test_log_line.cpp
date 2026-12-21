@@ -17,10 +17,11 @@
 #include <memory>
 
 using namespace loglib;
+using namespace loglib_test;
 
 TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]")
 {
-    const test_common::LogMap map{
+    const test_common::Fields map{
         {"key1", std::string("value1")},
         {"key2", static_cast<uint64_t>(42)},
         {"key3", static_cast<int64_t>(-12)},
@@ -30,9 +31,9 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
         {"key7", TimeStamp{std::chrono::microseconds{1'714'298'402'123'456}}},
     };
 
-    const TestLogFile testLogFile;
-    testLogFile.Write("abcd\nefgh\n");
-    auto source = testLogFile.CreateFileLineSource();
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path testLogFilePath = testLogFileDir.Write("test_file.json", "abcd\nefgh\n");
+    auto source = IndexedFileSource(testLogFilePath);
 
     KeyIndex keys;
     const LogLine line = test_common::MakeLine(map, keys, *source, 1);
@@ -50,10 +51,8 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     );
 
     REQUIRE(line.Source() != nullptr);
-    // `TestLogFile` resolves the fixture under a per-process scratch dir, so
-    // compare against the fixture's own resolved path rather than the bare
-    // filename literal.
-    CHECK(line.Source()->Path() == testLogFile.GetFilePath());
+    // The fixture lives in a temporary folder, so compare against its own path.
+    CHECK(line.Source()->Path() == testLogFilePath);
     CHECK(line.LineId() == 1);
     CHECK(line.Source()->RawLine(line.LineId()) == "efgh");
 
@@ -67,7 +66,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     CHECK(std::ranges::find(resultKeys, "key6") != resultKeys.end());
     CHECK(std::ranges::find(resultKeys, "key7") != resultKeys.end());
 
-    const test_common::LogMap resultMap = test_common::ToMap(line, keys);
+    const test_common::ValueMap resultMap = test_common::ToMap(line, keys);
 
     REQUIRE(resultMap.size() == map.size());
 
@@ -96,10 +95,9 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
 
 TEST_CASE("KeyNames and ToMap are empty for an empty LogLine", "[log_line]")
 {
-    const test_common::LogMap emptyMap;
+    const test_common::Fields emptyMap;
 
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
 
     KeyIndex keys;
     const LogLine emptyLine = test_common::MakeLine(emptyMap, keys, *source, 0);
@@ -111,10 +109,9 @@ TEST_CASE("KeyNames and ToMap are empty for an empty LogLine", "[log_line]")
 
 TEST_CASE("LogLine returns monostate for empty and non-existent key", "[log_line]")
 {
-    const test_common::LogMap map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
+    const test_common::Fields map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
 
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
 
     KeyIndex keys;
     const LogLine line = test_common::MakeLine(map, keys, *source, 0);
@@ -128,10 +125,9 @@ TEST_CASE("LogLine returns monostate for empty and non-existent key", "[log_line
 
 TEST_CASE("Set and update values", "[log_line]")
 {
-    const test_common::LogMap map{{"existingKey", std::string("initialValue")}};
+    const test_common::Fields map{{"existingKey", std::string("initialValue")}};
 
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
 
     KeyIndex keys;
     LogLine line = test_common::MakeLine(map, keys, *source, 0);
@@ -292,8 +288,7 @@ TEST_CASE("AsEpochMicroseconds matches the TimeRangeRowPredicate slot acceptance
 // the same value regardless of which alternative the parser chose.
 TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", "[log_line][helpers]")
 {
-    const TestLogFile testLogFile;
-    auto source = testLogFile.CreateFileLineSource();
+    auto source = IndexedMemorySource("");
 
     KeyIndex keys;
     const KeyId viewKey = keys.GetOrInsert("view-key");
@@ -333,9 +328,8 @@ TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", 
 
 TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryRegistry", "[log_line][enum]")
 {
-    const TestLogFile testFile;
     LogData data;
-    LineSource *source = &data.AddSource(testFile.CreateFileLineSource());
+    LineSource *source = &data.AddSource(IndexedMemorySource(""));
     REQUIRE(source->EnumDictionaries() == &data.EnumDictionaries());
 
     EnumDictionaryRegistry &registry = data.EnumDictionaries();
@@ -363,7 +357,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     CHECK(std::get<std::string>(line.Value(messageKey)) == "hello");
 
     // A source that belongs to no LogData has no registry, so the same cell resolves to nothing.
-    const std::unique_ptr<FileLineSource> loose = testFile.CreateFileLineSource();
+    const std::unique_ptr<FileLineSource> loose = IndexedMemorySource("");
     REQUIRE(loose->EnumDictionaries() == nullptr);
     LogLine looseLine = test_common::MakeLine({}, keys, *loose, 1);
     looseLine.SetValue(levelKey, LogValue{std::string("placeholder")});
@@ -373,9 +367,8 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
 
 TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
 {
-    const TestLogFile testFile;
     LogData data;
-    LineSource *source = &data.AddSource(testFile.CreateFileLineSource());
+    LineSource *source = &data.AddSource(IndexedMemorySource(""));
 
     KeyIndex keys;
     const KeyId enumKey = keys.GetOrInsert("level");
@@ -395,9 +388,8 @@ TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / Owned
 
 TEST_CASE("Rows that borrow their fields from an arena behave like other rows", "[log_line][field_arena]")
 {
-    const TestLogFile testLogFile;
-    testLogFile.Write("abcd\nefgh\n");
-    auto source = testLogFile.CreateFileLineSource();
+    const std::string testLogFileText = "abcd\nefgh\n";
+    auto source = IndexedMemorySource(testLogFileText);
 
     KeyIndex keys;
     const KeyId first = keys.GetOrInsert(std::string_view("a"));
@@ -459,7 +451,7 @@ TEST_CASE("Rows that borrow their fields from an arena behave like other rows", 
 
 TEST_CASE("The test support helpers give back the map a line was made from", "[log_line][test_common]")
 {
-    const test_common::LogMap map{
+    const test_common::Fields map{
         {"text", std::string("hello")},
         {"unsigned", static_cast<uint64_t>(42)},
         {"signed", static_cast<int64_t>(-12)},
@@ -468,14 +460,13 @@ TEST_CASE("The test support helpers give back the map a line was made from", "[l
         {"when", TimeStamp{std::chrono::microseconds{1'700'000'000'000'000}}},
     };
 
-    const TestLogFile testLogFile;
-    testLogFile.Write("abcd\n");
-    auto source = testLogFile.CreateFileLineSource();
+    const std::string testLogFileText = "abcd\n";
+    auto source = IndexedMemorySource(testLogFileText);
 
     KeyIndex keys;
     const LogLine line = test_common::MakeLine(map, keys, *source, 0);
 
-    CHECK(test_common::ToMap(line, keys) == map);
+    CHECK(test_common::ToMap(line, keys) == test_common::ValueMap(map.begin(), map.end()));
     CHECK(test_common::KeyNames(line, keys).size() == map.size());
     CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(line, keys, "missing")));
 }

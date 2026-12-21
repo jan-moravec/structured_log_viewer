@@ -22,6 +22,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -481,7 +482,7 @@ ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
 
 LogTable TableOf(LogData data)
 {
-    return test_common_lib::TableFromData(std::move(data), ColumnLayout{});
+    return loglib_test::TableFromData(std::move(data), ColumnLayout{});
 }
 
 } // namespace

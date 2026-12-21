@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -32,6 +33,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 
 namespace
 {
@@ -47,14 +49,15 @@ std::optional<RegexTemplate> DetectTemplate(const std::filesystem::path &file)
 
 TEST_CASE("Regex format: detection finds a built-in template for two syslog lines", "[regex_parser]")
 {
-    const TestLogFile file("regex_isvalid.log");
+    const test_common::TempDir fileDir("file");
     // Two syslog lines: enough to trip PROBE_MIN_MATCHES = 2 and identify Syslog (RFC3164).
-    file.Write(
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_isvalid.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Jun 27 01:47:20 host-b configd[17]: network changed\n"
     );
 
-    const auto detected = DetectTemplate(file.GetFilePath());
+    const auto detected = DetectTemplate(filePath);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 }
@@ -62,24 +65,26 @@ TEST_CASE("Regex format: detection finds a built-in template for two syslog line
 TEST_CASE("Regex format: detection rejects single-line files", "[regex_parser]")
 {
     // One matched line is too brittle for auto-detect; the probe requires at least two non-blank lines.
-    const TestLogFile file("regex_oneline.log");
-    file.Write("Apr 28 04:02:03 host-a systemd: System starting\n");
-    CHECK_FALSE(DetectTemplate(file.GetFilePath()).has_value());
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath =
+        fileDir.Write("regex_oneline.log", "Apr 28 04:02:03 host-a systemd: System starting\n");
+    CHECK_FALSE(DetectTemplate(filePath).has_value());
 }
 
 TEST_CASE("Detection does not claim JSON files as regex", "[regex_parser]")
 {
     // Auto-detect precedence: a file another probe claims must not also be claimed by Regex. JSON is the broadest
     // non-regex shape.
-    const TestLogFile file("regex_rejects_json.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_rejects_json.log",
         R"({"level":"info","msg":"hello"})"
         "\n"
         R"({"level":"warn","msg":"world"})"
         "\n"
     );
-    CHECK_FALSE(DetectTemplate(file.GetFilePath()).has_value());
-    const auto format = DetectFormat(ReadProbeHead(file.GetFilePath()));
+    CHECK_FALSE(DetectTemplate(filePath).has_value());
+    const auto format = DetectFormat(ReadProbeHead(filePath));
     REQUIRE(format.has_value());
     CHECK(format->format == loglib::LogFormat::Json);
 }
@@ -246,18 +251,21 @@ TEST_CASE("Regex format: optional unmatched groups -> monostate", "[regex_parser
     CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "pid")) == 17U);
 }
 
-TEST_CASE("Regex format: auto-detect through ParseFile picks the matched template", "[regex_parser]")
+TEST_CASE("Regex format: auto-detect picks the matched template", "[regex_parser]")
 {
-    // End-to-end: `loglib::ParseFile(path)` runs the full auto-
-    // detect loop, including the Regex special case. Two syslog-
-    // shaped lines with no header.
-    const TestLogFile file("regex_e2e.log");
-    file.Write(
+    // End-to-end: DetectFormat runs the full auto-detect loop, including the regex case. Two syslog-shaped lines with
+    // no header.
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_e2e.log",
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Apr 28 04:02:04 host-b CRON[1234]: (root) CMD (test)\n"
     );
 
-    auto result = ParseFile(file.GetFilePath());
+    const auto detected = DetectFormat(ReadProbeHead(filePath));
+    REQUIRE(detected.has_value());
+    REQUIRE(detected->format == LogFormat::Regex);
+    auto result = ParsePath(*detected, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     // Columns from the syslog template.
@@ -288,15 +296,19 @@ TEST_CASE("Regex format: does not steal JSON / CSV files", "[regex_parser]")
     // Regex. A two-line JSON file must come out as JSON — Regex
     // is the *last* fallback, so we'd see syslog-style columns
     // if the order ever drifted.
-    const TestLogFile file("regex_precedence.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_precedence.log",
         R"({"level":"info","msg":"hello"})"
         "\n"
         R"({"level":"warn","msg":"world"})"
         "\n"
     );
 
-    auto result = ParseFile(file.GetFilePath());
+    const auto detected = DetectFormat(ReadProbeHead(filePath));
+    REQUIRE(detected.has_value());
+    REQUIRE(detected->format == LogFormat::Json);
+    auto result = ParsePath(*detected, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     // If Regex had won, there'd be no `level` JSON column.
@@ -329,18 +341,22 @@ TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM", "[regex_pars
     // auto-detect and parse silently refuse the file. After the
     // fix detection claims the file *and* the first
     // line emits a row (not a `did not match` error).
-    const TestLogFile file("regex_bom.log");
-    file.Write(
+    const test_common::TempDir fileDir("file");
+    const std::filesystem::path filePath = fileDir.Write(
+        "regex_bom.log",
         "\xEF\xBB\xBF"
         "Apr 28 04:02:03 host-a systemd: System starting\n"
         "Apr 28 04:02:04 host-a systemd: another line\n"
     );
 
-    const auto detected = DetectTemplate(file.GetFilePath());
+    const auto detected = DetectTemplate(filePath);
     REQUIRE(detected.has_value());
     CHECK(detected->name == "Syslog (RFC3164)");
 
-    auto result = ParseFile(file.GetFilePath());
+    const auto detectedFormat = DetectFormat(ReadProbeHead(filePath));
+    REQUIRE(detectedFormat.has_value());
+    REQUIRE(detectedFormat->format == LogFormat::Regex);
+    auto result = ParsePath(*detectedFormat, filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
@@ -373,32 +389,6 @@ TEST_CASE("Regex format: surfaces columns in pattern-source order", "[regex_pars
 namespace
 {
 
-/// `ParseSink` that records every emitted batch verbatim so
-/// the test can assert on `newKeys`. Owns its `KeyIndex` so the
-/// streaming parser interns into a sink-local index rather than
-/// mutating a shared one.
-struct CollectingStreamSink final : loglib::ParseSink
-{
-    loglib::KeyIndex keys;
-    std::vector<loglib::RowBatch> batches;
-    bool finished = false;
-    bool finishedCancelled = false;
-
-    loglib::KeyIndex &Keys() override
-    {
-        return keys;
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        batches.push_back(std::move(batch));
-    }
-    void OnFinished(bool cancelled) override
-    {
-        finished = true;
-        finishedCancelled = cancelled;
-    }
-};
-
 } // namespace
 
 // The pattern's named capture groups are interned into `KeyIndex` before
@@ -419,11 +409,11 @@ TEST_CASE("Regex format: streaming surfaces named-group columns via newKeys", "[
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
 
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
 
     // `level` and `message` must appear in the union of `newKeys`
     // across all emitted batches; without the baseline fix both
@@ -452,26 +442,6 @@ TEST_CASE("Regex format: streaming surfaces named-group columns via newKeys", "[
 namespace
 {
 
-/// Aggregate the per-batch errors a `CollectingStreamSink`
-/// captured into one flat list so the error-path streaming tests
-/// below can assert on the message the parser produced without
-/// hard-coding a batch index. The failure mode a caller cares
-/// about is "did the streaming pipeline surface this error at
-/// all" — the batch boundary the coalescer picked is an
-/// implementation detail.
-std::vector<loglib::ParseError> FlattenSinkErrors(const CollectingStreamSink &sink)
-{
-    std::vector<loglib::ParseError> all;
-    for (const auto &batch : sink.batches)
-    {
-        for (const auto &err : batch.errors)
-        {
-            all.push_back(err);
-        }
-    }
-    return all;
-}
-
 /// Drive `ParseStream` with a regex spec
 /// with @p pattern and a two-line payload, then return the
 /// collected errors. Wraps the boilerplate the three streaming
@@ -484,10 +454,10 @@ std::vector<loglib::ParseError> RunStreamingParseCollectingErrors(std::string_vi
     const loglib::FormatSpec format = RegexSpec({.pattern = std::string{pattern}});
     InMemoryBytesProducer producer(std::string{payload});
     StreamLineSource source(std::filesystem::path("regex_stream_error.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
-    REQUIRE(sink.finished);
-    return FlattenSinkErrors(sink);
+    REQUIRE(sink.finishedCalls == 1);
+    return sink.Errors();
 }
 
 } // namespace
@@ -504,12 +474,12 @@ TEST_CASE("Regex format: streaming with empty pattern surfaces error", "[regex_p
     const loglib::FormatSpec format = RegexSpec(RegexSettings{});
     InMemoryBytesProducer producer("one\ntwo\n");
     StreamLineSource source(std::filesystem::path("regex_stream_empty_pattern.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
-    const auto errors = FlattenSinkErrors(sink);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
+    const auto errors = sink.Errors();
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors[0]).contains("non-empty pattern"));
 }
@@ -565,11 +535,11 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK_FALSE(sink.finishedCancelled);
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK_FALSE(sink.cancelled);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -631,10 +601,10 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -690,10 +660,10 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -741,10 +711,10 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("memory.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     std::vector<loglib::ParseError> errors;
@@ -835,18 +805,15 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 32; // Force a cross-batch continuation.
 
-    const MemoryLogFile file("regex_static_crossbatch.log");
-    file.Write(
-        "error boom\n"
-        "\tat com.example.Foo.bar(Foo.java:42)\n"
-        "\tat com.example.Baz.qux(Baz.java:7)\n"
-        "\tat com.example.Wibble.wobble(Wibble.java:99)\n"
-        "info recovered\n"
-    );
+    const std::string fileText = "error boom\n"
+                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
+                                 "\tat com.example.Baz.qux(Baz.java:7)\n"
+                                 "\tat com.example.Wibble.wobble(Wibble.java:99)\n"
+                                 "info recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
@@ -908,17 +875,14 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 16;
 
-    const MemoryLogFile file("regex_static_crossbatch_blank.log");
-    file.Write(
-        "error boom\n"
-        "\n"
-        "\tat com.example.Foo.bar(Foo.java:42)\n"
-        "info recovered\n"
-    );
+    const std::string fileText = "error boom\n"
+                                 "\n"
+                                 "\tat com.example.Foo.bar(Foo.java:42)\n"
+                                 "info recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
@@ -973,16 +937,13 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 16;
 
-    const MemoryLogFile file("regex_static_crossbatch_blank_no_cont.log");
-    file.Write(
-        "error boom\n"
-        "\n"
-        "info recovered\n"
-    );
+    const std::string fileText = "error boom\n"
+                                 "\n"
+                                 "info recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
 
@@ -1146,11 +1107,11 @@ TEST_CASE(
 
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_stream.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
-    CHECK(FlattenSinkErrors(sink).empty());
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK(sink.Errors().empty());
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -1199,19 +1160,16 @@ TEST_CASE(
     ParserOptions options;
     options.batchSizeBytes = 24;
 
-    const MemoryLogFile file("regex_header_anchor_crossbatch.log");
-    file.Write(
-        "2026-01-01 ERROR boom\n"
-        "Traceback (most recent call last):\n"
-        "  File \"a.py\", line 7\n"
-        "During handling of the above exception, another exception occurred:\n"
-        "  File \"b.py\", line 9\n"
-        "2026-01-02 INFO recovered\n"
-    );
+    const std::string fileText = "2026-01-01 ERROR boom\n"
+                                 "Traceback (most recent call last):\n"
+                                 "  File \"a.py\", line 7\n"
+                                 "During handling of the above exception, another exception occurred:\n"
+                                 "  File \"b.py\", line 9\n"
+                                 "2026-01-02 INFO recovered\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(anchored.regex, anchored.continuation), sink, options);
 
@@ -1259,10 +1217,10 @@ TEST_CASE(
     const std::string payload = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
     InMemoryBytesProducer producer(payload);
     StreamLineSource source(std::filesystem::path("anchor_bad_stream.log"));
-    CollectingStreamSink sink;
+    CollectingSink sink;
     ParseStream(producer, source, format, sink, ParserOptions{});
 
-    REQUIRE(sink.finished);
+    REQUIRE(sink.finishedCalls == 1);
 
     std::vector<LogLine *> lines;
     for (auto &b : sink.batches)
@@ -1272,7 +1230,7 @@ TEST_CASE(
             lines.push_back(&l);
         }
     }
-    const auto errors = FlattenSinkErrors(sink);
+    const auto errors = sink.Errors();
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors.front()).contains("Header anchor compile failed"));
     CHECK(lines.empty());
@@ -1295,12 +1253,11 @@ TEST_CASE(
         .description = "",
     };
 
-    const MemoryLogFile file("regex_header_anchor_bad_static.log");
-    file.Write("2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n");
+    const std::string fileText = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
 
-    auto source = file.OpenSource();
+    auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    internal::BufferingSink sink(std::move(source));
+    loglib_test::BufferingSink sink(std::move(source));
 
     ParseFile(*sourcePtr, RegexSpec(bad.regex, bad.continuation), sink, ParserOptions{});
 
@@ -1338,10 +1295,10 @@ TEST_CASE(
         const loglib::FormatSpec format = RegexSpec(extra.regex, extra.continuation);
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("anchor_ignored.log"));
-        CollectingStreamSink sink;
+        CollectingSink sink;
         ParseStream(producer, source, format, sink, ParserOptions{});
-        REQUIRE(sink.finished);
-        CHECK(FlattenSinkErrors(sink).empty());
+        REQUIRE(sink.finishedCalls == 1);
+        CHECK(sink.Errors().empty());
 
         std::vector<std::string> joined;
         for (auto &b : sink.batches)
@@ -1378,17 +1335,4 @@ TEST_CASE("Regex format: ValidateHeaderAnchor rejects patterns that fail to comp
 TEST_CASE("Regex format: ValidateHeaderAnchor accepts patterns without named groups", "[regex_parser][header_anchor]")
 {
     CHECK(ValidateHeaderAnchor(R"(^\d{4}-)").has_value());
-}
-
-TEST_CASE("Regex format: handles empty file cleanly", "[regex_parser]")
-{
-    // An empty regex file must be refused by `ParseFile(path)`
-    // (its `file_size(file) == 0` guard fires before the parser
-    // runs). Exercised here so the guard stays wired for the
-    // regex path — a future refactor that let empty files reach
-    // the regex format::Parse` would crash on the mmap
-    // sizing rather than surface a clean error.
-    const TestLogFile file("regex_empty.log");
-    file.Write("");
-    CHECK_THROWS_AS(ParseFile(file.GetFilePath()), std::runtime_error);
 }

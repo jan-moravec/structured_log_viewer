@@ -39,12 +39,13 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace loglib::internal;
 
 namespace
 {
 
-/** Keeps every batch of a parse, in order, with the number of OnFinished calls. */
+/** Keeps every batch of a parse like CollectingSink, but owns the source and producer its rows point into. */
 class RecordingSink final : public ParseSink
 {
 public:
@@ -1280,7 +1281,7 @@ TEST_CASE(
 namespace
 {
 
-/** Counts the calls a driver makes, and can throw from OnBatch or OnFinished. */
+/** Counts the calls a driver makes, and can throw from OnBatch or OnFinished, which the shared sinks cannot. */
 class CountingSink final : public ParseSink
 {
 public:

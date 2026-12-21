@@ -36,6 +36,7 @@
 #include <vector>
 
 using namespace loglib;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace bench
@@ -44,13 +45,13 @@ namespace bench
 namespace
 {
 
-// The writer sends the lines in chunks of about this size, like a program writing to a pipe through a buffer.
+/** The writer sends the lines in chunks of about this size, like a program writing to a pipe through a buffer. */
 constexpr std::size_t CHUNK_BYTES = 64UZ * 1024UZ;
 
-// The same row count as the network benchmarks, so the figures compare.
+/** The same row count as the network benchmarks, so the figures compare. */
 constexpr std::size_t STDIN_ROWS = 250'000;
 
-// The longest the run waits for the last row.
+/** The longest the run waits for the last row. */
 constexpr auto RUN_TIMEOUT = 60s;
 
 struct Payload
@@ -88,7 +89,7 @@ std::unique_ptr<Payload> MakePayload(std::size_t rows)
     return payload;
 }
 
-// Appends every batch to the table like the application does, and counts the rows as they arrive.
+/** Appends every batch to the table like the application does, and counts the rows as they arrive. */
 struct CountingSink final : StreamSink
 {
     std::atomic<std::size_t> rows{0};
@@ -101,8 +102,10 @@ struct CountingSink final : StreamSink
     }
 };
 
-// One run over a fresh pipe, producer, table and parser. Returns the seconds from the first write to the last row, or
-// a negative number when rows were lost.
+/**
+ * One run over a fresh pipe, producer, table and parser. Returns the seconds from the first write to the last row, or
+ * a negative number when rows were lost.
+ */
 double RunOnce(const Payload &payload)
 {
     test_common::Pipe pipe;
