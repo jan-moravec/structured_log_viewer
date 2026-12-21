@@ -102,7 +102,7 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         std::vector<LogLine> lines;
         lines.push_back(
             test_common::MakeLine(
-                test_common::LogMap{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
+                test_common::Fields{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
                 keys,
                 *sourcePtr,
                 0
@@ -450,7 +450,7 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
-        lines.push_back(test_common::MakeLine(test_common::LogMap{{"ok", 1.5}}, keys, *sourcePtr, 0));
+        lines.push_back(test_common::MakeLine(test_common::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
         LogData data(std::move(source), std::move(lines), std::move(keys));
         loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");

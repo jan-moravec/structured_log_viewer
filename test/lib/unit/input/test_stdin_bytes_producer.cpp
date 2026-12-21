@@ -2,6 +2,7 @@
 #include <loglib/input/internal/stdin_bytes_producer_test_access.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
 
+#include <loglib_test/producers.hpp>
 #include <test_common/pipe.hpp>
 #include <test_common/wait.hpp>
 
@@ -25,66 +26,11 @@
 using loglib::StdinBytesProducer;
 using loglib::internal::StdinBytesProducerTestAccess;
 using test_common::Pipe;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace
 {
-
-/// Small-timeout drain helper. Reads from the producer until
-/// @p predicate matches or @p deadline elapses. Returns the
-/// accumulated bytes.
-template <typename Predicate>
-std::string DrainUntil(StdinBytesProducer &producer, std::chrono::milliseconds deadline, Predicate predicate)
-{
-    std::string accumulated;
-    const auto start = std::chrono::steady_clock::now();
-    std::array<char, 4096> buf{};
-
-    while (true)
-    {
-        const auto elapsed = std::chrono::steady_clock::now() - start;
-        if (elapsed >= deadline)
-        {
-            break;
-        }
-        const std::size_t got = producer.Read(std::span<char>(buf));
-        if (got > 0)
-        {
-            accumulated.append(buf.data(), got);
-            if (predicate(accumulated))
-            {
-                return accumulated;
-            }
-            continue;
-        }
-        if (predicate(accumulated))
-        {
-            return accumulated;
-        }
-        if (producer.IsClosed())
-        {
-            // Final drain; the worker signalled closed but bytes
-            // may still be queued.
-            while (true)
-            {
-                const std::size_t tail = producer.Read(std::span<char>(buf));
-                if (tail == 0)
-                {
-                    break;
-                }
-                accumulated.append(buf.data(), tail);
-            }
-            break;
-        }
-        const auto remaining = deadline - elapsed;
-        producer.WaitForBytes(
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::min<std::chrono::steady_clock::duration>(remaining, 25ms)
-            )
-        );
-    }
-    return accumulated;
-}
 
 } // namespace
 

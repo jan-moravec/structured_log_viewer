@@ -2,6 +2,7 @@
 #include <loglib/input/internal/tailing_bytes_producer_test_access.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 
+#include <loglib_test/producers.hpp>
 #include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
@@ -23,6 +24,7 @@
 
 using loglib::TailingBytesProducer;
 using loglib::internal::TailingBytesProducerTestAccess;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace
@@ -86,56 +88,6 @@ void Overwrite(const std::filesystem::path &path, std::string_view text)
     REQUIRE(out.is_open());
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
     out.flush();
-}
-
-/// Drain the source, parking on `WaitForBytes` between short reads.
-/// Returns once `predicate(accumulated)` is true or `deadline`
-/// elapses. The standard wait-for-output helper for these tests.
-template <typename Predicate>
-std::string DrainUntil(TailingBytesProducer &source, std::chrono::milliseconds deadline, Predicate predicate)
-{
-    std::string accumulated;
-    const auto start = std::chrono::steady_clock::now();
-    std::array<char, 4096> buf{};
-
-    while (!source.IsClosed())
-    {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - start >= deadline)
-        {
-            break;
-        }
-        const size_t n = source.Read(std::span<char>(buf));
-        if (n > 0)
-        {
-            accumulated.append(buf.data(), n);
-            if (predicate(accumulated))
-            {
-                return accumulated;
-            }
-            continue;
-        }
-        if (predicate(accumulated))
-        {
-            return accumulated;
-        }
-        const auto remaining = deadline - (now - start);
-        source.WaitForBytes(
-            std::min<std::chrono::milliseconds>(std::chrono::duration_cast<std::chrono::milliseconds>(remaining), 25ms)
-        );
-    }
-
-    // Final drain after IsClosed.
-    while (true)
-    {
-        const size_t n = source.Read(std::span<char>(buf));
-        if (n == 0)
-        {
-            break;
-        }
-        accumulated.append(buf.data(), n);
-    }
-    return accumulated;
 }
 
 /// Splits `text` at `\n` and returns the resulting lines (without the
@@ -884,6 +836,7 @@ namespace
 
 using test_common::WaitUntil;
 
+// Appends whatever is readable right now, without waiting, which DrainUntil does not do.
 std::string DrainTo(TailingBytesProducer &producer, std::string &collected)
 {
     std::array<char, 4096> buffer{};

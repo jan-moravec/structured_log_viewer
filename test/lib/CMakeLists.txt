@@ -5,8 +5,10 @@ add_library(
     loglib_test_support
     STATIC
     "support/src/common.cpp"
+    "support/src/filters.cpp"
     "support/src/parse_only.cpp"
     "support/src/row_memory.cpp"
+    "support/src/rows.cpp"
     "support/src/sinks.cpp"
     "support/src/table_from_data.cpp"
 )

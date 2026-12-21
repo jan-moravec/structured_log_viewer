@@ -1,5 +1,6 @@
 #include <loglib/input/tcp_server_producer.hpp>
 
+#include <loglib_test/producers.hpp>
 #include <test_common/network_log_client.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -19,6 +20,7 @@
 #include <string>
 
 using loglib::TcpServerProducer;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace
@@ -153,27 +155,6 @@ void GenerateSelfSignedCert(const std::filesystem::path &certPath, const std::fi
     EVP_PKEY_free(pkey);
 }
 
-std::string DrainUntil(TcpServerProducer &producer, size_t target, std::chrono::milliseconds budget)
-{
-    std::string buf;
-    std::array<char, 4096> chunk{};
-    const auto deadline = std::chrono::steady_clock::now() + budget;
-    while (buf.size() < target && std::chrono::steady_clock::now() < deadline)
-    {
-        producer.WaitForBytes(50ms);
-        for (;;)
-        {
-            const size_t n = producer.Read(std::span<char>(chunk));
-            if (n == 0)
-            {
-                break;
-            }
-            buf.append(chunk.data(), n);
-        }
-    }
-    return buf;
-}
-
 } // namespace
 
 TEST_CASE("TcpServerProducer (TLS): plaintext client cannot exchange data", "[tcp_server_producer_tls][tls][network]")
@@ -204,7 +185,7 @@ TEST_CASE("TcpServerProducer (TLS): plaintext client cannot exchange data", "[tc
     {
         static_cast<void>(ex); // send may fail if the server side closes first
     }
-    const std::string drained = DrainUntil(producer, /*target*/ 1, 500ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 1, 500ms);
     REQUIRE(drained.empty());
 }
 
@@ -229,7 +210,7 @@ TEST_CASE(
     test_common::TcpLogClient client("127.0.0.1", producer.BoundPort(), tls);
     client.Send("encrypted-line\n");
 
-    const std::string drained = DrainUntil(producer, /*target*/ 15, 3000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 15, 3000ms);
     REQUIRE(drained == "encrypted-line\n");
     REQUIRE(producer.TotalClientsAccepted() == 1);
 }

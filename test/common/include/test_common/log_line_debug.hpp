@@ -23,12 +23,15 @@
 namespace test_common
 {
 
-/** A row as a map from key name to value. */
-using LogMap = std::unordered_map<std::string, loglib::LogValue>;
+/** The fields of a row by key name, in any order. */
+using Fields = std::vector<std::pair<std::string, loglib::LogValue>>;
 
-/** Builds a row from a map, adding unknown keys to keys. The row does not keep keys. */
+/** All fields of a row by key name, for lookups. */
+using ValueMap = std::unordered_map<std::string, loglib::LogValue>;
+
+/** Builds a row from fields, adding unknown keys to keys. The row does not keep keys. */
 [[nodiscard]] inline loglib::LogLine MakeLine(
-    const LogMap &values, loglib::KeyIndex &keys, loglib::LineSource &source, size_t lineId
+    const Fields &values, loglib::KeyIndex &keys, loglib::LineSource &source, size_t lineId = 0
 )
 {
     std::vector<std::pair<loglib::KeyId, loglib::LogValue>> sorted;
@@ -82,9 +85,9 @@ using LogMap = std::unordered_map<std::string, loglib::LogValue>;
 }
 
 /** All fields of the row by key name. */
-[[nodiscard]] inline LogMap ToMap(const loglib::LogLine &line, const loglib::KeyIndex &keys)
+[[nodiscard]] inline ValueMap ToMap(const loglib::LogLine &line, const loglib::KeyIndex &keys)
 {
-    LogMap map;
+    ValueMap map;
     for (auto &[id, value] : IndexedValues(line))
     {
         map.emplace(std::string(keys.KeyOf(id)), std::move(value));

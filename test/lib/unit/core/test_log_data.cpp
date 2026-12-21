@@ -29,9 +29,9 @@ TEST_CASE(
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
     );
-    testLines.push_back(test_common::MakeLine(test_common::LogMap{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 0));
+    testLines.push_back(test_common::MakeLine(test_common::Fields{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 0));
 
     LogData data(std::move(source), std::move(testLines), std::move(testKeys));
 

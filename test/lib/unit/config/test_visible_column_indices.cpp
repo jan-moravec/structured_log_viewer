@@ -77,9 +77,9 @@ loglib::LogTable BuildSparseTable()
     auto *sourcePtr = stream.get();
 
     loglib::KeyIndex keys;
-    test_common::LogMap map;
-    map["a"] = std::string("x");
-    map["c"] = std::string("z");
+    test_common::Fields map;
+    map.emplace_back("a", std::string("x"));
+    map.emplace_back("c", std::string("z"));
     std::vector<loglib::LogLine> lines;
     lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, 1));
 

@@ -50,10 +50,10 @@ TEST_CASE("Initialize a LogTable with given LogData and ColumnLayout", "[log_tab
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
+        test_common::MakeLine(test_common::Fields{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
     );
 
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
@@ -103,7 +103,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     KeyIndex initialKeys;
     std::vector<LogLine> initialLines;
     initialLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, initialKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, initialKeys, *sourcePtr, 0)
     );
 
     LogData initialData(std::move(source), std::move(initialLines), std::move(initialKeys));
@@ -133,7 +133,7 @@ TEST_CASE("Appending a second LogData adds its source and its new keys", "[log_t
     KeyIndex newKeys;
     std::vector<LogLine> newLines;
     newLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key2", std::string("value2")}}, newKeys, *newSourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key2", std::string("value2")}}, newKeys, *newSourcePtr, 0)
     );
 
     LogData newData(std::move(newSource), std::move(newLines), std::move(newKeys));
@@ -174,10 +174,10 @@ TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
+        test_common::MakeLine(test_common::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
     );
     testLines.push_back(
-        test_common::MakeLine(test_common::LogMap{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
+        test_common::MakeLine(test_common::Fields{{"key2", std::string("value2")}}, testKeys, *sourcePtr, 1)
     );
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -207,18 +207,6 @@ namespace
 
 // Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
 // GetOrInsert so the test does not have to spell KeyIds explicitly.
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
 // Helper that snapshots a column → KeyId range from a given KeyIndex into a RowBatch::newKeys.
 RowBatch BuildRowBatch(
     KeyIndex &keys,
@@ -233,7 +221,7 @@ RowBatch BuildRowBatch(
     batch.lines.reserve(lines.size());
     for (const auto &fields : lines)
     {
-        batch.lines.push_back(MakeLine(keys, source, fields));
+        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
     }
     const size_t currentKeyCount = keys.Size();
     if (currentKeyCount > prevKeyCount)
@@ -542,7 +530,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     std::vector<LogLine> linesA;
     linesA.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"alpha", std::string("a1")}, {"beta", std::string("b1")}}, keysA, *sourceAPtr, 0
+            test_common::Fields{{"alpha", std::string("a1")}, {"beta", std::string("b1")}}, keysA, *sourceAPtr, 0
         )
     );
 
@@ -572,7 +560,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     std::vector<LogLine> linesB;
     linesB.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"alpha", std::string("a2")}, {"gamma", std::string("g1")}}, keysB, *sourceBPtr, 0
+            test_common::Fields{{"alpha", std::string("a2")}, {"gamma", std::string("g1")}}, keysB, *sourceBPtr, 0
         )
     );
 
@@ -595,7 +583,7 @@ TEST_CASE("Appending data is append-only for non-timestamp keys", "[log_table][a
     std::vector<LogLine> linesC;
     linesC.push_back(
         test_common::MakeLine(
-            test_common::LogMap{{"beta", std::string("b3")}, {"delta", std::string("d1")}}, keysC, *sourceCPtr, 0
+            test_common::Fields{{"beta", std::string("b3")}, {"delta", std::string("d1")}}, keysC, *sourceCPtr, 0
         )
     );
 
@@ -863,7 +851,7 @@ TEST_CASE(
     {
         RowBatch batch;
         batch.firstLineNumber = static_cast<size_t>(batchIdx) + 1u;
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"k0", std::string("steady")}}));
+        batch.lines.push_back(test_common::MakeLine({{"k0", std::string("steady")}}, keys, *sourcePtr));
         REQUIRE(batch.newKeys.empty());
         AppendFixtureBatch(table, std::move(batch));
     }
@@ -935,7 +923,7 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys = {"k0_new"};
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"k0_new", std::string("hello")}}));
+    batch.lines.push_back(test_common::MakeLine({{"k0_new", std::string("hello")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     CHECK(table.RowCount() == 1);
@@ -1249,7 +1237,9 @@ TEST_CASE(
     // routing of the *next* batch's offsets, not on first-file accounting.
     RowBatch batchA;
     batchA.firstLineNumber = 1;
-    batchA.lines.push_back(MakeLine(keys, *sourceAPtr, {{"key1", std::string("a1")}, {"key2", std::string("a2")}}));
+    batchA.lines.push_back(
+        test_common::MakeLine({{"key1", std::string("a1")}, {"key2", std::string("a2")}}, keys, *sourceAPtr)
+    );
     batchA.newKeys.emplace_back("key1");
     batchA.newKeys.emplace_back("key2");
     AppendFixtureBatch(table, std::move(batchA));
@@ -1285,7 +1275,9 @@ TEST_CASE(
     // plus a per-line offset that must land in fileB, not fileA.
     RowBatch batchB;
     batchB.firstLineNumber = 1;
-    batchB.lines.push_back(MakeLine(keys, *sourceBPtr, {{"key1", std::string("b1")}, {"key2", std::string("b2")}}));
+    batchB.lines.push_back(
+        test_common::MakeLine({{"key1", std::string("b1")}, {"key2", std::string("b2")}}, keys, *sourceBPtr)
+    );
     // The `FileLineSource` ctor seeds `mLineOffsets = [0]`, so any strictly
     // greater offset suffices to test routing.
     batchB.localLineOffsets = {6};
@@ -1330,7 +1322,9 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys.emplace_back("value");
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{std::string("not a timestamp")}}}));
+    batch.lines.push_back(
+        test_common::MakeLine({{"value", LogValue{std::string("not a timestamp")}}}, keys, *sourcePtr)
+    );
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.Layout().Columns().size() == 1);
@@ -1413,7 +1407,7 @@ TEST_CASE(
     testLines.reserve(values.size());
     for (size_t i = 0; i < values.size(); ++i)
     {
-        testLines.push_back(test_common::MakeLine(test_common::LogMap{{"tier", values[i]}}, testKeys, *sourcePtr, i));
+        testLines.push_back(test_common::MakeLine(test_common::Fields{{"tier", values[i]}}, testKeys, *sourcePtr, i));
     }
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -1474,7 +1468,7 @@ TEST_CASE(
     for (int64_t i = 0; i < 32; ++i)
     {
         testLines.push_back(
-            test_common::MakeLine(test_common::LogMap{{"count", i}}, testKeys, *sourcePtr, static_cast<size_t>(i))
+            test_common::MakeLine(test_common::Fields{{"count", i}}, testKeys, *sourcePtr, static_cast<size_t>(i))
         );
     }
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
@@ -1572,7 +1566,7 @@ TEST_CASE("LogTable::SetColumnType keeps the layout and the rows in step", "[log
     for (const char *value :
          {"2026-01-02T03:04:05", "2026-01-02T03:04:06", "2026-01-02T03:04:05", "2026-01-02T03:04:06"})
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"seen", std::string(value)}}));
+        lines.push_back(test_common::MakeLine({{"seen", std::string(value)}}, keys, *sourcePtr));
     }
     LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("seen")
@@ -1615,9 +1609,13 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *level : {"info", "warn", "error", "info"})
     {
-        lines.push_back(MakeLine(
-            keys, *sourcePtr, {{"msg", std::string("hello")}, {"host", std::string("a")}, {"level", std::string(level)}}
-        ));
+        lines.push_back(
+            test_common::MakeLine(
+                {{"msg", std::string("hello")}, {"host", std::string("a")}, {"level", std::string(level)}},
+                keys,
+                *sourcePtr
+            )
+        );
     }
     LogConfiguration cfg;
     for (const char *key : {"msg", "host", "level"})

@@ -1,5 +1,8 @@
 #include <loglib_test/common.hpp>
+#include <loglib_test/filters.hpp>
+#include <loglib_test/rows.hpp>
 #include <loglib_test/table_fixture.hpp>
+#include <test_common/log_line_debug.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -36,18 +39,6 @@ namespace
 {
 
 /// `LogLine` from `(key, value)` pairs; resolves keys via `GetOrInsert`.
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
 /// Single-column `Type::Enumeration` `LogTable`; rows cycle @p distinctValues.
 LogTable BuildEnumTable(const std::string &columnKey, const std::vector<std::string> &distinctValues, size_t rowCount)
 {
@@ -74,7 +65,9 @@ LogTable BuildEnumTable(const std::string &columnKey, const std::vector<std::str
     for (size_t i = 0; i < rowCount; ++i)
     {
         batch.lines.push_back(
-            MakeLine(keys, *sourcePtr, {{columnKey, std::string(distinctValues[i % distinctValues.size()])}})
+            test_common::MakeLine(
+                {{columnKey, std::string(distinctValues[i % distinctValues.size()])}}, keys, *sourcePtr
+            )
         );
     }
     if (keys.Size() > 0)
@@ -115,7 +108,7 @@ LogTable BuildStringTable(const std::string &columnKey, const std::vector<std::s
     batch.lines.reserve(perRowValues.size());
     for (const auto &v : perRowValues)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{columnKey, std::string(v)}}));
+        batch.lines.push_back(test_common::MakeLine({{columnKey, std::string(v)}}, keys, *sourcePtr));
     }
     if (!perRowValues.empty())
     {
@@ -151,7 +144,7 @@ LogTable BuildTimeTable(const std::string &columnKey, const std::vector<int64_t>
     for (const int64_t us : microsSinceEpoch)
     {
         const TimeStamp ts{std::chrono::microseconds{us}};
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{columnKey, ts}}));
+        batch.lines.push_back(test_common::MakeLine({{columnKey, ts}}, keys, *sourcePtr));
     }
     if (!microsSinceEpoch.empty())
     {
@@ -269,7 +262,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
+    batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const KeyId levelKey = keys.Find("level");
@@ -323,7 +316,7 @@ TEST_CASE(
     table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
+    batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const KeyId levelKey = keys.Find("level");
@@ -412,7 +405,7 @@ TEST_CASE(
         table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
+        batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
@@ -441,7 +434,7 @@ TEST_CASE(
         table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string("debug")}}));
+        batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
@@ -514,39 +507,6 @@ namespace
 
 /// Single-column table seeded with one slot per row. Duplicated from
 /// `test_log_compare.cpp` so the numeric / boolean tests can build
-/// mixed-type tables without pulling in the bigger compare helpers.
-LogTable BuildSingleColumnTable(
-    const std::string &columnKey, ColumnType type, const std::vector<LogValue> &perRowValues
-)
-{
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = columnKey, .keys = {columnKey}, .printFormat = "{}", .type = type, .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    batch.lines.reserve(perRowValues.size());
-    for (const auto &v : perRowValues)
-    {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{columnKey, v}}));
-    }
-    if (!perRowValues.empty())
-    {
-        batch.newKeys.emplace_back(columnKey);
-    }
-    AppendFixtureBatch(table, std::move(batch));
-    return table;
-}
-
 } // namespace
 
 TEST_CASE("NumericRangeRowPredicate accepts inclusive bounded ranges", "[row_filter][numeric_range]")
@@ -554,7 +514,7 @@ TEST_CASE("NumericRangeRowPredicate accepts inclusive bounded ranges", "[row_fil
     const std::vector<LogValue> values = {
         int64_t{-5}, int64_t{0}, int64_t{5}, int64_t{10}, int64_t{15}, std::monostate{}
     };
-    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     const NumericRangeRowPredicate predicate(0, 0.0, 10.0);
     CHECK_FALSE(predicate.MatchesRow(table, 0)); // -5 < 0
@@ -571,7 +531,7 @@ TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals
     // (`min > max`) are caught by the GUI; the predicate doesn't
     // enforce ordering itself.
     const std::vector<LogValue> values = {int64_t{4}, int64_t{5}, int64_t{6}, 5.0};
-    const LogTable table = BuildSingleColumnTable("n", ColumnType::Number, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Number, values);
 
     const NumericRangeRowPredicate predicate(0, 5.0, 5.0);
     CHECK_FALSE(predicate.MatchesRow(table, 0)); // 4 != 5
@@ -583,7 +543,7 @@ TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals
 TEST_CASE("NumericRangeRowPredicate handles unbounded sides", "[row_filter][numeric_range]")
 {
     const std::vector<LogValue> values = {int64_t{-100}, int64_t{0}, int64_t{100}, int64_t{1000}};
-    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     SECTION("unbounded min keeps everything <= max")
     {
@@ -618,7 +578,7 @@ TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_fi
     const std::vector<LogValue> values = {
         int64_t{1}, uint64_t{2}, 3.5, std::numeric_limits<double>::quiet_NaN(), std::string("not-a-number")
     };
-    const LogTable table = BuildSingleColumnTable("n", ColumnType::Number, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Number, values);
 
     const NumericRangeRowPredicate predicate(0, 1.0, 4.0);
     CHECK(predicate.MatchesRow(table, 0));       // int 1
@@ -631,7 +591,7 @@ TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_fi
 TEST_CASE("NumericRangeRowPredicate treats NaN bounds as unbounded", "[row_filter][numeric_range]")
 {
     const std::vector<LogValue> values = {int64_t{-50}, int64_t{0}, int64_t{50}};
-    const LogTable table = BuildSingleColumnTable("n", ColumnType::Integer, values);
+    const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const NumericRangeRowPredicate predicate(0, nan, nan);
@@ -653,7 +613,7 @@ TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[r
         static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1U, // just past
         std::numeric_limits<uint64_t>::max()                             // far past
     };
-    const LogTable table = BuildSingleColumnTable("ts", ColumnType::Time, values);
+    const LogTable table = SingleColumnTable("ts", ColumnType::Time, values);
 
     const TimeRangeRowPredicate predicate(0, /*begin=*/0, /*end=*/std::numeric_limits<int64_t>::max());
     CHECK(predicate.MatchesRow(table, 0));
@@ -665,7 +625,7 @@ TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[r
 TEST_CASE("BoolRowPredicate selects by side", "[row_filter][boolean]")
 {
     const std::vector<LogValue> values = {true, false, true, false, std::monostate{}};
-    const LogTable table = BuildSingleColumnTable("flag", ColumnType::Boolean, values);
+    const LogTable table = SingleColumnTable("flag", ColumnType::Boolean, values);
 
     SECTION("only true")
     {
@@ -733,7 +693,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"info", "WARN", "error", "qux", "Warning"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string(v)}}));
+        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -810,34 +770,6 @@ TEST_CASE(
 
 namespace
 {
-
-/// Build a compiled leaf that accepts every row where column 0's
-/// enum value is one of @p selectedValues. Wraps the boilerplate of
-/// stitching a `RowPredicate` (which is move-only for
-/// `EnumRowPredicate`) into a `CompiledFilterExpression::Leaf`.
-CompiledFilterExpression MakeEnumLeaf(
-    const LogTable &table, size_t columnIndex, const std::vector<std::string> &selectedValues
-)
-{
-    const KeyId key = table.Keys().Find(table.Layout().Columns()[columnIndex].keys.front());
-    REQUIRE(key != INVALID_KEY_ID);
-    const EnumDictionary *dict = table.EnumDictionaries().Find(key);
-    REQUIRE(dict != nullptr);
-
-    std::vector<std::string_view> views;
-    views.reserve(selectedValues.size());
-    for (const auto &v : selectedValues)
-    {
-        views.emplace_back(v);
-    }
-
-    CompiledFilterExpression expr;
-    expr.node = CompiledFilterExpression::Leaf{
-        RowPredicate{std::in_place_type<EnumRowPredicate>, columnIndex, std::span<const std::string_view>(views), dict}
-    };
-    expr.referencedColumns.push_back(columnIndex);
-    return expr;
-}
 
 CompiledFilterExpression MakeCompiledAnd(std::vector<CompiledFilterExpression> children)
 {
@@ -934,17 +866,25 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
     RowBatch batch;
     batch.firstLineNumber = 1;
     // 4 rows: (a,x) (a,y) (b,x) (b,y). Only row 0 satisfies both leaves.
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string("a")}, {"region", std::string("x")}}));
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string("a")}, {"region", std::string("y")}}));
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string("b")}, {"region", std::string("x")}}));
-    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"category", std::string("b")}, {"region", std::string("y")}}));
+    batch.lines.push_back(
+        test_common::MakeLine({{"category", std::string("a")}, {"region", std::string("x")}}, keys, *sourcePtr)
+    );
+    batch.lines.push_back(
+        test_common::MakeLine({{"category", std::string("a")}, {"region", std::string("y")}}, keys, *sourcePtr)
+    );
+    batch.lines.push_back(
+        test_common::MakeLine({{"category", std::string("b")}, {"region", std::string("x")}}, keys, *sourcePtr)
+    );
+    batch.lines.push_back(
+        test_common::MakeLine({{"category", std::string("b")}, {"region", std::string("y")}}, keys, *sourcePtr)
+    );
     batch.newKeys.emplace_back("category");
     batch.newKeys.emplace_back("region");
     AppendFixtureBatch(table, std::move(batch));
 
     std::vector<CompiledFilterExpression> children;
-    children.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    children.push_back(MakeEnumLeaf(table, 1, {"x"}));
+    children.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    children.push_back(CompiledEnumLeaf(table, 1, {"x"}));
     const CompiledFilterExpression andExpr = MakeCompiledAnd(std::move(children));
 
     CHECK(EvaluateExpression(andExpr, table, 0));       // a,x
@@ -958,8 +898,8 @@ TEST_CASE("EvaluateExpression: OR short-circuits when a child accepts", "[row_fi
     const LogTable table = BuildEnumTable("category", {"a", "b", "c", "d"}, 12);
 
     std::vector<CompiledFilterExpression> children;
-    children.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    children.push_back(MakeEnumLeaf(table, 0, {"c"}));
+    children.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    children.push_back(CompiledEnumLeaf(table, 0, {"c"}));
     const CompiledFilterExpression orExpr = MakeCompiledOr(std::move(children));
 
     // Rows cycle [a, b, c, d, a, b, c, d, ...]; OR accepts a and c.
@@ -976,7 +916,7 @@ TEST_CASE("EvaluateExpression: NOT inverts its child", "[row_filter][expression]
 {
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 9);
 
-    const CompiledFilterExpression notExpr = MakeCompiledNot(MakeEnumLeaf(table, 0, {"a"}));
+    const CompiledFilterExpression notExpr = MakeCompiledNot(CompiledEnumLeaf(table, 0, {"a"}));
 
     // NOT(category=a) accepts b and c.
     for (size_t row = 0; row < table.RowCount(); ++row)
@@ -1020,7 +960,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
         for (const auto *reg : {"x", "y"})
         {
             batch.lines.push_back(
-                MakeLine(keys, *sourcePtr, {{"category", std::string(cat)}, {"region", std::string(reg)}})
+                test_common::MakeLine({{"category", std::string(cat)}, {"region", std::string(reg)}}, keys, *sourcePtr)
             );
         }
     }
@@ -1030,11 +970,11 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
 
     // (category in {a,b}) AND NOT(region=y)
     std::vector<CompiledFilterExpression> orChildren;
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     std::vector<CompiledFilterExpression> andChildren;
     andChildren.push_back(MakeCompiledOr(std::move(orChildren)));
-    andChildren.push_back(MakeCompiledNot(MakeEnumLeaf(table, 1, {"y"})));
+    andChildren.push_back(MakeCompiledNot(CompiledEnumLeaf(table, 1, {"y"})));
     const CompiledFilterExpression expr = MakeCompiledAnd(std::move(andChildren));
 
     CHECK(EvaluateExpression(expr, table, 0));       // (a,x)
@@ -1050,8 +990,8 @@ TEST_CASE("FilterAcceptedRows: visit-path result matches sequential reference", 
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 2'000);
 
     std::vector<CompiledFilterExpression> orChildren;
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"c"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"c"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> parallel = FilterAcceptedRows(table, expr);
@@ -1081,14 +1021,14 @@ TEST_CASE(
     const LogTable table = BuildEnumTable("category", {"a", "b", "c", "d", "e"}, 4'000);
 
     std::vector<CompiledFilterExpression> orChildren;
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"c"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"d"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"c"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"d"}));
 
     std::vector<CompiledFilterExpression> andChildren;
     andChildren.push_back(MakeCompiledOr(std::move(orChildren)));
-    andChildren.push_back(MakeCompiledNot(MakeEnumLeaf(table, 0, {"a"})));
+    andChildren.push_back(MakeCompiledNot(CompiledEnumLeaf(table, 0, {"a"})));
     const CompiledFilterExpression expr = MakeCompiledAnd(std::move(andChildren));
 
     // The evaluator picks the path internally; we verify agreement
@@ -1179,8 +1119,8 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty And{} nested inside 
     orChildren.push_back(std::move(emptyAnd));
     // Two concrete leaves force `leafCount >= 2` so `ShouldUseBitsetPath`
     // engages regardless of the empty-`And` sibling.
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
@@ -1197,8 +1137,8 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty Or{} nested inside O
 
     std::vector<CompiledFilterExpression> orChildren;
     orChildren.push_back(std::move(emptyOr));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
@@ -1232,8 +1172,8 @@ TEST_CASE(
 
     std::vector<CompiledFilterExpression> orChildren;
     orChildren.push_back(std::move(bareNullNot));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
@@ -1258,8 +1198,8 @@ TEST_CASE(
     // `Or` of two leaves picks up hasOr, and the enum vocabulary
     // {a,b} means the union covers every row.
     std::vector<CompiledFilterExpression> orChildren;
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
@@ -1285,8 +1225,8 @@ TEST_CASE(
     REQUIRE(table.RowCount() == 0);
 
     std::vector<CompiledFilterExpression> orChildren;
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"a"}));
-    orChildren.push_back(MakeEnumLeaf(table, 0, {"b"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
+    orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
     REQUIRE_FALSE(AcceptsEverything(expr));
 

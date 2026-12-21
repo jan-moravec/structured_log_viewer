@@ -46,7 +46,7 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     lines.reserve(values.size());
     for (std::size_t i = 0; i < values.size(); ++i)
     {
-        lines.push_back(test_common::MakeLine(test_common::LogMap{{"v", values[i]}}, keys, *source, i + 1));
+        lines.push_back(test_common::MakeLine(test_common::Fields{{"v", values[i]}}, keys, *source, i + 1));
     }
     LogData data(std::move(stream), std::move(lines), std::move(keys));
 

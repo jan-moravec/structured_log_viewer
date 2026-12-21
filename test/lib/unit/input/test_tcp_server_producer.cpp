@@ -2,6 +2,7 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 
+#include <loglib_test/producers.hpp>
 #include <test_common/network_log_client.hpp>
 #include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
@@ -19,31 +20,11 @@
 #include <thread>
 
 using loglib::TcpServerProducer;
+using namespace loglib_test;
 using namespace std::chrono_literals;
 
 namespace
 {
-
-std::string DrainUntil(TcpServerProducer &producer, size_t target, std::chrono::milliseconds budget)
-{
-    std::string buf;
-    std::array<char, 4096> chunk{};
-    const auto deadline = std::chrono::steady_clock::now() + budget;
-    while (buf.size() < target && std::chrono::steady_clock::now() < deadline)
-    {
-        producer.WaitForBytes(50ms);
-        for (;;)
-        {
-            const size_t n = producer.Read(std::span<char>(chunk));
-            if (n == 0)
-            {
-                break;
-            }
-            buf.append(chunk.data(), n);
-        }
-    }
-    return buf;
-}
 
 } // namespace
 
@@ -58,7 +39,7 @@ TEST_CASE("TcpServerProducer: single client send-receive", "[tcp_server_producer
     client.Send("hello\n");
     client.Send("world\n");
 
-    const std::string drained = DrainUntil(producer, /*target*/ 12, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 12, 60000ms);
     REQUIRE(drained == "hello\nworld\n");
 }
 
@@ -74,7 +55,7 @@ TEST_CASE("TcpServerProducer: drops an oversized line and resumes after it", "[t
     client.SendRaw(std::string(5000, 'x'));
     client.SendRaw("\nnext\n");
 
-    const std::string drained = DrainUntil(producer, /*target*/ 5, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 5, 60000ms);
     CHECK(drained == "next\n");
     CHECK(producer.DroppedByteCount() > 0);
 }
@@ -121,7 +102,7 @@ TEST_CASE(
     a.SendRaw("AAAA\n"); // peer A's line completes
     b.SendRaw("BBBB\n"); // peer B's line completes
 
-    const std::string drained = DrainUntil(producer, /*target*/ 18, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 18, 60000ms);
     INFO("drained = '" << drained << "'");
     // We don't pin the order of the two peers' lines (depends on
     // accept order + read scheduling), but each must be intact.
@@ -139,7 +120,7 @@ TEST_CASE("TcpServerProducer: client disconnect flushes partial-line carry", "[t
         client.Send("partial-without-newline");
     } // client destruction => half-close => server sees EOF + finalises session
 
-    const std::string drained = DrainUntil(producer, /*target*/ 24, 60000ms);
+    const std::string drained = DrainBytes(producer, /*target*/ 24, 60000ms);
     REQUIRE(drained == "partial-without-newline\n");
     REQUIRE(test_common::WaitUntil([&] { return producer.ActiveClientCount() == 0; }, 60000ms));
     REQUIRE(producer.TotalClientsAccepted() == 1);
@@ -242,7 +223,7 @@ TEST_CASE("TcpServerProducer: a port can listen again after a client session end
         port = producer.BoundPort();
         test_common::TcpLogClient client("127.0.0.1", port);
         client.Send("hello\n");
-        REQUIRE(DrainUntil(producer, 6, 60000ms) == "hello\n");
+        REQUIRE(DrainBytes(producer, 6, 60000ms) == "hello\n");
         producer.Stop();
     }
 

@@ -21,7 +21,7 @@ using namespace loglib_test;
 
 TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]")
 {
-    const test_common::LogMap map{
+    const test_common::Fields map{
         {"key1", std::string("value1")},
         {"key2", static_cast<uint64_t>(42)},
         {"key3", static_cast<int64_t>(-12)},
@@ -66,7 +66,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     CHECK(std::ranges::find(resultKeys, "key6") != resultKeys.end());
     CHECK(std::ranges::find(resultKeys, "key7") != resultKeys.end());
 
-    const test_common::LogMap resultMap = test_common::ToMap(line, keys);
+    const test_common::ValueMap resultMap = test_common::ToMap(line, keys);
 
     REQUIRE(resultMap.size() == map.size());
 
@@ -95,7 +95,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
 
 TEST_CASE("KeyNames and ToMap are empty for an empty LogLine", "[log_line]")
 {
-    const test_common::LogMap emptyMap;
+    const test_common::Fields emptyMap;
 
     auto source = IndexedMemorySource("");
 
@@ -109,7 +109,7 @@ TEST_CASE("KeyNames and ToMap are empty for an empty LogLine", "[log_line]")
 
 TEST_CASE("LogLine returns monostate for empty and non-existent key", "[log_line]")
 {
-    const test_common::LogMap map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
+    const test_common::Fields map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
 
     auto source = IndexedMemorySource("");
 
@@ -125,7 +125,7 @@ TEST_CASE("LogLine returns monostate for empty and non-existent key", "[log_line
 
 TEST_CASE("Set and update values", "[log_line]")
 {
-    const test_common::LogMap map{{"existingKey", std::string("initialValue")}};
+    const test_common::Fields map{{"existingKey", std::string("initialValue")}};
 
     auto source = IndexedMemorySource("");
 
@@ -451,7 +451,7 @@ TEST_CASE("Rows that borrow their fields from an arena behave like other rows", 
 
 TEST_CASE("The test support helpers give back the map a line was made from", "[log_line][test_common]")
 {
-    const test_common::LogMap map{
+    const test_common::Fields map{
         {"text", std::string("hello")},
         {"unsigned", static_cast<uint64_t>(42)},
         {"signed", static_cast<int64_t>(-12)},
@@ -466,7 +466,7 @@ TEST_CASE("The test support helpers give back the map a line was made from", "[l
     KeyIndex keys;
     const LogLine line = test_common::MakeLine(map, keys, *source, 0);
 
-    CHECK(test_common::ToMap(line, keys) == map);
+    CHECK(test_common::ToMap(line, keys) == test_common::ValueMap(map.begin(), map.end()));
     CHECK(test_common::KeyNames(line, keys).size() == map.size());
     CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(line, keys, "missing")));
 }

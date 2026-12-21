@@ -1,5 +1,6 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/table_fixture.hpp>
+#include <test_common/log_line_debug.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -25,29 +26,17 @@ using namespace loglib_test;
 namespace
 {
 
-using Fields = std::vector<std::pair<std::string, LogValue>>;
-
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const Fields &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
 // A batch of the given rows. Keys that the index did not hold before the call become newKeys, in id order.
-RowBatch MakeBatch(KeyIndex &keys, LineSource &source, const std::vector<Fields> &rows, size_t firstLineNumber)
+RowBatch MakeBatch(
+    KeyIndex &keys, LineSource &source, const std::vector<test_common::Fields> &rows, size_t firstLineNumber
+)
 {
     const size_t keyCountBefore = keys.Size();
     RowBatch batch;
     batch.firstLineNumber = firstLineNumber;
-    for (const Fields &fields : rows)
+    for (const test_common::Fields &fields : rows)
     {
-        batch.lines.push_back(MakeLine(keys, source, fields));
+        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
     }
     for (size_t id = keyCountBefore; id < keys.Size(); ++id)
     {
@@ -195,7 +184,7 @@ TEST_CASE("Level rank cache is found when the first configured key appears after
     table.AddSource(std::move(source));
 
     // Only the alias "severity" appears; "level" is never interned.
-    const std::vector<Fields> rows = {
+    const std::vector<test_common::Fields> rows = {
         {{"severity", std::string("info")}},
         {{"severity", std::string("warn")}},
         {{"severity", std::string("error")}},
@@ -229,7 +218,7 @@ TEST_CASE("A new Level column moves although its first key is in no row", "[appe
     LogTable table(ColumnLayout(configuration.columns));
     table.AddSource(std::move(source));
 
-    const std::vector<Fields> rows = {
+    const std::vector<test_common::Fields> rows = {
         {{"severity", std::string("info")}},
         {{"severity", std::string("warn")}},
         {{"severity", std::string("info")}},
@@ -255,7 +244,7 @@ TEST_CASE("The append report of a static-like load in two batch sizes", "[append
     {
         const size_t last = std::min(first + batchSize, TOTAL_ROWS);
         steps.push_back(stream.Append([&](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             for (size_t i = first; i < last; ++i)
             {
                 rows.push_back({
@@ -296,7 +285,7 @@ TEST_CASE("The append report of a column that grows and then demotes", "[append_
     Stream stream("append_report_grow_demote", 4);
     const auto kinds = [](std::vector<std::string> values, size_t first) {
         return [values = std::move(values), first](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             rows.reserve(values.size());
             for (const std::string &value : values)
             {
@@ -344,7 +333,7 @@ TEST_CASE("The append report carries the level values of a demoted Level column"
     Stream stream("append_report_level_demote", 4);
     std::vector<Described> steps;
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         for (const char *level : {"info", "warn", "error", "info", "warn", "error"})
         {
             rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
@@ -395,7 +384,7 @@ TEST_CASE(
         return MakeBatch(keys, source, {{{"body", std::string("hello")}}}, 1);
     }));
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         for (const char *level : {"info", "warn", "error", "info", "warn", "error"})
         {
             rows.push_back({{"level", std::string(level)}, {"severity", std::string(level)}});
@@ -461,7 +450,7 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
         Stream stream("append_report_finalize_demote");
         std::vector<Described> steps;
         steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             for (const char *level : {"info", "warn", "error", "info", "warn", "error"})
             {
                 rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
@@ -469,7 +458,7 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
             return MakeBatch(keys, source, rows, 1);
         }));
         steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             rows.reserve(10);
             for (int i = 0; i < 10; ++i)
             {
@@ -495,7 +484,7 @@ TEST_CASE("The append report of an enumeration column that becomes a Level colum
     Stream stream("append_report_enum_to_level");
     const auto rowsOf = [](std::vector<std::string> levels, size_t first) {
         return [levels = std::move(levels), first](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             rows.reserve(levels.size());
             for (const std::string &level : levels)
             {
@@ -523,7 +512,7 @@ TEST_CASE("A replaced layout makes detection decide a column again", "[append_re
 {
     Stream stream("append_report_replaced_layout");
     static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         rows.reserve(8);
         for (int i = 0; i < 8; ++i)
         {
@@ -545,7 +534,7 @@ TEST_CASE("The append report of several column changes in one batch", "[append_r
     Stream stream("append_report_several", 4);
     std::vector<Described> steps;
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         for (const char *level : {"info", "warn", "error", "info"})
         {
             rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
@@ -554,7 +543,7 @@ TEST_CASE("The append report of several column changes in one batch", "[append_r
     }));
     // The batch overflows the level column, and brings a time column, a second level column and an enumeration.
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         int index = 0;
         for (const char *level : {"x1", "x2", "x3", "x4"})
         {
@@ -583,11 +572,11 @@ TEST_CASE("The append report of new time and level columns beside an existing Le
     Stream stream("append_report_beside_level");
     const auto levelRows = [](std::vector<std::string> extraKeys, size_t first) {
         return [extraKeys = std::move(extraKeys), first](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             int index = 0;
             for (const char *level : {"info", "warn", "info", "warn"})
             {
-                Fields fields{{"msg", std::string("m")}, {"level", std::string(level)}};
+                test_common::Fields fields{{"msg", std::string("m")}, {"level", std::string(level)}};
                 for (const std::string &key : extraKeys)
                 {
                     fields.emplace_back(
@@ -617,7 +606,7 @@ TEST_CASE("A new Level column moves to the level slot from either side", "[appen
     const auto headersAfter = [](const std::string &name, const std::vector<std::string> &keyOrder) {
         Stream stream(name);
         static_cast<void>(stream.Append([&](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             for (const char *level : {"info", "warn", "info", "warn"})
             {
                 // Keys become columns in the order they are first seen.
@@ -625,7 +614,7 @@ TEST_CASE("A new Level column moves to the level slot from either side", "[appen
                 {
                     static_cast<void>(keys.GetOrInsert(key));
                 }
-                Fields fields;
+                test_common::Fields fields;
                 for (const std::string &key : keyOrder)
                 {
                     fields.emplace_back(key, key == "level" ? std::string(level) : std::string(80, 'x'));
@@ -719,7 +708,7 @@ TEST_CASE(
     table.AddSource(std::move(source));
 
     const auto rowsOf = [](const std::vector<std::string> &values) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         rows.reserve(values.size());
         for (const std::string &value : values)
         {
@@ -759,10 +748,12 @@ std::vector<ColumnType> TypesAfterSplit(const std::string &name, size_t rowCount
     {
         const size_t end = std::min(rowCount, next + piece);
         static_cast<void>(stream.Append([&](KeyIndex &keys, LineSource &source) {
-            std::vector<Fields> rows;
+            std::vector<test_common::Fields> rows;
             for (size_t i = next; i < end; ++i)
             {
-                Fields fields{{"count", static_cast<int64_t>(i)}, {"tag", std::string(i % 3 == 0 ? "a" : "b")}};
+                test_common::Fields fields{
+                    {"count", static_cast<int64_t>(i)}, {"tag", std::string(i % 3 == 0 ? "a" : "b")}
+                };
                 if (i >= lateFrom)
                 {
                     fields.emplace_back("late", static_cast<int64_t>(i));
@@ -808,7 +799,7 @@ TEST_CASE("A streamed column of all-distinct values does not stay an enumeration
 {
     Stream stream("append_report_distinct_ids");
     static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<Fields> rows;
+        std::vector<test_common::Fields> rows;
         rows.reserve(30);
         for (size_t i = 0; i < 30; ++i)
         {
@@ -834,7 +825,9 @@ TEST_CASE(
 {
     Stream stream("append_report_over_cap", 1);
     const Described events = stream.Append([](KeyIndex &keys, LineSource &source) {
-        const std::vector<Fields> rows = {{{"status", std::string("ok")}}, {{"status", std::string("bad")}}};
+        const std::vector<test_common::Fields> rows = {
+            {{"status", std::string("ok")}}, {{"status", std::string("bad")}}
+        };
         return MakeBatch(keys, source, rows, 1);
     });
 

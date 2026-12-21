@@ -10,8 +10,10 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/filters.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
 #include <loglib_test/table_fixture.hpp>
+#include <test_common/log_line_debug.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -49,18 +51,6 @@ namespace bench
 
 namespace
 {
-
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
 
 struct LargeTable
 {
@@ -118,7 +108,9 @@ LargeTable BuildLargeEnumTable(std::string_view fileName, size_t rowCount, std::
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{columnKeyOwned, std::string(values[pick(rng)])}}));
+            batch.lines.push_back(
+                test_common::MakeLine({{columnKeyOwned, std::string(values[pick(rng)])}}, keys, *sourcePtr)
+            );
         }
         if (base == 0)
         {
@@ -180,7 +172,7 @@ LargeTable BuildLargeLevelTable(std::string_view fileName, size_t rowCount)
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"level", std::string(values[pick(rng)])}}));
+            batch.lines.push_back(test_common::MakeLine({{"level", std::string(values[pick(rng)])}}, keys, *sourcePtr));
         }
         if (base == 0)
         {
@@ -242,7 +234,9 @@ LargeTable BuildLargeStringTable(std::string_view fileName, size_t rowCount)
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"msg", std::string(templates[pick(rng)])}}));
+            batch.lines.push_back(
+                test_common::MakeLine({{"msg", std::string(templates[pick(rng)])}}, keys, *sourcePtr)
+            );
         }
         if (base == 0)
         {
@@ -310,27 +304,6 @@ std::unique_ptr<TableInput> MakeStringInput(const char *fileName)
         throw std::runtime_error("the string table was not built");
     }
     return input;
-}
-
-// Build the same enum leaf shape the filter tests do, but laid out inline so the benchmark file stays self-contained.
-[[nodiscard]] CompiledFilterExpression MakeEnumLeaf(
-    const LogTable &table, size_t columnIndex, const std::vector<std::string> &selectedOwned
-)
-{
-    const KeyId key = table.Keys().Find(table.Layout().Columns()[columnIndex].keys.front());
-    const EnumDictionary *dict = table.EnumDictionaries().Find(key);
-    std::vector<std::string_view> views;
-    views.reserve(selectedOwned.size());
-    for (const auto &v : selectedOwned)
-    {
-        views.emplace_back(v);
-    }
-    CompiledFilterExpression expr;
-    expr.node = CompiledFilterExpression::Leaf{
-        RowPredicate{std::in_place_type<EnumRowPredicate>, columnIndex, std::span<const std::string_view>(views), dict}
-    };
-    expr.referencedColumns.push_back(columnIndex);
-    return expr;
 }
 
 using SharedTable = std::shared_ptr<LazyInput<TableInput>>;
@@ -631,10 +604,10 @@ void RegisterRowFilterBenchmarks()
         enumTable,
         [](const LogTable &table, const EnumDictionary *) {
             std::vector<CompiledFilterExpression> children;
-            children.push_back(MakeEnumLeaf(table, 0, {"info"}));
-            children.push_back(MakeEnumLeaf(table, 0, {"warn"}));
-            children.push_back(MakeEnumLeaf(table, 0, {"error"}));
-            children.push_back(MakeEnumLeaf(table, 0, {"debug"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"info"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"warn"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"error"}));
+            children.push_back(CompiledEnumLeaf(table, 0, {"debug"}));
             CompiledFilterExpression expr;
             CompiledFilterExpression::And andNode;
             andNode.children = std::move(children);
@@ -654,9 +627,9 @@ void RegisterRowFilterBenchmarks()
         enumTable,
         [](const LogTable &table, const EnumDictionary *) {
             std::vector<CompiledFilterExpression> orChildren;
-            orChildren.push_back(MakeEnumLeaf(table, 0, {"warn"}));
-            orChildren.push_back(MakeEnumLeaf(table, 0, {"error"}));
-            orChildren.push_back(MakeEnumLeaf(table, 0, {"debug"}));
+            orChildren.push_back(CompiledEnumLeaf(table, 0, {"warn"}));
+            orChildren.push_back(CompiledEnumLeaf(table, 0, {"error"}));
+            orChildren.push_back(CompiledEnumLeaf(table, 0, {"debug"}));
             CompiledFilterExpression orExpr;
             CompiledFilterExpression::Or orNode;
             orNode.children = std::move(orChildren);
@@ -664,7 +637,7 @@ void RegisterRowFilterBenchmarks()
             orExpr.referencedColumns.push_back(0);
 
             CompiledFilterExpression notExpr;
-            notExpr.node = CompiledFilterExpression::Not{MakeEnumLeaf(table, 0, {"debug"})};
+            notExpr.node = CompiledFilterExpression::Not{CompiledEnumLeaf(table, 0, {"debug"})};
             notExpr.referencedColumns.push_back(0);
 
             std::vector<CompiledFilterExpression> andChildren;

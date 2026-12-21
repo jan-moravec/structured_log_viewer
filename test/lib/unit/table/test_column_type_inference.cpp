@@ -12,6 +12,7 @@
 #include <loglib_test/common.hpp>
 #include <loglib_test/table_fixture.hpp>
 #include <loglib_test/table_from_data.hpp>
+#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -30,18 +31,6 @@ namespace
 
 // Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
 // GetOrInsert so the test does not have to spell KeyIds explicitly.
-LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
-{
-    std::vector<std::pair<KeyId, LogValue>> sorted;
-    sorted.reserve(fields.size());
-    for (const auto &[key, value] : fields)
-    {
-        sorted.emplace_back(keys.GetOrInsert(key), value);
-    }
-    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
-    return {std::move(sorted), source, 0};
-}
-
 } // namespace
 
 namespace
@@ -291,7 +280,7 @@ TEST_CASE(
     for (size_t row = 0; row < 8; ++row)
     {
         const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
-        batch.lines.push_back(MakeLine(keys, sourceRef, {{"message", LogValue{text}}}));
+        batch.lines.push_back(test_common::MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -344,7 +333,7 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"alpha", "beta", "alpha", "beta"})
     {
-        lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(value)}}));
+        lines.push_back(test_common::MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
     }
     const LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")
