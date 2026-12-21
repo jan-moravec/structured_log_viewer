@@ -421,7 +421,7 @@ private:
                 {
                     continue;
                 }
-                mLog.warn(std::system_error(errno, std::generic_category()), "waiting for standard input failed");
+                mLog.warn(std::error_code(errno, std::generic_category()), "waiting for standard input failed");
                 break;
             }
             if ((pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0)

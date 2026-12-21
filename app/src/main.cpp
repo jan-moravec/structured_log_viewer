@@ -47,19 +47,6 @@ constexpr std::size_t MAX_RESTORE_PEERS = logapp::persistence::WorkspacePersiste
 /** The size at which the diagnostics log rotates. */
 constexpr std::size_t LOG_FILE_MAX_BYTES = std::size_t{5} * 1024 * 1024; // NOLINT(*-magic-numbers)
 
-/** The level named by SLV_LOG_LEVEL, or info when it is unset or names no level. */
-[[nodiscard]] jspdlog::level LevelFromEnvironment()
-{
-    const auto value = loglib::EnvironmentPath("SLV_LOG_LEVEL");
-    if (!value.has_value())
-    {
-        return jspdlog::level::info;
-    }
-    const std::u8string name = value->u8string();
-    return jspdlog::level_from_name({reinterpret_cast<const char *>(name.data()), name.size()})
-        .value_or(jspdlog::level::info);
-}
-
 /**
  * The logger that writes the program's diagnostics log, or a null logger if it cannot be made. Only one process may
  * have it, because the rotating sink is not safe for several.
@@ -79,10 +66,9 @@ constexpr std::size_t LOG_FILE_MAX_BYTES = std::size_t{5} * 1024 * 1024; // NOLI
         rotation.max_files = 3;
         jspdlog::json_options format;
         format.source.enabled = true;
-        // The native string is what spdlog takes on every platform, so a folder name outside the code page works.
         const std::filesystem::path file = directory / "logs" / "structured-log-viewer.log";
-        log = jspdlog::make_rotating_file_logger("app", file.native(), rotation, format);
-        log.set_level(LevelFromEnvironment());
+        log = jspdlog::make_rotating_file_logger("app", file, rotation, format);
+        log.set_level(jspdlog::level_from_env("SLV_LOG_LEVEL").value_or(jspdlog::level::info));
         // The log is read while the program runs, and the last lines before a crash matter.
         log.flush_on(jspdlog::level::info);
     }

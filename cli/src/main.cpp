@@ -54,8 +54,7 @@ public:
     }
     jspdlog::json_options format;
     format.source.enabled = true;
-    // The native string is what spdlog takes on every platform.
-    jspdlog::json_logger log = jspdlog::make_file_logger("slp", options.global.logFile->native(), {}, format);
+    jspdlog::json_logger log = jspdlog::make_file_logger("slp", *options.global.logFile, {}, format);
     log.set_level(jspdlog::level_from_name(options.global.logLevel.value_or("info")).value_or(jspdlog::level::info));
     return log.with({loglib::field::COMMAND, slp::CommandName(options.command)});
 }
