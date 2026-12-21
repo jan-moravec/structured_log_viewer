@@ -3,61 +3,37 @@
  * share.
  *
  * Every library benchmark runs on Google Benchmark through the helpers here, so all of them follow the same rules.
- * RegisterLarge is for an operation of about 50 ms or more: a fixed number of iterations per repetition, an untimed
- * warm-up and an input built once outside the timed part. RegisterSmall is for a shorter operation, which Google
- * Benchmark repeats until a minimum time has passed. Fail marks a wrong result, which makes the benchmark executable
- * exit non-zero.
+ * Every Register function takes the name, the tier and an options struct, in that order. The tier says how often the
+ * benchmark repeats and adds the smoke suffix to the name, so no caller passes a repetition count. RegisterLarge is for
+ * an operation of about 50 ms or more: a fixed number of iterations per repetition, an untimed warm-up and an input
+ * built once outside the timed part. RegisterSmall is for a shorter operation, which Google Benchmark repeats until a
+ * minimum time has passed. Fail marks a wrong result, which makes the benchmark executable exit non-zero.
  *
  * RegisterStreaming builds on RegisterLarge for the end-to-end parse benchmarks: it parses a generated file into a
- * LogTable with any parser and reports throughput and memory counters. The fixed seeds and timestamps make every run
- * parse the same bytes. CONTRIBUTING.md, section Benchmarking, says how to run and compare the benchmarks.
+ * LogTable with any parser and reports throughput and memory counters. RegisterLoadFile does the same through LoadFile,
+ * the path the application and slp use. The fixed seeds and timestamps make every run parse the same bytes.
+ * CONTRIBUTING.md, section Benchmarking, says how to run and compare the benchmarks.
  */
 #pragma once
 
-#include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
-#include <loglib/core/enum_dictionary.hpp>
 #include <loglib/core/file_line_source.hpp>
-#include <loglib/core/internal/memory_stats.hpp>
-#include <loglib/core/key_index.hpp>
-#include <loglib/core/log_line.hpp>
-#include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib_test/common.hpp>
-#include <loglib_test/fixture_params.hpp>
-#include <loglib_test/row_memory.hpp>
-#include <loglib_test/table_fixture.hpp>
-
 #include <loglib/table/log_table.hpp>
-
-#include <test_common/log_generator.hpp>
+#include <loglib_test/common.hpp>
+#include <loglib_test/row_memory.hpp>
 
 #include <benchmark/benchmark.h>
 
-#include <algorithm>
-#include <atomic>
+#include <array>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
-#include <vector>
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-// psapi.h needs windows.h above it.
-#include <psapi.h>
-#elif defined(__unix__) || defined(__APPLE__)
-#include <sys/resource.h>
-#endif
 
 namespace bench
 {
@@ -109,78 +85,57 @@ inline constexpr Tier SMOKE_TIER{
 };
 
 /**
- * @brief A count with a quote between groups of three digits, as the benchmark names write it: 1'000'000.
+ * @brief The full tier and the smoke tier, for a benchmark that runs in both.
  */
-inline std::string CountText(std::size_t count)
-{
-    std::string digits = std::to_string(count);
-    std::string text;
-    for (std::size_t i = 0; i < digits.size(); ++i)
-    {
-        if (i != 0 && (digits.size() - i) % 3 == 0)
-        {
-            text += '\'';
-        }
-        text += digits[i];
-    }
-    return text;
-}
+inline constexpr std::array<Tier, 2> BOTH_TIERS{FULL_TIER, SMOKE_TIER};
 
 /**
- * @brief The name a benchmark gets in a tier: unchanged in the full tier, with " (smoke)" added in the smoke tier.
+ * @brief A count with a quote between groups of three digits, as the benchmark names write it: 1'000'000.
  */
-inline std::string TierName(const std::string &name, const Tier &tier)
-{
-    return tier.smoke ? name + " (smoke)" : name;
-}
+std::string CountText(std::size_t count);
 
-inline std::atomic<bool> &FailureFlag()
-{
-    static std::atomic<bool> failed{false};
-    return failed;
-}
+/**
+ * @brief The name a benchmark gets in a tier: unchanged in the full tier, with " (smoke)" added in the smoke tier. The
+ * Register functions apply it, so a caller passes the base name.
+ */
+std::string TierName(const std::string &name, const Tier &tier);
 
 /**
  * @brief Marks the benchmark as failed. Google Benchmark drops a skipped run from its output, so the flag is what makes
  * the executable exit non-zero.
  */
-inline void Fail(benchmark::State &state, const std::string &message)
-{
-    FailureFlag().store(true);
-    state.SkipWithError(message);
-}
+void Fail(benchmark::State &state, const std::string &message);
 
 /**
  * @brief True when any benchmark reported a wrong result.
  */
-inline bool AnyFailure()
-{
-    return FailureFlag().load();
-}
+bool AnyFailure();
 
 /**
- * @brief How a large benchmark is timed. The default is one iteration per repetition, timed by the clock, in
- * milliseconds. Operations that take less than about a second set iterations to FAST_LARGE_ITERATIONS or
- * MEDIUM_LARGE_ITERATIONS. A benchmark that measures an interval itself sets manualTime and calls SetIterationTime in
- * every iteration.
+ * @brief How a large benchmark is timed.
+ *
+ * The default is one iteration per repetition, timed by the clock, in milliseconds. An operation that takes less than
+ * about a second sets iterations to FAST_LARGE_ITERATIONS or MEDIUM_LARGE_ITERATIONS. A benchmark that measures an
+ * interval itself sets manualTime and calls SetIterationTime in every iteration.
  */
 struct LargeOptions
 {
-    int repetitions = LARGE_REPETITIONS;
     int iterations = 1;
     bool manualTime = false;
     benchmark::TimeUnit unit = benchmark::kMillisecond;
 };
 
 /**
- * @brief Registers a benchmark for an operation of about 50 ms or more: five repetitions of a few timed iterations,
- * aggregates only. The first call of body gets true as its last argument; it is the warm-up, so it runs the
- * operation once untimed before the timed loop. setup builds the input on the first call, outside the timed part.
- * The input is freed after the last repetition so that large fixtures do not pile up.
+ * @brief Registers a benchmark for an operation of about 50 ms or more.
+ *
+ * The tier gives the repetitions and adds the smoke suffix to the name. The first call of body gets true as its last
+ * argument; it is the warm-up, so it runs the operation once untimed before the timed loop. setup builds the input on
+ * the first call, outside the timed part, and the input is freed after the last repetition.
  */
 template <typename Input>
 void RegisterLarge(
     const std::string &name,
+    const Tier &tier,
     std::function<std::unique_ptr<Input>()> setup,
     std::function<void(Input &, benchmark::State &, bool)> body,
     LargeOptions options = {}
@@ -194,22 +149,24 @@ void RegisterLarge(
     };
     const auto slot = std::make_shared<Slot>();
     slot->setup = std::move(setup);
-    benchmark::Benchmark *registered =
-        benchmark::RegisterBenchmark(name, [slot, body = std::move(body), options](benchmark::State &state) {
+    const int repetitions = tier.largeRepetitions;
+    benchmark::Benchmark *registered = benchmark::RegisterBenchmark(
+        TierName(name, tier), [slot, body = std::move(body), repetitions](benchmark::State &state) {
             if (!slot->input)
             {
                 slot->input = slot->setup();
             }
             const bool first = slot->calls == 0;
             body(*slot->input, state, first);
-            if (++slot->calls >= options.repetitions)
+            if (++slot->calls >= repetitions)
             {
                 slot->input.reset();
             }
-        });
+        }
+    );
     registered->Unit(options.unit)
         ->Iterations(options.iterations)
-        ->Repetitions(options.repetitions)
+        ->Repetitions(repetitions)
         ->ReportAggregatesOnly(true);
     if (options.manualTime)
     {
@@ -252,104 +209,24 @@ template <typename Input> std::shared_ptr<LazyInput<Input>> MakeLazy(std::functi
 }
 
 /**
- * @brief Registers a benchmark for an operation under about 50 ms. Google Benchmark picks the iteration count so that
- * one repetition lasts at least SMALL_MIN_TIME_SECONDS. fn builds nothing itself: capture the prepared input.
+ * @brief Registers a benchmark for an operation under about 50 ms. The tier gives the repetitions and the minimum time
+ * of one repetition. fn builds nothing itself: capture the prepared input.
  */
-inline void RegisterSmall(
+void RegisterSmall(
     const std::string &name,
+    const Tier &tier,
     std::function<void(benchmark::State &)> fn,
-    benchmark::TimeUnit unit = benchmark::kMillisecond,
-    const Tier &tier = FULL_TIER
-)
-{
-    benchmark::RegisterBenchmark(name, std::move(fn))
-        ->Unit(unit)
-        ->MinTime(tier.smallMinTimeSeconds)
-        ->Repetitions(tier.smallRepetitions)
-        ->ReportAggregatesOnly(true)
-        ->UseRealTime();
-}
+    benchmark::TimeUnit unit = benchmark::kMillisecond
+);
 
 /**
- * @brief Heap bytes owned by a parsed LogTable (mmap'd file content excluded).
+ * @brief Process peak working set (Windows) or max RSS (POSIX), in bytes. An OS-level cross-check against RowMemory;
+ * noisier across runs.
  */
-struct StructuralBytes
-{
-    std::size_t lines = 0;
-    std::size_t lineOffsets = 0;
-    std::size_t ownedStrings = 0;
-    std::size_t keyIndex = 0;
-
-    std::size_t Total() const noexcept
-    {
-        return lines + lineOffsets + ownedStrings + keyIndex;
-    }
-};
-
-struct StructuralBytesWithEnums : StructuralBytes
-{
-    std::size_t enumDictionaries = 0;
-};
-
-inline StructuralBytes ComputeStructuralBytes(const loglib::LogTable &table)
-{
-    const loglib_test::RowMemory memory = loglib_test::MeasureRowMemory(table);
-    return StructuralBytes{
-        .lines = memory.ownedByRows,
-        .lineOffsets = memory.lineOffsets,
-        .ownedStrings = memory.arena,
-        .keyIndex = memory.keyIndex,
-    };
-}
-
-inline StructuralBytesWithEnums ComputeStructuralBytesWithEnums(const loglib::LogTable &table)
-{
-    StructuralBytesWithEnums result;
-    static_cast<StructuralBytes &>(result) = ComputeStructuralBytes(table);
-    result.enumDictionaries = loglib::internal::MemoryStats::EnumDictionariesBytes(table.EnumDictionaries());
-    return result;
-}
+std::size_t SamplePeakWorkingSetBytes();
 
 /**
- * @brief Process peak working set (Windows) / max RSS (POSIX), in bytes.
- * OS-level cross-check against StructuralBytes; noisier across runs.
- */
-inline std::size_t SamplePeakWorkingSetBytes()
-{
-#ifdef _WIN32
-    PROCESS_MEMORY_COUNTERS counters{};
-    counters.cb = sizeof(counters);
-    if (::GetProcessMemoryInfo(::GetCurrentProcess(), &counters, sizeof(counters)) != 0)
-    {
-        return static_cast<std::size_t>(counters.PeakWorkingSetSize);
-    }
-    return 0;
-#elif defined(__unix__) || defined(__APPLE__)
-    rusage usage{};
-    if (::getrusage(RUSAGE_SELF, &usage) == 0)
-    {
-#ifdef __APPLE__
-        // Darwin reports ru_maxrss in bytes. The system rusage layout
-        // wraps the field through a glibc-style union on some platforms,
-        // so the union-access lint is unavoidable here.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-        return static_cast<std::size_t>(usage.ru_maxrss);
-#else
-        // Linux/BSDs report ru_maxrss in kilobytes; see the macOS
-        // branch above for the union-access NOLINT rationale.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-        return static_cast<std::size_t>(usage.ru_maxrss) * 1024U;
-#endif
-    }
-    return 0;
-#else
-    return 0;
-#endif
-}
-
-/**
- * @brief Sink mirroring LogModel::OnBatch: forwards every batch to
- * LogTable::AppendBatch (the GUI-thread back-fill loop).
+ * @brief Sink mirroring LogModel::OnBatch: forwards every batch to LogTable::AppendBatch, the loop the GUI thread runs.
  */
 struct StreamSink : loglib::ParseSink
 {
@@ -358,54 +235,28 @@ struct StreamSink : loglib::ParseSink
     std::size_t appendBatches = 0;
     std::size_t appendLines = 0;
 
-    loglib::KeyIndex &Keys() override
-    {
-        return table->Keys();
-    }
-    void OnBatch(loglib::RowBatch batch) override
-    {
-        const std::size_t lines = batch.lines.size();
-        const auto start = std::chrono::steady_clock::now();
-        loglib_test::AppendFixtureBatch(*table, std::move(batch));
-        appendTotal += std::chrono::steady_clock::now() - start;
-        ++appendBatches;
-        appendLines += lines;
-    }
-    void OnFinished(bool /*cancelled*/) override
-    {
-    }
+    loglib::KeyIndex &Keys() override;
+    void OnBatch(loglib::RowBatch batch) override;
+    void OnFinished(bool cancelled) override;
 };
 
 /**
- * @brief LogConfiguration with one Type::Time column for timestamp, so the
- * parser does real inline timestamp promotion (the GUI's typical shape).
+ * @brief LogConfiguration with one Type::Time column for timestamp, so the parser does real inline timestamp promotion
+ * (the GUI's typical shape).
  */
-inline std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguration()
-{
-    loglib::LogConfiguration baseConfig;
-    loglib::Column timestampColumn;
-    timestampColumn.header = "timestamp";
-    timestampColumn.keys = {"timestamp"};
-    timestampColumn.type = loglib::ColumnType::Time;
-    timestampColumn.parseFormats = {"%FT%T"};
-    timestampColumn.printFormat = "%F %H:%M:%S";
-    baseConfig.columns.push_back(std::move(timestampColumn));
-    return std::make_shared<loglib::LogConfiguration>(std::move(baseConfig));
-}
+std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguration();
 
 /**
- * @brief Parser-agnostic streaming entry point: matches the static
- * Parse overload shared by every parser, so benchmarks can plug
- * in the parse functions of each format.
+ * @brief Parser-agnostic streaming entry point: matches the static Parse overload shared by every parser, so
+ * benchmarks can plug in the parse functions of each format.
  */
 using ParserStreamFn =
     std::function<void(loglib::FileLineSource &, loglib::ParseSink &, const loglib::ParserOptions &)>;
 
 /**
- * @brief Results of one end-to-end streaming run. The timed window covers
- * LogTable construction + mmap + Parse
- * + ~LogTable. Sink stats and row count are copied out before the inner
- * scope closes so the caller can inspect them after the timer stops.
+ * @brief Results of one end-to-end streaming run. The timed window covers LogTable construction, mmap, Parse and
+ * ~LogTable. Sink stats and row count are copied out before the inner scope closes so the caller can inspect them after
+ * the timer stops.
  */
 struct StreamingRunResult
 {
@@ -415,83 +266,27 @@ struct StreamingRunResult
     std::size_t appendLines = 0;
     std::size_t rowCount = 0;
     /**
-     * @brief Populated only when captureMemory == true. Sampled while the
-     * LogTable is still alive so the counters reflect steady state.
+     * @brief Populated only when captureMemory is set. Sampled while the LogTable is still alive so the counters
+     * reflect steady state.
      */
     bool memoryCaptured = false;
-    StructuralBytes structuralBytes{};
+    loglib_test::RowMemory memory;
     std::size_t peakWorkingSetBytes = 0;
     std::size_t peakWorkingSetDeltaBytes = 0;
 };
 
-inline StreamingRunResult RunStreamingFlow(
+StreamingRunResult RunStreamingFlow(
     const std::filesystem::path &logPath,
-    std::shared_ptr<const loglib::LogConfiguration> configuration,
+    const std::shared_ptr<const loglib::LogConfiguration> &configuration,
     const ParserStreamFn &parserStream,
     bool captureMemory = false
-)
-{
-    StreamingRunResult result;
-
-    const std::size_t peakBefore = captureMemory ? SamplePeakWorkingSetBytes() : 0;
-
-    const auto start = std::chrono::steady_clock::now();
-    {
-        loglib::LogTable table{loglib::ColumnLayout(configuration->columns)};
-        // The benchmarks measure parsing in the machine's zone, as the application does.
-        table.SetTimeSettings(
-            {.displayZone = loglib_test::TestTimeZone(), .sourceTime = {.zone = loglib_test::TestTimeZone()}}
-        );
-
-        // Mirror MainWindow::OpenJsonStreaming: the parser borrows the
-        // same FileLineSource the table owns, so the delivery stage's offsets and
-        // owned-string arena land in the FileLineSource value accesses read
-        // from. Splitting them would dangle LogValues and under-count
-        // structural bytes.
-        auto sourceForTable = std::make_unique<loglib::FileLineSource>(logPath);
-        loglib::FileLineSource *parseSource = sourceForTable.get();
-        table.AddSource(std::move(sourceForTable));
-
-        StreamSink sink;
-        sink.table = &table;
-
-        loglib::ParserOptions opts;
-        opts.columns = configuration->columns;
-        opts.sourceTime.zone = table.TimeSettings().sourceTime.zone;
-
-        parserStream(*parseSource, sink, opts);
-
-        result.appendTotal = sink.appendTotal;
-        result.appendBatches = sink.appendBatches;
-        result.appendLines = sink.appendLines;
-        result.rowCount = table.RowCount();
-
-        if (captureMemory)
-        {
-            // Sample inside the LogTable scope; sampling after ~LogTable
-            // would skew the working-set delta.
-            result.structuralBytes = ComputeStructuralBytes(table);
-            const std::size_t peakAfter = SamplePeakWorkingSetBytes();
-            result.peakWorkingSetBytes = peakAfter;
-            result.peakWorkingSetDeltaBytes = peakAfter > peakBefore ? peakAfter - peakBefore : 0;
-            result.memoryCaptured = true;
-        }
-    }
-    result.elapsed = std::chrono::steady_clock::now() - start;
-    return result;
-}
+);
 
 /**
  * @brief Loads a file without a configuration and returns the configuration that detection made for it. A benchmark
  * that uses it as the declared configuration parses the same file with every column and type named up front.
  */
-inline std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std::filesystem::path &path)
-{
-    const loglib::LoadResult loaded = loglib::LoadFile(path);
-    auto configuration = std::make_shared<loglib::LogConfiguration>();
-    configuration->columns = loaded.table.Layout().Columns();
-    return configuration;
-}
+std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std::filesystem::path &path);
 
 /**
  * @brief The input of one streaming benchmark: the log file to parse and the parser that reads it.
@@ -506,145 +301,57 @@ struct StreamingFixture
     std::shared_ptr<void> keepAlive;
 };
 
-struct StreamingInput
+/**
+ * @brief How an end-to-end streaming benchmark runs.
+ */
+struct StreamingOptions
 {
-    StreamingFixture fixture;
-    std::shared_ptr<const loglib::LogConfiguration> configuration;
-    std::size_t bytes = 0;
-    std::size_t rows = 0;
-    StreamingRunResult probe;
+    /**
+     * @brief Leave the time the sink spends in LogTable::AppendBatch out of the figure.
+     */
+    bool parseLoopOnly = false;
+    int iterations = MEDIUM_LARGE_ITERATIONS;
+    /**
+     * @brief Start the table with the configuration that detection makes for the file, so every column is declared.
+     */
+    bool declaredConfiguration = false;
 };
 
 /**
- * @brief Registers an end-to-end streaming benchmark. The first call parses once untimed to capture the memory counters
- * (AppendBatch wall time, structural bytes, peak working set); the timed repetitions follow. Each repetition checks
- * the row count after the timed part. With parseLoopOnly the time of an iteration excludes the LogTable::AppendBatch
- * time of the sink. With declaredConfiguration the table starts with the configuration that detection makes for the
- * file, so every column and type is declared; otherwise only the timestamp column is.
+ * @brief Registers an end-to-end streaming benchmark.
+ *
+ * The first call parses once untimed to capture the memory counters: the AppendBatch wall time, the row memory of the
+ * table (row_memory_MiB, row_memory_B_per_row, row_memory_to_file_ratio) and the peak working set. The timed
+ * repetitions follow, and each checks the row count after the timed part.
  */
-inline void RegisterStreaming(
+void RegisterStreaming(
     const std::string &name,
+    const Tier &tier,
     std::function<StreamingFixture()> makeFixture,
-    bool parseLoopOnly = false,
-    int iterations = MEDIUM_LARGE_ITERATIONS,
-    int repetitions = LARGE_REPETITIONS,
-    bool declaredConfiguration = false
-)
-{
-    RegisterLarge<StreamingInput>(
-        name,
-        [makeFixture = std::move(makeFixture), declaredConfiguration] {
-            auto input = std::make_unique<StreamingInput>();
-            input->fixture = makeFixture();
-            input->bytes = std::filesystem::file_size(input->fixture.logFile->Path());
-            input->rows = input->fixture.logFile->RecordCount();
-            loglib_test::InitializeTimezoneData();
-            input->configuration = declaredConfiguration ? DetectedConfiguration(input->fixture.logFile->Path())
-                                                         : MakeTimestampConfiguration();
-            return input;
-        },
-        [parseLoopOnly](StreamingInput &input, benchmark::State &state, bool first) {
-            const std::filesystem::path logPath = input.fixture.logFile->Path();
-            if (first)
-            {
-                input.probe =
-                    RunStreamingFlow(logPath, input.configuration, input.fixture.parser, /*captureMemory=*/true);
-            }
-            std::size_t rows = input.probe.rowCount;
-            for (const auto _ : state)
-            {
-                const StreamingRunResult run = RunStreamingFlow(logPath, input.configuration, input.fixture.parser);
-                rows = run.rowCount;
-                if (parseLoopOnly)
-                {
-                    state.SetIterationTime(std::chrono::duration<double>(run.elapsed - run.appendTotal).count());
-                }
-            }
-            if (rows != input.rows)
-            {
-                Fail(state, "parsed " + std::to_string(rows) + " rows, expected " + std::to_string(input.rows));
-                return;
-            }
-            const auto iterations = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterations * static_cast<std::int64_t>(input.bytes));
-            state.SetItemsProcessed(iterations * static_cast<std::int64_t>(input.rows));
-
-            constexpr double MIB = 1024.0 * 1024.0;
-            const StreamingRunResult &probe = input.probe;
-            const double appendMs = std::chrono::duration<double, std::milli>(probe.appendTotal).count();
-            state.counters["AppendBatch_ms"] = appendMs;
-            state.counters["structural_MiB"] = static_cast<double>(probe.structuralBytes.Total()) / MIB;
-            state.counters["structural_B_per_line"] =
-                input.rows == 0 ? 0.0
-                                : static_cast<double>(probe.structuralBytes.Total()) / static_cast<double>(input.rows);
-            state.counters["structural_to_file_ratio"] =
-                input.bytes == 0
-                    ? 0.0
-                    : static_cast<double>(probe.structuralBytes.Total()) / static_cast<double>(input.bytes);
-            state.counters["peak_ws_delta_MiB"] = static_cast<double>(probe.peakWorkingSetDeltaBytes) / MIB;
-            state.counters["peak_ws_MiB"] = static_cast<double>(probe.peakWorkingSetBytes) / MIB;
-        },
-        LargeOptions{.repetitions = repetitions, .iterations = iterations, .manualTime = parseLoopOnly}
-    );
-}
+    StreamingOptions options = {}
+);
 
 /**
- * @brief Registers a benchmark of LoadFile on a generated file, the path the application and slp use. The table starts
- * with no configuration, or with the configuration that detection makes for the file when declaredConfiguration is set.
- * The check is the row count; the load must report no errors.
+ * @brief How a LoadFile benchmark runs.
  */
-inline void RegisterLoadFile(
-    const std::string &name,
-    std::function<std::unique_ptr<loglib_test::GeneratedLogFile>()> makeFile,
-    bool declaredConfiguration = false,
-    int iterations = FAST_LARGE_ITERATIONS
-)
+struct LoadFileOptions
 {
-    struct LoadInput
-    {
-        std::unique_ptr<loglib_test::GeneratedLogFile> file;
-        std::optional<loglib::LogConfiguration> configuration;
-        std::size_t bytes = 0;
-    };
-    RegisterLarge<LoadInput>(
-        name,
-        [makeFile = std::move(makeFile), declaredConfiguration] {
-            auto input = std::make_unique<LoadInput>();
-            input->file = makeFile();
-            input->bytes = std::filesystem::file_size(input->file->Path());
-            loglib_test::InitializeTimezoneData();
-            if (declaredConfiguration)
-            {
-                input->configuration = *DetectedConfiguration(input->file->Path());
-            }
-            return input;
-        },
-        [](LoadInput &input, benchmark::State &state, bool) {
-            const std::filesystem::path path = input.file->Path();
-            const auto load = [&] {
-                loglib::LoadOptions options;
-                options.configuration = input.configuration;
-                return loglib::LoadFile(path, std::move(options));
-            };
-            std::size_t rows = 0;
-            std::size_t errors = 0;
-            for (const auto _ : state)
-            {
-                const loglib::LoadResult loaded = load();
-                rows = loaded.table.RowCount();
-                errors = loaded.errors.size();
-            }
-            if (rows != input.file->RecordCount() || errors != 0)
-            {
-                Fail(state, "loaded " + std::to_string(rows) + " rows and " + std::to_string(errors) + " errors");
-                return;
-            }
-            const auto iterationCount = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterationCount * static_cast<std::int64_t>(input.bytes));
-            state.SetItemsProcessed(iterationCount * static_cast<std::int64_t>(rows));
-        },
-        LargeOptions{.iterations = iterations}
-    );
-}
+    /**
+     * @brief Start the table with the configuration that detection makes for the file.
+     */
+    bool declaredConfiguration = false;
+    int iterations = FAST_LARGE_ITERATIONS;
+};
+
+/**
+ * @brief Registers a benchmark of LoadFile on a generated file, the path the application and slp use. The check is the
+ * row count; the load must report no errors.
+ */
+void RegisterLoadFile(
+    const std::string &name,
+    const Tier &tier,
+    std::function<std::unique_ptr<loglib_test::GeneratedLogFile>()> makeFile,
+    LoadFileOptions options = {}
+);
 
 } // namespace bench

@@ -6,6 +6,8 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
+#include <loglib_test/row_memory.hpp>
 
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -218,12 +220,6 @@ struct CancellationInput
     std::unique_ptr<GeneratedLogFile> file;
 };
 
-struct SyncInput
-{
-    std::unique_ptr<GeneratedLogFile> file;
-    std::size_t bytes = 0;
-};
-
 struct EnumInput
 {
     std::unique_ptr<GeneratedLogFile> file;
@@ -318,7 +314,7 @@ void RegisterLookupBenchmarks()
     // LogLine::Value micro-benchmarks: slow path (key string -> KeyIndex -> KeyId) vs. fast path (cached
     // KeyId) vs. the enum-encoded path. The file is parsed once outside the timed part, so the timed loop measures
     // lookup cost only. One iteration looks up every key of every line.
-    RegisterSmall("LogLine::Value(string) - slow path", [plainInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(string) - slow path", FULL_TIER, [plainInput](benchmark::State &state) {
         const LogData &data = plainInput->Get().result.data;
         RunLookupBenchmark(state, data.Lines(), LOOKUP_KEYS.size(), [&data](const LogLine &line) {
             std::size_t found = 0;
@@ -330,7 +326,7 @@ void RegisterLookupBenchmarks()
         });
     });
 
-    RegisterSmall("LogLine::Value(KeyId) - fast path", [plainInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(KeyId) - fast path", FULL_TIER, [plainInput](benchmark::State &state) {
         const ParsedInput &input = plainInput->Get();
         RunLookupBenchmark(state, input.result.data.Lines(), input.keyIds.size(), [&input](const LogLine &line) {
             std::size_t found = 0;
@@ -344,7 +340,7 @@ void RegisterLookupBenchmarks()
 
     // The same lookups on rows from a live stream, whose strings resolve through the source's lock.
     const auto streamInput = MakeLazy<StreamRows>(MakeStreamRows);
-    RegisterSmall("LogLine::Value(KeyId) - stream rows", [streamInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(KeyId) - stream rows", FULL_TIER, [streamInput](benchmark::State &state) {
         const StreamRows &input = streamInput->Get();
         RunLookupBenchmark(state, input.lines, input.keyIds.size(), [&input](const LogLine &line) {
             std::size_t found = 0;
@@ -356,7 +352,7 @@ void RegisterLookupBenchmarks()
         });
     });
 
-    RegisterSmall("LogLine::Value(KeyId) - DictRef path", [dictRefInput](benchmark::State &state) {
+    RegisterSmall("LogLine::Value(KeyId) - DictRef path", FULL_TIER, [dictRefInput](benchmark::State &state) {
         const ParsedInput &input = dictRefInput->Get();
         RunLookupBenchmark(state, input.result.data.Lines(), 1, [&input](const LogLine &line) {
             return static_cast<std::size_t>(!std::holds_alternative<std::monostate>(line.Value(input.levelKey)));
@@ -375,61 +371,63 @@ void RegisterLookupBenchmarks()
 void RegisterAllocationBenchmark()
 {
     const auto input = MakeLazy<ParsedInput>([] { return ParseFixture(1'000, "bench_json_alloc.jsonl"); });
-    RegisterSmall("Allocation footprint and string_view fast-path fraction", [input](benchmark::State &state) {
-        const LogData &data = input->Get().result.data;
-        std::size_t totalValues = 0;
-        std::size_t sliceValues = 0;
-        std::size_t ownedStringValues = 0;
-        std::size_t dictRefValues = 0;
-        for (const auto _ : state)
-        {
-            totalValues = sliceValues = ownedStringValues = dictRefValues = 0;
-            for (const LogLine &line : data.Lines())
+    RegisterSmall(
+        "Allocation footprint and string_view fast-path fraction", FULL_TIER, [input](benchmark::State &state) {
+            const LogData &data = input->Get().result.data;
+            std::size_t totalValues = 0;
+            std::size_t sliceValues = 0;
+            std::size_t ownedStringValues = 0;
+            std::size_t dictRefValues = 0;
+            for (const auto _ : state)
             {
-                for (std::size_t i = 0; i < data.Keys().Size(); ++i)
+                totalValues = sliceValues = ownedStringValues = dictRefValues = 0;
+                for (const LogLine &line : data.Lines())
                 {
-                    const auto id = static_cast<KeyId>(i);
-                    const CompactLogValue *compact = line.FindCompact(id);
-                    if (compact != nullptr && compact->tag == CompactTag::Slice)
+                    for (std::size_t i = 0; i < data.Keys().Size(); ++i)
                     {
-                        ++sliceValues;
-                        ++totalValues;
-                    }
-                    else if (compact != nullptr && compact->tag == CompactTag::OwnedString)
-                    {
-                        ++ownedStringValues;
-                        ++totalValues;
-                    }
-                    else if (line.EnumValueIdOf(id).has_value())
-                    {
-                        ++dictRefValues;
-                        ++totalValues;
-                    }
-                    else if (!std::holds_alternative<std::monostate>(line.Value(id)))
-                    {
-                        ++totalValues;
+                        const auto id = static_cast<KeyId>(i);
+                        const CompactLogValue *compact = line.FindCompact(id);
+                        if (compact != nullptr && compact->tag == CompactTag::Slice)
+                        {
+                            ++sliceValues;
+                            ++totalValues;
+                        }
+                        else if (compact != nullptr && compact->tag == CompactTag::OwnedString)
+                        {
+                            ++ownedStringValues;
+                            ++totalValues;
+                        }
+                        else if (line.EnumValueIdOf(id).has_value())
+                        {
+                            ++dictRefValues;
+                            ++totalValues;
+                        }
+                        else if (!std::holds_alternative<std::monostate>(line.Value(id)))
+                        {
+                            ++totalValues;
+                        }
                     }
                 }
+                benchmark::DoNotOptimize(totalValues);
             }
-            benchmark::DoNotOptimize(totalValues);
+            if (sliceValues == 0)
+            {
+                Fail(state, "no value took the string_view fast path");
+                return;
+            }
+            const std::size_t totalStringValues = sliceValues + ownedStringValues + dictRefValues;
+            state.counters["lines"] = static_cast<double>(data.Lines().size());
+            state.counters["values"] = static_cast<double>(totalValues);
+            state.counters["Slice"] = static_cast<double>(sliceValues);
+            state.counters["OwnedString"] = static_cast<double>(ownedStringValues);
+            state.counters["DictRef"] = static_cast<double>(dictRefValues);
+            state.counters["fast_path_fraction_pct"] =
+                100.0 * static_cast<double>(sliceValues) / static_cast<double>(totalStringValues);
+            // One vector heap allocation per line (the compact-pair vector), plus zero per owned string: those are
+            // coalesced in the FileLineSource arena after the stream.
+            state.counters["allocation_upper_bound"] = static_cast<double>(data.Lines().size());
         }
-        if (sliceValues == 0)
-        {
-            Fail(state, "no value took the string_view fast path");
-            return;
-        }
-        const std::size_t totalStringValues = sliceValues + ownedStringValues + dictRefValues;
-        state.counters["lines"] = static_cast<double>(data.Lines().size());
-        state.counters["values"] = static_cast<double>(totalValues);
-        state.counters["Slice"] = static_cast<double>(sliceValues);
-        state.counters["OwnedString"] = static_cast<double>(ownedStringValues);
-        state.counters["DictRef"] = static_cast<double>(dictRefValues);
-        state.counters["fast_path_fraction_pct"] =
-            100.0 * static_cast<double>(sliceValues) / static_cast<double>(totalStringValues);
-        // One vector heap allocation per line (the compact-pair vector), plus zero per owned string: those are
-        // coalesced in the FileLineSource arena after the stream.
-        state.counters["allocation_upper_bound"] = static_cast<double>(data.Lines().size());
-    });
+    );
 }
 
 /**
@@ -447,7 +445,7 @@ void RegisterEnumBenchmark()
         created->configuration = MakeTimestampConfiguration();
         return created;
     });
-    RegisterSmall("Enum auto-detection over 20000 lines", [input](benchmark::State &state) {
+    RegisterSmall("Enum auto-detection over 20000 lines", FULL_TIER, [input](benchmark::State &state) {
         EnumInput &fixture = input->Get();
         EnumRun run;
         for (const auto _ : state)
@@ -491,51 +489,13 @@ void RegisterEnumBenchmark()
             Fail(state, "the level column was not enum-encoded on every row");
             return;
         }
-        const StructuralBytesWithEnums bytes = ComputeStructuralBytesWithEnums(table);
+        const loglib_test::RowMemory memory = loglib_test::MeasureRowMemory(table);
         state.counters["dict_ref_values"] = static_cast<double>(dictRefValues);
         state.counters["dict_ref_pct"] =
             100.0 * static_cast<double>(dictRefValues) / static_cast<double>(table.RowCount());
-        state.counters["dictionary_heap_bytes"] = static_cast<double>(bytes.enumDictionaries);
-        state.counters["structural_bytes"] = static_cast<double>(bytes.Total());
+        state.counters["dictionary_heap_bytes"] = static_cast<double>(memory.enumDictionaries);
+        state.counters["row_memory_bytes"] = static_cast<double>(memory.Total());
         state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * table.RowCount()));
-    });
-}
-
-/**
- * Synchronous-Parse coverage for BufferingSink (the sink behind the ParseSource and ParsePath test helpers,
- * used by tests and any non-GUI caller that wants a one-shot LogData). Small fixture because the synchronous path is
- * not the GUI hot path -- the large and wide streams cover that.
- */
-void RegisterSyncBenchmark()
-{
-    const auto input = MakeLazy<SyncInput>([] {
-        auto created = std::make_unique<SyncInput>();
-        created->file = std::make_unique<GeneratedLogFile>(
-            "bench_json_sync.jsonl", GenerateRandomLogRecords(SMALL_FILE_RECORDS), test_common::JsonLines()
-        );
-        created->bytes = std::filesystem::file_size(created->file->Path());
-        return created;
-    });
-    RegisterSmall("Parse 10'000 JSON log entries (sync)", [input](benchmark::State &state) {
-        const SyncInput &fixture = input->Get();
-        const loglib::FormatSpec format = JsonSpec();
-        std::size_t lines = 0;
-        std::size_t errors = 0;
-        for (const auto _ : state)
-        {
-            ParseResult result = ParsePath(format, fixture.file->Path());
-            lines = result.data.Lines().size();
-            errors = result.errors.size();
-            benchmark::DoNotOptimize(result);
-        }
-        if (lines != fixture.file->RecordCount() || errors != 0)
-        {
-            Fail(state, "the synchronous parse returned the wrong rows");
-            return;
-        }
-        const auto iterations = static_cast<std::int64_t>(state.iterations());
-        state.SetBytesProcessed(iterations * static_cast<std::int64_t>(fixture.bytes));
-        state.SetItemsProcessed(iterations * static_cast<std::int64_t>(fixture.file->RecordCount()));
     });
 }
 
@@ -549,6 +509,7 @@ void RegisterCancellationBenchmark()
 {
     RegisterLarge<CancellationInput>(
         "Cancellation latency over 20 runs (us)",
+        FULL_TIER,
         [] {
             auto input = std::make_unique<CancellationInput>();
             input->file = std::make_unique<GeneratedLogFile>(
@@ -601,35 +562,27 @@ void RegisterCancellationBenchmark()
 
 void RegisterJsonBenchmarks()
 {
-    RegisterSyncBenchmark();
-
     // Large-file streaming benchmark (1'000'000 lines, ~170 MB). End-to-end GUI flow: LogTable::AddSource plus
     // a sink that calls LogTable::AppendBatch per OnBatch, with a Type::Time column so the streaming parser
     // does real inline timestamp promotion. Pinned seed and timestamps keep the record bytes identical across runs
     // and to the logfmt benchmark.
     // It is registered a second time at the smoke size.
-    for (const Tier &tier : {FULL_TIER, SMOKE_TIER})
+    for (const Tier &tier : BOTH_TIERS)
     {
-        RegisterStreaming(
-            TierName("Stream " + CountText(tier.rows) + " JSON log entries to LogTable", tier),
-            [rows = tier.rows] {
-                return StreamingFixture{
-                    .logFile = std::make_unique<GeneratedLogFile>(
-                        "test.jsonl",
-                        StreamedRecords{
-                            .count = rows,
-                            .seed = LARGE_FIXTURE_SEED,
-                            .timestamps = DeterministicBenchmarkTimestamps(),
-                        },
-                        test_common::JsonLines()
-                    ),
-                    .parser = JsonStream,
-                };
-            },
-            /*parseLoopOnly=*/false,
-            MEDIUM_LARGE_ITERATIONS,
-            tier.largeRepetitions
-        );
+        RegisterStreaming("Stream " + CountText(tier.rows) + " JSON log entries to LogTable", tier, [rows = tier.rows] {
+            return StreamingFixture{
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.jsonl",
+                    StreamedRecords{
+                        .count = rows,
+                        .seed = LARGE_FIXTURE_SEED,
+                        .timestamps = DeterministicBenchmarkTimestamps(),
+                    },
+                    test_common::JsonLines()
+                ),
+                .parser = JsonStream,
+            };
+        });
     }
 
     // Wide-row streaming benchmark (200'000 lines, ~30 fields per line). Stresses the per-line field-iteration cost
@@ -637,6 +590,7 @@ void RegisterJsonBenchmarks()
     // one so total field operations stay comparable.
     RegisterStreaming(
         "Stream 200'000 wide JSON log entries to LogTable",
+        FULL_TIER,
         [] {
             return StreamingFixture{
                 .logFile = std::make_unique<GeneratedLogFile>(
@@ -649,14 +603,14 @@ void RegisterJsonBenchmarks()
                 .parser = JsonStream,
             };
         },
-        /*parseLoopOnly=*/false,
-        FAST_LARGE_ITERATIONS
+        StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 
     // Nested-object streaming benchmark, the size of the wide one. It measures what flattening objects into dotted
     // keys costs: the path building and the recursion, on top of the per-leaf work.
     RegisterStreaming(
         "Stream 200'000 nested JSON log entries to LogTable",
+        FULL_TIER,
         [] {
             return StreamingFixture{
                 .logFile = std::make_unique<GeneratedLogFile>(
@@ -665,13 +619,11 @@ void RegisterJsonBenchmarks()
                 .parser = JsonStream,
             };
         },
-        /*parseLoopOnly=*/false,
-        FAST_LARGE_ITERATIONS
+        StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 
     RegisterStreaming(
-        "Stream 1'000'000 JSON log entries with a broken line every 100 lines to LogTable",
-        [] {
+        "Stream 1'000'000 JSON log entries with a broken line every 100 lines to LogTable", FULL_TIER, [] {
             return StreamingFixture{
                 .logFile = std::make_unique<GeneratedLogFile>(
                     "test.jsonl",
@@ -684,9 +636,7 @@ void RegisterJsonBenchmarks()
                 ),
                 .parser = JsonStream,
             };
-        },
-        /*parseLoopOnly=*/false,
-        MEDIUM_LARGE_ITERATIONS
+        }
     );
 
     RegisterLookupBenchmarks();

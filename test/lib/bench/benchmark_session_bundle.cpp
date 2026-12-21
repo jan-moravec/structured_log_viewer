@@ -6,6 +6,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
@@ -228,6 +229,7 @@ void RegisterSessionBundleBenchmarks()
     {
         RegisterLarge<TableOnly>(
             name,
+            FULL_TIER,
             [table] { return std::make_unique<TableOnly>(TableOnly{.table = table}); },
             [workers](TableOnly &input, benchmark::State &state, bool first) {
                 const TableFixture &fixture = input.table->Get();
@@ -257,6 +259,7 @@ void RegisterSessionBundleBenchmarks()
     // Bundle-read throughput.
     RegisterLarge<BundleInput>(
         "Decompress and parse session bundle (250'000 JSON entries)",
+        FULL_TIER,
         [table] {
             auto input = std::make_unique<BundleInput>();
             input->table = table;
@@ -293,6 +296,7 @@ void RegisterSessionBundleBenchmarks()
     // compared with.
     RegisterLarge<BundleTextInput>(
         "Parse text of the bundle rows (250'000 JSON entries)",
+        FULL_TIER,
         [table] {
             auto input = std::make_unique<BundleTextInput>();
             input->table = table;
@@ -334,6 +338,7 @@ void RegisterSessionBundleBenchmarks()
     // aggregate wall time is actionable.
     RegisterLarge<TableOnly>(
         "Round-trip 250'000 JSON entries (write + read)",
+        FULL_TIER,
         [table] { return std::make_unique<TableOnly>(TableOnly{.table = table}); },
         [](TableOnly &input, benchmark::State &state, bool first) {
             const TableFixture &fixture = input.table->Get();

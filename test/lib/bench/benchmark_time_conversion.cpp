@@ -7,6 +7,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 #include <loglib_test/time_conversion_paths.hpp>
 
 #include <loglib/core/file_line_source.hpp>
@@ -245,13 +246,12 @@ struct Variant
     Shape shape;
     TimePath path;
     unsigned threads = 0;
-    std::size_t rows = FULL_TIER.rows;
-    bool smoke = false;
+    Tier tier = FULL_TIER;
 
     /** One thread is slow enough to time once. The others take about 150 ms, so a few iterations average out noise. */
     [[nodiscard]] int Iterations() const
     {
-        return smoke || threads == 1 ? 1 : MEDIUM_LARGE_ITERATIONS;
+        return tier.smoke || threads == 1 ? 1 : MEDIUM_LARGE_ITERATIONS;
     }
 };
 
@@ -260,9 +260,10 @@ void RegisterVariant(const Variant &variant)
     const bool logfmt = variant.shape == Shape::LogfmtOffset;
     RegisterLarge<TimeInput>(
         variant.name,
+        variant.tier,
         [variant] {
             auto input = std::make_unique<TimeInput>();
-            input->file = FileFor(variant.shape, variant.rows);
+            input->file = FileFor(variant.shape, variant.tier.rows);
             InitializeTimezoneData();
             return input;
         },
@@ -301,10 +302,7 @@ void RegisterVariant(const Variant &variant)
             state.SetBytesProcessed(iterations * static_cast<std::int64_t>(input.file->Bytes()));
             state.SetItemsProcessed(iterations * static_cast<std::int64_t>(input.file->Rows()));
         },
-        LargeOptions{
-            .repetitions = variant.smoke ? SMOKE_TIER.largeRepetitions : LARGE_REPETITIONS,
-            .iterations = variant.Iterations(),
-        }
+        LargeOptions{.iterations = variant.Iterations()}
     );
 }
 
@@ -324,11 +322,10 @@ void RegisterTimeConversionBenchmarks()
     // Smoke: the table sink path at the smoke size.
     RegisterVariant(
         Variant{
-            .name = TierName("Time conversion: JSON " + CountText(SMOKE_TIER.rows) + ", " + TABLE_SINK, SMOKE_TIER),
+            .name = "Time conversion: JSON " + CountText(SMOKE_TIER.rows) + ", " + TABLE_SINK,
             .shape = Shape::JsonOffset,
             .path = TimePath::TableSink,
-            .rows = SMOKE_TIER.rows,
-            .smoke = true,
+            .tier = SMOKE_TIER,
         }
     );
 

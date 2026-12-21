@@ -5,6 +5,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
 #include <loglib_test/table_fixture.hpp>
 
@@ -224,9 +225,7 @@ using SharedMixed = std::shared_ptr<LazyInput<MixedTable>>;
 
 SharedMixed MakeSharedMixed(const Tier &tier)
 {
-    return MakeLazy<MixedTable>([rows = tier.rows, smoke = tier.smoke] {
-        return BuildMixedTable(rows, smoke ? "benchmark_table_smoke.json" : "benchmark_table.json");
-    });
+    return MakeLazy<MixedTable>([rows = tier.rows] { return BuildMixedTable(rows, "benchmark_table.json"); });
 }
 
 /** The table with the path and spaced columns, for the sorts and filters that need them. */
@@ -315,7 +314,8 @@ void RegisterFormatting(
 )
 {
     RegisterLarge<MixedInput>(
-        TierName(std::string("LogTable cell formatting, ") + label + " column, " + CountText(rows) + " rows", tier),
+        std::string("LogTable cell formatting, ") + label + " column, " + CountText(rows) + " rows",
+        tier,
         [table] { return std::make_unique<MixedInput>(MixedInput{.table = table}); },
         [column, firstPrefix = std::move(firstPrefix), rows](MixedInput &input, benchmark::State &state, bool first) {
             const MixedTable &fixture = input.table->Get();
@@ -345,7 +345,7 @@ void RegisterFormatting(
             }
             state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * rows));
         },
-        LargeOptions{.repetitions = tier.largeRepetitions, .iterations = iterations}
+        LargeOptions{.iterations = iterations}
     );
 }
 
@@ -355,11 +355,9 @@ void RegisterSort(
 )
 {
     RegisterSmall(
-        TierName(
-            std::string("SortPermutationByColumn ") + label + (ascending ? " ascending" : " descending") + " over " +
-                CountText(rows) + " rows",
-            tier
-        ),
+        std::string("SortPermutationByColumn ") + label + (ascending ? " ascending" : " descending") + " over " +
+            CountText(rows) + " rows",
+        tier,
         [table, column, ascending, rows](benchmark::State &state) {
             const MixedTable &fixture = table->Get();
             const LogTable &logTable = *fixture.table;
@@ -384,9 +382,7 @@ void RegisterSort(
                 return;
             }
             state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * rows));
-        },
-        benchmark::kMillisecond,
-        tier
+        }
     );
 }
 
@@ -395,7 +391,8 @@ void RegisterSort(
 void RegisterRegexFilter(const Tier &tier, const SharedMixed &table, const char *label, std::string_view pattern)
 {
     RegisterSmall(
-        TierName(std::string("Regex filter, ") + label + ", over " + CountText(tier.rows) + " rows", tier),
+        std::string("Regex filter, ") + label + ", over " + CountText(tier.rows) + " rows",
+        tier,
         [table, pattern = std::string(pattern)](benchmark::State &state) {
             const MixedTable &fixture = table->Get();
             const LogTable &logTable = *fixture.table;
@@ -424,9 +421,7 @@ void RegisterRegexFilter(const Tier &tier, const SharedMixed &table, const char 
             }
             state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * fixture.rows));
             state.counters["accepted"] = static_cast<double>(accepted);
-        },
-        benchmark::kMillisecond,
-        tier
+        }
     );
 }
 
@@ -444,8 +439,7 @@ void RegisterLeafFilter(
 )
 {
     RegisterSmall(
-        TierName(label + " over " + CountText(tier.rows) + " rows", tier),
-        [table, rule, expected](benchmark::State &state) {
+        label + " over " + CountText(tier.rows) + " rows", tier, [table, rule, expected](benchmark::State &state) {
             const MixedTable &fixture = table->Get();
             const LogTable &logTable = *fixture.table;
             FilterExpression expression;
@@ -469,9 +463,7 @@ void RegisterLeafFilter(
             }
             state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * fixture.rows));
             state.counters["accepted"] = static_cast<double>(accepted);
-        },
-        benchmark::kMillisecond,
-        tier
+        }
     );
 }
 
@@ -484,9 +476,8 @@ void RegisterTopRows(
 )
 {
     RegisterSmall(
-        TierName(
-            "Sorted top " + CountText(count) + " rows by " + label + " over " + CountText(tier.rows) + " rows", tier
-        ),
+        "Sorted top " + CountText(count) + " rows by " + label + " over " + CountText(tier.rows) + " rows",
+        tier,
         [table, column, count](benchmark::State &state) {
             const MixedTable &fixture = table->Get();
             const LogTable &logTable = *fixture.table;
@@ -519,9 +510,7 @@ void RegisterTopRows(
                 return;
             }
             state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * fixture.rows));
-        },
-        benchmark::kMillisecond,
-        tier
+        }
     );
 }
 
@@ -564,9 +553,8 @@ void RegisterRetention(const Tier &tier)
     constexpr std::size_t BATCH = 1000;
     const std::size_t keep = tier.rows / 10;
     RegisterLarge<NoInput>(
-        TierName(
-            "Stream " + CountText(tier.rows) + " rows into a LogTable that keeps the newest " + CountText(keep), tier
-        ),
+        "Stream " + CountText(tier.rows) + " rows into a LogTable that keeps the newest " + CountText(keep),
+        tier,
         [] { return std::make_unique<NoInput>(); },
         [rows = tier.rows, keep](NoInput & /*input*/, benchmark::State &state, bool first) {
             // Returns the time of the table calls in seconds, or a negative number when the surviving rows are wrong.
@@ -608,7 +596,7 @@ void RegisterRetention(const Tier &tier)
             }
             state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * rows));
         },
-        LargeOptions{.repetitions = tier.largeRepetitions, .manualTime = true}
+        LargeOptions{.manualTime = true}
     );
 }
 

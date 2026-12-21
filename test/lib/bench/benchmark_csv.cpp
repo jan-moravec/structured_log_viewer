@@ -5,6 +5,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/parse.hpp>
@@ -59,31 +60,26 @@ void RegisterCsvBenchmarks()
     // Large-file streaming benchmark, mirror of the JSON one. Records stream straight to disk -- no 1M-record vector
     // ever materialises.
     // It is registered a second time at the smoke size.
-    for (const Tier &tier : {FULL_TIER, SMOKE_TIER})
+    for (const Tier &tier : BOTH_TIERS)
     {
-        RegisterStreaming(
-            TierName("Stream " + CountText(tier.rows) + " CSV log entries to LogTable", tier),
-            [rows = tier.rows] {
-                const test_common::TimestampPolicy timestamps = DeterministicBenchmarkTimestamps();
-                const test_common::RecordSchema schema = SampleStreamingSchema(LARGE_FIXTURE_SEED, timestamps);
-                return StreamingFixture{
-                    .logFile = std::make_unique<GeneratedLogFile>(
-                        "test.csv",
-                        StreamedRecords{.count = rows, .seed = LARGE_FIXTURE_SEED, .timestamps = timestamps},
-                        test_common::Csv(schema),
-                        schema
-                    ),
-                    .parser = CsvStream,
-                };
-            },
-            /*parseLoopOnly=*/false,
-            MEDIUM_LARGE_ITERATIONS,
-            tier.largeRepetitions
-        );
+        RegisterStreaming("Stream " + CountText(tier.rows) + " CSV log entries to LogTable", tier, [rows = tier.rows] {
+            const test_common::TimestampPolicy timestamps = DeterministicBenchmarkTimestamps();
+            const test_common::RecordSchema schema = SampleStreamingSchema(LARGE_FIXTURE_SEED, timestamps);
+            return StreamingFixture{
+                .logFile = std::make_unique<GeneratedLogFile>(
+                    "test.csv",
+                    StreamedRecords{.count = rows, .seed = LARGE_FIXTURE_SEED, .timestamps = timestamps},
+                    test_common::Csv(schema),
+                    schema
+                ),
+                .parser = CsvStream,
+            };
+        });
     }
 
     RegisterStreaming(
         "Stream 1'000'000 CSV log entries to LogTable (declared configuration)",
+        FULL_TIER,
         [] {
             const test_common::TimestampPolicy timestamps = DeterministicBenchmarkTimestamps();
             const test_common::RecordSchema schema = SampleStreamingSchema(LARGE_FIXTURE_SEED, timestamps);
@@ -97,10 +93,7 @@ void RegisterCsvBenchmarks()
                 .parser = CsvStream,
             };
         },
-        /*parseLoopOnly=*/false,
-        MEDIUM_LARGE_ITERATIONS,
-        LARGE_REPETITIONS,
-        /*declaredConfiguration=*/true
+        StreamingOptions{.declaredConfiguration = true}
     );
 
     // Wide-row streaming benchmark. Same records as the JSON one, but a nested object is one quoted compact-JSON cell
@@ -108,6 +101,7 @@ void RegisterCsvBenchmarks()
     // lines/s is broadly -- not exactly -- comparable.
     RegisterStreaming(
         "Stream 200'000 wide CSV log entries to LogTable",
+        FULL_TIER,
         [] {
             auto records = GenerateWideLogRecords(
                 200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
@@ -120,8 +114,7 @@ void RegisterCsvBenchmarks()
                 .parser = CsvStream,
             };
         },
-        /*parseLoopOnly=*/false,
-        FAST_LARGE_ITERATIONS
+        StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 }
 

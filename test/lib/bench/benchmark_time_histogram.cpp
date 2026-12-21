@@ -3,6 +3,7 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_value.hpp>
@@ -86,7 +87,7 @@ void RegisterRebuild(const char *name, HistogramBucketSize size, std::chrono::mi
         created->events = GenerateEvents(ROWS, step);
         return created;
     });
-    RegisterSmall(name, [input, size](benchmark::State &state) {
+    RegisterSmall(name, FULL_TIER, [input, size](benchmark::State &state) {
         const RebuildInput &fixture = input->Get();
         std::size_t total = 0;
         for (const auto _ : state)
@@ -139,38 +140,40 @@ void RegisterTimeHistogramBenchmarks()
         created->tail = GenerateEvents(BATCH * BATCHES, tailStep);
         return created;
     });
-    RegisterSmall("TimeHistogram live-tail (100x 1k row batches)", [tailInput, tailStep](benchmark::State &state) {
-        const TailInput &fixture = tailInput->Get();
-        std::size_t total = 0;
-        for (const auto _ : state)
-        {
-            TimeHistogram index{HistogramBucketSize::OneSecond};
-            for (const auto &ev : fixture.preload)
+    RegisterSmall(
+        "TimeHistogram live-tail (100x 1k row batches)", FULL_TIER, [tailInput, tailStep](benchmark::State &state) {
+            const TailInput &fixture = tailInput->Get();
+            std::size_t total = 0;
+            for (const auto _ : state)
             {
-                index.AddRow(ev.ts, ev.level);
-            }
-            const auto tailStart = BenchBase() + tailStep * (PRELOAD + 1);
-            for (std::size_t b = 0; b < BATCHES; ++b)
-            {
-                for (std::size_t i = 0; i < BATCH; ++i)
+                TimeHistogram index{HistogramBucketSize::OneSecond};
+                for (const auto &ev : fixture.preload)
                 {
-                    const auto idx = (b * BATCH) + i;
-                    index.AddRow(tailStart + tailStep * idx, fixture.tail[idx].level);
+                    index.AddRow(ev.ts, ev.level);
                 }
+                const auto tailStart = BenchBase() + tailStep * (PRELOAD + 1);
+                for (std::size_t b = 0; b < BATCHES; ++b)
+                {
+                    for (std::size_t i = 0; i < BATCH; ++i)
+                    {
+                        const auto idx = (b * BATCH) + i;
+                        index.AddRow(tailStart + tailStep * idx, fixture.tail[idx].level);
+                    }
+                }
+                total = index.TotalRowCount();
+                benchmark::DoNotOptimize(total);
             }
-            total = index.TotalRowCount();
-            benchmark::DoNotOptimize(total);
+            if (total != PRELOAD + (BATCH * BATCHES))
+            {
+                Fail(state, "the index holds the wrong number of rows");
+                return;
+            }
+            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * total));
         }
-        if (total != PRELOAD + (BATCH * BATCHES))
-        {
-            Fail(state, "the index holds the wrong number of rows");
-            return;
-        }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * total));
-    });
+    );
 
     // AutoBucketSize is O(1): a million calls take as long as a million additions of two numbers.
-    RegisterSmall("TimeHistogram::AutoBucketSize (1M calls)", [](benchmark::State &state) {
+    RegisterSmall("TimeHistogram::AutoBucketSize (1M calls)", FULL_TIER, [](benchmark::State &state) {
         const TimeStamp min = BenchBase();
         const TimeStamp max = BenchBase() + std::chrono::hours{24 * 365};
         HistogramBucketSize last = HistogramBucketSize::OneSecond;

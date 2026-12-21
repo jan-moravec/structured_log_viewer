@@ -7,6 +7,7 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/common.hpp>
+#include <loglib_test/fixture_params.hpp>
 
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
@@ -327,6 +328,7 @@ void RegisterStreamBenchmarks()
     // runs, never limited.
     RegisterLarge<NoInput>(
         "Stream Mode write-to-row latency",
+        FULL_TIER,
         [] { return std::make_unique<NoInput>(); },
         [](NoInput & /*input*/, benchmark::State &state, bool first) {
             if (first)

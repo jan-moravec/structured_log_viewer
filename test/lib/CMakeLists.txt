@@ -199,18 +199,18 @@ target_compile_definitions(
 # can be compared by copying only this binary. It has its own main (benchmark_main.cpp).
 add_executable(
     loglib_benchmarks
+    "bench/benchmark_common.cpp"
     "bench/benchmark_csv.cpp"
     "bench/benchmark_decompression.cpp"
     "bench/benchmark_export.cpp"
     "bench/benchmark_json.cpp"
+    "bench/benchmark_live_sources.cpp"
     "bench/benchmark_logfmt.cpp"
     "bench/benchmark_main.cpp"
     "bench/benchmark_memory.cpp"
-    "bench/benchmark_network.cpp"
     "bench/benchmark_regex.cpp"
     "bench/benchmark_row_filter.cpp"
     "bench/benchmark_session_bundle.cpp"
-    "bench/benchmark_stdin.cpp"
     "bench/benchmark_stream.cpp"
     "bench/benchmark_table.cpp"
     "bench/benchmark_time_conversion.cpp"
@@ -232,7 +232,7 @@ target_link_libraries(
         zstd::libzstd
 )
 
-# `benchmark_json.cpp` calls `GetProcessMemoryInfo` to report peak working set; on Windows that lives in
+# `benchmark_common.cpp` calls `GetProcessMemoryInfo` to report peak working set; on Windows that lives in
 # `psapi.lib` (Windows 7+ also re-exports it from `kernel32.dll`, but linking the import library is the portable
 # form across SDK versions).
 if(WIN32)
