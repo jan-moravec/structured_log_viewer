@@ -65,7 +65,7 @@ TEST_CASE("TimeZoneContext::UtcToLocal adds the offset of the zone", "[time_zone
     const std::vector<int64_t> testMicroseconds = {
         0,                   // Epoch start time
         -3600LL * 1000000LL, // 1969-12-31 23:00:00 UTC
-        1672574400000000LL   // 2023-01-01 12:00:00 UTC
+        1672574400000000LL,  // 2023-01-01 12:00:00 UTC
     };
 
     for (const auto &microseconds : testMicroseconds)
@@ -73,7 +73,7 @@ TEST_CASE("TimeZoneContext::UtcToLocal adds the offset of the zone", "[time_zone
         const std::chrono::time_point<std::chrono::system_clock, std::chrono::microseconds> testTime{
             std::chrono::microseconds{microseconds}
         };
-        auto info = tz->get_info(testTime);
+        const auto info = tz->get_info(testTime);
         const int64_t expectedOffset = std::chrono::duration_cast<std::chrono::microseconds>(info.offset).count();
 
         CHECK(TestTimeZone().UtcToLocal(microseconds) == microseconds + expectedOffset);

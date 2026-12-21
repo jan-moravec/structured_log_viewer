@@ -79,10 +79,18 @@ TEST_CASE("TypeFromNonStringCounts picks a terminal type from tag counts", "[col
 TEST_CASE("TakesPartInDetection covers enum, level, and auto-detect Any", "[column_type_inference]")
 {
     const Column anyAuto{
-        .header = "x", .keys = {"x"}, .printFormat = "{}", .type = ColumnType::Any, .autoDetect = true
+        .header = "x",
+        .keys = {"x"},
+        .printFormat = "{}",
+        .type = ColumnType::Any,
+        .autoDetect = true,
     };
     const Column anyPinned{
-        .header = "x", .keys = {"x"}, .printFormat = "{}", .type = ColumnType::Any, .autoDetect = false
+        .header = "x",
+        .keys = {"x"},
+        .printFormat = "{}",
+        .type = ColumnType::Any,
+        .autoDetect = false,
     };
     const Column enumeration{.header = "x", .keys = {"x"}, .printFormat = "{}", .type = ColumnType::Enumeration};
     const Column level{.header = "x", .keys = {"x"}, .printFormat = "{}", .type = ColumnType::Level};
@@ -150,7 +158,7 @@ TEST_CASE("ColumnTypeInference encodes a pinned Enumeration column as DictRef", 
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    auto makeLine = [&](const std::string &value) {
+    const auto makeLine = [&](const std::string &value) {
         std::vector<std::pair<KeyId, LogValue>> sorted;
         sorted.emplace_back(keys.GetOrInsert("status"), LogValue{value});
         return LogLine(std::move(sorted), sourceRef, lines.size());

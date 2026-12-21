@@ -461,7 +461,7 @@ TEST_CASE(
     // to lock down end-to-end.
     std::vector<std::string> pinnedHeaders;
 
-    auto pinAndCheck = [&](LogTable &t) {
+    const auto pinAndCheck = [&](LogTable &t) {
         for (size_t i = 0; i < pinnedHeaders.size(); ++i)
         {
             REQUIRE(t.ColumnCount() > i);
@@ -752,23 +752,23 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "timestamp",
-         .keys = {"timestamp"},
-         .printFormat = "%F %H:%M:%S",
-         .type = ColumnType::Time,
-         .parseFormats = {"%FT%T", "%F %T"}}
-    );
-    cfg.columns.push_back(
-        {.header = "msg",
-         .keys = {"msg"},
-         .printFormat = "{}",
-         .type = ColumnType::Any,
-         .parseFormats = {},
-         .visible = true,
-         .levelMapping = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "timestamp",
+        .keys = {"timestamp"},
+        .printFormat = "%F %H:%M:%S",
+        .type = ColumnType::Time,
+        .parseFormats = {"%FT%T", "%F %T"},
+    });
+    cfg.columns.push_back({
+        .header = "msg",
+        .keys = {"msg"},
+        .printFormat = "{}",
+        .type = ColumnType::Any,
+        .parseFormats = {},
+        .visible = true,
+        .levelMapping = {},
+        .autoDetect = false,
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -886,7 +886,7 @@ TEST_CASE(
     for (int batchIdx = 0; batchIdx < BATCHES; ++batchIdx)
     {
         RowBatch batch;
-        batch.firstLineNumber = static_cast<size_t>(static_cast<size_t>(batchIdx) + 1u);
+        batch.firstLineNumber = static_cast<size_t>(batchIdx) + 1u;
         batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"k0", std::string("steady")}}));
         REQUIRE(batch.newKeys.empty());
         AppendFixtureBatch(table, std::move(batch));
@@ -1033,7 +1033,7 @@ TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", 
     table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
-    const KeyId valueKey = keys.GetOrInsert(std::string("value"));
+    const KeyId valueKey = keys.GetOrInsert("value");
 
     constexpr size_t CAP = 1000;
     constexpr size_t BATCH_SIZE = 100;
@@ -1196,7 +1196,7 @@ TEST_CASE("LogTable::EvictPrefixRows handles a giant single-batch overflow", "[l
     table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
-    const KeyId valueKey = keys.GetOrInsert(std::string("value"));
+    const KeyId valueKey = keys.GetOrInsert("value");
 
     constexpr size_t CAP = 1000;
     constexpr size_t GIANT_BATCH = 2000;
@@ -1230,7 +1230,7 @@ TEST_CASE(
     table.AddSource(std::move(streamSource));
 
     KeyIndex &keys = table.Keys();
-    const KeyId valueKey = keys.GetOrInsert(std::string("value"));
+    const KeyId valueKey = keys.GetOrInsert("value");
 
     AppendFixtureBatch(table, MakeStreamBatch(streamSourceRef, valueKey, 1, 5, /*declareNewKey=*/true));
     REQUIRE(table.RowCount() == 5);
@@ -1286,8 +1286,8 @@ TEST_CASE(
     batchA.newKeys.emplace_back("key2");
     AppendFixtureBatch(table, std::move(batchA));
 
-    const KeyId k1 = keys.Find(std::string("key1"));
-    const KeyId k2 = keys.Find(std::string("key2"));
+    const KeyId k1 = keys.Find("key1");
+    const KeyId k2 = keys.Find("key2");
     REQUIRE(k1 != INVALID_KEY_ID);
     REQUIRE(k2 != INVALID_KEY_ID);
 
@@ -1310,8 +1310,8 @@ TEST_CASE(
     CHECK(table.Data().Sources().back().get() == sourceBPtr);
 
     // KeyIndex survived -- the same KeyIds reused below.
-    CHECK(keys.Find(std::string("key1")) == k1);
-    CHECK(keys.Find(std::string("key2")) == k2);
+    CHECK(keys.Find("key1") == k1);
+    CHECK(keys.Find("key2") == k2);
 
     // Second file's batch: one row using the existing keys (no newKeys)
     // plus a per-line offset that must land in fileB, not fileA.
@@ -1456,15 +1456,15 @@ TEST_CASE(
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tier",
-         .keys = {"tier"},
-         .printFormat = "{}",
-         // Pin to a wrong terminal type so the auto-detector is OFF.
-         .type = ColumnType::Integer,
-         .parseFormats = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "tier",
+        .keys = {"tier"},
+        .printFormat = "{}",
+        // Pin to a wrong terminal type so the auto-detector is OFF.
+        .type = ColumnType::Integer,
+        .parseFormats = {},
+        .autoDetect = false,
+    });
     ColumnLayout manager(cfg.columns);
 
     loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));
@@ -1520,14 +1520,14 @@ TEST_CASE(
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "count",
-         .keys = {"count"},
-         .printFormat = "{}",
-         .type = ColumnType::String,
-         .parseFormats = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "count",
+        .keys = {"count"},
+        .printFormat = "{}",
+        .type = ColumnType::String,
+        .parseFormats = {},
+        .autoDetect = false,
+    });
     ColumnLayout manager(cfg.columns);
 
     loglib::LogTable table = test_common_lib::TableFromData(std::move(logData), std::move(manager));

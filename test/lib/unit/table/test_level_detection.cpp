@@ -450,14 +450,14 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "lvl",
-         .keys = {"lvl"},
-         .printFormat = "{}",
-         .type = ColumnType::Level,
-         .parseFormats = {},
-         .levelMapping = {{"PANIC", "Fatal"}, {"NOTICE", "Info"}}}
-    );
+    cfg.columns.push_back({
+        .header = "lvl",
+        .keys = {"lvl"},
+        .printFormat = "{}",
+        .type = ColumnType::Level,
+        .parseFormats = {},
+        .levelMapping = {{"PANIC", "Fatal"}, {"NOTICE", "Info"}},
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);

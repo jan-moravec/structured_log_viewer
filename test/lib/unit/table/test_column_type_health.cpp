@@ -153,16 +153,16 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "value",
-         .keys = {"value"},
-         .printFormat = "{}",
-         .type = ColumnType::Integer,
-         .parseFormats = {},
-         .visible = true,
-         .levelMapping = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "value",
+        .keys = {"value"},
+        .printFormat = "{}",
+        .type = ColumnType::Integer,
+        .parseFormats = {},
+        .visible = true,
+        .levelMapping = {},
+        .autoDetect = false,
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -205,16 +205,16 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "value",
-         .keys = {"value"},
-         .printFormat = "{}",
-         .type = ColumnType::Any,
-         .parseFormats = {},
-         .visible = true,
-         .levelMapping = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "value",
+        .keys = {"value"},
+        .printFormat = "{}",
+        .type = ColumnType::Any,
+        .parseFormats = {},
+        .visible = true,
+        .levelMapping = {},
+        .autoDetect = false,
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);

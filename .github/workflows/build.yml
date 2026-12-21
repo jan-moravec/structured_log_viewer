@@ -161,6 +161,9 @@ jobs:
           extensions: cpp,hpp,h,cc
           files-changed-only: true
           lines-changed-only: true
+          # fuzz_entry.cpp compiles only in the libFuzzer build, which sets LOGLIB_FUZZ_FUNCTION. That build is not in
+          # this compilation database, so clang-tidy would stop at the file's #error.
+          ignore-tidy: test/fuzz/fuzz_entry.cpp
           tidy-review: false
           thread-comments: true
           step-summary: true

@@ -239,13 +239,13 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "category",
-         .keys = {"category"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
+    cfg.columns.push_back({
+        .header = "category",
+        .keys = {"category"},
+        .printFormat = "{}",
+        .type = ColumnType::Enumeration,
+        .parseFormats = {},
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -396,14 +396,14 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level",
-         // "level" is canonical; "severity" is the alias.
-         .keys = {"level", "severity"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
+    cfg.columns.push_back({
+        .header = "level",
+        // "level" is canonical; "severity" is the alias.
+        .keys = {"level", "severity"},
+        .printFormat = "{}",
+        .type = ColumnType::Enumeration,
+        .parseFormats = {},
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -453,13 +453,13 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encod
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "category",
-         .keys = {"category"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
+    cfg.columns.push_back({
+        .header = "category",
+        .keys = {"category"},
+        .printFormat = "{}",
+        .type = ColumnType::Enumeration,
+        .parseFormats = {},
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -555,13 +555,13 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "severity",
-         .keys = {"level", "severity"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
+    cfg.columns.push_back({
+        .header = "severity",
+        .keys = {"level", "severity"},
+        .printFormat = "{}",
+        .type = ColumnType::Enumeration,
+        .parseFormats = {},
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -692,16 +692,16 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "channel",
-         .keys = {"channel"},
-         .printFormat = "{}",
-         .type = ColumnType::Any,
-         .parseFormats = {},
-         .visible = true,
-         .levelMapping = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "channel",
+        .keys = {"channel"},
+        .printFormat = "{}",
+        .type = ColumnType::Any,
+        .parseFormats = {},
+        .visible = true,
+        .levelMapping = {},
+        .autoDetect = false,
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -977,16 +977,16 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level",
-         .keys = {"level"},
-         .printFormat = "{}",
-         .type = ColumnType::Any,
-         .parseFormats = {},
-         .visible = true,
-         .levelMapping = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "level",
+        .keys = {"level"},
+        .printFormat = "{}",
+        .type = ColumnType::Any,
+        .parseFormats = {},
+        .visible = true,
+        .levelMapping = {},
+        .autoDetect = false,
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -1020,13 +1020,13 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "category",
-         .keys = {"category"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
+    cfg.columns.push_back({
+        .header = "category",
+        .keys = {"category"},
+        .printFormat = "{}",
+        .type = ColumnType::Enumeration,
+        .parseFormats = {},
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
@@ -1252,7 +1252,7 @@ TEST_CASE(
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
     REQUIRE(table.RowCount() == 600);
     REQUIRE(table.ColumnCount() == 1);
@@ -1359,7 +1359,7 @@ TEST_CASE(
     lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string("alpha")}}));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 1);
     REQUIRE(table.ColumnCount() == 1);
@@ -1384,7 +1384,7 @@ TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encod
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const loglib::LogTable table = test_common_lib::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 100);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -1485,14 +1485,14 @@ TEST_CASE(
     FileLineSource *sourcePtr = source.get();
 
     LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tag",
-         .keys = {"tag"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {},
-         .autoDetect = false}
-    );
+    cfg.columns.push_back({
+        .header = "tag",
+        .keys = {"tag"},
+        .printFormat = "{}",
+        .type = ColumnType::Enumeration,
+        .parseFormats = {},
+        .autoDetect = false,
+    });
     const ColumnLayout mgr(cfg.columns);
 
     loglib::LogTable table(mgr);
