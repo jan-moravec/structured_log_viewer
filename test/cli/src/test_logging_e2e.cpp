@@ -2,14 +2,20 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <jspdlog/testing.h>
+
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 using slp::test::FixturesDir;
 using slp::test::RunSlp;
 using slp::test::ScratchRoot;
+
+using jspdlog::testing::string_of;
+using jspdlog::testing::value_of;
 
 namespace
 {
@@ -59,22 +65,21 @@ TEST_CASE("slp --log-file writes loglib's diagnostics", "[cli][e2e][logging]")
     INFO("log:\n" << text);
     const std::string line = LineWith(text, "\"file parse finished\"");
     REQUIRE_FALSE(line.empty());
-    CHECK(line.contains(R"("logger":"loglib")"));
-    CHECK(line.contains(R"("command":"query")"));
-    CHECK(line.contains(R"("input":)"));
-    CHECK(line.contains("two_lines.jsonl"));
-    CHECK(line.contains(R"("rows":2)"));
-    CHECK(line.contains(R"("source":{)"));
+    CHECK(string_of(line, "logger") == "loglib");
+    CHECK(string_of(line, "command") == "query");
+    CHECK(string_of(line, "input").value_or("").ends_with("two_lines.jsonl"));
+    CHECK(value_of(line, "rows") == "2");
+    CHECK(value_of(line, "source").value_or("").starts_with("{"));
     CHECK(LineWith(text, "\"file parse started\"").empty());
 
     const std::string started = LineWith(text, "\"command started\"");
     REQUIRE_FALSE(started.empty());
-    CHECK(started.contains(R"("logger":"slp")"));
-    CHECK(started.contains(R"("command":"query")"));
-    CHECK(started.contains(R"("version":)"));
+    CHECK(string_of(started, "logger") == "slp");
+    CHECK(string_of(started, "command") == "query");
+    CHECK(value_of(started, "version").has_value());
     const std::string finished = LineWith(text, "\"command finished\"");
     REQUIRE_FALSE(finished.empty());
-    CHECK(finished.contains(R"("exit_code":0)"));
+    CHECK(value_of(finished, "exit_code") == "0");
 }
 
 TEST_CASE("slp --log-level debug adds the debug lines", "[cli][e2e][logging]")
@@ -117,7 +122,7 @@ TEST_CASE("slp logs how a failing command ended", "[cli][e2e][logging]")
 
     const std::string finished = LineWith(ReadAll(log), "\"command finished\"");
     REQUIRE_FALSE(finished.empty());
-    CHECK(finished.contains(R"("exit_code":)" + std::to_string(result.exitCode)));
+    CHECK(value_of(finished, "exit_code") == std::to_string(result.exitCode));
 }
 
 TEST_CASE("slp --log-level without --log-file is a usage error", "[cli][e2e][logging]")

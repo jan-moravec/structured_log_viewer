@@ -141,7 +141,7 @@ loglib writes nothing unless the caller gives it a `jspdlog::json_logger`. A def
 
 - **Where to pass it.** `ParserOptions`, `LoadOptions`, `DecompressedFile::Options` and the `Options` of the four producers each have a `logger` member. `LoadFile` passes its logger on to the decompression and the parse.
 - **Name and level.** loglib logs through the logger as it is, so the caller chooses both. The desktop program and `slp` pass a clone named `loglib`.
-- **Context.** Each component binds its own context once: `input` for a file, a stream or a tail, `listen` for a network producer, and `peer` for one TCP client. A caller can bind fields of its own before passing the logger, such as a session id, If the caller binds a key that loglib binds, loglib's value replaces it in loglib's lines.
+- **Context.** Each component binds its own context once: `input` for a file, a stream or a tail, `listen` for a network producer, and `peer` for one TCP client. A caller can bind fields of its own before passing the logger, such as a session id. If the caller binds a key that loglib binds, loglib's value replaces it in loglib's lines.
 - **Keys.** Every key loglib writes is a constant in `core/diagnostic_fields.hpp`.
 - **Call site.** Turn on `source.enabled` in the `jspdlog::json_options` of the logger to get the file, line and function of each line.
 - **Levels.** `error` is a failure that loglib cannot report to the caller, such as an exception on a worker thread. `warn` is something that works worse than it should, such as a tail that fell back to polling or a failed TLS handshake. `info` is the start or end of a piece of work. `debug` is detail within one. An exception that is thrown to the caller is not logged.

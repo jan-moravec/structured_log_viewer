@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -89,14 +90,19 @@ constexpr auto KNOWN_KEYS = std::to_array<std::string_view>({
     "error",          "source",
 });
 
-/** The number under a key of a line. A missing key fails the test. */
-[[nodiscard]] double NumberOf(const std::string &line, std::string_view key)
+/**
+ * The whole number under a key of a line. A missing key, or a value that is not a whole number, fails the test. It
+ * parses an integer because some standard libraries have no from_chars for floating-point numbers.
+ */
+[[nodiscard]] std::int64_t IntegerOf(const std::string &line, std::string_view key)
 {
     const std::optional<std::string> text = value_of(line, key);
     REQUIRE(text.has_value());
-    double number = 0;
-    const auto result = std::from_chars(text->data(), text->data() + text->size(), number);
+    std::int64_t number = 0;
+    const char *const end = text->data() + text->size();
+    const auto result = std::from_chars(text->data(), end, number);
     REQUIRE(result.ec == std::errc());
+    REQUIRE(result.ptr == end);
     return number;
 }
 
@@ -144,7 +150,7 @@ TEST_CASE("ParseFile logs its start and its end", "[logging]")
     REQUIRE(started.size() == 1);
     CHECK(string_of(started[0], "format") == "json");
     CHECK(value_of(started[0], "bytes") == std::to_string(JsonRows().size()));
-    CHECK(NumberOf(started[0], "threads") >= 1);
+    CHECK(IntegerOf(started[0], "threads") >= 1);
 
     auto finished = sink->lines_with("file parse finished");
     REQUIRE(finished.size() == 1);
@@ -279,7 +285,7 @@ TEST_CASE("TcpServerProducer logs a client's connection and its end", "[logging]
     CHECK(string_of(connected[0], "peer").value_or("").starts_with("127.0.0.1:"));
     CHECK(string_of(connected[0], "peer") == string_of(disconnected[0], "peer"));
     CHECK(string_of(connected[0], "listen").value_or("").starts_with("tcp://127.0.0.1:"));
-    CHECK(NumberOf(disconnected[0], "bytes") > 0);
+    CHECK(IntegerOf(disconnected[0], "bytes") > 0);
     CHECK(sink->lines_with("listening").size() == 1);
     auto stopped = sink->lines_with("stopped listening");
     REQUIRE(stopped.size() == 1);
@@ -336,6 +342,6 @@ TEST_CASE("UdpServerProducer logs truncated datagrams once, at stop", "[logging]
     auto truncated = sink->lines_with("datagrams truncated");
     REQUIRE(truncated.size() == 1);
     CHECK(string_of(truncated[0], "level") == "warning");
-    CHECK(NumberOf(truncated[0], "bytes") > 0);
+    CHECK(IntegerOf(truncated[0], "bytes") > 0);
     CHECK(string_of(truncated[0], "listen").value_or("").starts_with("udp://127.0.0.1:"));
 }
