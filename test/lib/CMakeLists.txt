@@ -113,6 +113,8 @@ set(LOGLIB_UNIT_TABLE_TESTS
     "unit/table/test_column_type_health.cpp"
     "unit/table/test_column_type_inference.cpp"
     "unit/table/test_concurrent_reader.cpp"
+    "unit/table/test_enum_encoding.cpp"
+    "unit/table/test_level_detection.cpp"
     "unit/table/test_log_table.cpp"
     "unit/table/test_row_memory.cpp"
     "unit/table/test_timestamp_backfill.cpp"

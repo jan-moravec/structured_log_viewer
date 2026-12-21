@@ -4,9 +4,12 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/log_value.hpp>
+#include <loglib/core/row_batch.hpp>
 #include <loglib/table/column_type_health.hpp>
+#include <loglib/table/log_table.hpp>
 
 #include <loglib_test/common.hpp>
+#include <loglib_test/table_fixture.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -17,6 +20,25 @@
 #include <vector>
 
 using namespace loglib;
+
+namespace
+{
+
+// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
+// GetOrInsert so the test does not have to spell KeyIds explicitly.
+LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
+{
+    std::vector<std::pair<KeyId, LogValue>> sorted;
+    sorted.reserve(fields.size());
+    for (const auto &[key, value] : fields)
+    {
+        sorted.emplace_back(keys.GetOrInsert(key), value);
+    }
+    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
+    return {std::move(sorted), source, 0};
+}
+
+} // namespace
 
 TEST_CASE("TagMatchesType rejects monostate for every declared type", "[column_type_health]")
 {
@@ -115,4 +137,98 @@ TEST_CASE("ComputeColumnTypeHealth is a stateless walk of borrowed rows", "[colu
     CHECK(absentKeys.totalSlots == 4);
     CHECK(absentKeys.presentSlots == 0);
     CHECK(absentKeys.matchingSlots == 0);
+}
+
+TEST_CASE(
+    "LogTable::ComputeColumnTypeHealth counts present and type-matching slots per column",
+    "[log_table][diagnostics][column_health]"
+)
+{
+    // User-pinned `Type::Integer` column over data that mixes ints
+    // and strings: the diagnostic should report all rows present and
+    // only the int rows as matching, so the UI can flag the mismatch.
+    const MemoryLogFile testFile("column_health_int_vs_string.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    LogConfiguration cfg;
+    cfg.columns.push_back(
+        {.header = "value",
+         .keys = {"value"},
+         .printFormat = "{}",
+         .type = ColumnType::Integer,
+         .parseFormats = {},
+         .visible = true,
+         .levelMapping = {},
+         .autoDetect = false}
+    );
+    const ColumnLayout mgr(cfg.columns);
+
+    loglib::LogTable table(mgr);
+    table.AddSource(std::move(source));
+    KeyIndex &keys = table.Keys();
+
+    // 5 rows total: 3 int slots, 1 string slot, 1 absent (monostate).
+    RowBatch batch;
+    batch.firstLineNumber = 1;
+    batch.newKeys.emplace_back("value");
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{static_cast<int64_t>(10)}}}));
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{static_cast<int64_t>(20)}}}));
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{static_cast<int64_t>(30)}}}));
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{std::string("oops")}}}));
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"other", LogValue{static_cast<int64_t>(99)}}}));
+    AppendFixtureBatch(table, std::move(batch));
+
+    REQUIRE(table.RowCount() == 5);
+
+    const auto health = table.ComputeColumnTypeHealth(0);
+    CHECK(health.totalSlots == 5);
+    CHECK(health.presentSlots == 4);  // 3 ints + 1 string; the absent row doesn't count
+    CHECK(health.matchingSlots == 3); // only the 3 ints match `Type::Integer`
+
+    // Out-of-range index yields a zero-initialised snapshot.
+    const auto empty = table.ComputeColumnTypeHealth(99);
+    CHECK(empty.totalSlots == 0);
+    CHECK(empty.presentSlots == 0);
+    CHECK(empty.matchingSlots == 0);
+}
+
+TEST_CASE(
+    "LogTable::ComputeColumnTypeHealth treats Type::Any as matching every present slot",
+    "[log_table][diagnostics][column_health][type_any]"
+)
+{
+    const MemoryLogFile testFile("column_health_any.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    LogConfiguration cfg;
+    cfg.columns.push_back(
+        {.header = "value",
+         .keys = {"value"},
+         .printFormat = "{}",
+         .type = ColumnType::Any,
+         .parseFormats = {},
+         .visible = true,
+         .levelMapping = {},
+         .autoDetect = false}
+    );
+    const ColumnLayout mgr(cfg.columns);
+
+    loglib::LogTable table(mgr);
+    table.AddSource(std::move(source));
+    KeyIndex &keys = table.Keys();
+    RowBatch batch;
+    batch.firstLineNumber = 1;
+    batch.newKeys.emplace_back("value");
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{std::string("x")}}}));
+    batch.lines.push_back(MakeLine(keys, *sourcePtr, {{"value", LogValue{static_cast<int64_t>(7)}}}));
+    AppendFixtureBatch(table, std::move(batch));
+
+    const auto health = table.ComputeColumnTypeHealth(0);
+    CHECK(health.totalSlots == 2);
+    CHECK(health.presentSlots == 2);
+    CHECK(health.matchingSlots == 2);
 }

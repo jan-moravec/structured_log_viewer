@@ -5,9 +5,13 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/log_value.hpp>
+#include <loglib/core/row_batch.hpp>
 #include <loglib/table/internal/column_type_inference.hpp>
+#include <loglib/table/log_table.hpp>
 
 #include <loglib_test/common.hpp>
+#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/table_from_data.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -19,6 +23,43 @@
 
 using namespace loglib;
 using namespace loglib::internal;
+
+namespace
+{
+
+// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
+// GetOrInsert so the test does not have to spell KeyIds explicitly.
+LogLine MakeLine(KeyIndex &keys, LineSource &source, const std::vector<std::pair<std::string, LogValue>> &fields)
+{
+    std::vector<std::pair<KeyId, LogValue>> sorted;
+    sorted.reserve(fields.size());
+    for (const auto &[key, value] : fields)
+    {
+        sorted.emplace_back(keys.GetOrInsert(key), value);
+    }
+    std::ranges::sort(sorted, [](const auto &a, const auto &b) { return a.first < b.first; });
+    return {std::move(sorted), source, 0};
+}
+
+} // namespace
+
+namespace
+{
+
+/// Build a `ColumnLayout` pre-loaded with an auto-detect
+/// candidate column (`Type::Any + autoDetect = true`) for `key`,
+/// without going through the key list.
+ColumnLayout MakeUnknownColumnManager(const std::string &key)
+{
+    LogConfiguration cfg;
+    cfg.columns.push_back(
+        {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
+    );
+    ColumnLayout mgr(cfg.columns);
+    return mgr;
+}
+
+} // namespace
 
 TEST_CASE("TypeFromNonStringCounts picks a terminal type from tag counts", "[column_type_inference]")
 {
@@ -148,4 +189,154 @@ TEST_CASE("ColumnTypeInference encodes a pinned Enumeration column as DictRef", 
     const CompactLogValue *slot0 = data.Lines()[0].FindCompact(status);
     REQUIRE(slot0 != nullptr);
     CHECK(slot0->tag == CompactTag::DictRef);
+}
+
+namespace
+{
+
+// Rows [first, first + count) of a column "flag". With alternate, every other row holds true and the rest hold 1.
+// Without it, every row holds 1.
+RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t count, bool alternate, bool declareKey)
+{
+    RowBatch batch;
+    batch.firstLineNumber = first;
+    if (declareKey)
+    {
+        batch.newKeys.emplace_back("flag");
+    }
+    batch.lines.reserve(count);
+    for (size_t row = first; row < first + count; ++row)
+    {
+        const CompactLogValue value =
+            alternate && row % 2 == 0 ? CompactLogValue::MakeBool(true) : CompactLogValue::MakeInt64(1);
+        batch.lines.emplace_back(std::vector<CompactLogValue>{value.WithKey(flagKey)}, source, row);
+    }
+    return batch;
+}
+
+} // namespace
+
+TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[log_table][auto_detect]")
+{
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+    StreamLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+
+    for (size_t batch = 0; batch < 3; ++batch)
+    {
+        AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, (batch * 100) + 1, 100, true, batch == 0));
+    }
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+
+    for (size_t batch = 3; batch < 6; ++batch)
+    {
+        AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, (batch * 100) + 1, 100, false, false));
+    }
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+
+    FinalizeFixture(table);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+}
+
+TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[log_table][auto_detect]")
+{
+    const MemoryLogFile testFile("mixed_static.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+
+    RowBatch batch = MakeFlagBatch(sourceRef, flagKey, 1, 300, true, true);
+    for (LogLine &line : MakeFlagBatch(sourceRef, flagKey, 301, 300, false, false).lines)
+    {
+        batch.lines.push_back(std::move(line));
+    }
+    AppendFixtureBatch(table, std::move(batch));
+    FinalizeFixture(table);
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+}
+
+TEST_CASE(
+    "A column whose first values are too long for an enumeration is decided as String", "[log_table][auto_detect]"
+)
+{
+    const MemoryLogFile testFile("long_text_column.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    KeyIndex &keys = table.Keys();
+
+    RowBatch batch;
+    batch.firstLineNumber = 1;
+    batch.newKeys.emplace_back("message");
+    for (size_t row = 0; row < 8; ++row)
+    {
+        const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
+        batch.lines.push_back(MakeLine(keys, sourceRef, {{"message", LogValue{text}}}));
+    }
+    AppendFixtureBatch(table, std::move(batch));
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[log_table][auto_detect]")
+{
+    auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
+    StreamLineSource &sourceRef = *source;
+    LogTable table;
+    table.AddSource(std::move(source));
+    const KeyId flagKey = table.Keys().GetOrInsert("flag");
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // One row is too few to decide anything.
+    AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, 1, 1, true, true));
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.IsAwaitingDetection(0));
+    CHECK_FALSE(table.IsAwaitingDetection(1));
+
+    AppendFixtureBatch(table, MakeFlagBatch(sourceRef, flagKey, 2, 99, true, false));
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // An Any column the user chose is not waiting either.
+    table.SetColumnType(0, ColumnType::Any, false);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
+
+    // Handing a column back to detection starts over. With no rows left there is nothing to decide.
+    table.EvictPrefixRows(100);
+    CHECK(table.SetColumnType(0, ColumnType::Any, true) == ColumnType::Any);
+    CHECK(table.IsAwaitingDetection(0));
+}
+
+TEST_CASE("LogTable::IsAwaitingDetection is false after a promotion to an enumeration", "[log_table][auto_detect]")
+{
+    const MemoryLogFile testFile("awaiting_enum.json");
+    testFile.Write("");
+    auto source = testFile.OpenSource();
+    FileLineSource *sourcePtr = source.get();
+
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    for (const char *value : {"alpha", "beta", "alpha", "beta"})
+    {
+        lines.push_back(MakeLine(keys, *sourcePtr, {{"tier", std::string(value)}}));
+    }
+    const LogTable table = test_common_lib::TableFromData(
+        LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")
+    );
+
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    CHECK_FALSE(table.IsAwaitingDetection(0));
 }
