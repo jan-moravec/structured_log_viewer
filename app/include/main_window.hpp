@@ -2,6 +2,7 @@
 
 #include "anchor_manager.hpp"
 #include "anchors_dock.hpp"
+#include "diagnostics_loggers.hpp"
 #include "find_dock.hpp"
 #include "find_record_widget.hpp"
 #include "histogram_dock.hpp"
@@ -228,9 +229,9 @@ public:
      * @param chromeRestore Whether to restore `QSettings` chrome in the
      * constructor. Workspace launch uses `Deferred` and applies chrome
      * after tabs exist, before the first `show()`.
-     * @param logger The program's diagnostics logger. The window and its
-     * sessions log their own events with it and give loglib a clone named
-     * loglib. The default writes nothing.
+     * @param loggers The program's diagnostics loggers. The window logs its
+     * own events with app, and its sessions bind their identity to both. The
+     * default writes nothing.
      */
     MainWindow(
         ThemeControl *theme,
@@ -238,7 +239,7 @@ public:
         RegexTemplateRegistry *regexTemplateRegistry,
         QWidget *parent = nullptr,
         ChromeRestore chromeRestore = ChromeRestore::FromSettings,
-        jspdlog::json_logger logger = {}
+        DiagnosticsLoggers loggers = {}
     );
 
     ~MainWindow();
@@ -3638,10 +3639,8 @@ private:
      */
     SessionHistoryManager *mHistoryManager = nullptr;
 
-    /** @brief The program's diagnostics logger, which each hosted session binds its identity to. */
-    jspdlog::json_logger mAppLogger;
-    /** @brief The clone of mAppLogger that loglib calls made before a session exists log through. */
-    jspdlog::json_logger mLogger;
+    /** @brief The program's diagnostics loggers, which each hosted session binds its identity to. */
+    DiagnosticsLoggers mLoggers;
 
     /**
      * @brief Non-owning. Provided by `main()` so `OpenNetworkStream` can
