@@ -1422,3 +1422,98 @@ TEST_CASE("Evicting a prefix that spans two sources keeps the bytes of the rows 
     CHECK(first.Size() == 0);
     CHECK(second.Size() == 0);
 }
+
+TEST_CASE("Setting a column to Level by hand gives its cells levels", "[log_table]")
+{
+    TableWithSource fixture(
+        {{.header = "state", .keys = {"state"}, .printFormat = "{}", .type = ColumnType::String, .parseFormats = {}}}
+    );
+    LogTable &table = fixture.table;
+    AppendFixtureBatch(
+        table, BuildEnumBatch(table.Keys(), *fixture.source, "state", {"info", "error", "later"}, 1, 3, true)
+    );
+    REQUIRE(table.RowCount() == 3);
+    CHECK_FALSE(table.LevelAt(0, 0).has_value());
+
+    CHECK(table.SetColumnType(0, ColumnType::Level, false) == ColumnType::Level);
+
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Error);
+    CHECK_FALSE(table.LevelAt(2, 0).has_value());
+    CHECK(table.FormattedValueAt(2, 0) == "later");
+}
+
+TEST_CASE("A column with too many values for an enumeration becomes a String column", "[log_table]")
+{
+    ColumnLayout layout;
+    layout.SetColumns(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::String, .parseFormats = {}}}
+    );
+    LogTable table(layout);
+    // The limit has to be set before the source is added.
+    table.SetEnumValueCap(4);
+    auto source = MemorySource("");
+    FileLineSource *sourcePtr = source.get();
+    table.AddSource(std::move(source));
+    const std::vector<std::string> values = {"a", "b", "c", "d", "e", "f"};
+    AppendFixtureBatch(table, BuildEnumBatch(table.Keys(), *sourcePtr, "tag", values, 1, values.size(), true));
+
+    CHECK(table.SetColumnType(0, ColumnType::Enumeration, false) == ColumnType::String);
+
+    CHECK(table.ResolveEnumColumn(0).dictionary == nullptr);
+    REQUIRE(table.RowCount() == values.size());
+    for (size_t row = 0; row < values.size(); ++row)
+    {
+        CHECK(table.FormattedValueAt(row, 0) == values[row]);
+    }
+}
+
+TEST_CASE("Changing a Level column to Enumeration and back keeps every value", "[log_table]")
+{
+    TableWithSource fixture(
+        {{.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Level, .parseFormats = {}}}
+    );
+    LogTable &table = fixture.table;
+    const std::vector<std::string> values = {"info", "error", "qux"};
+    AppendFixtureBatch(table, BuildEnumBatch(table.Keys(), *fixture.source, "level", values, 1, values.size(), true));
+    REQUIRE(table.RowCount() == values.size());
+
+    for (const ColumnType type : {ColumnType::Enumeration, ColumnType::Level})
+    {
+        CHECK(table.SetColumnType(0, type, false) == type);
+        for (size_t row = 0; row < values.size(); ++row)
+        {
+            CHECK(table.FormattedValueAt(row, 0) == values[row]);
+        }
+    }
+    CHECK(table.LevelAt(0, 0) == LogLevel::Info);
+    CHECK(table.LevelAt(1, 0) == LogLevel::Error);
+    CHECK_FALSE(table.LevelAt(2, 0).has_value());
+}
+
+TEST_CASE("A column that does not exist is left alone", "[log_table]")
+{
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::String, .parseFormats = {}}}
+    );
+    LogTable &table = fixture.table;
+    AppendFixtureBatch(table, BuildEnumBatch(table.Keys(), *fixture.source, "tag", {"a"}, 1, 1, true));
+    REQUIRE(table.ColumnCount() == 1);
+    constexpr size_t MISSING = 7;
+
+    table.SetColumnHeader(MISSING, "other");
+    table.SetColumnVisible(MISSING, false);
+    CHECK(table.SetColumnType(MISSING, ColumnType::Level, false) == ColumnType::Any);
+
+    CHECK(table.ColumnCount() == 1);
+    CHECK(table.ColumnHeader(0) == "tag");
+    CHECK(table.Layout().Columns()[0].visible);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::String);
+    CHECK(table.ResolveEnumColumn(MISSING).dictionary == nullptr);
+    CHECK(table.ComputeColumnTypeHealth(MISSING).matchingSlots == 0);
+    CHECK_FALSE(table.IsAwaitingDetection(MISSING));
+    CHECK(std::holds_alternative<std::monostate>(table.ValueAt(0, MISSING)));
+    CHECK(table.FormattedValueAt(0, MISSING).empty());
+    CHECK(table.LevelRankCache(MISSING) == nullptr);
+    CHECK_FALSE(table.LevelAt(0, MISSING).has_value());
+}

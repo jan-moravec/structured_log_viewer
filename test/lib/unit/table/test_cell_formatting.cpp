@@ -143,3 +143,15 @@ TEST_CASE("Boolean cells read as the print format writes them", "[cell_formattin
 {
     CheckAgainstFmt(std::vector<bool>{true, false}, "{}");
 }
+
+TEST_CASE("A precision that the fast path does not read goes to fmt", "[cell_formatting]")
+{
+    // Three digits of precision are more than the fast path reads.
+    CheckAgainstFmt(std::vector<double>{1.5, -0.25}, "{:.123f}");
+}
+
+TEST_CASE("A precision without digits gives the plain text of the value", "[cell_formatting]")
+{
+    const LogTable table = TableOfValues({LogValue{1.5}}, "{:.f}");
+    CHECK(table.FormattedValueAt(0, 0) == "1.5");
+}

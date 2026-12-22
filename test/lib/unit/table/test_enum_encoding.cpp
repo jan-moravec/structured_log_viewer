@@ -1149,3 +1149,51 @@ TEST_CASE("Renaming a column while streaming keeps its detection state", "[enum_
     REQUIRE(categoryKey != INVALID_KEY_ID);
     CHECK(table.EnumDictionaries().Contains(categoryKey));
 }
+
+TEST_CASE("A large batch keeps long values and other types beside the encoded ones", "[enum_encoding]")
+{
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}}
+    );
+    LogTable &table = fixture.table;
+    // Enough rows in one batch that they are encoded on several threads.
+    constexpr size_t ROWS = 10'000;
+    const std::string longValue(100, 'x');
+    const auto valueOf = [&](size_t row) -> LogValue {
+        if (row % 1000 == 500)
+        {
+            return longValue;
+        }
+        if (row % 1000 == 700)
+        {
+            return int64_t{7};
+        }
+        // A value that first appears late, among values that the dictionary already holds.
+        if (row == 6000)
+        {
+            return std::string("late");
+        }
+        return std::string(row % 2 == 0 ? "even" : "odd");
+    };
+    std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+    rows.reserve(ROWS);
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        rows.push_back({{"tag", valueOf(row)}});
+    }
+    AppendFixtureBatch(table, BuildRowBatch(table.Keys(), *fixture.source, rows, 0, 1));
+
+    REQUIRE(table.RowCount() == ROWS);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    const auto lookup = table.ResolveEnumColumn(0);
+    REQUIRE(lookup.dictionary != nullptr);
+    CHECK(lookup.dictionary->Size() == 3);
+    CHECK(table.EnumValueIdAt(0, 0) == EnumValueId{0});
+    CHECK(table.EnumValueIdAt(1, 0) == EnumValueId{1});
+    CHECK(table.EnumValueIdAt(6000, 0) == EnumValueId{2});
+    CHECK_FALSE(table.EnumValueIdAt(9500, 0).has_value());
+    CHECK(table.FormattedValueAt(9500, 0) == longValue);
+    CHECK_FALSE(table.EnumValueIdAt(9700, 0).has_value());
+    CHECK(table.ValueAt(9700, 0) == LogValue{int64_t{7}});
+    CHECK(table.FormattedValueAt(9999, 0) == "odd");
+}
