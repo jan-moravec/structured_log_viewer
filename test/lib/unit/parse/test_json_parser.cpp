@@ -733,6 +733,7 @@ TEST_CASE("Per-worker key cache survives move construction", "[json_parser][key_
     KeyIndex keys;
     WorkerKeyCache source;
     std::vector<KeyId> ids;
+    ids.reserve(names.size());
     for (const std::string &name : names)
     {
         ids.push_back(InternKeyVia(name, keys, source));

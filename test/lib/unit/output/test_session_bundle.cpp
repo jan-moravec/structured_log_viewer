@@ -102,11 +102,11 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
         "\n"
     );
 
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
     loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
     REQUIRE(loglib::HasSessionBundleExtension(bundle));
-    auto decoded = DecodeBundle(bundle);
+    const auto decoded = DecodeBundle(bundle);
     std::string firstLine;
     {
         const loglib::DecompressedFile whole = loglib::DecompressedFile::Open(bundle, {});
@@ -298,7 +298,7 @@ TEST_CASE("session bundle anchors are densely remapped and detached anchors are 
         "\n"
     );
 
-    loglib::LogTable table = ParseTables({sourceA, sourceB});
+    const loglib::LogTable table = ParseTables({sourceA, sourceB});
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
@@ -330,7 +330,7 @@ TEST_CASE("session bundle matches anchors to sources by path key whatever the sp
         R"({"msg":"a1"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     // The key of a roundabout spelling of the same file, as a saved session may hold it.
     const std::string roundabout = loglib::MakePathKey(source.parent_path() / "." / source.filename());
@@ -367,7 +367,7 @@ TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multi
         "\n"
     );
 
-    loglib::LogTable table = ParseTables({source, source});
+    const loglib::LogTable table = ParseTables({source, source});
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
@@ -392,7 +392,7 @@ TEST_CASE("session bundle drops anchors with an empty path key", "[session_bundl
         R"({"msg":"a1"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
@@ -416,7 +416,7 @@ TEST_CASE("session bundle round-trips non-ASCII destination paths", "[session_bu
         R"({"msg":"row"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     static std::atomic<unsigned> counter{0};
     // Use explicit UTF-8 bytes to avoid compiler charset dependence.
@@ -457,7 +457,7 @@ TEST_CASE("session bundle cancellation before write preserves destination and le
         "\n"
     );
     test_common::WriteFile(bundle, "existing destination");
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::StopSource stop;
     stop.RequestStop();
@@ -485,7 +485,7 @@ TEST_CASE("session bundle cancellation from progress preserves destination and r
     }
     test_common::WriteFile(source, rows);
     test_common::WriteFile(bundle, "existing destination");
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::StopSource stop;
     loglib::SessionBundleWriteOptions options;
@@ -516,7 +516,7 @@ TEST_CASE("successful session bundle write atomically replaces destination", "[s
         "\n"
     );
     test_common::WriteFile(bundle, "old destination");
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
@@ -543,7 +543,7 @@ TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destin
     constexpr std::string_view DECOY_CONTENTS = "manual-decoy-must-survive-write";
     test_common::WriteFile(decoy, DECOY_CONTENTS);
 
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
     loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
     CHECK(loglib::HasSessionBundleExtension(bundle));
@@ -598,7 +598,7 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bu
         "\n"
     );
 
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
     // Confirm the source table contains typed timestamps.
     REQUIRE(table.Data().Lines().size() == 2);
     const loglib::TimeStamp originalRow0 =
@@ -608,7 +608,7 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bu
 
     loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
-    auto decoded = DecodeBundle(bundle);
+    const auto decoded = DecodeBundle(bundle);
     const std::string jsonl = test_common::ReadFile(decoded.effectivePath);
     // Confirm the normalized on-disk UTC form.
     CHECK(jsonl.contains(R"("ts":"2025-04-25T12:34:56.123456Z")"));
@@ -637,7 +637,7 @@ TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded
         R"({"ts":"25/04/2025 12:34:56","msg":"row"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     // Use a custom source format with auto-detection disabled.
@@ -720,7 +720,7 @@ TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that 
         content += R"({"n":)" + std::to_string(i) + "}\n";
     }
     test_common::WriteFile(source, content);
-    loglib::LogTable table = ParseTable(source);
+    const loglib::LogTable table = ParseTable(source);
     REQUIRE(table.RowCount() == 5);
     const loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
 

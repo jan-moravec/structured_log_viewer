@@ -303,14 +303,14 @@ TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[decompr
 {
     const std::string content = SampleContent(64 * 1024);
 
-    auto verifyCorruptionThrows = [](std::string bytes, const std::string &suffix) {
+    const auto verifyCorruptionThrows = [](std::string bytes, const std::string &suffix) {
         // Flip bytes past every codec's magic + header (offset 24)
         // so detection still routes to the codec but the payload
         // fails.
         REQUIRE(bytes.size() > 32);
         for (const std::size_t i : {std::size_t{24}, std::size_t{25}, std::size_t{26}})
         {
-            bytes[i] = static_cast<char>(~bytes[i]);
+            bytes[i] = static_cast<char>(static_cast<unsigned char>(bytes[i]) ^ 0xFFU);
         }
 
         const test_common::TempDir fixtureDir("decompress");
@@ -634,7 +634,7 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
     REQUIRE(reference.data.Lines().size() == LINE_COUNT);
     REQUIRE(reference.errors.empty());
 
-    auto verifyParity = [&](const std::string &compressed, const std::string &suffix) {
+    const auto verifyParity = [&](const std::string &compressed, const std::string &suffix) {
         const test_common::TempDir fixtureDir("decompress");
         const auto fixture = fixtureDir.Write(std::string("input") + suffix, compressed);
 

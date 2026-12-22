@@ -1146,8 +1146,8 @@ std::string ExportFormatBytes(
     const loglib::LogTable &table, ExportFormat format, std::span<const std::size_t> columns, bool includeAllJson
 )
 {
-    std::vector<std::size_t> rows = {0};
-    std::vector<std::size_t> cols(columns.begin(), columns.end());
+    const std::vector<std::size_t> rows = {0};
+    const std::vector<std::size_t> cols(columns.begin(), columns.end());
     ExportRequest source{
         .table = &table,
         .rows = rows,
