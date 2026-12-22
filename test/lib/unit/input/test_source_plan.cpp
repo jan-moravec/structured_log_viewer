@@ -11,10 +11,7 @@
 #include <string>
 #include <vector>
 
-using loglib::FilePlanOptions;
-using loglib::MakePathKey;
-using loglib::PlanFiles;
-using loglib::PlannedFile;
+using namespace loglib;
 using test_common::TempDir;
 
 namespace

@@ -29,17 +29,14 @@
 #include <unistd.h>
 #endif
 
-using loglib::IsStdinInteractive;
-using loglib::PeekStdin;
+using namespace loglib;
 using test_common::Pipe;
 using namespace std::chrono_literals;
 
 namespace
 {
 
-/// RAII helper: swap the process's standard input for @p pipe's
-/// read end. Restores the previous stdin in the destructor so
-/// sibling tests (and the CTest driver) see their original FD 0.
+/** Makes the read end of a pipe the standard input of the process, and restores the previous one on destruction. */
 class StdinRedirect
 {
 public:
@@ -87,9 +84,8 @@ private:
 
 TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[stdin_peek]")
 {
-    // We can't portably assert the "true" branch without a real
-    // controlling terminal, but the false branch is the one that
-    // the app relies on to *not* refuse a piped stdin session.
+    // A real terminal cannot be made portably. The application relies on the answer for a pipe, which is that stdin is
+    // not a terminal.
     Pipe pipe;
     const StdinRedirect redirect(pipe);
     CHECK_FALSE(IsStdinInteractive());
@@ -113,8 +109,7 @@ TEST_CASE("PeekStdin honours the byte budget", "[stdin_peek]")
     Pipe pipe;
     const StdinRedirect redirect(pipe);
 
-    // Producer writes more than the budget wants; only the first
-    // `budget` bytes may be drained.
+    // The producer writes more than the budget, and only the budget may be taken.
     const std::string payload(4096, 'x');
     pipe.Write(payload);
     pipe.CloseWrite();
@@ -144,10 +139,7 @@ TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[stdin_
     Pipe pipe;
     const StdinRedirect redirect(pipe);
 
-    // Producer writes eventually, but the timeout is short enough
-    // that the peek must give up first. Do NOT close the write
-    // end: an EOF would let the peek exit early via the "clean
-    // EOF" branch rather than the deadline branch.
+    // The write end stays open, because an end of file would end the peek early and the deadline would not be tested.
     std::atomic<bool> peekReturned{false};
     std::thread lateWriter([&] {
         CHECK(test_common::WaitUntil([&] { return peekReturned.load(std::memory_order_acquire); }));
@@ -163,20 +155,20 @@ TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[stdin_
     // A deadline that guards a peek that never returns, not a speed claim.
     CHECK(elapsed < timeout + 10s);
 
-    // Join the late writer before the pipe fixture is destroyed.
+    // The writer must end before the pipe is destroyed.
     lateWriter.join();
     pipe.CloseWrite();
 }
 
 TEST_CASE("PeekStdin bytes and a file head give the same detection for the same content", "[stdin_peek]")
 {
-    // The stdin path drives its format decision through the peek -> DetectFormat -> read-ahead handshake. File-backed
-    // opens run DetectFormat on the head of the file. Assert both reach the same verdict for identical bytes.
+    // Stdin detects its format from peeked bytes and a file from its head. Both have to reach the same verdict for the
+    // same bytes.
     struct Sample
     {
         std::string_view label;
         std::string_view bytes;
-        loglib::LogFormat expected;
+        LogFormat expected;
     };
     const Sample samples[] = {
         {
@@ -184,19 +176,19 @@ TEST_CASE("PeekStdin bytes and a file head give the same detection for the same 
             .bytes = R"({"level":"info","message":"first"}
 {"level":"warn","message":"second"}
 )",
-            .expected = loglib::LogFormat::Json,
+            .expected = LogFormat::Json,
         },
         {
             .label = "logfmt",
             .bytes = "level=info msg=first\nlevel=warn msg=second\n",
-            .expected = loglib::LogFormat::Logfmt,
+            .expected = LogFormat::Logfmt,
         },
-        {.label = "csv", .bytes = "level,message\ninfo,first\nwarn,second\n", .expected = loglib::LogFormat::Csv},
+        {.label = "csv", .bytes = "level,message\ninfo,first\nwarn,second\n", .expected = LogFormat::Csv},
         {
             .label = "regex-syslog",
             .bytes = "Apr 28 04:02:03 host-a systemd: System starting\n"
                      "Jun 27 01:47:20 host-b configd[17]: network changed\n",
-            .expected = loglib::LogFormat::Regex,
+            .expected = LogFormat::Regex,
         },
     };
 
@@ -209,9 +201,9 @@ TEST_CASE("PeekStdin bytes and a file head give the same detection for the same 
         const StdinRedirect redirect(pipe);
         pipe.Write(s.bytes);
         pipe.CloseWrite();
-        const std::string peek = PeekStdin(loglib::PROBE_BYTES_BUDGET, 2000ms);
+        const std::string peek = PeekStdin(PROBE_BYTES_BUDGET, 2000ms);
         REQUIRE_FALSE(peek.empty());
-        const loglib::FormatSpec viaStdin = loglib::DetectFormat(peek).value_or(loglib::FormatSpec{});
+        const FormatSpec viaStdin = DetectFormat(peek).value_or(FormatSpec{});
 
         // File path.
         const auto tempPath = std::filesystem::temp_directory_path() /
@@ -221,8 +213,7 @@ TEST_CASE("PeekStdin bytes and a file head give the same detection for the same 
             REQUIRE(out.is_open());
             out.write(s.bytes.data(), static_cast<std::streamsize>(s.bytes.size()));
         }
-        const loglib::FormatSpec viaFile =
-            loglib::DetectFormat(loglib::ReadProbeHead(tempPath)).value_or(loglib::FormatSpec{});
+        const FormatSpec viaFile = DetectFormat(ReadProbeHead(tempPath)).value_or(FormatSpec{});
         std::error_code ec;
         std::filesystem::remove(tempPath, ec);
 

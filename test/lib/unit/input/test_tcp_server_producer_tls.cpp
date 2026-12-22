@@ -29,7 +29,7 @@
 #include <string>
 #include <string_view>
 
-using loglib::TcpServerProducer;
+using namespace loglib;
 using namespace loglib_test;
 using namespace std::chrono_literals;
 using Catch::Matchers::ContainsSubstring;
@@ -38,10 +38,7 @@ using Catch::Matchers::MessageMatches;
 namespace
 {
 
-/// Generate a 2048-bit RSA key + self-signed cert valid for one year
-/// and write both to PEM files. Throws on any OpenSSL failure;
-/// individual stages call into raw OpenSSL APIs to keep the test
-/// dependency-free of higher-level wrappers.
+/** Writes a new RSA key and a self-signed certificate, valid for a year, to two PEM files. Throws if OpenSSL fails. */
 void GenerateSelfSignedCert(const std::filesystem::path &certPath, const std::filesystem::path &keyPath)
 {
     EVP_PKEY *pkey = EVP_RSA_gen(2048);
@@ -63,11 +60,8 @@ void GenerateSelfSignedCert(const std::filesystem::path &certPath, const std::fi
     X509_gmtime_adj(X509_getm_notAfter(x509), 60L * 60L * 24L * 365L);
     X509_set_pubkey(x509, pkey);
 
-    // OpenSSL 4.0 made `X509_get_subject_name` return `const X509_NAME *`,
-    // so build the name in a separate `X509_NAME_new()` allocation and
-    // copy it onto both the subject and issuer slots via `X509_set_*_name`
-    // (each makes its own internal copy). Compiles cleanly on OpenSSL
-    // 3.x (macOS brew `openssl@3`) and 4.x (Windows choco SLP build).
+    // The name is built on its own and set as subject and issuer, because newer OpenSSL gives the name of a certificate
+    // as const.
     X509_NAME *name = X509_NAME_new();
     if (!name)
     {
@@ -93,14 +87,8 @@ void GenerateSelfSignedCert(const std::filesystem::path &certPath, const std::fi
         throw std::runtime_error("X509_sign failed");
     }
 
-    // Write both PEM files via BIO_new_file rather than fopen +
-    // PEM_write_X509(FILE*, ...). On Windows the FILE* path crosses
-    // the OpenSSL DLL's CRT boundary and aborts the test with
-    // `OPENSSL_Uplink: no OPENSSL_Applink` whenever the OpenSSL DLLs
-    // and the test binary use different MSVC runtimes (the case for
-    // the Shining Light Productions / chocolatey OpenSSL build). The
-    // BIO variants stay inside the OpenSSL DLL's CRT, so no applink
-    // trampoline is needed.
+    // The files are written through a BIO. Passing a FILE pointer to the OpenSSL library aborts on Windows when it uses
+    // another C runtime than the test.
     BIO *certBio = BIO_new_file(certPath.string().c_str(), "wb");
     if (!certBio)
     {
@@ -249,15 +237,13 @@ private:
 
 } // namespace
 
-TEST_CASE("TcpServerProducer (TLS): plaintext client cannot exchange data", "[tcp_server_producer_tls][tls][network]")
+TEST_CASE("A plaintext client cannot send data to a TLS server", "[tcp_server_producer_tls][tls][network]")
 {
     TcpServerProducer producer(TlsServerOptions());
 
-    REQUIRE(producer.DisplayName().starts_with("tcp+tls://"));
+    CHECK(producer.DisplayName().starts_with("tcp+tls://"));
 
-    // A plaintext client can connect (the listener is a plain TCP
-    // socket up until the TLS handshake), but no log bytes ever
-    // surface because the handshake silently rejects garbage.
+    // The connection itself is plain TCP, so it succeeds. The server then refuses the bytes as a handshake.
     test_common::TcpLogClient plain("127.0.0.1", producer.BoundPort());
     try
     {
@@ -268,11 +254,11 @@ TEST_CASE("TcpServerProducer (TLS): plaintext client cannot exchange data", "[tc
         static_cast<void>(ex); // send may fail if the server side closes first
     }
     const std::string drained = DrainBytes(producer, /*target*/ 1, 500ms);
-    REQUIRE(drained.empty());
+    CHECK(drained.empty());
 }
 
 TEST_CASE(
-    "TcpServerProducer (TLS): TLS client send-receive with self-signed cert", "[tcp_server_producer_tls][tls][network]"
+    "A TLS client sends data to a server with a self-signed certificate", "[tcp_server_producer_tls][tls][network]"
 )
 {
     TcpServerProducer producer(TlsServerOptions());
@@ -283,8 +269,8 @@ TEST_CASE(
     client.Send("encrypted-line\n");
 
     const std::string drained = DrainBytes(producer, /*target*/ 15, 3000ms);
-    REQUIRE(drained == "encrypted-line\n");
-    REQUIRE(producer.TotalClientsAccepted() == 1);
+    CHECK(drained == "encrypted-line\n");
+    CHECK(producer.TotalClientsAccepted() == 1);
 }
 
 TEST_CASE(
@@ -345,7 +331,7 @@ TEST_CASE("A TLS server that cannot do what its options say does not start", "[t
 {
     const test_common::TempDir dir("tcp_tls_refused");
     const auto refusedWith = [](const TcpServerProducer::Options &options, const std::string &message) {
-        CHECK_THROWS_MATCHES(TcpServerProducer(options), loglib::IoError, MessageMatches(ContainsSubstring(message)));
+        CHECK_THROWS_MATCHES(TcpServerProducer(options), IoError, MessageMatches(ContainsSubstring(message)));
     };
 
     refusedWith(TlsServerOptions({}, true), "needs a CA bundle");
@@ -363,7 +349,7 @@ TEST_CASE("A TLS server that cannot do what its options say does not start", "[t
 
 TEST_CASE(
     "TcpServerProducer throws IoError for a TLS certificate that does not exist",
-    "[tcp_server_producer_tls][errors][tls][network]"
+    "[tcp_server_producer_tls][tls][network]"
 )
 {
     const test_common::TempDir dir("documented_exceptions_tls");
@@ -372,5 +358,5 @@ TEST_CASE(
     options.tls.emplace();
     options.tls->certificateChain = dir.Path() / "missing-cert.pem";
     options.tls->privateKey = dir.Path() / "missing-key.pem";
-    CHECK_THROWS_AS(TcpServerProducer(options), loglib::IoError);
+    CHECK_THROWS_AS(TcpServerProducer(options), IoError);
 }

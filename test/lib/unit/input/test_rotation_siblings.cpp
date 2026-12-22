@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+using namespace loglib;
 using loglib::internal::EnumerateRotatedSiblings;
 using loglib::internal::PartitionAsRotationSeries;
 using loglib::internal::RotatedFile;
@@ -19,7 +20,7 @@ using test_common::TempDir;
 namespace
 {
 
-// Avoid active-code-page narrowing of Windows filenames.
+/** The names come back as UTF-8, because the active code page on Windows cannot hold every file name. */
 std::vector<std::string> Basenames(const RotationSeries &series)
 {
     std::vector<std::string> out;
@@ -238,7 +239,7 @@ TEST_CASE("PartitionAsRotationSeries selecting a rotated sibling alone still fin
 
 TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compressed dated sibling", "[rotation_siblings]")
 {
-    // A compressed tail-dated sibling derives `app.log`, not `app.log.gz`.
+    // A compressed dated sibling gives the base name app.log, not app.log.gz.
     const TempDir dir("rotation_partition_dated_compressed_derives");
     (void)dir.Write("app.log", "primary");
     (void)dir.Write("app.log-2025-04-27", "yesterday");
@@ -256,7 +257,7 @@ TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compresse
     CHECK(partitioned.series.front().files.back().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residual", "[rotation_siblings]")
+TEST_CASE("A log without siblings is not part of a rotation series", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_lone_primary");
     const auto lone = dir.Write("app.log", "just this");
@@ -267,13 +268,9 @@ TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residua
     CHECK(partitioned.residual.front().filename().string() == "app.log");
 }
 
-TEST_CASE(
-    "PartitionAsRotationSeries: caller-listed rotated input that no longer exists on disk "
-    "reports Origin::CallerListed",
-    "[rotation_siblings]"
-)
+TEST_CASE("A listed rotated file that no longer exists is reported as listed by the caller", "[rotation_siblings]")
 {
-    // A missing caller-listed segment retains `CallerListed` after unioning.
+    // A segment that the caller listed stays listed by the caller after it is merged, even though the file is gone.
     const TempDir dir("rotation_partition_caller_listed");
     (void)dir.Write("app.log", "primary");
     (void)dir.Write("app.log.1", "older");
@@ -293,7 +290,7 @@ TEST_CASE(
     CHECK(it->origin == RotatedFile::Origin::CallerListed);
 }
 
-TEST_CASE("PartitionAsRotationSeries: mixed families and a residual", "[rotation_siblings]")
+TEST_CASE("PartitionAsRotationSeries separates two families from the other files", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_mixed_residual");
     const auto app0 = dir.Write("app.log", "primary");
@@ -340,7 +337,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects pathological numbered suffixes", "[r
     CHECK(series.files.back().path.filename().string() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[rotation_siblings]")
+TEST_CASE("EnumerateRotatedSiblings rejects a .0 suffix", "[rotation_siblings]")
 {
     const TempDir dir("rotation_numbered_zero");
     (void)dir.Write("app.log", "primary");
@@ -353,9 +350,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[rotation_si
     CHECK(series.files.back().path.filename().string() == "app.log");
 }
 
-TEST_CASE(
-    "PartitionAsRotationSeries rejects `.0` and pathological numbered suffixes for derivation", "[rotation_siblings]"
-)
+TEST_CASE("PartitionAsRotationSeries derives no base name from a .0 or an absurdly large suffix", "[rotation_siblings]")
 {
     // Derivation applies the same numbered-suffix limits as enumeration.
     const TempDir dir("rotation_partition_reject_zero_and_overflow");

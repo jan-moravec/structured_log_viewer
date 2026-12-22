@@ -51,8 +51,8 @@ namespace
     return IndexedMemorySource(bytes);
 }
 
-// Parses bytes into the table as a stream read in chunks of 4 KiB.
-ParseOutcome ParseStreamInto(LogTable &table, const loglib::FormatSpec &format, const std::string &bytes)
+/** Parses bytes into the table as a stream read in chunks of 4 KiB. */
+ParseOutcome ParseStreamInto(LogTable &table, const FormatSpec &format, const std::string &bytes)
 {
     InMemoryBytesProducer producer(bytes, 4096);
     return ParseIntoTable(
@@ -87,7 +87,7 @@ TEST_CASE("ParseIntoTable loads one file into a typed table", "[table_loader]")
 {
     LogTable table;
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const ParseOutcome outcome = ParseIntoTable(table, FileSourceOf(JsonRows(5)), format, ParserOptionsFor(table));
     (void)FinishLoading(table);
 
@@ -106,7 +106,7 @@ TEST_CASE("ParseIntoTable loads one file into a typed table", "[table_loader]")
 TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
 {
     LogTable table;
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
 
     const ParseOutcome one = ParseIntoTable(table, FileSourceOf(JsonRows(3)), format, ParserOptionsFor(table));
     const ParseOutcome two = ParseIntoTable(table, FileSourceOf(JsonRows(4, 3)), format, ParserOptionsFor(table));
@@ -129,14 +129,14 @@ TEST_CASE("ParseIntoTable appends later sources to the first", "[table_loader]")
     CHECK(table.FormattedValueAt(6, 2) == "6");
 }
 
-TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream", "[table_loader][lines]")
+TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream", "[table_loader]")
 {
-    const loglib::FormatSpec json = JsonSpec();
-    const loglib::FormatSpec logfmt = LogfmtSpec();
+    const FormatSpec json = JsonSpec();
+    const FormatSpec logfmt = LogfmtSpec();
 
     struct Case
     {
-        const loglib::FormatSpec *format;
+        const FormatSpec *format;
         std::string bytes;
         std::uint64_t lines;
         size_t errors;
@@ -167,7 +167,7 @@ TEST_CASE("LinesConsumed counts physical lines the same for a file and a stream"
     }
 }
 
-TEST_CASE("ParseIntoTable keeps the rows that arrived when the stop token fires", "[table_loader][cancel]")
+TEST_CASE("ParseIntoTable keeps the rows that arrived when the stop token fires", "[table_loader]")
 {
     StopSource stopSource;
     stopSource.RequestStop();
@@ -181,7 +181,7 @@ TEST_CASE("ParseIntoTable keeps the rows that arrived when the stop token fires"
     CHECK(table.Data().Sources().size() == 1);
 }
 
-TEST_CASE("ParseIntoTable passes on a failure and keeps the rows that arrived", "[table_loader][throw]")
+TEST_CASE("ParseIntoTable passes on a failure and keeps the rows that arrived", "[table_loader]")
 {
     class FailingProducer final : public BytesProducer
     {
@@ -292,7 +292,7 @@ private:
 
 } // namespace
 
-TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps for a file", "[table_loader][threads]")
+TEST_CASE("The sink runs on the caller's thread for a stream and never overlaps for a file", "[table_loader]")
 {
     SECTION("stream")
     {
@@ -358,7 +358,7 @@ private:
 
 } // namespace
 
-TEST_CASE("A time key is converted by the parser in every batch", "[table_loader][time]")
+TEST_CASE("A time key is converted by the parser in every batch", "[table_loader]")
 {
     LogTable table;
     auto source = FileSourceOf(JsonRows(20'000));
@@ -385,7 +385,7 @@ TEST_CASE("A time key is converted by the parser in every batch", "[table_loader
     }
 }
 
-TEST_CASE("A time column without a year uses the table's reference time in every batch", "[table_loader][time]")
+TEST_CASE("A time column without a year uses the table's reference time in every batch", "[table_loader]")
 {
     // The parser converts every batch, with the reference time that the table was given.
     std::string bytes;
@@ -414,7 +414,7 @@ TEST_CASE("A time column without a year uses the table's reference time in every
     }
 }
 
-TEST_CASE("A large batch of enumeration values is encoded the same as a small one", "[table_loader][enum]")
+TEST_CASE("A large batch of enumeration values is encoded the same as a small one", "[table_loader]")
 {
     // One parsed batch holds all rows, so the encoding runs over a range that is long enough to use several threads.
     // New values appear late, among rows whose values the dictionary already knows.
@@ -463,7 +463,7 @@ TEST_CASE("A large batch of enumeration values is encoded the same as a small on
     }
 }
 
-TEST_CASE("A sink keeps the first parse errors and counts the rest", "[table_loader][errors]")
+TEST_CASE("A sink keeps the first parse errors and counts the rest", "[table_loader]")
 {
     std::string bytes = JsonRows(10);
     for (int i = 0; i < 2500; ++i)
@@ -481,12 +481,12 @@ TEST_CASE("A sink keeps the first parse errors and counts the rest", "[table_loa
     CHECK(outcome.linesConsumed == 2520);
 }
 
-TEST_CASE("ParserOptionsFor carries the table's columns and zone", "[table_loader][options]")
+TEST_CASE("ParserOptionsFor carries the table's columns and zone", "[table_loader]")
 {
     LogTable table;
     LogConfiguration configuration;
     configuration.columns.push_back({.header = "when", .keys = {"ts"}, .printFormat = "{}", .type = ColumnType::Time});
-    table.SetLayout(loglib::ColumnLayout(configuration.columns));
+    table.SetLayout(ColumnLayout(configuration.columns));
 
     const StopSource stopSource;
     const ParserOptions options = ParserOptionsFor(table, stopSource.GetToken());
@@ -494,11 +494,11 @@ TEST_CASE("ParserOptionsFor carries the table's columns and zone", "[table_loade
     CHECK(options.columns[0].keys == std::vector<std::string>{"ts"});
 }
 
-TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex after a move", "[table_loader][keys]")
+TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex after a move", "[table_loader]")
 {
     // A row stores key ids only. The names come from the index of the table that owns the row, wherever the table
     // lives, so moving the table must not break the lookup.
-    const auto check = [](const loglib::FormatSpec &format, std::string text) {
+    const auto check = [](const FormatSpec &format, std::string text) {
         LogTable table;
         const ParseOutcome outcome =
             ParseIntoTable(table, MemorySource(std::move(text)), format, ParserOptionsFor(table));
@@ -512,9 +512,9 @@ TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex 
         const LogLine &first = movedAgain.Data().Lines()[0];
         const LogLine &second = movedAgain.Data().Lines()[1];
         const KeyIndex &keys = movedAgain.Keys();
-        CHECK(AsStringView(loglib_test::ValueByName(first, keys, "level")) == std::string_view{"info"});
-        CHECK(AsStringView(loglib_test::ValueByName(second, keys, "level")) == std::string_view{"warn"});
-        const std::vector<std::string> names = loglib_test::KeyNames(first, keys);
+        CHECK(AsStringView(ValueByName(first, keys, "level")) == std::string_view{"info"});
+        CHECK(AsStringView(ValueByName(second, keys, "level")) == std::string_view{"warn"});
+        const std::vector<std::string> names = KeyNames(first, keys);
         CHECK(std::ranges::find(names, "level") != names.end());
     };
 
@@ -550,7 +550,8 @@ namespace
     return bytes;
 }
 
-// Checks that the level cells are enumeration ids and that both the table and the rows turn them into the right text.
+/** Checks that the level cells are enumeration ids and that both the table and the rows turn them into the right text.
+ */
 void CheckLevelCells(const LogTable &table, const std::vector<std::string> &levels, size_t rows)
 {
     REQUIRE(table.RowCount() == rows);
@@ -576,10 +577,10 @@ void CheckLevelCells(const LogTable &table, const std::vector<std::string> &leve
 
 } // namespace
 
-TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader][enum]")
+TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader]")
 {
-    // The rows find their dictionaries through their source, so the dictionaries must stay where the sources point
-    // when the table moves.
+    // The rows find their dictionaries through their source, so the dictionaries must stay where the sources point when
+    // the table moves.
     const std::vector<std::string> levels = {"info", "warn", "error"};
     constexpr int ROWS = 300;
     const std::string bytes = LevelRows(levels, ROWS);
@@ -604,7 +605,7 @@ TEST_CASE("Enumeration cells resolve after the table is moved", "[table_loader][
     CheckLevelCells(assigned, levels, ROWS);
 }
 
-TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[table_loader][enum]")
+TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[table_loader]")
 {
     const std::vector<std::string> firstLevels = {"info", "warn"};
     const std::vector<std::string> secondLevels = {"debug", "trace", "fatal"};
@@ -621,10 +622,10 @@ TEST_CASE("Enumeration cells resolve after Reset and loading another file", "[ta
     CheckLevelCells(table, secondLevels, ROWS);
 }
 
-TEST_CASE("A filter reads every stream source of a table while lines are appended", "[table_loader][read_scope]")
+TEST_CASE("A filter reads every stream source of a table while lines are appended", "[table_loader]")
 {
-    // Two stream sources, as when a rotated series is followed. A writer keeps appending lines to both while the
-    // filter reads rows of both, so the filter must hold the read lock of each source and not only of the last one.
+    // Two stream sources, as when a rotated series is followed. A writer keeps appending lines to both while the filter
+    // reads rows of both, so the filter must hold the read lock of each source and not only of the last one.
     constexpr int ROWS_PER_SOURCE = 400;
     const auto rows = [](int first) {
         std::string bytes;
@@ -668,7 +669,7 @@ TEST_CASE("A filter reads every stream source of a table while lines are appende
     writer.join();
 }
 
-TEST_CASE("Detection read-ahead is parsed first and exactly once", "[table_loader][read_ahead]")
+TEST_CASE("Detection read-ahead is parsed first and exactly once", "[table_loader]")
 {
     // The caller already took the first lines, and the producer hands out the rest a few bytes at a time, so the
     // detection peek takes several reads. Every line must reach the table once, in order.

@@ -120,7 +120,7 @@ TEST_CASE("LoadFile detects the format of a logfmt, a CSV and a syslog file", "[
     }
 }
 
-TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loading][compressed]")
+TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_compressed");
     const std::string content = JsonRows(50);
@@ -137,7 +137,7 @@ TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loa
     CHECK(gzip.table.Data().Lines().front().Source()->Path().filename() == "copy.jsonl.gz");
 }
 
-TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed", "[file_loading][compressed]")
+TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_temp");
     const auto path = dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(10)));
@@ -159,7 +159,7 @@ TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed
     }
 }
 
-TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_loading][compressed]")
+TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_info");
     const std::string rows = JsonRows(10);
@@ -177,7 +177,7 @@ TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_l
     CHECK(plain.decompressedSize == 0);
 }
 
-TEST_CASE("The unpacked copy stays until the table that holds its rows is destroyed", "[file_loading][compressed]")
+TEST_CASE("The unpacked copy stays until the table that holds its rows is destroyed", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_table_temp");
     const auto path = dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(10)));
@@ -197,7 +197,7 @@ TEST_CASE("The unpacked copy stays until the table that holds its rows is destro
     CHECK_FALSE(std::filesystem::exists(unpacked));
 }
 
-TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[file_loading][errors]")
+TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_errors");
 
@@ -249,7 +249,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     }
 }
 
-TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bundle]")
+TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_bundle_rule");
     const std::string content = JsonRows(20);
@@ -265,9 +265,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     {
         const LoadResult original = LoadFile(dir.Write("log.jsonl", content));
         const auto bundlePath = dir.Path() / "session.slvbundle";
-        WriteSessionBundle(
-            original.table, loglib::LogConfiguration{.columns = original.table.Layout().Columns()}, bundlePath
-        );
+        WriteSessionBundle(original.table, LogConfiguration{.columns = original.table.Layout().Columns()}, bundlePath);
 
         const LoadResult loaded = LoadFile(bundlePath);
         REQUIRE(loaded.bundle.has_value());
@@ -322,7 +320,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
         const auto bundlePath = dir.Path() / "empty.slvbundle";
         WriteSessionBundle(
             original.table,
-            loglib::LogConfiguration{.columns = original.table.Layout().Columns()},
+            LogConfiguration{.columns = original.table.Layout().Columns()},
             std::span<const std::size_t>{},
             bundlePath
         );
@@ -333,7 +331,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     }
 }
 
-TEST_CASE("LoadFile starts from the configuration it is given", "[file_loading][configuration]")
+TEST_CASE("LoadFile starts from the configuration it is given", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_config");
     const auto path = dir.Write("plain.jsonl", JsonRows(5));

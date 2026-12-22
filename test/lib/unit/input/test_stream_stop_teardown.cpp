@@ -1,12 +1,8 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/sinks.hpp>
 
-// Stop-teardown coverage for `TailingBytesProducer` +
-// `loglib::ParseFile`. Stop must reach the parser worker quickly, both for an
-// idle source and for a worker mid-decode of a 100 KiB buffered batch.
-//
-// These tests drive the full source -> parser -> sink chain so any
-// regression in the parser stop-token plumbing surfaces here.
+/** Stopping a followed file has to reach the parser worker quickly, whether it waits for data or is decoding a large
+ * batch. The tests run the whole chain from producer to sink, where the stop token is passed on. */
 
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/stop_token.hpp>
@@ -29,21 +25,15 @@
 #include <thread>
 #include <utility>
 
+using namespace loglib;
 using namespace loglib_test;
 
-using loglib::KeyIndex;
-using loglib::ParserOptions;
-using loglib::ParseSink;
-using loglib::RowBatch;
-using loglib::StopSource;
-using loglib::StreamLineSource;
-using loglib::TailingBytesProducer;
 using namespace std::chrono_literals;
 
 namespace
 {
 
-/// The most a Stop may take. It guards a Stop that blocks, so it is far above the normal time and is no speed claim.
+/** The most a Stop may take. It guards a Stop that blocks, so it is far above the normal time and is no speed claim. */
 constexpr std::chrono::seconds STOP_DEADLINE{10};
 
 TailingBytesProducer::Options TestOptions()
@@ -59,9 +49,7 @@ TailingBytesProducer::Options TestOptions()
 
 } // namespace
 
-// A worker parked in `WaitForBytes` on an idle producer must observe
-// `BytesProducer::Stop()` and unwind. The timed window covers Stop() ->
-// RequestStop() -> thread join -> OnFinished.
+/** A worker that waits for data has to return when the producer stops. */
 TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[stream_stop_teardown][fs-events]")
 {
     const test_common::TempDir dir("stop_teardown");
@@ -79,13 +67,12 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
     ParserOptions options;
     options.stopToken = stopSource.GetToken();
 
-    // Drive the parser worker on a dedicated thread (mirrors
-    // `LogModel::BeginStreaming`'s `QtConcurrent::run` without Qt).
-    const loglib::FormatSpec format = JsonSpec();
+    // The parser runs on its own thread, as in the application.
+    const FormatSpec format = JsonSpec();
     std::thread worker([&] { ParseStream(*producer, *streamPtr, format, sink, options); });
 
-    // Let the worker drain pre-fill and park in WaitForBytes so we measure the typical idle path (Stop is correct
-    // either way). Two passes of the producer mean its pre-fill is queued and the parser has had them to read.
+    // The worker reads the pre-fill and then waits for data, the usual state of an idle stream. Two passes of the
+    // producer mean that the pre-fill is queued and the parser has had it to read.
     REQUIRE(
         test_common::WaitForPasses(
             [&] { return loglib::internal::TailingBytesProducerTestAccess::PollCount(*producerPtr); }, 2
@@ -103,9 +90,8 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
     CHECK(elapsed < STOP_DEADLINE);
 }
 
-// A worker mid-decoding a 100 KiB buffered batch must still observe
-// Stop. The parser checks the stop-token at every line
-// boundary, so worst case is one line decode plus Stop-then-join.
+/** The parser checks the stop token at every line, so a worker inside a large batch stops after at most one more line.
+ */
 TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardown][fs-events]")
 {
     const test_common::TempDir dir("stop_teardown");
@@ -135,7 +121,7 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
     ParserOptions options;
     options.stopToken = stopSource.GetToken();
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     std::thread worker([&] { ParseStream(*producer, *streamPtr, format, sink, options); });
 
     // Stop ASAP so we hit the worker mid-decode.
