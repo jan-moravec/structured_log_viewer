@@ -16,7 +16,6 @@
 #include "loglib/parse/parse.hpp"
 #include "loglib/parse/parse_sink.hpp"
 
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>

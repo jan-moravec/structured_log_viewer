@@ -355,7 +355,7 @@ void CheckStaticAndStreamAgree(const loglib::FormatSpec &format, const std::stri
         INFO("file, batch size " << batchSize);
         CheckSame(Observe(run.sink), expected);
     }
-    // Every short read size from one byte, then sizes around and above a batch.
+    // Every short read size from one byte, so a line break falls at every place in a read, then larger reads.
     std::vector<std::size_t> chunks(48);
     std::iota(chunks.begin(), chunks.end(), std::size_t{1});
     chunks.insert(chunks.end(), {64, 257, 4096});

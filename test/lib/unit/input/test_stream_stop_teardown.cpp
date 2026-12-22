@@ -1,6 +1,6 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/sinks.hpp>
-#include <test_common/temp_dir.hpp>
+
 // Stop-teardown coverage for `TailingBytesProducer` +
 // `loglib::ParseFile`. Stop must reach the parser worker quickly, both for an
 // idle source and for a worker mid-decode of a 100 KiB buffered batch.
@@ -17,16 +17,14 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
-#include <memory>
-
+#include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
 
 #include <atomic>
 #include <chrono>
-#include <cstdint>
-#include <filesystem>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>

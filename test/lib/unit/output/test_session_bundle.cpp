@@ -1,7 +1,5 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/log_line_debug.hpp>
-#include <test_common/compress.hpp>
-
 #include <loglib_test/parse_only.hpp>
 
 #include <loglib/config/log_configuration.hpp>
@@ -18,6 +16,7 @@
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <test_common/compress.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -49,7 +48,7 @@ namespace
     return ROOT.Path();
 }
 
-/// A new path in the scratch directory. The directory also removes staging files that a test leaves.
+/** A new path in the scratch directory. The directory also removes staging files that a test leaves. */
 [[nodiscard]] std::filesystem::path ScratchPath(const std::string &suffix)
 {
     static std::atomic<unsigned> counter{0};

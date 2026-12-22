@@ -187,7 +187,7 @@ void ParseKeyValueLines(
     });
 }
 
-/// Writes the given lines to a file in a scratch directory of its own, so `FileLineSource` can map it.
+/** Writes the given lines to a file in a scratch directory of its own, so FileLineSource can map it. */
 class TextFixture
 {
 public:

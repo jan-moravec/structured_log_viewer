@@ -1,4 +1,3 @@
-#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/sources.hpp>
 #include <loglib_test/tables.hpp>
 

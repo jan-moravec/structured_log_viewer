@@ -494,7 +494,7 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     return columns[static_cast<size_t>(rowIndex)].keys;
 }
 
-// Diagnostic for "no tzdata found" matching the shape of the test support message.
+/** Builds the message shown when no tzdata folder was found. It lists every folder that was searched. */
 QString FormatTzdataNotFoundMessage(const std::vector<std::filesystem::path> &searched)
 {
     QStringList lines;

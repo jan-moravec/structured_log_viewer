@@ -43,13 +43,13 @@ inline void WriteBytes(const std::filesystem::path &path, std::string_view conte
     std::ofstream out(path, std::ios::binary | mode);
     if (!out.is_open())
     {
-        throw std::runtime_error("WriteFile: could not open " + path.string());
+        throw std::runtime_error("could not open for writing: " + path.string());
     }
     out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
     out.close();
     if (!out.good())
     {
-        throw std::runtime_error("WriteFile: write failed for " + path.string());
+        throw std::runtime_error("could not write to " + path.string());
     }
 }
 

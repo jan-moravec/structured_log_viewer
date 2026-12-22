@@ -10,6 +10,7 @@
 #include "loglib/input/file_loading.hpp"
 
 #include <test_common/temp_dir.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>

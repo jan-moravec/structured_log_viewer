@@ -113,8 +113,8 @@ private:
 /**
  * @brief Adds the sources and rows of data to table as one batch and maps the keys of data onto the table's keys.
  *
- * Later calls on a table append to it. Keys the table has no column for become new columns at
- * the end. Type detection is not finished, so call LogTable::FinishTypeDetection when the last data is in.
+ * Later calls on a table append to it. Keys the table has no column for become new columns at the end. Type detection
+ * is not finished, so call LogTable::FinishTypeDetection when the last data is in.
  */
 void AppendData(loglib::LogTable &table, loglib::LogData data);
 
@@ -161,6 +161,7 @@ void AppendData(loglib::LogTable &table, loglib::LogData data);
  *
  * Each row is also appended to streamSource, so its raw text can be read back. The source must be at firstLineId, or
  * the function throws std::logic_error. Set declareNewKey on the first batch of a table, so the table adds the column.
+ * The batch then announces a key named value, so valueKey must be the id of that name.
  */
 [[nodiscard]] loglib::RowBatch MakeStreamBatch(
     loglib::StreamLineSource &streamSource,
