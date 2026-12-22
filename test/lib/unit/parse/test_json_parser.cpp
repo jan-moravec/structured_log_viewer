@@ -31,7 +31,6 @@
 #include <catch2/catch_all.hpp>
 #include <date/date.h>
 #include <glaze/glaze.hpp>
-#include <tsl/robin_map.h>
 
 #include <algorithm>
 #include <array>
@@ -725,115 +724,40 @@ TEST_CASE("WorkerKeyCache interns each key once and keeps its id stable", "[json
     }
 }
 
-namespace
-{
-
-// Local replicas of the transparent-hash adapters from
-// `loglib/core/transparent_string_hash.hpp` so the move-survival test can stand up the
-// exact `tsl::robin_map<std::string, KeyId, ..., ...>` instantiation that backs
-// `loglib::internal::WorkerKeyCache` (defined in `loglib/parse/internal/parse_runtime.hpp`).
-// The wrapper struct adds nothing beyond the map field, so its compiler-generated move
-// constructor delegates straight through to the map's move constructor — exactly what we
-// exercise here.
-struct TestTransparentStringHash
-{
-    // Named requirement; spelling is fixed.
-    // NOLINTNEXTLINE(readability-identifier-naming)
-    using is_transparent = void;
-
-    size_t operator()(std::string_view sv) const noexcept
-    {
-        return std::hash<std::string_view>{}(sv);
-    }
-    size_t operator()(const std::string &s) const noexcept
-    {
-        return std::hash<std::string_view>{}(s);
-    }
-    size_t operator()(const char *s) const noexcept
-    {
-        return std::hash<std::string_view>{}(std::string_view(s));
-    }
-};
-
-struct TestTransparentStringEqual
-{
-    // Named requirement; spelling is fixed.
-    // NOLINTNEXTLINE(readability-identifier-naming)
-    using is_transparent = void;
-
-    bool operator()(std::string_view lhs, std::string_view rhs) const noexcept
-    {
-        return lhs == rhs;
-    }
-    bool operator()(std::string_view lhs, const std::string &rhs) const noexcept
-    {
-        return lhs == rhs;
-    }
-    bool operator()(const std::string &lhs, std::string_view rhs) const noexcept
-    {
-        return lhs == rhs;
-    }
-    bool operator()(const std::string &lhs, const std::string &rhs) const noexcept
-    {
-        return lhs == rhs;
-    }
-};
-
-using TestWorkerKeyCache =
-    tsl::robin_map<std::string, loglib::KeyId, TestTransparentStringHash, TestTransparentStringEqual>;
-
-} // namespace
-
 TEST_CASE("Per-worker key cache survives move construction", "[json_parser][key_cache][move]")
 {
-    // `tbb::enumerable_thread_specific<WorkerState>` may move-construct worker
-    // slots when its per-thread table grows. If `WorkerKeyCache`'s move
-    // constructor ever drops cached entries (e.g. someone replaces the
-    // underlying container with a non-move-preserving one), every worker
-    // silently regresses to unbounded canonical `KeyIndex::GetOrInsert`
-    // calls. The cache-hit test above would catch that — but only after a
-    // full pipeline run. This test pins the contract directly on the cache
-    // type so a future container swap fails fast at the unit-test tier.
+    // The per-thread worker states may be moved when their table grows. A cache that loses its entries in a move still
+    // gives right answers, only slowly, so no parse would show it.
     using namespace loglib;
+    using namespace loglib::internal;
 
-    TestWorkerKeyCache source;
-    source.emplace("alpha", static_cast<KeyId>(7));
-    source.emplace("beta", static_cast<KeyId>(11));
-    source.emplace("gamma", static_cast<KeyId>(13));
+    const std::vector<std::string> names = {"alpha", "beta", "gamma"};
+    KeyIndex keys;
+    WorkerKeyCache source;
+    std::vector<KeyId> ids;
+    for (const std::string &name : names)
+    {
+        ids.push_back(InternKeyVia(name, keys, source));
+    }
+    REQUIRE(source.map.size() == names.size());
 
-    REQUIRE(source.size() == 3);
+    // A lookup that misses the cache inserts into the index it is given, so an empty index shows every miss.
+    const auto checkCache = [&names, &ids](WorkerKeyCache &cache) {
+        REQUIRE(cache.map.size() == names.size());
+        KeyIndex untouched;
+        for (std::size_t i = 0; i < names.size(); ++i)
+        {
+            CHECK(InternKeyVia(names[i], untouched, cache) == ids[i]);
+        }
+        CHECK(untouched.Size() == 0);
+    };
 
-    // Move-construct: this is what `enumerable_thread_specific` does when growing its
-    // per-thread slot table.
-    TestWorkerKeyCache moved(std::move(source));
+    WorkerKeyCache moved(std::move(source));
+    checkCache(moved);
 
-    REQUIRE(moved.size() == 3);
-    REQUIRE(moved.count(std::string_view{"alpha"}) == 1);
-    REQUIRE(moved.count(std::string_view{"beta"}) == 1);
-    REQUIRE(moved.count(std::string_view{"gamma"}) == 1);
-    CHECK(moved.find(std::string_view{"alpha"})->second == static_cast<KeyId>(7));
-    CHECK(moved.find(std::string_view{"beta"})->second == static_cast<KeyId>(11));
-    CHECK(moved.find(std::string_view{"gamma"})->second == static_cast<KeyId>(13));
-
-    // Move-assignment too: `enumerable_thread_specific` also reassigns slots in some growth
-    // strategies. Reuse `moved` as the source so the original test inputs are still in play.
-    TestWorkerKeyCache assigned;
+    WorkerKeyCache assigned;
     assigned = std::move(moved);
-
-    REQUIRE(assigned.size() == 3);
-    CHECK(assigned.find(std::string_view{"alpha"})->second == static_cast<KeyId>(7));
-    CHECK(assigned.find(std::string_view{"beta"})->second == static_cast<KeyId>(11));
-    CHECK(assigned.find(std::string_view{"gamma"})->second == static_cast<KeyId>(13));
-
-    // Heterogeneous lookup invariant after the move: `find(std::string_view)` resolves the
-    // exact same bucket the originating `emplace(std::string)` populated. If the transparent
-    // hash adapter is ever broken (e.g. someone routes the `std::string` overload through a
-    // different std::hash instantiation than the `std::string_view` overload), this catches it.
-    char rawKey[] = {'a', 'l', 'p', 'h', 'a'};
-    const std::string_view view(rawKey, sizeof(rawKey));
-    auto it = assigned.find(view);
-    REQUIRE(it != assigned.end());
-    CHECK(it->second == static_cast<KeyId>(7));
+    checkCache(assigned);
 }
 
 namespace
