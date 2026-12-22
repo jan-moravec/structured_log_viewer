@@ -10,10 +10,12 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/row_batch.hpp>
+#include <loglib/core/stream_line_source.hpp>
 
 #include <algorithm>
 #include <cassert>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -108,6 +110,94 @@ loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout config
     AppendData(table, std::move(data));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
     return table;
+}
+
+loglib::RowBatch BuildRowBatch(
+    loglib::KeyIndex &keys,
+    loglib::LineSource &source,
+    const std::vector<std::vector<std::pair<std::string, loglib::LogValue>>> &lines,
+    size_t prevKeyCount,
+    size_t firstLineNumber
+)
+{
+    loglib::RowBatch batch;
+    batch.firstLineNumber = firstLineNumber;
+    batch.lines.reserve(lines.size());
+    for (const auto &fields : lines)
+    {
+        batch.lines.push_back(MakeLine(fields, keys, source));
+    }
+    const size_t currentKeyCount = keys.Size();
+    if (currentKeyCount > prevKeyCount)
+    {
+        batch.newKeys.reserve(currentKeyCount - prevKeyCount);
+        for (size_t i = prevKeyCount; i < currentKeyCount; ++i)
+        {
+            batch.newKeys.emplace_back(keys.KeyOf(static_cast<loglib::KeyId>(i)));
+        }
+    }
+    return batch;
+}
+
+loglib::RowBatch BuildEnumBatch(
+    loglib::KeyIndex &keys,
+    loglib::LineSource &source,
+    const std::string &columnKey,
+    const std::vector<std::string> &values,
+    size_t firstLineNumber,
+    size_t rowCount,
+    bool announceNewKey
+)
+{
+    std::vector<std::vector<std::pair<std::string, loglib::LogValue>>> rows;
+    rows.reserve(rowCount);
+    for (size_t i = 0; i < rowCount; ++i)
+    {
+        rows.push_back({{columnKey, std::string(values[i % values.size()])}});
+    }
+    loglib::RowBatch batch = BuildRowBatch(keys, source, rows, announceNewKey ? 0 : keys.Size(), firstLineNumber);
+    if (!announceNewKey)
+    {
+        batch.newKeys.clear();
+    }
+    return batch;
+}
+
+loglib::ColumnLayout MakeUnknownColumnManager(const std::string &key)
+{
+    loglib::LogConfiguration cfg;
+    cfg.columns.push_back(
+        {.header = key, .keys = {key}, .printFormat = "{}", .type = loglib::ColumnType::Any, .parseFormats = {}}
+    );
+    loglib::ColumnLayout mgr(cfg.columns);
+    return mgr;
+}
+
+loglib::RowBatch MakeStreamBatch(
+    loglib::StreamLineSource &streamSource, loglib::KeyId valueKey, size_t firstLineId, size_t count, bool declareNewKey
+)
+{
+    loglib::RowBatch batch;
+    batch.firstLineNumber = firstLineId;
+    if (declareNewKey)
+    {
+        batch.newKeys.emplace_back("value");
+    }
+    batch.lines.reserve(count);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const size_t lineId = firstLineId + i;
+        const size_t publishedId = streamSource.AppendLine("raw" + std::to_string(lineId), std::string{});
+        if (publishedId != lineId)
+        {
+            throw std::logic_error("MakeStreamBatch: the source is not at firstLineId");
+        }
+
+        std::vector<loglib::CompactLogValue> compactValues;
+        compactValues.push_back(loglib::CompactLogValue::MakeInt64(static_cast<int64_t>(lineId)).WithKey(valueKey));
+        batch.lines.emplace_back(std::move(compactValues), streamSource, lineId);
+    }
+    return batch;
 }
 
 } // namespace loglib_test

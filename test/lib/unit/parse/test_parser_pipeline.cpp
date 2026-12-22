@@ -167,38 +167,25 @@ private:
     loglib::KeyId mContinuationTarget = loglib::INVALID_KEY_ID;
 };
 
-class KeyValueLineParser
+/** How the key-value test parser treats lines that continue a record. */
+struct KeyValueParseMode
 {
-public:
-    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
-    {
-        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
-            return KeyValueLineDecoder(false);
-        });
-    }
+    /** A continuation line is joined to the last value of the record it follows. */
+    bool multiline = false;
+
+    /** The decoder names no value for a continuation line to join. */
+    bool targetless = false;
 };
 
-class MultilineKeyValueLineParser
+/** Runs the static pipeline over a file of space-separated key=value lines. */
+void ParseKeyValueLines(
+    FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options, KeyValueParseMode mode = {}
+)
 {
-public:
-    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
-    {
-        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
-            return KeyValueLineDecoder(true);
-        });
-    }
-};
-
-class TargetlessKeyValueLineParser
-{
-public:
-    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
-    {
-        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
-            return KeyValueLineDecoder(true, true);
-        });
-    }
-};
+    loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [mode] {
+        return KeyValueLineDecoder(mode.multiline, mode.targetless);
+    });
+}
 
 /// Writes the given lines to a file in a scratch directory of its own, so `FileLineSource` can map it.
 class TextFixture
@@ -247,7 +234,7 @@ TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
@@ -269,7 +256,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        KeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options);
 
         CHECK(sink.finishedCalls == 1);
         CHECK_FALSE(sink.cancelled);
@@ -289,7 +276,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        KeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options);
 
         CHECK(sink.finishedCalls == 1);
         CHECK(sink.cancelled);
@@ -324,7 +311,7 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
@@ -352,7 +339,7 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
@@ -392,7 +379,7 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[p
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -446,7 +433,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
@@ -507,7 +494,7 @@ TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "
     options.stopToken = sink.stop.GetToken();
 
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.cancelled);
     const auto latency = sink.finishedAt - sink.requestedAt;
@@ -547,7 +534,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     size_t promoted = 0;
     size_t totalLines = 0;
@@ -590,7 +577,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
@@ -649,7 +636,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -699,7 +686,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -734,7 +721,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -799,7 +786,7 @@ TEST_CASE("Static pipeline limits its own threads and not the process", "[parser
 
     ConcurrencyProbeSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.probed);
     CHECK(sink.insideConcurrency == 1);
@@ -871,7 +858,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        MultilineKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true});
 
         REQUIRE_FALSE(sink.cancelled);
         const std::vector<std::string> messages = MessagesOf(sink);
@@ -904,7 +891,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        MultilineKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true});
 
         size_t rows = 0;
         for (const RowBatch &batch : sink.batches)
@@ -939,7 +926,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        MultilineKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true});
 
         const auto errors = ErrorsOf(sink);
         INFO("batch bytes " << batchBytes);
@@ -965,7 +952,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        TargetlessKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true, .targetless = true});
 
         const auto errors = ErrorsOf(sink);
         INFO("batch bytes " << batchBytes);
@@ -1014,7 +1001,7 @@ TEST_CASE(
     StoppingSink sink;
     options.stopToken = sink.stop.GetToken();
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     CHECK(sink.finishedCalls == 1);
     // Whatever was read of the last record is delivered as one row, with an unbroken run of its continuation lines.
@@ -1043,7 +1030,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    CHECK_THROWS_AS(MultilineKeyValueLineParser::Parse(source, sink, options), std::runtime_error);
+    CHECK_THROWS_AS(ParseKeyValueLines(source, sink, options, {.multiline = true}), std::runtime_error);
 
     CHECK(sink.finishedCalls == 1);
     bool failureReported = false;

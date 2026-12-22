@@ -1,4 +1,5 @@
 #include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
@@ -47,31 +48,6 @@ using namespace loglib;
 
 namespace
 {
-
-class MemorySink : public loglib::ExportSink
-{
-public:
-    void Write(std::string_view bytes) override
-    {
-        mBuffer.append(bytes.data(), bytes.size());
-    }
-    void Finish() override
-    {
-        mFinished = true;
-    }
-    [[nodiscard]] const std::string &Bytes() const noexcept
-    {
-        return mBuffer;
-    }
-    [[nodiscard]] bool Finished() const noexcept
-    {
-        return mFinished;
-    }
-
-private:
-    std::string mBuffer;
-    bool mFinished = false;
-};
 
 class ThrowOnNthWriteSink : public loglib::ExportSink
 {
@@ -299,7 +275,7 @@ TEST_CASE("exports: JSON Lines emits typed values per row", "[exports][row_expor
         .includeHeaderRow = false,
     };
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     source.format = ExportFormat::JsonLines;
     loglib::ExportRows(source, sink);
 
@@ -331,7 +307,7 @@ TEST_CASE("exports: JSON Lines writes fields in column order", "[exports][row_ex
             .includeAllFieldsForJson = true,
             .includeHeaderRow = false,
         };
-        MemorySink sink;
+        loglib_test::StringExportSink sink;
         source.format = ExportFormat::JsonLines;
         loglib::ExportRows(source, sink);
         const auto lines = SplitNonEmptyLines(sink.Bytes());
@@ -393,7 +369,7 @@ TEST_CASE("exports: JSON Lines round-trips synthetic rows", "[exports][row_expor
         .includeHeaderRow = false,
     };
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     source.format = ExportFormat::JsonLines;
     loglib::ExportRows(source, sink);
 
@@ -426,7 +402,7 @@ TEST_CASE("exports: CSV quoting follows RFC 4180", "[exports][row_exporter]")
         .includeAllFieldsForJson = true,
         .includeHeaderRow = false,
     };
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     source.format = ExportFormat::Csv;
     loglib::ExportRows(source, sink);
 
@@ -449,7 +425,7 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
             .includeAllFieldsForJson = false,
             .includeHeaderRow = true,
         };
-        MemorySink sink;
+        loglib_test::StringExportSink sink;
         src.format = ExportFormat::Csv;
         loglib::ExportRows(src, sink);
         REQUIRE(sink.Bytes().starts_with("Level,Count\n"));
@@ -462,7 +438,7 @@ TEST_CASE("exports: CSV header row respects includeHeaderRow", "[exports][row_ex
             .includeAllFieldsForJson = false,
             .includeHeaderRow = false,
         };
-        MemorySink sink;
+        loglib_test::StringExportSink sink;
         src.format = ExportFormat::Csv;
         loglib::ExportRows(src, sink);
         REQUIRE_FALSE(sink.Bytes().starts_with("Level,"));
@@ -513,7 +489,7 @@ TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[expo
         .includeHeaderRow = false,
     };
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     src.format = ExportFormat::Csv;
     loglib::ExportRows(src, sink);
 
@@ -564,7 +540,7 @@ TEST_CASE("exports: JSON Lines keeps a trailing .0 on whole-valued doubles", "[e
         .includeHeaderRow = false,
     };
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     src.format = ExportFormat::JsonLines;
     loglib::ExportRows(src, sink);
 
@@ -674,7 +650,7 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
         .includeHeaderRow = false,
     };
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     src.format = ExportFormat::JsonLines;
     loglib::ExportRows(src, sink);
 
@@ -723,7 +699,7 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
         .includeHeaderRow = true,
     };
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     src.format = ExportFormat::Markdown;
     loglib::ExportRows(src, sink);
 
@@ -742,7 +718,7 @@ TEST_CASE("exports: RawLines echoes raw source bytes", "[exports][row_exporter]"
     std::vector<std::size_t> cols;
     ExportRequest src{.table = &table, .rows = rows, .columns = cols};
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     src.format = ExportFormat::RawLines;
     loglib::ExportRows(src, sink);
 
@@ -780,7 +756,7 @@ TEST_CASE("exports: RawLines skips unavailable source rows", "[exports][row_expo
     std::vector<std::size_t> cols;
     ExportRequest src{.table = &table, .rows = rows, .columns = cols};
 
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     src.format = ExportFormat::RawLines;
     loglib::ExportRows(src, sink);
 
@@ -907,7 +883,7 @@ TEST_CASE(
             .includeAllFieldsForJson = true,
             .includeHeaderRow = false,
         };
-        MemorySink sink;
+        loglib_test::StringExportSink sink;
         src.format = format;
         loglib::ExportRows(src, sink);
         return sink.Bytes();
@@ -933,7 +909,7 @@ TEST_CASE(
             .includeAllFieldsForJson = true,
             .includeHeaderRow = false,
         };
-        MemorySink sink;
+        loglib_test::StringExportSink sink;
         src.format = format;
         src.progress = [&](std::uint64_t done, std::uint64_t total) { reports.emplace_back(done, total); };
         loglib::ExportRows(src, sink);
@@ -967,13 +943,13 @@ TEST_CASE(
         .includeHeaderRow = false,
     };
 
-    MemorySink full;
+    loglib_test::StringExportSink full;
     src.format = ExportFormat::Csv;
     loglib::ExportRows(src, full);
 
     // Two threads allow only a few chunks under way at once, so most chunks are still to be cut when the stop comes.
     loglib::StopSource stopSource;
-    MemorySink partial;
+    loglib_test::StringExportSink partial;
     bool cancelled = false;
     oneapi::tbb::task_arena arena(2);
     arena.execute([&] {
@@ -1017,7 +993,7 @@ TEST_CASE("exports: ExportRows rejects a format value outside the enum", "[expor
 {
     const loglib::LogTable table;
     const loglib::ExportRequest request{.format = static_cast<ExportFormat>(99), .table = &table};
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     CHECK_THROWS_AS(loglib::ExportRows(request, sink), std::invalid_argument);
     CHECK(sink.Bytes().empty());
 }

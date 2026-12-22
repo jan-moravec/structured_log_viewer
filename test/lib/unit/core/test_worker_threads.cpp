@@ -37,10 +37,7 @@ public:
 std::size_t ParseLineCount(const std::filesystem::path &path)
 {
     auto source = std::make_unique<FileLineSource>(path);
-    FileLineSource &sourceRef = *source;
-    loglib_test::BufferingSink sink(std::move(source));
-    ParseFile(sourceRef, LogfmtSpec(), sink, ParserOptions{});
-    return sink.TakeData().Lines().size();
+    return ParseSource(LogfmtSpec(), std::move(source)).data.Lines().size();
 }
 
 } // namespace

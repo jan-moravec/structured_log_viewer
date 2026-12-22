@@ -202,90 +202,6 @@ TEST_CASE("LogTable::Reset preserves the column layout", "[log_table]")
     CHECK(logTable.ColumnHeader(1) == "CustomB");
 }
 
-namespace
-{
-
-// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
-// GetOrInsert so the test does not have to spell KeyIds explicitly.
-// Helper that snapshots a column → KeyId range from a given KeyIndex into a RowBatch::newKeys.
-RowBatch BuildRowBatch(
-    KeyIndex &keys,
-    LineSource &source,
-    const std::vector<std::vector<std::pair<std::string, LogValue>>> &lines,
-    size_t prevKeyCount,
-    size_t firstLineNumber
-)
-{
-    RowBatch batch;
-    batch.firstLineNumber = firstLineNumber;
-    batch.lines.reserve(lines.size());
-    for (const auto &fields : lines)
-    {
-        batch.lines.push_back(loglib_test::MakeLine(fields, keys, source));
-    }
-    const size_t currentKeyCount = keys.Size();
-    if (currentKeyCount > prevKeyCount)
-    {
-        batch.newKeys.reserve(currentKeyCount - prevKeyCount);
-        for (size_t i = prevKeyCount; i < currentKeyCount; ++i)
-        {
-            batch.newKeys.emplace_back(keys.KeyOf(static_cast<KeyId>(i)));
-        }
-    }
-    return batch;
-}
-
-} // namespace
-
-namespace
-{
-
-/// Append `enoughRows` rows alternating between `values` so the per-column
-/// tracker crosses the promotion threshold.
-RowBatch BuildEnumBatch(
-    KeyIndex &keys,
-    LineSource &source,
-    const std::string &columnKey,
-    const std::vector<std::string> &values,
-    size_t firstLineNumber,
-    size_t rowCount,
-    bool announceNewKey
-)
-{
-    std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
-    rows.reserve(rowCount);
-    for (size_t i = 0; i < rowCount; ++i)
-    {
-        rows.push_back({{columnKey, std::string(values[i % values.size()])}});
-    }
-    RowBatch batch = BuildRowBatch(keys, source, rows, announceNewKey ? 0 : keys.Size(), firstLineNumber);
-    if (!announceNewKey)
-    {
-        batch.newKeys.clear();
-    }
-    return batch;
-}
-
-} // namespace
-
-namespace
-{
-
-/// Build a `ColumnLayout` pre-loaded with an auto-detect
-/// candidate column (`Type::Any + autoDetect = true`) for `key`,
-/// without going through the key list.
-ColumnLayout MakeUnknownColumnManager(const std::string &key)
-{
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
-    );
-    ColumnLayout mgr(cfg.columns);
-    return mgr;
-}
-
-} // namespace
-
 TEST_CASE(
     "LogTable::AppendBatch -- steady-state batches with no new keys do not extend columns", "[log_table][append_batch]"
 )
@@ -930,50 +846,9 @@ TEST_CASE(
     CHECK(table.ColumnCount() == 2);
 }
 
-namespace
-{
-
-/// Build a `RowBatch` of @p count synthetic `LogLine` rows
-/// referencing @p streamSource and numbered
-/// `[firstLineId, firstLineId + count)`, each carrying a single
-/// `value` field equal to its line id. The first batch in a sequence
-/// should set @p declareNewKey so `LogTable::PreviewAppend`'s column
-/// predictor matches reality. Mirrors the helper used by the Qt-side
-/// retention tests in `main_window_test.cpp` so the library-level cases
-/// here stay symmetric with the GUI ones.
-///
-/// Each row is also published into @p streamSource via `AppendLine`
-/// so `LineSource::RawLine` round-trips. Tests expect the source's
-/// next-line id to track @p firstLineId.
-RowBatch MakeStreamBatch(
-    StreamLineSource &streamSource, KeyId valueKey, size_t firstLineId, size_t count, bool declareNewKey
-)
-{
-    RowBatch batch;
-    batch.firstLineNumber = firstLineId;
-    if (declareNewKey)
-    {
-        batch.newKeys.emplace_back("value");
-    }
-    batch.lines.reserve(count);
-    for (size_t i = 0; i < count; ++i)
-    {
-        const size_t lineId = firstLineId + i;
-        const size_t publishedId = streamSource.AppendLine("raw" + std::to_string(lineId), std::string{});
-        REQUIRE(publishedId == lineId);
-
-        std::vector<loglib::CompactLogValue> compactValues;
-        compactValues.push_back(loglib::CompactLogValue::MakeInt64(static_cast<int64_t>(lineId)).WithKey(valueKey));
-        batch.lines.emplace_back(std::move(compactValues), streamSource, lineId);
-    }
-    return batch;
-}
-
-} // namespace
-
 // `LogTable::EvictPrefixRows` is the library-level primitive `LogModel`'s FIFO
-// retention machinery is built on. The Qt-side tests in
-// `test/app/src/main_window_test.cpp` cover the begin/endRemoveRows wiring;
+// retention machinery is built on. The Qt tests in
+// `test/app/src/apptest_streaming_test.cpp` cover the begin/endRemoveRows wiring;
 // here we drive the row-vector mechanics directly so a regression in the
 // vector-erase path surfaces in the library test suite without needing the
 // Qt offscreen platform.

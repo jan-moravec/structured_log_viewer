@@ -1,5 +1,6 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/parse_only.hpp>
 #include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
@@ -53,16 +54,6 @@ namespace
 
 constexpr std::int64_t HOUR_US = 3'600'000'000;
 
-/** @brief Microseconds since the epoch of a wall-clock time read as UTC. */
-std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute, int second)
-{
-    const auto days =
-        std::chrono::sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}};
-    const auto total = std::chrono::duration_cast<std::chrono::microseconds>(days.time_since_epoch()) +
-                       std::chrono::hours{hour} + std::chrono::minutes{minute} + std::chrono::seconds{second};
-    return total.count();
-}
-
 Column TimeColumn(std::string key, std::string parseFormat)
 {
     Column column;
@@ -80,10 +71,7 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("explicit_time_input.json", content);
     auto source = std::make_unique<FileLineSource>(filePath);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
-    ParseFile(*sourcePtr, JsonSpec(), sink, options);
-    const LogData data = sink.TakeData();
+    const LogData data = ParseSource(JsonSpec(), std::move(source), options).data;
     REQUIRE(data.Lines().size() >= 1);
     const LogValue value = loglib_test::ValueByName(data.Lines()[0], data.Keys(), "ts");
     const auto *stamp = std::get_if<TimeStamp>(&value);
@@ -105,7 +93,7 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         std::vector<LogLine> lines;
         lines.push_back(
             loglib_test::MakeLine(
-                loglib_test::Fields{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
+                loglib_test::Fields{{"ts", TimeStamp{std::chrono::microseconds{UtcMicros(2026, 1, 15, 12, 0, 0)}}}},
                 keys,
                 *sourcePtr,
                 0
@@ -165,7 +153,7 @@ TEST_CASE("A parse reads timestamps without an offset in the zone it is given", 
     // 2026-03-29 02:30 does not exist in Europe/Berlin: the clocks jump from 02:00 to 03:00.
     const std::string content = R"({"ts":"2026-03-29 02:30:00"})"
                                 "\n";
-    const std::int64_t wallClock = Micros(2026, 3, 29, 2, 30, 0);
+    const std::int64_t wallClock = UtcMicros(2026, 3, 29, 2, 30, 0);
     const TimeZoneContext berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
 
     ParserOptions berlinOptions;
@@ -193,9 +181,6 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("explicit_time_clock_reads.json", content);
     auto source = std::make_unique<FileLineSource>(filePath);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
-
     std::atomic<int> reads = 0;
     ParserOptions options;
     options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
@@ -204,8 +189,7 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
         ++reads;
         return std::chrono::system_clock::time_point{std::chrono::sys_days{std::chrono::year{2026} / 1 / 15}};
     };
-    ParseFile(*sourcePtr, JsonSpec(), sink, options);
-    CHECK(sink.TakeData().Lines().size() == 2000);
+    CHECK(ParseSource(JsonSpec(), std::move(source), options).data.Lines().size() == 2000);
     CHECK(reads == 1);
 }
 
@@ -218,13 +202,10 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         const test_common::TempDir fileDir("file");
         const std::filesystem::path filePath = fileDir.Write("explicit_time_reference.json", content);
         auto source = std::make_unique<FileLineSource>(filePath);
-        FileLineSource *sourcePtr = source.get();
-        loglib_test::BufferingSink sink(std::move(source));
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
         options.sourceTime.clock = FixedClock(reference);
-        ParseFile(*sourcePtr, JsonSpec(), sink, options);
-        const LogData data = sink.TakeData();
+        const LogData data = ParseSource(JsonSpec(), std::move(source), options).data;
         std::vector<std::int64_t> micros;
         for (const LogLine &line : data.Lines())
         {
@@ -245,14 +226,14 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
     // In mid-January, December belongs to the year before and January to this year.
     const auto january = parseYears(at(2026, 1, 15));
     REQUIRE(january.size() == 2);
-    CHECK(january[0] == Micros(2025, 12, 31, 23, 59, 59));
-    CHECK(january[1] == Micros(2026, 1, 1, 0, 0, 0));
+    CHECK(january[0] == UtcMicros(2025, 12, 31, 23, 59, 59));
+    CHECK(january[1] == UtcMicros(2026, 1, 1, 0, 0, 0));
 
     // The same lines in the same parse use the same reference, so a later clock does not change them.
     const auto december = parseYears(at(2026, 12, 31));
     REQUIRE(december.size() == 2);
-    CHECK(december[0] == Micros(2026, 12, 31, 23, 59, 59));
-    CHECK(december[1] == Micros(2026, 1, 1, 0, 0, 0));
+    CHECK(december[0] == UtcMicros(2026, 12, 31, 23, 59, 59));
+    CHECK(december[1] == UtcMicros(2026, 1, 1, 0, 0, 0));
 }
 
 TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only", "[explicit_time_inputs]")
@@ -264,7 +245,7 @@ TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only",
         };
     };
     CHECK(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2024, 6, 1)));
-    CHECK(out.time_since_epoch().count() == Micros(2024, 2, 29, 12, 0, 0));
+    CHECK(out.time_since_epoch().count() == UtcMicros(2024, 2, 29, 12, 0, 0));
     CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
 }
 
@@ -598,8 +579,8 @@ TEST_CASE(
         REQUIRE(stamp != nullptr);
         return stamp->time_since_epoch().count();
     };
-    CHECK(micros(0) == Micros(2025, 12, 31, 23, 59, 58));
-    CHECK(micros(CLOCK_TEST_LINES_PER_BATCH) == Micros(2026, 1, 1, 0, 0, 1));
+    CHECK(micros(0) == UtcMicros(2025, 12, 31, 23, 59, 58));
+    CHECK(micros(CLOCK_TEST_LINES_PER_BATCH) == UtcMicros(2026, 1, 1, 0, 0, 1));
 }
 
 TEST_CASE(
@@ -628,8 +609,8 @@ TEST_CASE(
 
     REQUIRE(sink.batches >= 2);
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);
-    CHECK(TimestampMicros(table.Data(), 0) == Micros(2025, 12, 31, 23, 59, 58));
-    CHECK(TimestampMicros(table.Data(), CLOCK_TEST_LINES_PER_BATCH) == Micros(2026, 1, 1, 0, 0, 1));
+    CHECK(TimestampMicros(table.Data(), 0) == UtcMicros(2025, 12, 31, 23, 59, 58));
+    CHECK(TimestampMicros(table.Data(), CLOCK_TEST_LINES_PER_BATCH) == UtcMicros(2026, 1, 1, 0, 0, 1));
 }
 
 TEST_CASE("A table reads the clock per batch for a stream and once for a file", "[explicit_time_inputs]")

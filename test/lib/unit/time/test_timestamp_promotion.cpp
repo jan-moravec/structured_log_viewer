@@ -1,4 +1,5 @@
 #include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/sources.hpp>
 #include <loglib_test/time_zones.hpp>
 
@@ -34,16 +35,6 @@ namespace
 
 constexpr std::int64_t MICROS_PER_SECOND = 1'000'000;
 
-/** @brief Microseconds since the epoch of a wall-clock time read as UTC. */
-std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute, int second)
-{
-    const auto days =
-        std::chrono::sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}};
-    const auto total = std::chrono::duration_cast<std::chrono::microseconds>(days.time_since_epoch()) +
-                       std::chrono::hours{hour} + std::chrono::minutes{minute} + std::chrono::seconds{second};
-    return total.count();
-}
-
 /** @brief A time column over the given keys and formats. */
 TimeColumnSpec MakeSpec(KeyIndex &keys, const std::vector<std::string> &keyNames, std::vector<std::string> formats)
 {
@@ -63,7 +54,7 @@ struct PromotionState
 {
     std::vector<TimeColumnState> columns;
     TimeZoneContext zone;
-    std::chrono::system_clock::time_point now{std::chrono::seconds{Micros(2024, 6, 1, 0, 0, 0) / MICROS_PER_SECOND}};
+    std::chrono::system_clock::time_point now{std::chrono::seconds{UtcMicros(2024, 6, 1, 0, 0, 0) / MICROS_PER_SECOND}};
     TimestampParseScratch scratch;
 
     explicit PromotionState(std::size_t count)
@@ -96,7 +87,7 @@ TEST_CASE("PromoteLineTimestamps replaces the text of a time column with a times
     );
     CHECK(PromoteLineTimestamps(line, specs, state.columns, state.zone, state.now, state.scratch, {}));
 
-    CHECK(TimeOf(line, keys, "time") == Micros(2024, 5, 1, 12, 30, 45));
+    CHECK(TimeOf(line, keys, "time") == UtcMicros(2024, 5, 1, 12, 30, 45));
     CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "msg")) == "hi");
     REQUIRE(state.columns[0].lastValid.has_value());
     CHECK(specs[0].formats[state.columns[0].lastValid->formatIndex].Text() == "%F %T");
@@ -150,7 +141,7 @@ TEST_CASE("PromoteLineTimestamps tries the keys and the formats in order", "[tim
             0
         );
         REQUIRE(PromoteLineTimestamps(line, specs, state.columns, state.zone, state.now, state.scratch, {}));
-        CHECK(TimeOf(line, keys, "ts") == Micros(2024, 5, 1, 1, 0, 0));
+        CHECK(TimeOf(line, keys, "ts") == UtcMicros(2024, 5, 1, 1, 0, 0));
         CHECK(std::holds_alternative<std::string>(loglib_test::ValueByName(line, keys, "time")));
     }
     SECTION("the second key is used when the first is missing")
@@ -158,14 +149,14 @@ TEST_CASE("PromoteLineTimestamps tries the keys and the formats in order", "[tim
         LogLine line =
             loglib_test::MakeLine(loglib_test::Fields{{"time", std::string("2024-05-02 02:00:00")}}, keys, *source, 0);
         REQUIRE(PromoteLineTimestamps(line, specs, state.columns, state.zone, state.now, state.scratch, {}));
-        CHECK(TimeOf(line, keys, "time") == Micros(2024, 5, 2, 2, 0, 0));
+        CHECK(TimeOf(line, keys, "time") == UtcMicros(2024, 5, 2, 2, 0, 0));
     }
     SECTION("the second format is used when the first does not read the text")
     {
         LogLine line =
             loglib_test::MakeLine(loglib_test::Fields{{"ts", std::string("03/05/2024 03:00:00")}}, keys, *source, 0);
         REQUIRE(PromoteLineTimestamps(line, specs, state.columns, state.zone, state.now, state.scratch, {}));
-        CHECK(TimeOf(line, keys, "ts") == Micros(2024, 5, 3, 3, 0, 0));
+        CHECK(TimeOf(line, keys, "ts") == UtcMicros(2024, 5, 3, 3, 0, 0));
         REQUIRE(state.columns[0].lastValid.has_value());
         CHECK(specs[0].formats[state.columns[0].lastValid->formatIndex].Text() == "%d/%m/%Y %T");
     }
@@ -190,13 +181,13 @@ TEST_CASE("PromoteLineTimestamps reuses the last format and the last text", "[ti
     LogLine same =
         loglib_test::MakeLine(loglib_test::Fields{{"time", std::string("2024-05-01 12:00:00")}}, keys, *source, 1);
     REQUIRE(PromoteLineTimestamps(same, specs, state.columns, state.zone, state.now, state.scratch, {}));
-    CHECK(TimeOf(same, keys, "time") == Micros(2024, 5, 1, 12, 0, 0));
+    CHECK(TimeOf(same, keys, "time") == UtcMicros(2024, 5, 1, 12, 0, 0));
 
     // Different text is parsed again with the remembered format.
     LogLine next =
         loglib_test::MakeLine(loglib_test::Fields{{"time", std::string("2024-05-01 12:00:01")}}, keys, *source, 2);
     REQUIRE(PromoteLineTimestamps(next, specs, state.columns, state.zone, state.now, state.scratch, {}));
-    CHECK(TimeOf(next, keys, "time") == Micros(2024, 5, 1, 12, 0, 1));
+    CHECK(TimeOf(next, keys, "time") == UtcMicros(2024, 5, 1, 12, 0, 1));
     CHECK(state.columns[0].bytesHit.bytes == "2024-05-01 12:00:01");
 }
 
@@ -211,7 +202,7 @@ TEST_CASE("PromoteLineTimestamps converts every time column and reports any succ
         loglib_test::Fields{{"a", std::string("2024-05-01 01:00:00")}, {"b", std::string("nonsense")}}, keys, *source, 0
     );
     CHECK(PromoteLineTimestamps(line, specs, state.columns, state.zone, state.now, state.scratch, {}));
-    CHECK(TimeOf(line, keys, "a") == Micros(2024, 5, 1, 1, 0, 0));
+    CHECK(TimeOf(line, keys, "a") == UtcMicros(2024, 5, 1, 1, 0, 0));
     CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "b")) == "nonsense");
     CHECK(state.columns[0].lastValid.has_value());
     CHECK_FALSE(state.columns[1].lastValid.has_value());
@@ -230,13 +221,13 @@ TEST_CASE("PromoteLineTimestamps reads a time without a zone in the column zone"
     LogLine summer =
         loglib_test::MakeLine(loglib_test::Fields{{"time", std::string("2024-05-01 12:00:00")}}, keys, *source, 0);
     REQUIRE(PromoteLineTimestamps(summer, specs, state.columns, state.zone, state.now, state.scratch, {}));
-    CHECK(TimeOf(summer, keys, "time") == Micros(2024, 5, 1, 10, 0, 0));
+    CHECK(TimeOf(summer, keys, "time") == UtcMicros(2024, 5, 1, 10, 0, 0));
 
     // Berlin is UTC+1 in January.
     LogLine winter =
         loglib_test::MakeLine(loglib_test::Fields{{"time", std::string("2024-01-15 12:00:00")}}, keys, *source, 1);
     REQUIRE(PromoteLineTimestamps(winter, specs, state.columns, state.zone, state.now, state.scratch, {}));
-    CHECK(TimeOf(winter, keys, "time") == Micros(2024, 1, 15, 11, 0, 0));
+    CHECK(TimeOf(winter, keys, "time") == UtcMicros(2024, 1, 15, 11, 0, 0));
 }
 
 TEST_CASE("PromoteLineTimestamps keeps an explicit offset and ignores the column zone", "[timestamp_promotion]")
@@ -252,7 +243,7 @@ TEST_CASE("PromoteLineTimestamps keeps an explicit offset and ignores the column
         loglib_test::Fields{{"time", std::string("2024-05-01T12:00:00+02:00")}}, keys, *source, 0
     );
     REQUIRE(PromoteLineTimestamps(line, specs, state.columns, state.zone, state.now, state.scratch, {}));
-    CHECK(TimeOf(line, keys, "time") == Micros(2024, 5, 1, 10, 0, 0));
+    CHECK(TimeOf(line, keys, "time") == UtcMicros(2024, 5, 1, 10, 0, 0));
 }
 
 TEST_CASE("Moving now in a worker applies to configured and automatic keys alike", "[timestamp_promotion]")
@@ -278,12 +269,12 @@ TEST_CASE("Moving now in a worker applies to configured and automatic keys alike
     };
 
     const auto before = promote(0, "Jan 10 08:00:00");
-    CHECK(before.first == Micros(2024, 1, 10, 8, 0, 0));
-    CHECK(before.second == Micros(2024, 1, 10, 8, 0, 0));
+    CHECK(before.first == UtcMicros(2024, 1, 10, 8, 0, 0));
+    CHECK(before.second == UtcMicros(2024, 1, 10, 8, 0, 0));
 
     // After New Year: one assignment moves every column.
     scratch.now = std::chrono::sys_days{std::chrono::year{2025} / 1 / 12};
     const auto after = promote(1, "Jan 11 08:00:00");
-    CHECK(after.first == Micros(2025, 1, 11, 8, 0, 0));
-    CHECK(after.second == Micros(2025, 1, 11, 8, 0, 0));
+    CHECK(after.first == UtcMicros(2025, 1, 11, 8, 0, 0));
+    CHECK(after.second == UtcMicros(2025, 1, 11, 8, 0, 0));
 }

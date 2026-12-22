@@ -403,11 +403,6 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
     }
 }
 
-namespace
-{
-
-} // namespace
-
 TEST_CASE(
     "Logfmt stream: indented lines fold into the prior record's last field", "[logfmt_parser][stream_line_source]"
 )
@@ -663,12 +658,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, LogfmtSpec(), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(LogfmtSpec(), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -720,12 +711,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, LogfmtSpec(), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(LogfmtSpec(), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -768,11 +755,8 @@ TEST_CASE(
     ParserOptions options;
 
     auto fileSource = MemorySource(fileText);
-    FileLineSource *sourcePtr = fileSource.get();
-    loglib_test::BufferingSink sink(std::move(fileSource));
-    ParseFile(*sourcePtr, format, sink, options);
 
-    auto data = sink.TakeData();
+    auto data = ParseSource(format, std::move(fileSource), options).data;
     REQUIRE(data.Lines().size() == 2);
 
     const KeyId kTab = data.Keys().Find("tab-indented");
@@ -780,16 +764,6 @@ TEST_CASE(
     CHECK(kTab != INVALID_KEY_ID);
     CHECK(kContinuation != INVALID_KEY_ID);
 }
-
-namespace
-{
-
-ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
-{
-    return ParseSource(format, MemorySource(std::string(text), "input.log"));
-}
-
-} // namespace
 
 TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars][regression]")
 {

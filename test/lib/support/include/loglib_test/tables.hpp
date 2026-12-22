@@ -5,15 +5,20 @@
  * library marks those reports nodiscard so real callers cannot drop them by accident, and these helpers say once that a
  * test may. SingleColumnTable makes a table of exact cell values of one type for the tests of row comparison, ordering
  * and filtering. TableFromData and AppendData feed hand-made rows through the same path a parser uses, for tests that
- * need cells no parser would give. Tests that can use a real file use LoadFile instead.
+ * need cells no parser would give. BuildRowBatch, BuildEnumBatch and MakeStreamBatch make the batches of the tests that
+ * append to a table step by step. Tests that can use a real file use LoadFile instead.
  *
  * This is a test helper. It is not part of the library.
  */
 #pragma once
 
 #include <loglib/config/column_layout.hpp>
+#include <loglib/core/key_index.hpp>
+#include <loglib/core/line_source.hpp>
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_value.hpp>
+#include <loglib/core/row_batch.hpp>
+#include <loglib/core/stream_line_source.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <cstddef>
@@ -77,5 +82,52 @@ void AppendData(loglib::LogTable &table, loglib::LogData data);
  * @brief A table that starts with the given configuration and holds data, with type detection finished.
  */
 [[nodiscard]] loglib::LogTable TableFromData(loglib::LogData data, loglib::ColumnLayout configuration);
+
+/**
+ * @brief A batch with one row for each list of key and value pairs, on the given source.
+ *
+ * The keys are interned in keys. The batch announces as new every key from id prevKeyCount on, so pass keys.Size() to
+ * announce only the keys these rows add, and 0 to announce all of them.
+ */
+[[nodiscard]] loglib::RowBatch BuildRowBatch(
+    loglib::KeyIndex &keys,
+    loglib::LineSource &source,
+    const std::vector<std::vector<std::pair<std::string, loglib::LogValue>>> &lines,
+    std::size_t prevKeyCount,
+    std::size_t firstLineNumber
+);
+
+/**
+ * @brief A batch of rowCount rows whose one string cell, under columnKey, cycles through values.
+ *
+ * Use it to fill a column past the point where type detection settles on a type. With announceNewKey every key of the
+ * index is announced as new, and without it none is.
+ */
+[[nodiscard]] loglib::RowBatch BuildEnumBatch(
+    loglib::KeyIndex &keys,
+    loglib::LineSource &source,
+    const std::string &columnKey,
+    const std::vector<std::string> &values,
+    std::size_t firstLineNumber,
+    std::size_t rowCount,
+    bool announceNewKey
+);
+
+/** @brief A layout with one column for key, whose type is still to be detected. */
+[[nodiscard]] loglib::ColumnLayout MakeUnknownColumnManager(const std::string &key);
+
+/**
+ * @brief A batch of count live rows, each holding its line id as an integer under valueKey.
+ *
+ * Each row is also appended to streamSource, so its raw text can be read back. The source must be at firstLineId, or
+ * the function throws std::logic_error. Set declareNewKey on the first batch of a table, so the table adds the column.
+ */
+[[nodiscard]] loglib::RowBatch MakeStreamBatch(
+    loglib::StreamLineSource &streamSource,
+    loglib::KeyId valueKey,
+    std::size_t firstLineId,
+    std::size_t count,
+    bool declareNewKey
+);
 
 } // namespace loglib_test

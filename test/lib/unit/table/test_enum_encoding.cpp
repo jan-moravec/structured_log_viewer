@@ -38,72 +38,6 @@
 using namespace loglib;
 using namespace loglib_test;
 
-namespace
-{
-
-// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
-// GetOrInsert so the test does not have to spell KeyIds explicitly.
-// Helper that snapshots a column → KeyId range from a given KeyIndex into a RowBatch::newKeys.
-RowBatch BuildRowBatch(
-    KeyIndex &keys,
-    LineSource &source,
-    const std::vector<std::vector<std::pair<std::string, LogValue>>> &lines,
-    size_t prevKeyCount,
-    size_t firstLineNumber
-)
-{
-    RowBatch batch;
-    batch.firstLineNumber = firstLineNumber;
-    batch.lines.reserve(lines.size());
-    for (const auto &fields : lines)
-    {
-        batch.lines.push_back(loglib_test::MakeLine(fields, keys, source));
-    }
-    const size_t currentKeyCount = keys.Size();
-    if (currentKeyCount > prevKeyCount)
-    {
-        batch.newKeys.reserve(currentKeyCount - prevKeyCount);
-        for (size_t i = prevKeyCount; i < currentKeyCount; ++i)
-        {
-            batch.newKeys.emplace_back(keys.KeyOf(static_cast<KeyId>(i)));
-        }
-    }
-    return batch;
-}
-
-} // namespace
-
-namespace
-{
-
-/// Append `enoughRows` rows alternating between `values` so the per-column
-/// tracker crosses the promotion threshold.
-RowBatch BuildEnumBatch(
-    KeyIndex &keys,
-    LineSource &source,
-    const std::string &columnKey,
-    const std::vector<std::string> &values,
-    size_t firstLineNumber,
-    size_t rowCount,
-    bool announceNewKey
-)
-{
-    std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
-    rows.reserve(rowCount);
-    for (size_t i = 0; i < rowCount; ++i)
-    {
-        rows.push_back({{columnKey, std::string(values[i % values.size()])}});
-    }
-    RowBatch batch = BuildRowBatch(keys, source, rows, announceNewKey ? 0 : keys.Size(), firstLineNumber);
-    if (!announceNewKey)
-    {
-        batch.newKeys.clear();
-    }
-    return batch;
-}
-
-} // namespace
-
 TEST_CASE(
     "LogTable::AppendBatch -- stream-mode auto-promotion encodes existing rows as DictRef",
     "[enum_encoding][log_table][append_batch][enum][stream_mode]"
@@ -1154,24 +1088,6 @@ TEST_CASE(
     REQUIRE(table.Layout().Columns().size() == 1);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
 }
-
-namespace
-{
-
-/// Build a `ColumnLayout` pre-loaded with an auto-detect
-/// candidate column (`Type::Any + autoDetect = true`) for `key`,
-/// without going through the key list.
-ColumnLayout MakeUnknownColumnManager(const std::string &key)
-{
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
-    );
-    ColumnLayout mgr(cfg.columns);
-    return mgr;
-}
-
-} // namespace
 
 TEST_CASE(
     "LogTable -- a high-cardinality column routes to Type::String",

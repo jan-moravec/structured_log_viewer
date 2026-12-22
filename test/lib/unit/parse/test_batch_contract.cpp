@@ -1,6 +1,7 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/parse_only.hpp>
 #include <loglib_test/producers.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/sources.hpp>
 #include <loglib_test/tables.hpp>
 
@@ -47,103 +48,46 @@ using namespace loglib::internal;
 namespace
 {
 
-/** Keeps every batch of a parse like CollectingSink, but owns the source and producer its rows point into. */
-class RecordingSink final : public ParseSink
+/** A sink together with the source and producer its rows point into. */
+struct Recording
 {
-public:
-    KeyIndex &Keys() override
-    {
-        return mKeys;
-    }
-
-    void OnBatch(RowBatch batch) override
-    {
-        // A file source learns its line offsets from the batches, as it does when a table consumes them. Without
-        // them its rows cannot give their raw text.
-        if (fileSource != nullptr)
-        {
-            fileSource->AppendLineOffsets(batch.localLineOffsets);
-            for (const MultiLineRecordSpan &span : batch.multiLineSpans)
-            {
-                fileSource->RegisterMultiLineRecord(span.headerLineId, span.lastLineId);
-            }
-        }
-        batches.push_back(std::move(batch));
-    }
-
-    void OnFinished(bool cancelled) override
-    {
-        ++finished;
-        wasCancelled = cancelled;
-    }
-
-    [[nodiscard]] std::size_t LastLineNumber() const
-    {
-        return batches.empty() ? 0 : batches.back().lastLineNumber;
-    }
-
-    [[nodiscard]] std::vector<ParseError> Errors() const
-    {
-        std::vector<ParseError> errors;
-        for (const RowBatch &batch : batches)
-        {
-            errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
-        }
-        return errors;
-    }
-
-    [[nodiscard]] std::size_t RowCount() const
-    {
-        std::size_t rows = 0;
-        for (const RowBatch &batch : batches)
-        {
-            rows += batch.lines.size();
-        }
-        return rows;
-    }
-
-    // The rows point into the source, so it lives as long as the sink and is declared first. The batches are destroyed
-    // before it.
+    // The sink is declared last, so its batches are destroyed before the source.
     std::unique_ptr<FileLineSource> fileSource;
     std::unique_ptr<BytesProducer> streamProducer;
     std::unique_ptr<StreamLineSource> streamSource;
-    std::vector<RowBatch> batches;
-    int finished = 0;
-    bool wasCancelled = false;
-
-private:
-    KeyIndex mKeys;
+    CollectingSink sink;
 };
 
-/** Parses bytes in a format as a file, with a given batch size, and keeps the sink for inspection. */
+/** Parses bytes in a format as a file, with a given batch size, and keeps the result for inspection. */
 void ParseAsFile(
     const loglib::FormatSpec &format,
     const std::string &fileName,
     const std::string &bytes,
     std::size_t batchSizeBytes,
-    RecordingSink &sink,
+    Recording &run,
     unsigned int threads = 0
 )
 {
-    sink.fileSource = MemorySource(bytes, fileName);
+    run.fileSource = MemorySource(bytes, fileName);
+    run.sink.fileSource = run.fileSource.get();
     ParserOptions options;
     options.batchSizeBytes = batchSizeBytes;
     options.threads = threads;
-    ParseFile(*sink.fileSource, format, sink, options);
+    ParseFile(*run.fileSource, format, run.sink, options);
 }
 
-/** Parses bytes in a format as a stream, delivered in chunks, and keeps the sink for inspection. */
+/** Parses bytes in a format as a stream, delivered in chunks, and keeps the result for inspection. */
 void ParseAsStream(
     const loglib::FormatSpec &format,
     const std::string &bytes,
     std::size_t chunkSize,
-    RecordingSink &sink,
+    Recording &run,
     const ParserOptions &options = {}
 )
 {
-    sink.streamProducer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
-    sink.streamSource = std::make_unique<StreamLineSource>("memory.log");
-    ParseStream(*sink.streamProducer, *sink.streamSource, format, sink, options);
+    run.streamProducer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
+    run.streamSource = std::make_unique<StreamLineSource>("memory.log");
+    ParseStream(*run.streamProducer, *run.streamSource, format, run.sink, options);
 }
 
 } // namespace
@@ -186,20 +130,20 @@ TEST_CASE("The last batch of a parse holds the number of lines read", "[batch_co
     {
         SECTION(c.name)
         {
-            RecordingSink fileSink;
-            ParseAsFile(*c.format, "batch_contract_lines.log", c.bytes, 0, fileSink);
-            CHECK(fileSink.finished == 1);
-            CHECK(fileSink.LastLineNumber() == c.lines);
-            CHECK(fileSink.RowCount() == c.rows);
+            Recording fileRun;
+            ParseAsFile(*c.format, "batch_contract_lines.log", c.bytes, 0, fileRun);
+            CHECK(fileRun.sink.finishedCalls == 1);
+            CHECK(fileRun.sink.LastLineNumber() == c.lines);
+            CHECK(fileRun.sink.RowCount() == c.rows);
 
             for (const std::size_t chunk : {std::size_t{1}, std::size_t{7}, std::string::npos})
             {
-                RecordingSink streamSink;
-                ParseAsStream(*c.format, c.bytes, chunk, streamSink);
+                Recording streamRun;
+                ParseAsStream(*c.format, c.bytes, chunk, streamRun);
                 INFO("chunk size " << chunk);
-                CHECK(streamSink.finished == 1);
-                CHECK(streamSink.LastLineNumber() == c.lines);
-                CHECK(streamSink.RowCount() == c.rows);
+                CHECK(streamRun.sink.finishedCalls == 1);
+                CHECK(streamRun.sink.LastLineNumber() == c.lines);
+                CHECK(streamRun.sink.RowCount() == c.rows);
             }
         }
     }
@@ -212,12 +156,12 @@ TEST_CASE(
 {
     const loglib::FormatSpec json = JsonSpec();
     const std::string bytes = "{\"msg\":\"plain text\",\"note\":\"two\\nlines\",\"n\":5}\n";
-    RecordingSink sink;
-    ParseAsStream(json, bytes, std::string::npos, sink);
-    REQUIRE(sink.RowCount() == 1);
-    const LogLine &line = sink.batches.front().lines.front();
-    const KeyId msg = sink.Keys().Find("msg");
-    const KeyId note = sink.Keys().Find("note");
+    Recording run;
+    ParseAsStream(json, bytes, std::string::npos, run);
+    REQUIRE(run.sink.RowCount() == 1);
+    const LogLine &line = run.sink.batches.front().lines.front();
+    const KeyId msg = run.sink.Keys().Find("msg");
+    const KeyId note = run.sink.Keys().Find("note");
 
     const CompactLogValue *msgSlot = line.FindCompact(msg);
     REQUIRE(msgSlot != nullptr);
@@ -232,7 +176,7 @@ TEST_CASE(
     CHECK(*line.PeekStringView(note) == "two\nlines");
 
     // Evicting the line ends both kinds of view.
-    sink.streamSource->EvictBefore(line.LineId() + 1);
+    run.streamSource->EvictBefore(line.LineId() + 1);
     CHECK(!line.PeekStringView(msg).has_value());
 }
 
@@ -241,12 +185,12 @@ TEST_CASE("A stream counts an oversized line that it drops", "[batch_contract][l
     const std::string bytes = "{\"a\":1}\n" + std::string(200, 'x') + "\n{\"a\":3}\n";
     ParserOptions options;
     options.maxLineBytes = 64;
-    RecordingSink sink;
-    ParseAsStream(JsonSpec(), bytes, 16, sink, options);
+    Recording run;
+    ParseAsStream(JsonSpec(), bytes, 16, run, options);
 
-    CHECK(sink.LastLineNumber() == 3);
-    CHECK(sink.RowCount() == 2);
-    const auto errors = sink.Errors();
+    CHECK(run.sink.LastLineNumber() == 3);
+    CHECK(run.sink.RowCount() == 2);
+    const auto errors = run.sink.Errors();
     REQUIRE(errors.size() == 1);
     CHECK(errors[0].firstLine == 2);
     CHECK(errors[0].lastLine == 2);
@@ -259,12 +203,12 @@ TEST_CASE("The line number of every batch never goes backwards", "[batch_contrac
     {
         bytes += "{\"a\":" + std::to_string(i) + "}\n";
     }
-    RecordingSink fileSink;
-    ParseAsFile(JsonSpec(), "batch_contract_monotonic.jsonl", bytes, 4096, fileSink);
-    RecordingSink streamSink;
-    ParseAsStream(JsonSpec(), bytes, 1000, streamSink);
+    Recording fileRun;
+    ParseAsFile(JsonSpec(), "batch_contract_monotonic.jsonl", bytes, 4096, fileRun);
+    Recording streamRun;
+    ParseAsStream(JsonSpec(), bytes, 1000, streamRun);
 
-    for (const RecordingSink *sink : {&fileSink, &streamSink})
+    for (const CollectingSink *sink : {&fileRun.sink, &streamRun.sink})
     {
         std::size_t previous = 0;
         for (const RowBatch &batch : sink->batches)
@@ -380,47 +324,47 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[batch_contra
     const std::string bytes = TIME_LINES;
     SECTION("a file")
     {
-        RecordingSink sink;
+        Recording run;
         auto source = MemorySource(bytes, "batch_contract_time_keys.jsonl");
-        ParseFile(*source, JsonSpec(), sink, options);
-        REQUIRE_FALSE(sink.batches.empty());
-        const KeyId ts = sink.Keys().Find("ts");
-        const KeyId when = sink.Keys().Find("when");
+        ParseFile(*source, JsonSpec(), run.sink, options);
+        REQUIRE_FALSE(run.sink.batches.empty());
+        const KeyId ts = run.sink.Keys().Find("ts");
+        const KeyId when = run.sink.Keys().Find("when");
         REQUIRE(ts != INVALID_KEY_ID);
         REQUIRE(when != INVALID_KEY_ID);
         std::vector<KeyId> expected = {ts, when};
         std::ranges::sort(expected);
-        for (const RowBatch &batch : sink.batches)
+        for (const RowBatch &batch : run.sink.batches)
         {
             CHECK(batch.convertedTimeKeys == expected);
         }
     }
     SECTION("a stream")
     {
-        RecordingSink sink;
-        ParseAsStream(JsonSpec(), bytes, 5, sink, options);
-        REQUIRE_FALSE(sink.batches.empty());
-        std::vector<KeyId> expected = {sink.Keys().Find("ts"), sink.Keys().Find("when")};
+        Recording run;
+        ParseAsStream(JsonSpec(), bytes, 5, run, options);
+        REQUIRE_FALSE(run.sink.batches.empty());
+        std::vector<KeyId> expected = {run.sink.Keys().Find("ts"), run.sink.Keys().Find("when")};
         std::ranges::sort(expected);
-        for (const RowBatch &batch : sink.batches)
+        for (const RowBatch &batch : run.sink.batches)
         {
             CHECK(batch.convertedTimeKeys == expected);
         }
     }
     SECTION("an empty input still carries the list")
     {
-        RecordingSink sink;
-        ParseAsStream(JsonSpec(), "", 5, sink, options);
-        REQUIRE(sink.batches.size() == 1);
-        CHECK(sink.batches[0].convertedTimeKeys.size() == 2);
+        Recording run;
+        ParseAsStream(JsonSpec(), "", 5, run, options);
+        REQUIRE(run.sink.batches.size() == 1);
+        CHECK(run.sink.batches[0].convertedTimeKeys.size() == 2);
     }
     SECTION("no columns give the keys that are named like times, from the first batch")
     {
-        RecordingSink sink;
-        ParseAsStream(JsonSpec(), bytes, 5, sink);
-        REQUIRE_FALSE(sink.batches.empty());
-        const std::vector<KeyId> expected = {sink.Keys().Find("ts")};
-        for (const RowBatch &batch : sink.batches)
+        Recording run;
+        ParseAsStream(JsonSpec(), bytes, 5, run);
+        REQUIRE_FALSE(run.sink.batches.empty());
+        const std::vector<KeyId> expected = {run.sink.Keys().Find("ts")};
+        for (const RowBatch &batch : run.sink.batches)
         {
             CHECK(batch.convertedTimeKeys == expected);
         }
@@ -429,9 +373,9 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[batch_contra
     {
         ParserOptions textOptions;
         textOptions.columns.push_back(Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String});
-        RecordingSink sink;
-        ParseAsStream(JsonSpec(), bytes, 5, sink, textOptions);
-        for (const RowBatch &batch : sink.batches)
+        Recording run;
+        ParseAsStream(JsonSpec(), bytes, 5, run, textOptions);
+        for (const RowBatch &batch : run.sink.batches)
         {
             CHECK(batch.convertedTimeKeys.empty());
         }
@@ -506,7 +450,7 @@ namespace
 }
 
 /** One text per row: every key of the parse in key text order, with the value and its type. */
-[[nodiscard]] std::vector<std::string> DescribeRows(RecordingSink &sink)
+[[nodiscard]] std::vector<std::string> DescribeRows(CollectingSink &sink)
 {
     const KeyIndex &keys = sink.Keys();
     std::vector<std::pair<std::string, KeyId>> ordered;
@@ -534,7 +478,7 @@ namespace
     return rows;
 }
 
-[[nodiscard]] std::vector<std::string> NewKeysOf(const RecordingSink &sink)
+[[nodiscard]] std::vector<std::string> NewKeysOf(const CollectingSink &sink)
 {
     std::vector<std::string> keys;
     for (const RowBatch &batch : sink.batches)
@@ -564,7 +508,7 @@ void CheckSame(const Observed &actual, const Observed &expected)
 }
 
 /** The raw text of every row, read back through the row's own source. */
-[[nodiscard]] std::vector<std::string> RawLinesOf(const RecordingSink &sink)
+[[nodiscard]] std::vector<std::string> RawLinesOf(const CollectingSink &sink)
 {
     std::vector<std::string> raw;
     for (const RowBatch &batch : sink.batches)
@@ -577,7 +521,7 @@ void CheckSame(const Observed &actual, const Observed &expected)
     return raw;
 }
 
-[[nodiscard]] Observed Observe(RecordingSink &sink)
+[[nodiscard]] Observed Observe(CollectingSink &sink)
 {
     std::vector<std::string> errors;
     for (const ParseError &error : sink.Errors())
@@ -596,25 +540,25 @@ void CheckSame(const Observed &actual, const Observed &expected)
 /** Parses the bytes as a file for each batch size and as a stream for each chunk size, and compares them all. */
 void CheckStaticAndStreamAgree(const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName)
 {
-    RecordingSink reference;
+    Recording reference;
     ParseAsFile(format, fileName, bytes, 4096, reference);
-    const Observed expected = Observe(reference);
-    CHECK(reference.finished == 1);
+    const Observed expected = Observe(reference.sink);
+    CHECK(reference.sink.finishedCalls == 1);
     CHECK(expected.rows.size() > 10);
 
     for (const std::size_t batchSize : {std::size_t{64}, std::size_t{257}})
     {
-        RecordingSink sink;
-        ParseAsFile(format, fileName, bytes, batchSize, sink);
+        Recording run;
+        ParseAsFile(format, fileName, bytes, batchSize, run);
         INFO("file, batch size " << batchSize);
-        CheckSame(Observe(sink), expected);
+        CheckSame(Observe(run.sink), expected);
     }
     for (const std::size_t chunk : {std::size_t{1}, std::size_t{64}, std::size_t{257}, std::size_t{4096}})
     {
-        RecordingSink sink;
-        ParseAsStream(format, bytes, chunk, sink);
+        Recording run;
+        ParseAsStream(format, bytes, chunk, run);
         INFO("stream, chunk size " << chunk);
-        CheckSame(Observe(sink), expected);
+        CheckSame(Observe(run.sink), expected);
     }
 }
 
@@ -721,20 +665,20 @@ TEST_CASE(
 {
     const std::string bytes = "\n\"name,value\n1,2\n3,4\n";
 
-    RecordingSink reference;
+    Recording reference;
     ParseAsFile(CsvSpec(), "batch_contract_bad_header.csv", bytes, 4096, reference);
-    const Observed expected = Observe(reference);
+    const Observed expected = Observe(reference.sink);
     CHECK(expected.rows.empty());
     CHECK(expected.errors.size() == 1);
     CHECK(expected.newKeys.empty());
 
     for (const std::size_t chunk : {std::size_t{1}, std::size_t{4}, std::size_t{4096}})
     {
-        RecordingSink sink;
-        ParseAsStream(CsvSpec(), bytes, chunk, sink);
+        Recording run;
+        ParseAsStream(CsvSpec(), bytes, chunk, run);
         INFO("stream, chunk size " << chunk);
         // The file parse stops at the header, so only the last line number differs from the stream.
-        const Observed actual = Observe(sink);
+        const Observed actual = Observe(run.sink);
         CHECK(actual.errors == expected.errors);
         CHECK(actual.rows == expected.rows);
         CHECK(actual.newKeys == expected.newKeys);
@@ -785,17 +729,17 @@ TEST_CASE(
         for (const bool asFile : {true, false})
         {
             CAPTURE(mode, asFile);
-            RecordingSink sink;
+            Recording run;
             if (asFile)
             {
-                ParseAsFile(format, "batch_contract_numeric.log", bytes, 4096, sink);
+                ParseAsFile(format, "batch_contract_numeric.log", bytes, 4096, run);
             }
             else
             {
-                ParseAsStream(format, bytes, 4096, sink);
+                ParseAsStream(format, bytes, 4096, run);
             }
-            CHECK(sink.Errors().empty());
-            const std::vector<std::string> rows = DescribeRows(sink);
+            CHECK(run.sink.Errors().empty());
+            const std::vector<std::string> rows = DescribeRows(run.sink);
             REQUIRE(rows.size() == 3);
             CHECK(rows[0].contains("msg=s:404\n    trace a\n    trace b;"));
             CHECK(rows[1].contains("msg=s:500;"));
@@ -827,26 +771,26 @@ TEST_CASE(
         const loglib::FormatSpec format = RegexSpec(tmpl.regex, tmpl.continuation);
 
         INFO("template " << slug);
-        RecordingSink reference;
+        Recording reference;
         ParseAsFile(format, slug + ".log", bytes, 4096, reference);
-        const Observed expected = Observe(reference);
-        CHECK(reference.finished == 1);
+        const Observed expected = Observe(reference.sink);
+        CHECK(reference.sink.finishedCalls == 1);
         CHECK(expected.errors.empty());
         CHECK(expected.rows.size() >= tmpl.sampleLines.size() * 12);
 
         for (const std::size_t batchSize : {std::size_t{64}, std::size_t{257}})
         {
-            RecordingSink sink;
-            ParseAsFile(format, slug + ".log", bytes, batchSize, sink);
+            Recording run;
+            ParseAsFile(format, slug + ".log", bytes, batchSize, run);
             INFO("file, batch size " << batchSize);
-            CheckSame(Observe(sink), expected);
+            CheckSame(Observe(run.sink), expected);
         }
         for (const std::size_t chunk : {std::size_t{1}, std::size_t{257}, std::size_t{4096}})
         {
-            RecordingSink sink;
-            ParseAsStream(format, bytes, chunk, sink);
+            Recording run;
+            ParseAsStream(format, bytes, chunk, run);
             INFO("stream, chunk size " << chunk);
-            CheckSame(Observe(sink), expected);
+            CheckSame(Observe(run.sink), expected);
         }
     }
 }
@@ -967,23 +911,23 @@ TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contrac
     SECTION("a CSV column that is empty in every row still appears")
     {
         const std::string bytes = "a,b,c\n1,2,\n3,4,\n";
-        RecordingSink fileSink;
-        ParseAsFile(CsvSpec(), "batch_contract_declared.csv", bytes, 0, fileSink);
-        RecordingSink streamSink;
-        ParseAsStream(CsvSpec(), bytes, 3, streamSink);
+        Recording fileRun;
+        ParseAsFile(CsvSpec(), "batch_contract_declared.csv", bytes, 0, fileRun);
+        Recording streamRun;
+        ParseAsStream(CsvSpec(), bytes, 3, streamRun);
         const std::vector<std::string> expected = {"a", "b", "c"};
-        CHECK(NewKeysOf(fileSink) == expected);
-        CHECK(NewKeysOf(streamSink) == expected);
+        CHECK(NewKeysOf(fileRun.sink) == expected);
+        CHECK(NewKeysOf(streamRun.sink) == expected);
     }
     SECTION("a regex group that never matches still appears")
     {
         const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<a>\d+)(?: (?<b>x))?$)"});
         const std::string bytes = "1\n2\n";
-        RecordingSink fileSink;
-        ParseAsFile(format, "batch_contract_declared.log", bytes, 0, fileSink);
-        RecordingSink streamSink;
-        ParseAsStream(format, bytes, 3, streamSink);
-        for (const RecordingSink *sink : {&fileSink, &streamSink})
+        Recording fileRun;
+        ParseAsFile(format, "batch_contract_declared.log", bytes, 0, fileRun);
+        Recording streamRun;
+        ParseAsStream(format, bytes, 3, streamRun);
+        for (const CollectingSink *sink : {&fileRun.sink, &streamRun.sink})
         {
             const auto keys = NewKeysOf(*sink);
             CHECK(std::ranges::find(keys, "a") != keys.end());
@@ -996,10 +940,10 @@ TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contrac
         const std::string bytes = "{\"z\":1}\n{\"a\":1}\n{\"z\":2,\"m\":1}\n{\"a\":3,\"b\":1}\n";
         for (const std::size_t batchSize : {std::size_t{8}, std::size_t{0}})
         {
-            RecordingSink sink;
-            ParseAsFile(JsonSpec(), "batch_contract_order.jsonl", bytes, batchSize, sink, 4);
+            Recording run;
+            ParseAsFile(JsonSpec(), "batch_contract_order.jsonl", bytes, batchSize, run, 4);
             const std::vector<std::string> expected = {"z", "a", "m", "b"};
-            CHECK(NewKeysOf(sink) == expected);
+            CHECK(NewKeysOf(run.sink) == expected);
         }
     }
 }
@@ -1029,38 +973,23 @@ TEST_CASE("A JSON number's type follows the value's own text", "[batch_contract]
         {
             for (const std::size_t batchSize : {std::size_t{8}, std::size_t{0}})
             {
-                RecordingSink sink;
-                ParseAsFile(JsonSpec(), "batch_contract_numbers.jsonl", bytes, batchSize, sink, threads);
+                Recording run;
+                ParseAsFile(JsonSpec(), "batch_contract_numbers.jsonl", bytes, batchSize, run, threads);
                 INFO("threads " << threads << ", batch size " << batchSize);
-                CHECK(DescribeRows(sink) == expected);
+                CHECK(DescribeRows(run.sink) == expected);
             }
         }
     }
     SECTION("a stream")
     {
-        RecordingSink sink;
-        ParseAsStream(JsonSpec(), bytes, 5, sink);
-        CHECK(DescribeRows(sink) == expected);
+        Recording run;
+        ParseAsStream(JsonSpec(), bytes, 5, run);
+        CHECK(DescribeRows(run.sink) == expected);
     }
 }
 
 namespace
 {
-
-/** Collects what an export writes. */
-class StringExportSink final : public ExportSink
-{
-public:
-    void Write(std::string_view bytes) override
-    {
-        text.append(bytes);
-    }
-    void Finish() override
-    {
-    }
-
-    std::string text;
-};
 
 /**
  * Sixteen keys, each first seen in its own block of rows, so the order of the columns depends on which worker meets a
@@ -1147,7 +1076,7 @@ struct TableFacts
     StringExportSink exportSink;
     rowSource.format = ExportFormat::JsonLines;
     loglib::ExportRows(rowSource, exportSink);
-    facts.jsonLines = std::move(exportSink.text);
+    facts.jsonLines = exportSink.Bytes();
     return facts;
 }
 
@@ -1284,7 +1213,7 @@ namespace
 {
 
 /** Counts the calls a driver makes, and can throw from OnBatch or OnFinished, which the shared sinks cannot. */
-class CountingSink final : public ParseSink
+class ThrowingSink final : public ParseSink
 {
 public:
     enum class ThrowFrom
@@ -1294,7 +1223,7 @@ public:
         OnFinished,
     };
 
-    explicit CountingSink(ThrowFrom throwFrom = ThrowFrom::Nowhere, int throwOnBatchCall = 2)
+    explicit ThrowingSink(ThrowFrom throwFrom = ThrowFrom::Nowhere, int throwOnBatchCall = 2)
         : mThrowFrom(throwFrom), mThrowOnBatchCall(throwOnBatchCall)
     {
     }
@@ -1400,7 +1329,7 @@ private:
 };
 
 /** Runs the static driver over about 300 short lines with a decoder that throws on one of them, in the third batch. */
-template <class Exception> void RunStaticWithThrowingDecoder(CountingSink &sink, Exception exception)
+template <class Exception> void RunStaticWithThrowingDecoder(ThrowingSink &sink, Exception exception)
 {
     std::string bytes;
     for (int i = 0; i < 300; ++i)
@@ -1456,7 +1385,7 @@ private:
     Exception mException;
 };
 
-template <class Exception> void RunStreamWithThrowingDecoder(CountingSink &sink, Exception exception)
+template <class Exception> void RunStreamWithThrowingDecoder(ThrowingSink &sink, Exception exception)
 {
     InMemoryBytesProducer producer("one\ntwo\nthree\nboom\nfive\nsix\n", 4);
     StreamLineSource source("memory.log");
@@ -1464,7 +1393,7 @@ template <class Exception> void RunStreamWithThrowingDecoder(CountingSink &sink,
     internal::RunStreamingParseLoop(producer, source, decoder, sink, ParserOptions{});
 }
 
-void CheckFinishedWithFailureError(const CountingSink &sink, const std::string &what)
+void CheckFinishedWithFailureError(const ThrowingSink &sink, const std::string &what)
 {
     CHECK(sink.finished == 1);
     CHECK(sink.finishedCalls == 1);
@@ -1483,13 +1412,13 @@ TEST_CASE("A decoder that throws still finishes the sink, once, and the exceptio
 {
     SECTION("the static driver")
     {
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS_WITH(RunStaticWithThrowingDecoder(sink, std::runtime_error("decoder failed")), "decoder failed");
         CheckFinishedWithFailureError(sink, "decoder failed");
     }
     SECTION("the streaming driver")
     {
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS_WITH(RunStreamWithThrowingDecoder(sink, std::runtime_error("decoder failed")), "decoder failed");
         CheckFinishedWithFailureError(sink, "decoder failed");
         // The rows committed before the failing line were delivered, and the lines read so far are counted.
@@ -1504,7 +1433,7 @@ TEST_CASE("A decoder that throws still finishes the sink, once, and the exceptio
     }
     SECTION("an exception that is not a std::exception")
     {
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS(RunStreamWithThrowingDecoder(sink, NonStdException{42}));
         CheckFinishedWithFailureError(sink, "unknown exception");
     }
@@ -1545,8 +1474,7 @@ private:
     KeyId mTarget = INVALID_KEY_ID;
 };
 
-/** A decoder whose first batch holds one open record and whose second batch throws. */
-[[nodiscard]] std::size_t CountRows(const CountingSink &sink)
+[[nodiscard]] std::size_t CountRows(const ThrowingSink &sink)
 {
     std::size_t rows = 0;
     for (const RowBatch &batch : sink.batches)
@@ -1576,7 +1504,7 @@ TEST_CASE("A failed parse still delivers the record that was open", "[batch_cont
         ParserOptions options;
         options.threads = 1;
         options.batchSizeBytes = 64;
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS_WITH(
             (internal::RunStaticParserPipeline<ScriptedLineDecoder<std::runtime_error>>(
                 *source,
@@ -1594,7 +1522,7 @@ TEST_CASE("A failed parse still delivers the record that was open", "[batch_cont
         InMemoryBytesProducer producer("head\n  more\nboom\nlater\n", 4);
         StreamLineSource source("memory.log");
         OpenRecordDecoder decoder;
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS_WITH(
             internal::RunStreamingParseLoop(producer, source, decoder, sink, ParserOptions{}), "producer failed"
         );
@@ -1607,7 +1535,7 @@ TEST_CASE("A cancelled operation finishes the sink as cancelled and goes on", "[
 {
     SECTION("the static driver")
     {
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS_AS(RunStaticWithThrowingDecoder(sink, OperationCancelled("stop")), OperationCancelled);
         CHECK(sink.finished == 1);
         CHECK(sink.wasCancelled);
@@ -1615,7 +1543,7 @@ TEST_CASE("A cancelled operation finishes the sink as cancelled and goes on", "[
     }
     SECTION("the streaming driver")
     {
-        CountingSink sink;
+        ThrowingSink sink;
         CHECK_THROWS_AS(RunStreamWithThrowingDecoder(sink, OperationCancelled("stop")), OperationCancelled);
         CHECK(sink.finished == 1);
         CHECK(sink.wasCancelled);
@@ -1627,7 +1555,7 @@ TEST_CASE("A sink that threw is not called again", "[batch_contract][failure]")
 {
     SECTION("from OnBatch, in the streaming driver")
     {
-        CountingSink sink(CountingSink::ThrowFrom::OnBatch);
+        ThrowingSink sink(ThrowingSink::ThrowFrom::OnBatch);
         std::string bytes;
         for (int i = 0; i < 2000; ++i)
         {
@@ -1644,7 +1572,7 @@ TEST_CASE("A sink that threw is not called again", "[batch_contract][failure]")
     SECTION("from OnBatch, in the static driver")
     {
         // The decoder finds no rows here, so the only batch is the last one, sent when the pipeline finishes.
-        CountingSink sink(CountingSink::ThrowFrom::OnBatch, 1);
+        ThrowingSink sink(ThrowingSink::ThrowFrom::OnBatch, 1);
         std::string bytes;
         for (int i = 0; i < 2000; ++i)
         {
@@ -1667,7 +1595,7 @@ TEST_CASE("A sink that threw is not called again", "[batch_contract][failure]")
     }
     SECTION("from OnFinished")
     {
-        CountingSink sink(CountingSink::ThrowFrom::OnFinished);
+        ThrowingSink sink(ThrowingSink::ThrowFrom::OnFinished);
         InMemoryBytesProducer producer("one\ntwo\n", 4);
         StreamLineSource source("memory.log");
         ThrowingLineDecoder<std::runtime_error> decoder(std::runtime_error("unused"));
@@ -1743,15 +1671,15 @@ TEST_CASE(
         RegexSpec({.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)"}, ContinuationMode::UntilNextHeader);
 
     const auto check = [](const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName) {
-        RecordingSink reference;
+        Recording reference;
         ParseAsFile(format, fileName, bytes, 4096, reference);
-        const Observed expected = Observe(reference);
+        const Observed expected = Observe(reference.sink);
         for (std::size_t chunk = 1; chunk <= 48; ++chunk)
         {
-            RecordingSink sink;
-            ParseAsStream(format, bytes, chunk, sink);
+            Recording run;
+            ParseAsStream(format, bytes, chunk, run);
             INFO(fileName << ", short read size " << chunk);
-            CheckSame(Observe(sink), expected);
+            CheckSame(Observe(run.sink), expected);
         }
     };
     check(JsonSpec(), jsonBytes, "short_reads.jsonl");
@@ -1777,18 +1705,19 @@ TEST_CASE("A producer that throws while streaming still finishes the sink once",
     for (const std::size_t chunk : {std::size_t{1}, std::size_t{7}, std::size_t{4096}})
     {
         CAPTURE(chunk);
-        RecordingSink sink;
-        sink.streamProducer = std::make_unique<ThrowingProducer>(bytes, failAt, chunk);
-        sink.streamSource = std::make_unique<StreamLineSource>("memory.log");
+        Recording run;
+        run.streamProducer = std::make_unique<ThrowingProducer>(bytes, failAt, chunk);
+        run.streamSource = std::make_unique<StreamLineSource>("memory.log");
 
         CHECK_THROWS_AS(
-            ParseStream(*sink.streamProducer, *sink.streamSource, JsonSpec(), sink, ParserOptions{}), std::runtime_error
+            ParseStream(*run.streamProducer, *run.streamSource, JsonSpec(), run.sink, ParserOptions{}),
+            std::runtime_error
         );
-        CHECK(sink.finished == 1);
+        CHECK(run.sink.finishedCalls == 1);
         // Every complete line read before the failure reached the sink, and nothing after it.
-        CHECK(sink.RowCount() == 20);
+        CHECK(run.sink.RowCount() == 20);
         // The failure is reported to the sink as an error, and then it goes on to the caller.
-        const std::vector<ParseError> errors = sink.Errors();
+        const std::vector<ParseError> errors = run.sink.Errors();
         REQUIRE(errors.size() == 1);
         CHECK(errors.front().message.contains("producer failed"));
     }

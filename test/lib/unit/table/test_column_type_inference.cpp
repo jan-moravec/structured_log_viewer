@@ -25,31 +25,6 @@ using namespace loglib;
 using namespace loglib_test;
 using namespace loglib::internal;
 
-namespace
-{
-
-// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
-// GetOrInsert so the test does not have to spell KeyIds explicitly.
-} // namespace
-
-namespace
-{
-
-/// Build a `ColumnLayout` pre-loaded with an auto-detect
-/// candidate column (`Type::Any + autoDetect = true`) for `key`,
-/// without going through the key list.
-ColumnLayout MakeUnknownColumnManager(const std::string &key)
-{
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
-    );
-    ColumnLayout mgr(cfg.columns);
-    return mgr;
-}
-
-} // namespace
-
 TEST_CASE("TypeFromNonStringCounts picks a terminal type from tag counts", "[column_type_inference]")
 {
     CHECK(TypeFromNonStringCounts(0, 0, 0, 0, 0) == ColumnType::Any);

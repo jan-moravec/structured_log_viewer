@@ -476,11 +476,6 @@ TEST_CASE("CompileExprNotOverResolvableLeafProducesNot", "[filter_compile]")
 namespace
 {
 
-ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
-{
-    return ParseSource(format, MemorySource(std::string(text), "input.log"));
-}
-
 LogTable TableOf(LogData data)
 {
     return loglib_test::TableFromData(std::move(data), ColumnLayout{});

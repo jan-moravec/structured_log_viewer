@@ -388,11 +388,6 @@ TEST_CASE("Regex format: surfaces columns in pattern-source order", "[regex_pars
     CHECK(messageKey < levelKey);
 }
 
-namespace
-{
-
-} // namespace
-
 // The pattern's named capture groups are interned into `KeyIndex` before
 // `RunStreamingParseLoop` starts. The parser passes them as declared keys, so
 // the first batch announces them in `newKeys` and `LogTable::AppendBatch`
@@ -815,12 +810,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(extra.regex, extra.continuation), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -884,12 +875,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(extra.regex, extra.continuation), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -945,12 +932,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(extra.regex, extra.continuation), std::move(source), options);
     REQUIRE(errors.empty());
     REQUIRE(data.Lines().size() == 2);
 
@@ -1170,13 +1153,8 @@ TEST_CASE(
                                  "2026-01-02 INFO recovered\n";
 
     auto source = MemorySource(fileText);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(anchored.regex, anchored.continuation), sink, options);
-
-    LogData data = sink.TakeData();
-    const std::vector<loglib::ParseError> errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(anchored.regex, anchored.continuation), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -1258,13 +1236,8 @@ TEST_CASE(
     const std::string fileText = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
 
     auto source = MemorySource(fileText);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(bad.regex, bad.continuation), sink, ParserOptions{});
-
-    LogData data = sink.TakeData();
-    const std::vector<loglib::ParseError> errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(bad.regex, bad.continuation), std::move(source));
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors.front()).contains("Header anchor compile failed"));
     CHECK(data.Lines().empty());

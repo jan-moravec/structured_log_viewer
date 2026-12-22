@@ -1,6 +1,7 @@
 
 
 #include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
@@ -50,25 +51,6 @@ Column MakeColumn(std::string header, std::string key, bool visible = true)
     };
 }
 
-class MemorySink : public loglib::ExportSink
-{
-public:
-    void Write(std::string_view bytes) override
-    {
-        mBuffer.append(bytes.data(), bytes.size());
-    }
-    void Finish() override
-    {
-    }
-    [[nodiscard]] const std::string &Bytes() const noexcept
-    {
-        return mBuffer;
-    }
-
-private:
-    std::string mBuffer;
-};
-
 loglib::LogTable BuildSparseTable()
 {
     auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("sparse.jsonl"));
@@ -107,7 +89,7 @@ std::string ExportFormatBytes(
         .includeAllFieldsForJson = includeAllJson,
         .includeHeaderRow = true,
     };
-    MemorySink sink;
+    loglib_test::StringExportSink sink;
     source.format = format;
     loglib::ExportRows(source, sink);
     return sink.Bytes();
