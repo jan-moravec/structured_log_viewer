@@ -212,7 +212,7 @@ template <class Stream> void Session<Stream>::Start()
                 // Stop closes the socket under a handshake in flight, which is not a failure of the client.
                 if (ec != asio::error::operation_aborted)
                 {
-                    self->mLog.warn(std::system_error(ec), "TLS handshake failed");
+                    self->mLog.warn(ec, "TLS handshake failed");
                 }
                 self->Finalize();
                 return;
@@ -247,7 +247,7 @@ template <class Stream> void Session<Stream>::OnRead(const asio::error_code &ec,
         // EOF, a peer reset, or our own close from Stop(). All paths converge on a clean shutdown of the session.
         if (ec != asio::error::eof && ec != asio::error::operation_aborted)
         {
-            mLog.debug(std::system_error(ec), "reading from the client failed");
+            mLog.debug(ec, "reading from the client failed");
         }
         Finalize();
         return;
@@ -618,7 +618,7 @@ void TcpServerProducerImpl::OnAcceptPlain(const asio::error_code &ec, asio::ip::
         // them, so a single bad connection cannot wedge the producer.
         if (ec != asio::error::operation_aborted)
         {
-            mLog.warn(std::system_error(ec), "accepting a client failed");
+            mLog.warn(ec, "accepting a client failed");
             StartAccept();
         }
         return;
@@ -653,7 +653,7 @@ void TcpServerProducerImpl::OnAcceptTls(const asio::error_code &ec, asio::ip::tc
     {
         if (ec != asio::error::operation_aborted)
         {
-            mLog.warn(std::system_error(ec), "accepting a client failed");
+            mLog.warn(ec, "accepting a client failed");
             StartAccept();
         }
         return;

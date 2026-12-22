@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagnostics_loggers.hpp"
 #include "log_session_presentation.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -67,8 +68,7 @@ public:
      * @param historyManager Non-owning persistence service; may be null.
      * @param regexTemplateRegistry Non-owning regex-template service; may be null.
      * @param parent Optional Qt owner.
-     * @param logger The program's diagnostics logger. The session binds its identity to it and gives loglib a clone
-     * named loglib.
+     * @param loggers The program's diagnostics loggers. The session binds its identity to both.
      * @param id Identity of the session. An invalid value takes the next one.
      */
     explicit LogSession(
@@ -76,7 +76,7 @@ public:
         SessionHistoryManager *historyManager = nullptr,
         RegexTemplateRegistry *regexTemplateRegistry = nullptr,
         QObject *parent = nullptr,
-        const jspdlog::json_logger &logger = {},
+        const DiagnosticsLoggers &loggers = {},
         SessionInstanceId id = {}
     );
     /**

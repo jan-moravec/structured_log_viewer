@@ -49,7 +49,7 @@ LogSession::LogSession(
     SessionHistoryManager *historyManager,
     RegexTemplateRegistry *regexTemplateRegistry,
     QObject *parent,
-    const jspdlog::json_logger &logger,
+    const DiagnosticsLoggers &loggers,
     SessionInstanceId id
 )
     : QObject(parent),
@@ -64,9 +64,8 @@ LogSession::LogSession(
       mSortFilterProxyModel(new LogFilterModel(this))
 {
     mInstanceId = id.isValid() ? id : SessionInstanceId::Next();
-    mAppLogger = logger.with({loglib::field::SESSION, mInstanceId.value()});
-    // The clone keeps the session field, so loglib's lines and the program's own lines of one session match.
-    mLogger = mAppLogger.clone("loglib");
+    mAppLogger = loggers.app.with({loglib::field::SESSION, mInstanceId.value()});
+    mLogger = loggers.loglib.with({loglib::field::SESSION, mInstanceId.value()});
     mModel->SetLogger(mAppLogger);
     mRowOrderProxyModel->setSourceModel(mModel);
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);

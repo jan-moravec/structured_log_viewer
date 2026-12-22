@@ -2,6 +2,7 @@
 // presentation, and autosave behavior.
 
 #include "anchor_manager.hpp"
+#include "diagnostics_loggers.hpp"
 #include "highlight_rule_set.hpp"
 #include "log_filter_model.hpp"
 #include "log_model.hpp"
@@ -14,6 +15,8 @@
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+
+#include <jspdlog/testing.h>
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -29,6 +32,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogSessionTest : public QObject
@@ -58,6 +62,26 @@ private slots:
         auto *child = new LogSession(nullptr, nullptr, nullptr, &parent);
         QVERIFY(child->parent() == &parent);
         // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    }
+
+    static void TestLoggersShareTheSessionAndKeepTheirNames()
+    {
+        auto [log, sink] = jspdlog::testing::make_capture_logger("app");
+        const LogSession session(
+            nullptr, nullptr, nullptr, nullptr, DiagnosticsLoggers{.app = log, .loglib = log.clone("loglib")}
+        );
+        session.AppLogger().info("from the program");
+        session.Logger().info("from loglib");
+
+        const std::vector<std::string> program = sink->lines_with("from the program");
+        const std::vector<std::string> library = sink->lines_with("from loglib");
+        QCOMPARE(program.size(), std::size_t{1});
+        QCOMPARE(library.size(), std::size_t{1});
+        QCOMPARE(jspdlog::testing::string_of(program[0], "logger"), std::string("app"));
+        QCOMPARE(jspdlog::testing::string_of(library[0], "logger"), std::string("loglib"));
+        const std::optional<std::string> session1 = jspdlog::testing::value_of(program[0], "session");
+        QVERIFY(session1.has_value());
+        QCOMPARE(jspdlog::testing::value_of(library[0], "session"), session1);
     }
 
     static void TestInstanceIdIsUniqueAndMonotonic()

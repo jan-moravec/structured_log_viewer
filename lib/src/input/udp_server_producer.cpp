@@ -218,7 +218,7 @@ void UdpServerProducerImpl::StartReceive()
                 // stream.
                 if (ec != asio::error::operation_aborted)
                 {
-                    mLog.debug(std::system_error(ec), "receiving a datagram failed");
+                    mLog.debug(ec, "receiving a datagram failed");
                     StartReceive();
                 }
                 return;

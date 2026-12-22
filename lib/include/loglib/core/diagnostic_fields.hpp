@@ -15,11 +15,23 @@
 namespace loglib::field
 {
 
-/** @brief The file being read, as UTF-8 text, or the display name of a producer. Bound, not passed in calls. */
+/**
+ * @brief The file being read, as UTF-8 text, or the display name of a producer.
+ *
+ * loglib binds it. A call passes it only on a logger that does not have it bound.
+ */
 inline constexpr std::string_view INPUT = "input";
-/** @brief The address a server producer listens on, as text. Bound, not passed in calls. */
+/**
+ * @brief The address a server producer listens on, as text.
+ *
+ * loglib binds it. A call passes it only on a logger that does not have it bound.
+ */
 inline constexpr std::string_view LISTEN = "listen";
-/** @brief The address and port of one network client, as text. Bound, not passed in calls. */
+/**
+ * @brief The address and port of one network client, as text.
+ *
+ * loglib binds it. A call passes it only on a logger that does not have it bound.
+ */
 inline constexpr std::string_view PEER = "peer";
 /** @brief The program's own identifier of a session. Bound by the desktop program, not by loglib. */
 inline constexpr std::string_view SESSION = "session";

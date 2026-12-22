@@ -132,7 +132,7 @@ The library reports problems in one of four ways, chosen by what failed. `lib/in
 The input and parse modules write diagnostics through a logger that the caller passes in. [`lib/README.md`](lib/README.md#diagnostics) has the rules for callers. When you add a log line:
 
 - Take the key from `lib/include/loglib/core/diagnostic_fields.hpp`, and add it there if it is new.
-- Bind context and log with jspdlog directly, never through a helper function, so the recorded call site stays the place that logs.
+- Bind context and log with jspdlog directly. A helper that logs for its caller takes a jspdlog::call_site parameter and logs through at(), so the recorded call site stays the caller's.
 - Do not log per line or per batch.
 - Do not log an exception that is thrown to the caller. The caller reports it.
 

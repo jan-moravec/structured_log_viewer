@@ -569,14 +569,13 @@ MainWindow::MainWindow(
     RegexTemplateRegistry *regexTemplateRegistry,
     QWidget *parent,
     ChromeRestore chromeRestore,
-    jspdlog::json_logger logger
+    DiagnosticsLoggers loggers
 )
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
       mTheme(theme),
       mHistoryManager(historyManager),
-      mAppLogger(std::move(logger)),
-      mLogger(mAppLogger.clone("loglib")),
+      mLoggers(std::move(loggers)),
       mRegexTemplateRegistry(regexTemplateRegistry),
       mOperations(std::make_unique<SessionOperationController>(*this))
 {
@@ -592,7 +591,7 @@ MainWindow::MainWindow(
     setAcceptDrops(true);
 
     // The active session owns the model objects; the shell keeps non-owning aliases.
-    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mAppLogger);
+    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLoggers);
     mSession->Model()->SetTimeZone(mTimeZone);
     // Seed model aliases before constructing the view that supplies widget aliases.
     SetActiveSessionAliases(mSession, /*view=*/nullptr);
@@ -1965,7 +1964,7 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
     // shape as the ctor's initial `mSession` construction. The view
     // is parented to nullptr because `QTabWidget::addTab` reparents
     // it onto the strip's internal stacked widget in one step.
-    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mAppLogger, id);
+    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLoggers, id);
     session->Model()->SetTimeZone(mTimeZone);
     auto *view = new LogSessionView(session, mTheme);
 
@@ -3300,9 +3299,8 @@ void MainWindow::NewWindow()
     }
 
     // Top-level peer with `WA_DeleteOnClose` so Qt owns lifetime.
-    auto *child = new MainWindow(
-        mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mAppLogger
-    );
+    auto *child =
+        new MainWindow(mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mLoggers);
     child->setAttribute(Qt::WA_DeleteOnClose);
     child->show();
     child->raise();
@@ -6541,12 +6539,12 @@ void MainWindow::OpenStdinStream()
     try
     {
         loglib::StdinBytesProducer::Options opts;
-        opts.logger = mLogger.with({loglib::field::SESSION, sessionId.value()});
+        opts.logger = mLoggers.loglib.with({loglib::field::SESSION, sessionId.value()});
         producer = std::make_unique<loglib::StdinBytesProducer>(std::move(opts));
     }
     catch (const std::exception &e)
     {
-        mAppLogger.warn(e, "opening standard input failed");
+        mLoggers.app.warn(e, "opening standard input failed");
         ShowParseErrors(
             tr("Error Opening Standard Input"),
             {tr("Failed to attach to stdin: %1").arg(QString::fromUtf8(e.what())).toStdString()}
@@ -6677,7 +6675,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
 {
     // The producer is made before its tab, so the identity of that tab's session is decided here.
     const SessionInstanceId sessionId = ActiveTabIsEmpty() ? mSession->InstanceId() : SessionInstanceId::Next();
-    const jspdlog::json_logger sessionLogger = mLogger.with({loglib::field::SESSION, sessionId.value()});
+    const jspdlog::json_logger sessionLogger = mLoggers.loglib.with({loglib::field::SESSION, sessionId.value()});
     std::unique_ptr<loglib::BytesProducer> producer;
     std::string displayName;
     try
@@ -6722,7 +6720,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     }
     catch (const std::exception &e)
     {
-        mAppLogger.warn(
+        mLoggers.app.warn(
             e,
             {loglib::field::LISTEN, cfg.bindAddress.toStdString() + ":" + std::to_string(cfg.port)},
             "starting the network listener failed"
