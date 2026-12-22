@@ -38,120 +38,34 @@ using namespace loglib_test;
 namespace
 {
 
-/// `LogLine` from `(key, value)` pairs; resolves keys via `GetOrInsert`.
-/// Single-column `Type::Enumeration` `LogTable`; rows cycle @p distinctValues.
+/** A one-column enumeration table of rowCount rows that cycle through the distinct values. */
 LogTable BuildEnumTable(const std::string &columnKey, const std::vector<std::string> &distinctValues, size_t rowCount)
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = columnKey,
-         .keys = {columnKey},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    batch.lines.reserve(rowCount);
+    std::vector<LogValue> values;
+    values.reserve(rowCount);
     for (size_t i = 0; i < rowCount; ++i)
     {
-        batch.lines.push_back(
-            loglib_test::MakeLine(
-                {{columnKey, std::string(distinctValues[i % distinctValues.size()])}}, keys, *sourcePtr
-            )
-        );
+        values.emplace_back(distinctValues[i % distinctValues.size()]);
     }
-    if (keys.Size() > 0)
-    {
-        batch.newKeys.emplace_back(columnKey);
-    }
-    AppendFixtureBatch(table, std::move(batch));
-    return table;
+    return SingleColumnTable(columnKey, ColumnType::Enumeration, values);
 }
 
-/// Single-column `Type::Any + autoDetect=false` `LogTable`; values
-/// land as strings (no auto-promotion) so the string-fallback path
-/// can be exercised.
+/** A one-column table whose cells stay strings, for the tests of the text fallback. */
 LogTable BuildStringTable(const std::string &columnKey, const std::vector<std::string> &perRowValues)
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = columnKey,
-         .keys = {columnKey},
-         .printFormat = "{}",
-         .type = ColumnType::Any,
-         .parseFormats = {},
-         .visible = true,
-         .levelMapping = {},
-         .autoDetect = false}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    batch.lines.reserve(perRowValues.size());
-    for (const auto &v : perRowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{columnKey, std::string(v)}}, keys, *sourcePtr));
-    }
-    if (!perRowValues.empty())
-    {
-        batch.newKeys.emplace_back(columnKey);
-    }
-    AppendFixtureBatch(table, std::move(batch));
-    return table;
+    return SingleColumnTable(columnKey, ColumnType::Any, {perRowValues.begin(), perRowValues.end()});
 }
 
-/// Single-column `Type::Time` `LogTable` from microseconds since epoch.
+/** A one-column time table from microseconds since the epoch. */
 LogTable BuildTimeTable(const std::string &columnKey, const std::vector<int64_t> &microsSinceEpoch)
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = columnKey,
-         .keys = {columnKey},
-         .printFormat = "{:%FT%T}",
-         .type = ColumnType::Time,
-         .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    batch.lines.reserve(microsSinceEpoch.size());
+    std::vector<LogValue> values;
+    values.reserve(microsSinceEpoch.size());
     for (const int64_t us : microsSinceEpoch)
     {
-        const TimeStamp ts{std::chrono::microseconds{us}};
-        batch.lines.push_back(loglib_test::MakeLine({{columnKey, ts}}, keys, *sourcePtr));
+        values.emplace_back(TimeStamp{std::chrono::microseconds{us}});
     }
-    if (!microsSinceEpoch.empty())
-    {
-        batch.newKeys.emplace_back(columnKey);
-    }
-    AppendFixtureBatch(table, std::move(batch));
-    return table;
+    return SingleColumnTable(columnKey, ColumnType::Time, values, "{:%FT%T}");
 }
 
 const EnumDictionary *FindDictionary(const LogTable &table, const std::string &columnKey)
@@ -675,28 +589,10 @@ TEST_CASE(
     // Mirrors `MainWindow::BuildRowPredicates` for Level columns:
     // canonical names ("Info", "Warn") on the UI side are translated
     // to the raw dictionary entries, then fed into `EnumRowPredicate`.
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Level, .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-    KeyIndex &keys = table.Keys();
-
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    const std::vector<std::string> rowValues = {"info", "WARN", "error", "qux", "Warning"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("level");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {
+        std::string("info"), std::string("WARN"), std::string("error"), std::string("qux"), std::string("Warning")
+    };
+    const LogTable table = SingleColumnTable("level", ColumnType::Level, rowValues);
 
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Level);
     const auto *ranks = table.LevelRankCache(0);

@@ -391,20 +391,6 @@ void CheckStaticAndStreamAgree(const loglib::FormatSpec &format, const std::stri
     return bytes;
 }
 
-[[nodiscard]] std::string LogfmtInput()
-{
-    std::string bytes;
-    for (int i = 0; i < 30; ++i)
-    {
-        bytes += "level=info n=" + std::to_string(i) + " msg=\"row " + std::to_string(i) + "\"\n";
-        if (i % 4 == 0)
-        {
-            bytes += "  continuation of " + std::to_string(i) + "\n\n  and more\n";
-        }
-    }
-    return bytes;
-}
-
 [[nodiscard]] std::string CsvInput()
 {
     std::string bytes = "\nid,name,empty\n";
@@ -447,7 +433,7 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
     }
     SECTION("logfmt with continuations")
     {
-        CheckStaticAndStreamAgree(LogfmtSpec(), LogfmtInput(), "batch_contract_eq.log");
+        CheckStaticAndStreamAgree(LogfmtSpec(), LogfmtWithContinuations(), "batch_contract_eq.log");
     }
     SECTION("csv")
     {
@@ -503,7 +489,7 @@ TEST_CASE(
         CAPTURE(lead);
         SECTION("logfmt")
         {
-            CheckStaticAndStreamAgree(LogfmtSpec(), lead + LogfmtInput(), "batch_contract_orphan.log");
+            CheckStaticAndStreamAgree(LogfmtSpec(), lead + LogfmtWithContinuations(), "batch_contract_orphan.log");
         }
         SECTION("indented regex")
         {

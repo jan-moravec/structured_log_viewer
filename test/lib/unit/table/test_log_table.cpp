@@ -206,11 +206,9 @@ TEST_CASE(
     "LogTable::AppendBatch -- steady-state batches with no new keys do not extend columns", "[log_table][append_batch]"
 )
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     auto batchA = BuildRowBatch(keys, *sourcePtr, {{{"key1", std::string("v1a")}, {"key2", std::string("v2a")}}}, 0, 1);
@@ -236,11 +234,9 @@ TEST_CASE(
 
 TEST_CASE("LogTable::AppendBatch -- new-key batches append columns at the end", "[log_table][append_batch]")
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(
@@ -269,11 +265,9 @@ TEST_CASE("LogTable::ApplyColumnMoves moves a new time column to the front", "[l
 {
     InitializeTimezoneData();
 
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     table.ApplyColumnMoves(
@@ -299,10 +293,8 @@ TEST_CASE("LogTable::ApplyColumnMoves moves a new time column to the front", "[l
 
 TEST_CASE("LogTable::AppendBatch -- empty-rows-only batches do not crash", "[log_table][append_batch]")
 {
-    auto source = MemorySource("");
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
 
     RowBatch errorOnly;
     errorOnly.firstLineNumber = 1;
@@ -337,11 +329,9 @@ TEST_CASE(
     "LogTable column to KeyId cache is append-only across appended data and AppendBatch", "[log_table][append_only]"
 )
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
 
@@ -521,11 +511,9 @@ TEST_CASE(
 {
     InitializeTimezoneData();
 
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     // Batch 1: no timestamp column yet; rows carry only `msg`.
@@ -630,9 +618,6 @@ TEST_CASE(
 {
     InitializeTimezoneData();
 
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
     LogConfiguration cfg;
     cfg.columns.push_back({
         .header = "timestamp",
@@ -651,10 +636,10 @@ TEST_CASE(
         .levelMapping = {},
         .autoDetect = false,
     });
-    const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    TableWithSource fixture(cfg.columns);
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     // The parser interns the time-column key through BuildTimeColumnSpecs and
     // lists it in convertedTimeKeys. The table does not intern it itself.
@@ -733,9 +718,6 @@ TEST_CASE(
     constexpr int KEY_COUNT = 100;
     constexpr int BATCHES = 1'000;
 
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
     // Single column with KEY_COUNT keys; an empty `newKeys` must short-circuit
     // before any `Find` call.
     LogConfiguration cfg;
@@ -750,10 +732,9 @@ TEST_CASE(
     }
     cfg.columns.push_back(std::move(wide));
 
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    TableWithSource fixture(cfg.columns);
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     // Pre-populate every key in the KeyIndex once so each AppendBatch is a
     // pure steady-state batch (no `newKeys`, no auto-promotion).
@@ -796,9 +777,6 @@ TEST_CASE(
 {
     constexpr int UNTOUCHED_KEY_COUNT = 50;
 
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
     LogConfiguration cfg;
 
     Column touched;
@@ -819,10 +797,9 @@ TEST_CASE(
     }
     cfg.columns.push_back(std::move(untouched));
 
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    TableWithSource fixture(cfg.columns);
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     // Pre-populate every key the columns reference except the brand-new one
     // ("k0_new") so AddSource's `RefreshColumnKeyIds` walks them all.
@@ -1185,11 +1162,9 @@ TEST_CASE(
     // as a literal -- every freshly-arriving row then renders the
     // raw format string instead of its value. Clearing the format
     // pair on the way out keeps rendering sane.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Bootstrap a single-column session and pin it to Time so the
@@ -1234,11 +1209,9 @@ TEST_CASE(
     // demotes outside a batch when the user picks a non-enum type
     // from the editor; the application announces that itself, so
     // the next batch result must not repeat it.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Promote `category` to Enumeration via the streaming detector.

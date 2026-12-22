@@ -41,6 +41,7 @@ loglib::LogTable SingleColumnTable(
         .printFormat = std::move(printFormat),
         .type = type,
         .parseFormats = {},
+        .autoDetect = type != loglib::ColumnType::Any,
     });
     const loglib::ColumnLayout layout(configuration.columns);
 
@@ -61,6 +62,17 @@ loglib::LogTable SingleColumnTable(
     }
     AppendFixtureBatch(table, std::move(batch));
     return table;
+}
+
+TableWithSource::TableWithSource(std::vector<loglib::Column> columns)
+{
+    if (!columns.empty())
+    {
+        table.SetLayout(loglib::ColumnLayout(std::move(columns)));
+    }
+    auto owned = MemorySource("");
+    source = owned.get();
+    table.AddSource(std::move(owned));
 }
 
 void AppendData(loglib::LogTable &table, loglib::LogData data)

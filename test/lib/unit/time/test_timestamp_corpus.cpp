@@ -1,4 +1,5 @@
 #include <loglib_test/log_value_helpers.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/core/log_value.hpp>
@@ -379,17 +380,6 @@ TEST_CASE("Kubernetes klog timestamps are read with a month-day format", "[times
     CHECK(ParsesTo("0229 12:00:00.500000", KLOG, UtcMicros(2024, 2, 29, 12, 0, 0, 500000)));
     CHECK(ParsesTo("0704 10:11:12.131415", KLOG, UtcMicros(2023, 7, 4, 10, 11, 12, 131415)));
 }
-
-namespace
-{
-
-/** @brief A fixed "now" for formats without a year, so the assumed year does not depend on the day the test runs. */
-std::chrono::system_clock::time_point ReferenceNow()
-{
-    return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
-}
-
-} // namespace
 
 TEST_CASE("Default time formats keep the instant across fraction widths and zones", "[timestamp_corpus]")
 {

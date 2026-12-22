@@ -1,5 +1,6 @@
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/sources.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -24,12 +25,6 @@ using namespace loglib::internal;
 
 namespace
 {
-
-/** @brief A fixed "now" for formats without a year, so the assumed year does not depend on the day the test runs. */
-std::chrono::system_clock::time_point ReferenceNow()
-{
-    return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
-}
 
 /** @brief Converts the text of every time column of logData, as the table does for a batch. */
 void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)

@@ -45,11 +45,9 @@ TEST_CASE(
 {
     // Promotion happens at `ENUM_PROMOTION_MIN_ROWS = 2`; the dictionary
     // cap and length cap still bound false positives.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const std::string columnName = "tier";
@@ -101,11 +99,9 @@ TEST_CASE(
     // Regression: `RunEnumPassForAppendBatch` used to free the backing
     // `LogValue` before `Observe` ran, dangling non-SSO `OwnedString`
     // payloads. Long values reach the heap so ASan catches a regression.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     // Each value is past the SSO threshold so the bytes live on the heap.
@@ -151,21 +147,15 @@ TEST_CASE(
     // Non-level key (`category`) keeps the column Enumeration. A
     // `level`-named column would flip to Level here, which is not
     // what this test is exercising.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "category",
         .keys = {"category"},
         .printFormat = "{}",
         .type = ColumnType::Enumeration,
         .parseFormats = {},
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const auto appendResult7 =
@@ -268,17 +258,11 @@ TEST_CASE(
 {
     // A loaded `Type::Any` is terminal and never re-promotes, even if
     // the data shape looks enum-like.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
+    TableWithSource fixture(
+        {{.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     // Plenty of rows + low cardinality would normally promote, but the
@@ -357,21 +341,15 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encod
     // Non-level key (`category`) so `Reset` doesn't have to walk the
     // extra `Type::Level` transition; the contract under test is
     // "configured type survives `Reset`".
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "category",
         .keys = {"category"},
         .printFormat = "{}",
         .type = ColumnType::Enumeration,
         .parseFormats = {},
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 4, true));
@@ -455,21 +433,15 @@ TEST_CASE(
 {
     // Aliased keys share a dictionary; a row populating both ends up with
     // a single `DictRef` slot.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "severity",
         .keys = {"level", "severity"},
         .printFormat = "{}",
         .type = ColumnType::Enumeration,
         .parseFormats = {},
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -545,17 +517,15 @@ TEST_CASE(
     "LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enum_encoding][log_table][enum][get_value]"
 )
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
+    TableWithSource fixture(
+        {{.header = "level",
+          .keys = {"level"},
+          .printFormat = "{}",
+          .type = ColumnType::Enumeration,
+          .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -586,11 +556,7 @@ TEST_CASE(
     // Pin the column to `Type::Any` with `autoDetect = false` so the
     // auto-detector skips it; pre-promotion / post-demote slots stay
     // `OwnedString` for the filter's string-set fallback path.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "channel",
         .keys = {"channel"},
         .printFormat = "{}",
@@ -599,11 +565,9 @@ TEST_CASE(
         .visible = true,
         .levelMapping = {},
         .autoDetect = false,
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     // `announceNewKey=true` refreshes the column's KeyId cache after the
     // first batch (the column itself was loaded, not freshly added).
@@ -625,11 +589,9 @@ TEST_CASE(
     // Length-cap policy is percentile-based: a single overlong line in an
     // otherwise enum-shaped column stays under the 1% tolerance and the
     // column still promotes.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // 1/320 = 0.3% long values: well below the 1% tolerance.
@@ -670,11 +632,9 @@ TEST_CASE(
 {
     // Inverse of the previous test: 10% long values blow the 1% tolerance
     // once the 50-sample min is satisfied; column flips to `Type::String`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'x');
@@ -710,17 +670,11 @@ TEST_CASE(
     // under the 50-sample min, so the column stays `Type::Enumeration`
     // even though 50% of slots are over-cap; long values stay as
     // `OwnedString` and never enter the dictionary.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -747,17 +701,11 @@ TEST_CASE(
     // accumulates across batches. Once the sample size is large enough
     // and the over-cap fraction breaks 1%, the column demotes to
     // `Type::String` (no more "pinned forever" escape hatch).
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -793,11 +741,9 @@ TEST_CASE(
     // Regression: leading missing rows used to trip the no-string bail
     // and route the column to `Type::Any` permanently. `presenceCount`
     // now gates that bail and the candidate stays alive across batches.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Pre-register both keys so `feature` lands as a candidate
@@ -861,11 +807,7 @@ TEST_CASE(
     // To opt out of auto-detection per-column, save the column with
     // `autoDetect = false`. The candidate-scan gate
     // (`TakesPartInDetection`) requires `Type::Any + autoDetect == true`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "level",
         .keys = {"level"},
         .printFormat = "{}",
@@ -874,11 +816,9 @@ TEST_CASE(
         .visible = true,
         .levelMapping = {},
         .autoDetect = false,
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Plenty of rows would normally promote the column; the
@@ -902,21 +842,15 @@ TEST_CASE(
     // A user-pinned `Type::Enumeration` column still encodes as
     // `DictRef`. Non-level key (`category`) so the data doesn't flip
     // to `Type::Level` -- that path has its own tests.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "category",
         .keys = {"category"},
         .printFormat = "{}",
         .type = ColumnType::Enumeration,
         .parseFormats = {},
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 6, true));
 
@@ -963,11 +897,9 @@ TEST_CASE(
 {
     // The candidate scan counts `Int64`/`UInt64` tags so the no-string
     // bail flips int-only columns straight to `Type::Integer`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     // 8 rows comfortably exceeds scanCap (4) so the bail fires.
     AppendFixtureBatch(table, BuildNumericBatch<int64_t>(keys, *sourcePtr, "count", 42, 8, true));
@@ -981,11 +913,9 @@ TEST_CASE(
     "[enum_encoding][log_table][append_batch][enum][routing][double]"
 )
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildNumericBatch<double>(keys, *sourcePtr, "ratio", 1.5, 8, true));
 
@@ -999,11 +929,9 @@ TEST_CASE(
 )
 {
     // Mixed int + double observations route to `Type::Number`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -1033,11 +961,9 @@ TEST_CASE(
 {
     // Bool-only columns route through the dedicated `Type::Boolean`
     // branch instead of the historical `Type::Any` fallback.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -1060,11 +986,9 @@ TEST_CASE(
 {
     // Mixed bool + integer has no single specialised widget, so the
     // no-string bail falls through to `Type::Any`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -1249,11 +1173,9 @@ TEST_CASE(
     // 30-row file where most slots are over-cap-length stays stuck
     // at `Enumeration`. `FinishTypeDetection` rechecks the ratio
     // without the floor and demotes at end-of-parse.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -1291,11 +1213,9 @@ TEST_CASE(
 {
     // Counterpart to the demote test: a 30-row file with short,
     // genuinely-enum values must keep the streaming promotion.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -1327,22 +1247,16 @@ TEST_CASE(
     // User pinned the column to `Enumeration`; finalize-time
     // demote must respect that. Only the dictionary cap and the
     // per-batch `ShouldDemote` (firing >=50 samples) override a pin.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "tag",
         .keys = {"tag"},
         .printFormat = "{}",
         .type = ColumnType::Enumeration,
         .parseFormats = {},
         .autoDetect = false,
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -1382,11 +1296,9 @@ TEST_CASE(
     // would promote -- before the fix that meant the column
     // permanently stayed at `Type::Any` because batch-2 started
     // with a fresh, empty tracker keyed on the new header.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
 

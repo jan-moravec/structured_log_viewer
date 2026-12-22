@@ -46,20 +46,6 @@ namespace
     return bytes;
 }
 
-[[nodiscard]] std::string LogfmtWithContinuations()
-{
-    std::string bytes;
-    for (int i = 0; i < 30; ++i)
-    {
-        bytes += "level=info n=" + std::to_string(i) + " msg=\"row " + std::to_string(i) + "\"\n";
-        if (i % 4 == 0)
-        {
-            bytes += "  continuation of " + std::to_string(i) + "\n\n  and more\n";
-        }
-    }
-    return bytes;
-}
-
 [[nodiscard]] std::unique_ptr<FileLineSource> FileSourceOf(const std::string &bytes)
 {
     return IndexedMemorySource(bytes);

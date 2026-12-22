@@ -44,11 +44,9 @@ TEST_CASE(
 {
     // Key matches `IsLevelKeyName` + canonical dict entries trigger
     // the `Enumeration -> Level` second-step promotion.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -70,11 +68,9 @@ TEST_CASE(
     // moves it when the column moves are applied. Asserting both
     // halves blocks a regression to silent in-`AppendBatch`
     // rotation that would desync Qt's column-keyed state.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Batch 1: non-level column at index 0.
@@ -114,11 +110,9 @@ TEST_CASE(
     // index in a >2-column config, pushing the previous occupant
     // outward. (Time column moves are covered in
     // `test_log_configuration.cpp`.)
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Batch 1: three non-level columns.
@@ -169,11 +163,9 @@ TEST_CASE(
     // Pre-fix bug: each iteration moved the freshly-checked Level
     // column to index 1, displacing the previous occupant. Only
     // the last drained column ended up at canonical.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // Pre-existing non-level column so there is a move to make
@@ -238,11 +230,9 @@ TEST_CASE(
     // The AppendBatch result reports the `KeyId` of the column that
     // flipped to Level. Fixture uses three pre-existing columns so
     // the move is multi-step (clearly distinct from a self-move).
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
@@ -269,11 +259,9 @@ TEST_CASE(
     "[level_detection][log_table][append_batch][level][level_slot]"
 )
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
@@ -303,11 +291,9 @@ TEST_CASE(
 {
     // Same dictionary, but key `tier` isn't a level key. Promotion
     // stops at `Type::Enumeration`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "tier", {"info", "warn", "error"}, 1, 6, true));
@@ -324,11 +310,9 @@ TEST_CASE(
 {
     // Key matches but most dict entries don't resolve to canonical
     // levels, so the tolerance fails and the column stays Enumeration.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // 5 distinct entries, only `info` is canonical: `4 * 4 = 16` > 1,
@@ -349,22 +333,16 @@ TEST_CASE(
     // A pinned `Type::Level` column with `levelMapping` overrides
     // keeps raw user strings in the dictionary; the rank cache holds
     // the canonical mapping separately.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
+    TableWithSource fixture({{
         .header = "lvl",
         .keys = {"lvl"},
         .printFormat = "{}",
         .type = ColumnType::Level,
         .parseFormats = {},
         .levelMapping = {{"PANIC", "Fatal"}, {"NOTICE", "Info"}},
-    });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    }});
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "lvl", {"NOTICE", "PANIC", "info"}, 1, 6, true));
@@ -390,11 +368,9 @@ TEST_CASE(
     // tolerance holds and the column promotes to `Type::Level`. The
     // unrecognized entry stays in the dictionary (display fidelity);
     // `LevelAt` returns nullopt for its rows.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // 5 distinct values; only `"qux"` is non-canonical.
@@ -425,11 +401,9 @@ TEST_CASE(
     // The full pipeline (`PromoteColumnToEnum -> MaybePromoteToLevel
     // -> RefreshLevelRankCache -> LevelAt`) must round-trip
     // the single-letter input to the canonical severity ordinal.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "l", {"i", "w", "e", "f"}, 1, 8, true));
@@ -454,11 +428,9 @@ TEST_CASE(
     // Single-letter keys are accepted by `IsLevelKeyName` despite
     // false-positive risk; the dict-content check is the safety net.
     // `l` with non-canonical values must stop at Enumeration.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // None of these resolve via `ParseLevelName` / built-in aliases.

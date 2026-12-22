@@ -259,32 +259,13 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
     // though the dict happens to hold canonical level names. Pins the
     // rank-table compare path against alphabetic order.
 
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "category",
-         .keys = {"category"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
     // Insertion order is the dict order: warn=0, info=1, error=2, debug=3.
     // Alphabetic rank should re-order to debug<error<info<warn.
-    const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("category");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {
+        std::string("warn"), std::string("info"), std::string("error"), std::string("debug"), std::string("warn")
+    };
+    const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
+    const KeyIndex &keys = table.Keys();
 
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     const KeyId categoryKey = keys.Find("category");
@@ -423,30 +404,8 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
 {
     // Non-level key (`category`) keeps the column Enumeration so we
     // hit the no-rank `CompareEnum` fallback (not `CompareLevel`).
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "category",
-         .keys = {"category"},
-         .printFormat = "{}",
-         .type = ColumnType::Enumeration,
-         .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    const std::vector<std::string> rowValues = {"warn", "info", "error"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("category");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {std::string("warn"), std::string("info"), std::string("error")};
+    const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
 
     // Compare resolved bytes directly. error < info < warn.
     CHECK(SignOf(CompareRows(table, 2, 1, 0, /*rankForEnumColumn=*/nullptr)) == -1); // error < info

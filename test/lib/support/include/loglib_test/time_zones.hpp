@@ -10,6 +10,7 @@
 
 #include <loglib/time/time_zone_context.hpp>
 
+#include <chrono>
 #include <filesystem>
 
 namespace loglib_test
@@ -27,5 +28,11 @@ void InitializeTimezoneData();
 
 /** @brief The folder of the staged tzdata that the tests load. */
 [[nodiscard]] std::filesystem::path FindTestTzdata();
+
+/** @brief A fixed "now" for formats without a year, so the assumed year does not depend on the day of the run. */
+[[nodiscard]] inline std::chrono::system_clock::time_point ReferenceNow()
+{
+    return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
+}
 
 } // namespace loglib_test

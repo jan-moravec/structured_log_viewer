@@ -195,30 +195,11 @@ TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering][
 
 TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ties", "[row_ordering][enum]")
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-    });
-    const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("category");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {
+        std::string("warn"), std::string("info"), std::string("error"), std::string("debug"), std::string("warn")
+    };
+    const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
+    const KeyIndex &keys = table.Keys();
 
     const KeyId categoryKey = keys.Find("category");
     REQUIRE(categoryKey != INVALID_KEY_ID);
@@ -248,26 +229,10 @@ TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ti
 
 TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ordering][level]")
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Level, .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-    KeyIndex &keys = table.Keys();
-
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    const std::vector<std::string> rowValues = {"WARN", "INFO", "ERROR", "FATAL", "qux"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("level");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {
+        std::string("WARN"), std::string("INFO"), std::string("ERROR"), std::string("FATAL"), std::string("qux")
+    };
+    const LogTable table = SingleColumnTable("level", ColumnType::Level, rowValues);
 
     const auto logRows = IotaRows(rowValues.size());
     const RowOrdering ascending(table, 0, SortDirection::Ascending);

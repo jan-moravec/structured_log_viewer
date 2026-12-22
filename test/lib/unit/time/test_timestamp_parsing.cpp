@@ -3,6 +3,7 @@
 #include <loglib/time/internal/generic_timestamp_parsing.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
 #include <loglib_test/log_value_helpers.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <catch2/catch_all.hpp>
 #include <date/date.h>
@@ -18,6 +19,7 @@
 #include <vector>
 
 using namespace loglib;
+using loglib_test::ReferenceNow;
 using namespace loglib::internal;
 
 namespace
@@ -286,17 +288,6 @@ TEST_CASE("A compiled format reads the same as date::parse on random text", "[ti
         }
     }
 }
-
-namespace
-{
-
-/** @brief A fixed "now" for formats without a year, so the assumed year does not depend on the day the test runs. */
-std::chrono::system_clock::time_point ReferenceNow()
-{
-    return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
-}
-
-} // namespace
 
 TEST_CASE("TimestampFormat picks the parser for a format", "[timestamp_parsing][iso8601_fast_path]")
 {
