@@ -14,22 +14,20 @@ using namespace loglib;
 namespace
 {
 
-/** @brief Parses a query with UTC as the zone for timestamps without an offset. Zone tests pass their own. */
+/** Parses a query with UTC as the zone for timestamps without an offset. */
 std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view input)
 {
-    return loglib::ParseQuery(input, TimeZoneContext{});
+    return ParseQuery(input, TimeZoneContext{});
 }
 
-/// Convenience: extract the Leaf out of a parsed expression, or
-/// `nullptr` when the top-level node isn't a Leaf. Keeps the test
-/// body focused on assertions rather than variant plumbing.
+/** The leaf of an expression, or nullptr when its root is not a leaf. */
 const FilterCondition *AsLeaf(const FilterExpression &expr)
 {
     const auto *leaf = std::get_if<FilterExpression::Leaf>(&expr.node);
     return (leaf != nullptr) ? &leaf->condition : nullptr;
 }
 
-/// The test of a leaf, which must be of the given kind.
+/** The test of a leaf, which must be of the given kind. */
 template <class Test> const Test &As(const FilterCondition *leaf)
 {
     const auto *test = std::get_if<Test>(&leaf->test);
@@ -37,7 +35,7 @@ template <class Test> const Test &As(const FilterCondition *leaf)
     return *test;
 }
 
-/// Convenience: parse or `FAIL_CHECK` and return a default value.
+/** The parsed query. A query that does not parse fails the case and gives the default expression. */
 FilterExpression ParseOrFail(std::string_view input)
 {
     auto parsed = ParseQuery(input);
@@ -51,23 +49,9 @@ FilterExpression ParseOrFail(std::string_view input)
 
 } // namespace
 
-// ---------------------------------------------------------------------------
-// Additional coverage: lexer error paths, alternate token shapes, quoted /
-// regex escape sequences, parser error paths, operator+value combos, IN /
-// NOT error branches, and pretty-print variants. Aims to exhaust the
-// branches the "grammar happy path" suite above doesn't touch, so a
-// regression in any error message or classification stays a caught mistake
-// instead of a silent behaviour change.
-// ---------------------------------------------------------------------------
-
-// -- Lexer error paths -------------------------------------------------------
-
-TEST_CASE("ParseQuery: lexer rejects unexpected characters", "[query_lexer][lexer][errors]")
+TEST_CASE("An unexpected character is an error at its offset", "[query_lexer]")
 {
-    // Every char that is neither an ident start, a digit, nor an
-    // operator/bracket/quote must fail with an "unexpected character"
-    // error carrying the offset. Covers the fallthrough at the end of
-    // `Lexer::Next`.
+    // Characters that start no token.
     for (const std::string_view q : {"@val", "?val", "#val", "*val", "^val", "$val"})
     {
         CAPTURE(q);
@@ -78,26 +62,25 @@ TEST_CASE("ParseQuery: lexer rejects unexpected characters", "[query_lexer][lexe
     }
 }
 
-TEST_CASE("ParseQuery: unterminated quoted string is a lexer error", "[query_lexer][lexer][errors]")
+TEST_CASE("An unterminated quoted string is an error", "[query_lexer]")
 {
-    // Hits the fallthrough at the end of `LexQuoted` (no closing `"`).
+    // The quote is never closed.
     const auto parsed = ParseQuery("service:\"unterm");
     REQUIRE_FALSE(parsed.has_value());
     CHECK(parsed.error().message.contains("unterminated"));
 }
 
-TEST_CASE("ParseQuery: unterminated regex literal is a lexer error", "[query_lexer][lexer][errors]")
+TEST_CASE("An unterminated regex literal is an error", "[query_lexer]")
 {
-    // Hits `NextRegex`'s "unterminated regex literal" fallthrough.
+    // The slash is never closed.
     const auto parsed = ParseQuery("msg ~ /unterm");
     REQUIRE_FALSE(parsed.has_value());
     CHECK(parsed.error().message.contains("unterminated"));
 }
 
-TEST_CASE("ParseQuery: `~` without a `/` regex literal is a lexer error", "[query_lexer][lexer][errors]")
+TEST_CASE("A tilde without a regex literal is an error", "[query_lexer]")
 {
-    // `NextRegex` starts by requiring `/`; anything else including EOI
-    // hits the "expected '/' to open regex literal" branch.
+    // A regex literal starts with a slash, and the end of the input is no slash.
     SECTION("bare `~` at EOI")
     {
         const auto parsed = ParseQuery("msg ~");
@@ -111,12 +94,9 @@ TEST_CASE("ParseQuery: `~` without a `/` regex literal is a lexer error", "[quer
     }
 }
 
-// -- Quoted string escape sequences -----------------------------------------
-
-TEST_CASE("ParseQuery: quoted string escape sequences", "[query_lexer][lexer]")
+TEST_CASE("A quoted string decodes its escape sequences", "[query_lexer]")
 {
-    // One SECTION per arm of the `LexQuoted` switch (`"`, `\\`, `n`,
-    // `r`, `t`, default) so a swap between arms fails visibly.
+    // One section for each escape, so that two swapped escapes show up.
     SECTION("\\\" produces a literal quote")
     {
         const auto expr = ParseOrFail(R"(col=" a\"b ")");
@@ -154,8 +134,7 @@ TEST_CASE("ParseQuery: quoted string escape sequences", "[query_lexer][lexer]")
     }
     SECTION("unknown escape falls through to the literal char")
     {
-        // `\x` isn't a defined escape; the default arm drops the `\\`
-        // and keeps the `x` verbatim.
+        // An unknown escape drops the backslash and keeps the character.
         const auto expr = ParseOrFail(R"(col="a\xb")");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -163,13 +142,11 @@ TEST_CASE("ParseQuery: quoted string escape sequences", "[query_lexer][lexer]")
     }
 }
 
-TEST_CASE("ParseQuery: regex literal escape sequences", "[query_lexer][lexer]")
+TEST_CASE("A regex literal keeps its escapes apart from the delimiter", "[query_lexer]")
 {
     SECTION("\\/ collapses to a literal `/` inside the body")
     {
-        // Users need to match a `/` inside a path segment; the lexer
-        // must accept `\\/` as an escaped delimiter and hand `/` to
-        // the regex engine.
+        // An escaped slash does not end the literal and reaches the regex as a plain slash.
         const auto expr = ParseOrFail("path ~ /etc\\/pass/");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -177,8 +154,7 @@ TEST_CASE("ParseQuery: regex literal escape sequences", "[query_lexer][lexer]")
     }
     SECTION("other backslash escapes are preserved verbatim")
     {
-        // `\d` etc. are decoded by `QRegularExpression`, not by the
-        // lexer, so they must arrive with the backslash intact.
+        // Other escapes belong to the regex, so the backslash stays.
         const auto expr = ParseOrFail("msg ~ /\\d+/");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -186,11 +162,9 @@ TEST_CASE("ParseQuery: regex literal escape sequences", "[query_lexer][lexer]")
     }
 }
 
-TEST_CASE("ParseQuery: numeric literal with malformed prefix is a lexer error", "[query_lexer][lexer][errors]")
+TEST_CASE("A number with a malformed start is an error", "[query_lexer]")
 {
-    // Bare `.` (without a leading digit and no `..` continuation) is
-    // an unexpected character; the sign-check in `Lexer::Next` needs a
-    // following digit to enter `LexNumber`.
+    // A dot or a sign that no digit follows starts no number.
     for (const std::string_view q : {"latency=.", "latency=1..", "latency=+"})
     {
         CAPTURE(q);

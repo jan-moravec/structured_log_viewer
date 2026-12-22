@@ -1,6 +1,5 @@
-// The corpus expected flags are the results of Qt 6.11.
-// The PCRE2 case below is `loglib::internal::MakeStringMatcher`. `*` and `?` match
-// `/` and `\`, which Qt's default wildcard conversion does not.
+/** The expected results of the corpus are those of Qt 6.11. Unlike the default wildcard conversion of Qt, the PCRE2
+ * matcher of loglib lets * and ? match a slash and a backslash. */
 
 #include "string_matcher_corpus.hpp"
 
@@ -13,7 +12,9 @@
 #include <string>
 #include <string_view>
 
-TEST_CASE("string matcher differential corpus covers the required axes", "[log_string_matcher][corpus]")
+using namespace loglib;
+
+TEST_CASE("The string matcher corpus covers every required axis", "[log_string_matcher]")
 {
     const std::vector<StringMatcherCase> &cases = StringMatcherCorpus();
     REQUIRE(cases.size() >= 60);
@@ -29,16 +30,16 @@ TEST_CASE("string matcher differential corpus covers the required axes", "[log_s
         REQUIRE(ids.insert(std::string(entry.id)).second);
         switch (entry.match)
         {
-        case loglib::TextMatch::Exactly:
+        case TextMatch::Exactly:
             sawExactly = true;
             break;
-        case loglib::TextMatch::Contains:
+        case TextMatch::Contains:
             sawContains = true;
             break;
-        case loglib::TextMatch::RegularExpression:
+        case TextMatch::RegularExpression:
             sawRegex = true;
             break;
-        case loglib::TextMatch::Wildcard:
+        case TextMatch::Wildcard:
             sawWildcard = true;
             break;
         }
@@ -77,7 +78,7 @@ TEST_CASE("string matcher differential corpus covers the required axes", "[log_s
 namespace
 {
 
-/// `*` → `.*` and `?` → `.`, so these three Qt "path wildcard" cases match.
+/** The PCRE2 matcher matches the three path wildcard cases that Qt does not. */
 bool Pcre2ExpectsMatch(const StringMatcherCase &entry)
 {
     if (entry.id == "wildcard-star-not-slash" || entry.id == "wildcard-star-not-backslash" ||
@@ -109,14 +110,13 @@ TEST_CASE("PCRE2 string matcher matches the Qt corpus except separator wildcards
 namespace
 {
 
-// The slow, plain reference: a regular expression on the simplified cell, which is how every match type was evaluated
-// before Contains, Exactly and star-text wildcards got their own paths.
+/** The slow reference: a regular expression on the simplified cell, which every match type must agree with. */
 bool ReferenceMatch(std::string_view regex, std::string_view haystack)
 {
-    return loglib::internal::MakeStringMatcher(regex, loglib::TextMatch::RegularExpression)(haystack);
+    return loglib::internal::MakeStringMatcher(regex, TextMatch::RegularExpression)(haystack);
 }
 
-// The text as a regular expression that matches it literally: every ASCII punctuation or space byte gets a backslash.
+/** A regular expression that matches the text literally: every ASCII punctuation and space byte gets a backslash. */
 std::string EscapeLiteral(std::string_view text)
 {
     std::string out;
@@ -141,7 +141,7 @@ std::string EscapeLiteral(std::string_view text)
 
 TEST_CASE(
     "Contains, Exactly and star-text wildcard agree with a regular expression on cells that need simplifying",
-    "[log_string_matcher][fast_path]"
+    "[log_string_matcher]"
 )
 {
     using Match = loglib::TextMatch;
@@ -179,8 +179,8 @@ TEST_CASE(
         "a\tb",
         "\x7F\x78",
     };
-    // Needles that are already in simplified form, in every class the fast paths tell apart: a plain word, text with
-    // single inner spaces, an edge space, non-ASCII text, a control byte and the empty needle.
+    // Needles that are already simplified, one for each kind that the fast paths treat differently: a plain word, inner
+    // spaces, an edge space, text outside ASCII, a control byte and the empty needle.
     const std::vector<std::string> needles = {
         "user-id",
         "id=42",

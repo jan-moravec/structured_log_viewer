@@ -46,7 +46,7 @@ int SignOf(int v)
 
 } // namespace
 
-TEST_CASE("EnumSortRank orders ids alphabetically by their resolved bytes", "[row_compare][enum_dict_rank]")
+TEST_CASE("EnumSortRank orders ids alphabetically by their resolved bytes", "[row_compare]")
 {
     EnumDictionary dict{16};
     // Insertion order intentionally not alphabetical.
@@ -68,7 +68,7 @@ TEST_CASE("EnumSortRank orders ids alphabetically by their resolved bytes", "[ro
     CHECK(rank.RankOf(EnumValueId{rank.DictSize()}) == rank.DictSize());
 }
 
-TEST_CASE("EnumSortRank handles an empty dictionary", "[row_compare][enum_dict_rank]")
+TEST_CASE("EnumSortRank handles an empty dictionary", "[row_compare]")
 {
     const EnumDictionary dict{16};
     const EnumSortRank rank{dict};
@@ -76,7 +76,7 @@ TEST_CASE("EnumSortRank handles an empty dictionary", "[row_compare][enum_dict_r
     CHECK(rank.Empty());
 }
 
-TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[row_compare][integer]")
+TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[row_compare]")
 {
     const std::vector<LogValue> values = {int64_t{3}, int64_t{1}, std::monostate{}, int64_t{2}};
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
@@ -90,15 +90,10 @@ TEST_CASE("CompareRows handles Integer columns with monostate-tail order", "[row
     CHECK(SignOf(CompareRows(table, 2, 2, 0)) == 0);  // monostate == monostate
 }
 
-TEST_CASE(
-    "CompareRows on an Integer column clamps out-of-range doubles and tails NaN as non-numeric",
-    "[row_compare][integer][regression]"
-)
+TEST_CASE("CompareRows on an Integer column clamps out-of-range doubles and tails NaN as non-numeric", "[row_compare]")
 {
-    // Regression for `CompareInteger`:
-    //  - NaN -> tail (was UB via `static_cast<int64_t>`).
-    //  - +inf / large positive -> clamped to `INT64_MAX`.
-    //  - -inf / large negative -> clamped to `INT64_MIN`.
+    // A NaN cannot be cast to an integer, so it sorts to the end. Infinities and huge numbers are clamped to the
+    // integer limits.
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double posInf = std::numeric_limits<double>::infinity();
     const double negInf = -posInf;
@@ -115,8 +110,7 @@ TEST_CASE(
     };
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
 
-    // We pin: no UB, clamping is order-preserving, NaN tails after
-    // every integer.
+    /** Clamping keeps the order, and a NaN sorts after every integer. */
 
     // Plain ints compare normally.
     CHECK(SignOf(CompareRows(table, 0, 6, 0)) == -1); // 0 < 42
@@ -126,8 +120,7 @@ TEST_CASE(
     CHECK(SignOf(CompareRows(table, 1, 6, 0)) == 1); // NaN > 42
     CHECK(SignOf(CompareRows(table, 1, 1, 0)) == 0); // NaN == NaN
 
-    // +inf / huge both clamp to INT64_MAX -> tied numerically, and both
-    // are >= the plain ints 0 / 42.
+    // Both are clamped to the largest integer, so they tie above the plain numbers.
     CHECK(SignOf(CompareRows(table, 2, 0, 0)) == 1); // +inf > 0
     CHECK(SignOf(CompareRows(table, 4, 0, 0)) == 1); // 1e30 > 0
     CHECK(SignOf(CompareRows(table, 2, 4, 0)) == 0); // +inf == 1e30 (both clamped)
@@ -143,7 +136,7 @@ TEST_CASE(
     CHECK(SignOf(CompareRows(table, 1, 2, 0)) == 1); // NaN > +inf clamp
     CHECK(SignOf(CompareRows(table, 1, 3, 0)) == 1); // NaN > -inf clamp
 
-    // Antisymmetry on every pair we asserted (sanity for `CompareRows is total`).
+    // Every pair above must compare the same way in reverse.
     constexpr std::array<std::pair<size_t, size_t>, 7> PAIRS = {
         {{0, 6}, {1, 0}, {1, 6}, {2, 0}, {2, 4}, {3, 5}, {1, 3}}
     };
@@ -156,11 +149,9 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("CompareRows: NaN-in-Int sorts equal to monostate at the tail", "[row_compare][integer][regression]")
+TEST_CASE("A NaN in an integer column ties with an empty cell at the end", "[row_compare]")
 {
-    // Tail-bucket invariant: NaN-in-Int and monostate tie. Pre-fix
-    // `CompareMonostateOrder` ran before `Extract` so the order was
-    // `representable < NaN < monostate`.
+    // A NaN and an empty cell tie. Neither sorts below the other.
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {int64_t{0}, nan, std::monostate{}, int64_t{42}};
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
@@ -178,12 +169,9 @@ TEST_CASE("CompareRows: NaN-in-Int sorts equal to monostate at the tail", "[row_
     CHECK(SignOf(CompareRows(table, 3, 2, 0)) == -1); // 42 < monostate
 }
 
-TEST_CASE(
-    "CompareRows: stray-string-in-Floating sorts equal to monostate at the tail", "[row_compare][floating][regression]"
-)
+TEST_CASE("A string in a floating column ties with an empty cell at the end", "[row_compare]")
 {
-    // Tail-bucket invariant for `Floating`: a stray string slot ties
-    // with monostate rather than sorting below it.
+    // A string in a number column ties with an empty cell rather than sorting below it.
     const std::vector<LogValue> values = {
         1.5,                 // 0: representable double
         std::string("oops"), // 1: stray string -> tail bucket
@@ -203,7 +191,7 @@ TEST_CASE(
     CHECK(SignOf(CompareRows(table, 3, 2, 0)) == -1); // -3.25 < monostate
 }
 
-TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[row_compare][floating]")
+TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[row_compare]")
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {1.5, -2.0, nan, 4.25};
@@ -215,7 +203,7 @@ TEST_CASE("CompareRows handles Floating columns with NaN at the tail", "[row_com
     CHECK(SignOf(CompareRows(table, 2, 2, 0)) == 0);  // NaN == NaN
 }
 
-TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[row_compare][time]")
+TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[row_compare]")
 {
     const TimeStamp t100{std::chrono::microseconds{100}};
     const TimeStamp t300{std::chrono::microseconds{300}};
@@ -229,10 +217,8 @@ TEST_CASE("CompareRows handles Time columns by microseconds-since-epoch", "[row_
     CHECK(SignOf(CompareRows(table, 3, 0, 0)) == 1);  // monostate > populated
 }
 
-// Regression: `CompareTime` accepted only `TimeStamp`/`int64_t`, so a
-// `uint64_t` micros slot routed to the tail. `TimeRangeRowPredicate`
-// already accepted `uint64_t`; this restores parity.
-TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[row_compare][time][regression]")
+/** A time column also takes unsigned microseconds, as the time range filter does. */
+TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[row_compare]")
 {
     const TimeStamp t100{std::chrono::microseconds{100}};
     const TimeStamp t300{std::chrono::microseconds{300}};
@@ -244,8 +230,7 @@ TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[ro
     CHECK(SignOf(CompareRows(table, 1, 0, 0)) == 1);  // 200(u) > 100
     CHECK(SignOf(CompareRows(table, 1, 1, 0)) == 0);  // same row
 
-    // Oversized `uint64_t` (past `int64_t::max`) clamps so it
-    // sorts strictly above every representable `TimeStamp`.
+    // A value past the signed range is clamped, so it sorts above every time.
     const uint64_t huge = static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 100;
     const std::vector<LogValue> bigValues = {t100, huge};
     const LogTable bigTable = SingleColumnTable("ts", ColumnType::Time, bigValues, "{:%FT%T}");
@@ -253,14 +238,11 @@ TEST_CASE("CompareRows on Time column compares uint64_t slots numerically", "[ro
     CHECK(SignOf(CompareRows(bigTable, 1, 0, 0)) == 1);
 }
 
-TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_compare][enum]")
+TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_compare]")
 {
-    // Non-level key (`category`) so the column stays Enumeration even
-    // though the dict happens to hold canonical level names. Pins the
-    // rank-table compare path against alphabetic order.
+    /** The rank table orders the values by their text, not in the order the dictionary met them. */
 
-    // Insertion order is the dict order: warn=0, info=1, error=2, debug=3.
-    // Alphabetic rank should re-order to debug<error<info<warn.
+    // The dictionary meets warn, info, error and debug in this order, and the ranks give debug, error, info and warn.
     const std::vector<LogValue> rowValues = {
         std::string("warn"), std::string("info"), std::string("error"), std::string("debug"), std::string("warn")
     };
@@ -283,10 +265,8 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
     CHECK(SignOf(CompareRows(table, 0, 4, 0, &rank)) == 0);
 }
 
-// `CompareEnum` must handle non-`DictRef` slots (monostate / unpromoted)
-// via the bytewise/monostate fallback, since the rank-table path needs
-// both ids resolved. Triggered by sort over an unpromoted enum column.
-TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket order", "[row_compare][enum][monostate]")
+/** A cell without a dictionary id cannot be ranked and takes the comparison by bytes. */
+TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket order", "[row_compare]")
 {
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -295,16 +275,16 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
         {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
     );
     const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
     // Row 1 has no field -> monostate -> takes the fallback branch.
-    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("info")}}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("warn")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"level", std::string("info")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"level", std::string("warn")}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
 
@@ -317,17 +297,11 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
     CHECK(SignOf(CompareRows(table, 0, 2, 0, /*rankForEnumColumn=*/nullptr)) == -1);
 }
 
-// Regression: with a rank table in hand, every non-`DictRef` slot
-// (monostate, unpromoted-string, wrong-type, over-cap-length) must
-// collapse to the tail bucket and compare equal pairwise, matching
-// `SortPermutationByColumn`'s rank-sentinel behaviour. Pre-fix the
-// slow-path comparator went through `CompareLogValuesBytewise` for
-// two unpromoted sides, so a streaming `lower_bound` insert
-// disagreed with a bulk re-sort on where wrong-type slots landed.
-TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table", "[row_compare][enum][regression]")
+/** Empty cells, strings outside the dictionary and values of other types must compare equal to one another, as the bulk
+ * sort places them, or a row inserted while streaming lands elsewhere than after a new sort. */
+TEST_CASE("Cells without a dictionary id all sort to the end under a rank table", "[row_compare]")
 {
-    // Non-level key (`category`) so the column stays Enumeration and
-    // exercises `CompareEnum` rather than `CompareLevel`.
+    // The key is not a level key, so the column stays an enumeration.
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
@@ -339,21 +313,20 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
          .parseFormats = {}}
     );
     const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
     // Row 0: dict-resolved "info".
-    batch.lines.push_back(loglib_test::MakeLine({{"category", std::string("info")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"category", std::string("info")}}, keys, *sourcePtr));
     // Row 1: dict-resolved "warn".
-    batch.lines.push_back(loglib_test::MakeLine({{"category", std::string("warn")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"category", std::string("warn")}}, keys, *sourcePtr));
     // Row 2: monostate (no field) -> non-DictRef.
-    batch.lines.push_back(loglib_test::MakeLine({}, keys, *sourcePtr));
-    // Row 3: wrong-type slot (int instead of string) -> encode pass
-    // refuses to dict-encode it, leaving the slot as Int64 -> non-DictRef.
-    batch.lines.push_back(loglib_test::MakeLine({{"category", LogValue(int64_t{42})}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({}, keys, *sourcePtr));
+    // A number is not put into the dictionary and stays a number.
+    batch.lines.push_back(MakeLine({{"category", LogValue(int64_t{42})}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
 
@@ -379,15 +352,11 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     CHECK(SignOf(CompareRows(table, 2, 0, 0, &rank)) == 1);  // monostate > info
     CHECK(SignOf(CompareRows(table, 3, 1, 0, &rank)) == 1);  // int-tail > warn
 
-    // Two non-DictRef rows (monostate vs wrong-type) MUST compare
-    // equal -- this is the alignment with the fast path's sentinel
-    // collapse. Pre-fix this returned -1 / +1 via byte-wise compare.
+    // Two cells without an id compare equal, whatever they hold.
     CHECK(SignOf(CompareRows(table, 2, 3, 0, &rank)) == 0);
     CHECK(SignOf(CompareRows(table, 3, 2, 0, &rank)) == 0);
 
-    // Cross-check vs `SortPermutationByColumn`'s fast path: the two
-    // non-DictRef rows must end up adjacent at the tail, in
-    // input-index order (stable tie-break).
+    // The bulk sort keeps them next to each other at the end, in input order.
     const std::vector<size_t> logRows = {0, 1, 2, 3};
     const std::vector<size_t> perm =
         SortPermutationByColumn(table, std::span<const size_t>{logRows}, size_t{0}, /*ascending=*/true, &rank);
@@ -400,10 +369,9 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     CHECK(perm[3] == 3);
 }
 
-TEST_CASE("CompareRows on enum column without rank falls back to string compare", "[row_compare][enum][fallback]")
+TEST_CASE("CompareRows on enum column without rank falls back to string compare", "[row_compare]")
 {
-    // Non-level key (`category`) keeps the column Enumeration so we
-    // hit the no-rank `CompareEnum` fallback (not `CompareLevel`).
+    // The key is not a level key, so this takes the path of enumeration columns.
     const std::vector<LogValue> rowValues = {std::string("warn"), std::string("info"), std::string("error")};
     const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
 
@@ -412,7 +380,7 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
     CHECK(SignOf(CompareRows(table, 1, 0, 0, /*rankForEnumColumn=*/nullptr)) == -1); // info < warn
 }
 
-TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool to tail", "[row_compare][boolean]")
+TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool to tail", "[row_compare]")
 {
     const std::vector<LogValue> values = {
         true,
@@ -432,7 +400,7 @@ TEST_CASE("CompareRows on Boolean columns orders false < true and sinks non-bool
     CHECK(CompareRows(table, 3, 4, 0) == 0);         // tail members compare equal pairwise
 }
 
-TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[row_compare][string]")
+TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[row_compare]")
 {
     const std::vector<LogValue> values = {
         std::string("delta"),
@@ -448,7 +416,7 @@ TEST_CASE("CompareRows on String/Any columns compares byte-wise", "[row_compare]
     CHECK(SignOf(CompareRows(table, 0, 3, 0)) == -1);
 }
 
-TEST_CASE("CompareRows is total: a<b iff b>a, and a=a", "[row_compare][properties]")
+TEST_CASE("CompareRows is a total order", "[row_compare]")
 {
     const std::vector<LogValue> values = {int64_t{42}, int64_t{-7}, std::monostate{}, int64_t{42}};
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
@@ -466,13 +434,9 @@ TEST_CASE("CompareRows is total: a<b iff b>a, and a=a", "[row_compare][propertie
     }
 }
 
-TEST_CASE(
-    "CompareRows on Type::Level columns orders rows by canonical severity rank, not byte order", "[row_compare][level]"
-)
+TEST_CASE("CompareRows on Type::Level columns orders rows by canonical severity rank, not byte order", "[row_compare]")
 {
-    // Pinned `Type::Level` with mixed-case aliases. Sort must use
-    // canonical rank (Info < Warn < Error < Fatal), not bytes
-    // ("ERROR" < "INFO" alphabetically).
+    // A level column sorts by severity, not by the bytes of the names, where ERROR would come before INFO.
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
@@ -481,7 +445,7 @@ TEST_CASE(
     );
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
@@ -490,7 +454,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"WARN", "INFO", "ERROR", "FATAL", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -505,15 +469,9 @@ TEST_CASE(
     CHECK(SignOf(CompareRows(table, 4, 0, 0)) == 1);  // qux (tail) > WARN
 }
 
-TEST_CASE(
-    "SortPermutationByColumn fast path on Type::Level honours canonical rank in both directions",
-    "[row_compare][level][sort_permutation]"
-)
+TEST_CASE("SortPermutationByColumn fast path on Type::Level honours canonical rank in both directions", "[row_compare]")
 {
-    // Regression: the `Type::Level` fast path in
-    // `SortPermutationByColumn` (pre-materialised `uint8_t` ranks +
-    // sentinel for unmapped slots) must agree with `CompareLevel` for
-    // both ascending and descending sorts.
+    // The bulk sort of a level column uses its own ranks, which must agree with CompareRows in both directions.
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
@@ -522,22 +480,17 @@ TEST_CASE(
     );
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
     batch.firstLineNumber = 1;
-    // Insertion order: info, warn, error, fatal, qux. Ranks come out
-    // `Info(3) < Warn(4) < Error(5) < Fatal(6) < sentinel(255)`, so:
-    //   ascending  -> [0, 1, 2, 3, 4]
-    //   descending -> [4, 3, 2, 1, 0]   (sentinel sorts FIRST in
-    //     descending because the primary key is `rankA > rankB`;
-    //     matches the enum fast-path convention.)
+    // qux has no level and sorts after every level, so it comes last going up and first going down.
     const std::vector<std::string> rowValues = {"info", "warn", "error", "fatal", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -561,9 +514,7 @@ TEST_CASE(
             table, std::span<const size_t>{logRows}, size_t{0}, /*ascending=*/false, /*rankForEnumColumn=*/nullptr
         );
         REQUIRE(perm.size() == 5);
-        // Sentinel sorts first in descending: matches the generic
-        // path (`CompareLevel` returns +1 for an unresolved lhs and
-        // the generic descending comparator uses `cmp > 0`).
+        // Going down, the value without a level comes first, as in CompareRows.
         CHECK(perm[0] == 4); // qux (tail / sentinel)
         CHECK(perm[1] == 3); // fatal
         CHECK(perm[2] == 2); // error
@@ -575,10 +526,7 @@ TEST_CASE(
 namespace
 {
 
-/**
- * A random cell for a column of @p type. Many duplicates, empty cells and cells of other types, so every tail group has
- * rows.
- */
+/** A random cell for a column of the type, with many duplicates, empty cells and cells of other types. */
 LogValue RandomCell(std::mt19937 &rng, ColumnType type)
 {
     const auto pick = [&rng](uint32_t bound) { return static_cast<uint32_t>(rng() % bound); };
@@ -860,10 +808,7 @@ std::vector<size_t> ReferencePermutation(
 
 } // namespace
 
-TEST_CASE(
-    "SortPermutationByColumn gives the order of a stable comparison sort for every column type",
-    "[row_compare][sort_permutation][keys]"
-)
+TEST_CASE("SortPermutationByColumn gives the order of a stable comparison sort for every column type", "[row_compare]")
 {
     constexpr size_t ROWS = 10'000;
     const std::array<ColumnType, 7> types = {
@@ -887,8 +832,8 @@ TEST_CASE(
             {
                 cells.push_back(RandomCell(rng, type));
             }
-            // In a text column, a print format that changes strings too, so a string must compare by its bytes and
-            // every other cell by its formatted text.
+            // A text column gets a format that changes strings too, so a string must compare by its bytes and other
+            // cells by their text.
             const bool textColumn = type == ColumnType::String || type == ColumnType::Any;
             const LogTable table = SingleColumnTable("v", type, cells, textColumn ? "[{}]" : "{}");
             REQUIRE(table.RowCount() == ROWS);
@@ -957,10 +902,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "SortPermutationByColumn handles keys that are already in order or exactly reversed",
-    "[row_compare][sort_permutation][keys]"
-)
+TEST_CASE("SortPermutationByColumn handles keys that are already in order or exactly reversed", "[row_compare]")
 {
     constexpr size_t ROWS = 2'000;
     const std::array<ColumnType, 2> types = {ColumnType::Integer, ColumnType::Time};

@@ -91,11 +91,9 @@ std::vector<std::string_view> ToViews(const std::vector<std::string> &values)
 
 } // namespace
 
-TEST_CASE("EnumRowPredicate accepts rows whose value is in the selection", "[row_filter][enum]")
+TEST_CASE("EnumRowPredicate accepts rows whose value is in the selection", "[row_filter]")
 {
-    // Non-level key (`category`) keeps the column Enumeration; a
-    // `level`-named column with the same values would auto-promote
-    // to Level and break the REQUIRE below.
+    // The key is not a level key, so the column stays an enumeration.
     const std::vector<std::string> values = {"info", "warn", "error"};
     const LogTable table = BuildEnumTable("category", values, 12);
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -117,7 +115,7 @@ TEST_CASE("EnumRowPredicate accepts rows whose value is in the selection", "[row
     }
 }
 
-TEST_CASE("EnumRowPredicate rejects every row on an empty selection", "[row_filter][enum]")
+TEST_CASE("EnumRowPredicate rejects every row on an empty selection", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("level", {"info", "warn"}, 6);
     const EnumDictionary *dict = FindDictionary(table, "level");
@@ -133,9 +131,7 @@ TEST_CASE("EnumRowPredicate rejects every row on an empty selection", "[row_filt
     }
 }
 
-TEST_CASE(
-    "EnumRowPredicate falls back to the string set when the column isn't promoted", "[row_filter][enum][fallback]"
-)
+TEST_CASE("EnumRowPredicate falls back to the string set when the column isn't promoted", "[row_filter]")
 {
     const std::vector<std::string> values = {"alpha", "beta", "gamma", "alpha", "beta"};
     const LogTable table = BuildStringTable("label", values);
@@ -154,11 +150,9 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", "[row_filter][enum][post_dict_growth]")
+TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", "[row_filter]")
 {
-    // Fully-resolved predicate: an id past the bitset is provably for
-    // an unselected value, so the predicate must reject (not fall
-    // through to the string set).
+    // Every selected value is in the dictionary, so a value added later is surely not selected.
     LogTable table = BuildEnumTable("level", {"info", "warn"}, 4);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
@@ -176,7 +170,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
-    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const KeyId levelKey = keys.Find("level");
@@ -188,8 +182,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     REQUIRE(newId.has_value());
     REQUIRE(static_cast<size_t>(*newId) >= 2); // past the predicate's bitset
 
-    // Stale predicate must still reject the new id (it's "debug", not
-    // "info") instead of falling through to the empty display path.
+    // The predicate was built before debug existed, and it still rejects it.
     CHECK_FALSE(predicate.MatchesRow(table, newRow));
 
     // Pre-existing rows continue to match correctly.
@@ -201,36 +194,30 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
 }
 
 TEST_CASE(
-    "EnumRowPredicate falls through to the string set for a stale predicate's unresolved selected value",
-    "[row_filter][enum][post_dict_growth]"
+    "EnumRowPredicate falls through to the string set for a stale predicate's unresolved selected value", "[row_filter]"
 )
 {
-    // Regression: a selected value that was unresolved at construction
-    // and is later interned past the bitset must still match via the
-    // string-set fallback. Predicate correctness must not rely on the
-    // GUI's `enumColumnsChanged` rebuild gate.
+    // A selected value that the dictionary gets only after the predicate is built must still match, without the
+    // predicate being rebuilt.
     LogTable table = BuildEnumTable("level", {"info"}, 2);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
     REQUIRE(dict->Size() == 1);
 
-    // Select "info" (resolves) and "debug" (unresolved at construction).
-    // `mAllResolved == false`, so the past-bitset branch should fall
-    // through to `mSelectedStrings`.
+    // info is in the dictionary and debug is not yet.
     const std::vector<std::string> selected = {"info", "debug"};
     const std::vector<std::string_view> selectedViews = ToViews(selected);
     const EnumRowPredicate predicate(0, selectedViews, dict);
     REQUIRE(predicate.IsFastPathArmed());
 
-    // Append a batch interning "debug" past the bitset, then verify the
-    // stale predicate accepts the new row via the string fallback.
+    // The new row puts debug into the dictionary.
     KeyIndex &keys = table.Keys();
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
     table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
-    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const KeyId levelKey = keys.Find("level");
@@ -252,20 +239,16 @@ TEST_CASE(
     }
 }
 
-// Lifetime trip-wire: the predicate must copy/index the selected
-// values, not retain `string_view`s into caller-owned bytes.
-// `MainWindow::UpdateFilters` builds the span on the stack and lets
-// the predicate outlive it; ASan would catch a regression here.
-TEST_CASE("EnumRowPredicate does not retain references into the selection span", "[row_filter][enum][lifetime]")
+/** The predicate has to copy the selected values, because the caller's strings may not live as long as it does. ASan
+ * shows it when they do not. */
+TEST_CASE("EnumRowPredicate does not retain references into the selection span", "[row_filter]")
 {
-    // Two values so one selected value resolves (bitset) and one
-    // doesn't (string-set fallback) -- exercises both storage paths.
+    // One selected value is in the dictionary and one is not, so both ways of storing a selection are used.
     const LogTable table = BuildEnumTable("level", {"info", "warn"}, 4);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
 
-    // Build from views over strings that we then overwrite in place.
-    // A retained view would read the mangled bytes on subsequent calls.
+    // The strings behind the views are overwritten after the predicate is built.
     auto buildPredicate = [&]() {
         std::vector<std::string> scratch = {"info", "completely_unrelated_label_that_does_not_exist"};
         const std::vector<std::string_view> views = ToViews(scratch);
@@ -279,8 +262,7 @@ TEST_CASE("EnumRowPredicate does not retain references into the selection span",
     const EnumRowPredicate predicate = buildPredicate();
     REQUIRE(predicate.IsFastPathArmed());
 
-    // Fixture cycles [info, warn, info, warn]. "info" selected -> even
-    // rows match.
+    // The rows alternate between info and warn.
     REQUIRE(table.RowCount() == 4);
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
@@ -290,14 +272,10 @@ TEST_CASE("EnumRowPredicate does not retain references into the selection span",
     }
 }
 
-TEST_CASE(
-    "EnumRowPredicate dedupes duplicate selected values when accounting `mAllResolved`", "[row_filter][enum][dedupe]"
-)
+TEST_CASE("A selection with duplicate values counts each value once", "[row_filter]")
 {
-    // `mAllResolved` is keyed on *distinct* selected values, not raw
-    // input length. Duplicate input must not flip the resolved-vs-
-    // unresolved accounting (otherwise stale-predicate behaviour
-    // diverges from caller-deduped vs caller-not-deduped paths).
+    // Whether every selected value is known counts the distinct values, so a duplicate does not change how the
+    // predicate treats later values.
     LogTable table = BuildEnumTable("level", {"info", "warn"}, 4);
     const EnumDictionary *dict = FindDictionary(table, "level");
     REQUIRE(dict != nullptr);
@@ -305,9 +283,7 @@ TEST_CASE(
 
     SECTION("duplicates of an unresolved value still trigger the string-set fallback")
     {
-        // ["info", "info", "debug"]: only "info" resolves; the
-        // predicate must NOT report fully-resolved or "debug"'s
-        // future id would be rejected past the bitset.
+        // debug is unknown, and its later id must not be rejected.
         const std::vector<std::string> selected = {"info", "info", "debug"};
         const std::vector<std::string_view> selectedViews = ToViews(selected);
         const EnumRowPredicate predicate(0, selectedViews, dict);
@@ -319,7 +295,7 @@ TEST_CASE(
         table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
@@ -327,16 +303,13 @@ TEST_CASE(
         REQUIRE(debugId.has_value());
         REQUIRE(static_cast<size_t>(*debugId) >= 2); // past the bitset
 
-        // `mAllResolved == false`, so the past-bitset branch must
-        // fall through to `mSelectedStrings` and match "debug".
+        // The new value is matched by its text.
         CHECK(predicate.MatchesRow(table, debugRow));
     }
 
     SECTION("duplicates of resolved values still register as fully resolved")
     {
-        // ["info", "info"]: only one distinct selected value, fully
-        // resolved. Past-bitset ids must short-circuit to reject
-        // (rather than fall through an empty string-set).
+        // Only info is selected, and it is known, so a later id is rejected.
         const std::vector<std::string> selected = {"info", "info"};
         const std::vector<std::string_view> selectedViews = ToViews(selected);
         const EnumRowPredicate predicate(0, selectedViews, dict);
@@ -348,7 +321,7 @@ TEST_CASE(
         table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
@@ -356,13 +329,12 @@ TEST_CASE(
         REQUIRE(debugId.has_value());
         REQUIRE(static_cast<size_t>(*debugId) >= 2);
 
-        // `mAllResolved == true` (the only distinct value "info"
-        // resolved), so the past-bitset id is provably unselected.
+        // info is the only selected value, so debug is not selected.
         CHECK_FALSE(predicate.MatchesRow(table, debugRow));
     }
 }
 
-TEST_CASE("TimeRangeRowPredicate accepts the inclusive range and rejects outside", "[row_filter][time]")
+TEST_CASE("TimeRangeRowPredicate accepts the inclusive range and rejects outside", "[row_filter]")
 {
     const std::vector<int64_t> times = {100, 200, 300, 400, 500};
     const LogTable table = BuildTimeTable("ts", times);
@@ -376,7 +348,7 @@ TEST_CASE("TimeRangeRowPredicate accepts the inclusive range and rejects outside
     }
 }
 
-TEST_CASE("TimeRangeRowPredicate rejects non-time columns", "[row_filter][time]")
+TEST_CASE("TimeRangeRowPredicate rejects non-time columns", "[row_filter]")
 {
     const LogTable table = BuildStringTable("label", {"alpha", "beta"});
 
@@ -385,7 +357,7 @@ TEST_CASE("TimeRangeRowPredicate rejects non-time columns", "[row_filter][time]"
     CHECK_FALSE(predicate.MatchesRow(table, 1));
 }
 
-TEST_CASE("TextRowPredicate forwards string slots to the callback", "[row_filter][callback]")
+TEST_CASE("TextRowPredicate forwards string slots to the callback", "[row_filter]")
 {
     const std::vector<std::string> values = {"GET /a", "POST /b", "GET /c"};
     const LogTable table = BuildStringTable("path", values);
@@ -401,7 +373,7 @@ TEST_CASE("TextRowPredicate forwards string slots to the callback", "[row_filter
     CHECK(callCount == 3);
 }
 
-TEST_CASE("TextRowPredicate formats non-string slots via the column printFormat", "[row_filter][callback]")
+TEST_CASE("TextRowPredicate formats non-string slots via the column printFormat", "[row_filter]")
 {
     InitializeTimezoneData();
     const LogTable table = BuildTimeTable("ts", {1'700'000'000'000'000});
@@ -419,11 +391,10 @@ TEST_CASE("TextRowPredicate formats non-string slots via the column printFormat"
 namespace
 {
 
-/// Single-column table seeded with one slot per row. Duplicated from
-/// `test_log_compare.cpp` so the numeric / boolean tests can build
+/** A one-column table with one value for each row, for the numeric and boolean predicates. */
 } // namespace
 
-TEST_CASE("NumericRangeRowPredicate accepts inclusive bounded ranges", "[row_filter][numeric_range]")
+TEST_CASE("NumericRangeRowPredicate accepts inclusive bounded ranges", "[row_filter]")
 {
     const std::vector<LogValue> values = {
         int64_t{-5}, int64_t{0}, int64_t{5}, int64_t{10}, int64_t{15}, std::monostate{}
@@ -439,11 +410,9 @@ TEST_CASE("NumericRangeRowPredicate accepts inclusive bounded ranges", "[row_fil
     CHECK_FALSE(predicate.MatchesRow(table, 5)); // monostate rejects
 }
 
-TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals max", "[row_filter][numeric_range]")
+TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals max", "[row_filter]")
 {
-    // `min == max` is a valid single-point filter. Inverted ranges
-    // (`min > max`) are caught by the GUI; the predicate doesn't
-    // enforce ordering itself.
+    // A range whose ends are equal accepts that one value. The predicate does not check the order of the ends.
     const std::vector<LogValue> values = {int64_t{4}, int64_t{5}, int64_t{6}, 5.0};
     const LogTable table = SingleColumnTable("n", ColumnType::Number, values);
 
@@ -454,7 +423,7 @@ TEST_CASE("NumericRangeRowPredicate accepts a single-point range when min equals
     CHECK(predicate.MatchesRow(table, 3));       // double 5.0
 }
 
-TEST_CASE("NumericRangeRowPredicate handles unbounded sides", "[row_filter][numeric_range]")
+TEST_CASE("NumericRangeRowPredicate handles unbounded sides", "[row_filter]")
 {
     const std::vector<LogValue> values = {int64_t{-100}, int64_t{0}, int64_t{100}, int64_t{1000}};
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
@@ -487,7 +456,7 @@ TEST_CASE("NumericRangeRowPredicate handles unbounded sides", "[row_filter][nume
     }
 }
 
-TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_filter][numeric_range]")
+TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_filter]")
 {
     const std::vector<LogValue> values = {
         int64_t{1}, uint64_t{2}, 3.5, std::numeric_limits<double>::quiet_NaN(), std::string("not-a-number")
@@ -502,7 +471,7 @@ TEST_CASE("NumericRangeRowPredicate matches int / uint / double slots", "[row_fi
     CHECK_FALSE(predicate.MatchesRow(table, 4)); // wrong-type slot rejects
 }
 
-TEST_CASE("NumericRangeRowPredicate treats NaN bounds as unbounded", "[row_filter][numeric_range]")
+TEST_CASE("NumericRangeRowPredicate treats NaN bounds as unbounded", "[row_filter]")
 {
     const std::vector<LogValue> values = {int64_t{-50}, int64_t{0}, int64_t{50}};
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
@@ -515,12 +484,9 @@ TEST_CASE("NumericRangeRowPredicate treats NaN bounds as unbounded", "[row_filte
     CHECK(predicate.MatchesRow(table, 2));
 }
 
-TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[row_filter][time]")
+TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[row_filter]")
 {
-    // Bounds are `int64_t`, so a `uint64_t` past `int64_t::max` can
-    // never be a meaningful match. Reject explicitly (matches
-    // `loglib::AsEpochMicroseconds`) rather than relying on uint
-    // arithmetic to accidentally produce the right answer.
+    // The bounds are signed, so an unsigned value past their range never matches.
     const std::vector<LogValue> values = {
         uint64_t{500},                                                   // in range
         static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),      // boundary
@@ -536,7 +502,7 @@ TEST_CASE("TimeRangeRowPredicate rejects uint64_t slots above int64_t::max", "[r
     CHECK_FALSE(predicate.MatchesRow(table, 3));
 }
 
-TEST_CASE("BoolRowPredicate selects by side", "[row_filter][boolean]")
+TEST_CASE("BoolRowPredicate selects by side", "[row_filter]")
 {
     const std::vector<LogValue> values = {true, false, true, false, std::monostate{}};
     const LogTable table = SingleColumnTable("flag", ColumnType::Boolean, values);
@@ -581,14 +547,9 @@ TEST_CASE("BoolRowPredicate selects by side", "[row_filter][boolean]")
     }
 }
 
-TEST_CASE(
-    "EnumRowPredicate reused for Type::Level columns matches expanded dictionary entries",
-    "[row_filter][enum_row_predicate][level]"
-)
+TEST_CASE("EnumRowPredicate reused for Type::Level columns matches expanded dictionary entries", "[row_filter]")
 {
-    // Mirrors `MainWindow::BuildRowPredicates` for Level columns:
-    // canonical names ("Info", "Warn") on the UI side are translated
-    // to the raw dictionary entries, then fed into `EnumRowPredicate`.
+    // The application shows canonical level names and selects the dictionary values that have those levels.
     const std::vector<LogValue> rowValues = {
         std::string("info"), std::string("WARN"), std::string("error"), std::string("qux"), std::string("Warning")
     };
@@ -603,8 +564,7 @@ TEST_CASE(
     const EnumDictionary *dict = registry.Find(kid);
     REQUIRE(dict != nullptr);
 
-    // Expand canonical names to raw entries via the cache; same logic
-    // `MainWindow::BuildRowPredicates` uses.
+    // The raw values of the selected levels, taken from the rank cache.
     auto expandSelection = [&](std::initializer_list<LogLevel> selectedLevels) {
         std::vector<std::string> expanded;
         for (size_t valueId = 0; valueId < ranks->size(); ++valueId)
@@ -654,15 +614,7 @@ TEST_CASE(
     }
 }
 
-// -----------------------------------------------------------------------
-// Boolean-expression evaluator tests.
-//
-// These exercise the semantic contract of `CompiledFilterExpression`:
-// the visit-path evaluator (`EvaluateExpression`) and the parallel
-// `FilterAcceptedRows` walker. Bitset materialisation is covered by
-// the "large" test at the end, which forces the fast path via a
-// four-leaf tree and cross-checks its output against the visit path.
-// -----------------------------------------------------------------------
+/** The meaning of compiled expressions: the evaluation of one row and the parallel walk over all rows. */
 
 namespace
 {
@@ -694,7 +646,7 @@ CompiledFilterExpression MakeCompiledNot(CompiledFilterExpression child)
 
 } // namespace
 
-TEST_CASE("EvaluateExpression: default expression matches every row", "[row_filter][expression]")
+TEST_CASE("The default expression matches every row", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b"}, 4);
 
@@ -706,7 +658,7 @@ TEST_CASE("EvaluateExpression: default expression matches every row", "[row_filt
     }
 }
 
-TEST_CASE("EvaluateExpression: empty Or rejects every row", "[row_filter][expression]")
+TEST_CASE("An empty OR rejects every row", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b"}, 4);
 
@@ -717,12 +669,9 @@ TEST_CASE("EvaluateExpression: empty Or rejects every row", "[row_filter][expres
     }
 }
 
-TEST_CASE("EvaluateExpression: default Not (null child) matches every row", "[row_filter][expression]")
+TEST_CASE("A NOT without a child matches every row", "[row_filter]")
 {
-    // A `Not` with a null child is only reachable via test / editor
-    // code paths; the compile factory always seeds `child`. The
-    // evaluator still needs to be well-defined: an empty NOT is
-    // "NOT (match-none)" = match-all.
+    // The compiler always gives a NOT a child. A NOT without one negates nothing and matches every row.
     const LogTable table = BuildEnumTable("category", {"a", "b"}, 4);
 
     CompiledFilterExpression emptyNot;
@@ -733,10 +682,9 @@ TEST_CASE("EvaluateExpression: default Not (null child) matches every row", "[ro
     }
 }
 
-TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_filter][expression]")
+TEST_CASE("An AND stops at the first child that rejects a row", "[row_filter]")
 {
-    // Two-column enum table: col 0 is "category" (a/b), col 1 is
-    // "region" (x/y). A row is accepted iff category=a AND region=x.
+    // Two enumeration columns. A row is accepted when category is a and region is x.
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
     LogConfiguration cfg;
@@ -755,25 +703,17 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
          .parseFormats = {}}
     );
     const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
     // 4 rows: (a,x) (a,y) (b,x) (b,y). Only row 0 satisfies both leaves.
-    batch.lines.push_back(
-        loglib_test::MakeLine({{"category", std::string("a")}, {"region", std::string("x")}}, keys, *sourcePtr)
-    );
-    batch.lines.push_back(
-        loglib_test::MakeLine({{"category", std::string("a")}, {"region", std::string("y")}}, keys, *sourcePtr)
-    );
-    batch.lines.push_back(
-        loglib_test::MakeLine({{"category", std::string("b")}, {"region", std::string("x")}}, keys, *sourcePtr)
-    );
-    batch.lines.push_back(
-        loglib_test::MakeLine({{"category", std::string("b")}, {"region", std::string("y")}}, keys, *sourcePtr)
-    );
+    batch.lines.push_back(MakeLine({{"category", std::string("a")}, {"region", std::string("x")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"category", std::string("a")}, {"region", std::string("y")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"category", std::string("b")}, {"region", std::string("x")}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"category", std::string("b")}, {"region", std::string("y")}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("category");
     batch.newKeys.emplace_back("region");
     AppendFixtureBatch(table, std::move(batch));
@@ -789,7 +729,7 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
     CHECK_FALSE(EvaluateExpression(andExpr, table, 3)); // b,y (both reject)
 }
 
-TEST_CASE("EvaluateExpression: OR short-circuits when a child accepts", "[row_filter][expression]")
+TEST_CASE("An OR stops at the first child that accepts a row", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b", "c", "d"}, 12);
 
@@ -808,7 +748,7 @@ TEST_CASE("EvaluateExpression: OR short-circuits when a child accepts", "[row_fi
     }
 }
 
-TEST_CASE("EvaluateExpression: NOT inverts its child", "[row_filter][expression]")
+TEST_CASE("NOT inverts its child", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 9);
 
@@ -823,7 +763,7 @@ TEST_CASE("EvaluateExpression: NOT inverts its child", "[row_filter][expression]
     }
 }
 
-TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expression]")
+TEST_CASE("A filter of the form (A OR B) AND NOT C accepts the right rows", "[row_filter]")
 {
     // Same 2-column shape as the AND short-circuit test above.
     auto source = IndexedMemorySource("");
@@ -844,7 +784,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
          .parseFormats = {}}
     );
     const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
@@ -856,7 +796,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
         for (const auto *reg : {"x", "y"})
         {
             batch.lines.push_back(
-                loglib_test::MakeLine({{"category", std::string(cat)}, {"region", std::string(reg)}}, keys, *sourcePtr)
+                MakeLine({{"category", std::string(cat)}, {"region", std::string(reg)}}, keys, *sourcePtr)
             );
         }
     }
@@ -881,7 +821,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
     CHECK_FALSE(EvaluateExpression(expr, table, 5)); // (c,y)
 }
 
-TEST_CASE("FilterAcceptedRows: visit-path result matches sequential reference", "[row_filter][expression]")
+TEST_CASE("FilterAcceptedRows agrees with a sequential evaluation", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 2'000);
 
@@ -904,16 +844,10 @@ TEST_CASE("FilterAcceptedRows: visit-path result matches sequential reference", 
     CHECK(parallel == sequential);
 }
 
-TEST_CASE(
-    "FilterAcceptedRows: bitset materialisation matches visit-path output on complex trees",
-    "[row_filter][expression][bitset]"
-)
+TEST_CASE("The bitset path agrees with the row by row path on a complex tree", "[row_filter]")
 {
-    // Force the bitset path: >=4 unique leaves over enough rows that
-    // the memory cap allows it, on a shape that includes OR + NOT so
-    // the eligibility heuristic engages. `BuildEnumTable` cycles the
-    // vocabulary, so an OR of four disjoint values covers the whole
-    // vocabulary, and the NOT then trims it back down.
+    // Four leaves over many rows with an OR and a NOT take the bitset path. The five values repeat in turn, so the four
+    // selected ones leave out only e, and the NOT then takes out a.
     const LogTable table = BuildEnumTable("category", {"a", "b", "c", "d", "e"}, 4'000);
 
     std::vector<CompiledFilterExpression> orChildren;
@@ -927,19 +861,14 @@ TEST_CASE(
     andChildren.push_back(MakeCompiledNot(CompiledEnumLeaf(table, 0, {"a"})));
     const CompiledFilterExpression expr = MakeCompiledAnd(std::move(andChildren));
 
-    // The evaluator picks the path internally; we verify agreement
-    // against a hand-rolled sequential reference so a regression in
-    // either path is caught (and the bitset path is very much what
-    // this test targets given the tree shape).
+    // The result is compared with a plain loop over the rows.
     const std::vector<size_t> parallel = FilterAcceptedRows(table, expr);
 
     std::vector<size_t> sequential;
     sequential.reserve(table.RowCount());
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
-        // Expected: category in {a,b,c,d} AND NOT category=a. Rows
-        // cycle [a,b,c,d,e], so accepted iff the value is one of
-        // {b,c,d}.
+        // The rows cycle through a, b, c, d and e, so b, c and d are accepted.
         const auto value = row % 5;
         if (value == 1 || value == 2 || value == 3)
         {
@@ -949,11 +878,9 @@ TEST_CASE(
     CHECK(parallel == sequential);
 }
 
-TEST_CASE("EstimatedLeafCost: cheaper predicates rank below string predicates", "[row_filter][expression]")
+TEST_CASE("Cheaper predicates have a lower cost than string predicates", "[row_filter]")
 {
-    // Ordering is monotonic (relative to observed benchmark cost);
-    // exact numbers don't matter but the ranks matter because
-    // `CompileFilter` uses them to reorder children.
+    // Only the order of the costs matters, because the compiler uses it to order the children.
     const RowPredicate boolPred{
         std::in_place_type<BoolRowPredicate>,
         size_t{0},
@@ -980,31 +907,12 @@ TEST_CASE("EstimatedLeafCost: cheaper predicates rank below string predicates", 
     CHECK(numericCost < stringCost);
 }
 
-// -----------------------------------------------------------------------
-// Bitset-path degenerate-node coverage.
-//
-// The tests above (`bitset materialisation matches visit-path`) drive
-// the fast path with a fully-populated tree. These add degenerate
-// interior nodes -- empty `And{}`, empty `Or{}`, and `Not{child=null}`
-// nested inside a two-plus-leaf `Or` -- so `EvaluateExpressionBitset`
-// takes the `FillTrue` / zero-init branches at
-// `lib/src/query/row_filter.cpp:722-724` / `:740-741` / `:760-762`.
-// Every test picks a rowCount that isn't a multiple of `WORD_BITS`
-// (64), so `MaskTail` also has to work for the `Count()`/`CollectInto`
-// helpers to return the right number of rows.
-//
-// Eligibility check (`ShouldUseBitsetPath`, row_filter.cpp:495-517):
-//   rowCount >= 1 AND leafCount >= 2 AND (hasOr OR hasNot).
-// Every tree below uses two enum leaves next to the degenerate node,
-// so the sibling leaves force `leafCount >= 2` even when the
-// degenerate node contributes no leaves of its own (empty `And{}`
-// contributes 0; a null-child `Not` contributes 0 too).
-// -----------------------------------------------------------------------
+/** Trees with an empty AND, an empty OR or a NOT without a child take the bitset path too. Each case has two real
+ * leaves so that it does, and most use a row count that does not fill the last word of the bitset. */
 
-TEST_CASE("FilterAcceptedRows: bitset path handles an empty And{} nested inside Or", "[row_filter][expression][bitset]")
+TEST_CASE("The bitset path handles an empty AND inside an OR", "[row_filter]")
 {
-    // 100 rows -> `rowCount` isn't a multiple of `WORD_BITS`; the
-    // tail-mask branch of `MaskTail` must fire on `FillTrue`.
+    // 100 rows leave the last word partly filled.
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 100);
     REQUIRE(table.RowCount() == 100);
 
@@ -1013,19 +921,17 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty And{} nested inside 
 
     std::vector<CompiledFilterExpression> orChildren;
     orChildren.push_back(std::move(emptyAnd));
-    // Two concrete leaves force `leafCount >= 2` so `ShouldUseBitsetPath`
-    // engages regardless of the empty-`And` sibling.
+    // The two leaves make the tree take the bitset path.
     orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
     orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
-    // Empty `And{}` is match-all; `Or` with a match-all child
-    // reduces to match-all -- every row survives.
+    // An empty AND matches every row, and so does an OR that holds it.
     CHECK(accepted.size() == table.RowCount());
 }
 
-TEST_CASE("FilterAcceptedRows: bitset path handles an empty Or{} nested inside Or", "[row_filter][expression][bitset]")
+TEST_CASE("The bitset path handles an empty OR inside an OR", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 100);
 
@@ -1038,9 +944,7 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty Or{} nested inside O
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
-    // Empty `Or{}` is match-none; the outer `Or` collapses to
-    // `leafA OR leafB`. Vocabulary cycles {a,b,c}, so ~2/3 of the
-    // 100 rows accept.
+    // An empty OR matches no row, so the outer OR is left with the two leaves and accepts two thirds of the rows.
     std::vector<size_t> reference;
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
@@ -1053,16 +957,11 @@ TEST_CASE("FilterAcceptedRows: bitset path handles an empty Or{} nested inside O
     CHECK(accepted == reference);
 }
 
-TEST_CASE(
-    "FilterAcceptedRows: bitset path handles Not{child=null} nested inside Or", "[row_filter][expression][bitset]"
-)
+TEST_CASE("The bitset path handles a NOT without a child inside an OR", "[row_filter]")
 {
     const LogTable table = BuildEnumTable("category", {"a", "b", "c"}, 100);
 
-    // Direct-construct a `Not` with a null child. The compile
-    // factory always seeds `child`, so this shape only reaches the
-    // bitset path via hand-built or test-only trees; we still
-    // want the two evaluators to agree on the "match-all" verdict.
+    // Built by hand, because the compiler always gives a NOT a child.
     CompiledFilterExpression bareNullNot;
     bareNullNot.node = CompiledFilterExpression::Not{};
 
@@ -1073,26 +972,17 @@ TEST_CASE(
     const CompiledFilterExpression expr = MakeCompiledOr(std::move(orChildren));
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
-    // Null-child `Not` decodes as match-all in the bitset path (same
-    // rule as the visit path in `EvaluateExpression`). OR with
-    // match-all is match-all.
+    // It matches every row, so the OR does too.
     CHECK(accepted.size() == table.RowCount());
 }
 
-TEST_CASE(
-    "FilterAcceptedRows: bitset path respects MaskTail on a non-64-aligned rowCount", "[row_filter][expression][bitset]"
-)
+TEST_CASE("The bitset path leaves no bit set past the last row", "[row_filter]")
 {
-    // 130 rows -> two full words (128 bits) plus 2 tail bits. If
-    // `MaskTail` under-masks (leaves the high tail bits of the last
-    // word set), `Count()` and `CollectInto` would report rows >=
-    // rowCount, which the `assert(row < mRowCount)` in `CollectInto`
-    // would trip.
+    // Two full words and two bits. A bit set past the last row would be counted as a row.
     const LogTable table = BuildEnumTable("category", {"a", "b"}, 130);
     REQUIRE(table.RowCount() == 130);
 
-    // `Or` of two leaves picks up hasOr, and the enum vocabulary
-    // {a,b} means the union covers every row.
+    // The two values cover every row.
     std::vector<CompiledFilterExpression> orChildren;
     orChildren.push_back(CompiledEnumLeaf(table, 0, {"a"}));
     orChildren.push_back(CompiledEnumLeaf(table, 0, {"b"}));
@@ -1100,23 +990,13 @@ TEST_CASE(
 
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
     CHECK(accepted.size() == 130);
-    // Sanity: no row index leaked past the table bound. A missing
-    // `MaskTail` on `FillTrue` would surface here (up to 62 spurious
-    // rows past the end on the last word).
+    // No index past the table.
     CHECK(accepted.back() == 129);
 }
 
-TEST_CASE(
-    "FilterAcceptedRows: empty table returns no rows without engaging either evaluator path", "[row_filter][expression]"
-)
+TEST_CASE("An empty table gives no rows", "[row_filter]")
 {
-    // Zero-row short-circuit at `row_filter.cpp:832-834`: neither
-    // the visit nor the bitset path can produce a row, so the
-    // caller returns an empty vector immediately. Not a bitset-
-    // path test per se, but it's the sibling degenerate case that
-    // pins the top-level early-out.
-    // `BuildEnumTable` with 0 rows still sets up the columns and
-    // dictionary; the table has zero data rows.
+    // A table without rows returns before either path runs.
     const LogTable table = BuildEnumTable("category", {"a", "b"}, 0);
     REQUIRE(table.RowCount() == 0);
 

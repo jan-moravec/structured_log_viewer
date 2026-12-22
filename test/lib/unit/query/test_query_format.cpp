@@ -19,13 +19,13 @@ using namespace loglib;
 namespace
 {
 
-/** @brief Parses a query with UTC as the zone for timestamps without an offset. Zone tests pass their own. */
+/** Parses a query with UTC as the zone for timestamps without an offset. */
 std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view input)
 {
-    return loglib::ParseQuery(input, TimeZoneContext{});
+    return ParseQuery(input, TimeZoneContext{});
 }
 
-/// Convenience: parse or `FAIL_CHECK` and return a default value.
+/** The parsed query. A query that does not parse fails the case and gives the default expression. */
 FilterExpression ParseOrFail(std::string_view input)
 {
     auto parsed = ParseQuery(input);
@@ -39,7 +39,7 @@ FilterExpression ParseOrFail(std::string_view input)
 
 } // namespace
 
-TEST_CASE("FormatExpression: round-trips simple leaves", "[query_format][pretty]")
+TEST_CASE("Formatted simple leaves parse back to the same filter", "[query_format]")
 {
     struct Case
     {
@@ -64,14 +64,12 @@ TEST_CASE("FormatExpression: round-trips simple leaves", "[query_format][pretty]
         const std::string formatted = FormatExpression(*parsed);
         auto reparsed = ParseQuery(formatted);
         REQUIRE(reparsed.has_value());
-        // The AST must equal the original AST, not the string --
-        // the pretty printer is free to normalise whitespace and
-        // choose canonical spellings.
+        // The trees are compared, not the texts, because the formatter may spell a query differently.
         CHECK(*parsed == *reparsed);
     }
 }
 
-TEST_CASE("FormatExpression: round-trips composite trees", "[query_format][pretty]")
+TEST_CASE("Formatted composite trees parse back to the same filter", "[query_format]")
 {
     const std::string query = "service:auth AND (level in [Warn, Error] OR NOT path:health)";
     const auto parsed = ParseQuery(query);
@@ -82,7 +80,7 @@ TEST_CASE("FormatExpression: round-trips composite trees", "[query_format][prett
     CHECK(*parsed == *reparsed);
 }
 
-TEST_CASE("FormatExpression: round-trips exclusive bounds next to zero", "[query_format][pretty]")
+TEST_CASE("Exclusive bounds next to zero survive formatting", "[query_format]")
 {
     // An exclusive bound is written as the next double, which for zero is the smallest subnormal number.
     for (const std::string query : {"latency>0", "latency<0", "latency<2.5", "latency>-1"})
@@ -98,7 +96,7 @@ TEST_CASE("FormatExpression: round-trips exclusive bounds next to zero", "[query
     }
 }
 
-TEST_CASE("FormatExpression: keeps a group inside a group of the same kind", "[query_format][pretty]")
+TEST_CASE("A group inside a group of the same kind keeps its parentheses", "[query_format]")
 {
     for (const std::string query : {"a:1 AND (b:2 AND c:3)", "a:1 OR (b:2 OR c:3)", "(a:1 AND b:2) AND c:3"})
     {
@@ -113,23 +111,18 @@ TEST_CASE("FormatExpression: keeps a group inside a group of the same kind", "[q
     }
 }
 
-TEST_CASE("FormatExpression: numeric range renders as an IN range", "[query_format][pretty]")
+TEST_CASE("A numeric range is formatted as an IN range", "[query_format]")
 {
     const auto parsed = ParseOrFail("latency in [10..100]");
     const std::string out = FormatExpression(parsed);
-    // `FormatExpression` canonicalises the keyword to uppercase; the
-    // lowercase input still parses (grammar is case-insensitive) but
-    // the round-trip output must carry the canonical form.
+    // Lowercase keywords parse, and the formatter writes them in uppercase.
     CHECK(out.contains("IN ["));
     CHECK(out.contains(".."));
 }
 
-// Regression: a Boolean multi-value leaf must round-trip through
-// `FormatExpression` -> `ParseQuery` back to the same AST. The wire
-// form is `col in [true, false]`; before the parser fix it came
-// back as `Enumeration`, so the ASTs no longer compared equal and
-// the compiled predicate matched zero rows.
-TEST_CASE("FormatExpression: boolean multi-value round-trips through the parser", "[query_format][pretty]")
+/** A list of both boolean values has to parse back as a boolean condition. As an enumeration it would match no row of a
+ * boolean column. */
+TEST_CASE("A boolean list survives formatting and parsing", "[query_format]")
 {
     FilterExpression source;
     const FilterCondition rule{.columnKeys = {"succeeded"}, .test = BooleanCondition{}};
@@ -141,26 +134,17 @@ TEST_CASE("FormatExpression: boolean multi-value round-trips through the parser"
     CHECK(source == *reparsed);
 }
 
-// Regression: `FormatTimestampMicros` used C++ truncation on the
-// second/fraction split, so a negative sub-second value (e.g.
-// `-500'000` = 500ms before epoch) rendered on the wrong side of
-// the epoch. The correct pretty-print borrows one whole second and
-// reflects the fraction, so `-500'000` -> `1969-12-31T23:59:59...`.
-TEST_CASE(
-    "FormatExpression: sub-second negative timestamp borrows a whole second", "[query_format][pretty][regression]"
-)
+/** A time just before the epoch has a negative fraction of a second. The formatter has to borrow a whole second rather
+ * than truncate toward zero. */
+TEST_CASE("A negative time below one second is formatted in the second before the epoch", "[query_format]")
 {
-    // Build a Time leaf directly against a known negative
-    // begin-bound so we can eyeball the pretty-print output. The
-    // parser round-trips ISO strings back to microseconds, so the
-    // AST equality below is the load-bearing invariant.
+    // The leaf is built by hand, with a begin just below zero.
     FilterExpression source;
     const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{.begin = -500'000, .end = {}}};
     source.node = FilterExpression::Leaf{rule};
 
     const std::string formatted = FormatExpression(source);
-    // Expect the borrowed second (23:59:59.500000Z) in the output;
-    // the previous buggy path emitted the epoch itself.
+    // Half a second before the epoch is in the last second of 1969.
     CHECK(formatted.contains("1969-12-31T23:59:59.500000Z"));
     CHECK_FALSE(formatted.contains("1970-01-01T00:00:00.500000Z"));
 
@@ -169,13 +153,9 @@ TEST_CASE(
     CHECK(source == *reparsed);
 }
 
-// Regression: the top-level match-all tree (`And{}`) must render
-// as the empty string so it round-trips through `ParseQuery`.
-// Before the fix, `FormatExpression(FilterExpression{})` emitted
-// `*` -- which is not in the grammar and reparses to a
-// `unexpected character '*'` error, silently breaking the
-// header's advertised round-trip guarantee.
-TEST_CASE("FormatExpression: match-all round-trips as empty string", "[query_format][pretty][regression]")
+/** The filter that matches everything has no syntax of its own, so it is written as an empty string, which parses back
+ * to it. */
+TEST_CASE("The filter that matches everything is formatted as an empty string", "[query_format]")
 {
     const FilterExpression matchAll{};
     REQUIRE(AcceptsEverything(matchAll));
@@ -188,25 +168,16 @@ TEST_CASE("FormatExpression: match-all round-trips as empty string", "[query_for
     CHECK(AcceptsEverything(*reparsed));
 }
 
-// Regression: `FormatTimestampMicros` used to delegate to
-// `gmtime_s` / `gmtime_r`. MSVC's `gmtime_s` returns `EINVAL` for
-// every `time_t` below `-43200`, so *any* bound more than twelve
-// hours before the epoch hit the `epoch_micros:<n>` fallback -- and
-// that marker is not part of the grammar, so the round-trip through
-// the Advanced editor turned into a parse error. The formatter now
-// does the civil-date arithmetic itself, exactly inverting
-// `ParseIsoTimestamp`.
-TEST_CASE("FormatExpression: pre-epoch timestamps round-trip", "[query_format][pretty][regression]")
+/** The C time functions of some platforms refuse times long before the epoch. The formatter does the calendar
+ * arithmetic itself, the inverse of what the parser does. */
+TEST_CASE("Times before the epoch survive formatting and parsing", "[query_format]")
 {
     struct Case
     {
         std::int64_t micros;
         std::string_view expectedIso;
     };
-    // `-43'200'000'001` is one microsecond past the point where
-    // `gmtime_s` starts failing; the rest walk further back through a
-    // leap day and a century boundary (1900 is *not* a leap year, so
-    // a formatter that got the rule wrong lands on the wrong day).
+    // Times further and further before the epoch, over a leap day and over 1900, which is not a leap year.
     const std::array<Case, 5> cases{
         Case{.micros = -43'200'000'001, .expectedIso = "1969-12-31T11:59:59.999999Z"},
         Case{.micros = -86'400'000'000, .expectedIso = "1969-12-31T00:00:00.000000Z"},
@@ -226,28 +197,20 @@ TEST_CASE("FormatExpression: pre-epoch timestamps round-trip", "[query_format][p
         CHECK(formatted.contains(c.expectedIso));
         CHECK_FALSE(formatted.contains("epoch_micros"));
 
-        // The load-bearing invariant: the printed form re-parses to
-        // the identical tree.
+        // The printed form parses back to the same tree.
         const auto reparsed = ParseQuery(formatted);
         REQUIRE(reparsed.has_value());
         CHECK(source == *reparsed);
     }
 }
 
-// `MirrorSessionStateToConfiguration` wraps Advanced-only subtrees
-// (bare `Or` / `Not` roots produced by the Advanced editor) in a
-// top-level `And` so the "top-level Leaf children are already in
-// `mSimpleLeaves`" invariant holds. `FormatExpression` used to
-// print that wrapper faithfully, so `a OR b` came back through the
-// editor as `(a OR b)` -- the parens were harmless but visibly
-// jittered on every accept/reopen cycle. Peeling a single-child
-// `And` at the root removes the noise.
-TEST_CASE("FormatExpression: peels a single-child And wrapper at the root", "[query_format][pretty][regression]")
+/** The application wraps a tree with an OR or a NOT at its root in an AND. Formatting that wrapper would add
+ * parentheses that grow on every save. */
+TEST_CASE("An AND with one child is not put in parentheses at the root", "[query_format]")
 {
     SECTION("And([Or([...])]) renders without redundant parens")
     {
-        // Build the tree by hand so the wrapping is unambiguous
-        // (the parser doesn't produce this shape directly).
+        // The wrapper is built by hand, because the parser does not give this shape.
         FilterExpression inner = ParseOrFail("service:auth OR level:error");
         std::vector<FilterExpression> children;
         children.push_back(std::move(inner));
@@ -261,8 +224,7 @@ TEST_CASE("FormatExpression: peels a single-child And wrapper at the root", "[qu
     }
     SECTION("Semantic round-trip preserved")
     {
-        // The AST equality check is the load-bearing invariant --
-        // unwrapping is a display concern, not a semantics change.
+        // Leaving out the parentheses changes the text only.
         const auto original = ParseOrFail("service:auth OR level:error");
         std::vector<FilterExpression> children;
         children.push_back(original);
@@ -271,8 +233,7 @@ TEST_CASE("FormatExpression: peels a single-child And wrapper at the root", "[qu
         const std::string formatted = FormatExpression(wrapped);
         const auto reparsed = ParseQuery(formatted);
         REQUIRE(reparsed.has_value());
-        // Reparse yields the bare `Or` (matching what we'd get for
-        // the naked query `a OR b`), which equals `original`.
+        // Parsing gives the OR without the wrapper, as the query a OR b does.
         CHECK(*reparsed == original);
     }
     SECTION("Multi-child And still uses `AND` separators")
@@ -283,23 +244,12 @@ TEST_CASE("FormatExpression: peels a single-child And wrapper at the root", "[qu
     }
 }
 
-// Regression: `FormatTimestampMicros` did not check the return of
-// `gmtime_s` / `strftime`. Windows `gmtime_s` returns `EINVAL` for
-// times outside `[0000, 9999]` and leaves the `std::tm` zeroed,
-// which `strftime` then rendered as `0000-00-00T00:00:00` -- a
-// silently wrong roundtrip. The guarded path falls back to an
-// `epoch_micros:<n>` marker instead.
-TEST_CASE(
-    "FormatExpression: extreme timestamp does not silently render as the epoch", "[query_format][pretty][regression]"
-)
+/** A time outside the years 0 to 9999 has no ISO 8601 form. It is written as a marker with its microseconds, not as a
+ * wrong date. */
+TEST_CASE("A time far out of range is not formatted as the epoch", "[query_format]")
 {
     FilterExpression source;
-    // Well past year 9999 -- Windows `gmtime_s` returns EINVAL for
-    // this. POSIX `gmtime_r` clamps or fails depending on libc;
-    // either way we want the guarded fallback to fire rather than
-    // rendering as the epoch or 0000-00-00. `int64_t::max() / 2`
-    // in microseconds sits ~146'000 years past the epoch, well
-    // outside anything `gmtime` accepts.
+    // About 146 thousand years after the epoch.
     const FilterCondition rule{
         .columnKeys = {"ts"},
         .test = TimeCondition{.begin = std::numeric_limits<std::int64_t>::max() / 2, .end = {}},
@@ -312,12 +262,11 @@ TEST_CASE(
     CHECK_FALSE(formatted.contains("0000-00-00T00:00:00"));
 }
 
-// -- Pretty-print variants --------------------------------------------------
+/** One section for each match kind, so that two kinds swapped in the formatter show up. */
 
-TEST_CASE("FormatExpression: string match kinds round-trip", "[query_format][pretty]")
+TEST_CASE("Every string match kind survives formatting and parsing", "[query_format]")
 {
-    // One SECTION per `TextMatch` arm of `AppendLeaf` so a
-    // dispatch swap fails visibly.
+    // Each kind has its own operator.
     SECTION("Contains")
     {
         const auto parsed = ParseOrFail("msg:hello");
@@ -344,9 +293,7 @@ TEST_CASE("FormatExpression: string match kinds round-trip", "[query_format][pre
     }
     SECTION("Regex with `/` escape")
     {
-        // Body contains a `/` so the emitter must escape it as `\\/`;
-        // the round-trip through `NextRegex`'s escape decoder puts
-        // the `/` back on the way in.
+        // The pattern holds a slash, so the formatter has to escape it and the lexer takes the escape away again.
         const auto parsed = ParseOrFail("path ~ /etc\\/pass/");
         const std::string formatted = FormatExpression(parsed);
         CHECK(formatted.contains("\\/"));
@@ -356,7 +303,7 @@ TEST_CASE("FormatExpression: string match kinds round-trip", "[query_format][pre
     }
 }
 
-TEST_CASE("FormatExpression: numeric leaf shapes", "[query_format][pretty]")
+TEST_CASE("Numeric leaves are formatted by the bounds they have", "[query_format]")
 {
     SECTION("equality -> `=N`")
     {
@@ -378,10 +325,7 @@ TEST_CASE("FormatExpression: numeric leaf shapes", "[query_format][pretty]")
     }
     SECTION("no-bounds numeric leaf renders as ` IN []`")
     {
-        // Directly build a numeric leaf with neither bound set to
-        // exercise the fallthrough branch in `AppendLeaf`'s Number
-        // case (a shape the parser itself won't produce, but which the
-        // formatter still needs to handle for hand-edited configs).
+        // A numeric leaf without a bound cannot come from the parser, only from a hand-edited configuration.
         FilterExpression expr;
         const FilterCondition rule{.columnKeys = {"latency"}, .test = NumberCondition{}};
         expr.node = FilterExpression::Leaf{rule};
@@ -390,7 +334,7 @@ TEST_CASE("FormatExpression: numeric leaf shapes", "[query_format][pretty]")
     }
 }
 
-TEST_CASE("FormatExpression: time leaf shapes", "[query_format][pretty]")
+TEST_CASE("Time leaves are formatted by the bounds they have", "[query_format]")
 {
     SECTION("one-sided lower bound")
     {
@@ -415,7 +359,7 @@ TEST_CASE("FormatExpression: time leaf shapes", "[query_format][pretty]")
     }
 }
 
-TEST_CASE("FormatExpression: boolean leaf shapes", "[query_format][pretty]")
+TEST_CASE("Boolean leaves are formatted by the values they select", "[query_format]")
 {
     SECTION("=true and =false round-trip through the same leaf")
     {
@@ -431,10 +375,8 @@ TEST_CASE("FormatExpression: boolean leaf shapes", "[query_format][pretty]")
     }
     SECTION("boolean leaf with no bool value renders as ` IN []`")
     {
-        // `AppendLeaf` collapses to `IN []` when neither `true` nor
-        // `false` is selected; a shape the parser rejects (empty list)
-        // but that shows up in hand-edited or partially-materialised
-        // configs.
+        // Neither value selected gives an empty list, which the parser refuses but a hand-edited configuration can
+        // hold.
         FilterExpression expr;
         const FilterCondition rule{
             .columnKeys = {"succeeded"},
@@ -446,7 +388,7 @@ TEST_CASE("FormatExpression: boolean leaf shapes", "[query_format][pretty]")
     }
 }
 
-TEST_CASE("FormatExpression: enumeration leaf renders as an IN list", "[query_format][pretty]")
+TEST_CASE("An enumeration leaf is formatted as an IN list", "[query_format]")
 {
     const auto parsed = ParseOrFail("level in [Info, Warn, Error]");
     const std::string formatted = FormatExpression(parsed);
@@ -459,17 +401,13 @@ TEST_CASE("FormatExpression: enumeration leaf renders as an IN list", "[query_fo
     CHECK(*reparsed == parsed);
 }
 
-TEST_CASE("FormatExpression: `Or` inside `And` is parenthesised", "[query_format][pretty]")
+TEST_CASE("An OR inside an AND is put in parentheses", "[query_format]")
 {
-    // `AppendOr` adds parens whenever `parent > Precedence::Or`, which
-    // fires when an `Or` node is a child of an `And`. Parse a query
-    // that produces exactly that shape and check the output preserves
-    // the grouping.
+    // OR binds less tightly than AND, so an OR under an AND needs its parentheses.
     const auto parsed = ParseOrFail("service:auth AND (level:error OR level:warn)");
     const std::string formatted = FormatExpression(parsed);
     CAPTURE(formatted);
-    // The parenthesised `Or` group must survive round-trip; naked
-    // spelling would flip precedence.
+    // Without them the query would mean something else.
     CHECK(formatted.contains("("));
     CHECK(formatted.contains(")"));
     const auto reparsed = ParseQuery(formatted);
@@ -477,13 +415,9 @@ TEST_CASE("FormatExpression: `Or` inside `And` is parenthesised", "[query_format
     CHECK(*reparsed == parsed);
 }
 
-TEST_CASE("FormatExpression: `And` under `Not` is parenthesised", "[query_format][pretty]")
+TEST_CASE("An AND under a NOT is put in parentheses", "[query_format]")
 {
-    // `AppendAnd` adds parens whenever `parent > Precedence::And`.
-    // `Or` is below `And` so `Or`-parent doesn't need parens (natural
-    // precedence carries the grouping); `Not` sits *above* `And`, so
-    // an `And` under a `Not` must be parenthesised or the negation
-    // would swallow only the first conjunct.
+    // NOT binds more tightly than AND, so an AND under a NOT needs parentheses or only its first part would be negated.
     const auto parsed = ParseOrFail("NOT (service:auth AND level:error)");
     const std::string formatted = FormatExpression(parsed);
     CAPTURE(formatted);
@@ -494,19 +428,13 @@ TEST_CASE("FormatExpression: `And` under `Not` is parenthesised", "[query_format
     CHECK(*reparsed == parsed);
 }
 
-TEST_CASE("FormatExpression: nested empty `Or` renders as `()`", "[query_format][pretty]")
+TEST_CASE("A nested empty OR is formatted as ()", "[query_format]")
 {
-    // Empty `Or` isn't in the grammar as a source, but
-    // `MirrorSessionStateToConfiguration` can produce transient shapes
-    // where it appears nested inside an `And`. The debug placeholder
-    // `()` is what `AppendOr` emits for the empty-children branch.
+    // An empty OR cannot be written in the grammar, but the application can put one inside an AND.
     FilterExpression expr;
     std::vector<FilterExpression> children;
     children.emplace_back(); // default = empty And, will render as "*"
-    // Replace first with an empty Or so `AppendOr` fires the empty
-    // branch; wrap in an outer And so the Or isn't the root
-    // (root empty-Or would take the `AcceptsEverything` early exit? No --
-    // `AcceptsEverything` only matches empty `And`).
+    // The empty OR is inside an AND, so that it is not at the root.
     FilterExpression innerOr;
     innerOr.node = FilterExpression::Or{};
     std::vector<FilterExpression> outerChildren;
@@ -518,11 +446,9 @@ TEST_CASE("FormatExpression: nested empty `Or` renders as `()`", "[query_format]
     CHECK(formatted.contains("()"));
 }
 
-TEST_CASE("FormatExpression: `Not` with null child renders as `NOT ()`", "[query_format][pretty]")
+TEST_CASE("A NOT without a child is formatted as NOT ()", "[query_format]")
 {
-    // `Not` default-constructs with `child == nullptr`; the parser
-    // never produces this shape (the `MakeNot` factory always seeds
-    // `child`), but hand-edited configs can.
+    // The parser always gives a NOT a child, but a hand-edited configuration may not.
     FilterExpression expr;
     expr.node = FilterExpression::Not{};
     const std::string formatted = FormatExpression(expr);
