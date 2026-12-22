@@ -1,8 +1,7 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
-#include <loglib_test/rows.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -282,7 +281,7 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
     const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -322,9 +321,9 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
     RowBatch batch;
     batch.firstLineNumber = 1;
     // Row 1 has no field -> monostate -> takes the fallback branch.
-    batch.lines.push_back(test_common::MakeLine({{"level", std::string("info")}}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({{"level", std::string("warn")}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("info")}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("warn")}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
 
@@ -366,14 +365,14 @@ TEST_CASE("CompareEnum: non-DictRef slots all sort tail-equal under a rank table
     RowBatch batch;
     batch.firstLineNumber = 1;
     // Row 0: dict-resolved "info".
-    batch.lines.push_back(test_common::MakeLine({{"category", std::string("info")}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"category", std::string("info")}}, keys, *sourcePtr));
     // Row 1: dict-resolved "warn".
-    batch.lines.push_back(test_common::MakeLine({{"category", std::string("warn")}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"category", std::string("warn")}}, keys, *sourcePtr));
     // Row 2: monostate (no field) -> non-DictRef.
-    batch.lines.push_back(test_common::MakeLine({}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({}, keys, *sourcePtr));
     // Row 3: wrong-type slot (int instead of string) -> encode pass
     // refuses to dict-encode it, leaving the slot as Int64 -> non-DictRef.
-    batch.lines.push_back(test_common::MakeLine({{"category", LogValue(int64_t{42})}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"category", LogValue(int64_t{42})}}, keys, *sourcePtr));
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
 
@@ -444,7 +443,7 @@ TEST_CASE("CompareRows on enum column without rank falls back to string compare"
     const std::vector<std::string> rowValues = {"warn", "info", "error"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -532,7 +531,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"WARN", "INFO", "ERROR", "FATAL", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -579,7 +578,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"info", "warn", "error", "fatal", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));

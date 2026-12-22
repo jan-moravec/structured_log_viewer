@@ -4,21 +4,20 @@ cmake_minimum_required(VERSION 3.28)
 add_library(
     loglib_test_support
     STATIC
-    "support/src/common.cpp"
     "support/src/filters.cpp"
     "support/src/parse_only.cpp"
     "support/src/row_memory.cpp"
-    "support/src/rows.cpp"
     "support/src/sinks.cpp"
-    "support/src/table_from_data.cpp"
+    "support/src/sources.cpp"
+    "support/src/tables.cpp"
+    "support/src/time_zones.cpp"
 )
 
 target_include_directories(loglib_test_support PUBLIC support/include)
 
-# loglib and test_common are PUBLIC because the helper headers include them. fmt is PRIVATE: only parse_only.cpp uses it.
-# Catch2, TBB and the log generator CLI are not linked here, so the benchmarks do not carry them; each executable below
-# links what its own sources use.
-target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE fmt::fmt project_warnings)
+# loglib and test_common are PUBLIC because the helper headers include them. Catch2, TBB and the log generator CLI are
+# not linked here, so the benchmarks do not carry them; each executable below links what its own sources use.
+target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE project_warnings)
 
 # Unit tests, listed by the folder of the library module they test. The benchmarks are a separate executable,
 # `loglib_benchmarks`, defined below.
@@ -187,12 +186,6 @@ target_compile_definitions(
         "LOGLIB_TEST_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/test/lib/data/golden\""
         "LOGLIB_TEST_FUZZ_CORPUS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/corpus\""
         "LOGLIB_TEST_FUZZ_REGRESSIONS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/regressions\""
-)
-
-# The configuration files the round-trip test loads. They are also the seed corpus of the configuration fuzz target.
-target_compile_definitions(
-    tests
-    PRIVATE "LOGLIB_TEST_CONFIGURATION_FIXTURES=\"${PROJECT_SOURCE_DIR}/test/fuzz/corpus/log_configuration\""
 )
 
 # Benchmarks: a separate executable on Google Benchmark, so changing one does not relink the unit tests and two builds

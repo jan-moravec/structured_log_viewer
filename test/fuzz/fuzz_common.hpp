@@ -9,7 +9,7 @@
  */
 #pragma once
 
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/log_line_debug.hpp>
 
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/key_index.hpp"
@@ -55,7 +55,7 @@ public:
     {
         for (const LogLine &line : batch.lines)
         {
-            for (const auto &[key, value] : test_common::IndexedValues(line))
+            for (const auto &[key, value] : loglib_test::IndexedValues(line))
             {
                 mChecksum += key;
                 if (const auto *view = std::get_if<std::string_view>(&value))
@@ -67,7 +67,7 @@ public:
                     Fold(*owned);
                 }
             }
-            for (const std::string &name : test_common::KeyNames(line, mKeys))
+            for (const std::string &name : loglib_test::KeyNames(line, mKeys))
             {
                 Fold(name);
             }

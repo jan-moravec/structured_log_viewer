@@ -1,5 +1,5 @@
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -16,7 +16,6 @@
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -239,7 +238,7 @@ loglib::LogTable BuildFixtureTable(std::vector<std::string> rawLines, std::size_
     }
     for (std::size_t i = 0; i < rowCount; ++i)
     {
-        test_common::Fields map;
+        loglib_test::Fields map;
         map.emplace_back("ts", loglib::TimeStamp{t0 + std::chrono::microseconds(static_cast<std::int64_t>(i * 1000))});
         const auto levelSlot = i % 3;
         const char *levelText = "error";
@@ -262,7 +261,7 @@ loglib::LogTable BuildFixtureTable(std::vector<std::string> rawLines, std::size_
             map.emplace_back("extra_b", std::string("b"));
             map.emplace_back("extra_a", std::string("a"));
         }
-        lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, i + 1));
+        lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, i + 1));
     }
 
     loglib::LogData data(std::move(stream), std::move(lines), std::move(keys));
@@ -527,9 +526,9 @@ TEST_CASE("exports: CSV formula-injection cells are quoted and prefixed", "[expo
     };
     for (std::size_t i = 0; i < payloads.size(); ++i)
     {
-        test_common::Fields map;
+        loglib_test::Fields map;
         map.emplace_back("message", payloads[i]);
-        lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, i + 1));
+        lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, i + 1));
     }
     loglib::LogData data(std::move(stream), std::move(lines), std::move(keys));
 
@@ -578,9 +577,9 @@ TEST_CASE("exports: JSON Lines keeps a trailing .0 on whole-valued doubles", "[e
     const std::array<double, 4> values = {0.0, 1.0, -3.0, 2.5};
     for (std::size_t i = 0; i < values.size(); ++i)
     {
-        test_common::Fields map;
+        loglib_test::Fields map;
         map.emplace_back("value", values[i]);
-        lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, i + 1));
+        lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, i + 1));
     }
     loglib::LogData data(std::move(stream), std::move(lines), std::move(keys));
 
@@ -683,12 +682,12 @@ TEST_CASE("exports: JSON Lines escapes strings and writes numbers as JSON requir
     std::vector<loglib::LogLine> lines;
     for (std::size_t i = 0; i < texts.size(); ++i)
     {
-        test_common::Fields map;
+        loglib_test::Fields map;
         map.emplace_back("a_text", texts[i]);
         map.emplace_back("b_signed", (i % 2 == 0) ? std::numeric_limits<std::int64_t>::min() : std::int64_t{-7});
         map.emplace_back("c_unsigned", std::numeric_limits<std::uint64_t>::max());
         map.emplace_back("d_flag", i % 2 == 0);
-        lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, i + 1));
+        lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, i + 1));
     }
     loglib::LogData data(std::move(stream), std::move(lines), std::move(keys));
 
@@ -738,9 +737,9 @@ TEST_CASE("exports: Markdown escapes pipes and collapses newlines", "[exports][r
 
     loglib::KeyIndex keys;
     std::vector<loglib::LogLine> lines;
-    test_common::Fields map;
+    loglib_test::Fields map;
     map.emplace_back("message", std::string("a | b\nnewline"));
-    lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, 1));
+    lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, 1));
     loglib::LogData data(std::move(stream), std::move(lines), std::move(keys));
 
     loglib::LogConfiguration config;
@@ -800,9 +799,9 @@ TEST_CASE("exports: RawLines skips unavailable source rows", "[exports][row_expo
     std::vector<loglib::LogLine> lines;
     for (std::size_t i = 0; i < 4; ++i)
     {
-        test_common::Fields map;
+        loglib_test::Fields map;
         map.emplace_back("message", std::string("payload ") + std::to_string(i));
-        lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, i + 1));
+        lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, i + 1));
     }
     loglib::LogData data(std::move(source), std::move(lines), std::move(keys));
 
@@ -913,7 +912,7 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
         REQUIRE(threw);
     }
     REQUIRE_FALSE(std::filesystem::exists(destination));
-    REQUIRE_FALSE(HasTempSiblings(destination));
+    REQUIRE_FALSE(test_common::HasTempSiblings(destination));
 }
 
 TEST_CASE(
@@ -1040,14 +1039,14 @@ TEST_CASE("exports: FileSink atomically renames the temp file on Finish", "[expo
 
     {
         loglib::FileSink sink(destination);
-        REQUIRE(HasTempSiblings(destination));
+        REQUIRE(test_common::HasTempSiblings(destination));
         REQUIRE_FALSE(std::filesystem::exists(destination));
         sink.Write(std::string_view("hello world\n"));
         sink.Finish();
         REQUIRE(sink.Finished());
     }
     REQUIRE(std::filesystem::exists(destination));
-    REQUIRE_FALSE(HasTempSiblings(destination));
+    REQUIRE_FALSE(test_common::HasTempSiblings(destination));
     REQUIRE(test_common::ReadFile(destination) == std::string("hello world\n"));
 }
 

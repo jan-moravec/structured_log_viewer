@@ -6,7 +6,7 @@
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 
 #include <test_common/temp_dir.hpp>
 

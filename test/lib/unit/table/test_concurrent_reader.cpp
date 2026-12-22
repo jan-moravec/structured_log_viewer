@@ -1,4 +1,5 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/producers.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/core/key_index.hpp>

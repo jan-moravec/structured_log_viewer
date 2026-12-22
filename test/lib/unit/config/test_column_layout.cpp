@@ -1,4 +1,3 @@
-#include <loglib_test/common.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -32,8 +31,6 @@
 #endif
 #include <windows.h>
 #endif
-
-using namespace loglib_test;
 
 using namespace loglib;
 using namespace loglib::internal;

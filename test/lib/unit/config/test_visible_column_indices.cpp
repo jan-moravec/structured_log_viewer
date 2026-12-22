@@ -1,6 +1,7 @@
 
 
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -14,8 +15,6 @@
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/table/log_table.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -77,11 +76,11 @@ loglib::LogTable BuildSparseTable()
     auto *sourcePtr = stream.get();
 
     loglib::KeyIndex keys;
-    test_common::Fields map;
+    loglib_test::Fields map;
     map.emplace_back("a", std::string("x"));
     map.emplace_back("c", std::string("z"));
     std::vector<loglib::LogLine> lines;
-    lines.push_back(test_common::MakeLine(map, keys, *sourcePtr, 1));
+    lines.push_back(loglib_test::MakeLine(map, keys, *sourcePtr, 1));
 
     loglib::LogData data(std::move(stream), std::move(lines), std::move(keys));
 

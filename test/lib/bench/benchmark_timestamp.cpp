@@ -8,7 +8,7 @@
 #include "benchmark_registry.hpp"
 #include <loglib_test/fixture_params.hpp>
 
-#include <loglib_test/common.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/time/internal/generic_timestamp_parsing.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>

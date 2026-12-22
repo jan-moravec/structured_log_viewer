@@ -1,6 +1,6 @@
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -20,7 +20,6 @@
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -58,7 +57,7 @@ RowBatch BuildRowBatch(
     batch.lines.reserve(lines.size());
     for (const auto &fields : lines)
     {
-        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
+        batch.lines.push_back(loglib_test::MakeLine(fields, keys, source));
     }
     const size_t currentKeyCount = keys.Size();
     if (currentKeyCount > prevKeyCount)
@@ -543,7 +542,7 @@ TEST_CASE(
     batch.firstLineNumber = 1;
     batch.newKeys = {"level", "severity"};
     batch.lines.push_back(
-        test_common::MakeLine({{"level", std::string("info")}, {"severity", std::string("warn")}}, keys, *sourcePtr)
+        loglib_test::MakeLine({{"level", std::string("info")}, {"severity", std::string("warn")}}, keys, *sourcePtr)
     );
     AppendFixtureBatch(table, std::move(batch));
 
@@ -586,10 +585,10 @@ TEST_CASE(
 
     KeyIndex keysA;
     std::vector<LogLine> linesA;
-    linesA.push_back(test_common::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
-    linesA.push_back(test_common::MakeLine({{"level", std::string("warn")}}, keysA, *sourceAPtr));
-    linesA.push_back(test_common::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
-    linesA.push_back(test_common::MakeLine({{"level", std::string("error")}}, keysA, *sourceAPtr));
+    linesA.push_back(loglib_test::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
+    linesA.push_back(loglib_test::MakeLine({{"level", std::string("warn")}}, keysA, *sourceAPtr));
+    linesA.push_back(loglib_test::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
+    linesA.push_back(loglib_test::MakeLine({{"level", std::string("error")}}, keysA, *sourceAPtr));
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
     loglib_test::AppendData(table, std::move(dataA));
@@ -713,7 +712,7 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(test_common::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -757,7 +756,7 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(test_common::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -840,7 +839,7 @@ TEST_CASE(
     batch.newKeys = {"tag"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(test_common::MakeLine({{"tag", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"tag", LogValue{value}}}, keys, *sourcePtr));
     }
     const auto appendResult9 = table.AppendBatch(std::move(batch));
 
@@ -882,7 +881,7 @@ TEST_CASE(
     for (size_t i = 0; i < 6; ++i)
     {
         batch1.lines.push_back(
-            test_common::MakeLine({{"unrelated", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
+            loglib_test::MakeLine({{"unrelated", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
         );
     }
     AppendFixtureBatch(table, std::move(batch1));
@@ -903,7 +902,7 @@ TEST_CASE(
     for (size_t i = 0; i < 4; ++i)
     {
         const char *value = (i % 2 == 0) ? "info" : "warn";
-        batch2.lines.push_back(test_common::MakeLine({{"feature", LogValue{std::string(value)}}}, keys, *sourcePtr));
+        batch2.lines.push_back(loglib_test::MakeLine({{"feature", LogValue{std::string(value)}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch2));
 
@@ -1080,11 +1079,11 @@ TEST_CASE(
     {
         if (i % 2 == 0)
         {
-            batch.lines.push_back(test_common::MakeLine({{"value", LogValue{int64_t{17}}}}, keys, *sourcePtr));
+            batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{int64_t{17}}}}, keys, *sourcePtr));
         }
         else
         {
-            batch.lines.push_back(test_common::MakeLine({{"value", LogValue{2.5}}}, keys, *sourcePtr));
+            batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{2.5}}}, keys, *sourcePtr));
         }
     }
     AppendFixtureBatch(table, std::move(batch));
@@ -1112,7 +1111,7 @@ TEST_CASE(
     batch.newKeys = {"flag"};
     for (size_t i = 0; i < 8; ++i)
     {
-        batch.lines.push_back(test_common::MakeLine({{"flag", LogValue{i % 2 == 0}}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"flag", LogValue{i % 2 == 0}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1141,12 +1140,12 @@ TEST_CASE(
     {
         if (i % 2 == 0)
         {
-            batch.lines.push_back(test_common::MakeLine({{"flag", LogValue{i % 4 == 0}}}, keys, *sourcePtr));
+            batch.lines.push_back(loglib_test::MakeLine({{"flag", LogValue{i % 4 == 0}}}, keys, *sourcePtr));
         }
         else
         {
             batch.lines.push_back(
-                test_common::MakeLine({{"flag", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
+                loglib_test::MakeLine({{"flag", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
             );
         }
     }
@@ -1191,7 +1190,7 @@ TEST_CASE(
     lines.reserve(600);
     for (size_t i = 0; i < 600; ++i)
     {
-        lines.push_back(test_common::MakeLine({{"id", std::string("id-" + std::to_string(i))}}, keys, *sourcePtr));
+        lines.push_back(loglib_test::MakeLine({{"id", std::string("id-" + std::to_string(i))}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
@@ -1214,7 +1213,7 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"a1", "a2", "a3"})
     {
-        lines.push_back(test_common::MakeLine({{"id", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(loglib_test::MakeLine({{"id", std::string(value)}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
@@ -1237,7 +1236,7 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"info", "warn", "error"})
     {
-        lines.push_back(test_common::MakeLine({{"level", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(loglib_test::MakeLine({{"level", std::string(value)}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
@@ -1258,10 +1257,10 @@ TEST_CASE(
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    lines.push_back(test_common::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
-    lines.push_back(test_common::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
-    lines.push_back(test_common::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
-    lines.push_back(test_common::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
+    lines.push_back(loglib_test::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(loglib_test::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
+    lines.push_back(loglib_test::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(loglib_test::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
     loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
@@ -1291,7 +1290,7 @@ TEST_CASE(
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    lines.push_back(test_common::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(loglib_test::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
     const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
@@ -1314,7 +1313,7 @@ TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encod
     for (size_t i = 0; i < 100; ++i)
     {
         lines.push_back(
-            test_common::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
+            loglib_test::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
         );
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
@@ -1350,7 +1349,7 @@ TEST_CASE(
         // Mostly over the 64-byte cap; one short value keeps the
         // candidate scan flipping to `Enumeration` after a few rows.
         const std::string value = (i == 1) ? "short" : longValue;
-        batch.lines.push_back(test_common::MakeLine({{"message", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"message", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1389,7 +1388,7 @@ TEST_CASE(
     for (size_t i = 0; i < 30; ++i)
     {
         batch.lines.push_back(
-            test_common::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
+            loglib_test::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
         );
     }
     AppendFixtureBatch(table, std::move(batch));
@@ -1438,7 +1437,7 @@ TEST_CASE(
     // must not demote a user-pinned one.
     for (size_t i = 0; i < 30; ++i)
     {
-        batch.lines.push_back(test_common::MakeLine({{"tag", LogValue{longValue}}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"tag", LogValue{longValue}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 

@@ -6,8 +6,9 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include <loglib_test/common.hpp>
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>

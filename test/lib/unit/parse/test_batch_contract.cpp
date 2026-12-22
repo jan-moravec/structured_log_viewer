@@ -1,6 +1,8 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 #include <loglib_test/parse_only.hpp>
-#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/producers.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/log_configuration.hpp>

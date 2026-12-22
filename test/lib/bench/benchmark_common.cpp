@@ -6,9 +6,10 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/input/file_loading.hpp>
-#include <loglib_test/common.hpp>
 #include <loglib_test/row_memory.hpp>
-#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <benchmark/benchmark.h>
 

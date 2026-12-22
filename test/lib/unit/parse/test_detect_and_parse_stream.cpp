@@ -1,4 +1,4 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
 
 #include <loglib/config/log_configuration.hpp>

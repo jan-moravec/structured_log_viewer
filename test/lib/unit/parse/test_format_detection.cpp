@@ -1,5 +1,7 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/parse/format_detection.hpp>
@@ -7,7 +9,6 @@
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -238,7 +239,7 @@ TEST_CASE("ParseFile parses each format with its own decoder", "[format_detectio
         const loglib_test::ParseResult result = loglib_test::ParseSource(c.format, MemorySource(c.text));
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        const loglib::LogValue b = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b");
+        const loglib::LogValue b = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "b");
         CHECK(loglib::AsStringView(b) == std::string_view{"x"});
     }
 }

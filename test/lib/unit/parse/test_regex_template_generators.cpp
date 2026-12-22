@@ -16,7 +16,9 @@
 
 #include <loglib_test/parse_only.hpp>
 
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_value.hpp>
@@ -25,7 +27,6 @@
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
-#include <test_common/log_line_debug.hpp>
 #include <test_common/log_record.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -130,11 +131,11 @@ TEST_CASE(
     size_t withModule = 0;
     for (const LogLine &line : result.data.Lines())
     {
-        const LogValue level = test_common::ValueByName(line, result.data.Keys(), "level");
+        const LogValue level = loglib_test::ValueByName(line, result.data.Keys(), "level");
         const auto levelView = AsStringView(level);
         REQUIRE(levelView.has_value());
         CHECK_FALSE(levelView->contains(':'));
-        if (std::holds_alternative<std::string_view>(test_common::ValueByName(line, result.data.Keys(), "module")))
+        if (std::holds_alternative<std::string_view>(loglib_test::ValueByName(line, result.data.Keys(), "module")))
         {
             ++withModule;
         }

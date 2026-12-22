@@ -1,4 +1,5 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 
 #include <loglib_test/parse_only.hpp>
 
@@ -16,7 +17,6 @@
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -86,7 +86,7 @@ public:
     /// Return whether any staging sibling remains.
     [[nodiscard]] bool HasStagingFiles() const
     {
-        return HasTempSiblings(mPath);
+        return test_common::HasTempSiblings(mPath);
     }
 
 private:
@@ -222,13 +222,13 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
     REQUIRE(restored.errors.empty());
     REQUIRE(restored.data.Lines().size() == 1);
     const loglib::LogLine &row = restored.data.Lines().front();
-    CHECK(std::get<std::int64_t>(test_common::ValueByName(row, restored.data.Keys(), "signed")) == -7);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row, restored.data.Keys(), "unsigned")) == UINT64_MAX);
-    CHECK(std::get<double>(test_common::ValueByName(row, restored.data.Keys(), "whole")) == Catch::Approx(2.0));
-    CHECK(std::get<double>(test_common::ValueByName(row, restored.data.Keys(), "fraction")) == Catch::Approx(2.5));
-    CHECK(std::get<bool>(test_common::ValueByName(row, restored.data.Keys(), "ok")));
+    CHECK(std::get<std::int64_t>(loglib_test::ValueByName(row, restored.data.Keys(), "signed")) == -7);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row, restored.data.Keys(), "unsigned")) == UINT64_MAX);
+    CHECK(std::get<double>(loglib_test::ValueByName(row, restored.data.Keys(), "whole")) == Catch::Approx(2.0));
+    CHECK(std::get<double>(loglib_test::ValueByName(row, restored.data.Keys(), "fraction")) == Catch::Approx(2.5));
+    CHECK(std::get<bool>(loglib_test::ValueByName(row, restored.data.Keys(), "ok")));
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(row, restored.data.Keys(), "msg")) ==
+        loglib::AsStringView(loglib_test::ValueByName(row, restored.data.Keys(), "msg")) ==
         "quote: \" slash: \\ newline:\n"
     );
 }
@@ -692,9 +692,9 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bu
     // Confirm the source table contains typed timestamps.
     REQUIRE(table.Data().Lines().size() == 2);
     const loglib::TimeStamp originalRow0 =
-        std::get<loglib::TimeStamp>(test_common::ValueByName(table.Data().Lines()[0], table.Data().Keys(), "ts"));
+        std::get<loglib::TimeStamp>(loglib_test::ValueByName(table.Data().Lines()[0], table.Data().Keys(), "ts"));
     const loglib::TimeStamp originalRow1 =
-        std::get<loglib::TimeStamp>(test_common::ValueByName(table.Data().Lines()[1], table.Data().Keys(), "ts"));
+        std::get<loglib::TimeStamp>(loglib_test::ValueByName(table.Data().Lines()[1], table.Data().Keys(), "ts"));
 
     loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path());
 
@@ -707,12 +707,12 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bu
     REQUIRE(reloaded.Data().Lines().size() == 2);
     CHECK(
         std::get<loglib::TimeStamp>(
-            test_common::ValueByName(reloaded.Data().Lines()[0], reloaded.Data().Keys(), "ts")
+            loglib_test::ValueByName(reloaded.Data().Lines()[0], reloaded.Data().Keys(), "ts")
         ) == originalRow0
     );
     CHECK(
         std::get<loglib::TimeStamp>(
-            test_common::ValueByName(reloaded.Data().Lines()[1], reloaded.Data().Keys(), "ts")
+            loglib_test::ValueByName(reloaded.Data().Lines()[1], reloaded.Data().Keys(), "ts")
         ) == originalRow1
     );
 }

@@ -6,7 +6,6 @@
 #include <loglib/input/udp_server_producer.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib_test/common.hpp>
 
 #include <test_common/network_log_client.hpp>
 #include <test_common/temp_dir.hpp>
@@ -31,7 +30,6 @@
 #include <vector>
 
 using namespace loglib;
-using namespace loglib_test;
 
 namespace
 {

@@ -1,7 +1,12 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
+#include <loglib_test/time_zones.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -21,8 +26,6 @@
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
 #include <loglib/time/time_zone_context.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -82,7 +85,7 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     ParseFile(*sourcePtr, JsonSpec(), sink, options);
     const LogData data = sink.TakeData();
     REQUIRE(data.Lines().size() >= 1);
-    const LogValue value = test_common::ValueByName(data.Lines()[0], data.Keys(), "ts");
+    const LogValue value = loglib_test::ValueByName(data.Lines()[0], data.Keys(), "ts");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -101,8 +104,8 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         KeyIndex keys;
         std::vector<LogLine> lines;
         lines.push_back(
-            test_common::MakeLine(
-                test_common::Fields{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
+            loglib_test::MakeLine(
+                loglib_test::Fields{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
                 keys,
                 *sourcePtr,
                 0
@@ -225,7 +228,7 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         std::vector<std::int64_t> micros;
         for (const LogLine &line : data.Lines())
         {
-            const LogValue value = test_common::ValueByName(line, data.Keys(), "ts");
+            const LogValue value = loglib_test::ValueByName(line, data.Keys(), "ts");
             const auto *stamp = std::get_if<TimeStamp>(&value);
             REQUIRE(stamp != nullptr);
             micros.push_back(stamp->time_since_epoch().count());
@@ -282,7 +285,7 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
         REQUIRE(lines.size() == 3);
         for (std::size_t i = 0; i < lines.size(); ++i)
         {
-            const LogValue value = test_common::ValueByName(*lines[i], sink.Keys(), "n");
+            const LogValue value = loglib_test::ValueByName(*lines[i], sink.Keys(), "n");
             const auto *number = std::get_if<std::int64_t>(&value);
             REQUIRE(number != nullptr);
             CHECK(*number == static_cast<std::int64_t>(i + 1));
@@ -304,8 +307,8 @@ TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes
 
         const auto lines = sink.Lines();
         REQUIRE(lines.size() == 3);
-        const LogValue first = test_common::ValueByName(*lines[0], sink.Keys(), "n");
-        const LogValue last = test_common::ValueByName(*lines[2], sink.Keys(), "n");
+        const LogValue first = loglib_test::ValueByName(*lines[0], sink.Keys(), "n");
+        const LogValue last = loglib_test::ValueByName(*lines[2], sink.Keys(), "n");
         REQUIRE(std::get_if<std::int64_t>(&first) != nullptr);
         REQUIRE(std::get_if<std::int64_t>(&last) != nullptr);
         CHECK(*std::get_if<std::int64_t>(&first) == 1);
@@ -450,7 +453,7 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
-        lines.push_back(test_common::MakeLine(test_common::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
+        lines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
         LogData data(std::move(source), std::move(lines), std::move(keys));
         const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
@@ -551,7 +554,7 @@ struct TableFeedingSink final : ParseSink
 
 std::int64_t TimestampMicros(const LogData &data, std::size_t row)
 {
-    const LogValue value = test_common::ValueByName(data.Lines()[row], data.Keys(), "logged");
+    const LogValue value = loglib_test::ValueByName(data.Lines()[row], data.Keys(), "logged");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -590,7 +593,7 @@ TEST_CASE(
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     const auto micros = [&](std::size_t row) {
-        const LogValue value = test_common::ValueByName(*lines[row], sink.Keys(), "logged");
+        const LogValue value = loglib_test::ValueByName(*lines[row], sink.Keys(), "logged");
         const auto *stamp = std::get_if<TimeStamp>(&value);
         REQUIRE(stamp != nullptr);
         return stamp->time_since_epoch().count();

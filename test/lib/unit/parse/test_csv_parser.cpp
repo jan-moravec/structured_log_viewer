@@ -1,7 +1,10 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
-#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/sources.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -20,7 +23,6 @@
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
-#include <test_common/log_line_debug.hpp>
 #include <test_common/log_record.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -125,19 +127,19 @@ TEST_CASE("Parse minimal CSV", "[csv_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
         std::string_view{"info"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
         std::string_view{"hello"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "level")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "level")) ==
         std::string_view{"error"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "message")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "message")) ==
         std::string_view{"boom"}
     );
 }
@@ -158,16 +160,16 @@ TEST_CASE("CSV format: parse typed bare cells", "[csv_parser]")
     REQUIRE(result.data.Lines().size() == 1);
 
     const auto &row = result.data.Lines()[0];
-    CHECK(std::get<std::int64_t>(test_common::ValueByName(row, result.data.Keys(), "i")) == -12);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row, result.data.Keys(), "u")) == 10000000000000000000ULL);
-    CHECK(std::get<double>(test_common::ValueByName(row, result.data.Keys(), "d")) == Catch::Approx(3.14));
-    CHECK(std::get<bool>(test_common::ValueByName(row, result.data.Keys(), "b")) == true);
-    CHECK(std::get<bool>(test_common::ValueByName(row, result.data.Keys(), "f")) == false);
+    CHECK(std::get<std::int64_t>(loglib_test::ValueByName(row, result.data.Keys(), "i")) == -12);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row, result.data.Keys(), "u")) == 10000000000000000000ULL);
+    CHECK(std::get<double>(loglib_test::ValueByName(row, result.data.Keys(), "d")) == Catch::Approx(3.14));
+    CHECK(std::get<bool>(loglib_test::ValueByName(row, result.data.Keys(), "b")) == true);
+    CHECK(std::get<bool>(loglib_test::ValueByName(row, result.data.Keys(), "f")) == false);
     // Empty cell `n` -> omitted from the row; lookup yields monostate.
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(row, result.data.Keys(), "n")));
-    CHECK_FALSE(test_common::ToMap(row, result.data.Keys()).contains("n"));
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row, result.data.Keys(), "n")));
+    CHECK_FALSE(loglib_test::ToMap(row, result.data.Keys()).contains("n"));
     // Quoted `"42"` stays a string.
-    CHECK(loglib::AsStringView(test_common::ValueByName(row, result.data.Keys(), "q")) == std::string_view{"42"});
+    CHECK(loglib::AsStringView(loglib_test::ValueByName(row, result.data.Keys(), "q")) == std::string_view{"42"});
 }
 
 TEST_CASE("CSV format: quoted cell with embedded comma / quote / newline", "[csv_parser]")
@@ -187,11 +189,11 @@ TEST_CASE("CSV format: quoted cell with embedded comma / quote / newline", "[csv
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "text")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "text")) ==
         std::string_view{"a,b"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "text")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "text")) ==
         std::string_view{"a\"b"}
     );
 }
@@ -251,16 +253,16 @@ TEST_CASE("CSV format: empty cells are omitted, missing trailing cells materiali
     REQUIRE(result.data.Lines().size() == 2);
 
     const auto &row0 = result.data.Lines()[0];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row0, result.data.Keys(), "a")) == 1u);
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(row0, result.data.Keys(), "b")));
-    CHECK_FALSE(test_common::ToMap(row0, result.data.Keys()).contains("b"));
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row0, result.data.Keys(), "c")) == 3u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row0, result.data.Keys(), "a")) == 1u);
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row0, result.data.Keys(), "b")));
+    CHECK_FALSE(loglib_test::ToMap(row0, result.data.Keys()).contains("b"));
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row0, result.data.Keys(), "c")) == 3u);
 
     const auto &row1 = result.data.Lines()[1];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "a")) == 4u);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "b")) == 5u);
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(row1, result.data.Keys(), "c")));
-    CHECK_FALSE(test_common::ToMap(row1, result.data.Keys()).contains("c"));
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row1, result.data.Keys(), "a")) == 4u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row1, result.data.Keys(), "b")) == 5u);
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row1, result.data.Keys(), "c")));
+    CHECK_FALSE(loglib_test::ToMap(row1, result.data.Keys()).contains("c"));
 }
 
 TEST_CASE("CSV format: UTF-8 BOM on the header is stripped", "[csv_parser]")
@@ -274,7 +276,7 @@ TEST_CASE("CSV format: UTF-8 BOM on the header is stripped", "[csv_parser]")
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
         std::string_view{"info"}
     );
 }
@@ -286,8 +288,8 @@ TEST_CASE("CSV format: CRLF line endings work", "[csv_parser]")
     auto result = loglib_test::ParseSource(format, MemorySource("a,b\r\n1,2\r\n3,4\r\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b")) == 2u);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 4u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "b")) == 2u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 4u);
 }
 
 TEST_CASE("CSV format: last data line lacks trailing newline", "[csv_parser]")
@@ -297,8 +299,8 @@ TEST_CASE("CSV format: last data line lacks trailing newline", "[csv_parser]")
     auto result = loglib_test::ParseSource(format, MemorySource("a,b\n1,2\n3,4"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "a")) == 3u);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 4u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "a")) == 3u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 4u);
 }
 
 TEST_CASE("CSV format: LineSource::RawLine alignment skips the header", "[csv_parser]")
@@ -328,7 +330,7 @@ TEST_CASE("CSV format: parse a file on disk", "[csv_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
         std::string_view{"hello"}
     );
 }
@@ -369,20 +371,20 @@ TEST_CASE(
     REQUIRE(result.data.Lines().size() == 1);
 
     const auto &row = result.data.Lines()[0];
-    CHECK(AsStringView(test_common::ValueByName(row, result.data.Keys(), "bare")) == std::string_view{"info"});
-    CHECK(AsStringView(test_common::ValueByName(row, result.data.Keys(), "spaced")) == std::string_view{"hello world"});
-    CHECK(AsStringView(test_common::ValueByName(row, result.data.Keys(), "with_comma")) == std::string_view{"a,b"});
-    CHECK(AsStringView(test_common::ValueByName(row, result.data.Keys(), "with_quote")) == std::string_view{"a\"b"});
-    CHECK(std::get<std::int64_t>(test_common::ValueByName(row, result.data.Keys(), "ineg")) == -42);
+    CHECK(AsStringView(loglib_test::ValueByName(row, result.data.Keys(), "bare")) == std::string_view{"info"});
+    CHECK(AsStringView(loglib_test::ValueByName(row, result.data.Keys(), "spaced")) == std::string_view{"hello world"});
+    CHECK(AsStringView(loglib_test::ValueByName(row, result.data.Keys(), "with_comma")) == std::string_view{"a,b"});
+    CHECK(AsStringView(loglib_test::ValueByName(row, result.data.Keys(), "with_quote")) == std::string_view{"a\"b"});
+    CHECK(std::get<std::int64_t>(loglib_test::ValueByName(row, result.data.Keys(), "ineg")) == -42);
     CHECK(
-        std::get<std::uint64_t>(test_common::ValueByName(row, result.data.Keys(), "upos")) == 10000000000000000000ULL
+        std::get<std::uint64_t>(loglib_test::ValueByName(row, result.data.Keys(), "upos")) == 10000000000000000000ULL
     );
-    CHECK(std::get<double>(test_common::ValueByName(row, result.data.Keys(), "dbl")) == Catch::Approx(3.14));
-    CHECK(std::get<bool>(test_common::ValueByName(row, result.data.Keys(), "btrue")) == true);
-    CHECK(std::get<bool>(test_common::ValueByName(row, result.data.Keys(), "bfalse")) == false);
+    CHECK(std::get<double>(loglib_test::ValueByName(row, result.data.Keys(), "dbl")) == Catch::Approx(3.14));
+    CHECK(std::get<bool>(loglib_test::ValueByName(row, result.data.Keys(), "btrue")) == true);
+    CHECK(std::get<bool>(loglib_test::ValueByName(row, result.data.Keys(), "bfalse")) == false);
     // null -> empty cell -> omitted from the row.
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(row, result.data.Keys(), "nullv")));
-    CHECK_FALSE(test_common::ToMap(row, result.data.Keys()).contains("nullv"));
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row, result.data.Keys(), "nullv")));
+    CHECK_FALSE(loglib_test::ToMap(row, result.data.Keys()).contains("nullv"));
 }
 
 TEST_CASE("test_common::Csv() round-trips the generator's record shape end-to-end", "[csv_parser][round_trip]")
@@ -421,7 +423,7 @@ TEST_CASE("test_common::Csv() round-trips the generator's record shape end-to-en
     for (std::size_t i = 0; i < LINE_COUNT; ++i)
     {
         INFO("row " << i);
-        const auto values = test_common::ToMap(result.data.Lines()[i], result.data.Keys());
+        const auto values = loglib_test::ToMap(result.data.Lines()[i], result.data.Keys());
         const auto &record = fixtureRecords[i];
         REQUIRE(record.is_object());
 
@@ -527,7 +529,7 @@ TEST_CASE("A byte order mark followed by a carriage return is a blank CSV line",
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
         std::string_view{"hello"}
     );
 }
@@ -564,14 +566,14 @@ TEST_CASE("Duplicate CSV column names are silently renamed", "[csv_parser]")
     REQUIRE(result.data.Lines().size() == 2);
 
     const auto &row0 = result.data.Lines()[0];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row0, result.data.Keys(), "id")) == 1u);
-    CHECK(AsStringView(test_common::ValueByName(row0, result.data.Keys(), "name")) == std::string_view{"foo"});
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row0, result.data.Keys(), "id_2")) == 2u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row0, result.data.Keys(), "id")) == 1u);
+    CHECK(AsStringView(loglib_test::ValueByName(row0, result.data.Keys(), "name")) == std::string_view{"foo"});
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row0, result.data.Keys(), "id_2")) == 2u);
 
     const auto &row1 = result.data.Lines()[1];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "id")) == 3u);
-    CHECK(AsStringView(test_common::ValueByName(row1, result.data.Keys(), "name")) == std::string_view{"bar"});
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "id_2")) == 4u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row1, result.data.Keys(), "id")) == 3u);
+    CHECK(AsStringView(loglib_test::ValueByName(row1, result.data.Keys(), "name")) == std::string_view{"bar"});
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row1, result.data.Keys(), "id_2")) == 4u);
 }
 
 TEST_CASE("Duplicate CSV column names skip already-taken suffixes", "[csv_parser]")
@@ -586,7 +588,7 @@ TEST_CASE("Duplicate CSV column names skip already-taken suffixes", "[csv_parser
     REQUIRE(result.data.Lines().size() == 1);
 
     const auto &row = result.data.Lines()[0];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row, result.data.Keys(), "id")) == 1u);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row, result.data.Keys(), "id_2")) == 2u);
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row, result.data.Keys(), "id_3")) == 3u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row, result.data.Keys(), "id")) == 1u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row, result.data.Keys(), "id_2")) == 2u);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row, result.data.Keys(), "id_3")) == 3u);
 }

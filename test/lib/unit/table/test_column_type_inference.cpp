@@ -9,10 +9,9 @@
 #include <loglib/table/internal/column_type_inference.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <loglib_test/table_from_data.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -280,7 +279,7 @@ TEST_CASE(
     for (size_t row = 0; row < 8; ++row)
     {
         const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
-        batch.lines.push_back(test_common::MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
+        batch.lines.push_back(loglib_test::MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -333,7 +332,7 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"alpha", "beta", "alpha", "beta"})
     {
-        lines.push_back(test_common::MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(loglib_test::MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
     }
     const LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")

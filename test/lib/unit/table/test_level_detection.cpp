@@ -1,6 +1,6 @@
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -20,7 +20,6 @@
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -58,7 +57,7 @@ RowBatch BuildRowBatch(
     batch.lines.reserve(lines.size());
     for (const auto &fields : lines)
     {
-        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
+        batch.lines.push_back(loglib_test::MakeLine(fields, keys, source));
     }
     const size_t currentKeyCount = keys.Size();
     if (currentKeyCount > prevKeyCount)

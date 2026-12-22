@@ -1,5 +1,6 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 #include <loglib_test/sinks.hpp>
+#include <test_common/temp_dir.hpp>
 // Stop-teardown coverage for `TailingBytesProducer` +
 // `loglib::ParseFile`. Stop must reach the parser worker quickly, both for an
 // idle source and for a worker mid-decode of a 100 KiB buffered batch.

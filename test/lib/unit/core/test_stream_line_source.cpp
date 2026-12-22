@@ -1,4 +1,3 @@
-#include <loglib_test/common.hpp>
 
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/internal/memory_stats.hpp>
@@ -18,8 +17,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-
-using namespace loglib_test;
 
 using loglib::StreamLineSource;
 

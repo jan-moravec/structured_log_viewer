@@ -1,4 +1,4 @@
-#include <loglib_test/common.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/output/exports/export_sink.hpp>
 
@@ -26,8 +26,6 @@
 #include <csignal>
 #include <unistd.h>
 #endif
-
-using namespace loglib_test;
 
 namespace
 {
@@ -266,7 +264,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sin
     }
 
     REQUIRE(ReadBinary(path) == std::string(payload) + "!");
-    REQUIRE_FALSE(HasTempSiblings(path));
+    REQUIRE_FALSE(test_common::HasTempSiblings(path));
 
     const auto abandoned = dir.FilePath("abandoned.bin");
     {
@@ -278,7 +276,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sin
         REQUIRE(std::fclose(file) == 0);
     }
     REQUIRE(std::filesystem::exists(abandoned));
-    REQUIRE_FALSE(HasTempSiblings(abandoned));
+    REQUIRE_FALSE(test_common::HasTempSiblings(abandoned));
 }
 
 TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink][exports]")

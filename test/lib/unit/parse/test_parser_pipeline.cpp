@@ -1,5 +1,8 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -17,7 +20,6 @@
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/time/internal/timestamp_promotion.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -388,7 +390,7 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_
     std::ranges::sort(allNewKeys);
     REQUIRE(allNewKeys == std::vector<std::string>{"index", "level", "msg"});
 
-    LogValue lastIndex = test_common::ValueByName(sink.batches.back().lines.back(), sink.Keys(), "index");
+    LogValue lastIndex = loglib_test::ValueByName(sink.batches.back().lines.back(), sink.Keys(), "index");
     REQUIRE(std::holds_alternative<std::string>(lastIndex));
     REQUIRE(std::get<std::string>(lastIndex) == std::to_string(RECORD_COUNT - 1));
 }
@@ -571,7 +573,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
         for (const auto &line : b.lines)
         {
             ++totalLines;
-            LogValue v = test_common::ValueByName(line, sink.Keys(), "ts");
+            LogValue v = loglib_test::ValueByName(line, sink.Keys(), "ts");
             if (std::holds_alternative<loglib::TimeStamp>(v))
             {
                 ++promoted;
@@ -620,7 +622,7 @@ TEST_CASE(
     }
     REQUIRE(allLines.size() == 2);
 
-    LogValue msgA = test_common::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msgA = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgA));
     const std::string &msgAStr = std::get<std::string>(msgA);
     INFO("record A msg: " << msgAStr);
@@ -628,7 +630,7 @@ TEST_CASE(
     CHECK(msgAStr.contains("frame A1"));
     CHECK(msgAStr.contains("frame A2"));
 
-    LogValue msgB = test_common::ValueByName(*allLines[1], sink.Keys(), "msg");
+    LogValue msgB = loglib_test::ValueByName(*allLines[1], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgB));
     const std::string &msgBStr = std::get<std::string>(msgB);
     INFO("record B msg: " << msgBStr);
@@ -678,7 +680,7 @@ TEST_CASE(
     }
     REQUIRE(allLines.size() == 2);
 
-    LogValue msgA = test_common::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msgA = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgA));
     const std::string &msgAStr = std::get<std::string>(msgA);
     CHECK(msgAStr.contains("first"));
@@ -763,7 +765,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
     }
     REQUIRE(allLines.size() == 1);
 
-    LogValue msg = test_common::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msg = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msg));
     const std::string &msgStr = std::get<std::string>(msg);
     INFO("record msg: " << msgStr);
@@ -834,7 +836,7 @@ std::vector<std::string> MessagesOf(CollectingSink &sink)
     {
         for (const LogLine &line : batch.lines)
         {
-            const LogValue value = test_common::ValueByName(line, sink.Keys(), "msg");
+            const LogValue value = loglib_test::ValueByName(line, sink.Keys(), "msg");
             messages.push_back(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : "");
         }
     }
@@ -927,7 +929,7 @@ TEST_CASE(
             for (const LogLine &line : batch.lines)
             {
                 ++rows;
-                CHECK(std::holds_alternative<loglib::TimeStamp>(test_common::ValueByName(line, sink.Keys(), "ts")));
+                CHECK(std::holds_alternative<loglib::TimeStamp>(loglib_test::ValueByName(line, sink.Keys(), "ts")));
             }
         }
         CHECK(rows == 2);

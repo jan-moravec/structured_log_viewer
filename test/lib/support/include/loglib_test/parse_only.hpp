@@ -11,8 +11,6 @@
  */
 #pragma once
 
-#include <loglib_test/common.hpp>
-
 #include "loglib/core/file_line_source.hpp"
 #include "loglib/core/key_index.hpp"
 #include "loglib/core/log_data.hpp"

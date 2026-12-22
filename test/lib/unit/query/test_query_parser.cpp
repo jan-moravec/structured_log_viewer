@@ -1,4 +1,4 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/query/query_format.hpp>

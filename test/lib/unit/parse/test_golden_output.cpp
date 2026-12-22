@@ -4,7 +4,8 @@
 // Set LOGLIB_UPDATE_GOLDEN in the environment to write the files again.
 
 #include "golden_dump.hpp"
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>

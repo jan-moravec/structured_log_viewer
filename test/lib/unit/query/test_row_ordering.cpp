@@ -1,8 +1,7 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
-#include <loglib_test/rows.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -216,7 +215,7 @@ TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ti
     const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -265,7 +264,7 @@ TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ord
     const std::vector<std::string> rowValues = {"WARN", "INFO", "ERROR", "FATAL", "qux"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -310,7 +309,7 @@ TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[ro
     };
     for (const auto &[n, s] : rows)
     {
-        batch.lines.push_back(test_common::MakeLine({{"n", n}, {"s", s}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"n", n}, {"s", s}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("n");
     batch.newKeys.emplace_back("s");
@@ -393,7 +392,7 @@ TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alpha
     const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn", "info"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -420,7 +419,7 @@ TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alpha
     {
         RowBatch more;
         more.firstLineNumber = 7;
-        more.lines.push_back(test_common::MakeLine({{"category", std::string("alert")}}, keys, *sourcePtr));
+        more.lines.push_back(loglib_test::MakeLine({{"category", std::string("alert")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(more));
     }
     CHECK(ascending.IsOutdated());

@@ -1,8 +1,15 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
+#include <loglib_test/time_zones.hpp>
+#include <test_common/log_format.hpp>
+#include <test_common/log_record.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -20,8 +27,6 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 #include <date/date.h>
@@ -243,7 +248,7 @@ TEST_CASE("Parse file with empty JSON object", "[json_parser]")
     auto result = ParseSource(format, MemorySource("{}\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(test_common::IndexedValues(result.data.Lines()[0]).empty());
+    CHECK(loglib_test::IndexedValues(result.data.Lines()[0]).empty());
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
     CHECK(result.FileSource()->Path() == "memory.log");
@@ -262,7 +267,7 @@ TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
     CHECK(result.FileSource()->Path() == "memory.log");
     for (size_t i = 0; i < result.data.Lines().size(); i++)
     {
-        CHECK(test_common::IndexedValues(result.data.Lines()[i]).empty());
+        CHECK(loglib_test::IndexedValues(result.data.Lines()[i]).empty());
         CHECK(result.FileSource()->RawLine(i) == "{}");
     }
 }
@@ -284,7 +289,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         REQUIRE(result.data.Lines().size() == 1);
         CHECK(
             std::holds_alternative<std::monostate>(
-                test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")
+                loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")
             )
         );
         REQUIRE(SortedKeys(result.data).size() == 1);
@@ -309,7 +314,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
         CHECK(
-            loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
+            loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
             std::string_view{"value"}
         );
         REQUIRE(SortedKeys(result.data).size() == 1);
@@ -331,7 +336,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
         CHECK(
-            std::get<uint64_t>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
+            std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
             LARGE_UINT
         );
         REQUIRE(SortedKeys(result.data).size() == 1);
@@ -352,7 +357,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        CHECK(std::get<int64_t>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == -12);
+        CHECK(std::get<int64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == -12);
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -372,7 +377,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
         CHECK(
-            std::get<double>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
+            std::get<double>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
             Catch::Approx(3.14)
         );
         REQUIRE(SortedKeys(result.data).size() == 1);
@@ -393,7 +398,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         REQUIRE(result.errors.empty());
         CHECK(result.data.Lines().size() == 1);
-        CHECK(std::get<bool>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == true);
+        CHECK(std::get<bool>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == true);
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -421,7 +426,7 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == records.size());
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("null")));
     CHECK(loglib::AsStringView(values.at("string")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values.at("uinteger")) == LARGE_UINT);
@@ -463,7 +468,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == records.size());
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("1")));
     CHECK(loglib::AsStringView(values.at("2")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values.at("3")) == LARGE_UINT);
@@ -471,7 +476,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(std::get<double>(values.at("5")) == Catch::Approx(3.14));
     CHECK(std::get<bool>(values.at("6")) == true);
 
-    const auto values1 = test_common::ToMap(result.data.Lines()[1], result.data.Keys());
+    const auto values1 = loglib_test::ToMap(result.data.Lines()[1], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values1.at("6")));
     CHECK(loglib::AsStringView(values1.at("1")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values1.at("2")) == LARGE_UINT);
@@ -479,7 +484,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(std::get<double>(values1.at("4")) == Catch::Approx(3.14));
     CHECK(std::get<bool>(values1.at("5")) == true);
 
-    const auto values2 = test_common::ToMap(result.data.Lines()[2], result.data.Keys());
+    const auto values2 = loglib_test::ToMap(result.data.Lines()[2], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values2.at("5")));
     CHECK(loglib::AsStringView(values2.at("6")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values2.at("1")) == LARGE_UINT);
@@ -512,11 +517,11 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == records.size());
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
         std::string_view{"value1"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
         std::string_view{"value2"}
     );
     const auto sortedKeys = SortedKeys(result.data);
@@ -544,11 +549,11 @@ TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]"
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
         std::string_view{"value1"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
         std::string_view{"value2"}
     );
 
@@ -577,11 +582,11 @@ TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_p
     CHECK(result.errors.size() == 1);
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
         std::string_view{"value1"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
         std::string_view{"value2"}
     );
     const auto sortedKeys = SortedKeys(result.data);
@@ -615,11 +620,11 @@ TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[
     CHECK(result.errors.size() == 2);
     REQUIRE(SortedKeys(result.data).size() == 2);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
         std::string_view{"value1"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
         std::string_view{"value2"}
     );
     REQUIRE(result.data.Sources().size() == 1);
@@ -692,8 +697,8 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
         const auto &rhs = multiResult.data.Lines()[row];
         for (const auto &key : singleKeys)
         {
-            const auto lv = test_common::ValueByName(lhs, singleResult.data.Keys(), key);
-            const auto rv = test_common::ValueByName(rhs, multiResult.data.Keys(), key);
+            const auto lv = loglib_test::ValueByName(lhs, singleResult.data.Keys(), key);
+            const auto rv = loglib_test::ValueByName(rhs, multiResult.data.Keys(), key);
             INFO("row=" << row << " key=" << key);
             CHECK(LogValueEquivalent(lv, rv));
         }
@@ -1661,8 +1666,8 @@ TEST_CASE("Nested JSON parses the same on one thread and on many", "[json_parser
     {
         for (const std::string &key : keys)
         {
-            const loglib::LogValue lhs = test_common::ValueByName(single.data.Lines()[row], single.data.Keys(), key);
-            const loglib::LogValue rhs = test_common::ValueByName(multi.data.Lines()[row], multi.data.Keys(), key);
+            const loglib::LogValue lhs = loglib_test::ValueByName(single.data.Lines()[row], single.data.Keys(), key);
+            const loglib::LogValue rhs = loglib_test::ValueByName(multi.data.Lines()[row], multi.data.Keys(), key);
             mismatches += loglib_test::LogValueEquivalent(lhs, rhs) ? 0 : 1;
         }
     }
@@ -1882,7 +1887,7 @@ TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed
     const ParseResult result = ParseText(JsonSpec(), "{\"id\":123456789012345678901234567890}\n");
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    const LogValue value = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
+    const LogValue value = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
     const auto text = AsStringView(value);
     REQUIRE(text.has_value());
     CHECK(*text == "123456789012345678901234567890");

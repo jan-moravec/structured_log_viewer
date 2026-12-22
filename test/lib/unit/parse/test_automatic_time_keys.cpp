@@ -2,8 +2,11 @@
 // check which keys that covers, that the result is the same in every batch, and that a key which shows up late is
 // handled like one that was there from the start.
 
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/producers.hpp>
+#include <loglib_test/sources.hpp>
 #include <loglib_test/time_conversion_paths.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/core/stream_line_source.hpp>

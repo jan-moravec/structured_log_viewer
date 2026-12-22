@@ -1,4 +1,7 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/producers.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -12,8 +15,6 @@
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/time_zone_context.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -523,9 +524,9 @@ TEST_CASE("Rows of every parser resolve their keys through the table's KeyIndex 
         const LogLine &first = movedAgain.Data().Lines()[0];
         const LogLine &second = movedAgain.Data().Lines()[1];
         const KeyIndex &keys = movedAgain.Keys();
-        CHECK(AsStringView(test_common::ValueByName(first, keys, "level")) == std::string_view{"info"});
-        CHECK(AsStringView(test_common::ValueByName(second, keys, "level")) == std::string_view{"warn"});
-        const std::vector<std::string> names = test_common::KeyNames(first, keys);
+        CHECK(AsStringView(loglib_test::ValueByName(first, keys, "level")) == std::string_view{"info"});
+        CHECK(AsStringView(loglib_test::ValueByName(second, keys, "level")) == std::string_view{"warn"});
+        const std::vector<std::string> names = loglib_test::KeyNames(first, keys);
         CHECK(std::ranges::find(names, "level") != names.end());
     };
 

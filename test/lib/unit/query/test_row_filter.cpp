@@ -1,8 +1,8 @@
-#include <loglib_test/common.hpp>
 #include <loglib_test/filters.hpp>
-#include <loglib_test/rows.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -65,7 +65,7 @@ LogTable BuildEnumTable(const std::string &columnKey, const std::vector<std::str
     for (size_t i = 0; i < rowCount; ++i)
     {
         batch.lines.push_back(
-            test_common::MakeLine(
+            loglib_test::MakeLine(
                 {{columnKey, std::string(distinctValues[i % distinctValues.size()])}}, keys, *sourcePtr
             )
         );
@@ -108,7 +108,7 @@ LogTable BuildStringTable(const std::string &columnKey, const std::vector<std::s
     batch.lines.reserve(perRowValues.size());
     for (const auto &v : perRowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{columnKey, std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{columnKey, std::string(v)}}, keys, *sourcePtr));
     }
     if (!perRowValues.empty())
     {
@@ -144,7 +144,7 @@ LogTable BuildTimeTable(const std::string &columnKey, const std::vector<int64_t>
     for (const int64_t us : microsSinceEpoch)
     {
         const TimeStamp ts{std::chrono::microseconds{us}};
-        batch.lines.push_back(test_common::MakeLine({{columnKey, ts}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{columnKey, ts}}, keys, *sourcePtr));
     }
     if (!microsSinceEpoch.empty())
     {
@@ -262,7 +262,7 @@ TEST_CASE("EnumRowPredicate rejects out-of-range ids when the bitset is armed", 
     table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
-    batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const KeyId levelKey = keys.Find("level");
@@ -316,7 +316,7 @@ TEST_CASE(
     table.AddSource(std::move(source));
     RowBatch batch;
     batch.firstLineNumber = table.RowCount() + 1;
-    batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const KeyId levelKey = keys.Find("level");
@@ -405,7 +405,7 @@ TEST_CASE(
         table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
-        batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
@@ -434,7 +434,7 @@ TEST_CASE(
         table.AddSource(std::move(source));
         RowBatch batch;
         batch.firstLineNumber = table.RowCount() + 1;
-        batch.lines.push_back(test_common::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string("debug")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(batch));
 
         const size_t debugRow = table.RowCount() - 1;
@@ -693,7 +693,7 @@ TEST_CASE(
     const std::vector<std::string> rowValues = {"info", "WARN", "error", "qux", "Warning"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(test_common::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("level");
     AppendFixtureBatch(table, std::move(batch));
@@ -867,16 +867,16 @@ TEST_CASE("EvaluateExpression: AND short-circuits when a child rejects", "[row_f
     batch.firstLineNumber = 1;
     // 4 rows: (a,x) (a,y) (b,x) (b,y). Only row 0 satisfies both leaves.
     batch.lines.push_back(
-        test_common::MakeLine({{"category", std::string("a")}, {"region", std::string("x")}}, keys, *sourcePtr)
+        loglib_test::MakeLine({{"category", std::string("a")}, {"region", std::string("x")}}, keys, *sourcePtr)
     );
     batch.lines.push_back(
-        test_common::MakeLine({{"category", std::string("a")}, {"region", std::string("y")}}, keys, *sourcePtr)
+        loglib_test::MakeLine({{"category", std::string("a")}, {"region", std::string("y")}}, keys, *sourcePtr)
     );
     batch.lines.push_back(
-        test_common::MakeLine({{"category", std::string("b")}, {"region", std::string("x")}}, keys, *sourcePtr)
+        loglib_test::MakeLine({{"category", std::string("b")}, {"region", std::string("x")}}, keys, *sourcePtr)
     );
     batch.lines.push_back(
-        test_common::MakeLine({{"category", std::string("b")}, {"region", std::string("y")}}, keys, *sourcePtr)
+        loglib_test::MakeLine({{"category", std::string("b")}, {"region", std::string("y")}}, keys, *sourcePtr)
     );
     batch.newKeys.emplace_back("category");
     batch.newKeys.emplace_back("region");
@@ -960,7 +960,7 @@ TEST_CASE("EvaluateExpression: composite (A OR B) AND NOT C", "[row_filter][expr
         for (const auto *reg : {"x", "y"})
         {
             batch.lines.push_back(
-                test_common::MakeLine({{"category", std::string(cat)}, {"region", std::string(reg)}}, keys, *sourcePtr)
+                loglib_test::MakeLine({{"category", std::string(cat)}, {"region", std::string(reg)}}, keys, *sourcePtr)
             );
         }
     }

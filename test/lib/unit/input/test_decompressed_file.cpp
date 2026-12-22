@@ -1,4 +1,4 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 #include <loglib_test/parse_only.hpp>
 
 #include <loglib/core/error.hpp>
