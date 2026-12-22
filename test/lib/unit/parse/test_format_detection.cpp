@@ -1,6 +1,10 @@
+#include <loglib/core/diagnostic_fields.hpp>
+#include <loglib/core/file_line_source.hpp>
+#include <jspdlog/testing.h>
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/sources.hpp>
 
 #include <loglib/config/log_configuration.hpp>
@@ -263,4 +267,31 @@ TEST_CASE("Detection of a multi-line template reports its continuation settings"
     REQUIRE(tmpl != nullptr);
     CHECK(detected->continuation == tmpl->continuation);
     CHECK(detected->regex.headerAnchor == tmpl->regex.headerAnchor);
+}
+
+TEST_CASE("The log of a parse names its format", "[format_detection]")
+{
+    const TempDir dir("format_names");
+    const auto path = dir.Write("lines.log", "a=1\n");
+    const std::vector<std::pair<FormatSpec, std::string>> formats = {
+        {FormatSpec{.format = LogFormat::Json}, "json"},
+        {LogfmtSpec(), "logfmt"},
+        {CsvSpec(), "csv"},
+        {RegexSpec({.pattern = "(?<a>.*)"}), "regex"},
+    };
+    for (const auto &[format, name] : formats)
+    {
+        CAPTURE(name);
+        auto [log, capture] = jspdlog::testing::make_capture_logger();
+        ParserOptions options;
+        options.logger = log;
+        FileLineSource source(path);
+        CollectingSink sink;
+
+        ParseFile(source, format, sink, options);
+
+        const auto started = capture->lines_with("file parse started");
+        REQUIRE(started.size() == 1);
+        CHECK(jspdlog::testing::string_of(started[0], field::FORMAT) == name);
+    }
 }

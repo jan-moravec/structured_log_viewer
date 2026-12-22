@@ -1187,3 +1187,32 @@ TEST_CASE("JSON Lines writes only the given columns, in their order", "[exports]
     // With every field requested, the columns argument does not limit the fields.
     CHECK(ExportFormatBytes(table, ExportFormat::JsonLines, onlyC, true) == "{\"a\":\"x\",\"c\":\"z\"}\n");
 }
+
+TEST_CASE("The Markdown export escapes backslashes", "[exports]")
+{
+    const LogTable table = SingleColumnTable("path", ColumnType::String, {std::string("a\\b")});
+    const std::vector<std::size_t> rows = {0};
+    const std::vector<std::size_t> cols = {0};
+    StringExportSink sink;
+
+    ExportRows(
+        {.format = ExportFormat::Markdown, .table = &table, .rows = rows, .columns = cols, .includeHeaderRow = true},
+        sink
+    );
+
+    CHECK(sink.Bytes().contains("| a\\\\b |"));
+}
+
+TEST_CASE("JSON Lines writes an infinite number as null", "[exports]")
+{
+    const LogTable table = SingleColumnTable("n", ColumnType::Any, {std::numeric_limits<double>::infinity()});
+    const std::vector<std::size_t> rows = {0};
+    const std::vector<std::size_t> cols = {0};
+    ExportRequest request{.table = &table, .rows = rows, .columns = cols, .includeAllFieldsForJson = true};
+    request.format = ExportFormat::JsonLines;
+    StringExportSink sink;
+
+    ExportRows(request, sink);
+
+    CHECK(sink.Bytes() == "{\"n\":null}\n");
+}

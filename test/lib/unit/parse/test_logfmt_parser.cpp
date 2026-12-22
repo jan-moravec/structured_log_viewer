@@ -778,3 +778,30 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[logfmt_parse
     CHECK(detected.continuation == ContinuationMode::None);
     CHECK(sink.Lines().size() == 2);
 }
+
+TEST_CASE("A repeated key among many fields keeps the last value", "[logfmt_parser]")
+{
+    // Past eight fields a key is looked up in another way.
+    auto result = ParseSource(LogfmtSpec(), MemorySource("a=1 b=2 c=3 d=4 e=5 f=6 g=7 h=8 i=9 j=10 b=20 j=100\n"));
+    REQUIRE(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == 1);
+    const LogLine &line = result.data.Lines()[0];
+
+    CHECK(ToMap(line, result.data.Keys()).size() == 10);
+    CHECK(std::get<uint64_t>(ValueByName(line, result.data.Keys(), "b")) == 20u);
+    CHECK(std::get<uint64_t>(ValueByName(line, result.data.Keys(), "j")) == 100u);
+}
+
+TEST_CASE("An unknown escape in a quoted logfmt value keeps both characters", "[logfmt_parser]")
+{
+    auto result = ParseSource(LogfmtSpec(), MemorySource("key=\"a\\qb\"\n"));
+    REQUIRE(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == 1);
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == std::string_view{"a\\qb"});
+}
+
+TEST_CASE("Logfmt detection looks past empty lines", "[logfmt_parser]")
+{
+    CHECK(loglib::internal::LooksLikeLogfmt("\n\nlevel=info\n"));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt("\n\n"));
+}

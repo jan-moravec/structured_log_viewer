@@ -247,3 +247,23 @@ TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink]")
         RequireBrokenPipe([&] { sink.Write(std::string_view("hi")); });
     }
 }
+
+#ifdef __linux__
+TEST_CASE("A full device is an IoError in Write and in Finish", "[stream_sink]")
+{
+    std::FILE *file = OpenBinaryWrite("/dev/full");
+    SECTION("unbuffered write fails in Write")
+    {
+        REQUIRE(std::setvbuf(file, nullptr, _IONBF, 0) == 0);
+        StreamSink sink(file);
+        CHECK_THROWS_AS(sink.Write(std::string_view("hi")), IoError);
+    }
+    SECTION("buffered write fails at Finish")
+    {
+        StreamSink sink(file);
+        sink.Write(std::string_view("hi"));
+        CHECK_THROWS_AS(sink.Finish(), IoError);
+    }
+    (void)std::fclose(file);
+}
+#endif

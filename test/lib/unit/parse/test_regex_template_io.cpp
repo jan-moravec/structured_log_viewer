@@ -1,11 +1,16 @@
 #include <loglib/core/error.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
 
 #include <stdexcept>
 #include <string>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace loglib;
 
@@ -179,3 +184,36 @@ TEST_CASE("RegexTemplate JSON parse rejects a pattern or header anchor that the 
         );
     }
 }
+
+TEST_CASE("A template path that is a file gives an error", "[regex_template_io]")
+{
+    const test_common::TempDir dir("regex_templates_file");
+    const auto file = dir.Write("templates.json", "{}");
+
+    const auto loaded = LoadRegexTemplatesFromDirectory(file);
+
+    CHECK(loaded.templates.empty());
+    REQUIRE(loaded.errors.size() == 1);
+    CHECK(loaded.errors[0].contains("not a directory"));
+}
+
+#ifndef _WIN32
+TEST_CASE("A template that cannot be read does not stop the others", "[regex_template_io]")
+{
+    if (::geteuid() == 0)
+    {
+        SKIP("root reads a file whatever its permissions are");
+    }
+    const test_common::TempDir dir("regex_templates_locked");
+    const auto locked = dir.Write("locked.json", R"({"name": "Locked", "pattern": "^(?<a>.*)$"})");
+    (void)dir.Write("open.json", R"({"name": "Open", "pattern": "^(?<b>.*)$"})");
+    std::filesystem::permissions(locked, std::filesystem::perms::none);
+
+    const auto loaded = LoadRegexTemplatesFromDirectory(dir.Path());
+
+    REQUIRE(loaded.templates.size() == 1);
+    CHECK(loaded.templates[0].name == "Open");
+    REQUIRE(loaded.errors.size() == 1);
+    CHECK(loaded.errors[0].contains("Cannot read regex template"));
+}
+#endif

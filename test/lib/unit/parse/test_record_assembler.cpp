@@ -32,6 +32,10 @@ enum class Line
     HeaderText,
     /** A header whose target field holds a number. */
     HeaderNumber,
+    /** A header whose target field holds a boolean. */
+    HeaderBoolean,
+    /** A header whose target field holds a time. */
+    HeaderTime,
     /** A header without the target field. */
     HeaderMissing,
     /** A header of a format that names no target. */
@@ -69,6 +73,8 @@ std::vector<ParseError> Drive(const Case &testCase)
         {
         case Line::HeaderText:
         case Line::HeaderNumber:
+        case Line::HeaderBoolean:
+        case Line::HeaderTime:
         case Line::HeaderMissing:
         case Line::HeaderNoTarget:
             if (assembler.IsOpen())
@@ -84,6 +90,14 @@ std::vector<ParseError> Drive(const Case &testCase)
             if (line == Line::HeaderText)
             {
                 values.push_back(CompactLogValue::MakeOwnedString(0, 0).WithKey(TARGET_KEY));
+            }
+            else if (line == Line::HeaderBoolean)
+            {
+                values.push_back(CompactLogValue::MakeBool(true).WithKey(TARGET_KEY));
+            }
+            else if (line == Line::HeaderTime)
+            {
+                values.push_back(CompactLogValue::MakeTimestamp(TimeStamp{}).WithKey(TARGET_KEY));
             }
             else if (line == Line::HeaderNumber)
             {
@@ -168,6 +182,13 @@ TEST_CASE("RecordAssembler reports each run of dropped continuation lines once",
         {.name = "a number target drops the lines, blank lines inside the run do not count",
          .lines = {HeaderNumber, Continuation, Blank, Continuation, HeaderText, EndOfInput},
          .expected = {Error(2, 4, Dropped("2 continuation lines dropped: ", NOT_TEXT))}},
+        {.name = "a boolean target and a time target drop the lines",
+         .lines = {HeaderBoolean, Continuation, HeaderTime, Continuation, EndOfInput},
+         .expected =
+             {
+                 Error(2, 2, Dropped("1 continuation line dropped: ", NOT_TEXT)),
+                 Error(4, 4, Dropped("1 continuation line dropped: ", NOT_TEXT)),
+             }},
         {.name = "a format without a target drops the lines as missing, not as orphans",
          .lines = {HeaderNoTarget, Continuation, Continuation, HeaderText, EndOfInput},
          .expected = {Error(2, 3, Dropped("2 continuation lines dropped: ", MISSING))}},

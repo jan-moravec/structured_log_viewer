@@ -535,3 +535,10 @@ TEST_CASE("Duplicate CSV column names skip already-taken suffixes", "[csv_parser
     CHECK(std::get<std::uint64_t>(ValueByName(row, result.data.Keys(), "id_2")) == 2u);
     CHECK(std::get<std::uint64_t>(ValueByName(row, result.data.Keys(), "id_3")) == 3u);
 }
+
+TEST_CASE("CSV detection looks past empty lines before and after the header", "[csv_parser]")
+{
+    CHECK(loglib::internal::LooksLikeCsv("\n\nlevel,message\n\n\ninfo,hello\n"));
+    CHECK_FALSE(loglib::internal::LooksLikeCsv("\n\nlevel,message\n\n\n"));
+    CHECK_FALSE(loglib::internal::LooksLikeCsv("\n\n"));
+}

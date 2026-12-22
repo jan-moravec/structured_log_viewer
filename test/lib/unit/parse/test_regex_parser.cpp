@@ -1215,3 +1215,15 @@ TEST_CASE("A saved regex source restores its multi-line parse without the templa
     CHECK(sink.Errors().empty());
     CHECK(sink.Lines().size() == 2);
 }
+
+TEST_CASE("A line that needs too much backtracking is an error and the next line parses", "[regex_parser]")
+{
+    const std::string text = std::string(40, 'a') + "!b\naab\n";
+
+    auto result = ParseSource(RegexSpec({.pattern = "^(?<m>(a+)+)b$"}), MemorySource(text));
+
+    REQUIRE(result.errors.size() == 1);
+    CHECK(FormatParseError(result.errors[0]).contains("backtracking limit"));
+    REQUIRE(result.data.Lines().size() == 1);
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "m")) == std::string_view{"aa"});
+}
