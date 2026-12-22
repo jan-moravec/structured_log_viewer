@@ -258,3 +258,21 @@ TEST_CASE("FormatSpec compares by format and settings", "[format_detection]")
     other.continuation = loglib::ContinuationMode::Indented;
     CHECK(other != regex);
 }
+
+TEST_CASE("Detection of a multi-line template reports its continuation settings", "[format_detection]")
+{
+    const std::string sample = "2024-04-28 04:02:03,123 ERROR [main] boom\n"
+                               "Traceback (most recent call last):\n"
+                               "  File \"a.py\", line 7\n"
+                               "2024-04-28 04:02:04,001 INFO [main] recovered\n"
+                               "2024-04-28 04:02:05,001 INFO [main] again\n";
+    const auto detected = DetectFormat(sample);
+    if (!detected.has_value() || detected->format != loglib::LogFormat::Regex)
+    {
+        SKIP("No shipped template matches this sample.");
+    }
+    const RegexTemplate *tmpl = RegexTemplateCatalog::Builtin().FindByPattern(detected->regex.pattern);
+    REQUIRE(tmpl != nullptr);
+    CHECK(detected->continuation == tmpl->continuation);
+    CHECK(detected->regex.headerAnchor == tmpl->regex.headerAnchor);
+}

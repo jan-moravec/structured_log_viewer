@@ -19,6 +19,7 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/parse/parse_sink.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <cstddef>
@@ -56,6 +57,45 @@ inline std::optional<std::pair<std::size_t, std::size_t>> RewrittenColumns(
     }
     return std::nullopt;
 }
+
+/**
+ * @brief A sink that appends every batch to a table, as the CLI does.
+ *
+ * The table must outlive the sink. Type detection is not finished, so call LogTable::FinishTypeDetection after the
+ * parse when the test needs the final column types.
+ */
+class AppendingSink final : public loglib::ParseSink
+{
+public:
+    explicit AppendingSink(loglib::LogTable &table)
+        : mTable(&table)
+    {
+    }
+
+    loglib::KeyIndex &Keys() override
+    {
+        return mTable->Keys();
+    }
+
+    void OnBatch(loglib::RowBatch batch) override
+    {
+        const auto result = mTable->AppendBatch(std::move(batch));
+        if (RewrittenColumns(result).has_value())
+        {
+            tableConvertedColumns = true;
+        }
+    }
+
+    void OnFinished(bool /*cancelled*/) override
+    {
+    }
+
+    /** @brief Set when a batch made the table rewrite the cells of a column. */
+    bool tableConvertedColumns = false;
+
+private:
+    loglib::LogTable *mTable;
+};
 
 /**
  * @brief A one-column table whose rows hold the given values, one row each.

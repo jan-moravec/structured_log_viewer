@@ -1311,3 +1311,42 @@ TEST_CASE("Regex format: ValidateHeaderAnchor accepts patterns without named gro
 {
     CHECK(ValidateHeaderAnchor(R"(^\d{4}-)").has_value());
 }
+
+TEST_CASE("A saved regex source restores its multi-line parse without the template", "[regex_parser]")
+{
+    // The pattern is deliberately not in any template registry.
+    const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
+    const std::string payload = "error boom\n"
+                                "\tat Foo.bar\n"
+                                "\tat Baz.qux\n"
+                                "info recovered\n";
+
+    SourceDescriptor saved;
+    saved.kind = SourceDescriptor::Kind::NetworkStream;
+    saved.format.format = loglib::LogFormat::Regex;
+    saved.locators = {{.path = "tcp://example", .key = "tcp://example"}};
+    saved.format.regex.pattern = pattern;
+    saved.format.continuation = ContinuationMode::Indented;
+
+    LogConfiguration configuration;
+    configuration.source = saved;
+    const test_common::TempDir configFileDir("configfile");
+    const std::filesystem::path configFilePath = configFileDir.Write("explicit_time_source.json", "");
+    SaveConfiguration(configuration, configFilePath, SaveScope::Full);
+
+    const LogConfiguration loaded = LoadConfiguration(configFilePath);
+    REQUIRE(loaded.source.has_value());
+    const SourceDescriptor &restored = *loaded.source;
+    CHECK(restored.format.continuation == ContinuationMode::Indented);
+    CHECK(restored.format.regex.headerAnchor.empty());
+    CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
+
+    const loglib::FormatSpec format = RegexSpec(restored.format.regex, restored.format.continuation);
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("regex.log"));
+    CollectingSink sink;
+    ParseStream(producer, source, format, sink, ParserOptions{});
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK(sink.Errors().empty());
+    CHECK(sink.Lines().size() == 2);
+}

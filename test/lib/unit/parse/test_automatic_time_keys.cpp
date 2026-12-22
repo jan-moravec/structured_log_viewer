@@ -4,11 +4,15 @@
 
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/producers.hpp>
+#include <loglib_test/sinks.hpp>
 #include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 #include <loglib_test/time_conversion_paths.hpp>
 #include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column.hpp>
+#include <loglib/config/log_configuration.hpp>
+#include <loglib/core/file_line_source.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/table_loader.hpp>
 #include <loglib/parse/parse.hpp>
@@ -17,6 +21,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -242,4 +247,169 @@ TEST_CASE("A stream converts a time key that appears after the first batch", "[a
     {
         CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(row, column)));
     }
+}
+
+namespace
+{
+
+[[nodiscard]] LogConfiguration TimeConfiguration(const std::string &key = "ts")
+{
+    LogConfiguration configuration;
+    Column ts;
+    ts.header = key;
+    ts.keys = {key};
+    ts.type = ColumnType::Time;
+    ts.printFormat = "%F %T";
+    ts.parseFormats = {"%F %T"};
+    configuration.columns.push_back(ts);
+    return configuration;
+}
+
+constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"2026-01-15 12:00:01\"}\n";
+
+/**
+ * Parses two lines with a time value into a table and checks the time cells. The key is ts, a name that marks a time,
+ * or when, which does not. Returns whether the table had to convert a column.
+ */
+[[nodiscard]] bool ParseTimeLinesIntoTable(bool passTimeColumns, const std::string &key)
+{
+    std::string bytes = TIME_LINES;
+    if (key != "ts")
+    {
+        bytes.replace(bytes.find("ts"), 2, key);
+        bytes.replace(bytes.find("ts"), 2, key);
+    }
+    auto source = MemorySource(bytes, "automatic_time_keys.jsonl");
+    FileLineSource *sourcePtr = source.get();
+
+    LogTable table;
+    table.SetLayout(loglib::ColumnLayout(TimeConfiguration(key).columns));
+    table.AddSource(std::move(source));
+
+    ParserOptions options;
+    if (passTimeColumns)
+    {
+        options.columns = table.Layout().Columns();
+    }
+    AppendingSink sink(table);
+    ParseFile(*sourcePtr, JsonSpec(), sink, options);
+
+    REQUIRE(table.RowCount() == 2);
+    REQUIRE(table.ColumnCount() >= 1);
+    CHECK(table.ColumnHeader(0) == key);
+    for (std::size_t row = 0; row < 2; ++row)
+    {
+        CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(row, 0)));
+    }
+    return sink.tableConvertedColumns;
+}
+
+/** Parses JSON Lines into the sink as a stream read five bytes at a time. The source must outlive the sink. */
+void ParseJsonStream(
+    const std::string &bytes, StreamLineSource &source, CollectingSink &sink, const ParserOptions &options = {}
+)
+{
+    InMemoryBytesProducer producer(bytes, 5);
+    ParseStream(producer, source, JsonSpec(), sink, options);
+}
+
+} // namespace
+
+TEST_CASE("Every batch lists the time keys the parser converted", "[automatic_time_keys][time_keys]")
+{
+    ParserOptions options;
+    options.columns = TimeConfiguration().columns;
+    Column second;
+    second.header = "when";
+    second.keys = {"when", "ts"};
+    second.type = ColumnType::Time;
+    second.parseFormats = {"%F %T"};
+    options.columns.push_back(second);
+
+    const std::string bytes = TIME_LINES;
+    SECTION("a file")
+    {
+        auto source = MemorySource(bytes, "automatic_time_keys.jsonl");
+        CollectingSink sink;
+        ParseFile(*source, JsonSpec(), sink, options);
+        REQUIRE_FALSE(sink.batches.empty());
+        const KeyId ts = sink.Keys().Find("ts");
+        const KeyId when = sink.Keys().Find("when");
+        REQUIRE(ts != INVALID_KEY_ID);
+        REQUIRE(when != INVALID_KEY_ID);
+        std::vector<KeyId> expected = {ts, when};
+        std::ranges::sort(expected);
+        for (const RowBatch &batch : sink.batches)
+        {
+            CHECK(batch.convertedTimeKeys == expected);
+        }
+    }
+    SECTION("a stream")
+    {
+        StreamLineSource source("memory.log");
+        CollectingSink sink;
+        ParseJsonStream(bytes, source, sink, options);
+        REQUIRE_FALSE(sink.batches.empty());
+        std::vector<KeyId> expected = {sink.Keys().Find("ts"), sink.Keys().Find("when")};
+        std::ranges::sort(expected);
+        for (const RowBatch &batch : sink.batches)
+        {
+            CHECK(batch.convertedTimeKeys == expected);
+        }
+    }
+    SECTION("an empty input still carries the list")
+    {
+        StreamLineSource source("memory.log");
+        CollectingSink sink;
+        ParseJsonStream("", source, sink, options);
+        REQUIRE(sink.batches.size() == 1);
+        CHECK(sink.batches[0].convertedTimeKeys.size() == 2);
+    }
+    SECTION("no columns give the keys that are named like times, from the first batch")
+    {
+        StreamLineSource source("memory.log");
+        CollectingSink sink;
+        ParseJsonStream(bytes, source, sink);
+        REQUIRE_FALSE(sink.batches.empty());
+        const std::vector<KeyId> expected = {sink.Keys().Find("ts")};
+        for (const RowBatch &batch : sink.batches)
+        {
+            CHECK(batch.convertedTimeKeys == expected);
+        }
+    }
+    SECTION("a key that a configured column of another type uses is not converted")
+    {
+        ParserOptions textOptions;
+        textOptions.columns.push_back(Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String});
+        StreamLineSource source("memory.log");
+        CollectingSink sink;
+        ParseJsonStream(bytes, source, sink, textOptions);
+        for (const RowBatch &batch : sink.batches)
+        {
+            CHECK(batch.convertedTimeKeys.empty());
+        }
+    }
+}
+
+TEST_CASE(
+    "A parse without columns still gives time cells for a Time column whose key is not named like a time",
+    "[automatic_time_keys][time_keys]"
+)
+{
+    CHECK(ParseTimeLinesIntoTable(false, "when"));
+}
+
+TEST_CASE(
+    "A parse with time columns gives the same cells without a table-side back-fill", "[automatic_time_keys][time_keys]"
+)
+{
+    CHECK_FALSE(ParseTimeLinesIntoTable(true, "when"));
+}
+
+TEST_CASE(
+    "A parse without columns converts a key named like a time, so the table has nothing to convert",
+    "[automatic_time_keys][time_keys]"
+)
+{
+    CHECK_FALSE(ParseTimeLinesIntoTable(false, "ts"));
 }

@@ -799,3 +799,45 @@ TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom][regression]")
     CHECK(sink.RowCount() == 2);
     CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
 }
+
+TEST_CASE("The logfmt continuation switch belongs to the parser", "[logfmt_parser]")
+{
+    const std::string payload = "level=info msg=\"first record\"\n"
+                                "\ttab-indented continuation\n";
+
+    const auto rowCount = [&payload](const loglib::FormatSpec &format) {
+        InMemoryBytesProducer producer(payload);
+        StreamLineSource source(std::filesystem::path("logfmt.log"));
+        CollectingSink sink;
+        ParseStream(producer, source, format, sink, ParserOptions{});
+        REQUIRE(sink.finishedCalls == 1);
+        return sink.Lines().size();
+    };
+
+    CHECK(rowCount(LogfmtSpec()) == 1);
+    CHECK(rowCount(LogfmtSpec(true)) == 1);
+    CHECK(rowCount(LogfmtSpec(false)) == 2);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = ContinuationMode::Indented}) == 1);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 2);
+
+    // The detection callback may change the detected format, and the parse uses what it leaves.
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("logfmt.log"));
+    CollectingSink sink;
+    const FormatSpec detected = DetectAndParseStream(
+        producer,
+        source,
+        sink,
+        ParserOptions{},
+        StreamDetection{
+            .peekTimeout = std::chrono::milliseconds{0},
+            .onDetected = [](FormatSpec &spec) {
+                CHECK(spec.continuation == ContinuationMode::Indented);
+                spec.continuation = ContinuationMode::None;
+            },
+        }
+    );
+    CHECK(detected.format == loglib::LogFormat::Logfmt);
+    CHECK(detected.continuation == ContinuationMode::None);
+    CHECK(sink.Lines().size() == 2);
+}
