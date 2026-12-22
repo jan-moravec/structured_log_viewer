@@ -12,7 +12,7 @@ using namespace loglib;
 namespace
 {
 
-/// Convenience: parse or `FAIL_CHECK` and return a default value.
+/** The parsed query. A query that does not parse fails the case and gives the default expression. */
 FilterExpression ParseOrFail(std::string_view input)
 {
     auto parsed = ParseQuery(input, TimeZoneContext{});
@@ -30,9 +30,7 @@ FilterExpression ParseOrFail(std::string_view input)
 
 TEST_CASE("FilterExpression::Not deep-copies the child on assignment", "[filter_expression]")
 {
-    // `Not::operator=` copies the wrapped `FilterExpression` so two
-    // sibling `Not` values stay independent -- a shared pointer would
-    // let a mutation on one affect the other.
+    // Each copy of a NOT owns its own child, so a change to one does not show in the other.
     FilterExpression sourceInner = ParseOrFail("service:auth");
     FilterExpression::Not lhs{std::move(sourceInner)};
     FilterExpression::Not rhs;
@@ -47,8 +45,7 @@ TEST_CASE("FilterExpression::Not deep-copies the child on assignment", "[filter_
 
 TEST_CASE("FilterExpression::Not self-assignment is a no-op", "[filter_expression]")
 {
-    // The `if (this != &other)` self-check in `Not::operator=` guards
-    // against reset-then-copy corruption on `x = x`.
+    // Assigning a value to itself must not destroy the child before it is copied.
     FilterExpression::Not value{ParseOrFail("svc:auth")};
     const FilterExpression *originalChild = value.child.get();
     // NOLINTNEXTLINE(clang-diagnostic-self-assign-overloaded): intentional
@@ -60,8 +57,7 @@ TEST_CASE("FilterExpression::Not self-assignment is a no-op", "[filter_expressio
 
 TEST_CASE("FilterExpression::Not equality handles null children", "[filter_expression]")
 {
-    // `operator==` on `Not` explicitly checks both-null / one-null
-    // before dereferencing so hand-edited configs don't UB-crash.
+    // A NOT without a child can come from a hand-edited configuration.
     SECTION("both null compare equal")
     {
         FilterExpression::Not lhs;

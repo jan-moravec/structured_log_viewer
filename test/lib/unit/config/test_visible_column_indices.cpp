@@ -9,11 +9,7 @@
 #include <utility>
 #include <vector>
 
-using loglib::Column;
-using loglib::ColumnLayout;
-using loglib::ColumnType;
-using loglib::LogConfiguration;
-using loglib::VisibleColumnIndices;
+using namespace loglib;
 
 namespace
 {
@@ -32,7 +28,7 @@ Column MakeColumn(std::string header, std::string key, bool visible = true)
 
 } // namespace
 
-TEST_CASE("VisibleColumnIndices: all visible columns stay in display order", "[visible_column_indices]")
+TEST_CASE("All visible columns stay in display order", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a"));
@@ -42,7 +38,7 @@ TEST_CASE("VisibleColumnIndices: all visible columns stay in display order", "[v
     REQUIRE(VisibleColumnIndices(config.columns) == std::vector<std::size_t>{0, 1, 2});
 }
 
-TEST_CASE("VisibleColumnIndices: mixed hidden columns are omitted", "[visible_column_indices]")
+TEST_CASE("Hidden columns are left out of the visible indices", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", true));
@@ -56,7 +52,7 @@ TEST_CASE("VisibleColumnIndices: mixed hidden columns are omitted", "[visible_co
     REQUIRE(fromSpan == fromVector);
 }
 
-TEST_CASE("VisibleColumnIndices: all hidden yields no indices", "[visible_column_indices]")
+TEST_CASE("No index is visible when every column is hidden", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", false));
@@ -65,7 +61,7 @@ TEST_CASE("VisibleColumnIndices: all hidden yields no indices", "[visible_column
     REQUIRE(VisibleColumnIndices(config.columns).empty());
 }
 
-TEST_CASE("VisibleColumnIndices: reorder then project follows display order", "[visible_column_indices]")
+TEST_CASE("Visible indices follow the display order after a move", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a", true));
@@ -83,7 +79,7 @@ TEST_CASE("VisibleColumnIndices: reorder then project follows display order", "[
     REQUIRE(VisibleColumnIndices(manager) == std::vector<std::size_t>{0, 1});
 }
 
-TEST_CASE("VisibleColumnIndices: SetColumnVisible is the hide/show source", "[visible_column_indices]")
+TEST_CASE("SetColumnVisible hides and shows a column", "[visible_column_indices]")
 {
     LogConfiguration config;
     config.columns.push_back(MakeColumn("A", "a"));

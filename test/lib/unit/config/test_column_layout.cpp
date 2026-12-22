@@ -44,12 +44,7 @@ using namespace loglib::internal;
 namespace
 {
 
-/// Test helper: extract every top-level `Leaf` from an expression.
-/// Empty when the expression is default-constructed (empty `And`
-/// = "match every row") or when the top-level node is neither
-/// `Leaf` nor `And`. Sufficient for the legacy filters-vector-
-/// style assertions -- the historical simple-mode UX only ever
-/// wrote flat AND trees.
+/** The top-level leaves of an expression: its own leaf, or the leaf children of an AND. Empty for the default one. */
 [[nodiscard]] std::vector<FilterCondition> LegacyLeavesOf(const FilterExpression &expression)
 {
     std::vector<FilterCondition> out;
@@ -71,7 +66,7 @@ namespace
     return out;
 }
 
-/// Test helper: install @p leaves as a top-level `And` expression.
+/** An AND of one leaf for each condition. */
 [[nodiscard]] FilterExpression LeavesAsExpression(std::vector<FilterCondition> leaves)
 {
     FilterExpression::And node;
@@ -87,9 +82,7 @@ namespace
     return expression;
 }
 
-/// Test helper: resolve the first column whose `keys` subset-matches @p keys.
-/// Returns -1 when nothing matches or @p keys is empty. Local copy of the
-/// subset-match rule so this fixture does not call `FindColumnByKeys`.
+/** The first column whose keys are all among the given keys, or -1. It does not use the library's own lookup. */
 [[nodiscard]] int LegacyColumnKeysToRow(const std::vector<std::string> &keys, const std::vector<Column> &columns)
 {
     if (keys.empty())
@@ -143,14 +136,9 @@ TEST_CASE("AppendKeys with no keys should not modify configuration", "[column_la
     CHECK(manager.Columns()[0].type == defaultColumn.type);
 }
 
-TEST_CASE(
-    "AppendKeys recognises common timestamp aliases as Type::Time and ignores bare 't'",
-    "[column_layout][timestamp_keys][regression]"
-)
+TEST_CASE("AppendKeys recognises common timestamp aliases as Type::Time and ignores bare 't'", "[column_layout]")
 {
-    // Regression: bare `t` used to be auto-promoted to a date column.
-    // The well-known aliases (`@timestamp`, `datetime`, `created_at`,
-    // `ts`) now go through the same promotion path.
+    // A bare t is not taken for a time key. The well-known names are.
     ColumnLayout manager;
     manager.AppendKeys({"timestamp", "time", "ts", "@timestamp", "datetime", "created_at", "t", "tag"});
 
@@ -196,21 +184,16 @@ TEST_CASE("AppendKeys with mixed keys seeds the timestamp column", "[column_layo
     CHECK(manager.Columns()[2].type == ColumnType::Time);
 
     CHECK(manager.Columns()[2].printFormat == "%F %H:%M:%S");
-    // Default seed keeps ISO 8601 first (fast path via
-    // `Iso8601T` / `Iso8601Space`) and appends non-ISO shapes
-    // (Apache CLF at present) so shipped regex-template
-    // timestamps promote without an editor round-trip. See
-    // `DefaultTimeParseFormats` for the authoritative list.
+    // ISO 8601 comes first, so a common timestamp is parsed by the fast path.
     const auto &seeded = manager.Columns()[2].parseFormats;
-    REQUIRE(seeded == loglib::DefaultTimeParseFormats());
+    REQUIRE(seeded == DefaultTimeParseFormats());
     CHECK(seeded.front() == "%FT%T%Ez");
     CHECK(std::ranges::find(seeded, std::string("%d/%b/%Y:%H:%M:%S %z")) != seeded.end());
 }
 
-// `IsKeyInAnyColumn` cache-invalidation tests: every mutating path
-// (`Load`, `AppendKeys`) must invalidate the cache.
+// Every call that changes the columns has to drop the cache of the keys they hold.
 
-TEST_CASE("Cache: AppendKeys after a query sees the freshly appended key", "[column_layout][cache_invalidation]")
+TEST_CASE("AppendKeys after a key query sees the new key", "[column_layout]")
 {
     ColumnLayout manager;
 
@@ -225,9 +208,7 @@ TEST_CASE("Cache: AppendKeys after a query sees the freshly appended key", "[col
     CHECK(manager.Columns()[1].header == "beta");
 }
 
-TEST_CASE(
-    "Cache: a second AppendKeys auto-promotes timestamps with the cache fresh", "[column_layout][cache_invalidation]"
-)
+TEST_CASE("A second AppendKeys still makes a timestamp key a time column", "[column_layout]")
 {
     ColumnLayout manager;
 
@@ -243,10 +224,9 @@ TEST_CASE(
     CHECK(manager.Columns()[1].type == ColumnType::Time);
 }
 
-TEST_CASE("Cache: parity with the pre-cache O(M*K) walk on the existing fixture", "[column_layout][cache_invalidation]")
+TEST_CASE("AppendKeys skips the keys that columns already hold", "[column_layout]")
 {
-    // Regression: the cached path matches the old O(M*K) walk on the
-    // "timestamp first" fixture.
+    // Both keys are in a column already.
     LogConfiguration logConfiguration;
     logConfiguration.columns.push_back(
         {.header = "regular", .keys = {"regular"}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
@@ -262,10 +242,9 @@ TEST_CASE("Cache: parity with the pre-cache O(M*K) walk on the existing fixture"
     CHECK(manager.Columns()[2].header == "timestamp");
 }
 
-TEST_CASE("Cache: a column whose `keys` differs from `header` is matched by key", "[column_layout][cache_invalidation]")
+TEST_CASE("A column whose keys differ from its header is matched by key", "[column_layout]")
 {
-    // Cache keys on `column.keys`, not `column.header`: AppendKeys must
-    // skip keys already listed under any column's `keys`.
+    // AppendKeys looks at the keys of the columns, not at their headers.
     LogConfiguration logConfiguration;
     logConfiguration.columns.push_back({
         .header = "display",
@@ -288,13 +267,10 @@ TEST_CASE("Cache: a column whose `keys` differs from `header` is matched by key"
 }
 
 TEST_CASE(
-    "Newly-discovered keys default to Type::Any with autoDetect=true so the auto-detector scans them",
-    "[column_layout][log_configuration][auto_detect_default]"
+    "Newly-discovered keys default to Type::Any with autoDetect=true so the auto-detector scans them", "[column_layout]"
 )
 {
-    // Provenance is carried by the `(type, autoDetect)` pair: a fresh
-    // key starts as `(Type::Any, autoDetect=true)`, i.e. the
-    // auto-detector candidate state.
+    // A new key starts as a candidate for type detection.
 
     SECTION("AppendKeys assigns the candidate state to fresh keys")
     {
@@ -319,15 +295,9 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "ColumnLayout::SetColumnHeader renames the display label without touching keys", "[column_layout][column_header]"
-)
+TEST_CASE("ColumnLayout::SetColumnHeader renames the display label without touching keys", "[column_layout]")
 {
-    // `header` is the display string the GUI shows; `keys` are the
-    // parser identifiers and must stay untouched so the existing
-    // column binding survives. The mutator is the only path the
-    // Column Editor takes to rename a column, so a hand-on-the-wheel
-    // test pins that one-way invariant.
+    // The header is what the user sees. The keys bind the column to the data, so a rename leaves them alone.
     ColumnLayout manager;
     manager.AppendKeys({"abc", "xyz"});
     REQUIRE(manager.Columns().size() == 2);
@@ -337,20 +307,17 @@ TEST_CASE(
     CHECK(manager.Columns()[0].keys == std::vector<std::string>{"abc"});
     CHECK(manager.Columns()[1].header == "xyz");
 
-    // Empty rename is intentionally allowed -- users can clear the
-    // header without us second-guessing them; the table falls back
-    // to the keys via `LogTable::ColumnHeader`.
+    // A user may clear the header. The table then shows the keys.
     manager.SetColumnHeader(1, "");
     CHECK(manager.Columns()[1].header.empty());
 
-    // Out-of-range index must be a silent no-op (matches the rest of
-    // the SetColumn* family). The valid columns stay untouched.
+    // A column that does not exist changes nothing.
     manager.SetColumnHeader(99, "Bogus");
     REQUIRE(manager.Columns().size() == 2);
     CHECK(manager.Columns()[0].header == "Alpha");
 }
 
-TEST_CASE("FirstTimeColumnIndex returns the first Type::Time column or nullopt", "[column_layout][time_column]")
+TEST_CASE("FirstTimeColumnIndex returns the first Type::Time column or nullopt", "[column_layout]")
 {
     using Type = ColumnType;
 
@@ -381,14 +348,7 @@ TEST_CASE("FirstTimeColumnIndex returns the first Type::Time column or nullopt",
     CHECK(FirstTimeColumnIndex(ColumnLayout(headTime.columns)) == 0);
 }
 
-// -----------------------------------------------------------------------------
-// Schema back/forward-compat tests pinning `error_on_unknown_keys=false`
-// (configured in glaze_options.hpp). Without that
-// option every pre-widening session JSON (using the old `"locator"`
-// field) would throw on load.
-// -----------------------------------------------------------------------------
-
-TEST_CASE("MoveColumn rotates the columns and keeps their keys", "[column_layout][move_column]")
+TEST_CASE("MoveColumn rotates the columns and keeps their keys", "[column_layout]")
 {
     ColumnLayout layout;
     layout.AppendKeys({"a", "b", "c", "d"});
@@ -414,13 +374,11 @@ TEST_CASE("MoveColumn rotates the columns and keeps their keys", "[column_layout
 TEST_CASE("A print format that no value accepts is replaced on load and never throws", "[column_layout]")
 {
     ColumnLayout manager;
-    manager.SetColumns(
-        loglib::ParseConfiguration(R"({"version":1,"columns":[
+    manager.SetColumns(ParseConfiguration(R"({"version":1,"columns":[
         {"header":"latency","keys":["latency"],"printFormat":"{:q}","type":"any","parseFormats":[],"visible":true},
         {"header":"ok","keys":["ok"],"printFormat":"{:.1f}","type":"any","parseFormats":[],"visible":true}
     ]})")
-            .columns
-    );
+                           .columns);
 
     const auto &columns = manager.Columns();
     REQUIRE(columns.size() == 2);
@@ -449,9 +407,9 @@ TEST_CASE("A print format that no value accepts is replaced on load and never th
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
-        lines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
+        lines.push_back(MakeLine(Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
         LogData data(std::move(source), std::move(lines), std::move(keys));
-        const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
+        const LogTable table = TableFromData(std::move(data), std::move(manager));
         REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
         // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
         CHECK_NOTHROW(table.FormattedValueAt(0, 1));
@@ -466,7 +424,7 @@ TEST_CASE("Time print formats are kept as written", "[column_layout]")
         {"header":"blank","keys":["blank"],"printFormat":"","type":"time","parseFormats":[],"visible":true}
     ]})";
 
-    ColumnLayout manager(loglib::ParseConfiguration(json).columns);
+    ColumnLayout manager(ParseConfiguration(json).columns);
 
     REQUIRE(manager.Columns().size() == 2);
     CHECK(manager.Columns()[0].printFormat == "{:q}");
