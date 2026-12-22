@@ -2,9 +2,12 @@
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/path_key.hpp>
 #include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_parser.hpp>
+#include <loglib/time/time_zone_context.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -145,6 +148,17 @@ void CheckSameColumns(const std::vector<Column> &actual, const std::vector<Colum
 }
 
 constexpr std::string_view MINIMAL = R"({"version":1,"columns":[]})";
+
+/** A query whose groups each hold an OR with an AND inside, the shape that takes the most levels when saved. */
+std::string DeepestShape(std::size_t groups)
+{
+    std::string query = "a = 1";
+    for (std::size_t i = 0; i < groups; ++i)
+    {
+        query = "(a = 1 OR b = 2 AND " + query + ")";
+    }
+    return "a = 1 OR b = 2 AND " + query;
+}
 
 } // namespace
 
@@ -778,6 +792,23 @@ TEST_CASE("A condition of an unknown kind fails to read", "[log_configuration][v
         )
             .contains("no_matching_variant_type")
     );
+}
+
+TEST_CASE("The deepest filter that a query allows can be saved and opened again", "[log_configuration]")
+{
+    CHECK_FALSE(ParseQuery(DeepestShape(MAX_QUERY_NESTING + 1), TimeZoneContext{}).has_value());
+
+    const auto parsed = ParseQuery(DeepestShape(MAX_QUERY_NESTING), TimeZoneContext{});
+    REQUIRE(parsed.has_value());
+    // A NOT and an AND around the tree, as the options of the command line tool add them.
+    LogConfiguration configuration;
+    configuration.view.expression = MakeAnd({MakeNot(*parsed), *parsed});
+
+    const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
+    CHECK(loaded.view.expression == configuration.view.expression);
+
+    const SessionBundleMetadata metadata = ParseSessionBundleMetadata(SerializeSessionBundleMetadata(0, configuration));
+    CHECK(metadata.configuration.view.expression == configuration.view.expression);
 }
 
 TEST_CASE("A very deep filter tree is refused with an error that names the depth", "[log_configuration][strict]")
