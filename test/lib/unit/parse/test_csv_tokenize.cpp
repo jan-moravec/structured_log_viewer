@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+using namespace loglib;
 using loglib::internal::CsvCell;
 using loglib::internal::TokenizeCsvLine;
 

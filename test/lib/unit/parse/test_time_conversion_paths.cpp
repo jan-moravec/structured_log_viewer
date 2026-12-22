@@ -1,5 +1,5 @@
-// A time column is converted by the parser's workers or by the table, depending on how a file is loaded. These tests
-// load the same input through every path and require the same table, so the choice never shows in the result.
+/** A time column is converted by the parser's workers or by the table, depending on how a file is loaded. These tests
+ * load the same input through every path and require the same table, so the choice never shows in the result. */
 
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/sources.hpp>
@@ -169,7 +169,7 @@ enum class TimeText
 struct InputCase
 {
     const char *name;
-    const loglib::FormatSpec *format;
+    const FormatSpec *format;
     std::string bytes;
     std::vector<std::string> timeKeys;
 };
@@ -268,9 +268,9 @@ void RequireEveryPathAgrees(const InputCase &input)
 
 } // namespace
 
-TEST_CASE("Every time conversion path gives the same table for JSON", "[time_conversion_paths][json]")
+TEST_CASE("Every time conversion path gives the same table for JSON", "[time_conversion_paths]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "json time key", .format = &format, .bytes = JsonInput("timestamp", kind), .timeKeys = {"timestamp"}}
@@ -278,19 +278,19 @@ TEST_CASE("Every time conversion path gives the same table for JSON", "[time_con
 }
 
 TEST_CASE(
-    "Every time conversion path gives the same table for a JSON key that is not a time", "[time_conversion_paths][json]"
+    "Every time conversion path gives the same table for a JSON key that is not a time", "[time_conversion_paths]"
 )
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "json other key", .format = &format, .bytes = JsonInput("when", kind), .timeKeys = {}}
     );
 }
 
-TEST_CASE("Every time conversion path gives the same table for logfmt", "[time_conversion_paths][logfmt]")
+TEST_CASE("Every time conversion path gives the same table for logfmt", "[time_conversion_paths]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "logfmt time key", .format = &format, .bytes = LogfmtInput("ts", kind), .timeKeys = {"ts"}}
@@ -298,19 +298,18 @@ TEST_CASE("Every time conversion path gives the same table for logfmt", "[time_c
 }
 
 TEST_CASE(
-    "Every time conversion path gives the same table for a logfmt key that is not a time",
-    "[time_conversion_paths][logfmt]"
+    "Every time conversion path gives the same table for a logfmt key that is not a time", "[time_conversion_paths]"
 )
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     RequireEveryPathAgrees(
         {.name = "logfmt other key", .format = &format, .bytes = LogfmtInput("seen", TimeText::Offset), .timeKeys = {}}
     );
 }
 
-TEST_CASE("Every time conversion path gives the same table for CSV", "[time_conversion_paths][csv]")
+TEST_CASE("Every time conversion path gives the same table for CSV", "[time_conversion_paths]")
 {
-    const loglib::FormatSpec format = CsvSpec();
+    const FormatSpec format = CsvSpec();
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "csv time key", .format = &format, .bytes = CsvInput("time", kind), .timeKeys = {"time"}}
@@ -318,21 +317,20 @@ TEST_CASE("Every time conversion path gives the same table for CSV", "[time_conv
 }
 
 TEST_CASE(
-    "Every time conversion path gives the same table for a CSV column that is not a time",
-    "[time_conversion_paths][csv]"
+    "Every time conversion path gives the same table for a CSV column that is not a time", "[time_conversion_paths]"
 )
 {
-    const loglib::FormatSpec format = CsvSpec();
+    const FormatSpec format = CsvSpec();
     RequireEveryPathAgrees(
         {.name = "csv other key", .format = &format, .bytes = CsvInput("seen", TimeText::Offset), .timeKeys = {}}
     );
 }
 
-TEST_CASE("Every time conversion path gives the same table for the syslog template", "[time_conversion_paths][regex]")
+TEST_CASE("Every time conversion path gives the same table for the syslog template", "[time_conversion_paths]")
 {
     const RegexTemplate *tmpl = FindTemplateByName("Syslog (RFC3164)");
     REQUIRE(tmpl != nullptr);
-    const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
+    const FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
     const auto kind = GENERATE(TimeText::Offset, TimeText::Naive, TimeText::Mixed);
     RequireEveryPathAgrees(
         {.name = "syslog", .format = &format, .bytes = SyslogInput(kind), .timeKeys = {"timestamp"}}

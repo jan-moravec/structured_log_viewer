@@ -236,9 +236,7 @@ void CheckFinishedWithFailureError(const ThrowingSink &sink, const std::string &
 
 } // namespace
 
-TEST_CASE(
-    "A decoder that throws still finishes the sink, once, and the exception goes on", "[driver_failures][failure]"
-)
+TEST_CASE("A decoder that throws still finishes the sink, once, and the exception goes on", "[driver_failures]")
 {
     SECTION("the static driver")
     {
@@ -316,7 +314,7 @@ private:
 
 } // namespace
 
-TEST_CASE("A failed parse still delivers the record that was open", "[driver_failures][failure]")
+TEST_CASE("A failed parse still delivers the record that was open", "[driver_failures]")
 {
     SECTION("the static driver")
     {
@@ -361,7 +359,7 @@ TEST_CASE("A failed parse still delivers the record that was open", "[driver_fai
     }
 }
 
-TEST_CASE("A cancelled operation finishes the sink as cancelled and goes on", "[driver_failures][failure]")
+TEST_CASE("A cancelled operation finishes the sink as cancelled and goes on", "[driver_failures]")
 {
     SECTION("the static driver")
     {
@@ -381,7 +379,7 @@ TEST_CASE("A cancelled operation finishes the sink as cancelled and goes on", "[
     }
 }
 
-TEST_CASE("A sink that threw is not called again", "[driver_failures][failure]")
+TEST_CASE("A sink that threw is not called again", "[driver_failures]")
 {
     SECTION("from OnBatch, in the streaming driver")
     {
@@ -489,7 +487,7 @@ private:
 
 } // namespace
 
-TEST_CASE("A producer that throws while streaming still finishes the sink once", "[driver_failures][failure][producer]")
+TEST_CASE("A producer that throws while streaming still finishes the sink once", "[driver_failures]")
 {
     // The producer fails after 20 of 40 lines, with the rest of the stream still unread.
     std::string bytes;

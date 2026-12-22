@@ -47,7 +47,7 @@ struct Recording
 
 /** Parses bytes in a format as a file, with a given batch size, and keeps the result for inspection. */
 void ParseAsFile(
-    const loglib::FormatSpec &format,
+    const FormatSpec &format,
     const std::string &fileName,
     const std::string &bytes,
     std::size_t batchSizeBytes,
@@ -65,7 +65,7 @@ void ParseAsFile(
 
 /** Parses bytes in a format as a stream, delivered in chunks, and keeps the result for inspection. */
 void ParseAsStream(
-    const loglib::FormatSpec &format,
+    const FormatSpec &format,
     const std::string &bytes,
     std::size_t chunkSize,
     Recording &run,
@@ -79,15 +79,15 @@ void ParseAsStream(
 
 } // namespace
 
-TEST_CASE("The last batch of a parse holds the number of lines read", "[batch_contract][line_count]")
+TEST_CASE("The last batch of a parse holds the number of lines read", "[batch_contract]")
 {
-    const loglib::FormatSpec json = JsonSpec();
-    const loglib::FormatSpec logfmt = LogfmtSpec();
+    const FormatSpec json = JsonSpec();
+    const FormatSpec logfmt = LogfmtSpec();
 
     struct Case
     {
         const char *name;
-        const loglib::FormatSpec *format;
+        const FormatSpec *format;
         std::string bytes;
         std::size_t lines;
         std::size_t rows;
@@ -137,11 +137,10 @@ TEST_CASE("The last batch of a parse holds the number of lines read", "[batch_co
 }
 
 TEST_CASE(
-    "A stream row reads its string values from the raw line, and keeps the ones that are not in it",
-    "[batch_contract][stream_slices]"
+    "A stream row reads its string values from the raw line, and keeps the ones that are not in it", "[batch_contract]"
 )
 {
-    const loglib::FormatSpec json = JsonSpec();
+    const FormatSpec json = JsonSpec();
     const std::string bytes = "{\"msg\":\"plain text\",\"note\":\"two\\nlines\",\"n\":5}\n";
     Recording run;
     ParseAsStream(json, bytes, std::string::npos, run);
@@ -167,7 +166,7 @@ TEST_CASE(
     CHECK(!line.PeekStringView(msg).has_value());
 }
 
-TEST_CASE("A stream counts an oversized line that it drops", "[batch_contract][line_count]")
+TEST_CASE("A stream counts an oversized line that it drops", "[batch_contract]")
 {
     const std::string bytes = "{\"a\":1}\n" + std::string(200, 'x') + "\n{\"a\":3}\n";
     ParserOptions options;
@@ -183,7 +182,7 @@ TEST_CASE("A stream counts an oversized line that it drops", "[batch_contract][l
     CHECK(errors[0].lastLine == 2);
 }
 
-TEST_CASE("The line number of every batch never goes backwards", "[batch_contract][line_count]")
+TEST_CASE("The line number of every batch never goes backwards", "[batch_contract]")
 {
     std::string bytes;
     for (int i = 0; i < 5000; ++i)
@@ -340,7 +339,7 @@ void CheckSame(const Observed &actual, const Observed &expected)
 }
 
 /** Parses the bytes as a file for each batch size and as a stream for each chunk size, and compares them all. */
-void CheckStaticAndStreamAgree(const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName)
+void CheckStaticAndStreamAgree(const FormatSpec &format, const std::string &bytes, const std::string &fileName)
 {
     Recording reference;
     ParseAsFile(format, fileName, bytes, 4096, reference);
@@ -425,7 +424,7 @@ void CheckStaticAndStreamAgree(const loglib::FormatSpec &format, const std::stri
 
 } // namespace
 
-TEST_CASE("The same bytes as a file and as a stream give the same batches", "[batch_contract][equivalence]")
+TEST_CASE("The same bytes as a file and as a stream give the same batches", "[batch_contract]")
 {
     SECTION("json")
     {
@@ -441,7 +440,7 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
     }
     SECTION("multi-line regex")
     {
-        const loglib::FormatSpec format = RegexSpec(
+        const FormatSpec format = RegexSpec(
             {
                 .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
             },
@@ -451,9 +450,7 @@ TEST_CASE("The same bytes as a file and as a stream give the same batches", "[ba
     }
 }
 
-TEST_CASE(
-    "A malformed CSV header gives a file and a stream the same errors and no rows", "[batch_contract][equivalence][csv]"
-)
+TEST_CASE("A malformed CSV header gives a file and a stream the same errors and no rows", "[batch_contract]")
 {
     const std::string bytes = "\n\"name,value\n1,2\n3,4\n";
 
@@ -479,7 +476,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Continuation lines at the start of the input are reported the same way as a file and as a stream",
-    "[batch_contract][equivalence][orphan]"
+    "[batch_contract]"
 )
 {
     const std::string oneLine = "    orphan one\n";
@@ -493,13 +490,13 @@ TEST_CASE(
         }
         SECTION("indented regex")
         {
-            const loglib::FormatSpec format =
+            const FormatSpec format =
                 RegexSpec({.pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)"}, ContinuationMode::Indented);
             CheckStaticAndStreamAgree(format, lead + RegexInput(), "batch_contract_orphan_indented.log");
         }
         SECTION("multi-line regex")
         {
-            const loglib::FormatSpec format = RegexSpec(
+            const FormatSpec format = RegexSpec(
                 {
                     .pattern = R"(^(?<ts>\d+) (?<level>[A-Z]+) (?<msg>.*)$)",
                 },
@@ -510,14 +507,12 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "A numeric message keeps the continuation lines that follow it", "[batch_contract][equivalence][numeric_capture]"
-)
+TEST_CASE("A numeric message keeps the continuation lines that follow it", "[batch_contract]")
 {
     const std::string bytes = "1000 404\n    trace a\n    trace b\n1001 500\n1002 200\n    trace c\n";
     for (const ContinuationMode mode : {ContinuationMode::Indented, ContinuationMode::UntilNextHeader})
     {
-        const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)"}, mode);
+        const FormatSpec format = RegexSpec({.pattern = R"(^(?<ts>\d+) (?<msg>\d+)$)"}, mode);
         for (const bool asFile : {true, false})
         {
             CAPTURE(mode, asFile);
@@ -580,7 +575,7 @@ struct TableText
 }
 
 [[nodiscard]] TableText TableFromFile(
-    const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName, std::size_t batchSizeBytes
+    const FormatSpec &format, const std::string &bytes, const std::string &fileName, std::size_t batchSizeBytes
 )
 {
     auto source = MemorySource(bytes, fileName);
@@ -595,9 +590,7 @@ struct TableText
     return DescribeTable(table);
 }
 
-[[nodiscard]] TableText TableFromStream(
-    const loglib::FormatSpec &format, const std::string &bytes, std::size_t chunkSize
-)
+[[nodiscard]] TableText TableFromStream(const FormatSpec &format, const std::string &bytes, std::size_t chunkSize)
 {
     auto producer = std::make_unique<InMemoryBytesProducer>(bytes, chunkSize);
     auto source = std::make_unique<StreamLineSource>("memory.log");
@@ -612,10 +605,7 @@ struct TableText
 
 } // namespace
 
-TEST_CASE(
-    "Enumeration and level columns come out the same from a file and from a stream",
-    "[batch_contract][equivalence][table]"
-)
+TEST_CASE("Enumeration and level columns come out the same from a file and from a stream", "[batch_contract]")
 {
     std::string bytes;
     constexpr std::array<const char *, 5> LEVELS{"INFO", "WARN", "ERROR", "DEBUG", "info"};
@@ -651,7 +641,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contract][declared_keys]")
+TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contract]")
 {
     SECTION("a CSV column that is empty in every row still appears")
     {
@@ -666,7 +656,7 @@ TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contrac
     }
     SECTION("a regex group that never matches still appears")
     {
-        const loglib::FormatSpec format = RegexSpec({.pattern = R"(^(?<a>\d+)(?: (?<b>x))?$)"});
+        const FormatSpec format = RegexSpec({.pattern = R"(^(?<a>\d+)(?: (?<b>x))?$)"});
         const std::string bytes = "1\n2\n";
         Recording fileRun;
         ParseAsFile(format, "batch_contract_declared.log", bytes, 0, fileRun);
@@ -693,7 +683,7 @@ TEST_CASE("Declared keys are announced before the keys of rows", "[batch_contrac
     }
 }
 
-TEST_CASE("A JSON number's type follows the value's own text", "[batch_contract][json_numbers]")
+TEST_CASE("A JSON number's type follows the value's own text", "[batch_contract]")
 {
     const std::string bytes =
         "{\"n\":5.5}\n{\"n\":5}\n{\"n\":7.0}\n{\"n\":-3}\n{\"n\":18446744073709551615}\n{\"n\":5}\n{\"n\":6}\n"

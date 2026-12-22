@@ -41,22 +41,8 @@
 #include <utility>
 #include <vector>
 
+using namespace loglib;
 using namespace loglib_test;
-
-using loglib::Column;
-using loglib::ColumnType;
-using loglib::FileLineSource;
-using loglib::KeyIndex;
-using loglib::LogConfiguration;
-using loglib::LogLine;
-using loglib::LogValue;
-using loglib::MultiLineRecordSpan;
-using loglib::ParseFile;
-using loglib::ParserOptions;
-using loglib::ParseSink;
-using loglib::ParseStream;
-using loglib::RowBatch;
-using loglib::StreamLineSource;
 
 namespace
 {
@@ -77,10 +63,7 @@ public:
     }
 
     loglib::internal::LineDecodeResult Decode(
-        std::string_view line,
-        loglib::internal::LineContext &ctx,
-        std::vector<loglib::CompactLogValue> &out,
-        std::string &error
+        std::string_view line, loglib::internal::LineContext &ctx, std::vector<CompactLogValue> &out, std::string &error
     )
     {
         out.clear();
@@ -98,7 +81,7 @@ public:
             return loglib::internal::LineDecodeResult::Error;
         }
 
-        loglib::KeyId lastSourceOrderKey = loglib::INVALID_KEY_ID;
+        KeyId lastSourceOrderKey = INVALID_KEY_ID;
         size_t pos = 0;
         while (pos < line.size())
         {
@@ -124,13 +107,12 @@ public:
             const std::string_view keyView = field.substr(0, eq);
             const std::string_view valueView = field.substr(eq + 1);
 
-            const loglib::KeyId keyId = loglib::internal::InternKeyVia(keyView, ctx.keys, ctx.keyCache);
+            const KeyId keyId = loglib::internal::InternKeyVia(keyView, ctx.keys, ctx.keyCache);
 
-            // Park the value bytes in the owned-bytes buffer and record an `OwnedString` compact value pointing at
-            // them.
+            // The bytes of the value are kept in the owned buffer, and the value refers to them.
             const uint64_t offset = ctx.ownedBytes.size();
             ctx.ownedBytes.append(valueView.data(), valueView.size());
-            const auto val = loglib::CompactLogValue::MakeOwnedString(offset, static_cast<uint32_t>(valueView.size()));
+            const auto val = CompactLogValue::MakeOwnedString(offset, static_cast<uint32_t>(valueView.size()));
             auto it = out.begin();
             while (it != out.end() && it->Key() < keyId)
             {
@@ -156,15 +138,15 @@ public:
         return loglib::internal::LineDecodeResult::Emit;
     }
 
-    [[nodiscard]] loglib::KeyId ContinuationTarget() const noexcept
+    [[nodiscard]] KeyId ContinuationTarget() const noexcept
     {
-        return mMultiline && !mTargetless ? mContinuationTarget : loglib::INVALID_KEY_ID;
+        return mMultiline && !mTargetless ? mContinuationTarget : INVALID_KEY_ID;
     }
 
 private:
     bool mMultiline;
     bool mTargetless;
-    loglib::KeyId mContinuationTarget = loglib::INVALID_KEY_ID;
+    KeyId mContinuationTarget = INVALID_KEY_ID;
 };
 
 /** How the key-value test parser treats lines that continue a record. */
@@ -179,7 +161,7 @@ struct KeyValueParseMode
 
 /** Runs the static pipeline over a file of space-separated key=value lines. */
 void ParseKeyValueLines(
-    FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options, KeyValueParseMode mode = {}
+    FileLineSource &source, ParseSink &sink, const ParserOptions &options, KeyValueParseMode mode = {}
 )
 {
     loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [mode] {
@@ -219,16 +201,12 @@ std::string GenerateRecords(size_t count)
 
 } // namespace
 
-// Regression for #4: Stage A used to compute `cursor + batchSize` even when
-// that pointer landed more than one past `fileEnd`, which is UB. A
-// sub-batchSize file (e.g. a single short line) tripped it on every parse.
-// The size-bounded advance form keeps the pointer valid; this test exercises
-// the smallest possible non-empty file so the only batch the harness emits
-// goes through the `advance == remaining` branch.
-TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "[parser_pipeline]")
+/** The end of a batch is computed from what is left, so that no pointer goes past the end of a file that is smaller
+ * than a batch. The smallest such file is one short line. */
+TEST_CASE("A file smaller than a batch is parsed without passing its end", "[parser_pipeline]")
 {
     const TextFixture fixture("level=info msg=tiny\n", "test_kv_tiny.log");
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 4 * 1024 * 1024; // larger than the file
 
@@ -242,16 +220,14 @@ TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "
     REQUIRE(sink.batches.front().lines.size() == 1);
 }
 
-// Regression for #5: the sink contract states the harness always emits at
-// least one `OnBatch` (possibly empty) before `OnFinished`. The early-exit
-// paths (empty file / `StopRequested` before Stage A starts) used to skip
-// `OnBatch` entirely. The two sub-cases below exercise both paths.
-TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", "[parser_pipeline]")
+/** A sink gets at least one batch, which may be empty, before it is finished, also for an empty file and for a parse
+ * that is stopped before it starts. */
+TEST_CASE("Empty and early stopped parses still deliver one batch", "[parser_pipeline]")
 {
     SECTION("Empty file")
     {
         const TextFixture fixture(std::string{}, "test_kv_empty.log");
-        loglib::ParserOptions options;
+        ParserOptions options;
         options.threads = 1;
 
         CollectingSink sink;
@@ -268,9 +244,9 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
     SECTION("Stop requested before parse starts")
     {
         const TextFixture fixture("level=info msg=hi\n", "test_kv_stop_before.log");
-        loglib::StopSource stopSource;
+        StopSource stopSource;
         stopSource.RequestStop();
-        loglib::ParserOptions options;
+        ParserOptions options;
         options.stopToken = stopSource.GetToken();
         options.threads = 1;
 
@@ -286,13 +262,10 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
     }
 }
 
-// Regression for #6: `firstLineNumber` must defer its prime until the
-// first non-empty `parsed.lines`, so it never overshoots `lines.front()`.
-TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[parser_pipeline]")
+/** The first line number is taken from the first batch that has lines, so it never lies past the first line. */
+TEST_CASE("The first line number of a batch matches its first line", "[parser_pipeline]")
 {
-    // 6 errors then 6 records. `batchSizeBytes = errorBlockBytes - 1` makes
-    // Stage A break at the last newline of the error block so the all-error
-    // chunk ships first.
+    // Six errors and then six records. The batch size ends the first batch after the errors.
     std::string content;
     for (int i = 0; i < 6; ++i)
     {
@@ -305,7 +278,7 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
     }
 
     const TextFixture fixture(content, "test_kv_empty_primed.log");
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = errorBlockBytes - 1;
 
@@ -321,19 +294,18 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
         {
             const size_t firstObservedLine = b.lines.front().LineId();
             CAPTURE(b.firstLineNumber, firstObservedLine);
-            // For this fixture (errors-only chunk then records chunk),
-            // the prime fires on the records chunk so the values match
-            // exactly. The +1 reconciles 1-based vs 0-based numbering.
+            // The errors are a chunk of their own, so the first line number comes from the chunk of records. Line
+            // numbers in errors count from 1.
             CHECK(b.firstLineNumber == firstObservedLine + 1);
         }
     }
 }
 
-TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_pipeline]")
+TEST_CASE("A parse of several batches delivers lines and new keys", "[parser_pipeline]")
 {
     constexpr size_t RECORD_COUNT = 5'000;
     const TextFixture fixture(GenerateRecords(RECORD_COUNT));
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.batchSizeBytes = 8 * 1024;
     options.threads = 2;
 
@@ -360,12 +332,12 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_
     std::ranges::sort(allNewKeys);
     REQUIRE(allNewKeys == std::vector<std::string>{"index", "level", "msg"});
 
-    LogValue lastIndex = loglib_test::ValueByName(sink.batches.back().lines.back(), sink.Keys(), "index");
+    LogValue lastIndex = ValueByName(sink.batches.back().lines.back(), sink.Keys(), "index");
     REQUIRE(std::holds_alternative<std::string>(lastIndex));
     REQUIRE(std::get<std::string>(lastIndex) == std::to_string(RECORD_COUNT - 1));
 }
 
-TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[parser_pipeline]")
+TEST_CASE("Errors of single lines reach the batches", "[parser_pipeline]")
 {
     std::string content = "level=info msg=ok\n";
     content += "!boom\n";
@@ -373,7 +345,7 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[p
     content += "!second_error\n";
 
     const TextFixture fixture(content);
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 1024 * 1024;
 
@@ -390,7 +362,7 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[p
         totalLines += b.lines.size();
         for (const auto &e : b.errors)
         {
-            allErrors.push_back(loglib::FormatParseError(e));
+            allErrors.push_back(FormatParseError(e));
         }
     }
     REQUIRE(totalLines == 2);
@@ -399,16 +371,11 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[p
     REQUIRE(allErrors[1].contains("Error on line 4"));
 }
 
-// Regression: when errors land past the first Stage A batch, Stage C must
-// translate the per-batch-relative line number Stage B emits into the
-// absolute (file-wide) line number before the error string reaches the sink.
-TEST_CASE(
-    "Mock parser: error line numbers stay absolute across multiple pipeline batches",
-    "[parser_pipeline][error_line_numbers]"
-)
+/** A decoder counts lines from the start of its batch, so the number has to be turned into that of the file before the
+ * error reaches the sink. */
+TEST_CASE("Error line numbers count from the start of the file across batches", "[parser_pipeline]")
 {
-    // Build a fixture where every 100th line is malformed, large enough that
-    // a tiny `batchSizeBytes` forces several Stage A batches.
+    // Every hundredth line is malformed and the batches are tiny, so the errors come from several batches.
     std::string content;
     constexpr size_t TOTAL_LINES = 600;
     constexpr size_t ERROR_EVERY = 100;
@@ -427,7 +394,7 @@ TEST_CASE(
     }
 
     const TextFixture fixture(content, "test_kv_multi_batch_errors.log");
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 4 * 1024;
 
@@ -443,7 +410,7 @@ TEST_CASE(
     {
         for (const auto &e : b.errors)
         {
-            allErrors.push_back(loglib::FormatParseError(e));
+            allErrors.push_back(FormatParseError(e));
         }
     }
     REQUIRE(allErrors.size() == expectedErrorLines.size());
@@ -455,20 +422,20 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "[parser_pipeline][cancellation]")
+TEST_CASE("Cancellation takes at most the batches already in flight", "[parser_pipeline]")
 {
     constexpr size_t RECORD_COUNT = 200'000;
     const TextFixture fixture(GenerateRecords(RECORD_COUNT));
     constexpr size_t BATCH_BYTES = 64 * 1024;
     constexpr unsigned int THREADS = 4;
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.batchSizeBytes = BATCH_BYTES;
     options.threads = THREADS;
 
     struct CancellingSink : CollectingSink
     {
-        loglib::StopSource stop;
+        StopSource stop;
         std::chrono::steady_clock::time_point requestedAt;
         std::chrono::steady_clock::time_point finishedAt;
         size_t batchCount = 0;
@@ -500,9 +467,8 @@ TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "
     const auto latency = sink.finishedAt - sink.requestedAt;
     const auto latencyMs = std::chrono::duration<double, std::milli>(latency).count();
 
-    // The pipeline harness picks `ntokens = 2 * effectiveThreads` by default,
-    // so the upper bound on the cancellation latency is roughly
-    // `2 * THREADS * BATCH_BYTES` worth of pending work to drain.
+    // The pipeline keeps twice as many batches in flight as it has threads, which bounds the work left when a parse is
+    // cancelled.
     INFO(
         "Cancellation latency = " << latencyMs << " ms (threads=" << THREADS << ", batch=" << BATCH_BYTES << " bytes)"
     );
@@ -511,7 +477,7 @@ TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "
     REQUIRE(latencyMs < 2000.0);
 }
 
-TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[parser_pipeline][timestamp]")
+TEST_CASE("Timestamps are converted by the shared step after decoding", "[parser_pipeline]")
 {
     InitializeTimezoneData();
 
@@ -528,7 +494,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
     timeColumn.parseFormats = {"%FT%TZ"};
     configuration->columns.push_back(timeColumn);
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.columns = configuration->columns;
     options.threads = 1;
 
@@ -543,8 +509,8 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
         for (const auto &line : b.lines)
         {
             ++totalLines;
-            LogValue v = loglib_test::ValueByName(line, sink.Keys(), "ts");
-            if (std::holds_alternative<loglib::TimeStamp>(v))
+            LogValue v = ValueByName(line, sink.Keys(), "ts");
+            if (std::holds_alternative<TimeStamp>(v))
             {
                 ++promoted;
             }
@@ -554,10 +520,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
     REQUIRE(promoted == 3);
 }
 
-TEST_CASE(
-    "Mock parser (multiline): a continuation line in the next batch joins the open record",
-    "[parser_pipeline][multiline][cross_batch]"
-)
+TEST_CASE("A continuation line in the next batch joins the open record in the pipeline", "[parser_pipeline]")
 {
     std::string content;
     content += "level=info msg=first\n";
@@ -571,7 +534,7 @@ TEST_CASE(
 
     const size_t firstThreeLineBytes = std::string_view("level=info msg=first\n\tframe A1\n\tframe A2\n").size();
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = firstThreeLineBytes;
 
@@ -592,7 +555,7 @@ TEST_CASE(
     }
     REQUIRE(allLines.size() == 2);
 
-    LogValue msgA = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msgA = ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgA));
     const std::string &msgAStr = std::get<std::string>(msgA);
     INFO("record A msg: " << msgAStr);
@@ -600,7 +563,7 @@ TEST_CASE(
     CHECK(msgAStr.contains("frame A1"));
     CHECK(msgAStr.contains("frame A2"));
 
-    LogValue msgB = loglib_test::ValueByName(*allLines[1], sink.Keys(), "msg");
+    LogValue msgB = ValueByName(*allLines[1], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgB));
     const std::string &msgBStr = std::get<std::string>(msgB);
     INFO("record B msg: " << msgBStr);
@@ -616,10 +579,7 @@ TEST_CASE(
     REQUIRE(allOffsets.size() == 6);
 }
 
-TEST_CASE(
-    "Mock parser (multiline): leading continuations preserve per-physical-line offsets",
-    "[parser_pipeline][multiline][cross_batch]"
-)
+TEST_CASE("Leading continuation lines keep an offset for each physical line", "[parser_pipeline]")
 {
     std::string content;
     content += "level=error msg=first\n";
@@ -630,7 +590,7 @@ TEST_CASE(
 
     const TextFixture fixture(content, "test_kv_multiline_leading_cont.log");
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = std::string_view("level=error msg=first\n").size();
 
@@ -650,7 +610,7 @@ TEST_CASE(
     }
     REQUIRE(allLines.size() == 2);
 
-    LogValue msgA = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msgA = ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgA));
     const std::string &msgAStr = std::get<std::string>(msgA);
     CHECK(msgAStr.contains("first"));
@@ -670,9 +630,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Mock parser (multiline): orphan continuation at file start surfaces error", "[parser_pipeline][multiline][orphan]"
-)
+TEST_CASE("A continuation line at the start of a file is an error", "[parser_pipeline]")
 {
     std::string content;
     content += "\torphan frame at column 0\n";
@@ -680,7 +638,7 @@ TEST_CASE(
 
     const TextFixture fixture(content, "test_kv_orphan_continuation.log");
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 1024 * 1024;
 
@@ -697,7 +655,7 @@ TEST_CASE(
         totalLines += b.lines.size();
         for (const auto &e : b.errors)
         {
-            allErrors.push_back(loglib::FormatParseError(e));
+            allErrors.push_back(FormatParseError(e));
         }
     }
     CHECK(totalLines == 1);
@@ -706,7 +664,7 @@ TEST_CASE(
     CHECK(allErrors.front().contains("1 orphaned continuation line dropped."));
 }
 
-TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[parser_pipeline][multiline][eof]")
+TEST_CASE("A multiline record at the end of a file is delivered", "[parser_pipeline]")
 {
     std::string content;
     content += "level=info msg=only\n";
@@ -715,7 +673,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
 
     const TextFixture fixture(content, "test_kv_multiline_eof.log");
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 1024 * 1024;
 
@@ -735,7 +693,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
     }
     REQUIRE(allLines.size() == 1);
 
-    LogValue msg = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msg = ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msg));
     const std::string &msgStr = std::get<std::string>(msg);
     INFO("record msg: " << msgStr);
@@ -747,7 +705,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
 namespace
 {
 
-/** @brief A sink that reads the TBB limits inside and outside the parse while the parse delivers its first batch. */
+/** A sink that reads the TBB limits inside and outside the parse while the parse delivers its first batch. */
 class ConcurrencyProbeSink : public CollectingSink
 {
 public:
@@ -776,10 +734,10 @@ public:
 
 } // namespace
 
-TEST_CASE("Static pipeline limits its own threads and not the process", "[parser_pipeline][threads]")
+TEST_CASE("Static pipeline limits its own threads and not the process", "[parser_pipeline]")
 {
     const TextFixture fixture(GenerateRecords(1000), "test_kv_arena.log");
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     const size_t parallelismBefore =
         oneapi::tbb::global_control::active_value(oneapi::tbb::global_control::max_allowed_parallelism);
@@ -806,16 +764,16 @@ std::vector<std::string> MessagesOf(CollectingSink &sink)
     {
         for (const LogLine &line : batch.lines)
         {
-            const LogValue value = loglib_test::ValueByName(line, sink.Keys(), "msg");
+            const LogValue value = ValueByName(line, sink.Keys(), "msg");
             messages.push_back(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : "");
         }
     }
     return messages;
 }
 
-std::vector<loglib::ParseError> ErrorsOf(const CollectingSink &sink)
+std::vector<ParseError> ErrorsOf(const CollectingSink &sink)
 {
-    std::vector<loglib::ParseError> errors;
+    std::vector<ParseError> errors;
     for (const RowBatch &batch : sink.batches)
     {
         errors.insert(errors.end(), batch.errors.begin(), batch.errors.end());
@@ -823,9 +781,9 @@ std::vector<loglib::ParseError> ErrorsOf(const CollectingSink &sink)
     return errors;
 }
 
-std::vector<loglib::MultiLineRecordSpan> SpansOf(const CollectingSink &sink)
+std::vector<MultiLineRecordSpan> SpansOf(const CollectingSink &sink)
 {
-    std::vector<loglib::MultiLineRecordSpan> spans;
+    std::vector<MultiLineRecordSpan> spans;
     for (const RowBatch &batch : sink.batches)
     {
         spans.insert(spans.end(), batch.multiLineSpans.begin(), batch.multiLineSpans.end());
@@ -835,10 +793,7 @@ std::vector<loglib::MultiLineRecordSpan> SpansOf(const CollectingSink &sink)
 
 } // namespace
 
-TEST_CASE(
-    "Mock parser (multiline): a record carried over many single-line batches keeps all its lines",
-    "[parser_pipeline][multiline][cross_batch]"
-)
+TEST_CASE("A record carried over many batches of one line keeps every line", "[parser_pipeline]")
 {
     std::string content = "level=info msg=first\n";
     std::string expected = "first";
@@ -852,7 +807,7 @@ TEST_CASE(
 
     for (const unsigned threads : {1U, 4U})
     {
-        loglib::ParserOptions options;
+        ParserOptions options;
         options.threads = threads;
         options.batchSizeBytes = 1;
 
@@ -873,10 +828,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Mock parser (multiline): a time key found by name is converted on a carried record",
-    "[parser_pipeline][multiline][cross_batch][timestamp]"
-)
+TEST_CASE("A time key found by its name is converted on a carried record", "[parser_pipeline]")
 {
     InitializeTimezoneData();
     const std::string content = "ts=2024-01-15T10:00:00Z level=info msg=first\n\tframe A\n\tframe B\n"
@@ -885,7 +837,7 @@ TEST_CASE(
 
     for (const unsigned threads : {1U, 4U})
     {
-        loglib::ParserOptions options;
+        ParserOptions options;
         options.threads = threads;
         options.batchSizeBytes = 1;
 
@@ -899,7 +851,7 @@ TEST_CASE(
             for (const LogLine &line : batch.lines)
             {
                 ++rows;
-                CHECK(std::holds_alternative<loglib::TimeStamp>(loglib_test::ValueByName(line, sink.Keys(), "ts")));
+                CHECK(std::holds_alternative<TimeStamp>(ValueByName(line, sink.Keys(), "ts")));
             }
         }
         CHECK(rows == 2);
@@ -910,17 +862,14 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Mock parser (multiline): an orphan run that crosses batch edges is one error",
-    "[parser_pipeline][multiline][orphan]"
-)
+TEST_CASE("A run of orphan lines across batches is one error", "[parser_pipeline]")
 {
     const TextFixture fixture(
         "\torphan 1\n\n\torphan 2\n\torphan 3\nlevel=info msg=real\n", "test_kv_orphan_run_edges.log"
     );
     for (const size_t batchBytes : {size_t{1}, size_t{12}, size_t{0}})
     {
-        loglib::ParserOptions options;
+        ParserOptions options;
         options.threads = 2;
         options.batchSizeBytes = batchBytes;
 
@@ -938,15 +887,12 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Mock parser (multiline): a dropped run that crosses batch edges is one error",
-    "[parser_pipeline][multiline][cross_batch]"
-)
+TEST_CASE("A run of dropped lines across batches is one error", "[parser_pipeline]")
 {
     const TextFixture fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
     for (const size_t batchBytes : {size_t{1}, size_t{5}, size_t{0}})
     {
-        loglib::ParserOptions options;
+        ParserOptions options;
         options.threads = 2;
         options.batchSizeBytes = batchBytes;
 
@@ -966,10 +912,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Mock parser (multiline): a stop while a record is carried reports a complete prefix",
-    "[parser_pipeline][multiline][cross_batch][cancellation]"
-)
+TEST_CASE("A stop while a record is carried reports a complete prefix", "[parser_pipeline]")
 {
     std::string content;
     for (int i = 0; i < 2500; ++i)
@@ -987,7 +930,7 @@ TEST_CASE(
 
     struct StoppingSink : CollectingSink
     {
-        loglib::StopSource stop;
+        StopSource stop;
         void OnBatch(RowBatch batch) override
         {
             CollectingSink::OnBatch(std::move(batch));
@@ -995,7 +938,7 @@ TEST_CASE(
         }
     };
 
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 2;
     options.batchSizeBytes = 64;
     StoppingSink sink;
@@ -1016,15 +959,12 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "Mock parser (multiline): an exception in a later batch still delivers a complete carried record",
-    "[parser_pipeline][multiline][cross_batch]"
-)
+TEST_CASE("An exception in a later batch still delivers the carried record whole", "[parser_pipeline]")
 {
     const TextFixture fixture(
         "level=info msg=first\n\tframe A\n\tframe B\nthrow now\nlevel=info msg=never\n", "test_kv_carry_throw.log"
     );
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 1;
 
@@ -1038,7 +978,7 @@ TEST_CASE(
 
     CHECK(sink.finishedCalls == 1);
     bool failureReported = false;
-    for (const loglib::ParseError &error : ErrorsOf(sink))
+    for (const ParseError &error : ErrorsOf(sink))
     {
         failureReported = failureReported || error.message.contains("decoder failure");
     }
@@ -1074,7 +1014,7 @@ std::vector<std::string> RawLinesOfParse(const std::filesystem::path &path, std:
 
 } // namespace
 
-TEST_CASE("Raw lines stay aligned when batches contain no records", "[parser_pipeline][raw_lines][regression]")
+TEST_CASE("Raw lines stay aligned when batches contain no records", "[parser_pipeline]")
 {
     const test_common::TempDir dir("raw_lines");
     std::string text = "id=0 msg=first\n";
@@ -1091,9 +1031,7 @@ TEST_CASE("Raw lines stay aligned when batches contain no records", "[parser_pip
     CHECK(RawLinesOfParse(path, batchSize) == expected);
 }
 
-TEST_CASE(
-    "The stream loop drops an oversized line and resumes after it", "[parser_pipeline][stream][limits][regression]"
-)
+TEST_CASE("The stream loop drops an oversized line and resumes after it", "[parser_pipeline]")
 {
     std::string bytes = "a=1\n" + std::string(100000, 'x') + "\na=2\n";
     InMemoryBytesProducer producer(std::move(bytes));
@@ -1106,11 +1044,11 @@ TEST_CASE(
     CHECK(sink.RowCount() == 2);
     const auto errors = sink.Errors();
     REQUIRE(errors.size() == 1);
-    CHECK(loglib::FormatParseError(errors[0]).starts_with("Error on line 2:"));
+    CHECK(FormatParseError(errors[0]).starts_with("Error on line 2:"));
     CHECK(source.RawLine(2) == "a=2");
 }
 
-TEST_CASE("The stream loop bounds a record's continuation bytes", "[parser_pipeline][stream][limits][regression]")
+TEST_CASE("The stream loop bounds a record's continuation bytes", "[parser_pipeline]")
 {
     std::string bytes = "a=first\n";
     for (int i = 0; i < 1000; ++i)

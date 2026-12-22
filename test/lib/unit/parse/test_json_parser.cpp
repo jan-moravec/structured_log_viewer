@@ -54,7 +54,7 @@ constexpr uint64_t LARGE_UINT = 10000000000000000000ULL;
 
 } // namespace
 
-TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[json_parser][parser_options][defaults]")
+TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[json_parser]")
 {
     using namespace loglib;
 
@@ -71,21 +71,21 @@ TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[jso
 
 TEST_CASE("Validate non-existent file", "[json_parser]")
 {
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead("non_existent_file.json")));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(ReadProbeHead("non_existent_file.json")));
 }
 
 TEST_CASE("Validate empty file", "[json_parser]")
 {
     const test_common::TempDir testFileDir("testfile");
     const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "");
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with empty lines", "[json_parser]")
 {
     const test_common::TempDir testFileDir("testfile");
     const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "\n\n\n");
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with leading blank line", "[json_parser]")
@@ -98,21 +98,21 @@ TEST_CASE("Validate file with leading blank line", "[json_parser]")
         R"({"key": "value"})"
         "\n"
     );
-    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
+    CHECK(loglib::internal::LooksLikeJson(ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with invalid line", "[json_parser]")
 {
     const test_common::TempDir testFileDir("testfile");
     const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "invalid json\n");
-    CHECK_FALSE(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
+    CHECK_FALSE(loglib::internal::LooksLikeJson(ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with empty JSON object", "[json_parser]")
 {
     const test_common::TempDir testFileDir("testfile");
     const std::filesystem::path testFilePath = testFileDir.Write("test_file.json", "{}\n");
-    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
+    CHECK(loglib::internal::LooksLikeJson(ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Validate file with JSON line", "[json_parser]")
@@ -123,14 +123,13 @@ TEST_CASE("Validate file with JSON line", "[json_parser]")
         R"({"key": "value"})"
         "\n"
     );
-    CHECK(loglib::internal::LooksLikeJson(loglib::ReadProbeHead(testFilePath)));
+    CHECK(loglib::internal::LooksLikeJson(ReadProbeHead(testFilePath)));
 }
 
 TEST_CASE("Parse file with empty lines", "[json_parser]")
 {
-    // Blank lines are not errors, just content-free input. Parse should succeed with no data
-    // and no errors so callers can distinguish this from parse failures.
-    const loglib::FormatSpec format = JsonSpec();
+    // Blank lines hold nothing and are no errors, so the caller can tell an empty input from a failed parse.
+    const FormatSpec format = JsonSpec();
     auto result = ParseSource(format, MemorySource("\n\n\n"));
     CHECK(result.data.Lines().empty());
     CHECK(result.errors.empty());
@@ -138,9 +137,8 @@ TEST_CASE("Parse file with empty lines", "[json_parser]")
 
 TEST_CASE("Parse file with invalid line", "[json_parser]")
 {
-    // A file containing only invalid lines produces an empty LogData but reports each failure
-    // through `errors` so the caller can surface them.
-    const loglib::FormatSpec format = JsonSpec();
+    // Only invalid lines give no data and one error for each.
+    const FormatSpec format = JsonSpec();
     auto result = ParseSource(format, MemorySource("invalid json\n"));
     CHECK(result.data.Lines().empty());
     CHECK(result.errors.size() == 1);
@@ -148,7 +146,7 @@ TEST_CASE("Parse file with invalid line", "[json_parser]")
 
 TEST_CASE("Parse file with invalid and valid line", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     auto result = ParseSource(
         format,
         MemorySource(
@@ -163,35 +161,21 @@ TEST_CASE("Parse file with invalid and valid line", "[json_parser]")
 
 TEST_CASE("Parse file with multiple invalid lines", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     auto result = ParseSource(format, MemorySource("invalid json 1\ninvalid json 2\n"));
     CHECK(result.data.Lines().empty());
     CHECK(result.errors.size() == 2);
 }
 
-// Regression: `DecodeJsonBatch` used to format errors with the line number
-// *relative to the current batch*, which resets to 1 at each new
-// pipeline batch. For files larger than `batchSizeBytes` this caused every
-// error past batch 1 to report the wrong line — e.g. a malformed line at file
-// line 1500 surfacing as "Error on line 500" because it was the 500th line of
-// the second batch. The fix moves the formatting into the delivery stage, which knows the
-// running absolute line cursor and composes "Error on line N: <body>" itself.
-TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[json_parser][error_line_numbers]")
+/** The line number of an error counts from the start of the file, not from the start of its batch. */
+TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[json_parser]")
 {
     constexpr size_t VALID_LINES = 1000;
     constexpr size_t INVALID_LINE_NUMBER_A = 1500;
     constexpr size_t INVALID_LINE_NUMBER_B = 2500;
 
-    // Build a file with valid JSON sandwiching two malformed lines at known
-    // absolute line numbers, well past the first pipeline batch boundary.
-    //
-    // Note: the `.append()` pattern is deliberate over `operator+` chains.
-    // GCC 13 on the Linux CI runner emits a false-positive
-    // `-Wstringop-overread` / `-Wstringop-overflow` on
-    // `std::string("prefix ") + std::to_string(i)` when the resulting string
-    // leaves the SSO buffer (libstdc++ SSO cap is 15 bytes for char strings);
-    // the separate `.append()` calls avoid the temporary that the heuristic
-    // misanalyses.
+    // Two malformed lines at known positions, past the first batch. The text is built with append, because GCC warns
+    // falsely about a chain of additions that leaves the small string buffer.
     std::string body;
     for (size_t i = 1; i <= INVALID_LINE_NUMBER_B; ++i)
     {
@@ -211,9 +195,8 @@ TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[
     static_cast<void>(VALID_LINES);
     const std::string testFileText = body;
 
-    // Force several batches by capping `batchSizeBytes` well below
-    // the file size; the INVALID_LINE_NUMBER_A line therefore lands in batch 2+.
-    loglib::ParserOptions options;
+    // Batches far smaller than the file, so the first bad line is in a later one.
+    ParserOptions options;
     options.batchSizeBytes = 8 * 1024;
     options.threads = 1;
 
@@ -222,18 +205,18 @@ TEST_CASE("Parse file with invalid lines spanning multiple pipeline batches", "[
     REQUIRE(result.errors.size() == 2);
     const std::string expectedA = "Error on line " + std::to_string(INVALID_LINE_NUMBER_A);
     const std::string expectedB = "Error on line " + std::to_string(INVALID_LINE_NUMBER_B);
-    CHECK(loglib::FormatParseError(result.errors[0]).contains(expectedA));
-    CHECK(loglib::FormatParseError(result.errors[1]).contains(expectedB));
+    CHECK(FormatParseError(result.errors[0]).contains(expectedA));
+    CHECK(FormatParseError(result.errors[1]).contains(expectedB));
 }
 
 TEST_CASE("Parse file with empty JSON object", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
 
     auto result = ParseSource(format, MemorySource("{}\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(loglib_test::IndexedValues(result.data.Lines()[0]).empty());
+    CHECK(IndexedValues(result.data.Lines()[0]).empty());
     CHECK(result.data.Keys().Size() == 0);
     REQUIRE(result.data.Sources().size() == 1);
     CHECK(result.FileSource()->Path() == "memory.log");
@@ -242,7 +225,7 @@ TEST_CASE("Parse file with empty JSON object", "[json_parser]")
 
 TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
 
     auto result = ParseSource(format, MemorySource("{}\n{}\n"));
     CHECK(result.errors.empty());
@@ -252,14 +235,14 @@ TEST_CASE("Parse file with multiple empty JSON objects", "[json_parser]")
     CHECK(result.FileSource()->Path() == "memory.log");
     for (size_t i = 0; i < result.data.Lines().size(); i++)
     {
-        CHECK(loglib_test::IndexedValues(result.data.Lines()[i]).empty());
+        CHECK(IndexedValues(result.data.Lines()[i]).empty());
         CHECK(result.FileSource()->RawLine(i) == "{}");
     }
 }
 
 TEST_CASE("Parse file with single JSON object containing single JSON element", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
 
     SECTION("Null")
     {
@@ -272,11 +255,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        CHECK(
-            std::holds_alternative<std::monostate>(
-                loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")
-            )
-        );
+        CHECK(std::holds_alternative<std::monostate>(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")));
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -286,9 +265,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
 
     SECTION("String")
     {
-        // Unescaped string values are emitted as `std::string_view` into the mmap;
-        // use `AsStringView` so the test is agnostic to which alternative the parser
-        // picks per the fast/slow path heuristic.
+        // A value may be a view into the file or an owned string.
         auto result = ParseSource(
             format,
             MemorySource(
@@ -299,8 +276,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
         CHECK(
-            loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
-            std::string_view{"value"}
+            AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == std::string_view{"value"}
         );
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
@@ -320,10 +296,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        CHECK(
-            std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
-            LARGE_UINT
-        );
+        CHECK(std::get<uint64_t>(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == LARGE_UINT);
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -342,7 +315,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        CHECK(std::get<int64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == -12);
+        CHECK(std::get<int64_t>(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == -12);
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -361,10 +334,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        CHECK(
-            std::get<double>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
-            Catch::Approx(3.14)
-        );
+        CHECK(std::get<double>(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == Catch::Approx(3.14));
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -383,7 +353,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
         );
         REQUIRE(result.errors.empty());
         CHECK(result.data.Lines().size() == 1);
-        CHECK(std::get<bool>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == true);
+        CHECK(std::get<bool>(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == true);
         REQUIRE(SortedKeys(result.data).size() == 1);
         CHECK(SortedKeys(result.data)[0] == "key");
         REQUIRE(result.data.Sources().size() == 1);
@@ -394,7 +364,7 @@ TEST_CASE("Parse file with single JSON object containing single JSON element", "
 
 TEST_CASE("Parse file with single JSON object containing all possible JSON elements", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{
             {"null", nullptr},
@@ -411,9 +381,9 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == records.size());
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("null")));
-    CHECK(loglib::AsStringView(values.at("string")) == std::string_view{"value"});
+    CHECK(AsStringView(values.at("string")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values.at("uinteger")) == LARGE_UINT);
     CHECK(std::get<int64_t>(values.at("integer")) == -12);
     CHECK(std::get<double>(values.at("double")) == Catch::Approx(3.14));
@@ -437,7 +407,7 @@ TEST_CASE("Parse file with single JSON object containing all possible JSON eleme
 TEST_CASE("Parse different key types on different lines", "[json_parser]")
 {
     // This test should validate caching
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{
             {"1", nullptr}, {"2", "value"}, {"3", LARGE_UINT}, {"4", -12}, {"5", 3.14}, {"6", true}
@@ -453,25 +423,25 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == records.size());
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("1")));
-    CHECK(loglib::AsStringView(values.at("2")) == std::string_view{"value"});
+    CHECK(AsStringView(values.at("2")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values.at("3")) == LARGE_UINT);
     CHECK(std::get<int64_t>(values.at("4")) == -12);
     CHECK(std::get<double>(values.at("5")) == Catch::Approx(3.14));
     CHECK(std::get<bool>(values.at("6")) == true);
 
-    const auto values1 = loglib_test::ToMap(result.data.Lines()[1], result.data.Keys());
+    const auto values1 = ToMap(result.data.Lines()[1], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values1.at("6")));
-    CHECK(loglib::AsStringView(values1.at("1")) == std::string_view{"value"});
+    CHECK(AsStringView(values1.at("1")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values1.at("2")) == LARGE_UINT);
     CHECK(std::get<int64_t>(values1.at("3")) == -12);
     CHECK(std::get<double>(values1.at("4")) == Catch::Approx(3.14));
     CHECK(std::get<bool>(values1.at("5")) == true);
 
-    const auto values2 = loglib_test::ToMap(result.data.Lines()[2], result.data.Keys());
+    const auto values2 = ToMap(result.data.Lines()[2], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values2.at("5")));
-    CHECK(loglib::AsStringView(values2.at("6")) == std::string_view{"value"});
+    CHECK(AsStringView(values2.at("6")) == std::string_view{"value"});
     CHECK(std::get<uint64_t>(values2.at("1")) == LARGE_UINT);
     CHECK(std::get<int64_t>(values2.at("2")) == -12);
     CHECK(std::get<double>(values2.at("3")) == Catch::Approx(3.14));
@@ -492,7 +462,7 @@ TEST_CASE("Parse different key types on different lines", "[json_parser]")
 
 TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
 {
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     std::vector<test_common::LogRecord> records = {
         glz::generic_sorted_u64{{"key1", "value1"}}, glz::generic_sorted_u64{{"key2", "value2"}}
     };
@@ -501,14 +471,8 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
     auto result = ParseSource(format, MemorySource(testFileText));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == records.size());
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
-        std::string_view{"value1"}
-    );
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
-        std::string_view{"value2"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) == std::string_view{"value1"});
+    CHECK(AsStringView(ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) == std::string_view{"value2"});
     const auto sortedKeys = SortedKeys(result.data);
     REQUIRE(sortedKeys.size() == 2);
     CHECK(sortedKeys[0] == "key1");
@@ -521,29 +485,18 @@ TEST_CASE("Parse file with multiple JSON objects", "[json_parser]")
 
 TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]")
 {
-    // Regression: `DecodeJsonBatch` used to push `fileSize` as the sentinel
-    // offset for an unterminated final line, but `FileLineSource::RawLine` derives
-    // the line length as `stopOffset - startOffset - 1` (the `-1` being the
-    // trailing '\n'). Without the compensating `+ 1` the last character of
-    // the final line was silently lopped off when round-tripping through
-    // `RawLine` -- here the final `}` would have gone missing.
+    // The last line has no newline. Its raw line must still hold the last character.
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     auto result = ParseSource(format, MemorySource("{\"key1\":\"value1\"}\n{\"key2\":\"value2\"}"));
 
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
-        std::string_view{"value1"}
-    );
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
-        std::string_view{"value2"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) == std::string_view{"value1"});
+    CHECK(AsStringView(ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) == std::string_view{"value2"});
 
     REQUIRE(result.data.Sources().size() == 1);
-    const loglib::FileLineSource &file = *result.FileSource();
+    const FileLineSource &file = *result.FileSource();
     REQUIRE(file.LineCount() == 2);
     CHECK(file.RawLine(0) == R"({"key1":"value1"})");
     CHECK(file.RawLine(1) == R"({"key2":"value2"})");
@@ -552,7 +505,7 @@ TEST_CASE("Parse file whose last line lacks a trailing newline", "[json_parser]"
 TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_parser]")
 {
     // Invalid lines are reported as errors but do not abort the parse.
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
 
     auto result = ParseSource(
         format,
@@ -566,14 +519,8 @@ TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_p
     );
     CHECK(result.errors.size() == 1);
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
-        std::string_view{"value1"}
-    );
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
-        std::string_view{"value2"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) == std::string_view{"value1"});
+    CHECK(AsStringView(ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) == std::string_view{"value2"});
     const auto sortedKeys = SortedKeys(result.data);
     REQUIRE(sortedKeys.size() == 2);
     CHECK(sortedKeys[0] == "key1");
@@ -589,7 +536,7 @@ TEST_CASE("Parse file with multiple JSON objects and one invalid line", "[json_p
 TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[json_parser]")
 {
     // Invalid lines accumulate as errors; valid ones still land in the result.
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
 
     auto result = ParseSource(
         format,
@@ -604,14 +551,8 @@ TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[
     );
     CHECK(result.errors.size() == 2);
     REQUIRE(SortedKeys(result.data).size() == 2);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) ==
-        std::string_view{"value1"}
-    );
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) ==
-        std::string_view{"value2"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key1")) == std::string_view{"value1"});
+    CHECK(AsStringView(ValueByName(result.data.Lines()[1], result.data.Keys(), "key2")) == std::string_view{"value2"});
     REQUIRE(result.data.Sources().size() == 1);
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(result.FileSource()->Path() == "memory.log");
@@ -622,22 +563,16 @@ TEST_CASE("Parse file with multiple JSON objects and multiple invalid lines", "[
     CHECK(result.FileSource()->RawLine(3) == "invalid json 2");
 }
 
-TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
+TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser]")
 {
-    // Drives the same fixture through the streaming pipeline twice — once with
-    // a single worker and once with `hardware_concurrency` workers — and
-    // asserts byte-equivalent output: same line count, same `SortedKeys` set,
-    // and per-cell value equivalence under `LogValueEquivalent` (which folds
-    // `string` / `string_view` distinctions into one bytes comparison).
+    // The same input parsed with one thread and with all of them must give the same lines, keys and values. A string
+    // and a view with the same text count as equal.
     using namespace loglib;
 
-    // Generate a fixture sized to span multiple batches (1 MiB default) so the
-    // multi-threaded run actually exercises more than one worker. ~5'000 lines × ~200 bytes
-    // each ≈ 1 MB, large enough to split.
+    // About 5000 lines of about 200 bytes, which is more than one batch.
     std::vector<test_common::LogRecord> records;
     records.reserve(5'000);
-    // Deterministic fixture for stable assertions.
-    // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
+    // A fixed seed gives the same input every run.
     std::mt19937 rng(0xC0FFEE);
     std::uniform_int_distribution<int> levelDist(0, 4);
     std::uniform_int_distribution<int> intDist(-1'000, 1'000);
@@ -671,10 +606,8 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
     const auto multiKeys = SortedKeys(multiResult.data);
     REQUIRE(singleKeys == multiKeys);
 
-    // Walk both line vectors in lockstep. Each line stores values sorted by KeyId, but the
-    // KeyId assignment is a function of insertion order — which can differ between runs because
-    // Stage B workers race on `KeyIndex::GetOrInsert`. So compare via the string key surface,
-    // not via positional pair equality on `IndexedValues`.
+    // Key ids depend on the order in which the workers meet the keys, which may differ between the runs, so the rows
+    // are compared by key name.
     const size_t lineCount = singleResult.data.Lines().size();
     for (size_t row = 0; row < lineCount; ++row)
     {
@@ -682,15 +615,15 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser][parity]")
         const auto &rhs = multiResult.data.Lines()[row];
         for (const auto &key : singleKeys)
         {
-            const auto lv = loglib_test::ValueByName(lhs, singleResult.data.Keys(), key);
-            const auto rv = loglib_test::ValueByName(rhs, multiResult.data.Keys(), key);
+            const auto lv = ValueByName(lhs, singleResult.data.Keys(), key);
+            const auto rv = ValueByName(rhs, multiResult.data.Keys(), key);
             INFO("row=" << row << " key=" << key);
             CHECK(LogValueEquivalent(lv, rv));
         }
     }
 }
 
-TEST_CASE("WorkerKeyCache interns each key once and keeps its id stable", "[json_parser][per_worker_cache]")
+TEST_CASE("WorkerKeyCache interns each key once and keeps its id stable", "[json_parser]")
 {
     using namespace loglib;
     using namespace loglib::internal;
@@ -723,10 +656,10 @@ TEST_CASE("WorkerKeyCache interns each key once and keeps its id stable", "[json
     }
 }
 
-TEST_CASE("Per-worker key cache survives move construction", "[json_parser][key_cache][move]")
+TEST_CASE("Per-worker key cache survives move construction", "[json_parser]")
 {
-    // The per-thread worker states may be moved when their table grows. A cache that loses its entries in a move still
-    // gives right answers, only slowly, so no parse would show it.
+    // The state of a worker may be moved when the table of states grows. A cache that lost its entries would still give
+    // right answers, only slowly, so no parse would show it.
     using namespace loglib;
     using namespace loglib::internal;
 
@@ -763,10 +696,7 @@ TEST_CASE("Per-worker key cache survives move construction", "[json_parser][key_
 namespace
 {
 
-// Minimal `%FT%T`-style ISO-8601 timestamp generator used by the Stage B promotion test
-// below. The `test_common::GenerateRandomLogRecords` helper does the same job for the
-// benchmarks but lives in a different translation unit, so we re-roll a small variant
-// here to keep the unit-test side independent.
+/** A time as ISO 8601 text, for the promotion test below. */
 std::string FormatIsoTimestamp(std::chrono::system_clock::time_point tp)
 {
     return date::format("%FT%T", date::floor<std::chrono::milliseconds>(tp));
@@ -775,24 +705,17 @@ std::string FormatIsoTimestamp(std::chrono::system_clock::time_point tp)
 } // namespace
 
 TEST_CASE(
-    "Stage B promotes Type::Time column values to TimeStamp inline when configuration is supplied",
-    "[json_parser][stage_b_timestamps]"
+    "Stage B promotes Type::Time column values to TimeStamp inline when configuration is supplied", "[json_parser]"
 )
 {
-    // When ParserOptions::columns names a Time column, every parsed line
-    // whose value at the column's key is a parseable ISO-8601 string must
-    // come out of the parser already promoted to TimeStamp. The whole-data
-    // ParseTimestamps pass is thus redundant for these keys, which backs the
-    // truthful LogData::MarkTimestampsParsed() flag set by AddSource.
+    // A string in a Time column comes out of the parser as a timestamp already, so no later pass is needed for it.
     using namespace loglib;
 
     InitializeTimezoneData();
 
     constexpr size_t LINE_COUNT = 1'000;
 
-    // Build 1 000 lines spaced 1 ms apart so each line carries a distinct timestamp string.
-    // Mixing fields per line keeps the per-key type cache from short-circuiting in a way
-    // that could mask a regression in the promotion path.
+    // 1000 lines, 1 ms apart, each with its own time, and with other fields that differ from line to line.
     const auto base = std::chrono::system_clock::now();
     std::vector<test_common::LogRecord> records;
     records.reserve(LINE_COUNT);
@@ -807,11 +730,7 @@ TEST_CASE(
     }
     const std::string testFileText = SerializeRecords(records, test_common::JsonLines());
 
-    // Configuration mirrors the production timestamp column shape: one key
-    // (`timestamp`) and one parse format (`%FT%T`). Stage B pre-resolves the
-    // key into a `KeyId` at pipeline start and the per-worker
-    // `lastValidTimestamp` cache collapses the per-line work to one
-    // `date::parse` call after the first sighting.
+    // A timestamp column as the application configures it: one key and one parse format.
     auto configuration = std::make_shared<LogConfiguration>();
     Column timestampColumn;
     timestampColumn.header = "timestamp";
@@ -823,7 +742,7 @@ TEST_CASE(
     ParserOptions opts;
     opts.columns = configuration->columns;
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(JsonSpec(), MemorySource(testFileText), opts);
 
     REQUIRE(result.errors.empty());
@@ -832,10 +751,7 @@ TEST_CASE(
     const KeyId timestampKeyId = result.data.Keys().Find("timestamp");
     REQUIRE(timestampKeyId != INVALID_KEY_ID);
 
-    // Every line's `timestamp` value must be a fully-promoted `TimeStamp` (no leftover
-    // strings that the GUI back-fill loop would have to take a second pass on for
-    // snapshot-time keys). A single non-TimeStamp slip indicates Stage B did not run the
-    // promotion or the per-worker `lastValidTimestamp` cache lost its way mid-batch.
+    // Every value is a timestamp. A string here would mean that the parser left it for a second pass.
     size_t promoted = 0;
     for (const auto &line : result.data.Lines())
     {
@@ -849,16 +765,10 @@ TEST_CASE(
     CHECK(promoted == LINE_COUNT);
 }
 
-TEST_CASE(
-    "Stage B leaves unparsable timestamp values as strings and pushes no errors", "[json_parser][stage_b_timestamps]"
-)
+TEST_CASE("Stage B leaves unparsable timestamp values as strings and pushes no errors", "[json_parser]")
 {
-    // Promotion failures must never push into `parsed.errors` — they leave
-    // the value as the original string so the back-fill pass can take a
-    // second crack at it. This test pins that contract: a fixture mixing
-    // parseable and unparsable timestamp strings must come out with
-    // `errors.empty()` and the bad rows still carrying a string at the
-    // timestamp KeyId.
+    // A value that does not parse as a time stays the string that it was and is no error, so that a later pass can try
+    // again.
     using namespace loglib;
 
     InitializeTimezoneData();
@@ -887,7 +797,7 @@ TEST_CASE(
 
     const ParseResult result = ParseSource(JsonSpec(), MemorySource(testFileText), opts);
 
-    // Promotion failures are silent; only genuine JSON-parse errors land in `errors`.
+    // Only JSON errors are reported.
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 5);
 
@@ -903,26 +813,15 @@ TEST_CASE(
     CHECK(std::holds_alternative<TimeStamp>(result.data.Lines()[4].Value(timestampKeyId)));
 }
 
-TEST_CASE(
-    "Streaming pipeline preserves absolute line numbers across runs of mid-stream empty lines",
-    "[json_parser][empty_lines]"
-)
+TEST_CASE("Streaming pipeline preserves absolute line numbers across runs of mid-stream empty lines", "[json_parser]")
 {
-    // A contiguous run of mid-stream empty lines must not desynchronise the
-    // chunker's line counter from the decoder's emitted absolute line
-    // numbers, and the per-line offset table must still allocate one slot
-    // per empty line (an empty line consumes one line number — see
-    // `json_parser.cpp`'s empty-line handling).
+    // A run of empty lines must not shift the line numbers, and each of them takes one line number and one offset.
     using namespace loglib;
 
     constexpr size_t EMPTY_LINE_COUNT = 100;
 
-    // Layout: 5 valid lines, 100 blank lines, 5 valid lines. Absolute line numbers
-    // observed by the consumer are 0-based indices into `FileLineSource::mLineOffsets`
-    // (so `FileLineSource::RawLine()` round-trips the source bytes); after this
-    // fixture they must be {0..4, 105..109}. Total file line count
-    // (`FileLineSource::LineCount`, which counts every consumed source line including
-    // the blanks) must be 110.
+    // Five lines, 100 blank ones and five lines. Line ids count from 0, so the rows are 0 to 4 and 105 to 109, and the
+    // file has 110 lines.
     std::vector<std::string> raw;
     raw.reserve(5 + EMPTY_LINE_COUNT + 5);
     for (size_t i = 0; i < 5; ++i)
@@ -945,7 +844,7 @@ TEST_CASE(
         body.push_back('\n');
     }
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(format, MemorySource(body));
 
     REQUIRE(result.errors.empty());
@@ -960,11 +859,7 @@ TEST_CASE(
         CHECK(result.data.Lines()[i].LineId() == expected[i]);
     }
 
-    // RawLine() must round-trip the source bytes for both the pre-empty-run and
-    // post-empty-run regions. This is the contract that motivated the 0-based
-    // shift above: prior versions stamped 1-based numbers, so calling RawLine()
-    // on the last line threw `out_of_range` and earlier lines returned the next
-    // physical line's bytes.
+    // The raw line of every row, before and after the blank ones, is its own line of the file.
     for (size_t i = 0; i < result.data.Lines().size(); ++i)
     {
         INFO("i=" << i);
@@ -973,14 +868,11 @@ TEST_CASE(
         CHECK(line.Source()->RawLine(line.LineId()) == expectedContent);
     }
 
-    // The FileLineSource-side offset table should record one entry per consumed line including
-    // every blank line; otherwise RawLine(absoluteLineNumber) would skew when the GUI later
-    // double-clicks a row to open the source line.
+    // The source records an offset for every line, blank ones included, so that a row opens the right line.
     const FileLineSource &file = *result.FileSource();
     CHECK(file.LineCount() == 110);
 
-    // Spot-check that a specific empty-line index round-trips to an empty string and that
-    // the surrounding valid lines still render their original JSON content.
+    // A blank line reads as empty and its neighbors keep their text.
     CHECK(file.RawLine(0) == R"({"key":"value-1"})");
     CHECK(file.RawLine(4) == R"({"key":"value-5"})");
     CHECK(file.RawLine(50).empty()); // somewhere in the empty run
@@ -988,14 +880,12 @@ TEST_CASE(
     CHECK(file.RawLine(109) == R"({"key":"value-10"})");
 }
 
-TEST_CASE("ExtractFieldKey round-trips quoted, escaped, and Unicode-escape keys", "[json_parser][extract_field_key]")
+TEST_CASE("ExtractFieldKey round-trips quoted, escaped, and Unicode-escape keys", "[json_parser]")
 {
-    // Fast path (no backslash): view into source. Slow path (any backslash):
-    // owned `std::string` via `field.unescaped_key()`. The four shapes below
-    // cover every observable code path.
+    // A key without a backslash is a view into the input, and one with a backslash is an owned string.
     using namespace loglib;
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
         format,
         MemorySource(
@@ -1030,15 +920,13 @@ TEST_CASE("ExtractFieldKey round-trips quoted, escaped, and Unicode-escape keys"
     }
 }
 
-TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of EOF", "[json_parser][padding_tail]")
+TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of EOF", "[json_parser]")
 {
-    // Lines within `SIMDJSON_PADDING` of EOF go through the per-worker
-    // `linePadded` scratch instead of aliasing the mmap. Three monotonically
-    // growing payloads exercise both the resize-on-grow and the
-    // memcpy+memset+iterate body, which must match the fast path bit-for-bit.
+    // A line that ends near the end of the file is copied to a padded buffer before it is parsed. Three payloads of
+    // growing size make the buffer grow, and the values must be the same as on the direct path.
     using namespace loglib;
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
         format,
         MemorySource(
@@ -1070,26 +958,16 @@ TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of E
     }
 }
 
-TEST_CASE(
-    "InsertSorted preserves last-write-wins on duplicate keys above the lower_bound threshold",
-    "[json_parser][duplicate_keys]"
-)
+TEST_CASE("InsertSorted preserves last-write-wins on duplicate keys above the lower_bound threshold", "[json_parser]")
 {
-    // Above ~8 fields `InsertSorted` switches from linear back-scan to
-    // `std::lower_bound`. Last-write-wins must hold across the threshold;
-    // one wide and one narrow row pin both branches.
+    // With more than a few fields a key is placed by binary search instead of a linear scan. The last value must win on
+    // both paths.
     using namespace loglib;
 
-    // (1) Wide row: 12 fields with `dup` duplicated, exercising the
-    //     lower_bound branch (INSERT_SORTED_LOWER_BOUND_THRESHOLD is 8).
-    //     Hand-craft the JSON so simdjson preserves the duplicate
-    //     (`glz::generic_sorted_u64` would dedup at construction time).
-    //
-    // (2) Narrow row: 4 fields with `dup` duplicated. `out.size() < 8` for the
-    //     entire line, so the linear back-scan branch handles it. Both rows must
-    //     yield the same "last write wins" outcome.
+    // A row of 12 fields and a row of 4, each with the key dup twice. The JSON is written by hand, because a JSON
+    // object model would drop the duplicate.
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
         format,
         MemorySource(
@@ -1120,7 +998,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_parser][stream_line_source]")
+TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_parser]")
 {
     using namespace loglib;
 
@@ -1135,7 +1013,7 @@ TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
@@ -1152,8 +1030,7 @@ TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_
     }
     REQUIRE(lines.size() == 3);
 
-    // Every emitted LogLine references the source we passed in, with a
-    // 1-based monotonic line id.
+    // Every line refers to the source that was passed in, with line ids that count from 1.
     for (size_t i = 0; i < lines.size(); ++i)
     {
         CHECK(lines[i]->Source() == &source);
@@ -1178,9 +1055,7 @@ TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_
     CHECK(source.RawLine(3) == R"({"k":"three","n":3})");
 }
 
-TEST_CASE(
-    "ParseStream with JSON reports per-line errors with absolute line numbers", "[json_parser][stream_line_source]"
-)
+TEST_CASE("ParseStream with JSON reports per-line errors with absolute line numbers", "[json_parser]")
 {
     using namespace loglib;
 
@@ -1194,13 +1069,13 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
 
     size_t goodLines = 0;
-    std::vector<loglib::ParseError> errors;
+    std::vector<ParseError> errors;
     for (auto &batch : sink.batches)
     {
         goodLines += batch.lines.size();
@@ -1208,20 +1083,19 @@ TEST_CASE(
     }
     CHECK(goodLines == 2);
     REQUIRE(errors.size() == 1);
-    INFO(loglib::FormatParseError(errors.front()));
-    // Absolute line number 2 is the bad line; the surrounding "Error on
-    // line N:" wrapper is composed by the streaming pipeline.
-    CHECK(loglib::FormatParseError(errors.front()).contains("Error on line 2:"));
+    INFO(FormatParseError(errors.front()));
+    // The second line is the bad one.
+    CHECK(FormatParseError(errors.front()).contains("Error on line 2:"));
 }
 
-TEST_CASE("LooksLikeJson reads a line that ends in a lot of whitespace", "[json_parser][fuzz]")
+TEST_CASE("LooksLikeJson reads a line that ends in a lot of whitespace", "[json_parser]")
 {
     // Under AddressSanitizer this fails if the probe lets simdjson read past the end of its copy of the line.
     CHECK(loglib::internal::LooksLikeJson("{\"a\":1}" + std::string(100, ' ')));
     CHECK_FALSE(loglib::internal::LooksLikeJson("[1,2]" + std::string(100, '\t')));
 }
 
-TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[json_parser][malformed][regression]")
+TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[json_parser]")
 {
     const ParseResult result = ParseText(
         JsonSpec(),
@@ -1233,12 +1107,12 @@ TEST_CASE("Malformed JSON values fail the line instead of dropping fields", "[js
     );
     CHECK(result.data.Lines().size() == 2);
     REQUIRE(result.errors.size() == 3);
-    CHECK(loglib::FormatParseError(result.errors[0]).starts_with("Error on line 2:"));
-    CHECK(loglib::FormatParseError(result.errors[1]).starts_with("Error on line 3:"));
-    CHECK(loglib::FormatParseError(result.errors[2]).starts_with("Error on line 4:"));
+    CHECK(FormatParseError(result.errors[0]).starts_with("Error on line 2:"));
+    CHECK(FormatParseError(result.errors[1]).starts_with("Error on line 3:"));
+    CHECK(FormatParseError(result.errors[2]).starts_with("Error on line 4:"));
 }
 
-TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser][malformed][stream][regression]")
+TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser]")
 {
     // The first line interns b, s and n, so the broken lines cover both known and new keys.
     InMemoryBytesProducer producer(
@@ -1258,16 +1132,16 @@ TEST_CASE("Malformed JSON values fail the line in a live stream", "[json_parser]
     CHECK(sink.RowCount() == 2);
     const auto errors = sink.Errors();
     REQUIRE(errors.size() == 6);
-    CHECK(loglib::FormatParseError(errors[0]).starts_with("Error on line 2:"));
-    CHECK(loglib::FormatParseError(errors[5]).starts_with("Error on line 7:"));
+    CHECK(FormatParseError(errors[0]).starts_with("Error on line 2:"));
+    CHECK(FormatParseError(errors[5]).starts_with("Error on line 7:"));
 }
 
-TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed][regression]")
+TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser]")
 {
     const ParseResult result = ParseText(JsonSpec(), "{\"id\":123456789012345678901234567890}\n");
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    const LogValue value = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
+    const LogValue value = ValueByName(result.data.Lines()[0], result.data.Keys(), "id");
     const auto text = AsStringView(value);
     REQUIRE(text.has_value());
     CHECK(*text == "123456789012345678901234567890");

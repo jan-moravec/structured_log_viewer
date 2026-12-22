@@ -62,7 +62,7 @@ Column TimeColumn(std::string key, std::string parseFormat)
     return column;
 }
 
-/** @brief Parses a JSON Lines file and returns the TimeStamp in the first row's "ts" field, in microseconds. */
+/** Parses a JSON Lines file and returns the TimeStamp in the first row's "ts" field, in microseconds. */
 std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptions &options)
 {
     const test_common::TempDir fileDir("file");
@@ -70,7 +70,7 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     auto source = std::make_unique<FileLineSource>(filePath);
     const LogData data = ParseSource(JsonSpec(), std::move(source), options).data;
     REQUIRE(data.Lines().size() >= 1);
-    const LogValue value = loglib_test::ValueByName(data.Lines()[0], data.Keys(), "ts");
+    const LogValue value = ValueByName(data.Lines()[0], data.Keys(), "ts");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -88,20 +88,15 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         FileLineSource *sourcePtr = source.get();
         KeyIndex keys;
         std::vector<LogLine> lines;
-        lines.push_back(
-            loglib_test::MakeLine(
-                loglib_test::Fields{{"ts", TimeStamp{std::chrono::microseconds{UtcMicros(2026, 1, 15, 12, 0, 0)}}}},
-                keys,
-                *sourcePtr,
-                0
-            )
-        );
+        lines.push_back(MakeLine(
+            Fields{{"ts", TimeStamp{std::chrono::microseconds{UtcMicros(2026, 1, 15, 12, 0, 0)}}}}, keys, *sourcePtr, 0
+        ));
         LogData data(std::move(source), std::move(lines), std::move(keys));
         ColumnLayout manager;
         LogConfiguration configuration;
         configuration.columns.push_back(TimeColumn("ts", "%F %T"));
         manager.SetColumns(std::move(configuration).columns);
-        return loglib_test::TableFromData(std::move(data), std::move(manager));
+        return TableFromData(std::move(data), std::move(manager));
     };
 
     const LogTable utcTable = makeTable();
@@ -206,7 +201,7 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         std::vector<std::int64_t> micros;
         for (const LogLine &line : data.Lines())
         {
-            const LogValue value = loglib_test::ValueByName(line, data.Keys(), "ts");
+            const LogValue value = ValueByName(line, data.Keys(), "ts");
             const auto *stamp = std::get_if<TimeStamp>(&value);
             REQUIRE(stamp != nullptr);
             micros.push_back(stamp->time_since_epoch().count());
@@ -246,12 +241,9 @@ std::chrono::system_clock::time_point UtcTime(int year, unsigned month, unsigned
     };
 }
 
-/**
- * @brief A stream of two batches of syslog timestamps. The clock moves from 31 December to 1 January between them.
- *
- * The key is not a name that marks a time, so the parser converts it only when a column asks for it, and with the
- * clock the test gives it rather than the real one.
- */
+/** A stream of two batches of syslog timestamps, with the clock moving from 31 December to 1 January between them. The
+ * key is not a name that marks a time, so the parser converts it only when a column asks for it, with the clock that
+ * the test gives and not the real one. */
 struct NewYearStream
 {
     std::string firstBatch;
@@ -267,20 +259,20 @@ struct NewYearStream
         }
     }
 
-    /** @brief Each read returns one batch worth of lines, so the loop flushes between them. */
+    /** Each read returns one batch worth of lines, so the loop flushes between them. */
     [[nodiscard]] std::unique_ptr<InMemoryBytesProducer> MakeProducer() const
     {
         return std::make_unique<InMemoryBytesProducer>(firstBatch + secondBatch, firstBatch.size());
     }
 
-    /** @brief Moves the clock past midnight once the first batch has reached the sink. */
+    /** Moves the clock past midnight once the first batch has reached the sink. */
     void PassMidnight()
     {
         now = UtcTime(2026, 1, 1, 0, 0, 2);
     }
 };
 
-/** @brief Forwards every batch to a table, and moves the stream's clock after the first one. */
+/** Forwards every batch to a table, and moves the stream's clock after the first one. */
 struct TableFeedingSink final : ParseSink
 {
     TableFeedingSink(LogTable &tableToFeed, NewYearStream &streamToMove)
@@ -309,7 +301,7 @@ struct TableFeedingSink final : ParseSink
 
 std::int64_t TimestampMicros(const LogData &data, std::size_t row)
 {
-    const LogValue value = loglib_test::ValueByName(data.Lines()[row], data.Keys(), "logged");
+    const LogValue value = ValueByName(data.Lines()[row], data.Keys(), "logged");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -348,7 +340,7 @@ TEST_CASE(
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     const auto micros = [&](std::size_t row) {
-        const LogValue value = loglib_test::ValueByName(*lines[row], sink.Keys(), "logged");
+        const LogValue value = ValueByName(*lines[row], sink.Keys(), "logged");
         const auto *stamp = std::get_if<TimeStamp>(&value);
         REQUIRE(stamp != nullptr);
         return stamp->time_since_epoch().count();

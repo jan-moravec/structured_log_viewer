@@ -28,7 +28,7 @@ RegexTemplate MakeExampleTemplate()
 
 } // namespace
 
-TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_template_io]")
 {
     const RegexTemplate original = MakeExampleTemplate();
 
@@ -47,7 +47,7 @@ TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_templat
     CHECK(reloaded.regex.headerAnchor == original.regex.headerAnchor);
 }
 
-TEST_CASE("ContinuationMode name / parse helpers round-trip", "[regex_template_io][regex_templates][io]")
+TEST_CASE("ContinuationMode name / parse helpers round-trip", "[regex_template_io]")
 {
     CHECK(ContinuationModeName(ContinuationMode::None) == "none");
     CHECK(ContinuationModeName(ContinuationMode::Indented) == "indented");
@@ -60,10 +60,10 @@ TEST_CASE("ContinuationMode name / parse helpers round-trip", "[regex_template_i
     CHECK_FALSE(ParseContinuationMode("").has_value());
 }
 
-TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_template_io]")
 {
-    // Optional fields take the defaults documented on the members: autoDetect=true,
-    // priority=USER_TEMPLATE_DEFAULT_PRIORITY and an empty description.
+    // Optional fields take the defaults documented on the members: autoDetect is true, the priority is
+    // USER_TEMPLATE_DEFAULT_PRIORITY and the description is empty.
     constexpr std::string_view K_MINIMAL_JSON = R"({
         "name": "Minimal template",
         "pattern": "^(?<msg>.*)$",
@@ -82,7 +82,7 @@ TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_t
     CHECK(parsed.regex.headerAnchor.empty());
 }
 
-TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[regex_template_io]")
 {
     constexpr std::string_view K_UNKNOWN_KEY_JSON = R"({
         "name": "Unknown key template",
@@ -98,7 +98,7 @@ TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[rege
     );
 }
 
-TEST_CASE("RegexTemplate JSON parse throws FormatError on malformed input", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON parse throws FormatError on malformed input", "[regex_template_io]")
 {
     constexpr std::string_view K_BROKEN_JSON = R"({"name": "broken")";
     CHECK_THROWS_MATCHES(
@@ -108,7 +108,7 @@ TEST_CASE("RegexTemplate JSON parse throws FormatError on malformed input", "[re
     );
 }
 
-TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_io][regex_templates][io]")
+TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_io]")
 {
     // FindByPattern searches the built-ins and the extras of a catalog. The catalog the extras were added to finds the
     // pattern, and the catalog it was made from does not.
@@ -134,7 +134,7 @@ TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_i
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(extra.regex.pattern) == nullptr);
 }
 
-TEST_CASE("A regex template file keeps its flat keys", "[regex_template_io][regex_templates][io]")
+TEST_CASE("A regex template file keeps its flat keys", "[regex_template_io]")
 {
     RegexTemplate tmpl;
     tmpl.name = "Flat";
@@ -151,10 +151,7 @@ TEST_CASE("A regex template file keeps its flat keys", "[regex_template_io][rege
     CHECK(parsed.regex == tmpl.regex);
 }
 
-TEST_CASE(
-    "RegexTemplate JSON parse rejects a pattern or header anchor that the checks refuse",
-    "[regex_template_io][regex_templates][io]"
-)
+TEST_CASE("RegexTemplate JSON parse rejects a pattern or header anchor that the checks refuse", "[regex_template_io]")
 {
     struct Refused
     {

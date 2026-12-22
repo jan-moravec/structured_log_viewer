@@ -1,7 +1,7 @@
-// Golden-output tests of the parsers. Each case is an input and a parser. The dump of what the parser reports (rows,
-// storage kinds, errors, line offsets, multi-line spans and key order) must equal the file kept in the repository, for
-// the file pipeline at several batch sizes and thread counts and for the live-stream loop at several read sizes.
-// Set LOGLIB_UPDATE_GOLDEN in the environment to write the files again.
+/** Golden output tests of the parsers. Each case is an input and a parser. The dump of what the parser reports (rows,
+ * storage kinds, errors, line offsets, multi-line spans and key order) must equal the file kept in the repository, for
+ * the file pipeline at several batch sizes and thread counts and for the live-stream loop at several read sizes. Set
+ * LOGLIB_UPDATE_GOLDEN in the environment to write the files again. */
 
 #include "golden_dump.hpp"
 #include <loglib_test/format_specs.hpp>
@@ -37,7 +37,7 @@ struct GoldenCase
 {
     GoldenCase(
         std::string caseName,
-        std::shared_ptr<const loglib::FormatSpec> caseFormat,
+        std::shared_ptr<const FormatSpec> caseFormat,
         std::string caseInput,
         std::vector<std::string> caseTimeKeys = {}
     )
@@ -49,7 +49,7 @@ struct GoldenCase
     }
 
     std::string name;
-    std::shared_ptr<const loglib::FormatSpec> format;
+    std::shared_ptr<const FormatSpec> format;
     std::string input;
     std::vector<std::string> timeKeys;
 };
@@ -95,7 +95,7 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
         {
             name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
         }
-        const auto format = std::make_shared<const loglib::FormatSpec>(RegexSpec(tmpl.regex, tmpl.continuation));
+        const auto format = std::make_shared<const FormatSpec>(RegexSpec(tmpl.regex, tmpl.continuation));
         std::string samples;
         for (const std::string &line : tmpl.sampleLines)
         {
@@ -118,7 +118,7 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
         }
     }
     REQUIRE(java != nullptr);
-    const auto javaFormat = std::make_shared<const loglib::FormatSpec>(RegexSpec(java->regex, java->continuation));
+    const auto javaFormat = std::make_shared<const FormatSpec>(RegexSpec(java->regex, java->continuation));
     const std::string &javaHeader = java->sampleLines.front();
     const std::string javaTrace = Repeat(12, [&](int i) {
         std::string record = javaHeader + "\n";
@@ -158,10 +158,10 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
         }
         return record;
     });
-    const auto untilHeader = std::make_shared<const loglib::FormatSpec>(
+    const auto untilHeader = std::make_shared<const FormatSpec>(
         RegexSpec(RegexSettings{.pattern = pythonPattern}, ContinuationMode::UntilNextHeader)
     );
-    const auto untilHeaderAnchored = std::make_shared<const loglib::FormatSpec>(RegexSpec(
+    const auto untilHeaderAnchored = std::make_shared<const FormatSpec>(RegexSpec(
         RegexSettings{
             .pattern = pythonPattern,
             .headerAnchor = pythonAnchor,
@@ -173,7 +173,7 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
     cases.emplace_back("regex_python_orphan_start", untilHeader, "stray 1\nstray 2\n\nstray 3\n" + traceback);
     cases.emplace_back("regex_bom_and_crlf", untilHeader, "\xEF\xBB\xBF" + CrLf(traceback));
 
-    const auto optionalGroup = std::make_shared<const loglib::FormatSpec>(RegexSpec(
+    const auto optionalGroup = std::make_shared<const FormatSpec>(RegexSpec(
         RegexSettings{
             .pattern = R"(^(?<level>\w+) (?<code>\d+)(?: (?<note>.*))?$)",
         },
@@ -187,7 +187,7 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
     );
     cases.push_back(
         {"regex_numeric_last_group",
-         std::make_shared<const loglib::FormatSpec>(RegexSpec(
+         std::make_shared<const FormatSpec>(RegexSpec(
              RegexSettings{
                  .pattern = R"(^(?<level>\w+) (?<message>.*) (?<code>\d+)$)",
              },
@@ -196,14 +196,12 @@ void AddRegexCases(std::vector<GoldenCase> &cases)
          Repeat(6, [](int i) { return std::format("INFO text {}\n  more {}\n", i, i); }),
          {}}
     );
-    cases.emplace_back(
-        "regex_empty_pattern", std::make_shared<const loglib::FormatSpec>(RegexSpec(RegexSettings{})), "a\nb\n"
-    );
+    cases.emplace_back("regex_empty_pattern", std::make_shared<const FormatSpec>(RegexSpec(RegexSettings{})), "a\nb\n");
 }
 
 void AddJsonCases(std::vector<GoldenCase> &cases)
 {
-    const auto json = std::make_shared<const loglib::FormatSpec>(JsonSpec());
+    const auto json = std::make_shared<const FormatSpec>(JsonSpec());
     cases.push_back(
         {"json_basic",
          json,
@@ -265,8 +263,8 @@ void AddJsonCases(std::vector<GoldenCase> &cases)
 
 void AddLogfmtCases(std::vector<GoldenCase> &cases)
 {
-    const auto multiline = std::make_shared<const loglib::FormatSpec>(LogfmtSpec(true));
-    const auto single = std::make_shared<const loglib::FormatSpec>(LogfmtSpec(false));
+    const auto multiline = std::make_shared<const FormatSpec>(LogfmtSpec(true));
+    const auto single = std::make_shared<const FormatSpec>(LogfmtSpec(false));
     const std::string rows = Repeat(30, [](int i) {
         return std::format("ts=2026-01-01T00:00:{:02}Z level=info n={} msg=\"row {}\"\n", i % 60, i, i);
     });
@@ -323,7 +321,7 @@ void AddLogfmtCases(std::vector<GoldenCase> &cases)
 
 void AddCsvCases(std::vector<GoldenCase> &cases)
 {
-    const auto csv = std::make_shared<const loglib::FormatSpec>(CsvSpec());
+    const auto csv = std::make_shared<const FormatSpec>(CsvSpec());
     const std::string rows = Repeat(30, [](int i) {
         return std::format("2026-01-01T00:00:{:02}Z,{},\"quoted, {}\",{}.5,true\n", i % 60, i, i, i);
     });
@@ -350,14 +348,14 @@ void AddCsvCases(std::vector<GoldenCase> &cases)
 void AddFuzzCorpusCases(std::vector<GoldenCase> &cases)
 {
     const std::filesystem::path root = LOGLIB_TEST_FUZZ_CORPUS_DIR;
-    const auto json = std::make_shared<const loglib::FormatSpec>(JsonSpec());
-    const auto logfmt = std::make_shared<const loglib::FormatSpec>(LogfmtSpec());
-    const auto csv = std::make_shared<const loglib::FormatSpec>(CsvSpec());
+    const auto json = std::make_shared<const FormatSpec>(JsonSpec());
+    const auto logfmt = std::make_shared<const FormatSpec>(LogfmtSpec());
+    const auto csv = std::make_shared<const FormatSpec>(CsvSpec());
     const struct
     {
         const char *name;
         const char *file;
-        std::shared_ptr<const loglib::FormatSpec> format;
+        std::shared_ptr<const FormatSpec> format;
     } corpus[] = {
         {.name = "fuzz_json_invalid_utf8", .file = "json/invalid_utf8", .format = json},
         {.name = "fuzz_json_nested_types", .file = "json/nested_types.jsonl", .format = json},
@@ -427,7 +425,7 @@ void CompareWithGolden(
 
 } // namespace
 
-TEST_CASE("Parsers report the same output as the golden files through the file pipeline", "[golden_output][file]")
+TEST_CASE("Parsers report the same output as the golden files through the file pipeline", "[golden_output]")
 {
     InitializeTimezoneData();
     for (const GoldenCase &testCase : BuildCases())
@@ -437,9 +435,8 @@ TEST_CASE("Parsers report the same output as the golden files through the file p
         {
             for (const unsigned threads : {1U, 2U, 8U})
             {
-                const std::string dump = loglib_test::DumpFileParse(
-                    *testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes
-                );
+                const std::string dump =
+                    DumpFileParse(*testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes);
                 CompareWithGolden(
                     testCase.name,
                     "file",
@@ -452,15 +449,14 @@ TEST_CASE("Parsers report the same output as the golden files through the file p
     }
 }
 
-TEST_CASE("Parsers report the same output as the golden files through the stream loop", "[golden_output][stream]")
+TEST_CASE("Parsers report the same output as the golden files through the stream loop", "[golden_output]")
 {
     InitializeTimezoneData();
     for (const GoldenCase &testCase : BuildCases())
     {
         for (const std::size_t chunkBytes : {std::size_t{1}, std::size_t{7}, std::size_t{4096}})
         {
-            const std::string dump =
-                loglib_test::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes);
+            const std::string dump = DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes);
             CompareWithGolden(
                 testCase.name,
                 "stream",
@@ -532,7 +528,7 @@ SharedFacts ReadSharedFacts(const std::string &caseName, const std::string &mode
 
 } // namespace
 
-TEST_CASE("The golden files of a file parse and a stream parse agree", "[golden_output][agreement]")
+TEST_CASE("The golden files of a file parse and a stream parse agree", "[golden_output]")
 {
     if (UpdateRequested())
     {

@@ -1,6 +1,6 @@
-// The parser converts a key to timestamps when its name marks a time and no configured column uses it. These tests
-// check which keys that covers, that the result is the same in every batch, and that a key which shows up late is
-// handled like one that was there from the start.
+/** The parser converts a key to timestamps when its name marks a time and no configured column uses it. These tests
+ * check which keys that covers, that the result is the same in every batch, and that a key that shows up late is
+ * treated like one that was there from the start. */
 
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/producers.hpp>
@@ -75,7 +75,7 @@ TEST_CASE("A key that a configured column of another type uses is not converted"
 
     LogTable table;
     table.SetLayout(
-        loglib::ColumnLayout({Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}})
+        ColumnLayout({Column{.header = "ts", .keys = {"ts"}, .type = ColumnType::String, .autoDetect = false}})
     );
     const ParseOutcome outcome =
         ParseIntoTable(table, IndexedMemorySource(fileText), JsonSpec(), ParserOptionsFor(table));
@@ -114,7 +114,7 @@ TEST_CASE("A time key that appears late in a large file is converted by the work
     for (const unsigned threads : {1U, 4U})
     {
         INFO("threads " << threads);
-        const loglib::FormatSpec format = JsonSpec();
+        const FormatSpec format = JsonSpec();
         std::vector<std::vector<KeyId>> claimed;
         {
             // Wraps a TableSink and records the time keys each batch claims, which the shared sinks do not.
@@ -200,7 +200,7 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     }
     const std::string fileText = bytes;
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const PathLoad load = LoadFileViaPath(TimePath::TableSink, format, IndexedMemorySource(fileText), 4, 16 * 1024, {});
     const LogTable &table = *load.table;
     REQUIRE(table.RowCount() == 3000);
@@ -214,7 +214,7 @@ TEST_CASE("A key named time that holds integers stays numbers in a Time column",
     }
 }
 
-TEST_CASE("A stream converts a time key that appears after the first batch", "[automatic_time_keys][stream]")
+TEST_CASE("A stream converts a time key that appears after the first batch", "[automatic_time_keys]")
 {
     std::string bytes;
     for (int i = 0; i < 600; ++i)
@@ -283,7 +283,7 @@ constexpr const char *TIME_LINES = "{\"ts\":\"2026-01-15 12:00:00\"}\n{\"ts\":\"
     FileLineSource *sourcePtr = source.get();
 
     LogTable table;
-    table.SetLayout(loglib::ColumnLayout(TimeConfiguration(key).columns));
+    table.SetLayout(ColumnLayout(TimeConfiguration(key).columns));
     table.AddSource(std::move(source));
 
     ParserOptions options;
@@ -315,7 +315,7 @@ void ParseJsonStream(
 
 } // namespace
 
-TEST_CASE("Every batch lists the time keys the parser converted", "[automatic_time_keys][time_keys]")
+TEST_CASE("Every batch lists the time keys the parser converted", "[automatic_time_keys]")
 {
     ParserOptions options;
     options.columns = TimeConfiguration().columns;
@@ -393,22 +393,20 @@ TEST_CASE("Every batch lists the time keys the parser converted", "[automatic_ti
 
 TEST_CASE(
     "A parse without columns still gives time cells for a Time column whose key is not named like a time",
-    "[automatic_time_keys][time_keys]"
+    "[automatic_time_keys]"
 )
 {
     CHECK(ParseTimeLinesIntoTable(false, "when"));
 }
 
-TEST_CASE(
-    "A parse with time columns gives the same cells without a table-side back-fill", "[automatic_time_keys][time_keys]"
-)
+TEST_CASE("A parse with time columns gives the same cells without a table-side back-fill", "[automatic_time_keys]")
 {
     CHECK_FALSE(ParseTimeLinesIntoTable(true, "when"));
 }
 
 TEST_CASE(
     "A parse without columns converts a key named like a time, so the table has nothing to convert",
-    "[automatic_time_keys][time_keys]"
+    "[automatic_time_keys]"
 )
 {
     CHECK_FALSE(ParseTimeLinesIntoTable(false, "ts"));

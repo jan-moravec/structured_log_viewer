@@ -37,6 +37,9 @@
 #include <variant>
 #include <vector>
 
+using namespace loglib;
+using namespace loglib_test;
+
 namespace loglib_test
 {
 
@@ -81,33 +84,33 @@ struct ParseDump
     return out;
 }
 
-[[nodiscard]] inline const char *TagName(loglib::CompactTag tag)
+[[nodiscard]] inline const char *TagName(CompactTag tag)
 {
     switch (tag)
     {
-    case loglib::CompactTag::Monostate:
+    case CompactTag::Monostate:
         return "null";
-    case loglib::CompactTag::Slice:
+    case CompactTag::Slice:
         return "slice";
-    case loglib::CompactTag::OwnedString:
+    case CompactTag::OwnedString:
         return "owned";
-    case loglib::CompactTag::DictRef:
+    case CompactTag::DictRef:
         return "dict";
-    case loglib::CompactTag::Int64:
+    case CompactTag::Int64:
         return "int";
-    case loglib::CompactTag::Uint64:
+    case CompactTag::Uint64:
         return "uint";
-    case loglib::CompactTag::Double:
+    case CompactTag::Double:
         return "double";
-    case loglib::CompactTag::Bool:
+    case CompactTag::Bool:
         return "bool";
-    case loglib::CompactTag::Timestamp:
+    case CompactTag::Timestamp:
         return "time";
     }
     return "?";
 }
 
-[[nodiscard]] inline std::string ValueText(const loglib::LogValue &value)
+[[nodiscard]] inline std::string ValueText(const LogValue &value)
 {
     return std::visit(
         [](const auto &held) -> std::string {
@@ -124,7 +127,7 @@ struct ParseDump
             {
                 return held ? "true" : "false";
             }
-            else if constexpr (std::is_same_v<T, loglib::TimeStamp>)
+            else if constexpr (std::is_same_v<T, TimeStamp>)
             {
                 return std::to_string(held.time_since_epoch().count());
             }
@@ -142,24 +145,24 @@ struct ParseDump
 }
 
 /** @brief A sink that keeps what every batch holds, in order, as text. */
-class DumpSink final : public loglib::ParseSink
+class DumpSink final : public ParseSink
 {
 public:
-    loglib::KeyIndex &Keys() override
+    KeyIndex &Keys() override
     {
         return mKeys;
     }
 
-    void OnBatch(loglib::RowBatch batch) override
+    void OnBatch(RowBatch batch) override
     {
         for (const std::string &key : batch.newKeys)
         {
             mKeyOrder += key + "\n";
         }
-        for (const loglib::LogLine &line : batch.lines)
+        for (const LogLine &line : batch.lines)
         {
             std::string row = std::format("row {}:", line.LineId());
-            for (const loglib::CompactLogValue &field : line.CompactValues())
+            for (const CompactLogValue &field : line.CompactValues())
             {
                 row += std::format(
                     " {}={}:{}",
@@ -170,7 +173,7 @@ public:
             }
             mRows += row + "\n";
         }
-        for (const loglib::ParseError &error : batch.errors)
+        for (const ParseError &error : batch.errors)
         {
             mErrors += std::format("error {}-{}: {}\n", error.firstLine, error.lastLine, EscapeForDump(error.message));
         }
@@ -178,7 +181,7 @@ public:
         {
             mOffsets += std::format(" {}", offset);
         }
-        for (const loglib::MultiLineRecordSpan &span : batch.multiLineSpans)
+        for (const MultiLineRecordSpan &span : batch.multiLineSpans)
         {
             mSpans += std::format("span {}-{}\n", span.headerLineId, span.lastLineId);
         }
@@ -202,7 +205,7 @@ public:
     }
 
 private:
-    loglib::KeyIndex mKeys;
+    KeyIndex mKeys;
     std::string mRows;
     std::string mErrors;
     std::string mOffsets;
@@ -215,23 +218,23 @@ private:
 };
 
 /** @brief The options a golden run uses: fixed time, the given Time columns and no configuration. */
-[[nodiscard]] inline loglib::ParserOptions DumpOptions(
+[[nodiscard]] inline ParserOptions DumpOptions(
     const std::vector<std::string> &timeKeys, unsigned threads, std::size_t batchBytes
 )
 {
-    loglib::ParserOptions options;
+    ParserOptions options;
     options.threads = threads;
     options.batchSizeBytes = batchBytes;
-    options.sourceTime.clock = loglib::FixedClock(std::chrono::sys_days{std::chrono::year{2026} / 6 / 15});
+    options.sourceTime.clock = FixedClock(std::chrono::sys_days{std::chrono::year{2026} / 6 / 15});
     for (const std::string &key : timeKeys)
     {
         options.columns.push_back(
-            loglib::Column{
+            Column{
                 .header = key,
                 .keys = {key},
                 .printFormat = "%F %H:%M:%S",
-                .type = loglib::ColumnType::Time,
-                .parseFormats = loglib::DefaultTimeParseFormats(),
+                .type = ColumnType::Time,
+                .parseFormats = DefaultTimeParseFormats(),
                 .autoDetect = false,
             }
         );
@@ -241,7 +244,7 @@ private:
 
 /** @brief Parses bytes through the file pipeline and returns the dump. */
 [[nodiscard]] inline std::string DumpFileParse(
-    const loglib::FormatSpec &format,
+    const FormatSpec &format,
     const std::string &bytes,
     const std::vector<std::string> &timeKeys,
     unsigned threads,
@@ -250,7 +253,7 @@ private:
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("golden_dump_input.log", bytes);
-    const std::unique_ptr<loglib::FileLineSource> source = std::make_unique<loglib::FileLineSource>(filePath);
+    const std::unique_ptr<FileLineSource> source = std::make_unique<FileLineSource>(filePath);
     DumpSink sink;
     ParseFile(*source, format, sink, DumpOptions(timeKeys, threads, batchBytes));
     return sink.Text();
@@ -258,14 +261,11 @@ private:
 
 /** @brief Parses bytes through the live-stream loop, read in chunks of chunkBytes, and returns the dump. */
 [[nodiscard]] inline std::string DumpStreamParse(
-    const loglib::FormatSpec &format,
-    const std::string &bytes,
-    const std::vector<std::string> &timeKeys,
-    size_t chunkBytes
+    const FormatSpec &format, const std::string &bytes, const std::vector<std::string> &timeKeys, size_t chunkBytes
 )
 {
     InMemoryBytesProducer producer(bytes, chunkBytes);
-    loglib::StreamLineSource source("memory.log");
+    StreamLineSource source("memory.log");
     DumpSink sink;
     ParseStream(producer, source, format, sink, DumpOptions(timeKeys, 0, 0));
     return sink.Text();

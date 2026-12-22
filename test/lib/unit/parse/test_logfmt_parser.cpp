@@ -39,71 +39,66 @@
 using namespace loglib;
 using namespace loglib_test;
 
-// logfmt fixtures are raw bytes; wrap them in MemorySource from sources.hpp. Record-driven fixtures go through
-// SerializeRecords.
+/** Logfmt inputs are raw bytes, read through MemorySource from sources.hpp. Inputs built from records go through
+ * SerializeRecords. */
 
-TEST_CASE("Logfmt format: validate non-existent file", "[logfmt_parser]")
+TEST_CASE("Logfmt validation rejects a missing file", "[logfmt_parser]")
 {
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead("non_existent_file.logfmt")));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(ReadProbeHead("non_existent_file.logfmt")));
 }
 
-TEST_CASE("Logfmt format: validate empty file", "[logfmt_parser]")
+TEST_CASE("Logfmt validation rejects an empty file", "[logfmt_parser]")
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "");
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(ReadProbeHead(filePath)));
 }
 
-TEST_CASE("Logfmt format: validate JSON-shaped first line", "[logfmt_parser]")
+TEST_CASE("Logfmt validation rejects a JSON first line", "[logfmt_parser]")
 {
-    // A JSON-shaped first line must be rejected so JSON wins the
-    // auto-detect race.
+    // A JSON first line has to be rejected, so that detection picks JSON.
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write(
         "test_file.json",
         R"({"key": "value"})"
         "\n"
     );
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(ReadProbeHead(filePath)));
 }
 
 TEST_CASE("Validate logfmt-shaped first line", "[logfmt_parser]")
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "level=info msg=\"hello world\"\n");
-    CHECK(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
+    CHECK(loglib::internal::LooksLikeLogfmt(ReadProbeHead(filePath)));
 }
 
-TEST_CASE("Logfmt format: validate file with no key=value pair", "[logfmt_parser]")
+TEST_CASE("Logfmt validation rejects a file without a key=value pair", "[logfmt_parser]")
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "just some plain text without equals\n");
-    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(loglib::ReadProbeHead(filePath)));
+    CHECK_FALSE(loglib::internal::LooksLikeLogfmt(ReadProbeHead(filePath)));
 }
 
-TEST_CASE("Logfmt format: parse single bare key/value pair", "[logfmt_parser]")
+TEST_CASE("A single bare logfmt pair is parsed", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("key=value\n"));
+    auto result = ParseSource(format, MemorySource("key=value\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
-        std::string_view{"value"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == std::string_view{"value"});
 }
 
-TEST_CASE("Logfmt format: parse typed bare values", "[logfmt_parser]")
+TEST_CASE("Bare logfmt values are typed", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result =
-        loglib_test::ParseSource(format, MemorySource("i=-12 u=10000000000000000000 d=3.14 b=true f=false n=\n"));
+    auto result = ParseSource(format, MemorySource("i=-12 u=10000000000000000000 d=3.14 b=true f=false n=\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::get<int64_t>(values.at("i")) == -12);
     CHECK(std::get<uint64_t>(values.at("u")) == 10000000000000000000ULL);
     CHECK(std::get<double>(values.at("d")) == Catch::Approx(3.14));
@@ -112,74 +107,70 @@ TEST_CASE("Logfmt format: parse typed bare values", "[logfmt_parser]")
     CHECK(std::holds_alternative<std::monostate>(values.at("n")));
 }
 
-TEST_CASE("Logfmt format: quoted values stay strings", "[logfmt_parser]")
+TEST_CASE("Quoted logfmt values stay strings", "[logfmt_parser]")
 {
-    // `pid="42"` must stay the string "42", not promote to int.
-    const loglib::FormatSpec format = LogfmtSpec();
+    // A quoted number stays a string.
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("pid=\"42\" msg=\"hello world\"\n"));
+    auto result = ParseSource(format, MemorySource("pid=\"42\" msg=\"hello world\"\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
-    CHECK(loglib::AsStringView(values.at("pid")) == std::string_view{"42"});
-    CHECK(loglib::AsStringView(values.at("msg")) == std::string_view{"hello world"});
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
+    CHECK(AsStringView(values.at("pid")) == std::string_view{"42"});
+    CHECK(AsStringView(values.at("msg")) == std::string_view{"hello world"});
 }
 
-TEST_CASE("Logfmt format: quoted value with C-style escapes", "[logfmt_parser]")
+TEST_CASE("Quoted logfmt values decode C-style escapes", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result =
-        loglib_test::ParseSource(format, MemorySource("msg=\"a \\\"quoted\\\" word\\nnew line\\ttab\\\\back\"\n"));
+    auto result = ParseSource(format, MemorySource("msg=\"a \\\"quoted\\\" word\\nnew line\\ttab\\\\back\"\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
     const std::string expected = "a \"quoted\" word\nnew line\ttab\\back";
-    CHECK(loglib::AsStringView(values.at("msg")) == std::string_view{expected});
+    CHECK(AsStringView(values.at("msg")) == std::string_view{expected});
 }
 
-TEST_CASE("Logfmt format: unterminated quoted value reports a parse error", "[logfmt_parser]")
+TEST_CASE("An unterminated quoted logfmt value is an error", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("key=\"unterminated\n"));
+    auto result = ParseSource(format, MemorySource("key=\"unterminated\n"));
     CHECK(result.errors.size() == 1);
-    CHECK(loglib::FormatParseError(result.errors[0]).contains("Unterminated quoted value"));
+    CHECK(FormatParseError(result.errors[0]).contains("Unterminated quoted value"));
 }
 
-TEST_CASE("Logfmt format: bare key with no '=' is treated as null", "[logfmt_parser]")
+TEST_CASE("A logfmt key without '=' has a null value", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("flag level=info\n"));
+    auto result = ParseSource(format, MemorySource("flag level=info\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("flag")));
-    CHECK(loglib::AsStringView(values.at("level")) == std::string_view{"info"});
+    CHECK(AsStringView(values.at("level")) == std::string_view{"info"});
 }
 
-TEST_CASE("Logfmt format: repeated keys: last write wins", "[logfmt_parser]")
+TEST_CASE("The last value of a repeated logfmt key wins", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("key=first key=second key=third\n"));
+    auto result = ParseSource(format, MemorySource("key=first key=second key=third\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
-        std::string_view{"third"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == std::string_view{"third"});
 }
 
-TEST_CASE("Logfmt format: multiple lines parse independently", "[logfmt_parser]")
+TEST_CASE("Logfmt lines are parsed independently", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(
+    auto result = ParseSource(
         format,
         MemorySource(
             "level=info msg=\"first line\"\n"
@@ -190,127 +181,91 @@ TEST_CASE("Logfmt format: multiple lines parse independently", "[logfmt_parser]"
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 3);
 
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) == std::string_view{"info"});
     CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
-        std::string_view{"info"}
+        AsStringView(ValueByName(result.data.Lines()[1], result.data.Keys(), "msg")) == std::string_view{"second line"}
     );
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "msg")) ==
-        std::string_view{"second line"}
-    );
-    CHECK(std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "code")) == 42u);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[2], result.data.Keys(), "level")) ==
-        std::string_view{"error"}
-    );
+    CHECK(std::get<uint64_t>(ValueByName(result.data.Lines()[1], result.data.Keys(), "code")) == 42u);
+    CHECK(AsStringView(ValueByName(result.data.Lines()[2], result.data.Keys(), "level")) == std::string_view{"error"});
 }
 
-TEST_CASE("Logfmt format: blank lines are skipped", "[logfmt_parser]")
+TEST_CASE("Blank logfmt lines are skipped", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("\n\nkey=value\n\n"));
+    auto result = ParseSource(format, MemorySource("\n\nkey=value\n\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
-        std::string_view{"value"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) == std::string_view{"value"});
 }
 
-TEST_CASE("Logfmt format: last line lacks trailing newline", "[logfmt_parser]")
+TEST_CASE("A last logfmt line without a newline is read", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("a=1\nb=2"));
+    auto result = ParseSource(format, MemorySource("a=1\nb=2"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "a")) == 1u);
-    CHECK(std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 2u);
+    CHECK(std::get<uint64_t>(ValueByName(result.data.Lines()[0], result.data.Keys(), "a")) == 1u);
+    CHECK(std::get<uint64_t>(ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 2u);
 }
 
-TEST_CASE("Logfmt format: plain text is parsed permissively as null-valued bare keys", "[logfmt_parser]")
+TEST_CASE("Plain text is read as logfmt keys without values", "[logfmt_parser]")
 {
-    // kr/logfmt treats each whitespace-separated word as a
-    // (key, null) pair, so plain prose is "valid" logfmt with N
-    // null-valued bare keys. We mirror that.
-    const loglib::FormatSpec format = LogfmtSpec();
+    // As in other logfmt readers, every word of plain text is a key without a value.
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("level=info\nplain text line\nlevel=error\n"));
+    auto result = ParseSource(format, MemorySource("level=info\nplain text line\nlevel=error\n"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 3);
-    CHECK(
-        std::holds_alternative<std::monostate>(
-            loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "plain")
-        )
-    );
-    CHECK(
-        std::holds_alternative<std::monostate>(
-            loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "text")
-        )
-    );
+    CHECK(std::holds_alternative<std::monostate>(ValueByName(result.data.Lines()[1], result.data.Keys(), "plain")));
+    CHECK(std::holds_alternative<std::monostate>(ValueByName(result.data.Lines()[1], result.data.Keys(), "text")));
 }
 
-TEST_CASE("Logfmt format: line of only '=' / '\"' surfaces as parse error", "[logfmt_parser]")
+TEST_CASE("A logfmt line of only = and quote characters is an error", "[logfmt_parser]")
 {
-    // No emitable key/value pairs: the scanner should report the
-    // line instead of silently producing an empty record.
-    const loglib::FormatSpec format = LogfmtSpec();
+    // There is no pair to give, so the line is reported and does not become an empty record.
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("level=info\n====\nlevel=error\n"));
+    auto result = ParseSource(format, MemorySource("level=info\n====\nlevel=error\n"));
     REQUIRE(result.errors.size() == 1);
-    CHECK(loglib::FormatParseError(result.errors[0]).contains("line 2"));
-    CHECK(loglib::FormatParseError(result.errors[0]).contains("Not a logfmt record"));
+    CHECK(FormatParseError(result.errors[0]).contains("line 2"));
+    CHECK(FormatParseError(result.errors[0]).contains("Not a logfmt record"));
     REQUIRE(result.data.Lines().size() == 2);
 }
 
-TEST_CASE("Logfmt format: parses bare and quoted values", "[logfmt_parser]")
+TEST_CASE("Bare and quoted logfmt values are parsed together", "[logfmt_parser]")
 {
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
 
-    auto result = loglib_test::ParseSource(format, MemorySource("level=info msg=\"hello world\" code=42 ratio=3.14\n"));
+    auto result = ParseSource(format, MemorySource("level=info msg=\"hello world\" code=42 ratio=3.14\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
     const auto &line = result.data.Lines()[0];
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(line, result.data.Keys(), "level")) == std::string_view{"info"}
-    );
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(line, result.data.Keys(), "msg")) ==
-        std::string_view{"hello world"}
-    );
-    CHECK(std::get<uint64_t>(loglib_test::ValueByName(line, result.data.Keys(), "code")) == 42);
-    CHECK(std::get<double>(loglib_test::ValueByName(line, result.data.Keys(), "ratio")) == 3.14);
+    CHECK(AsStringView(ValueByName(line, result.data.Keys(), "level")) == std::string_view{"info"});
+    CHECK(AsStringView(ValueByName(line, result.data.Keys(), "msg")) == std::string_view{"hello world"});
+    CHECK(std::get<uint64_t>(ValueByName(line, result.data.Keys(), "code")) == 42);
+    CHECK(std::get<double>(ValueByName(line, result.data.Keys(), "ratio")) == 3.14);
 }
 
-TEST_CASE("Logfmt format: parse a file on disk", "[logfmt_parser]")
+TEST_CASE("A logfmt file on disk is parsed", "[logfmt_parser]")
 {
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("test_file.json", "level=info msg=\"hello\"\n");
     auto result = ParsePath(LogfmtSpec(), filePath);
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
-    CHECK(
-        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "msg")) ==
-        std::string_view{"hello"}
-    );
+    CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "msg")) == std::string_view{"hello"});
 }
 
-// The `test_common::Logfmt()` writer duplicates `loglib::BareValueIsSafe`
-// and `loglib::AppendQuotedString` (intentional, so `test_common` stays
-// loglib-free). The two round-trip tests below pin that the duplicate
-// stays in sync — otherwise every `[logfmt_parser]` benchmark fixture
-// would silently disagree with the parser.
-TEST_CASE(
-    "test_common::Logfmt() writes round-trip through LogfmtSpec(all value families)", "[logfmt_parser][round_trip]"
-)
+/** The logfmt writer of the test support has its own copy of the quoting rules, so that the support code does not
+ * depend on loglib. These two cases keep the copy in step, or the benchmark inputs would not read back. */
+TEST_CASE("What the test logfmt writer writes reads back for every value family", "[logfmt_parser]")
 {
     using namespace loglib;
 
-    // Fields cover every branch of `AppendLogfmtValue` / typed-bare path:
-    // bare-safe / quoted with each C-escape, every numeric/bool family,
-    // and null (empty value).
+    // One field for each kind of value: bare, quoted with each escape, the number and boolean forms and null.
     test_common::LogRecord record;
     record["bare"] = std::string("info");
     record["spaced"] = std::string("hello world");
@@ -329,12 +284,12 @@ TEST_CASE(
     const test_common::LogFormat writer = test_common::Logfmt();
     const std::string serialized = writer.writeLine(record);
 
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     const ParseResult result = ParseSource(format, MemorySource(serialized + "\n"));
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(AsStringView(values.at("bare")) == std::string_view{"info"});
     CHECK(AsStringView(values.at("spaced")) == std::string_view{"hello world"});
     CHECK(AsStringView(values.at("dquote")) == std::string_view{"a\"b"});
@@ -350,17 +305,15 @@ TEST_CASE(
     CHECK(std::holds_alternative<std::monostate>(values.at("nullv")));
 }
 
-TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to-end", "[logfmt_parser][round_trip]")
+TEST_CASE("Generated records written as logfmt read back", "[logfmt_parser]")
 {
-    // Drive the actual benchmark fixture through write+parse so a future
-    // tweak to `GenerateRandomLogRecord` lands here rather than as a silent
-    // benchmark skew.
+    // The records of the benchmarks have to read back.
     using namespace loglib;
 
     constexpr std::size_t LINE_COUNT = 32;
     constexpr std::uint32_t SEED = 0xBA0BABu;
 
-    // Constant seed: the test asserts byte-equal round-trips.
+    // A fixed seed, because the test compares bytes.
     // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)
     std::mt19937 rng(SEED);
     std::vector<test_common::LogRecord> records;
@@ -370,11 +323,10 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
         records.emplace_back(test_common::GenerateRandomLogRecord(rng, i));
     }
 
-    // Move into the fixture and read back via `Records()` so we don't
-    // keep two copies of the generated vector alive.
+    // The records are moved into the fixture, so the vector is not held twice.
     const std::string fixtureText = SerializeRecords(records, test_common::Logfmt());
 
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     // The record keeps its timestamp as text, so the column is configured as text.
     ParserOptions options;
     options.columns.push_back(Column{.header = "timestamp", .keys = {"timestamp"}, .type = ColumnType::String});
@@ -387,12 +339,11 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
     for (std::size_t i = 0; i < LINE_COUNT; ++i)
     {
         INFO("row " << i);
-        const auto values = loglib_test::ToMap(result.data.Lines()[i], result.data.Keys());
+        const auto values = ToMap(result.data.Lines()[i], result.data.Keys());
         const auto &record = fixtureRecords[i];
         REQUIRE(record.is_object());
 
-        // Every key round-trips. Strings compare via `AsStringView`;
-        // non-negative `thread_id` maps to `uint64_t` per the bare-value rule.
+        // Strings are compared as text. A thread id is not negative and so comes back unsigned.
         CHECK(AsStringView(values.at("timestamp")) == std::string_view{record["timestamp"].get_string()});
         CHECK(AsStringView(values.at("level")) == std::string_view{record["level"].get_string()});
         CHECK(AsStringView(values.at("message")) == std::string_view{record["message"].get_string()});
@@ -403,9 +354,7 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
     }
 }
 
-TEST_CASE(
-    "Logfmt stream: indented lines fold into the prior record's last field", "[logfmt_parser][stream_line_source]"
-)
+TEST_CASE("Indented lines of a logfmt stream join the last field of the record before them", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -420,7 +369,7 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
@@ -460,9 +409,7 @@ TEST_CASE(
     CHECK(raw1.contains("main.go:42"));
 }
 
-TEST_CASE(
-    "Logfmt stream: multilineLogfmt=false restores permissive-prose behaviour", "[logfmt_parser][stream_line_source]"
-)
+TEST_CASE("A logfmt stream without multiline records reads indented lines as keys", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -473,7 +420,7 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = LogfmtSpec(false);
+    const FormatSpec format = LogfmtSpec(false);
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
@@ -486,10 +433,7 @@ TEST_CASE(
     CHECK(kContinuation != INVALID_KEY_ID);
 }
 
-TEST_CASE(
-    "Logfmt stream: orphan continuation before any Emit surfaces a per-line error",
-    "[logfmt_parser][stream_line_source]"
-)
+TEST_CASE("A continuation line before any record is an error in a logfmt stream", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -500,26 +444,24 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
-    std::vector<loglib::ParseError> errors;
+    std::vector<ParseError> errors;
     for (auto &b : sink.batches)
     {
         errors.insert(errors.end(), b.errors.begin(), b.errors.end());
     }
     REQUIRE(errors.size() == 1);
-    CHECK(loglib::FormatParseError(errors[0]).contains("line 1"));
-    CHECK(loglib::FormatParseError(errors[0]).contains("1 orphaned continuation line dropped."));
+    CHECK(FormatParseError(errors[0]).contains("line 1"));
+    CHECK(FormatParseError(errors[0]).contains("1 orphaned continuation line dropped."));
 }
 
-TEST_CASE(
-    "Logfmt stream: consecutive orphan continuations fold into one summary error", "[logfmt_parser][stream_line_source]"
-)
+TEST_CASE("Consecutive orphan lines of a logfmt stream give one error", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -534,24 +476,24 @@ TEST_CASE(
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 1);
 
-    std::vector<loglib::ParseError> errors;
+    std::vector<ParseError> errors;
     for (auto &b : sink.batches)
     {
         errors.insert(errors.end(), b.errors.begin(), b.errors.end());
     }
     REQUIRE(errors.size() == 1);
-    CHECK(loglib::FormatParseError(errors[0]).contains("lines 1-5"));
-    CHECK(loglib::FormatParseError(errors[0]).contains("5 orphaned continuation lines"));
+    CHECK(FormatParseError(errors[0]).contains("lines 1-5"));
+    CHECK(FormatParseError(errors[0]).contains("5 orphaned continuation lines"));
 }
 
-TEST_CASE("Logfmt stream: orphan run open at EOF still emits its summary", "[logfmt_parser][stream_line_source]")
+TEST_CASE("A run of orphan lines open at the end of a logfmt stream is still reported", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -563,24 +505,24 @@ TEST_CASE("Logfmt stream: orphan run open at EOF still emits its summary", "[log
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
     const auto lines = sink.Lines();
     REQUIRE(lines.empty());
 
-    std::vector<loglib::ParseError> errors;
+    std::vector<ParseError> errors;
     for (auto &b : sink.batches)
     {
         errors.insert(errors.end(), b.errors.begin(), b.errors.end());
     }
     REQUIRE(errors.size() == 1);
-    CHECK(loglib::FormatParseError(errors[0]).contains("lines 1-3"));
-    CHECK(loglib::FormatParseError(errors[0]).contains("3 orphaned continuation lines"));
+    CHECK(FormatParseError(errors[0]).contains("lines 1-3"));
+    CHECK(FormatParseError(errors[0]).contains("3 orphaned continuation lines"));
 }
 
-TEST_CASE("Logfmt stream: final pending record commits on EOF", "[logfmt_parser][stream_line_source]")
+TEST_CASE("The last record of a logfmt stream is delivered at its end", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -592,7 +534,7 @@ TEST_CASE("Logfmt stream: final pending record commits on EOF", "[logfmt_parser]
     StreamLineSource source(std::filesystem::path("memory.log"));
 
     CollectingSink sink;
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     ParseStream(producer, source, format, sink, ParserOptions{});
 
     REQUIRE(sink.finishedCalls == 1);
@@ -607,7 +549,7 @@ TEST_CASE("Logfmt stream: final pending record commits on EOF", "[logfmt_parser]
     CHECK(*msg == "trailing\n\tone continuation line\n\tanother one");
 }
 
-TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_parser][file_line_source][multiline]")
+TEST_CASE("Indented lines of a logfmt file join the record before them", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -616,11 +558,11 @@ TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_par
                                  "\tmain.main()\n"
                                  "level=info msg=\"recovered\"\n";
 
-    const loglib::FormatSpec format = LogfmtSpec();
+    const FormatSpec format = LogfmtSpec();
     const auto result = ParseSource(format, MemorySource(fileText));
     for (const auto &e : result.errors)
     {
-        UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
+        UNSCOPED_INFO("parse error: " << FormatParseError(e));
     }
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
@@ -640,10 +582,7 @@ TEST_CASE("Logfmt file: indented continuations fold via ParseFile", "[logfmt_par
     CHECK(*m1 == "recovered");
 }
 
-TEST_CASE(
-    "Logfmt file: a continuation line in the next batch joins the open record via ParseFile",
-    "[logfmt_parser][file_line_source][multiline]"
-)
+TEST_CASE("A continuation line in the next batch joins its record in a logfmt file", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -662,7 +601,7 @@ TEST_CASE(
     auto [data, errors] = ParseSource(LogfmtSpec(), std::move(source), options);
     for (const auto &e : errors)
     {
-        UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
+        UNSCOPED_INFO("parse error: " << FormatParseError(e));
     }
     REQUIRE(errors.empty());
     REQUIRE(data.Lines().size() == 2);
@@ -694,10 +633,7 @@ TEST_CASE(
     CHECK(secondRaw == "level=info msg=\"recovered\"");
 }
 
-TEST_CASE(
-    "Logfmt file: blank line inside cross-batch leading continuations stays in the record's span",
-    "[logfmt_parser][file_line_source][multiline][cross_batch]"
-)
+TEST_CASE("A blank line among continuation lines across batches stays in the span of the record", "[logfmt_parser]")
 {
     using namespace loglib;
 
@@ -715,7 +651,7 @@ TEST_CASE(
     auto [data, errors] = ParseSource(LogfmtSpec(), std::move(source), options);
     for (const auto &e : errors)
     {
-        UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
+        UNSCOPED_INFO("parse error: " << FormatParseError(e));
     }
     REQUIRE(errors.empty());
     REQUIRE(data.Lines().size() == 2);
@@ -741,17 +677,14 @@ TEST_CASE(
     CHECK(m0->contains("goroutine 1"));
 }
 
-TEST_CASE(
-    "Logfmt file: multilineLogfmt=false parses indented lines as bare keys",
-    "[logfmt_parser][file_line_source][multiline]"
-)
+TEST_CASE("A logfmt file without multiline records reads indented lines as keys", "[logfmt_parser]")
 {
     using namespace loglib;
 
     const std::string fileText = "level=info msg=\"first record\"\n"
                                  "\ttab-indented continuation\n";
 
-    const loglib::FormatSpec format = LogfmtSpec(false);
+    const FormatSpec format = LogfmtSpec(false);
     ParserOptions options;
 
     auto fileSource = MemorySource(fileText);
@@ -765,7 +698,7 @@ TEST_CASE(
     CHECK(kContinuation != INVALID_KEY_ID);
 }
 
-TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars][regression]")
+TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser]")
 {
     const ParseResult result = ParseText(
         LogfmtSpec(), "zip=007 big=18446744073709551616 neg=-007 small=-99999999999999999999 plus=+5 n=42 f=1.5 z=0\n"
@@ -773,7 +706,7 @@ TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_p
     REQUIRE(result.data.Lines().size() == 1);
     const LogLine &line = result.data.Lines()[0];
     const auto text = [&line, &result](const char *key) {
-        const LogValue value = loglib_test::ValueByName(line, result.data.Keys(), key);
+        const LogValue value = ValueByName(line, result.data.Keys(), key);
         return std::string(AsStringView(value).value_or("<not a string>"));
     };
     CHECK(text("zip") == "007");
@@ -781,12 +714,12 @@ TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_p
     CHECK(text("neg") == "-007");
     CHECK(text("small") == "-99999999999999999999");
     CHECK(text("plus") == "+5");
-    CHECK(std::holds_alternative<uint64_t>(loglib_test::ValueByName(line, result.data.Keys(), "n")));
-    CHECK(std::holds_alternative<double>(loglib_test::ValueByName(line, result.data.Keys(), "f")));
-    CHECK(std::holds_alternative<uint64_t>(loglib_test::ValueByName(line, result.data.Keys(), "z")));
+    CHECK(std::holds_alternative<uint64_t>(ValueByName(line, result.data.Keys(), "n")));
+    CHECK(std::holds_alternative<double>(ValueByName(line, result.data.Keys(), "f")));
+    CHECK(std::holds_alternative<uint64_t>(ValueByName(line, result.data.Keys(), "z")));
 }
 
-TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom][regression]")
+TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser]")
 {
     const ParseResult result = ParseText(LogfmtSpec(), "\xEF\xBB\xBFts=1 msg=a\nts=2 msg=b\n");
     CHECK(result.data.Keys().Find("ts") != INVALID_KEY_ID);
@@ -805,7 +738,7 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[logfmt_parse
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "\ttab-indented continuation\n";
 
-    const auto rowCount = [&payload](const loglib::FormatSpec &format) {
+    const auto rowCount = [&payload](const FormatSpec &format) {
         InMemoryBytesProducer producer(payload);
         StreamLineSource source(std::filesystem::path("logfmt.log"));
         CollectingSink sink;
@@ -817,8 +750,8 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[logfmt_parse
     CHECK(rowCount(LogfmtSpec()) == 1);
     CHECK(rowCount(LogfmtSpec(true)) == 1);
     CHECK(rowCount(LogfmtSpec(false)) == 2);
-    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = ContinuationMode::Indented}) == 1);
-    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 2);
+    CHECK(rowCount(FormatSpec{.format = LogFormat::Logfmt, .continuation = ContinuationMode::Indented}) == 1);
+    CHECK(rowCount(FormatSpec{.format = LogFormat::Logfmt}) == 2);
 
     // The detection callback may change the detected format, and the parse uses what it leaves.
     InMemoryBytesProducer producer(payload);
@@ -837,7 +770,7 @@ TEST_CASE("The logfmt continuation switch belongs to the parser", "[logfmt_parse
             },
         }
     );
-    CHECK(detected.format == loglib::LogFormat::Logfmt);
+    CHECK(detected.format == LogFormat::Logfmt);
     CHECK(detected.continuation == ContinuationMode::None);
     CHECK(sink.Lines().size() == 2);
 }
