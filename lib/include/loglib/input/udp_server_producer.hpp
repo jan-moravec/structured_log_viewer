@@ -114,7 +114,8 @@ public:
 
     /**
      * @brief How many datagrams were received. It includes the dropped ones: datagrams longer than
-     * Options::maxDatagramBytes, and datagrams whose bytes were later dropped from the queue.
+     * Options::maxDatagramBytes, and datagrams whose bytes were later dropped from the queue. A datagram is counted
+     * before Read can return its bytes.
      */
     [[nodiscard]] size_t DatagramCount() const noexcept;
 

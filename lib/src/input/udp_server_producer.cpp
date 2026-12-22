@@ -227,8 +227,9 @@ void UdpServerProducerImpl::StartReceive()
             {
                 // A datagram is one or more whole lines, so a missing final newline is added. When the queue is
                 // full, the oldest lines are dropped and counted.
-                AppendFromWorker(std::string_view(mRecvBuffer.data(), bytes), /*terminateLine=*/true);
+                // The count goes up first, so a reader that has the bytes also sees them counted.
                 mDatagramCount.fetch_add(1, std::memory_order_acq_rel);
+                AppendFromWorker(std::string_view(mRecvBuffer.data(), bytes), /*terminateLine=*/true);
                 MarkRunning();
             }
             StartReceive();
