@@ -223,3 +223,18 @@ TEST_CASE("PeekStdin bytes and a file head give the same detection for the same 
         CHECK(viaStdin.regex.pattern == viaFile.regex.pattern);
     }
 }
+
+TEST_CASE("PeekStdin reads nothing without time or budget", "[stdin_peek]")
+{
+    Pipe pipe;
+    const StdinRedirect redirect(pipe);
+    const std::string payload = "waiting\n";
+    pipe.Write(payload);
+
+    CHECK(PeekStdin(/*budget=*/0, 2000ms).empty());
+    CHECK(PeekStdin(/*budget=*/1024, 0ms).empty());
+
+    // Neither call took anything.
+    pipe.CloseWrite();
+    CHECK(PeekStdin(/*budget=*/1024, 2000ms) == payload);
+}

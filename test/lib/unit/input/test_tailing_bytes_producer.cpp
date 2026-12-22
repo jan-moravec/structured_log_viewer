@@ -20,6 +20,10 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 using namespace loglib;
 using loglib::internal::TailingBytesProducerTestAccess;
 using namespace loglib_test;
@@ -902,3 +906,56 @@ TEST_CASE("TailingBytesProducer throws IoError with a code for a file that does 
         )
     );
 }
+
+TEST_CASE("A file renamed away and back is followed again without a rotation", "[tailing_bytes_producer][fs-events]")
+{
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "away.log";
+    const auto aside = dir.Path() / "aside.txt";
+    test_common::WriteFile(path, "seed\n");
+
+    std::atomic<SourceStatus> status{SourceStatus::Running};
+    TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
+    source.SetStatusCallback([&](SourceStatus s) { status = s; });
+    CHECK(DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); }) == "seed\n");
+
+    std::filesystem::rename(path, aside);
+    REQUIRE(test_common::WaitUntil([&] { return status == SourceStatus::Waiting; }, 60000ms));
+    std::filesystem::rename(aside, path);
+    REQUIRE(test_common::WaitUntil([&] { return status == SourceStatus::Running; }, 60000ms));
+
+    test_common::AppendFile(path, "after\n");
+    CHECK(DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("after\n"); }) == "after\n");
+    CHECK(TailingBytesProducerTestAccess::RotationCount(source) == 0);
+}
+
+#ifndef _WIN32
+TEST_CASE(
+    "A new file that cannot be read is opened once its permissions allow it", "[tailing_bytes_producer][fs-events]"
+)
+{
+    if (::geteuid() == 0)
+    {
+        SKIP("root reads a file whatever its permissions are");
+    }
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "locked.log";
+    test_common::WriteFile(path, "seed\n");
+
+    std::atomic<SourceStatus> status{SourceStatus::Running};
+    TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
+    source.SetStatusCallback([&](SourceStatus s) { status = s; });
+    CHECK(DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); }) == "seed\n");
+
+    // The new file takes the place of the old one with no permissions.
+    const auto locked = dir.Path() / "locked.new";
+    test_common::WriteFile(locked, "after\n");
+    std::filesystem::permissions(locked, std::filesystem::perms::none);
+    std::filesystem::rename(locked, path);
+    REQUIRE(test_common::WaitUntil([&] { return status == SourceStatus::Waiting; }, 60000ms));
+
+    std::filesystem::permissions(path, std::filesystem::perms::owner_read);
+    CHECK(DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("after\n"); }) == "after\n");
+    CHECK(status == SourceStatus::Running);
+}
+#endif

@@ -389,3 +389,57 @@ TEST_CASE("EnumerateRotatedSiblings does not throw when the primary basename is 
     REQUIRE(series.files.size() == 1);
     CHECK(series.files.front().origin == RotatedFile::Origin::Primary);
 }
+
+TEST_CASE("A base name with regular expression characters is matched literally", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_special");
+    const std::string name = "app.v2+(a)[1]$.log";
+    (void)dir.Write(name, "primary");
+    (void)dir.Write(name + ".1", "rotated");
+    // The points of the base name are no wildcards.
+    (void)dir.Write("appXv2+(a)[1]$.log.1", "unrelated");
+
+    const RotationSeries series = EnumerateRotatedSiblings(dir.Path() / name);
+
+    CHECK(Basenames(series) == std::vector<std::string>{name + ".1", name});
+}
+
+TEST_CASE("A date that does not exist is no rotation suffix", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_dates");
+    (void)dir.Write("app.log", "primary");
+    for (const std::string_view suffix : {"2025-02-30", "2025-13-01", "2025-00-10", "1899-01-01"})
+    {
+        (void)dir.Write("app.log." + std::string(suffix), "no sibling");
+        (void)dir.Write("app-" + std::string(suffix) + ".log", "no sibling");
+    }
+
+    const RotationSeries series = EnumerateRotatedSiblings(dir.Path() / "app.log");
+
+    CHECK(Basenames(series) == std::vector<std::string>{"app.log"});
+}
+
+TEST_CASE("A file with a date inside its name leads to the series of its base name", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_infix_start");
+    (void)dir.Write("app.log", "primary");
+    const auto dated = dir.Write("app-2025-04-27.log", "older");
+    const std::vector<std::filesystem::path> input{dated};
+
+    const auto partitioned = PartitionAsRotationSeries(std::span<const std::filesystem::path>(input));
+
+    REQUIRE(partitioned.series.size() == 1);
+    CHECK(Basenames(partitioned.series.front()) == std::vector<std::string>{"app-2025-04-27.log", "app.log"});
+}
+
+TEST_CASE("A name that starts with a point has no extension", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_hidden");
+    (void)dir.Write(".hidden", "primary");
+    (void)dir.Write(".hidden.1", "rotated");
+    (void)dir.Write(".hidden-2025-01-01", "dated");
+
+    const RotationSeries series = EnumerateRotatedSiblings(dir.Path() / ".hidden");
+
+    CHECK(Basenames(series) == std::vector<std::string>{".hidden-2025-01-01", ".hidden.1", ".hidden"});
+}
