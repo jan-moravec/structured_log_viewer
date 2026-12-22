@@ -26,8 +26,6 @@ FilterExpression ParseOrFail(std::string_view input)
 
 } // namespace
 
-// -- FilterExpression::Not copy assignment and null-child equality ----------
-
 TEST_CASE("FilterExpression::Not deep-copies the child on assignment", "[filter_expression]")
 {
     // Each copy of a NOT owns its own child, so a change to one does not show in the other.

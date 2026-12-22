@@ -367,10 +367,12 @@ bool ParsesTo(std::string_view text, std::string_view format, std::int64_t expec
 
 } // namespace
 
-/** A klog header is Lmmdd hh:mm:ss.uuuuuu. It has no year, and the general parser fails on a format without one, so
+/**
+ * A klog header is Lmmdd hh:mm:ss.uuuuuu. It has no year, and the general parser fails on a format without one, so
  * these timestamps stay text. Only the RFC 3164 header has a parser that fills the year in. The expected values follow
  * its rule: a month after the reference month belongs to the previous year. This test passes once a klog format is
- * read. */
+ * read.
+ */
 TEST_CASE("Kubernetes klog timestamps are read with a month-day format", "[timestamp_corpus][!shouldfail]")
 {
     constexpr std::string_view KLOG = "%m%d %H:%M:%S";

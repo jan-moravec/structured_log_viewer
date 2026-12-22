@@ -66,9 +66,11 @@ LogConfiguration LevelConfiguration(std::vector<std::string> keys)
     return configuration;
 }
 
-/** A table that is fed batch by batch. Each call applies the report as a view does and returns what the view was told,
+/**
+ * A table that is fed batch by batch. Each call applies the report as a view does and returns what the view was told,
  * in order: "rows 0-1" for rewritten columns, "Promoted 2" for a new enumeration column and "move 3->1" for a column
- * move. */
+ * move.
+ */
 
 using BatchMaker = std::function<RowBatch(KeyIndex &, LineSource &)>;
 using Described = std::vector<std::string>;

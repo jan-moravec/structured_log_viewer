@@ -163,7 +163,7 @@ TEST_CASE("A configured enumeration column encodes rows as they arrive", "[enum_
     REQUIRE(dict != nullptr);
     CHECK(dict->Size() == 2);
 
-    CHECK(!RewrittenColumns(appendResult7).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult7).has_value());
 }
 
 TEST_CASE("One value over the dictionary limit turns an enumeration column into a string column", "[enum_encoding]")
@@ -207,7 +207,7 @@ TEST_CASE("One value over the dictionary limit turns an enumeration column into 
         table.AppendBatch(BuildEnumBatch(keys, *sourcePtr, "tag", {"never-seen"}, TEST_CAP + 1, 1, false));
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
-    CHECK(!table.EnumDictionaries().Contains(tagKey));
+    CHECK_FALSE(table.EnumDictionaries().Contains(tagKey));
     REQUIRE(table.RowCount() == TEST_CAP + 1);
 
     for (uint16_t i = 0; i < TEST_CAP; ++i)

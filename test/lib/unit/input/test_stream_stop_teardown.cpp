@@ -1,8 +1,10 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/sinks.hpp>
 
-/** Stopping a followed file has to reach the parser worker quickly, whether it waits for data or is decoding a large
- * batch. The tests run the whole chain from producer to sink, where the stop token is passed on. */
+/**
+ * Stopping a followed file has to reach the parser worker quickly, whether it waits for data or is decoding a large
+ * batch. The tests run the whole chain from producer to sink, where the stop token is passed on.
+ */
 
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/stop_token.hpp>

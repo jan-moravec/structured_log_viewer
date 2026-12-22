@@ -297,8 +297,10 @@ TEST_CASE("CompareRows on enum column with a monostate row uses tail-bucket orde
     CHECK(SignOf(CompareRows(table, 0, 2, 0, /*rankForEnumColumn=*/nullptr)) == -1);
 }
 
-/** Empty cells, strings outside the dictionary and values of other types must compare equal to one another, as the bulk
- * sort places them, or a row inserted while streaming lands elsewhere than after a new sort. */
+/**
+ * Empty cells, strings outside the dictionary and values of other types must compare equal to one another, as the bulk
+ * sort places them, or a row inserted while streaming lands elsewhere than after a new sort.
+ */
 TEST_CASE("Cells without a dictionary id all sort to the end under a rank table", "[row_compare]")
 {
     // The key is not a level key, so the column stays an enumeration.

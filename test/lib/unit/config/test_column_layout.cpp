@@ -191,7 +191,7 @@ TEST_CASE("AppendKeys with mixed keys seeds the timestamp column", "[column_layo
     CHECK(std::ranges::find(seeded, std::string("%d/%b/%Y:%H:%M:%S %z")) != seeded.end());
 }
 
-// Every call that changes the columns has to drop the cache of the keys they hold.
+/** Every call that changes the columns has to drop the cache of the keys they hold. */
 
 TEST_CASE("AppendKeys after a key query sees the new key", "[column_layout]")
 {

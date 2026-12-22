@@ -1,7 +1,9 @@
-/** Golden output tests of the parsers. Each case is an input and a parser. The dump of what the parser reports (rows,
+/**
+ * Golden output tests of the parsers. Each case is an input and a parser. The dump of what the parser reports (rows,
  * storage kinds, errors, line offsets, multi-line spans and key order) must equal the file kept in the repository, for
  * the file pipeline at several batch sizes and thread counts and for the live-stream loop at several read sizes. Set
- * LOGLIB_UPDATE_GOLDEN in the environment to write the files again. */
+ * LOGLIB_UPDATE_GOLDEN in the environment to write the files again.
+ */
 
 #include "golden_dump.hpp"
 #include <loglib_test/format_specs.hpp>

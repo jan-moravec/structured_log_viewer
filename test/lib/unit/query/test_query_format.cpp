@@ -120,8 +120,10 @@ TEST_CASE("A numeric range is formatted as an IN range", "[query_format]")
     CHECK(out.contains(".."));
 }
 
-/** A list of both boolean values has to parse back as a boolean condition. As an enumeration it would match no row of a
- * boolean column. */
+/**
+ * A list of both boolean values has to parse back as a boolean condition. As an enumeration it would match no row of a
+ * boolean column.
+ */
 TEST_CASE("A boolean list survives formatting and parsing", "[query_format]")
 {
     FilterExpression source;
@@ -134,8 +136,10 @@ TEST_CASE("A boolean list survives formatting and parsing", "[query_format]")
     CHECK(source == *reparsed);
 }
 
-/** A time just before the epoch has a negative fraction of a second. The formatter has to borrow a whole second rather
- * than truncate toward zero. */
+/**
+ * A time just before the epoch has a negative fraction of a second. The formatter has to borrow a whole second rather
+ * than truncate toward zero.
+ */
 TEST_CASE("A negative time below one second is formatted in the second before the epoch", "[query_format]")
 {
     // The leaf is built by hand, with a begin just below zero.
@@ -153,8 +157,10 @@ TEST_CASE("A negative time below one second is formatted in the second before th
     CHECK(source == *reparsed);
 }
 
-/** The filter that matches everything has no syntax of its own, so it is written as an empty string, which parses back
- * to it. */
+/**
+ * The filter that matches everything has no syntax of its own, so it is written as an empty string, which parses back
+ * to it.
+ */
 TEST_CASE("The filter that matches everything is formatted as an empty string", "[query_format]")
 {
     const FilterExpression matchAll{};
@@ -168,8 +174,10 @@ TEST_CASE("The filter that matches everything is formatted as an empty string", 
     CHECK(AcceptsEverything(*reparsed));
 }
 
-/** The C time functions of some platforms refuse times long before the epoch. The formatter does the calendar
- * arithmetic itself, the inverse of what the parser does. */
+/**
+ * The C time functions of some platforms refuse times long before the epoch. The formatter does the calendar arithmetic
+ * itself, the inverse of what the parser does.
+ */
 TEST_CASE("Times before the epoch survive formatting and parsing", "[query_format]")
 {
     struct Case
@@ -204,8 +212,10 @@ TEST_CASE("Times before the epoch survive formatting and parsing", "[query_forma
     }
 }
 
-/** The application wraps a tree with an OR or a NOT at its root in an AND. Formatting that wrapper would add
- * parentheses that grow on every save. */
+/**
+ * The application wraps a tree with an OR or a NOT at its root in an AND. Formatting that wrapper would add parentheses
+ * that grow on every save.
+ */
 TEST_CASE("An AND with one child is not put in parentheses at the root", "[query_format]")
 {
     SECTION("And([Or([...])]) renders without redundant parens")
@@ -244,8 +254,10 @@ TEST_CASE("An AND with one child is not put in parentheses at the root", "[query
     }
 }
 
-/** A time outside the years 0 to 9999 has no ISO 8601 form. It is written as a marker with its microseconds, not as a
- * wrong date. */
+/**
+ * A time outside the years 0 to 9999 has no ISO 8601 form. It is written as a marker with its microseconds, not as a
+ * wrong date.
+ */
 TEST_CASE("A time far out of range is not formatted as the epoch", "[query_format]")
 {
     FilterExpression source;

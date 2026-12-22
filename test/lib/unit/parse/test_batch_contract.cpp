@@ -163,7 +163,7 @@ TEST_CASE(
 
     // Evicting the line ends both kinds of view.
     run.streamSource->EvictBefore(line.LineId() + 1);
-    CHECK(!line.PeekStringView(msg).has_value());
+    CHECK_FALSE(line.PeekStringView(msg).has_value());
 }
 
 TEST_CASE("A stream counts an oversized line that it drops", "[batch_contract]")

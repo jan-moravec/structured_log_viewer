@@ -239,8 +239,10 @@ TEST_CASE(
     }
 }
 
-/** The predicate has to copy the selected values, because the caller's strings may not live as long as it does. ASan
- * shows it when they do not. */
+/**
+ * The predicate has to copy the selected values, because the caller's strings may not live as long as it does. ASan
+ * shows it when they do not.
+ */
 TEST_CASE("EnumRowPredicate does not retain references into the selection span", "[row_filter]")
 {
     // One selected value is in the dictionary and one is not, so both ways of storing a selection are used.
@@ -907,8 +909,10 @@ TEST_CASE("Cheaper predicates have a lower cost than string predicates", "[row_f
     CHECK(numericCost < stringCost);
 }
 
-/** Trees with an empty AND, an empty OR or a NOT without a child take the bitset path too. Each case has two real
- * leaves so that it does, and most use a row count that does not fill the last word of the bitset. */
+/**
+ * Trees with an empty AND, an empty OR or a NOT without a child take the bitset path too. Each case has two real leaves
+ * so that it does, and most use a row count that does not fill the last word of the bitset.
+ */
 
 TEST_CASE("The bitset path handles an empty AND inside an OR", "[row_filter]")
 {

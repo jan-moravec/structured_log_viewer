@@ -201,8 +201,10 @@ std::string GenerateRecords(size_t count)
 
 } // namespace
 
-/** The end of a batch is computed from what is left, so that no pointer goes past the end of a file that is smaller
- * than a batch. The smallest such file is one short line. */
+/**
+ * The end of a batch is computed from what is left, so that no pointer goes past the end of a file that is smaller than
+ * a batch. The smallest such file is one short line.
+ */
 TEST_CASE("A file smaller than a batch is parsed without passing its end", "[parser_pipeline]")
 {
     const TextFixture fixture("level=info msg=tiny\n", "test_kv_tiny.log");
@@ -220,8 +222,10 @@ TEST_CASE("A file smaller than a batch is parsed without passing its end", "[par
     REQUIRE(sink.batches.front().lines.size() == 1);
 }
 
-/** A sink gets at least one batch, which may be empty, before it is finished, also for an empty file and for a parse
- * that is stopped before it starts. */
+/**
+ * A sink gets at least one batch, which may be empty, before it is finished, also for an empty file and for a parse
+ * that is stopped before it starts.
+ */
 TEST_CASE("Empty and early stopped parses still deliver one batch", "[parser_pipeline]")
 {
     SECTION("Empty file")
@@ -371,8 +375,10 @@ TEST_CASE("Errors of single lines reach the batches", "[parser_pipeline]")
     REQUIRE(allErrors[1].contains("Error on line 4"));
 }
 
-/** A decoder counts lines from the start of its batch, so the number has to be turned into that of the file before the
- * error reaches the sink. */
+/**
+ * A decoder counts lines from the start of its batch, so the number has to be turned into that of the file before the
+ * error reaches the sink.
+ */
 TEST_CASE("Error line numbers count from the start of the file across batches", "[parser_pipeline]")
 {
     // Every hundredth line is malformed and the batches are tiny, so the errors come from several batches.

@@ -366,7 +366,7 @@ TEST_CASE("A NOT of an absent child at the root matches every row", "[filter_com
     CHECK(AcceptsEverything(compiled));
 }
 
-TEST_CASE("A NOT without a child matches every row", "[filter_compile]")
+TEST_CASE("A NOT without a child compiles to a filter that matches every row", "[filter_compile]")
 {
     const std::vector<Column> columns{MakeColumn("level", "level", ColumnType::String)};
     FilterExpression expr;

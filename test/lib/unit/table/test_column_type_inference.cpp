@@ -164,8 +164,10 @@ TEST_CASE("ColumnTypeInference encodes a pinned Enumeration column as DictRef", 
 namespace
 {
 
-/** Rows of a column "flag", from first on. With alternate, every other row holds true and the rest hold 1. Without it,
- * every row holds 1. */
+/**
+ * Rows of a column "flag", from first on. With alternate, every other row holds true and the rest hold 1. Without it,
+ * every row holds 1.
+ */
 RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t count, bool alternate, bool declareKey)
 {
     RowBatch batch;

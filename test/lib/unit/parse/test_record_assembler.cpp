@@ -1,5 +1,7 @@
-/** Tests of the continuation rules in RecordAssembler. A case is a list of lines, each one an event for the assembler,
- * as a parse driver would send it, and the errors that the run must report in order. */
+/**
+ * Tests of the continuation rules in RecordAssembler. A case is a list of lines, each one an event for the assembler,
+ * as a parse driver would send it, and the errors that the run must report in order.
+ */
 
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/row_batch.hpp>

@@ -1,6 +1,8 @@
-/** Round trips of the record writers that exist for the built-in regex templates. Each case writes 1000 random records
+/**
+ * Round trips of the record writers that exist for the built-in regex templates. Each case writes 1000 random records
  * and parses them with the matching template, and every line must give one row without an error. The sample lines of
- * the templates cover only a few shapes, so these cases are what keeps the writers and the patterns in step. */
+ * the templates cover only a few shapes, so these cases are what keeps the writers and the patterns in step.
+ */
 
 #include <loglib_test/parse_only.hpp>
 

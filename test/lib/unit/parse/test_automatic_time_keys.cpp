@@ -1,6 +1,8 @@
-/** The parser converts a key to timestamps when its name marks a time and no configured column uses it. These tests
+/**
+ * The parser converts a key to timestamps when its name marks a time and no configured column uses it. These tests
  * check which keys that covers, that the result is the same in every batch, and that a key that shows up late is
- * treated like one that was there from the start. */
+ * treated like one that was there from the start.
+ */
 
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/producers.hpp>

@@ -241,9 +241,11 @@ std::chrono::system_clock::time_point UtcTime(int year, unsigned month, unsigned
     };
 }
 
-/** A stream of two batches of syslog timestamps, with the clock moving from 31 December to 1 January between them. The
+/**
+ * A stream of two batches of syslog timestamps, with the clock moving from 31 December to 1 January between them. The
  * key is not a name that marks a time, so the parser converts it only when a column asks for it, with the clock that
- * the test gives and not the real one. */
+ * the test gives and not the real one.
+ */
 struct NewYearStream
 {
     std::string firstBatch;

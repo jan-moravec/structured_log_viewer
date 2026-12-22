@@ -11,10 +11,12 @@ namespace
 
 constexpr std::size_t ROW_COUNT = 100'000;
 
-/** The most bytes per row a loaded table may hold: the 130.55 measured for 100'000 rows plus 2 %. A change of the row
+/**
+ * The most bytes per row a loaded table may hold: the 130.55 measured for 100'000 rows plus 2 %. A change of the row
  * layout has to change this number on purpose, so that rows do not grow by accident. The line offsets are counted by
  * capacity, which differs between standard libraries. The value was measured with MSVC, so give another platform its
- * own limit if only the capacity makes it exceed this one. */
+ * own limit if only the capacity makes it exceed this one.
+ */
 constexpr double MAX_BYTES_PER_ROW = 133.17;
 
 } // namespace

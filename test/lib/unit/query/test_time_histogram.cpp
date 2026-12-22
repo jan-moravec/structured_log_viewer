@@ -56,8 +56,8 @@ TEST_CASE("TimeHistogram is empty on construction", "[time_histogram]")
     CHECK(index.Buckets().empty());
     CHECK(index.TotalRowCount() == 0);
     CHECK(index.BucketSize() == HistogramBucketSize::OneMinute);
-    CHECK(!index.MinTimestamp().has_value());
-    CHECK(!index.MaxTimestamp().has_value());
+    CHECK_FALSE(index.MinTimestamp().has_value());
+    CHECK_FALSE(index.MaxTimestamp().has_value());
 }
 
 TEST_CASE("MinTimestamp / MaxTimestamp track the precise observed range", "[time_histogram]")
@@ -76,8 +76,8 @@ TEST_CASE("MinTimestamp / MaxTimestamp track the precise observed range", "[time
 
     // Reset clears the range along with the buckets.
     index.Reset();
-    CHECK(!index.MinTimestamp().has_value());
-    CHECK(!index.MaxTimestamp().has_value());
+    CHECK_FALSE(index.MinTimestamp().has_value());
+    CHECK_FALSE(index.MaxTimestamp().has_value());
 }
 
 TEST_CASE("MinTimestamp / MaxTimestamp survive out-of-order backfill", "[time_histogram]")

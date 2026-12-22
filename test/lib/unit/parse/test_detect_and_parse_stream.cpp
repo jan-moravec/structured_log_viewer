@@ -184,8 +184,10 @@ TEST_CASE("DetectAndParseStream routes regex-template bytes to a regex parse", "
 namespace
 {
 
-/** A producer that releases its chunks one by one with a fixed delay between them, as a slow network sender does. The
- * first chunk is ready at once. */
+/**
+ * A producer that releases its chunks one by one with a fixed delay between them, as a slow network sender does. The
+ * first chunk is ready at once.
+ */
 class SlowBytesProducer final : public BytesProducer
 {
 public:
@@ -381,8 +383,10 @@ namespace
 /** The peek timeout of the tests below. It only has to be shorter than the idle time they wait for. */
 constexpr std::chrono::milliseconds SHORT_PEEK_TIMEOUT{50};
 
-/** The peek waits 100 ms per call while nothing arrives. After this many calls it has been idle for twice the peek
- * timeout. */
+/**
+ * The peek waits 100 ms per call while nothing arrives. After this many calls it has been idle for twice the peek
+ * timeout.
+ */
 constexpr std::size_t IDLE_WAIT_CALLS = 2;
 
 } // namespace

@@ -1,11 +1,12 @@
-"""Check the Catch tags of the loglib tests against the rules in AGENTS.md.
+"""Check the names and tags of the loglib tests against the rules in AGENTS.md.
 
 For every TEST_CASE, TEST_CASE_METHOD and TEMPLATE_TEST_CASE in test/lib/unit and test/fuzz the check fails on:
 
 - a case without tags;
 - a first tag that is not the file name without test_ and .cpp;
-- a tag that is not lowercase words joined by underscores, other than fs-events and tags starting with !;
-- brackets in a case name;
+- a further tag other than network, tls, fs-events and tags starting with !;
+- a case name that does not start with a capital letter or a digit, or is a single word;
+- a case name with brackets, a backtick, ": " or " -- ";
 - a case whose name or tags are not plain string literals, so the check cannot read them.
 
 Invoked from pre-commit.
@@ -26,13 +27,24 @@ CASE_RE = re.compile(
 )
 MACRO_RE = re.compile(r"\b(?:TEST_CASE|TEST_CASE_METHOD|TEMPLATE_TEST_CASE)\s*\(")
 LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
-TAG_RE = re.compile(r"^(?:[a-z0-9]+(?:_[a-z0-9]+)*|fs-events|!\w+)$")
 BRACKETED_RE = re.compile(r"\[([^\]]*)\]")
+EXTRA_TAGS = {"network", "tls", "fs-events"}
+# Text a case name must not hold, with how to report it.
+BANNED_IN_NAMES = [("[", "a bracket"), ("]", "a bracket"), ("`", "a backtick"), (": ", "': '"), (" -- ", "' -- '")]
 
 
 def joined(literals: str) -> str:
     """Concatenates adjacent string literals, the way the compiler does."""
     return "".join(LITERAL_RE.findall(literals))
+
+
+def check_name(name: str) -> list[str]:
+    problems = [f"{what} in the case name '{name}'" for text, what in BANNED_IN_NAMES if text in name]
+    if not (name[:1].isupper() or name[:1].isdigit()):
+        problems.append(f"case name '{name}' does not start with a capital letter or a digit")
+    if len(name.split()) < 2:
+        problems.append(f"case name '{name}' is a single word, write a sentence")
+    return problems
 
 
 def check(path: Path) -> list[str]:
@@ -49,16 +61,15 @@ def check(path: Path) -> list[str]:
         line = text.count("\n", 0, match.start()) + 1
         name = joined(match.group(1))
         tags = BRACKETED_RE.findall(joined(match.group(2))) if match.group(2) else []
-        if "[" in name or "]" in name:
-            problems.append(f"{line}: brackets in the case name '{name}'")
+        problems.extend(f"{line}: {problem}" for problem in check_name(name))
         if not tags:
             problems.append(f"{line}: case '{name}' has no tags")
             continue
         if tags[0] != stem:
             problems.append(f"{line}: first tag [{tags[0]}] of '{name}' is not the file name [{stem}]")
-        for tag in tags:
-            if not TAG_RE.match(tag):
-                problems.append(f"{line}: tag [{tag}] of '{name}' is not lowercase words joined by underscores")
+        for tag in tags[1:]:
+            if tag not in EXTRA_TAGS and not tag.startswith("!"):
+                problems.append(f"{line}: tag [{tag}] of '{name}' is not network, tls, fs-events or a ! tag")
     return problems
 
 

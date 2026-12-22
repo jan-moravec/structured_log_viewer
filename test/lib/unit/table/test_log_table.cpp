@@ -287,7 +287,7 @@ TEST_CASE("A batch of empty rows is accepted", "[log_table]")
     REQUIRE_NOTHROW(appendResult1 = table.AppendBatch(std::move(errorOnly)));
 
     CHECK(table.RowCount() == 0);
-    CHECK(!RewrittenColumns(appendResult1).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult1).has_value());
 
     RowBatch newKeysOnly;
     newKeysOnly.firstLineNumber = 1;
@@ -304,8 +304,10 @@ TEST_CASE("A batch of empty rows is accepted", "[log_table]")
     CHECK(table.RowCount() == 0);
 }
 
-/** Appending may add columns at the end and must never reorder them or insert one between them. A view relies on this
- * to add columns without losing its indexes. */
+/**
+ * Appending may add columns at the end and must never reorder them or insert one between them. A view relies on this to
+ * add columns without losing its indexes.
+ */
 TEST_CASE("LogTable column to KeyId cache is append-only across appended data and AppendBatch", "[log_table]")
 {
     TableWithSource fixture;
@@ -537,7 +539,7 @@ TEST_CASE("A new time column is converted in the rows appended before it", "[log
         keys.Size(),
         4
     ));
-    CHECK(!RewrittenColumns(appendResult3).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult3).has_value());
     const LogValue fourthRowTimestamp = table.ValueAt(3, 1);
     CHECK(std::holds_alternative<TimeStamp>(fourthRowTimestamp));
 
@@ -552,13 +554,15 @@ TEST_CASE("A new time column is converted in the rows appended before it", "[log
         keys.Size(),
         5
     ));
-    CHECK(!RewrittenColumns(appendResult4).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult4).has_value());
     CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(4, 1)));
     CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(5, 1)));
 }
 
-/** The parser lists the time keys that it converted itself. The table must not convert those columns again, which would
- * walk every row and build an error message for each. */
+/**
+ * The parser lists the time keys that it converted itself. The table must not convert those columns again, which would
+ * walk every row and build an error message for each.
+ */
 TEST_CASE("Time columns that the parser converted are not converted again", "[log_table]")
 {
     InitializeTimezoneData();
@@ -621,7 +625,7 @@ TEST_CASE("Time columns that the parser converted are not converted again", "[lo
     CHECK(table.ColumnHeader(1) == "msg");
 
     // The parser converted the column, so no column is reported as rewritten.
-    CHECK(!RewrittenColumns(appendResult5).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult5).has_value());
 
     // The values are read through the column key ids.
     CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(0, 0)));
@@ -643,7 +647,7 @@ TEST_CASE("Time columns that the parser converted are not converted again", "[lo
     const auto appendResult6 = table.AppendBatch(std::move(batch2));
 
     CHECK(table.RowCount() == 3);
-    CHECK(!RewrittenColumns(appendResult6).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult6).has_value());
     CHECK(std::holds_alternative<TimeStamp>(table.ValueAt(2, 0)));
 }
 
@@ -693,8 +697,10 @@ TEST_CASE("A batch without new keys looks up no column keys", "[log_table]")
     CHECK(table.ColumnCount() == 1);
 }
 
-/** A column is looked up again only when one of its keys is new. The column Untouched has 50 keys and shares none with
- * the batch, so its keys must not be searched. */
+/**
+ * A column is looked up again only when one of its keys is new. The column Untouched has 50 keys and shares none with
+ * the batch, so its keys must not be searched.
+ */
 TEST_CASE("A new key looks up only the columns that name it", "[log_table]")
 {
     constexpr int UNTOUCHED_KEY_COUNT = 50;
@@ -742,8 +748,10 @@ TEST_CASE("A new key looks up only the columns that name it", "[log_table]")
     CHECK(table.ColumnCount() == 2);
 }
 
-/** Eviction drops the oldest rows of a stream. The first section feeds 5000 lines into a table that holds at most 1000.
- * The other ones cover a batch that alone is over the limit and counts past the number of rows. */
+/**
+ * Eviction drops the oldest rows of a stream. The first section feeds 5000 lines into a table that holds at most 1000.
+ * The other ones cover a batch that alone is over the limit and counts past the number of rows.
+ */
 TEST_CASE("LogTable::EvictPrefixRows trims oldest stream rows in source order", "[log_table]")
 {
     auto streamSource = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
@@ -888,7 +896,7 @@ TEST_CASE("LogTable::LockStreamsForReading locks every stream source", "[log_tab
                 ++appended;
             });
         }
-        // The appends wait for the scope to end.
+        // The appends wait for the scope to end. The sleep shows that none happens meanwhile.
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         CHECK(appended.load() == 0);
     }
@@ -956,8 +964,10 @@ TEST_CASE("LogTable::EvictPrefixRows is a no-op for count == 0 and clears for co
     CHECK(table.RowCount() == 0);
 }
 
-/** AddSource appends a further file to a table that is filled already. It keeps the rows and the key index, and the
- * line offsets of later batches go to the new source. */
+/**
+ * AddSource appends a further file to a table that is filled already. It keeps the rows and the key index, and the line
+ * offsets of later batches go to the new source.
+ */
 TEST_CASE("AddSource keeps the rows and routes new lines to the last source", "[log_table]")
 {
     const std::string fileAText = "alpha\nbeta\n";

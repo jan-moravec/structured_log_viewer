@@ -487,7 +487,7 @@ TEST_CASE("Moving a DecompressedFile hands over the temporary file", "[decompres
         CHECK(std::filesystem::exists(effective));
     }
     // Both destroyed -> temp file gone.
-    CHECK(!std::filesystem::exists(effective));
+    CHECK_FALSE(std::filesystem::exists(effective));
 }
 
 TEST_CASE("Move assignment of a DecompressedFile releases its own temporary file", "[decompressed_file]")
@@ -512,12 +512,12 @@ TEST_CASE("Move assignment of a DecompressedFile releases its own temporary file
         REQUIRE(dstOriginal != srcEffective);
 
         dst = std::move(src);
-        CHECK(!std::filesystem::exists(dstOriginal)); // released
-        CHECK(dst.EffectivePath() == srcEffective);   // adopted
+        CHECK_FALSE(std::filesystem::exists(dstOriginal)); // released
+        CHECK(dst.EffectivePath() == srcEffective);        // adopted
         CHECK(std::filesystem::exists(srcEffective));
     }
-    CHECK(!std::filesystem::exists(srcEffective));
-    CHECK(!std::filesystem::exists(dstOriginal));
+    CHECK_FALSE(std::filesystem::exists(srcEffective));
+    CHECK_FALSE(std::filesystem::exists(dstOriginal));
 }
 
 TEST_CASE("A lifetime anchor removes the temporary file when its FileLineSource is destroyed", "[decompressed_file]")
@@ -543,7 +543,7 @@ TEST_CASE("A lifetime anchor removes the temporary file when its FileLineSource 
         CHECK(std::filesystem::exists(tempPath));
     }
     // The source unmaps the file before it releases the anchor.
-    CHECK(!std::filesystem::exists(tempPath));
+    CHECK_FALSE(std::filesystem::exists(tempPath));
 }
 
 TEST_CASE("SniffCodec reports no codec for an empty or missing file", "[decompressed_file]")
@@ -582,8 +582,10 @@ TEST_CASE("CodecName names every codec", "[decompressed_file]")
     CHECK(CodecName(Codec::Zstd) == "zstd");
 }
 
-/** The application decompresses first and then parses the result, so that has to give the rows and errors of the plain
- * file. */
+/**
+ * The application decompresses first and then parses the result, so that has to give the rows and errors of the plain
+ * file.
+ */
 TEST_CASE("A compressed file parses to the same rows as the plain file", "[decompressed_file]")
 {
     constexpr std::size_t LINE_COUNT = 5000;

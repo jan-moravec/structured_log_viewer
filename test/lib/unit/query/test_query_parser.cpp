@@ -311,8 +311,10 @@ TEST_CASE("A parse error carries the position of the problem", "[query_parser]")
     }
 }
 
-/** The formatter writes a list of both values for a boolean condition. As an enumeration it would match no row of a
- * boolean column. */
+/**
+ * The formatter writes a list of both values for a boolean condition. As an enumeration it would match no row of a
+ * boolean column.
+ */
 TEST_CASE("An IN list of booleans gives a boolean condition", "[query_parser]")
 {
     SECTION("both values")
@@ -385,8 +387,10 @@ TEST_CASE("A number with an exponent and no digits is an error at the e", "[quer
     }
 }
 
-/** The calendar arithmetic would roll a month of 13 into the next year, so each field is checked and a typo is an error
- * rather than a wrong filter. */
+/**
+ * The calendar arithmetic would roll a month of 13 into the next year, so each field is checked and a typo is an error
+ * rather than a wrong filter.
+ */
 TEST_CASE("A calendar field out of range is a parse error", "[query_parser]")
 {
     SECTION("rejected")
@@ -451,8 +455,10 @@ TEST_CASE("Hour 24 is accepted only as midnight", "[query_parser]")
     }
 }
 
-/** A range of one time and one number has no meaning, and dropping one of the bounds would change the filter without a
- * word. */
+/**
+ * A range of one time and one number has no meaning, and dropping one of the bounds would change the filter without a
+ * word.
+ */
 TEST_CASE("A range that mixes a time and a number is an error", "[query_parser]")
 {
     SECTION("timestamp then number")
@@ -479,8 +485,10 @@ TEST_CASE("A range that mixes a time and a number is an error", "[query_parser]"
     }
 }
 
-/** A list without a value would give a condition that tests nothing and so matches every row, and a reversed range can
- * match no row. Both are reported instead. */
+/**
+ * A list without a value would give a condition that tests nothing and so matches every row, and a reversed range can
+ * match no row. Both are reported instead.
+ */
 TEST_CASE("An IN list without a value and a reversed range are errors", "[query_parser]")
 {
     SECTION("empty list")
@@ -562,8 +570,10 @@ TEST_CASE("A time zone that ends in a colon is rejected", "[query_parser]")
     }
 }
 
-/** An IN list is matched as text in an enumeration column, which a numeric column is not. One number is therefore an
- * equality. */
+/**
+ * An IN list is matched as text in an enumeration column, which a numeric column is not. One number is therefore an
+ * equality.
+ */
 TEST_CASE("A numeric IN list with one value becomes an equality", "[query_parser]")
 {
     SECTION("numeric single-item list")

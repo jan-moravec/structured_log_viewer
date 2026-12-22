@@ -344,8 +344,10 @@ TEST_CASE("Columns appear in the order of the groups in the pattern", "[regex_pa
     CHECK(messageKey < levelKey);
 }
 
-/** The names of the groups are added to the key index before the parse starts. The first batch has to announce them as
- * new keys, or a streamed table has rows without columns. */
+/**
+ * The names of the groups are added to the key index before the parse starts. The first batch has to announce them as
+ * new keys, or a streamed table has rows without columns.
+ */
 TEST_CASE("A streamed regex parse announces the columns of the named groups", "[regex_parser]")
 {
     using namespace loglib;
@@ -389,8 +391,10 @@ TEST_CASE("A streamed regex parse announces the columns of the named groups", "[
 namespace
 {
 
-/** Parses two lines from a stream with the pattern and returns the errors. The text of the lines does not matter,
- * because the errors come before any line is decoded. */
+/**
+ * Parses two lines from a stream with the pattern and returns the errors. The text of the lines does not matter,
+ * because the errors come before any line is decoded.
+ */
 std::vector<ParseError> RunStreamingParseCollectingErrors(std::string_view pattern, std::string_view payload)
 {
     const FormatSpec format = RegexSpec({.pattern = std::string{pattern}});

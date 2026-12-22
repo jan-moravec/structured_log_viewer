@@ -1,5 +1,7 @@
-/** The expected results of the corpus are those of Qt 6.11. Unlike the default wildcard conversion of Qt, the PCRE2
- * matcher of loglib lets * and ? match a slash and a backslash. */
+/**
+ * The expected results of the corpus are those of Qt 6.11. Unlike the default wildcard conversion of Qt, the PCRE2
+ * matcher of loglib lets * and ? match a slash and a backslash.
+ */
 
 #include "string_matcher_corpus.hpp"
 

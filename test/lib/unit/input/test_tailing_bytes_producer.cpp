@@ -60,8 +60,10 @@ TailingBytesProducer::Options FastPollOptions()
     return options;
 }
 
-/** Waits until the worker has counted at least target rotations, so a test does not guess when a busy runner schedules
- * it. */
+/**
+ * Waits until the worker has counted at least target rotations, so a test does not guess when a busy runner schedules
+ * it.
+ */
 [[nodiscard]] bool WaitForRotationCount(
     const TailingBytesProducer &source, size_t target, std::chrono::milliseconds deadline
 )
@@ -127,8 +129,10 @@ TEST_CASE("TailingBytesProducer pre-fill on a file shorter than N", "[tailing_by
     CHECK(lines[2] == "c");
 }
 
-/** The pre-fill has to wake a parser that already waits, or the parser sleeps until the next poll. Many small reads
- * stretch the pre-fill, so the test thread is waiting before the bytes arrive. */
+/**
+ * The pre-fill has to wake a parser that already waits, or the parser sleeps until the next poll. Many small reads
+ * stretch the pre-fill, so the test thread is waiting before the bytes arrive.
+ */
 TEST_CASE("TailingBytesProducer Prefill notifies WaitForBytes immediately", "[tailing_bytes_producer][fs-events]")
 {
     const test_common::TempDir dir("tail");
@@ -198,7 +202,7 @@ TEST_CASE(
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("after\n"); });
     CHECK(post.contains("after\n"));
     // The 2 MiB "xxx…" prefix must NOT have been synthesized into a line.
-    CHECK(!post.contains("xxxxx"));
+    CHECK_FALSE(post.contains("xxxxx"));
 }
 
 TEST_CASE(
@@ -261,7 +265,7 @@ TEST_CASE("TailingBytesProducer detects growth across many small writes", "[tail
         for (int i = 0; i < COUNT; ++i)
         {
             test_common::AppendFile(path, "g" + std::to_string(i) + "\n");
-            std::this_thread::sleep_for(5ms);
+            std::this_thread::sleep_for(5ms); // paces the writer, so that the lines arrive one by one
         }
     });
 
@@ -428,7 +432,7 @@ TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_by
     REQUIRE(!postLines.empty());
     CHECK(postLines.back() == "after");
     // The partial "incomplete" must NEVER appear.
-    CHECK(!post.contains("incomplete"));
+    CHECK_FALSE(post.contains("incomplete"));
 }
 
 TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[tailing_bytes_producer][fs-events]")

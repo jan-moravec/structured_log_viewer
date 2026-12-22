@@ -39,8 +39,10 @@
 using namespace loglib;
 using namespace loglib_test;
 
-/** Logfmt inputs are raw bytes, read through MemorySource from sources.hpp. Inputs built from records go through
- * SerializeRecords. */
+/**
+ * Logfmt inputs are raw bytes, read through MemorySource from sources.hpp. Inputs built from records go through
+ * SerializeRecords.
+ */
 
 TEST_CASE("Logfmt validation rejects a missing file", "[logfmt_parser]")
 {
@@ -259,8 +261,10 @@ TEST_CASE("A logfmt file on disk is parsed", "[logfmt_parser]")
     CHECK(AsStringView(ValueByName(result.data.Lines()[0], result.data.Keys(), "msg")) == std::string_view{"hello"});
 }
 
-/** The logfmt writer of the test support has its own copy of the quoting rules, so that the support code does not
- * depend on loglib. These two cases keep the copy in step, or the benchmark inputs would not read back. */
+/**
+ * The logfmt writer of the test support has its own copy of the quoting rules, so that the support code does not depend
+ * on loglib. These two cases keep the copy in step, or the benchmark inputs would not read back.
+ */
 TEST_CASE("What the test logfmt writer writes reads back for every value family", "[logfmt_parser]")
 {
     using namespace loglib;

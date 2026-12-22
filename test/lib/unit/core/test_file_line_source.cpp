@@ -166,8 +166,10 @@ TEST_CASE("ResolveOwned of FileLineSource indexes into the owned string arena", 
     CHECK(source.ResolveOwned(1024, 1, /*lineId=*/0).empty());
 }
 
-/** A second anchor must not release the first. Each one can hold a temporary file that has to live as long as the
- * mapping. */
+/**
+ * A second anchor must not release the first. Each one can hold a temporary file that has to live as long as the
+ * mapping.
+ */
 TEST_CASE("FileLineSource keeps every lifetime anchor it is given", "[file_line_source]")
 {
     const test_common::TempDir testLogFileDir("testlogfile");
