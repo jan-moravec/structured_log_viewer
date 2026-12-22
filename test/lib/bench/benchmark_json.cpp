@@ -139,8 +139,11 @@ struct ParsedInput
 std::unique_ptr<ParsedInput> ParseFixture(std::size_t records, const char *fileName)
 {
     auto input = std::make_unique<ParsedInput>();
-    input->file =
-        std::make_unique<GeneratedLogFile>(fileName, GenerateRandomLogRecords(records), test_common::JsonLines());
+    input->file = std::make_unique<GeneratedLogFile>(
+        fileName,
+        GenerateRandomLogRecords(records, LARGE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()),
+        test_common::JsonLines()
+    );
     input->result = ParsePath(JsonSpec(), input->file->Path());
     if (!input->result.errors.empty() || input->result.data.Lines().size() != input->file->RecordCount())
     {
@@ -443,7 +446,9 @@ void RegisterEnumBenchmark()
     const auto input = MakeLazy<EnumInput>([] {
         auto created = std::make_unique<EnumInput>();
         created->file = std::make_unique<GeneratedLogFile>(
-            "bench_json_enum.jsonl", GenerateRandomLogRecords(20'000), test_common::JsonLines()
+            "bench_json_enum.jsonl",
+            GenerateRandomLogRecords(20'000, LARGE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()),
+            test_common::JsonLines()
         );
         InitializeTimezoneData();
         created->configuration = MakeTimestampConfiguration();
