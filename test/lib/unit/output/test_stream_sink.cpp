@@ -4,11 +4,8 @@
 
 #include <catch2/catch_all.hpp>
 
-#include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,45 +27,6 @@
 namespace
 {
 
-class ScopedTempDir
-{
-public:
-    ScopedTempDir()
-    {
-        std::error_code ec;
-        mPath = std::filesystem::temp_directory_path(ec);
-        mPath /= "slv_stream_sink_test";
-        const auto nsecs = std::chrono::steady_clock::now().time_since_epoch().count();
-        mPath += std::to_string(nsecs);
-        std::filesystem::create_directories(mPath, ec);
-    }
-
-    ~ScopedTempDir() noexcept
-    {
-        try
-        {
-            std::error_code ec;
-            std::filesystem::remove_all(mPath, ec);
-        }
-        catch (...) // NOLINT(bugprone-empty-catch)
-        {
-        }
-    }
-
-    ScopedTempDir(const ScopedTempDir &) = delete;
-    ScopedTempDir &operator=(const ScopedTempDir &) = delete;
-    ScopedTempDir(ScopedTempDir &&) = delete;
-    ScopedTempDir &operator=(ScopedTempDir &&) = delete;
-
-    [[nodiscard]] std::filesystem::path FilePath(std::string_view name) const
-    {
-        return mPath / std::filesystem::path(std::string(name));
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
 std::FILE *OpenBinaryWrite(const std::filesystem::path &path)
 {
 #ifdef _WIN32
@@ -88,13 +46,6 @@ std::FILE *OpenBinaryWrite(const std::filesystem::path &path)
     }
     return file;
 #endif
-}
-
-std::string ReadBinary(const std::filesystem::path &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    REQUIRE(in.good());
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 #ifndef _WIN32
@@ -245,8 +196,8 @@ void RequireBrokenPipe(const auto &action)
 
 TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sink][exports]")
 {
-    const ScopedTempDir dir;
-    const auto path = dir.FilePath("out.bin");
+    const test_common::TempDir dir("stream_sink");
+    const auto path = dir.Path() / "out.bin";
     const std::string_view payload("a\0b\n", 4);
 
     {
@@ -263,10 +214,10 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sin
         REQUIRE(std::fclose(file) == 0);
     }
 
-    REQUIRE(ReadBinary(path) == std::string(payload) + "!");
+    REQUIRE(test_common::ReadFile(path) == std::string(payload) + "!");
     REQUIRE_FALSE(test_common::HasTempSiblings(path));
 
-    const auto abandoned = dir.FilePath("abandoned.bin");
+    const auto abandoned = dir.Path() / "abandoned.bin";
     {
         std::FILE *file = OpenBinaryWrite(abandoned);
         {

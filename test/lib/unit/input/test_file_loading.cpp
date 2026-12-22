@@ -7,13 +7,11 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib_test/format_specs.hpp>
+#include <test_common/compress.hpp>
 
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
-
-#include <zlib.h>
-#include <zstd.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -37,31 +35,6 @@ namespace
                  R"(Z","level":"info","n":)" + std::to_string(i) + R"(,"msg":"row )" + std::to_string(i) + "\"}\n";
     }
     return bytes;
-}
-
-[[nodiscard]] std::string Gzip(const std::string &input)
-{
-    z_stream strm{};
-    REQUIRE(::deflateInit2(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) == Z_OK);
-    std::string out(::deflateBound(&strm, static_cast<uLong>(input.size())), '\0');
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    strm.next_in = const_cast<Bytef *>(reinterpret_cast<const Bytef *>(input.data()));
-    strm.avail_in = static_cast<uInt>(input.size());
-    strm.next_out = reinterpret_cast<Bytef *>(out.data());
-    strm.avail_out = static_cast<uInt>(out.size());
-    REQUIRE(::deflate(&strm, Z_FINISH) == Z_STREAM_END);
-    out.resize(strm.total_out);
-    ::deflateEnd(&strm);
-    return out;
-}
-
-[[nodiscard]] std::string Zstd(const std::string &input)
-{
-    std::string out(::ZSTD_compressBound(input.size()), '\0');
-    const std::size_t written = ::ZSTD_compress(out.data(), out.size(), input.data(), input.size(), 3);
-    REQUIRE_FALSE(::ZSTD_isError(written));
-    out.resize(written);
-    return out;
 }
 
 struct Snapshot
@@ -150,8 +123,10 @@ TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loa
     const test_common::TempDir dir("file_loading_compressed");
     const std::string content = JsonRows(50);
     const LoadResult plain = LoadFile(dir.Write("plain.jsonl", content));
-    const LoadResult gzip = LoadFile(dir.Write("copy.jsonl.gz", Gzip(content)));
-    const LoadResult zstd = LoadFile(dir.Write("copy.jsonl.zst", Zstd(content)));
+    const LoadResult gzip =
+        LoadFile(dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, content)));
+    const LoadResult zstd =
+        LoadFile(dir.Write("copy.jsonl.zst", test_common::Compress(test_common::Codec::Zstd, content)));
 
     CHECK(SnapshotOf(gzip.table) == SnapshotOf(plain.table));
     CHECK(SnapshotOf(zstd.table) == SnapshotOf(plain.table));
@@ -163,7 +138,7 @@ TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loa
 TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed", "[file_loading][compressed]")
 {
     const test_common::TempDir dir("file_loading_temp");
-    const auto path = dir.Write("copy.jsonl.gz", Gzip(JsonRows(10)));
+    const auto path = dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(10)));
 
     std::filesystem::path unpacked;
     {
@@ -186,7 +161,7 @@ TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_l
 {
     const test_common::TempDir dir("file_loading_info");
     const std::string rows = JsonRows(10);
-    const auto gzipPath = dir.Write("info.jsonl.gz", Gzip(rows));
+    const auto gzipPath = dir.Write("info.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, rows));
     const auto plainPath = dir.Write("info.jsonl", rows);
 
     const OpenedFile gzip = OpenFileSource(gzipPath);
@@ -203,7 +178,7 @@ TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_l
 TEST_CASE("The unpacked copy stays until the table that holds its rows is destroyed", "[file_loading][compressed]")
 {
     const test_common::TempDir dir("file_loading_table_temp");
-    const auto path = dir.Write("copy.jsonl.gz", Gzip(JsonRows(10)));
+    const auto path = dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(10)));
 
     std::filesystem::path unpacked;
     {
@@ -245,7 +220,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     }
     SECTION("FormatError for corrupt compressed data")
     {
-        std::string gzip = Gzip(JsonRows(2000));
+        std::string gzip = test_common::Compress(test_common::Codec::Gzip, JsonRows(2000));
         gzip.resize(gzip.size() / 2);
         const auto path = dir.Write("truncated.jsonl.gz", gzip);
         CHECK_THROWS_AS(OpenFileSource(path), FormatError);
@@ -253,7 +228,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     }
     SECTION("LimitError for the decompression size cap")
     {
-        const auto path = dir.Write("big.jsonl.gz", Gzip(JsonRows(500)));
+        const auto path = dir.Write("big.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(500)));
         DecompressedFile::Options options;
         options.maxDecompressedBytes = 100;
         CHECK_THROWS_AS(OpenFileSource(path, options), LimitError);
@@ -262,7 +237,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     {
         StopSource stopSource;
         stopSource.RequestStop();
-        const auto path = dir.Write("cancel.jsonl.gz", Gzip(JsonRows(500)));
+        const auto path = dir.Write("cancel.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(500)));
         DecompressedFile::Options options;
         options.stopToken = stopSource.GetToken();
         CHECK_THROWS_AS(OpenFileSource(path, options), OperationCancelled);
@@ -280,7 +255,8 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
 
     SECTION("a plain zstd log opens as a log")
     {
-        const LoadResult result = LoadFile(dir.Write("log.jsonl.zst", Zstd(content)));
+        const LoadResult result =
+            LoadFile(dir.Write("log.jsonl.zst", test_common::Compress(test_common::Codec::Zstd, content)));
         CHECK_FALSE(result.bundle.has_value());
         CHECK(result.table.RowCount() == 20);
     }
@@ -305,13 +281,16 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     }
     SECTION("a zstd log with the bundle extension is a format error")
     {
-        const auto path = dir.Write("renamed.slvbundle", Zstd(content));
+        const auto path = dir.Write("renamed.slvbundle", test_common::Compress(test_common::Codec::Zstd, content));
         CHECK_THROWS_AS(OpenFileSource(path), FormatError);
         CHECK_THROWS_AS(LoadFile(path), FormatError);
     }
     SECTION("gzip content with the bundle extension is a format error")
     {
-        CHECK_THROWS_AS(OpenFileSource(dir.Write("gzip.slvbundle", Gzip(content))), FormatError);
+        CHECK_THROWS_AS(
+            OpenFileSource(dir.Write("gzip.slvbundle", test_common::Compress(test_common::Codec::Gzip, content))),
+            FormatError
+        );
     }
     SECTION("a plain log with the bundle extension is a format error")
     {
@@ -321,7 +300,10 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     {
         const std::string metadata = R"({"__slv_bundle__":{"formatVersion":2,"rowCount":0,"configuration":{}}})"
                                      "\n";
-        CHECK_THROWS_AS(OpenFileSource(dir.Write("future.slvbundle", Zstd(metadata))), FormatError);
+        CHECK_THROWS_AS(
+            OpenFileSource(dir.Write("future.slvbundle", test_common::Compress(test_common::Codec::Zstd, metadata))),
+            FormatError
+        );
     }
     SECTION("a bundle without rows loads as an empty table")
     {

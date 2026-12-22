@@ -19,19 +19,11 @@ add_executable(
     src/test_time_zone_e2e.cpp
 )
 
-# Compression codecs are linked so the source-matrix e2e cases can
-# build reference .gz/.bz2/.xz/.zst fixtures in-process.
+# test_compression lets the source-matrix e2e cases build .gz/.bz2/.xz/.zst
+# fixtures in-process.
 target_link_libraries(
     slp_tests
-    PRIVATE
-        slp_core
-        test_common
-        Catch2::Catch2WithMain
-        project_warnings
-        ZLIB::ZLIB
-        BZip2::BZip2
-        LibLZMA::LibLZMA
-        zstd::libzstd
+    PRIVATE slp_core test_common Catch2::Catch2WithMain project_warnings test_compression
 )
 target_include_directories(slp_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 

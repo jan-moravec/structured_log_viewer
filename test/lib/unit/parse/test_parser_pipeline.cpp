@@ -32,7 +32,6 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -201,39 +200,23 @@ public:
     }
 };
 
-/// Test fixture: writes the given lines to disk so they can be mmap'd by `FileLineSource`.
-class TempTextFile
+/// Writes the given lines to a file in a scratch directory of its own, so `FileLineSource` can map it.
+class TextFixture
 {
 public:
-    explicit TempTextFile(const std::string &content, std::string filePath = "test_kv.log")
-        : mFilePath(std::move(filePath)), mFsPath(mFilePath)
+    explicit TextFixture(std::string_view content, const std::string &name = "test_kv.log")
+        : mPath(mDirectory.Write(name, content))
     {
-        std::ofstream file(mFsPath, std::ios::binary);
-        REQUIRE(file.is_open());
-        file.write(content.data(), static_cast<std::streamsize>(content.size()));
     }
 
-    // NOLINTNEXTLINE(bugprone-exception-escape): MSVC may model throwing paths through STL; teardown ignores errors via
-    // `error_code`.
-    ~TempTextFile() noexcept
+    [[nodiscard]] const std::filesystem::path &Path() const noexcept
     {
-        std::error_code ec;
-        std::filesystem::remove(mFsPath, ec);
-    }
-
-    TempTextFile(const TempTextFile &) = delete;
-    TempTextFile &operator=(const TempTextFile &) = delete;
-    TempTextFile(TempTextFile &&) = delete;
-    TempTextFile &operator=(TempTextFile &&) = delete;
-
-    const std::string &Path() const
-    {
-        return mFilePath;
+        return mPath;
     }
 
 private:
-    std::string mFilePath;
-    std::filesystem::path mFsPath;
+    test_common::TempDir mDirectory{"pipeline"};
+    std::filesystem::path mPath;
 };
 
 std::string GenerateRecords(size_t count)
@@ -257,7 +240,7 @@ std::string GenerateRecords(size_t count)
 // goes through the `advance == remaining` branch.
 TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "[parser_pipeline]")
 {
-    const TempTextFile fixture("level=info msg=tiny\n", "test_kv_tiny.log");
+    const TextFixture fixture("level=info msg=tiny\n", "test_kv_tiny.log");
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 4 * 1024 * 1024; // larger than the file
@@ -280,7 +263,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 {
     SECTION("Empty file")
     {
-        const TempTextFile fixture(std::string{}, "test_kv_empty.log");
+        const TextFixture fixture(std::string{}, "test_kv_empty.log");
         loglib::ParserOptions options;
         options.threads = 1;
 
@@ -297,7 +280,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 
     SECTION("Stop requested before parse starts")
     {
-        const TempTextFile fixture("level=info msg=hi\n", "test_kv_stop_before.log");
+        const TextFixture fixture("level=info msg=hi\n", "test_kv_stop_before.log");
         loglib::StopSource stopSource;
         stopSource.RequestStop();
         loglib::ParserOptions options;
@@ -334,7 +317,7 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
         content += "level=info index=" + std::to_string(i) + "\n";
     }
 
-    const TempTextFile fixture(content, "test_kv_empty_primed.log");
+    const TextFixture fixture(content, "test_kv_empty_primed.log");
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = errorBlockBytes - 1;
@@ -362,7 +345,7 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
 TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_pipeline]")
 {
     constexpr size_t RECORD_COUNT = 5'000;
-    const TempTextFile fixture(GenerateRecords(RECORD_COUNT));
+    const TextFixture fixture(GenerateRecords(RECORD_COUNT));
     loglib::ParserOptions options;
     options.batchSizeBytes = 8 * 1024;
     options.threads = 2;
@@ -402,7 +385,7 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[p
     content += "level=warn msg=ok2\n";
     content += "!second_error\n";
 
-    const TempTextFile fixture(content);
+    const TextFixture fixture(content);
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 1024 * 1024;
@@ -456,7 +439,7 @@ TEST_CASE(
         }
     }
 
-    const TempTextFile fixture(content, "test_kv_multi_batch_errors.log");
+    const TextFixture fixture(content, "test_kv_multi_batch_errors.log");
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 4 * 1024;
@@ -488,7 +471,7 @@ TEST_CASE(
 TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "[parser_pipeline][cancellation]")
 {
     constexpr size_t RECORD_COUNT = 200'000;
-    const TempTextFile fixture(GenerateRecords(RECORD_COUNT));
+    const TextFixture fixture(GenerateRecords(RECORD_COUNT));
     constexpr size_t BATCH_BYTES = 64 * 1024;
     constexpr unsigned int THREADS = 4;
 
@@ -549,7 +532,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
     content += "ts=2024-01-15T10:00:00Z level=info msg=first\n";
     content += "ts=2024-01-15T10:00:01Z level=info msg=second\n";
     content += "ts=2024-01-15T10:00:02Z level=warn msg=third\n";
-    const TempTextFile fixture(content);
+    const TextFixture fixture(content);
     auto configuration = std::make_shared<LogConfiguration>();
     Column timeColumn;
     timeColumn.header = "Timestamp";
@@ -597,7 +580,7 @@ TEST_CASE(
     content += "\tframe B1\n";
     content += "\tframe B2\n";
 
-    const TempTextFile fixture(content, "test_kv_multiline_xbatch.log");
+    const TextFixture fixture(content, "test_kv_multiline_xbatch.log");
 
     const size_t firstThreeLineBytes = std::string_view("level=info msg=first\n\tframe A1\n\tframe A2\n").size();
 
@@ -658,7 +641,7 @@ TEST_CASE(
     content += "\tframe A3\n";
     content += "level=info msg=second\n";
 
-    const TempTextFile fixture(content, "test_kv_multiline_leading_cont.log");
+    const TextFixture fixture(content, "test_kv_multiline_leading_cont.log");
 
     loglib::ParserOptions options;
     options.threads = 1;
@@ -708,7 +691,7 @@ TEST_CASE(
     content += "\torphan frame at column 0\n";
     content += "level=info msg=real\n";
 
-    const TempTextFile fixture(content, "test_kv_orphan_continuation.log");
+    const TextFixture fixture(content, "test_kv_orphan_continuation.log");
 
     loglib::ParserOptions options;
     options.threads = 1;
@@ -743,7 +726,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
     content += "\tfollowup 1\n";
     content += "\tfollowup 2\n";
 
-    const TempTextFile fixture(content, "test_kv_multiline_eof.log");
+    const TextFixture fixture(content, "test_kv_multiline_eof.log");
 
     loglib::ParserOptions options;
     options.threads = 1;
@@ -808,7 +791,7 @@ public:
 
 TEST_CASE("Static pipeline limits its own threads and not the process", "[parser_pipeline][threads]")
 {
-    const TempTextFile fixture(GenerateRecords(1000), "test_kv_arena.log");
+    const TextFixture fixture(GenerateRecords(1000), "test_kv_arena.log");
     loglib::ParserOptions options;
     options.threads = 1;
     const size_t parallelismBefore =
@@ -878,7 +861,7 @@ TEST_CASE(
         expected += "\n\tframe " + std::to_string(i);
     }
     content += "level=warn msg=second\n";
-    const TempTextFile fixture(content, "test_kv_carry_many.log");
+    const TextFixture fixture(content, "test_kv_carry_many.log");
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -911,7 +894,7 @@ TEST_CASE(
     InitializeTimezoneData();
     const std::string content = "ts=2024-01-15T10:00:00Z level=info msg=first\n\tframe A\n\tframe B\n"
                                 "ts=2024-01-15T10:00:01Z level=info msg=second\n\tframe C\n";
-    const TempTextFile fixture(content, "test_kv_carry_time.log");
+    const TextFixture fixture(content, "test_kv_carry_time.log");
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -945,7 +928,7 @@ TEST_CASE(
     "[parser_pipeline][multiline][orphan]"
 )
 {
-    const TempTextFile fixture(
+    const TextFixture fixture(
         "\torphan 1\n\n\torphan 2\n\torphan 3\nlevel=info msg=real\n", "test_kv_orphan_run_edges.log"
     );
     for (const size_t batchBytes : {size_t{1}, size_t{12}, size_t{0}})
@@ -973,7 +956,7 @@ TEST_CASE(
     "[parser_pipeline][multiline][cross_batch]"
 )
 {
-    const TempTextFile fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
+    const TextFixture fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
     for (const size_t batchBytes : {size_t{1}, size_t{5}, size_t{0}})
     {
         loglib::ParserOptions options;
@@ -1013,7 +996,7 @@ TEST_CASE(
         content += "\tframe " + std::to_string(i) + "\n";
         frames += "\n\tframe " + std::to_string(i);
     }
-    const TempTextFile fixture(content, "test_kv_carry_stop.log");
+    const TextFixture fixture(content, "test_kv_carry_stop.log");
 
     struct StoppingSink : CollectingSink
     {
@@ -1051,7 +1034,7 @@ TEST_CASE(
     "[parser_pipeline][multiline][cross_batch]"
 )
 {
-    const TempTextFile fixture(
+    const TextFixture fixture(
         "level=info msg=first\n\tframe A\n\tframe B\nthrow now\nlevel=info msg=never\n", "test_kv_carry_throw.log"
     );
     loglib::ParserOptions options;

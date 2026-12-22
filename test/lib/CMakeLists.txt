@@ -155,10 +155,9 @@ if(LOGLIB_NETWORK_TLS)
 endif()
 
 # Catch2 is the test framework. TBB is used by the concurrent KeyIndex test and fmt by the cases that include
-# loglib/internal pipeline headers; loglib keeps both PRIVATE. log_generator_core is the generator under test. The
-# compression codecs are linked directly so the decompression tests can build reference compressed fixtures with the
-# same libraries loglib decodes. PCRE2 is linked directly so the regex setup tests can include the internal headers
-# that use its C API.
+# loglib/internal pipeline headers; loglib keeps both PRIVATE. log_generator_core is the generator under test.
+# test_compression builds the compressed fixtures with the same codec libraries loglib decodes. PCRE2 is linked directly
+# so the regex setup tests can include the internal headers that use its C API.
 target_link_libraries(
     tests
     PRIVATE
@@ -169,10 +168,7 @@ target_link_libraries(
         fmt::fmt
         project_warnings
         PCRE2::pcre2-8
-        ZLIB::ZLIB
-        BZip2::BZip2
-        LibLZMA::LibLZMA
-        zstd::libzstd
+        test_compression
 )
 
 # The version the library must report, taken from the same project() call that sets it.

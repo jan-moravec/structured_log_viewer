@@ -13,9 +13,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <mutex>
-#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,66 +27,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-
-/// Per-test scratch directory under `temp_directory_path()`; cleaned
-/// up in the dtor. `temp_directory_path()` keeps parallel `ctest -j`
-/// runs from colliding on a fixed filename.
-class TempDir
-{
-public:
-    TempDir()
-    {
-        auto base = std::filesystem::temp_directory_path();
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        const uint64_t suffix = gen();
-        mPath = base / ("loglib_tail_test_" + std::to_string(suffix));
-        std::filesystem::create_directories(mPath);
-    }
-
-    // MSVC may model throwing paths through STL `remove_all`; teardown
-    // ignores errors via `error_code`.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
-    ~TempDir() noexcept
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(mPath, ec);
-    }
-
-    TempDir(const TempDir &) = delete;
-    TempDir &operator=(const TempDir &) = delete;
-
-    [[nodiscard]] std::filesystem::path File(const std::string &name) const
-    {
-        return mPath / name;
-    }
-
-    [[nodiscard]] const std::filesystem::path &Path() const noexcept
-    {
-        return mPath;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
-/// Append `text` to `path` (creating the file if missing) and flush.
-void Append(const std::filesystem::path &path, std::string_view text)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::app);
-    REQUIRE(out.is_open());
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    out.flush();
-}
-
-/// Overwrite the file with `text` (truncating to zero first if missing).
-void Overwrite(const std::filesystem::path &path, std::string_view text)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    REQUIRE(out.is_open());
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    out.flush();
-}
 
 /// Splits `text` at `\n` and returns the resulting lines (without the
 /// terminating `\n`). An empty trailing element (file ends with `\n`)
@@ -143,15 +81,15 @@ TEST_CASE(
     "TailingBytesProducer pre-fill of last N complete lines on a small file", "[tailing_bytes_producer][fs-events]"
 )
 {
-    const TempDir dir;
-    const auto path = dir.File("preset_lines.log");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "preset_lines.log";
 
     std::string content;
     for (int i = 0; i < 100; ++i)
     {
         content += "line " + std::to_string(i) + "\n";
     }
-    Overwrite(path, content);
+    test_common::WriteFile(path, content);
 
     TailingBytesProducer source(path, /*retentionLines=*/20, FastPollOptions());
 
@@ -179,9 +117,9 @@ TEST_CASE(
 
 TEST_CASE("TailingBytesProducer pre-fill on a file shorter than N", "[tailing_bytes_producer][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("short.log");
-    Overwrite(path, "a\nb\nc\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "short.log";
+    test_common::WriteFile(path, "a\nb\nc\n");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -203,8 +141,8 @@ TEST_CASE("TailingBytesProducer pre-fill on a file shorter than N", "[tailing_by
 // pre-fill bytes land — exposing a missing notify.
 TEST_CASE("TailingBytesProducer Prefill notifies WaitForBytes immediately", "[tailing_bytes_producer][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("notify_prefill.log");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "notify_prefill.log";
 
     // ~500 KiB across 5 000 ~100-byte lines. With 512-byte backwards
     // chunks, `Prefill` runs ~900 syscalls before notifying — easily
@@ -216,7 +154,7 @@ TEST_CASE("TailingBytesProducer Prefill notifies WaitForBytes immediately", "[ta
     {
         content += "line " + std::to_string(i) + std::string(95, 'x') + "\n";
     }
-    Overwrite(path, content);
+    test_common::WriteFile(path, content);
 
     auto opts = FastPollOptions();
     // pollInterval intentionally above any test deadline so a
@@ -250,14 +188,9 @@ TEST_CASE(
     // 2 MiB file with no newlines and a 128 KiB scan budget must not
     // wedge the ctor: pre-fill aborts, yields zero lines, seeks to
     // EOF, and future appends still appear in the tail.
-    const TempDir dir;
-    const auto path = dir.File("huge_line.log");
-    {
-        std::ofstream out(path, std::ios::binary);
-        REQUIRE(out.is_open());
-        const std::string blob(2 * 1024 * 1024, 'x'); // 2 MiB, no '\n'
-        out.write(blob.data(), static_cast<std::streamsize>(blob.size()));
-    }
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "huge_line.log";
+    test_common::WriteFile(path, std::string(2 * 1024 * 1024, 'x')); // 2 MiB, no line feed
 
     auto opts = FastPollOptions();
     opts.prefillMaxScanBytes = 128 * 1024; // well below the file size
@@ -275,7 +208,7 @@ TEST_CASE(
     CHECK(drained == 0);
 
     // Tailing still works: appending a complete line produces it.
-    Append(path, "\nafter\n");
+    test_common::AppendFile(path, "\nafter\n");
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("after\n"); });
     CHECK(post.contains("after\n"));
     // The 2 MiB "xxx…" prefix must NOT have been synthesized into a line.
@@ -289,8 +222,8 @@ TEST_CASE(
 {
     // The last 10 lines are about 10 KiB, far more than the 4 KiB scan budget. Pre-fill still delivers the complete
     // lines it scanned, instead of nothing.
-    const TempDir dir;
-    const auto path = dir.File("long_lines.log");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "long_lines.log";
     constexpr size_t LINE_BYTES = 1000;
     std::string content;
     for (int i = 0; i < 20; ++i)
@@ -299,7 +232,7 @@ TEST_CASE(
         line.resize(LINE_BYTES, 'x');
         content += line + "\n";
     }
-    Overwrite(path, content);
+    test_common::WriteFile(path, content);
 
     auto opts = FastPollOptions();
     opts.prefillMaxScanBytes = 4 * 1024;
@@ -331,9 +264,9 @@ TEST_CASE(
 
 TEST_CASE("TailingBytesProducer detects growth across many small writes", "[tailing_bytes_producer][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("growth.log");
-    Overwrite(path, ""); // start empty
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "growth.log";
+    test_common::WriteFile(path, ""); // start empty
 
     TailingBytesProducer source(path, /*retentionLines=*/10, FastPollOptions());
 
@@ -341,7 +274,7 @@ TEST_CASE("TailingBytesProducer detects growth across many small writes", "[tail
     std::thread writer([&] {
         for (int i = 0; i < COUNT; ++i)
         {
-            Append(path, "g" + std::to_string(i) + "\n");
+            test_common::AppendFile(path, "g" + std::to_string(i) + "\n");
             std::this_thread::sleep_for(5ms);
         }
     });
@@ -363,10 +296,10 @@ TEST_CASE(
     "TailingBytesProducer recovers from rename-and-create rotation", "[tailing_bytes_producer][rotation][fs-events]"
 )
 {
-    const TempDir dir;
-    const auto path = dir.File("rotate.log");
-    const auto rotatedPath = dir.File("rotate.log.1");
-    Overwrite(path, "pre1\npre2\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "rotate.log";
+    const auto rotatedPath = dir.Path() / "rotate.log.1";
+    test_common::WriteFile(path, "pre1\npre2\n");
 
     std::atomic<int> rotationFires{0};
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
@@ -383,7 +316,7 @@ TEST_CASE(
 
     // Rename then create a fresh file at the original path.
     std::filesystem::rename(path, rotatedPath);
-    Overwrite(path, "post1\npost2\n");
+    test_common::WriteFile(path, "post1\npost2\n");
 
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) {
         return std::count(acc.begin(), acc.end(), '\n') >= 2;
@@ -398,9 +331,9 @@ TEST_CASE(
 
 TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[tailing_bytes_producer][rotation][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("copytrunc.log");
-    Overwrite(path, "old1\nold2\nold3\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "copytrunc.log";
+    test_common::WriteFile(path, "old1\nold2\nold3\n");
 
     std::atomic<int> rotationFires{0};
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
@@ -413,9 +346,9 @@ TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[tailing_
 
     // Simulate copytruncate: copy elsewhere (we ignore the copy), then
     // truncate in place.
-    Overwrite(path, "");
+    test_common::WriteFile(path, "");
     REQUIRE(WaitForRotationCount(source, 1, 60000ms)); // the worker has seen the empty file
-    Append(path, "new1\nnew2\n");
+    test_common::AppendFile(path, "new1\nnew2\n");
 
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) {
         return std::count(acc.begin(), acc.end(), '\n') >= 2;
@@ -429,9 +362,9 @@ TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[tailing_
 
 TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[tailing_bytes_producer][rotation][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("inplace_trunc.log");
-    Overwrite(path, "x1\nx2\nx3\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "inplace_trunc.log";
+    test_common::WriteFile(path, "x1\nx2\nx3\n");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -440,9 +373,9 @@ TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[tailing_byte
     });
 
     // Truncate in place via overwrite (`: > path` equivalent).
-    Overwrite(path, "");
+    test_common::WriteFile(path, "");
     REQUIRE(WaitForRotationCount(source, 1, 60000ms));
-    Append(path, "y1\n");
+    test_common::AppendFile(path, "y1\n");
 
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) {
         return std::count(acc.begin(), acc.end(), '\n') >= 1;
@@ -458,9 +391,9 @@ TEST_CASE(
     "[tailing_bytes_producer][rotation][fs-events]"
 )
 {
-    const TempDir dir;
-    const auto path = dir.File("paused.log");
-    Overwrite(path, "p1\np2\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "paused.log";
+    test_common::WriteFile(path, "p1\np2\n");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -468,14 +401,14 @@ TEST_CASE(
     // rotation detection) must still happen on the worker.
     // Pre-fill sets the read offset that makes the truncation detectable.
     source.WaitForBytes(60000ms);
-    Overwrite(path, ""); // truncate
+    test_common::WriteFile(path, ""); // truncate
     // Synchronise on rotation observation. Without this, the new
     // file ("q1\nq2\n", 6 bytes) and the original ("p1\np2\n", 6
     // bytes) are byte-for-byte the same length, so a busy macOS CI
     // runner that misses the size-0 poll window would never see the
     // rotation branch fire.
     REQUIRE(WaitForRotationCount(source, 1, 60000ms));
-    Append(path, "q1\nq2\n");
+    test_common::AppendFile(path, "q1\nq2\n");
 
     const auto drained = DrainUntil(source, 60000ms, [](const std::string &acc) {
         return std::count(acc.begin(), acc.end(), '\n') >= 4;
@@ -490,10 +423,10 @@ TEST_CASE(
 
 TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_bytes_producer][rotation][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("partial_rot.log");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "partial_rot.log";
     // Note: no trailing newline → "incomplete" stays in the partial-line buffer.
-    Overwrite(path, "complete\nincomplete");
+    test_common::WriteFile(path, "complete\nincomplete");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -507,9 +440,9 @@ TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_by
 
     // Rotate via in-place truncate. The partial "incomplete" must be
     // discarded.
-    Overwrite(path, "");
+    test_common::WriteFile(path, "");
     REQUIRE(WaitForRotationCount(source, 1, 60000ms));
-    Append(path, "after\n");
+    test_common::AppendFile(path, "after\n");
 
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("after\n"); });
     const auto postLines = SplitLines(post);
@@ -521,9 +454,9 @@ TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_by
 
 TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[tailing_bytes_producer][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("partial_stop.log");
-    Overwrite(path, "first\ntrailing-no-newline");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "partial_stop.log";
+    test_common::WriteFile(path, "first\ntrailing-no-newline");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -549,9 +482,9 @@ TEST_CASE(
     "TailingBytesProducer Stop unblocks WaitForBytes parked on an idle file", "[tailing_bytes_producer][fs-events]"
 )
 {
-    const TempDir dir;
-    const auto path = dir.File("idle.log");
-    Overwrite(path, ""); // empty; worker will park waiting for growth
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "idle.log";
+    test_common::WriteFile(path, ""); // empty; worker will park waiting for growth
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -577,9 +510,9 @@ TEST_CASE(
 
 TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing_bytes_producer][rotation][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("debounce.log");
-    Overwrite(path, "seed\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "debounce.log";
+    test_common::WriteFile(path, "seed\n");
 
     auto opts = FastPollOptions();
     // Long debounce so we can verify three rotations inside one window;
@@ -610,9 +543,9 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
     // callback-coalescing assertion below.
     for (int i = 0; i < 3; ++i)
     {
-        const auto rotated = dir.File("debounce.log." + std::to_string(i));
+        const auto rotated = dir.Path() / ("debounce.log." + std::to_string(i));
         std::filesystem::rename(path, rotated);
-        Overwrite(path, "rot" + std::to_string(i) + "\n");
+        test_common::WriteFile(path, "rot" + std::to_string(i) + "\n");
         REQUIRE(WaitForRotationCount(source, static_cast<size_t>(i + 1), 60000ms));
     }
 
@@ -627,17 +560,17 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
 
 TEST_CASE("TailingBytesProducer throws on initial open failure", "[tailing_bytes_producer][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("does_not_exist.log");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "does_not_exist.log";
 
     CHECK_THROWS_AS(TailingBytesProducer(path, 100, FastPollOptions()), loglib::IoError);
 }
 
 TEST_CASE("TailingBytesProducer Stop after natural drain leaves IsClosed true", "[tailing_bytes_producer][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("simple.log");
-    Overwrite(path, "only\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "simple.log";
+    test_common::WriteFile(path, "only\n");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
     const auto drained = DrainUntil(source, 60000ms, [](const std::string &acc) {
@@ -664,9 +597,9 @@ TEST_CASE(
     // `Waiting`; a subsequent re-create lifts it back to `Running`.
     // Edge-triggered: one delete/create pair => one `Waiting` and
     // one `Running` observation.
-    const TempDir dir;
-    const auto path = dir.File("status.log");
-    Overwrite(path, "seed\n");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "status.log";
+    test_common::WriteFile(path, "seed\n");
 
     std::mutex statusMu;
     std::vector<loglib::SourceStatus> observed;
@@ -723,7 +656,7 @@ TEST_CASE(
     }
 
     // Re-create the file — branch (i) / (ii-reopened) → Running.
-    Overwrite(path, "after\n");
+    test_common::WriteFile(path, "after\n");
 
     CHECK(
         test_common::WaitUntil(
@@ -765,9 +698,9 @@ TEST_CASE(
     constexpr int LINES_PER_ROUND = 40;
     constexpr int TOTAL_LINES = ROUNDS * LINES_PER_ROUND;
 
-    const TempDir dir;
-    const auto path = dir.File("rotating.log");
-    Overwrite(path, "");
+    const test_common::TempDir dir("tail");
+    const auto path = dir.Path() / "rotating.log";
+    test_common::WriteFile(path, "");
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
@@ -788,7 +721,7 @@ TEST_CASE(
             {
                 chunk += lineText(next++);
             }
-            Append(path, chunk);
+            test_common::AppendFile(path, chunk);
             const bool byRename = round % 2 == 0;
             if (round == ROUNDS - 1 || (!byRename && !test_common::WaitUntil([&] {
                     return linesSeen.load(std::memory_order_acquire) >= next;
@@ -797,16 +730,16 @@ TEST_CASE(
                 return;
             }
 
-            const auto rotated = dir.File("rotating.log." + std::to_string(round));
+            const auto rotated = dir.Path() / ("rotating.log." + std::to_string(round));
             if (byRename)
             {
                 std::filesystem::rename(path, rotated);
-                Overwrite(path, "");
+                test_common::WriteFile(path, "");
             }
             else
             {
                 std::filesystem::copy_file(path, rotated);
-                Overwrite(path, "");
+                test_common::WriteFile(path, "");
             }
             // The worker must see the new, empty file before it grows again, or a truncation to the same size could go
             // unnoticed.
@@ -870,10 +803,7 @@ TEST_CASE(
     REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("one\n"); }));
 
     // All within one poll interval, so the worker first sees the new file.
-    {
-        std::ofstream append(path, std::ios::binary | std::ios::app);
-        append << "two\nthree-without-newline";
-    }
+    test_common::AppendFile(path, "two\nthree-without-newline");
     std::filesystem::rename(path, dir.Path() / "app.log.1");
     (void)dir.Write("app.log", "four\n");
 
@@ -900,10 +830,7 @@ TEST_CASE(
     // Appending after pre-fill keeps the long line out of the one big pre-fill read.
     std::string collected;
     REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("start\n"); }));
-    {
-        std::ofstream append(path, std::ios::binary | std::ios::app);
-        append << std::string(5000, 'x') << "\nnext\n";
-    }
+    test_common::AppendFile(path, std::string(5000, 'x') + "\nnext\n");
     REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("next\n"); }));
     CHECK(collected == "start\nnext\n");
     CHECK(producer.DroppedByteCount() > 0);
@@ -934,10 +861,7 @@ TEST_CASE(
     {
         appended += "line " + std::to_string(i) + "\n";
     }
-    {
-        std::ofstream append(path, std::ios::binary | std::ios::app);
-        append << appended;
-    }
+    test_common::AppendFile(path, appended);
     const std::string expected = "start\n" + appended;
     REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).size() >= expected.size(); }));
     CHECK(collected == expected);
@@ -967,10 +891,7 @@ TEST_CASE(
     {
         appended += "line " + std::to_string(i) + "\n";
     }
-    {
-        std::ofstream append(path, std::ios::binary | std::ios::app);
-        append << appended;
-    }
+    test_common::AppendFile(path, appended);
     std::filesystem::rename(path, dir.Path() / "app.log.1");
     (void)dir.Write("app.log", "after\n");
 
@@ -1003,18 +924,14 @@ TEST_CASE(
     std::string collected;
     REQUIRE(WaitUntil([&] { return DrainTo(producer, collected).contains("start\n"); }, 60s));
 
-    const auto append = [](const std::filesystem::path &target, std::string_view text) {
-        std::ofstream output(target, std::ios::binary | std::ios::app);
-        output << text;
-    };
     // Each step waits for two worker passes, so the worker has read the file after the step and before the next one.
-    append(path, "first half");
+    test_common::AppendFile(path, "first half");
     REQUIRE(test_common::WaitForPasses([&] { return TailingBytesProducerTestAccess::PollCount(producer); }, 2));
 
     // The worker sees the path missing while its handle can still read the file.
     std::filesystem::rename(path, rotated);
     REQUIRE(test_common::WaitForPasses([&] { return TailingBytesProducerTestAccess::PollCount(producer); }, 2));
-    append(rotated, ", second half\n");
+    test_common::AppendFile(rotated, ", second half\n");
     REQUIRE(test_common::WaitForPasses([&] { return TailingBytesProducerTestAccess::PollCount(producer); }, 2));
     (void)dir.Write("app.log", "after\n");
 

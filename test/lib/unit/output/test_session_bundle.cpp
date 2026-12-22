@@ -1,5 +1,6 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/log_line_debug.hpp>
+#include <test_common/compress.hpp>
 
 #include <loglib_test/parse_only.hpp>
 
@@ -20,7 +21,6 @@
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
-#include <zstd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -30,7 +30,6 @@
 #include <fstream>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,86 +49,11 @@ namespace
     return ROOT.Path();
 }
 
-class TempPath
+/// A new path in the scratch directory. The directory also removes staging files that a test leaves.
+[[nodiscard]] std::filesystem::path ScratchPath(const std::string &suffix)
 {
-public:
-    explicit TempPath(std::string suffix)
-    {
-        static std::atomic<unsigned> counter{0};
-        mPath = ScratchRoot() / ("slv-session-bundle-" + std::to_string(++counter) + std::move(suffix));
-    }
-
-    ~TempPath()
-    {
-        try
-        {
-            std::error_code error;
-            std::filesystem::remove(mPath, error);
-            // Remove randomized staging names left by an interrupted test.
-            RemoveStagingSiblings();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): destructor must not throw during test teardown.
-        {
-        }
-    }
-
-    TempPath(const TempPath &) = delete;
-    TempPath &operator=(const TempPath &) = delete;
-    TempPath(TempPath &&) = delete;
-    TempPath &operator=(TempPath &&) = delete;
-
-    [[nodiscard]] const std::filesystem::path &Path() const noexcept
-    {
-        return mPath;
-    }
-
-    /// Return whether any staging sibling remains.
-    [[nodiscard]] bool HasStagingFiles() const
-    {
-        return test_common::HasTempSiblings(mPath);
-    }
-
-private:
-    std::filesystem::path mPath;
-
-    void RemoveStagingSiblings() const
-    {
-        const std::filesystem::path parent = mPath.parent_path();
-        std::error_code error;
-        if (!std::filesystem::exists(parent, error))
-        {
-            return;
-        }
-        const std::string basename = mPath.filename().string();
-        for (const auto &entry : std::filesystem::directory_iterator(parent, error))
-        {
-            const std::string name = entry.path().filename().string();
-            if (name == basename)
-            {
-                continue;
-            }
-            if (name.starts_with(basename) && name.ends_with(".tmp"))
-            {
-                std::error_code removeError;
-                std::filesystem::remove(entry.path(), removeError);
-            }
-        }
-    }
-};
-
-void Write(const std::filesystem::path &path, std::string_view bytes)
-{
-    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
-    REQUIRE(stream.is_open());
-    stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    REQUIRE(stream.good());
-}
-
-[[nodiscard]] std::string Read(const std::filesystem::path &path)
-{
-    std::ifstream stream(path, std::ios::binary);
-    REQUIRE(stream.is_open());
-    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    static std::atomic<unsigned> counter{0};
+    return ScratchRoot() / ("slv-session-bundle-" + std::to_string(++counter) + suffix);
 }
 
 [[nodiscard]] loglib::LogTable ParseTable(const std::filesystem::path &path)
@@ -160,19 +84,6 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
     return loglib::OpenFileSource(path);
 }
 
-[[nodiscard]] std::string CompressZstd(std::string_view input)
-{
-    std::string compressed;
-    compressed.resize(ZSTD_compressBound(input.size()));
-    const std::size_t size = ZSTD_compress(compressed.data(), compressed.size(), input.data(), input.size(), 1);
-    if (ZSTD_isError(size))
-    {
-        throw std::runtime_error(ZSTD_getErrorName(size));
-    }
-    compressed.resize(size);
-    return compressed;
-}
-
 [[nodiscard]] loglib::FilterExpression SingleLeafExpression(loglib::FilterCondition rule)
 {
     loglib::FilterExpression expression;
@@ -184,22 +95,22 @@ void Write(const std::filesystem::path &path, std::string_view bytes)
 
 TEST_CASE("session bundle v1 exports documented metadata and typed normalized JSONL", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"signed":-7,"unsigned":18446744073709551615,"whole":2.0,"fraction":2.5,"ok":true,"msg":"quote: \" slash: \\ newline:\n"})"
         "\n"
     );
 
-    loglib::LogTable table = ParseTable(source.Path());
-    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path());
+    loglib::LogTable table = ParseTable(source);
+    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
-    REQUIRE(loglib::HasSessionBundleExtension(bundle.Path()));
-    auto decoded = DecodeBundle(bundle.Path());
+    REQUIRE(loglib::HasSessionBundleExtension(bundle));
+    auto decoded = DecodeBundle(bundle);
     std::string firstLine;
     {
-        const loglib::DecompressedFile whole = loglib::DecompressedFile::Open(bundle.Path(), {});
+        const loglib::DecompressedFile whole = loglib::DecompressedFile::Open(bundle, {});
         std::ifstream stream(whole.EffectivePath(), std::ios::binary);
         REQUIRE(std::getline(stream, firstLine));
     }
@@ -210,7 +121,7 @@ TEST_CASE("session bundle v1 exports documented metadata and typed normalized JS
     CHECK(metadata.formatVersion == 1);
     CHECK(metadata.rowCount == 1);
 
-    const std::string jsonl = Read(decoded.effectivePath);
+    const std::string jsonl = test_common::ReadFile(decoded.effectivePath);
     CHECK(jsonl.contains(R"("signed":-7)"));
     CHECK(jsonl.contains(R"("unsigned":18446744073709551615)"));
     CHECK(jsonl.contains(R"("whole":2.0)"));
@@ -250,14 +161,14 @@ TEST_CASE("session bundle metadata names an unknown configuration key", "[sessio
 
 TEST_CASE("session bundle metadata preserves investigation configuration and flattens source", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"service":"auth","count":4})"
         "\n"
     );
-    const loglib::LogTable table = ParseTable(source.Path());
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::LogConfiguration configuration;
     configuration.columns = {
@@ -306,8 +217,8 @@ TEST_CASE("session bundle metadata preserves investigation configuration and fla
         },
     };
 
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
-    auto decoded = DecodeBundle(bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
+    auto decoded = DecodeBundle(bundle);
     const loglib::LogConfiguration restored = decoded.bundle.value().configuration;
 
     REQUIRE(restored.columns.size() == 2);
@@ -330,8 +241,8 @@ TEST_CASE("session bundle metadata preserves investigation configuration and fla
     // The embedded source is the bundle itself: its path is the destination as written and its key is the path key
     // that anchors refer to.
     REQUIRE(restored.source->locators.size() == 1);
-    CHECK(restored.source->locators[0].path == bundle.Path().string());
-    CHECK(restored.source->locators[0].key == loglib::MakePathKey(bundle.Path()));
+    CHECK(restored.source->locators[0].path == bundle.string());
+    CHECK(restored.source->locators[0].key == loglib::MakePathKey(bundle));
     CHECK(restored.source->format.regex.pattern.empty());
 }
 
@@ -343,14 +254,14 @@ TEST_CASE("session bundle rewrites Stdin source kind to File", "[session_bundle]
     // bundle itself). Without the rewrite, a restored stdin
     // bundle would carry an on-disk "kind":"stdin" that older
     // builds cannot parse and that has no reopen path.
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"one"})"
         "\n"
     );
-    const loglib::LogTable table = ParseTable(source.Path());
+    const loglib::LogTable table = ParseTable(source);
 
     loglib::LogConfiguration configuration;
     configuration.source = loglib::SourceDescriptor{
@@ -359,71 +270,71 @@ TEST_CASE("session bundle rewrites Stdin source kind to File", "[session_bundle]
         .locators = {{.path = "<stdin>", .key = "<stdin>"}},
     };
 
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
-    const auto decoded = DecodeBundle(bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
+    const auto decoded = DecodeBundle(bundle);
     const loglib::LogConfiguration restored = decoded.bundle.value().configuration;
 
     REQUIRE(restored.source.has_value());
     CHECK(restored.source->kind == loglib::SourceDescriptor::Kind::File);
     REQUIRE(restored.source->locators.size() == 1);
-    CHECK(restored.source->locators[0].path == bundle.Path().string());
-    CHECK(restored.source->locators[0].key == loglib::MakePathKey(bundle.Path()));
+    CHECK(restored.source->locators[0].path == bundle.string());
+    CHECK(restored.source->locators[0].key == loglib::MakePathKey(bundle));
 }
 
 TEST_CASE("session bundle anchors are densely remapped and detached anchors are dropped", "[session_bundle]")
 {
-    const TempPath sourceA(".a.jsonl");
-    const TempPath sourceB(".b.jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        sourceA.Path(),
+    const std::filesystem::path sourceA = ScratchPath(".a.jsonl");
+    const std::filesystem::path sourceB = ScratchPath(".b.jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        sourceA,
         R"({"msg":"a0"})"
         "\n"
         R"({"msg":"a1"})"
         "\n"
     );
-    Write(
-        sourceB.Path(),
+    test_common::WriteFile(
+        sourceB,
         R"({"msg":"b0"})"
         "\n"
     );
 
-    loglib::LogTable table = ParseTables({sourceA.Path(), sourceB.Path()});
+    loglib::LogTable table = ParseTables({sourceA, sourceB});
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
-        {.pathKey = loglib::MakePathKey(sourceA.Path()), .lineId = 1, .colorIndex = 1, .note = "second A"},
-        {.pathKey = loglib::MakePathKey(sourceB.Path()), .lineId = 0, .colorIndex = 2, .note = "first B"},
+        {.pathKey = loglib::MakePathKey(sourceA), .lineId = 1, .colorIndex = 1, .note = "second A"},
+        {.pathKey = loglib::MakePathKey(sourceB), .lineId = 0, .colorIndex = 2, .note = "first B"},
         {.pathKey = loglib::MakePathKey("detached.json"), .lineId = 99, .colorIndex = 3, .note = "drop me"},
     };
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
 
-    auto decoded = DecodeBundle(bundle.Path());
+    auto decoded = DecodeBundle(bundle);
     const auto anchors = decoded.bundle.value().configuration.view.anchors;
     REQUIRE(anchors.size() == 2);
-    CHECK(anchors[0].pathKey == loglib::MakePathKey(bundle.Path()));
+    CHECK(anchors[0].pathKey == loglib::MakePathKey(bundle));
     CHECK(anchors[0].lineId == 1);
     CHECK(anchors[0].note == "second A");
-    CHECK(anchors[1].pathKey == loglib::MakePathKey(bundle.Path()));
+    CHECK(anchors[1].pathKey == loglib::MakePathKey(bundle));
     CHECK(anchors[1].lineId == 2);
     CHECK(anchors[1].note == "first B");
 }
 
 TEST_CASE("session bundle matches anchors to sources by path key whatever the spelling", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"a0"})"
         "\n"
         R"({"msg":"a1"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source.Path());
+    loglib::LogTable table = ParseTable(source);
 
     // The key of a roundabout spelling of the same file, as a saved session may hold it.
-    const std::string roundabout = loglib::MakePathKey(source.Path().parent_path() / "." / source.Path().filename());
+    const std::string roundabout = loglib::MakePathKey(source.parent_path() / "." / source.filename());
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
@@ -431,13 +342,13 @@ TEST_CASE("session bundle matches anchors to sources by path key whatever the sp
         {.pathKey = roundabout, .lineId = 1, .colorIndex = 2, .note = "also kept"},
         {.pathKey = "not/a/key", .lineId = 0, .colorIndex = 3, .note = "other file - drop"},
     };
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
 
-    auto decoded = DecodeBundle(bundle.Path());
+    auto decoded = DecodeBundle(bundle);
     const auto anchors = decoded.bundle.value().configuration.view.anchors;
     REQUIRE(anchors.size() == 2);
     // Anchors flatten to the path key of the bundle, which is the key of its embedded source.
-    const std::string bundleKey = loglib::MakePathKey(bundle.Path());
+    const std::string bundleKey = loglib::MakePathKey(bundle);
     CHECK(anchors[0].pathKey == bundleKey);
     CHECK(anchors[0].lineId == 0);
     CHECK(anchors[0].note == "kept");
@@ -449,23 +360,23 @@ TEST_CASE("session bundle matches anchors to sources by path key whatever the sp
 TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multiple flattened rows", "[session_bundle]")
 {
     // The same file loaded twice gives two rows with the same `(path key, lineId)`.
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"a0"})"
         "\n"
     );
 
-    loglib::LogTable table = ParseTables({source.Path(), source.Path()});
+    loglib::LogTable table = ParseTables({source, source});
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
-        {.pathKey = loglib::MakePathKey(source.Path()), .lineId = 0, .colorIndex = 1, .note = "ambiguous - drop me"},
+        {.pathKey = loglib::MakePathKey(source), .lineId = 0, .colorIndex = 1, .note = "ambiguous - drop me"},
     };
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
 
-    auto decoded = DecodeBundle(bundle.Path());
+    auto decoded = DecodeBundle(bundle);
     const auto anchors = decoded.bundle.value().configuration.view.anchors;
     CHECK(anchors.empty());
 }
@@ -473,16 +384,16 @@ TEST_CASE("session bundle drops anchors whose `(path key, lineId)` matches multi
 TEST_CASE("session bundle drops anchors with an empty path key", "[session_bundle]")
 {
     // An empty path key cannot identify a source row.
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"a0"})"
         "\n"
         R"({"msg":"a1"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source.Path());
+    loglib::LogTable table = ParseTable(source);
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     configuration.view.anchors = {
@@ -490,9 +401,9 @@ TEST_CASE("session bundle drops anchors with an empty path key", "[session_bundl
         {.pathKey = "", .lineId = 1, .colorIndex = 2, .note = "empty key - drop"},
     };
 
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
 
-    auto decoded = DecodeBundle(bundle.Path());
+    auto decoded = DecodeBundle(bundle);
     const auto anchors = decoded.bundle.value().configuration.view.anchors;
     CHECK(anchors.empty());
 }
@@ -500,13 +411,13 @@ TEST_CASE("session bundle drops anchors with an empty path key", "[session_bundl
 TEST_CASE("session bundle round-trips non-ASCII destination paths", "[session_bundle]")
 {
     // Non-ASCII destinations must survive writing and reopening.
-    const TempPath source(".jsonl");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    test_common::WriteFile(
+        source,
         R"({"msg":"row"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source.Path());
+    loglib::LogTable table = ParseTable(source);
 
     static std::atomic<unsigned> counter{0};
     // Use explicit UTF-8 bytes to avoid compiler charset dependence.
@@ -539,15 +450,15 @@ TEST_CASE("session bundle round-trips non-ASCII destination paths", "[session_bu
 
 TEST_CASE("session bundle cancellation before write preserves destination and leaves no temp", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"row"})"
         "\n"
     );
-    Write(bundle.Path(), "existing destination");
-    loglib::LogTable table = ParseTable(source.Path());
+    test_common::WriteFile(bundle, "existing destination");
+    loglib::LogTable table = ParseTable(source);
 
     loglib::StopSource stop;
     stop.RequestStop();
@@ -555,27 +466,27 @@ TEST_CASE("session bundle cancellation before write preserves destination and le
     options.stopToken = stop.GetToken();
     CHECK_THROWS_AS(
         loglib::WriteSessionBundle(
-            table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path(), options
+            table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle, options
         ),
         loglib::OperationCancelled
     );
-    CHECK(Read(bundle.Path()) == "existing destination");
-    CHECK_FALSE(bundle.HasStagingFiles());
+    CHECK(test_common::ReadFile(bundle) == "existing destination");
+    CHECK_FALSE(test_common::HasTempSiblings(bundle));
 }
 
 TEST_CASE("session bundle cancellation from progress preserves destination and removes temp", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
     std::string rows;
     rows.reserve(70'000);
     for (std::size_t i = 0; i < 4097; ++i)
     {
         rows += "{\"i\":" + std::to_string(i) + "}\n";
     }
-    Write(source.Path(), rows);
-    Write(bundle.Path(), "existing destination");
-    loglib::LogTable table = ParseTable(source.Path());
+    test_common::WriteFile(source, rows);
+    test_common::WriteFile(bundle, "existing destination");
+    loglib::LogTable table = ParseTable(source);
 
     loglib::StopSource stop;
     loglib::SessionBundleWriteOptions options;
@@ -588,57 +499,57 @@ TEST_CASE("session bundle cancellation from progress preserves destination and r
     };
     CHECK_THROWS_AS(
         loglib::WriteSessionBundle(
-            table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path(), options
+            table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle, options
         ),
         loglib::OperationCancelled
     );
-    CHECK(Read(bundle.Path()) == "existing destination");
-    CHECK_FALSE(bundle.HasStagingFiles());
+    CHECK(test_common::ReadFile(bundle) == "existing destination");
+    CHECK_FALSE(test_common::HasTempSiblings(bundle));
 }
 
 TEST_CASE("successful session bundle write atomically replaces destination", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"replacement"})"
         "\n"
     );
-    Write(bundle.Path(), "old destination");
-    loglib::LogTable table = ParseTable(source.Path());
+    test_common::WriteFile(bundle, "old destination");
+    loglib::LogTable table = ParseTable(source);
 
-    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path());
+    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
-    CHECK(Read(bundle.Path()) != "old destination");
-    CHECK(loglib::HasSessionBundleExtension(bundle.Path()));
-    CHECK_FALSE(bundle.HasStagingFiles());
-    auto decoded = DecodeBundle(bundle.Path());
+    CHECK(test_common::ReadFile(bundle) != "old destination");
+    CHECK(loglib::HasSessionBundleExtension(bundle));
+    CHECK_FALSE(test_common::HasTempSiblings(bundle));
+    auto decoded = DecodeBundle(bundle);
     CHECK(decoded.bundle.value().rowCount == 1);
 }
 
 TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destination directory", "[session_bundle]")
 {
     // The writer must not remove unrelated `.tmp` siblings.
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"msg":"only"})"
         "\n"
     );
 
     // Plant a decoy that resembles, but is not, a staging file.
-    const std::filesystem::path decoy = std::filesystem::path(bundle.Path().string() + ".manual-decoy.tmp");
+    const std::filesystem::path decoy = std::filesystem::path(bundle.string() + ".manual-decoy.tmp");
     constexpr std::string_view DECOY_CONTENTS = "manual-decoy-must-survive-write";
-    Write(decoy, DECOY_CONTENTS);
+    test_common::WriteFile(decoy, DECOY_CONTENTS);
 
-    loglib::LogTable table = ParseTable(source.Path());
-    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path());
+    loglib::LogTable table = ParseTable(source);
+    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
-    CHECK(loglib::HasSessionBundleExtension(bundle.Path()));
+    CHECK(loglib::HasSessionBundleExtension(bundle));
     REQUIRE(std::filesystem::exists(decoy));
-    CHECK(Read(decoy) == std::string(DECOY_CONTENTS));
+    CHECK(test_common::ReadFile(decoy) == std::string(DECOY_CONTENTS));
 
     // Remove the decoy before fixture cleanup.
     std::error_code cleanupError;
@@ -678,17 +589,17 @@ TEST_CASE("HasSessionBundleExtension is the one rule for what a bundle is", "[se
 TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bundle]")
 {
     // Normalized UTC timestamps must remain typed after reopening.
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"ts":"2025-04-25T12:34:56.123456","msg":"row0"})"
         "\n"
         R"({"ts":"2025-04-25T12:34:57.789012","msg":"row1"})"
         "\n"
     );
 
-    loglib::LogTable table = ParseTable(source.Path());
+    loglib::LogTable table = ParseTable(source);
     // Confirm the source table contains typed timestamps.
     REQUIRE(table.Data().Lines().size() == 2);
     const loglib::TimeStamp originalRow0 =
@@ -696,10 +607,10 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bu
     const loglib::TimeStamp originalRow1 =
         std::get<loglib::TimeStamp>(loglib_test::ValueByName(table.Data().Lines()[1], table.Data().Keys(), "ts"));
 
-    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle.Path());
+    loglib::WriteSessionBundle(table, loglib::LogConfiguration{.columns = table.Layout().Columns()}, bundle);
 
-    auto decoded = DecodeBundle(bundle.Path());
-    const std::string jsonl = Read(decoded.effectivePath);
+    auto decoded = DecodeBundle(bundle);
+    const std::string jsonl = test_common::ReadFile(decoded.effectivePath);
     // Confirm the normalized on-disk UTC form.
     CHECK(jsonl.contains(R"("ts":"2025-04-25T12:34:56.123456Z")"));
 
@@ -720,14 +631,14 @@ TEST_CASE("session bundle round-trips ISO-8601 Time column values", "[session_bu
 TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded configuration", "[session_bundle]")
 {
     // Embedded Time columns must parse the normalized bundle format.
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(
-        source.Path(),
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        source,
         R"({"ts":"25/04/2025 12:34:56","msg":"row"})"
         "\n"
     );
-    loglib::LogTable table = ParseTable(source.Path());
+    loglib::LogTable table = ParseTable(source);
 
     loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
     // Use a custom source format with auto-detection disabled.
@@ -741,8 +652,8 @@ TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded
         }
     }
 
-    loglib::WriteSessionBundle(table, configuration, bundle.Path());
-    auto decoded = DecodeBundle(bundle.Path());
+    loglib::WriteSessionBundle(table, configuration, bundle);
+    auto decoded = DecodeBundle(bundle);
     const loglib::LogConfiguration restored = decoded.bundle.value().configuration;
 
     const auto tsColumn = std::ranges::find_if(restored.columns, [](const loglib::Column &column) {
@@ -758,11 +669,13 @@ TEST_CASE("session bundle prepends bundle-canonical Time parseFormat to embedded
 
 TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format error", "[session_bundle]")
 {
-    const TempPath bundle(".slvbundle");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
     constexpr std::size_t LIMIT = std::size_t{64} << 20U;
-    Write(bundle.Path(), CompressZstd(std::string(LIMIT + 1, 'x') + "\n"));
+    test_common::WriteFile(
+        bundle, test_common::Compress(test_common::Codec::Zstd, std::string(LIMIT + 1, 'x') + "\n", 1)
+    );
     CHECK_THROWS_MATCHES(
-        loglib::OpenFileSource(bundle.Path()),
+        loglib::OpenFileSource(bundle),
         loglib::FormatError,
         Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring(std::to_string(LIMIT) + "-byte limit"))
     );
@@ -770,22 +683,27 @@ TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format err
 
 TEST_CASE("a bundle without a complete metadata line is a format error", "[session_bundle]")
 {
-    const TempPath bundle(".slvbundle");
-    Write(bundle.Path(), CompressZstd(R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{}}})"));
-    CHECK_THROWS_AS(loglib::OpenFileSource(bundle.Path()), loglib::FormatError);
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(
+        bundle,
+        test_common::Compress(
+            test_common::Codec::Zstd, R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{}}})", 1
+        )
+    );
+    CHECK_THROWS_AS(loglib::OpenFileSource(bundle), loglib::FormatError);
 }
 
 TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with the same rows", "[session_bundle]")
 {
-    const TempPath source(".jsonl");
-    const TempPath bundle(".slvbundle");
-    Write(source.Path(), "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n");
+    const std::filesystem::path source = ScratchPath(".jsonl");
+    const std::filesystem::path bundle = ScratchPath(".slvbundle");
+    test_common::WriteFile(source, "{\"n\":1}\n{\"n\":2}\n{\"n\":3}\n");
 
-    const loglib::LoadResult plain = loglib::LoadFile(source.Path());
+    const loglib::LoadResult plain = loglib::LoadFile(source);
     loglib::WriteSessionBundle(
-        plain.table, loglib::LogConfiguration{.columns = plain.table.Layout().Columns()}, bundle.Path()
+        plain.table, loglib::LogConfiguration{.columns = plain.table.Layout().Columns()}, bundle
     );
-    const loglib::LoadResult loaded = loglib::LoadFile(bundle.Path());
+    const loglib::LoadResult loaded = loglib::LoadFile(bundle);
 
     REQUIRE(loaded.table.RowCount() == plain.table.RowCount());
     for (std::size_t row = 0; row < plain.table.RowCount(); ++row)
@@ -796,43 +714,43 @@ TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with th
 
 TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that order", "[session_bundle][row_list]")
 {
-    const TempPath source(".jsonl");
+    const std::filesystem::path source = ScratchPath(".jsonl");
     std::string content;
     for (int i = 0; i < 5; ++i)
     {
         content += R"({"n":)" + std::to_string(i) + "}\n";
     }
-    Write(source.Path(), content);
-    loglib::LogTable table = ParseTable(source.Path());
+    test_common::WriteFile(source, content);
+    loglib::LogTable table = ParseTable(source);
     REQUIRE(table.RowCount() == 5);
     const loglib::LogConfiguration configuration{.columns = table.Layout().Columns()};
 
     SECTION("a list of rows")
     {
-        const TempPath bundle(".slvbundle");
+        const std::filesystem::path bundle = ScratchPath(".slvbundle");
         const std::vector<std::size_t> rows = {3, 1, 4};
-        loglib::WriteSessionBundle(table, configuration, rows, bundle.Path());
+        loglib::WriteSessionBundle(table, configuration, rows, bundle);
 
-        const auto decoded = DecodeBundle(bundle.Path());
+        const auto decoded = DecodeBundle(bundle);
         CHECK(decoded.bundle.value().rowCount == 3);
-        CHECK(Read(decoded.effectivePath) == "{\"n\":3}\n{\"n\":1}\n{\"n\":4}\n");
+        CHECK(test_common::ReadFile(decoded.effectivePath) == "{\"n\":3}\n{\"n\":1}\n{\"n\":4}\n");
         CHECK(table.RowCount() == 5);
     }
     SECTION("an empty list writes no rows")
     {
-        const TempPath bundle(".slvbundle");
-        loglib::WriteSessionBundle(table, configuration, std::span<const std::size_t>{}, bundle.Path());
+        const std::filesystem::path bundle = ScratchPath(".slvbundle");
+        loglib::WriteSessionBundle(table, configuration, std::span<const std::size_t>{}, bundle);
 
-        const auto decoded = DecodeBundle(bundle.Path());
+        const auto decoded = DecodeBundle(bundle);
         CHECK(decoded.bundle.value().rowCount == 0);
-        CHECK(Read(decoded.effectivePath).empty());
+        CHECK(test_common::ReadFile(decoded.effectivePath).empty());
     }
     SECTION("no list writes every row")
     {
-        const TempPath bundle(".slvbundle");
-        loglib::WriteSessionBundle(table, configuration, bundle.Path());
+        const std::filesystem::path bundle = ScratchPath(".slvbundle");
+        loglib::WriteSessionBundle(table, configuration, bundle);
 
-        const auto decoded = DecodeBundle(bundle.Path());
+        const auto decoded = DecodeBundle(bundle);
         CHECK(decoded.bundle.value().rowCount == 5);
     }
 }

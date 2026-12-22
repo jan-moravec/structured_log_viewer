@@ -7,19 +7,17 @@
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/table/log_table.hpp>
+#include <test_common/compress.hpp>
 
 #include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
-#include <zstd.h>
 
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,32 +48,9 @@ PathPair MakePaths(const test_common::TempDir &dir, const std::string &asciiName
     return PathPair{.ascii = asciiFolder / asciiName, .unicode = unicodeFolder / std::filesystem::path(unicodeName)};
 }
 
-void WriteBytes(const std::filesystem::path &path, std::string_view bytes)
-{
-    std::ofstream out(path, std::ios::binary);
-    REQUIRE(out.is_open());
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-}
-
-std::string ReadBytes(const std::filesystem::path &path)
-{
-    std::ifstream in(path, std::ios::binary);
-    REQUIRE(in.is_open());
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
 std::string BytesOf(std::span<const char> bytes)
 {
     return {bytes.data(), bytes.size()};
-}
-
-std::string Compress(std::string_view bytes)
-{
-    std::string out(ZSTD_compressBound(bytes.size()), '\0');
-    const std::size_t size = ZSTD_compress(out.data(), out.size(), bytes.data(), bytes.size(), 3);
-    REQUIRE_FALSE(ZSTD_isError(size));
-    out.resize(size);
-    return out;
 }
 
 /** The text of every cell of a table, row by row. */
@@ -98,8 +73,8 @@ TEST_CASE("FileLineSource reads the same bytes through a non-ASCII path", "[unic
 {
     const test_common::TempDir dir("unicode_file");
     const PathPair paths = MakePaths(dir, "Protokoll.log", u8"Protokoll_äöü_日本.log");
-    WriteBytes(paths.ascii, CONTENT);
-    WriteBytes(paths.unicode, CONTENT);
+    test_common::WriteFile(paths.ascii, CONTENT);
+    test_common::WriteFile(paths.unicode, CONTENT);
 
     const FileLineSource plain(paths.ascii);
     const FileLineSource unicode(paths.unicode);
@@ -112,8 +87,8 @@ TEST_CASE("OpenFileSource and LoadFile read the same rows through a non-ASCII pa
 {
     const test_common::TempDir dir("unicode_load");
     const PathPair paths = MakePaths(dir, "Protokoll.jsonl", u8"Protokoll_äöü_日本.jsonl");
-    WriteBytes(paths.ascii, CONTENT);
-    WriteBytes(paths.unicode, CONTENT);
+    test_common::WriteFile(paths.ascii, CONTENT);
+    test_common::WriteFile(paths.unicode, CONTENT);
 
     const OpenedFile plainOpened = OpenFileSource(paths.ascii);
     const OpenedFile unicodeOpened = OpenFileSource(paths.unicode);
@@ -132,13 +107,13 @@ TEST_CASE("A compressed copy opens through a non-ASCII path", "[unicode_paths][u
 {
     const test_common::TempDir dir("unicode_zstd");
     const PathPair paths = MakePaths(dir, "Protokoll.jsonl.zst", u8"Protokoll_äöü_日本.jsonl.zst");
-    WriteBytes(paths.ascii, Compress(CONTENT));
-    WriteBytes(paths.unicode, Compress(CONTENT));
+    test_common::WriteFile(paths.ascii, test_common::Compress(test_common::Codec::Zstd, CONTENT));
+    test_common::WriteFile(paths.unicode, test_common::Compress(test_common::Codec::Zstd, CONTENT));
 
     const DecompressedFile plain = DecompressedFile::Open(paths.ascii, {});
     const DecompressedFile unicode = DecompressedFile::Open(paths.unicode, {});
-    CHECK(ReadBytes(unicode.EffectivePath()) == CONTENT);
-    CHECK(ReadBytes(unicode.EffectivePath()) == ReadBytes(plain.EffectivePath()));
+    CHECK(test_common::ReadFile(unicode.EffectivePath()) == CONTENT);
+    CHECK(test_common::ReadFile(unicode.EffectivePath()) == test_common::ReadFile(plain.EffectivePath()));
 
     const OpenedFile opened = OpenFileSource(paths.unicode);
     REQUIRE(opened.source != nullptr);
@@ -152,7 +127,7 @@ TEST_CASE("A session bundle is written and read through a non-ASCII path", "[uni
 {
     const test_common::TempDir dir("unicode_bundle");
     const PathPair paths = MakePaths(dir, "Protokoll.jsonl", u8"Protokoll_äöü_日本.jsonl");
-    WriteBytes(paths.ascii, CONTENT);
+    test_common::WriteFile(paths.ascii, CONTENT);
     const LoadResult loaded = LoadFile(paths.ascii);
 
     const std::filesystem::path plainBundle = paths.ascii.parent_path() / "Sitzung.slvbundle";
@@ -186,7 +161,7 @@ TEST_CASE("A configuration saves and loads through a non-ASCII path", "[unicode_
     SaveConfiguration(configuration, paths.ascii, SaveScope::Full);
     SaveConfiguration(configuration, paths.unicode, SaveScope::Full);
     REQUIRE(std::filesystem::exists(paths.unicode));
-    CHECK(ReadBytes(paths.unicode) == ReadBytes(paths.ascii));
+    CHECK(test_common::ReadFile(paths.unicode) == test_common::ReadFile(paths.ascii));
 
     const LogConfiguration loaded = LoadConfiguration(paths.unicode);
     REQUIRE(loaded.columns.size() == 1);
@@ -198,8 +173,8 @@ TEST_CASE("TailingBytesProducer reads the same bytes through a non-ASCII path", 
 {
     const test_common::TempDir dir("unicode_tail");
     const PathPair paths = MakePaths(dir, "Protokoll.log", u8"Protokoll_äöü_日本.log");
-    WriteBytes(paths.ascii, CONTENT);
-    WriteBytes(paths.unicode, CONTENT);
+    test_common::WriteFile(paths.ascii, CONTENT);
+    test_common::WriteFile(paths.unicode, CONTENT);
 
     TailingBytesProducer::Options options;
     options.disableNativeWatcher = true;
@@ -228,10 +203,7 @@ TEST_CASE("File APIs accept paths outside the active code page", "[unicode_paths
 {
     const test_common::TempDir dir("unicode");
     const std::filesystem::path path = dir.Path() / std::filesystem::path(u8"日本語.log");
-    {
-        std::ofstream out(path, std::ios::binary);
-        out << "a=1\n";
-    }
+    test_common::WriteFile(path, "a=1\n");
 
     CHECK(FileLineSource(path).StableBytes().size() == 4);
     CHECK(DecompressedFile::Open(path, {}).EffectivePath() == path);

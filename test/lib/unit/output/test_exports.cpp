@@ -178,43 +178,6 @@ private:
     std::unordered_map<std::size_t, ThrowMode> mPerLine;
 };
 
-class ScopedTempDir
-{
-public:
-    ScopedTempDir()
-    {
-        std::error_code ec;
-        mPath = std::filesystem::temp_directory_path(ec);
-        mPath /= "slv_export_test";
-        auto nsecs = std::chrono::steady_clock::now().time_since_epoch().count();
-        mPath += std::to_string(nsecs);
-        std::filesystem::create_directories(mPath, ec);
-    }
-    ~ScopedTempDir() noexcept
-    {
-        try
-        {
-            std::error_code ec;
-            std::filesystem::remove_all(mPath, ec);
-        }
-        catch (...) // NOLINT(bugprone-empty-catch)
-        {
-        }
-    }
-    ScopedTempDir(const ScopedTempDir &) = delete;
-    ScopedTempDir &operator=(const ScopedTempDir &) = delete;
-    ScopedTempDir(ScopedTempDir &&) = delete;
-    ScopedTempDir &operator=(ScopedTempDir &&) = delete;
-
-    [[nodiscard]] std::filesystem::path FilePath(std::string_view name) const
-    {
-        return mPath / std::filesystem::path(std::string(name));
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
 loglib::LogTable BuildFixtureTable(std::vector<std::string> rawLines, std::size_t rowCount, bool extraFields = false)
 {
     auto stream = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("fixture.jsonl"));
@@ -890,8 +853,8 @@ TEST_CASE("exports: cancel mid-export leaves no partial file", "[exports][row_ex
         .includeHeaderRow = false,
     };
 
-    const ScopedTempDir dir;
-    const auto destination = dir.FilePath("cancel_target.jsonl");
+    const test_common::TempDir dir("exports");
+    const auto destination = dir.Path() / "cancel_target.jsonl";
 
     loglib::StopSource stopSource;
     stopSource.RequestStop();
@@ -1034,8 +997,8 @@ TEST_CASE(
 
 TEST_CASE("exports: FileSink atomically renames the temp file on Finish", "[exports][row_exporter]")
 {
-    const ScopedTempDir dir;
-    const auto destination = dir.FilePath("atomic.txt");
+    const test_common::TempDir dir("exports");
+    const auto destination = dir.Path() / "atomic.txt";
 
     {
         loglib::FileSink sink(destination);

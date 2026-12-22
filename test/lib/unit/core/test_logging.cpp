@@ -6,6 +6,7 @@
 #include <loglib/input/udp_server_producer.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
+#include <test_common/compress.hpp>
 
 #include <test_common/network_log_client.hpp>
 #include <test_common/temp_dir.hpp>
@@ -14,8 +15,6 @@
 #include <catch2/catch_all.hpp>
 #include <glaze/glaze.hpp>
 #include <jspdlog/testing.h>
-
-#include <zlib.h>
 
 #include <algorithm>
 #include <array>
@@ -49,22 +48,6 @@ constexpr int ROW_COUNT = 12;
         bytes += R"({"level":"info","n":)" + std::to_string(i) + "}\n";
     }
     return bytes;
-}
-
-[[nodiscard]] std::string Gzip(const std::string &input)
-{
-    z_stream strm{};
-    REQUIRE(::deflateInit2(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY) == Z_OK);
-    std::string out(::deflateBound(&strm, static_cast<uLong>(input.size())), '\0');
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    strm.next_in = const_cast<Bytef *>(reinterpret_cast<const Bytef *>(input.data()));
-    strm.avail_in = static_cast<uInt>(input.size());
-    strm.next_out = reinterpret_cast<Bytef *>(out.data());
-    strm.avail_out = static_cast<uInt>(out.size());
-    REQUIRE(::deflate(&strm, Z_FINISH) == Z_STREAM_END);
-    out.resize(strm.total_out);
-    ::deflateEnd(&strm);
-    return out;
 }
 
 [[nodiscard]] std::string Utf8(const std::filesystem::path &path)
@@ -214,7 +197,7 @@ TEST_CASE("A field the caller bound is in every loglib line", "[logging]")
 TEST_CASE("OpenFileSource logs a decompression with its codec", "[logging]")
 {
     const test_common::TempDir dir("logging_gzip");
-    const auto path = dir.Write("rows.jsonl.gz", Gzip(JsonRows()));
+    const auto path = dir.Write("rows.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows()));
     auto [log, sink] = jspdlog::testing::make_capture_logger();
 
     const OpenedFile opened = OpenFileSource(path, DecompressedFile::Options{.logger = log});
@@ -231,7 +214,7 @@ TEST_CASE("OpenFileSource logs a decompression with its codec", "[logging]")
 TEST_CASE("LoadFile passes its logger to the decompression and the parse", "[logging]")
 {
     const test_common::TempDir dir("logging_load");
-    const auto path = dir.Write("rows.jsonl.gz", Gzip(JsonRows()));
+    const auto path = dir.Write("rows.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows()));
     auto [log, sink] = jspdlog::testing::make_capture_logger();
 
     LoadOptions options;
