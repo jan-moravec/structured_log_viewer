@@ -284,7 +284,11 @@ std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std:
 }
 
 void RegisterStreaming(
-    const std::string &name, const Tier &tier, SharedLogFile file, loglib::FormatSpec format, StreamingOptions options
+    const std::string &name,
+    const Tier &tier,
+    SharedLogFile file,
+    const loglib::FormatSpec &format,
+    StreamingOptions options
 )
 {
     LargeBenchmark<StreamingInput, StreamingRunResult> spec{

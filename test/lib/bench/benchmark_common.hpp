@@ -399,7 +399,7 @@ void RegisterStreaming(
     const std::string &name,
     const Tier &tier,
     SharedLogFile file,
-    loglib::FormatSpec format,
+    const loglib::FormatSpec &format,
     StreamingOptions options = {}
 );
 
