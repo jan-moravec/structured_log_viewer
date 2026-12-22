@@ -1,8 +1,8 @@
 // Benchmarks for reading timestamp text. The streaming benchmarks hide this cost, because their generated timestamps
 // repeat for many lines in a row and the last parsed text is cached. Here every value is different, so each one is
 // parsed. Each format runs twice: through TimestampFormat, which reads it with hand-written steps, and through
-// date::parse, which every format used before the steps existed. The formatting benchmarks write times as display text,
-// in UTC and in a zone with daylight saving time.
+// date::parse, the generic parser that a format without hand-written steps uses. The formatting benchmarks write times
+// as display text, in UTC and in a zone with daylight saving time.
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
@@ -71,7 +71,7 @@ template <typename Parse> void RunParse(benchmark::State &state, const std::vect
         }
         benchmark::DoNotOptimize(sum);
     }
-    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * values.size()));
+    SetThroughput(state, values.size());
 }
 
 void RegisterFormat(const std::string &label, const std::string &format)
@@ -154,7 +154,7 @@ void RegisterFormatting(const std::string &label, const std::string &zoneName)
                 Fail(state, "a formatted time has an unexpected length");
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * values.size()));
+            SetThroughput(state, values.size());
         },
         benchmark::kMicrosecond
     );

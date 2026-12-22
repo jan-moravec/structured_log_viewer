@@ -13,17 +13,19 @@ namespace bench
 void RegisterCsvBenchmarks();
 void RegisterDecompressionBenchmarks();
 void RegisterExportBenchmarks();
-void RegisterTimeHistogramBenchmarks();
+void RegisterFilterBenchmarks();
 void RegisterJsonBenchmarks();
-void RegisterRowFilterBenchmarks();
-void RegisterLogfmtBenchmarks();
-void RegisterMemoryBenchmarks();
+void RegisterLatencyBenchmarks();
 void RegisterLiveSourceBenchmarks();
+void RegisterLogfmtBenchmarks();
+void RegisterLookupBenchmarks();
+void RegisterMemoryBenchmarks();
 void RegisterRegexBenchmarks();
 void RegisterSessionBundleBenchmarks();
-void RegisterStreamBenchmarks();
+void RegisterSortBenchmarks();
 void RegisterTableBenchmarks();
 void RegisterTimeConversionBenchmarks();
+void RegisterTimeHistogramBenchmarks();
 void RegisterTimestampBenchmarks();
 
 } // namespace bench

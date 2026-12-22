@@ -105,7 +105,7 @@ void RegisterRebuild(const char *name, HistogramBucketSize size, std::chrono::mi
             Fail(state, "the index holds the wrong number of rows");
             return;
         }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * ROWS));
+        SetThroughput(state, ROWS);
     });
 }
 
@@ -168,25 +168,9 @@ void RegisterTimeHistogramBenchmarks()
                 Fail(state, "the index holds the wrong number of rows");
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * total));
+            SetThroughput(state, total);
         }
     );
-
-    // AutoBucketSize is O(1): a million calls take as long as a million additions of two numbers.
-    RegisterSmall("TimeHistogram::AutoBucketSize (1M calls)", FULL_TIER, [](benchmark::State &state) {
-        const TimeStamp min = BenchBase();
-        const TimeStamp max = BenchBase() + std::chrono::hours{24 * 365};
-        HistogramBucketSize last = HistogramBucketSize::OneSecond;
-        for (const auto _ : state)
-        {
-            for (std::size_t i = 0; i < 1'000'000; ++i)
-            {
-                last = TimeHistogram::AutoBucketSize(min, max);
-                benchmark::DoNotOptimize(last);
-            }
-        }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * 1'000'000));
-    });
 }
 
 } // namespace bench

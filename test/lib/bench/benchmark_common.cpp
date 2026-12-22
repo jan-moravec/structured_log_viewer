@@ -6,10 +6,14 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/input/file_loading.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib_test/fixture_params.hpp>
 #include <loglib_test/row_memory.hpp>
 #include <loglib_test/sources.hpp>
 #include <loglib_test/tables.hpp>
 #include <loglib_test/time_zones.hpp>
+
+#include <test_common/log_generator.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -18,21 +22,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-// psapi.h needs windows.h above it.
-#include <psapi.h>
-#elif defined(__unix__) || defined(__APPLE__)
-#include <sys/resource.h>
-#endif
 
 namespace bench
 {
@@ -50,12 +45,58 @@ std::atomic<bool> &FailureFlag()
 /** The input of one streaming benchmark and what its untimed first run measured. */
 struct StreamingInput
 {
-    StreamingFixture fixture;
+    SharedLogFile file;
+    std::filesystem::path path;
     std::shared_ptr<const loglib::LogConfiguration> configuration;
     std::size_t bytes = 0;
     std::size_t rows = 0;
     StreamingRunResult probe;
 };
+
+struct LoadInput
+{
+    SharedLogFile file;
+    std::optional<loglib::LogConfiguration> configuration;
+    std::size_t bytes = 0;
+};
+
+struct LoadCounts
+{
+    std::size_t rows = 0;
+    std::size_t errors = 0;
+};
+
+/**
+ * The CSV schema, derived from the first record of a generator seeded like the real run, so it matches what the file
+ * will hold without materializing the records.
+ */
+test_common::RecordSchema SampleStreamingSchema(std::uint32_t seed, const test_common::TimestampPolicy &timestamps)
+{
+    // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)
+    std::mt19937 rng(seed);
+    const test_common::LogRecord probe = test_common::GenerateRandomLogRecord(rng, 0, timestamps);
+    return test_common::DeriveSchemaFromRecord(probe);
+}
+
+std::unique_ptr<loglib_test::GeneratedLogFile> MakeLargeFile(LogFileFormat format, std::size_t rows)
+{
+    switch (format)
+    {
+    case LogFileFormat::Json:
+        return MakeLogFile(rows, test_common::JsonLines());
+    case LogFileFormat::Logfmt:
+        return MakeLogFile(rows, test_common::Logfmt());
+    case LogFileFormat::Csv:
+    {
+        const test_common::RecordSchema schema =
+            SampleStreamingSchema(loglib_test::LARGE_FIXTURE_SEED, loglib_test::DeterministicBenchmarkTimestamps());
+        return MakeLogFile(rows, test_common::Csv(schema), schema);
+    }
+    case LogFileFormat::ApacheCombined:
+        break;
+    }
+    return MakeLogFile(rows, test_common::ApacheCombinedFormat());
+}
 
 } // namespace
 
@@ -102,37 +143,51 @@ void RegisterSmall(
         ->UseRealTime();
 }
 
-std::size_t SamplePeakWorkingSetBytes()
+std::shared_ptr<LazyInput<NoInput>> NoInputs()
 {
-#ifdef _WIN32
-    PROCESS_MEMORY_COUNTERS counters{};
-    counters.cb = sizeof(counters);
-    if (::GetProcessMemoryInfo(::GetCurrentProcess(), &counters, sizeof(counters)) != 0)
+    return MakeLazy<NoInput>([] { return std::make_unique<NoInput>(); });
+}
+
+void SetThroughput(benchmark::State &state, std::size_t itemsPerRun, std::size_t bytesPerRun)
+{
+    const auto iterations = static_cast<std::int64_t>(state.iterations());
+    state.SetItemsProcessed(iterations * static_cast<std::int64_t>(itemsPerRun));
+    if (bytesPerRun != 0)
     {
-        return static_cast<std::size_t>(counters.PeakWorkingSetSize);
+        state.SetBytesProcessed(iterations * static_cast<std::int64_t>(bytesPerRun));
     }
-    return 0;
-#elif defined(__unix__) || defined(__APPLE__)
-    rusage usage{};
-    if (::getrusage(RUSAGE_SELF, &usage) == 0)
+}
+
+std::unique_ptr<loglib_test::GeneratedLogFile> MakeLogFile(
+    std::size_t rows, const test_common::LogFormat &format, const test_common::RecordSchema &schema
+)
+{
+    return std::make_unique<loglib_test::GeneratedLogFile>(
+        std::string("bench").append(format.suggestedExtension),
+        loglib_test::StreamedRecords{
+            .count = rows,
+            .seed = loglib_test::LARGE_FIXTURE_SEED,
+            .timestamps = loglib_test::DeterministicBenchmarkTimestamps(),
+        },
+        format,
+        schema
+    );
+}
+
+SharedLogFile LargeLogFile(LogFileFormat format, std::size_t rows)
+{
+    // Weak, so a file lives as long as a registered benchmark still needs it. Everything registers before anything
+    // runs, so all the readers of a file hold it from the start.
+    static std::map<std::pair<LogFileFormat, std::size_t>, std::weak_ptr<LazyInput<loglib_test::GeneratedLogFile>>>
+        files;
+    auto &entry = files[{format, rows}];
+    SharedLogFile file = entry.lock();
+    if (!file)
     {
-#ifdef __APPLE__
-        // Darwin reports ru_maxrss in bytes. The system rusage layout
-        // wraps the field through a glibc-style union on some platforms,
-        // so the union-access lint is unavoidable here.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-        return static_cast<std::size_t>(usage.ru_maxrss);
-#else
-        // Linux/BSDs report ru_maxrss in kilobytes; see the macOS
-        // branch above for the union-access NOLINT rationale.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-        return static_cast<std::size_t>(usage.ru_maxrss) * 1024U;
-#endif
+        file = MakeLazy<loglib_test::GeneratedLogFile>([format, rows] { return MakeLargeFile(format, rows); });
+        entry = file;
     }
-    return 0;
-#else
-    return 0;
-#endif
+    return file;
 }
 
 loglib::KeyIndex &StreamSink::Keys()
@@ -144,7 +199,10 @@ void StreamSink::OnBatch(loglib::RowBatch batch)
 {
     const std::size_t lines = batch.lines.size();
     const auto start = std::chrono::steady_clock::now();
-    loglib_test::AppendFixtureBatch(*table, std::move(batch));
+    {
+        const loglib::LogTable::AppendBatchResult report = table->AppendBatch(std::move(batch));
+        errorCount += report.errors.size();
+    }
     appendTotal += std::chrono::steady_clock::now() - start;
     ++appendBatches;
     appendLines += lines;
@@ -170,13 +228,11 @@ std::shared_ptr<const loglib::LogConfiguration> MakeTimestampConfiguration()
 StreamingRunResult RunStreamingFlow(
     const std::filesystem::path &logPath,
     const std::shared_ptr<const loglib::LogConfiguration> &configuration,
-    const ParserStreamFn &parserStream,
+    const loglib::FormatSpec &format,
     bool captureMemory
 )
 {
     StreamingRunResult result;
-
-    const std::size_t peakBefore = captureMemory ? SamplePeakWorkingSetBytes() : 0;
 
     const auto start = std::chrono::steady_clock::now();
     {
@@ -202,22 +258,17 @@ StreamingRunResult RunStreamingFlow(
         opts.columns = configuration->columns;
         opts.sourceTime.zone = table.TimeSettings().sourceTime.zone;
 
-        parserStream(*parseSource, sink, opts);
+        loglib::ParseFile(*parseSource, format, sink, opts);
 
         result.appendTotal = sink.appendTotal;
         result.appendBatches = sink.appendBatches;
         result.appendLines = sink.appendLines;
         result.rowCount = table.RowCount();
+        result.errorCount = sink.errorCount;
 
         if (captureMemory)
         {
-            // Sample inside the LogTable scope; sampling after ~LogTable
-            // would skew the working-set delta.
             result.memory = loglib_test::MeasureRowMemory(table);
-            const std::size_t peakAfter = SamplePeakWorkingSetBytes();
-            result.peakWorkingSetBytes = peakAfter;
-            result.peakWorkingSetDeltaBytes = peakAfter > peakBefore ? peakAfter - peakBefore : 0;
-            result.memoryCaptured = true;
         }
     }
     result.elapsed = std::chrono::steady_clock::now() - start;
@@ -233,115 +284,109 @@ std::shared_ptr<const loglib::LogConfiguration> DetectedConfiguration(const std:
 }
 
 void RegisterStreaming(
-    const std::string &name, const Tier &tier, std::function<StreamingFixture()> makeFixture, StreamingOptions options
-)
-{
-    RegisterLarge<StreamingInput>(
-        name,
-        tier,
-        [makeFixture = std::move(makeFixture), declaredConfiguration = options.declaredConfiguration] {
-            auto input = std::make_unique<StreamingInput>();
-            input->fixture = makeFixture();
-            input->bytes = std::filesystem::file_size(input->fixture.logFile->Path());
-            input->rows = input->fixture.logFile->RecordCount();
-            loglib_test::InitializeTimezoneData();
-            input->configuration = declaredConfiguration ? DetectedConfiguration(input->fixture.logFile->Path())
-                                                         : MakeTimestampConfiguration();
-            return input;
-        },
-        [parseLoopOnly = options.parseLoopOnly](StreamingInput &input, benchmark::State &state, bool first) {
-            const std::filesystem::path logPath = input.fixture.logFile->Path();
-            if (first)
-            {
-                input.probe =
-                    RunStreamingFlow(logPath, input.configuration, input.fixture.parser, /*captureMemory=*/true);
-            }
-            std::size_t rows = input.probe.rowCount;
-            for (const auto _ : state)
-            {
-                const StreamingRunResult run = RunStreamingFlow(logPath, input.configuration, input.fixture.parser);
-                rows = run.rowCount;
-                if (parseLoopOnly)
-                {
-                    state.SetIterationTime(std::chrono::duration<double>(run.elapsed - run.appendTotal).count());
-                }
-            }
-            if (rows != input.rows)
-            {
-                Fail(state, "parsed " + std::to_string(rows) + " rows, expected " + std::to_string(input.rows));
-                return;
-            }
-            const auto iterations = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterations * static_cast<std::int64_t>(input.bytes));
-            state.SetItemsProcessed(iterations * static_cast<std::int64_t>(input.rows));
-
-            constexpr double MIB = 1024.0 * 1024.0;
-            const StreamingRunResult &probe = input.probe;
-            const double appendMs = std::chrono::duration<double, std::milli>(probe.appendTotal).count();
-            state.counters["AppendBatch_ms"] = appendMs;
-            state.counters["row_memory_MiB"] = static_cast<double>(probe.memory.Total()) / MIB;
-            state.counters["row_memory_B_per_row"] = probe.memory.BytesPerRow();
-            state.counters["row_memory_to_file_ratio"] =
-                input.bytes == 0 ? 0.0 : static_cast<double>(probe.memory.Total()) / static_cast<double>(input.bytes);
-            state.counters["peak_ws_delta_MiB"] = static_cast<double>(probe.peakWorkingSetDeltaBytes) / MIB;
-            state.counters["peak_ws_MiB"] = static_cast<double>(probe.peakWorkingSetBytes) / MIB;
-        },
-        LargeOptions{.iterations = options.iterations, .manualTime = options.parseLoopOnly}
-    );
-}
-
-void RegisterLoadFile(
     const std::string &name,
     const Tier &tier,
-    std::function<std::unique_ptr<loglib_test::GeneratedLogFile>()> makeFile,
-    LoadFileOptions options
+    SharedLogFile file,
+    const loglib::FormatSpec &format,
+    StreamingOptions options
 )
 {
-    struct LoadInput
-    {
-        std::unique_ptr<loglib_test::GeneratedLogFile> file;
-        std::optional<loglib::LogConfiguration> configuration;
-        std::size_t bytes = 0;
+    LargeBenchmark<StreamingInput, StreamingRunResult> spec{
+        .input = MakeLazy<StreamingInput>(
+            [file = std::move(file), format, declaredConfiguration = options.declaredConfiguration] {
+                auto input = std::make_unique<StreamingInput>();
+                input->file = file;
+                const loglib_test::GeneratedLogFile &logFile = file->Get();
+                input->path = logFile.Path();
+                input->bytes = std::filesystem::file_size(input->path);
+                input->rows = logFile.RecordCount();
+                loglib_test::InitializeTimezoneData();
+                input->configuration =
+                    declaredConfiguration ? DetectedConfiguration(input->path) : MakeTimestampConfiguration();
+                input->probe = RunStreamingFlow(input->path, input->configuration, format, /*captureMemory=*/true);
+                return input;
+            }
+        ),
+        .run = [format](StreamingInput &input) { return RunStreamingFlow(input.path, input.configuration, format); },
+        .report =
+            [expectedErrors = options.expectedErrors](
+                benchmark::State &state, StreamingInput &input, const StreamingRunResult &run
+            ) {
+                if (run.rowCount != input.rows || run.errorCount != expectedErrors)
+                {
+                    Fail(
+                        state,
+                        "parsed " + std::to_string(run.rowCount) + " rows and " + std::to_string(run.errorCount) +
+                            " errors, expected " + std::to_string(input.rows) + " and " + std::to_string(expectedErrors)
+                    );
+                    return;
+                }
+                SetThroughput(state, input.rows, input.bytes);
+
+                constexpr double MIB = 1024.0 * 1024.0;
+                const StreamingRunResult &probe = input.probe;
+                state.counters["AppendBatch_ms"] = std::chrono::duration<double, std::milli>(probe.appendTotal).count();
+                state.counters["row_memory_MiB"] = static_cast<double>(probe.memory.Total()) / MIB;
+                state.counters["row_memory_B_per_row"] = probe.memory.BytesPerRow();
+                state.counters["row_memory_to_file_ratio"] =
+                    input.bytes == 0 ? 0.0
+                                     : static_cast<double>(probe.memory.Total()) / static_cast<double>(input.bytes);
+            },
+        .iterations = options.iterations,
+        .warmUpRuns = 0,
     };
-    RegisterLarge<LoadInput>(
+    if (options.parseLoopOnly)
+    {
+        spec.seconds = [](const StreamingRunResult &run) {
+            return std::chrono::duration<double>(run.elapsed - run.appendTotal).count();
+        };
+    }
+    RegisterLarge(name, tier, std::move(spec));
+}
+
+void RegisterLoadFile(const std::string &name, const Tier &tier, SharedLogFile file, LoadFileOptions options)
+{
+    RegisterLarge(
         name,
         tier,
-        [makeFile = std::move(makeFile), declaredConfiguration = options.declaredConfiguration] {
-            auto input = std::make_unique<LoadInput>();
-            input->file = makeFile();
-            input->bytes = std::filesystem::file_size(input->file->Path());
-            loglib_test::InitializeTimezoneData();
-            if (declaredConfiguration)
-            {
-                input->configuration = *DetectedConfiguration(input->file->Path());
-            }
-            return input;
-        },
-        [](LoadInput &input, benchmark::State &state, bool) {
-            const std::filesystem::path path = input.file->Path();
-            const auto load = [&] {
-                loglib::LoadOptions loadOptions;
-                loadOptions.configuration = input.configuration;
-                return loglib::LoadFile(path, std::move(loadOptions));
-            };
-            std::size_t rows = 0;
-            std::size_t errors = 0;
-            for (const auto _ : state)
-            {
-                const loglib::LoadResult loaded = load();
-                rows = loaded.table.RowCount();
-                errors = loaded.errors.size();
-            }
-            if (rows != input.file->RecordCount() || errors != 0)
-            {
-                Fail(state, "loaded " + std::to_string(rows) + " rows and " + std::to_string(errors) + " errors");
-                return;
-            }
-            const auto iterationCount = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterationCount * static_cast<std::int64_t>(input.bytes));
-            state.SetItemsProcessed(iterationCount * static_cast<std::int64_t>(rows));
-        },
-        LargeOptions{.iterations = options.iterations}
+        LargeBenchmark<LoadInput, LoadCounts>{
+            .input =
+                MakeLazy<LoadInput>([file = std::move(file), declaredConfiguration = options.declaredConfiguration] {
+                    auto input = std::make_unique<LoadInput>();
+                    input->file = file;
+                    const std::filesystem::path path = file->Get().Path();
+                    input->bytes = std::filesystem::file_size(path);
+                    loglib_test::InitializeTimezoneData();
+                    if (declaredConfiguration)
+                    {
+                        input->configuration = *DetectedConfiguration(path);
+                    }
+                    return input;
+                }),
+            // The table is destroyed before the run returns, so its destruction is part of the time.
+            .run =
+                [](LoadInput &input) {
+                    loglib::LoadOptions loadOptions;
+                    loadOptions.configuration = input.configuration;
+                    const loglib::LoadResult loaded =
+                        loglib::LoadFile(input.file->Get().Path(), std::move(loadOptions));
+                    return LoadCounts{.rows = loaded.table.RowCount(), .errors = loaded.errors.size()};
+                },
+            .report =
+                [](benchmark::State &state, LoadInput &input, const LoadCounts &counts) {
+                    if (counts.rows != input.file->Get().RecordCount() || counts.errors != 0)
+                    {
+                        Fail(
+                            state,
+                            "loaded " + std::to_string(counts.rows) + " rows and " + std::to_string(counts.errors) +
+                                " errors"
+                        );
+                        return;
+                    }
+                    SetThroughput(state, counts.rows, input.bytes);
+                },
+            .iterations = options.iterations,
+        }
     );
 }
 

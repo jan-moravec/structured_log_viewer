@@ -1,6 +1,6 @@
-// Stream-Mode end-to-end latency benchmark.
+// Latency benchmarks: write-to-row latency in Stream Mode, and how fast a parse stops when asked to.
 //
-// Measures the wall-clock delta between a producer's write()+fflush() and the corresponding row landing in
+// The first measures the wall-clock delta between a producer's write()+fflush() and the corresponding row landing in
 // OnBatch, on the parser-side path (no Qt event loop). The median latency of a run is the figure; the 95th
 // percentile and the maximum are reported as counters.
 
@@ -8,8 +8,10 @@
 #include "benchmark_registry.hpp"
 #include <loglib_test/fixture_params.hpp>
 #include <loglib_test/format_specs.hpp>
+#include <loglib_test/sources.hpp>
 #include <test_common/temp_dir.hpp>
 
+#include <loglib/core/file_line_source.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stop_token.hpp>
@@ -32,7 +34,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
-#include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -40,6 +42,7 @@
 
 using namespace loglib_test;
 
+using loglib::FileLineSource;
 using loglib::KeyIndex;
 using loglib::ParserOptions;
 using loglib::ParseSink;
@@ -54,38 +57,6 @@ namespace bench
 
 namespace
 {
-
-class TempDir
-{
-public:
-    TempDir()
-    {
-        auto base = std::filesystem::temp_directory_path();
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        const uint64_t suffix = gen();
-        mPath = base / ("loglib_stream_latency_" + std::to_string(suffix));
-        std::filesystem::create_directories(mPath);
-    }
-    // MSVC may model throwing paths through STL remove_all; teardown
-    // ignores errors via error_code.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
-    ~TempDir() noexcept
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(mPath, ec);
-    }
-    TempDir(const TempDir &) = delete;
-    TempDir &operator=(const TempDir &) = delete;
-
-    [[nodiscard]] std::filesystem::path File(const std::string &name) const
-    {
-        return mPath / name;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
 
 /**
  * Sink that timestamps every line as it arrives, paired with a side-channel
@@ -178,32 +149,29 @@ void RunProducer(
     producerDone.store(true, std::memory_order_release);
 }
 
-double Percentile(std::vector<double> sorted, double pct)
+double Percentile(const std::vector<double> &sorted, double pct)
 {
     if (sorted.empty())
     {
         return 0.0;
     }
-    std::ranges::sort(sorted);
     const auto idx = static_cast<size_t>(std::lround((pct / 100.0) * static_cast<double>(sorted.size() - 1)));
     return sorted[std::min(idx, sorted.size() - 1)];
 }
 
 /**
  * One run: the producer writes LINE_COUNT lines at a steady rate well below saturation while the parser drains in real
- * time. Returns the per-line write-to-row deltas in milliseconds, empty when the run failed. The full GUI latency is
- * verified separately by the offscreen Qt smoke test in test/app/src/main_window_test.cpp.
+ * time. Returns the per-line write-to-row deltas in milliseconds, empty when the run failed.
  *
  * 100 lines at 10 ms give the worker plenty of poll-tick cycles to coalesce several lines per batch, so the
  * measurement stresses the coalesce window and not only the syscall round-trip, and a run takes about a second.
  */
-std::vector<double> RunLatencyOnce()
+std::vector<double> RunLatencyOnce(const std::filesystem::path &directory)
 {
     constexpr int LINE_COUNT = 100;
     constexpr auto INTER_LINE_DELAY = 10ms;
 
-    const TempDir dir;
-    const auto path = dir.File("latency.log");
+    const auto path = directory / "latency.log";
     {
         const std::ofstream out(path, std::ios::binary | std::ios::trunc);
         if (!out.is_open())
@@ -317,48 +285,118 @@ std::vector<double> RunLatencyOnce()
     return latenciesMs;
 }
 
-struct NoInput
+/** What one run measured, in milliseconds. */
+struct Latencies
 {
+    double median = 0.0;
+    double p95 = 0.0;
+    double max = 0.0;
+    std::size_t count = 0;
 };
+
+/** Asks for a stop after the first batch and records when the parse reports it was cancelled. */
+struct LatencySink : ParseSink
+{
+    KeyIndex keys;
+    loglib::StopSource stop;
+    std::chrono::steady_clock::time_point requestedAt;
+    std::chrono::steady_clock::time_point finishedAt;
+    bool cancelled = false;
+    std::size_t batches = 0;
+
+    KeyIndex &Keys() override
+    {
+        return keys;
+    }
+    void OnBatch(RowBatch /*batch*/) override
+    {
+        ++batches;
+        if (batches == 1 && !stop.StopRequested())
+        {
+            requestedAt = std::chrono::steady_clock::now();
+            stop.RequestStop();
+        }
+    }
+    void OnFinished(bool wasCancelled) override
+    {
+        finishedAt = std::chrono::steady_clock::now();
+        cancelled = wasCancelled;
+    }
+};
+
+/**
+ * Asks for a stop after the first batch arrives and times the gap between RequestStop() and
+ * OnFinished(cancelled=true), which validates the ntokens * batchSizeBytes upper bound on latency. The gap is the
+ * iteration time; a repetition is 20 cancelled parses. The gap itself does not depend on the content of the file.
+ */
+void RegisterCancellationBenchmark()
+{
+    RegisterLarge(
+        "Cancellation latency over 20 runs (us)",
+        FULL_TIER,
+        LargeBenchmark<GeneratedLogFile, double>{
+            .input = LargeLogFile(LogFileFormat::Json, FULL_TIER.rows),
+            .run =
+                [](GeneratedLogFile &file) {
+                    FileLineSource source(file.Path());
+                    LatencySink sink;
+                    ParserOptions opts;
+                    opts.stopToken = sink.stop.GetToken();
+                    loglib::ParseFile(source, JsonSpec(), sink, opts);
+                    if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
+                    {
+                        throw std::runtime_error("the parse was not cancelled");
+                    }
+                    return std::chrono::duration<double>(sink.finishedAt - sink.requestedAt).count();
+                },
+            .report = [](benchmark::State & /*state*/, GeneratedLogFile & /*file*/, const double & /*gap*/) {},
+            .seconds = [](const double &gap) { return gap; },
+            .iterations = 20,
+            // The first runs of a process are slower than the steady state; the warm-up is one untimed repetition.
+            .warmUpRuns = 20,
+            .unit = benchmark::kMicrosecond,
+        }
+    );
+}
 
 } // namespace
 
-void RegisterStreamBenchmarks()
+void RegisterLatencyBenchmarks()
 {
     // The iteration time is the median write-to-row latency of one run. The figures are reported and compared between
     // runs, never limited.
-    RegisterLarge<NoInput>(
+    RegisterLarge(
         "Stream Mode write-to-row latency",
         FULL_TIER,
-        [] { return std::make_unique<NoInput>(); },
-        [](NoInput & /*input*/, benchmark::State &state, bool first) {
-            if (first)
-            {
-                RunLatencyOnce();
-            }
-            double p95 = 0.0;
-            double maxLatency = 0.0;
-            std::size_t measured = 0;
-            for (const auto _ : state)
-            {
-                std::vector<double> latenciesMs = RunLatencyOnce();
-                if (latenciesMs.empty())
-                {
-                    Fail(state, "no line was measured");
-                    return;
-                }
-                std::ranges::sort(latenciesMs);
-                measured = latenciesMs.size();
-                p95 = Percentile(latenciesMs, 95.0);
-                maxLatency = latenciesMs.back();
-                state.SetIterationTime(Percentile(latenciesMs, 50.0) / 1000.0);
-            }
-            state.counters["lines_measured"] = static_cast<double>(measured);
-            state.counters["p95_ms"] = p95;
-            state.counters["max_ms"] = maxLatency;
-        },
-        LargeOptions{.manualTime = true}
+        LargeBenchmark<test_common::TempDir, Latencies>{
+            .input =
+                MakeLazy<test_common::TempDir>([] { return std::make_unique<test_common::TempDir>("stream_latency"); }),
+            .run =
+                [](test_common::TempDir &directory) {
+                    std::vector<double> latenciesMs = RunLatencyOnce(directory.Path());
+                    if (latenciesMs.empty())
+                    {
+                        throw std::runtime_error("no line was measured");
+                    }
+                    std::ranges::sort(latenciesMs);
+                    return Latencies{
+                        .median = Percentile(latenciesMs, 50.0),
+                        .p95 = Percentile(latenciesMs, 95.0),
+                        .max = latenciesMs.back(),
+                        .count = latenciesMs.size(),
+                    };
+                },
+            .report =
+                [](benchmark::State &state, test_common::TempDir & /*directory*/, const Latencies &latencies) {
+                    state.counters["lines_measured"] = static_cast<double>(latencies.count);
+                    state.counters["p95_ms"] = latencies.p95;
+                    state.counters["max_ms"] = latencies.max;
+                },
+            .seconds = [](const Latencies &latencies) { return latencies.median / 1000.0; },
+        }
     );
+
+    RegisterCancellationBenchmark();
 }
 
 } // namespace bench

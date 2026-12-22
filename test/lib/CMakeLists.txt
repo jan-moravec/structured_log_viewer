@@ -194,41 +194,30 @@ add_executable(
     "bench/benchmark_csv.cpp"
     "bench/benchmark_decompression.cpp"
     "bench/benchmark_export.cpp"
+    "bench/benchmark_filter.cpp"
     "bench/benchmark_json.cpp"
+    "bench/benchmark_latency.cpp"
     "bench/benchmark_live_sources.cpp"
     "bench/benchmark_logfmt.cpp"
+    "bench/benchmark_lookup.cpp"
     "bench/benchmark_main.cpp"
     "bench/benchmark_memory.cpp"
     "bench/benchmark_regex.cpp"
-    "bench/benchmark_row_filter.cpp"
     "bench/benchmark_session_bundle.cpp"
-    "bench/benchmark_stream.cpp"
+    "bench/benchmark_sort.cpp"
     "bench/benchmark_table.cpp"
     "bench/benchmark_time_conversion.cpp"
     "bench/benchmark_time_histogram.cpp"
     "bench/benchmark_timestamp.cpp"
+    "bench/table_inputs.cpp"
 )
 
-# The benchmarks use Google Benchmark, the helper library and the compression codecs that build their fixtures. They
-# link neither Catch2 nor the generator CLI.
+# The benchmarks use Google Benchmark, the helper library and test_compression, which builds their compressed fixtures.
+# LibLZMA and zstd are also used directly. They link neither Catch2 nor the generator CLI.
 target_link_libraries(
     loglib_benchmarks
-    PRIVATE
-        loglib_test_support
-        benchmark::benchmark
-        project_warnings
-        ZLIB::ZLIB
-        BZip2::BZip2
-        LibLZMA::LibLZMA
-        zstd::libzstd
+    PRIVATE loglib_test_support test_compression benchmark::benchmark project_warnings LibLZMA::LibLZMA zstd::libzstd
 )
-
-# `benchmark_common.cpp` calls `GetProcessMemoryInfo` to report peak working set; on Windows that lives in
-# `psapi.lib` (Windows 7+ also re-exports it from `kernel32.dll`, but linking the import library is the portable
-# form across SDK versions).
-if(WIN32)
-    target_link_libraries(loglib_benchmarks PRIVATE Psapi)
-endif()
 
 # On Windows the TBB runtime DLL must sit next to each executable for both
 # `catch_discover_tests` (which runs `<exe> --list-test-names-only` at build

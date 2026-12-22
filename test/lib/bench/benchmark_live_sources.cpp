@@ -42,6 +42,7 @@
 #include <functional>
 #include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -89,6 +90,7 @@ struct Payload
 
 std::unique_ptr<Payload> MakePayload(std::size_t rows, std::size_t chunkBytes)
 {
+    InitializeTimezoneData();
     auto payload = std::make_unique<Payload>();
     payload->rows = rows;
     const test_common::LogFormat format = test_common::Logfmt();
@@ -280,41 +282,27 @@ double RunOnce(const Payload &payload, Transport transport)
     return complete ? std::chrono::duration<double>(end - start).count() : -1.0;
 }
 
-struct LiveInput
-{
-    std::shared_ptr<LazyInput<Payload>> payload;
-};
-
 void RegisterLiveSource(const char *label, Transport transport, const std::shared_ptr<LazyInput<Payload>> &payload)
 {
-    RegisterLarge<LiveInput>(
+    RegisterLarge(
         std::string(label) + " throughput, " + CountText(LIVE_ROWS) + " logfmt lines into a LogTable",
         FULL_TIER,
-        [payload] {
-            InitializeTimezoneData();
-            return std::make_unique<LiveInput>(LiveInput{.payload = payload});
-        },
-        [transport](LiveInput &input, benchmark::State &state, bool first) {
-            const Payload &data = input.payload->Get();
-            if (first)
-            {
-                RunOnce(data, transport);
-            }
-            for (const auto _ : state)
-            {
-                const double seconds = RunOnce(data, transport);
-                if (seconds < 0.0)
-                {
-                    Fail(state, "the table did not receive every row");
-                    return;
-                }
-                state.SetIterationTime(seconds);
-            }
-            const auto iterations = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterations * static_cast<std::int64_t>(data.bytes));
-            state.SetItemsProcessed(iterations * static_cast<std::int64_t>(data.rows));
-        },
-        LargeOptions{.manualTime = true}
+        LargeBenchmark<Payload, double>{
+            .input = payload,
+            .run =
+                [transport](Payload &data) {
+                    const double seconds = RunOnce(data, transport);
+                    if (seconds < 0.0)
+                    {
+                        throw std::runtime_error("the table did not receive every row");
+                    }
+                    return seconds;
+                },
+            .report = [](benchmark::State &state,
+                         Payload &data,
+                         const double & /*seconds*/) { SetThroughput(state, data.rows, data.bytes); },
+            .seconds = [](const double &seconds) { return seconds; },
+        }
     );
 }
 

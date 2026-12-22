@@ -8,6 +8,7 @@
 #include <loglib_test/tables.hpp>
 #include <loglib_test/time_zones.hpp>
 #include <test_common/log_format.hpp>
+#include <test_common/log_generator.hpp>
 #include <test_common/log_record.hpp>
 #include <test_common/temp_dir.hpp>
 
@@ -1795,4 +1796,28 @@ TEST_CASE("JSON integers past 64 bits keep their text", "[json_parser][malformed
     const auto text = AsStringView(value);
     REQUIRE(text.has_value());
     CHECK(*text == "123456789012345678901234567890");
+}
+
+TEST_CASE("A clean JSON file keeps its strings as slices of the file", "[json_parser]")
+{
+    const GeneratedLogFile file(
+        "slices.jsonl", test_common::GenerateRandomLogRecords(1'000, /*seed=*/42), test_common::JsonLines()
+    );
+    const ParseResult result = ParsePath(JsonSpec(), file.Path());
+    REQUIRE(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == file.RecordCount());
+
+    std::size_t slices = 0;
+    std::size_t owned = 0;
+    for (const LogLine &line : result.data.Lines())
+    {
+        for (const CompactLogValue &value : line.CompactValues())
+        {
+            slices += value.tag == CompactTag::Slice ? 1U : 0U;
+            owned += value.tag == CompactTag::OwnedString ? 1U : 0U;
+        }
+    }
+    INFO("slices " << slices << ", owned strings " << owned);
+    REQUIRE(slices > 0);
+    CHECK(slices * 100 >= (slices + owned) * 99);
 }

@@ -39,24 +39,27 @@ int main(int argc, char **argv)
         benchmark::SetBenchmarkFilter("-.*[(]smoke[)]");
     }
 
-    bench::RegisterCsvBenchmarks();
-    bench::RegisterDecompressionBenchmarks();
-    bench::RegisterExportBenchmarks();
-    bench::RegisterTimeHistogramBenchmarks();
-    bench::RegisterJsonBenchmarks();
-    bench::RegisterRowFilterBenchmarks();
-    bench::RegisterLogfmtBenchmarks();
-    bench::RegisterMemoryBenchmarks();
-    bench::RegisterLiveSourceBenchmarks();
-    bench::RegisterRegexBenchmarks();
-    bench::RegisterSessionBundleBenchmarks();
-    bench::RegisterStreamBenchmarks();
-    bench::RegisterTableBenchmarks();
-    bench::RegisterTimeConversionBenchmarks();
-    bench::RegisterTimestampBenchmarks();
-
     try
     {
+        // Registering can fail too: it looks up the built-in regex templates.
+        bench::RegisterCsvBenchmarks();
+        bench::RegisterDecompressionBenchmarks();
+        bench::RegisterExportBenchmarks();
+        bench::RegisterFilterBenchmarks();
+        bench::RegisterJsonBenchmarks();
+        bench::RegisterLatencyBenchmarks();
+        bench::RegisterLiveSourceBenchmarks();
+        bench::RegisterLogfmtBenchmarks();
+        bench::RegisterLookupBenchmarks();
+        bench::RegisterMemoryBenchmarks();
+        bench::RegisterRegexBenchmarks();
+        bench::RegisterSessionBundleBenchmarks();
+        bench::RegisterSortBenchmarks();
+        bench::RegisterTableBenchmarks();
+        bench::RegisterTimeConversionBenchmarks();
+        bench::RegisterTimeHistogramBenchmarks();
+        bench::RegisterTimestampBenchmarks();
+
         benchmark::RunSpecifiedBenchmarks();
     }
     catch (const std::exception &e)

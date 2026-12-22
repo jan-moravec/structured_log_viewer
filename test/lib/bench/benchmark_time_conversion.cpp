@@ -1,8 +1,8 @@
 // Benchmarks of loading a file whose time column is detected by its name, with no configuration. They measure who
 // converts the time text and what it costs: the table sink that reports detected columns back to the parser, a sink
 // that does not (the desktop application), and a table that has its time columns before the parse starts. The same file
-// goes through each path, so the differences are the cost of the conversion. Further files change the format, the text
-// of the time, the values of the time key and the number of time keys. Every result is checked outside the timed part.
+// goes through each path, so the differences are the cost of the conversion. A further file has two time keys. Every
+// result is checked outside the timed part.
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
@@ -16,19 +16,16 @@
 #include <loglib/parse/parse.hpp>
 
 #include <test_common/log_format.hpp>
-#include <test_common/log_generator.hpp>
 
 #include <benchmark/benchmark.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
+#include <map>
 #include <memory>
-#include <random>
-#include <stdexcept>
 #include <string>
-#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -42,162 +39,63 @@ namespace
 {
 
 /** What the time keys of the generated file hold. */
-enum class Shape
+enum class Shape : std::uint8_t
 {
-    JsonOffset,
-    JsonNaive,
-    JsonInteger,
-    JsonTwoKeys,
-    LogfmtOffset,
+    OneKey,
+    TwoKeys,
 };
-
-[[nodiscard]] std::string_view ShapeName(Shape shape)
-{
-    switch (shape)
-    {
-    case Shape::JsonOffset:
-        return "json_offset";
-    case Shape::JsonNaive:
-        return "json_naive";
-    case Shape::JsonInteger:
-        return "json_integer";
-    case Shape::JsonTwoKeys:
-        return "json_two_keys";
-    case Shape::LogfmtOffset:
-        return "logfmt_offset";
-    }
-    return "unknown";
-}
 
 [[nodiscard]] std::vector<std::string> TimeKeysOf(Shape shape)
 {
-    switch (shape)
+    if (shape == Shape::TwoKeys)
     {
-    case Shape::JsonOffset:
-    case Shape::JsonNaive:
-        return {"timestamp"};
-    case Shape::JsonInteger:
-        return {"time"};
-    case Shape::JsonTwoKeys:
         return {"timestamp", "created_at"};
-    case Shape::LogfmtOffset:
-        return {"ts"};
     }
-    return {};
+    return {"timestamp"};
 }
 
-/** A generated log file that removes itself. */
-class GeneratedFile
-{
-public:
-    GeneratedFile(Shape shape, std::size_t rows)
-        : mRows(rows), mPath("bench_time_" + std::string(ShapeName(shape)) + "_" + std::to_string(rows) + ".log")
-    {
-        const test_common::LogFormat format =
-            shape == Shape::LogfmtOffset ? test_common::Logfmt() : test_common::JsonLines();
-        {
-            std::ofstream file(mPath, std::ios::binary);
-            // The fixture is pinned, so every run measures the same bytes.
-            // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
-            std::mt19937 rng(LARGE_FIXTURE_SEED);
-            for (std::size_t i = 0; i < rows; ++i)
-            {
-                test_common::LogRecord record =
-                    test_common::GenerateRandomLogRecord(rng, i, DeterministicBenchmarkTimestamps());
-                // The generator writes the time as text without an offset, under the key timestamp.
-                const std::string text = record["timestamp"].get_string();
-                record.get_object().erase("timestamp");
-                switch (shape)
-                {
-                case Shape::JsonOffset:
-                    record["timestamp"] = text + "+02:00";
-                    break;
-                case Shape::JsonNaive:
-                    record["timestamp"] = text;
-                    break;
-                case Shape::JsonInteger:
-                    record["time"] = static_cast<std::int64_t>(i);
-                    break;
-                case Shape::JsonTwoKeys:
-                    record["timestamp"] = text + "+02:00";
-                    record["created_at"] = text + "-05:30";
-                    break;
-                case Shape::LogfmtOffset:
-                    record["ts"] = text + "+02:00";
-                    break;
-                }
-                file << format.writeLine(record) << '\n';
-            }
-            if (!file.good())
-            {
-                throw std::runtime_error("Failed to write " + mPath);
-            }
-        }
-        mBytes = static_cast<std::size_t>(std::filesystem::file_size(mPath));
-    }
-
-    GeneratedFile(const GeneratedFile &) = delete;
-    GeneratedFile &operator=(const GeneratedFile &) = delete;
-
-    ~GeneratedFile() noexcept
-    {
-        std::error_code ec;
-        std::filesystem::remove(mPath, ec);
-    }
-
-    [[nodiscard]] const std::string &Path() const
-    {
-        return mPath;
-    }
-
-    [[nodiscard]] std::size_t Rows() const
-    {
-        return mRows;
-    }
-
-    [[nodiscard]] std::size_t Bytes() const
-    {
-        return mBytes;
-    }
-
-private:
-    std::size_t mRows;
-    std::string mPath;
-    std::size_t mBytes = 0;
-};
-
 /**
- * The file of the benchmark that runs. The benchmarks that read one file are registered one after another, so keeping
- * the last file built means each file is generated once.
+ * JSON lines with an offset appended to the time of each record, and with a second time key when the shape has one. The
+ * generator writes the time as text without an offset, under the key timestamp.
  */
-[[nodiscard]] std::shared_ptr<GeneratedFile> FileFor(Shape shape, std::size_t rows)
+test_common::LogFormat ShapedFormat(Shape shape)
 {
-    static std::shared_ptr<GeneratedFile> current;
-    static Shape currentShape = Shape::JsonOffset;
-    static std::size_t currentRows = 0;
-    if (!current || currentShape != shape || currentRows != rows)
-    {
-        current.reset();
-        current = std::make_shared<GeneratedFile>(shape, rows);
-        currentShape = shape;
-        currentRows = rows;
-    }
-    return current;
+    const test_common::LogFormat base = test_common::JsonLines();
+    return test_common::LogFormat{
+        .suggestedExtension = ".log",
+        .writeHeader = base.writeHeader,
+        .writeLine = [base, shape](const test_common::LogRecord &original) {
+            test_common::LogRecord record = original;
+            const std::string text = record["timestamp"].get_string();
+            record.get_object().erase("timestamp");
+            record["timestamp"] = text + "+02:00";
+            if (shape == Shape::TwoKeys)
+            {
+                record["created_at"] = text + "-05:30";
+            }
+            return base.writeLine(record);
+        },
+    };
 }
 
-struct TimeInput
-{
-    std::shared_ptr<GeneratedFile> file;
-    PathLoad last;
-};
-
-/**
- * Checks the table of the last load: the row count, the time columns, and what each row holds in them. A key whose
- * values are integers must keep them as numbers.
- */
-[[nodiscard]] std::string CheckLoad(
-    const PathLoad &load, std::size_t rows, const std::vector<std::string> &keys, bool numbers
+/** The file of a shape and a size. Equal arguments give one file, so it is generated once. */
+[[nodiscard]] SharedLogFile FileFor(
+    std::map<std::pair<Shape, std::size_t>, SharedLogFile> &files, Shape shape, std::size_t rows
 )
+{
+    SharedLogFile &file = files[{shape, rows}];
+    if (!file)
+    {
+        file = MakeLazy<GeneratedLogFile>([shape, rows] {
+            InitializeTimezoneData();
+            return MakeLogFile(rows, ShapedFormat(shape));
+        });
+    }
+    return file;
+}
+
+/** Checks the table of the last load: the row count, the time columns, and that each row holds a time in them. */
+[[nodiscard]] std::string CheckLoad(const PathLoad &load, std::size_t rows, const std::vector<std::string> &keys)
 {
     if (!load.table || load.table->RowCount() != rows)
     {
@@ -223,19 +121,15 @@ struct TimeInput
         {
             return "no column " + key;
         }
-        if (!numbers && table.Layout().Columns()[found].type != ColumnType::Time)
+        if (table.Layout().Columns()[found].type != ColumnType::Time)
         {
             return "column " + key + " is not a Time column";
         }
         for (std::size_t row = 0; row < rows; ++row)
         {
-            const LogValue value = table.ValueAt(row, found);
-            const bool isTime = std::holds_alternative<TimeStamp>(value);
-            const bool isNumber = std::holds_alternative<std::int64_t>(value) ||
-                                  std::holds_alternative<std::uint64_t>(value) || std::holds_alternative<double>(value);
-            if (numbers ? !isNumber : !isTime)
+            if (!std::holds_alternative<TimeStamp>(table.ValueAt(row, found)))
             {
-                return "row " + std::to_string(row) + " of " + key + " holds the wrong kind of value";
+                return "row " + std::to_string(row) + " of " + key + " does not hold a time";
             }
         }
     }
@@ -257,60 +151,43 @@ struct Variant
     }
 };
 
-void RegisterVariant(const Variant &variant)
+void RegisterVariant(const Variant &variant, std::map<std::pair<Shape, std::size_t>, SharedLogFile> &files)
 {
-    const bool logfmt = variant.shape == Shape::LogfmtOffset;
-    RegisterLarge<TimeInput>(
+    RegisterLarge(
         variant.name,
         variant.tier,
-        [variant] {
-            auto input = std::make_unique<TimeInput>();
-            input->file = FileFor(variant.shape, variant.tier.rows);
-            InitializeTimezoneData();
-            return input;
-        },
-        [variant, logfmt](TimeInput &input, benchmark::State &state, bool first) {
-            const std::vector<std::string> keys = TimeKeysOf(variant.shape);
-            const loglib::FormatSpec json = JsonSpec();
-            const loglib::FormatSpec logfmtFormat = LogfmtSpec();
-            const loglib::FormatSpec &format = logfmt ? logfmtFormat : json;
-            const auto load = [&] {
-                return LoadFileViaPath(
-                    variant.path,
-                    format,
-                    std::make_unique<FileLineSource>(input.file->Path()),
-                    variant.threads,
-                    /*batchBytes=*/0,
-                    keys
-                );
-            };
-            if (first)
-            {
-                static_cast<void>(load());
-            }
-            for (const auto _ : state)
-            {
-                input.last = load();
-            }
-            const std::string problem =
-                CheckLoad(input.last, input.file->Rows(), keys, variant.shape == Shape::JsonInteger);
-            input.last = {};
-            if (!problem.empty())
-            {
-                Fail(state, problem);
-                return;
-            }
-            const auto iterations = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterations * static_cast<std::int64_t>(input.file->Bytes()));
-            state.SetItemsProcessed(iterations * static_cast<std::int64_t>(input.file->Rows()));
-        },
-        LargeOptions{.iterations = variant.Iterations()}
+        LargeBenchmark<GeneratedLogFile, PathLoad>{
+            .input = FileFor(files, variant.shape, variant.tier.rows),
+            // The run returns the table, so the next run destroys it inside the timed part.
+            .run =
+                [variant, keys = TimeKeysOf(variant.shape), format = JsonSpec()](GeneratedLogFile &file) {
+                    return LoadFileViaPath(
+                        variant.path,
+                        format,
+                        std::make_unique<FileLineSource>(file.Path()),
+                        variant.threads,
+                        /*batchBytes=*/0,
+                        keys
+                    );
+                },
+            .report =
+                [shape = variant.shape](benchmark::State &state, GeneratedLogFile &file, const PathLoad &load) {
+                    const std::string problem = CheckLoad(load, file.RecordCount(), TimeKeysOf(shape));
+                    if (!problem.empty())
+                    {
+                        Fail(state, problem);
+                        return;
+                    }
+                    SetThroughput(state, file.RecordCount(), std::filesystem::file_size(file.Path()));
+                },
+            .iterations = variant.Iterations(),
+        }
     );
 }
 
-[[nodiscard]] std::string Title(const std::string &format, const std::string &what, const std::string &path)
+[[nodiscard]] std::string Title(const std::string &what, const std::string &path)
 {
-    return "Time conversion: " + format + " " + CountText(FULL_TIER.rows) + ", " + what + path;
+    return "Time conversion: JSON " + CountText(FULL_TIER.rows) + ", " + what + path;
 }
 
 } // namespace
@@ -321,78 +198,37 @@ void RegisterTimeConversionBenchmarks()
     constexpr const char *NO_FEEDBACK = "sink without feedback, no configuration";
     constexpr const char *UP_FRONT = "columns given up front";
 
+    std::map<std::pair<Shape, std::size_t>, SharedLogFile> files;
+
     // Smoke: the table sink path at the smoke size.
     RegisterVariant(
         Variant{
             .name = "Time conversion: JSON " + CountText(SMOKE_TIER.rows) + ", " + TABLE_SINK,
-            .shape = Shape::JsonOffset,
+            .shape = Shape::OneKey,
             .path = TimePath::TableSink,
             .tier = SMOKE_TIER,
-        }
+        },
+        files
     );
 
-    // The three paths over the same JSON file, then the same at one and eight threads.
+    // The three paths over the same JSON file, then the table sink on one thread and on a file with two time keys.
+    RegisterVariant(Variant{.name = Title("", TABLE_SINK), .shape = Shape::OneKey, .path = TimePath::TableSink}, files);
     RegisterVariant(
-        Variant{.name = Title("JSON", "", TABLE_SINK), .shape = Shape::JsonOffset, .path = TimePath::TableSink}
+        Variant{.name = Title("", NO_FEEDBACK), .shape = Shape::OneKey, .path = TimePath::NoFeedback}, files
     );
-    RegisterVariant(
-        Variant{.name = Title("JSON", "", NO_FEEDBACK), .shape = Shape::JsonOffset, .path = TimePath::NoFeedback}
-    );
-    RegisterVariant(
-        Variant{.name = Title("JSON", "", UP_FRONT), .shape = Shape::JsonOffset, .path = TimePath::UpFront}
-    );
-    for (const unsigned threads : {1U, 8U})
-    {
-        const std::string suffix = ", " + std::to_string(threads) + (threads == 1 ? " thread" : " threads");
-        RegisterVariant(
-            Variant{
-                .name = Title("JSON", "", TABLE_SINK) + suffix,
-                .shape = Shape::JsonOffset,
-                .path = TimePath::TableSink,
-                .threads = threads,
-            }
-        );
-        RegisterVariant(
-            Variant{
-                .name = Title("JSON", "", NO_FEEDBACK) + suffix,
-                .shape = Shape::JsonOffset,
-                .path = TimePath::NoFeedback,
-                .threads = threads,
-            }
-        );
-        RegisterVariant(
-            Variant{
-                .name = Title("JSON", "", UP_FRONT) + suffix,
-                .shape = Shape::JsonOffset,
-                .path = TimePath::UpFront,
-                .threads = threads,
-            }
-        );
-    }
-
-    RegisterVariant(
-        Variant{.name = Title("logfmt", "", TABLE_SINK), .shape = Shape::LogfmtOffset, .path = TimePath::TableSink}
-    );
+    RegisterVariant(Variant{.name = Title("", UP_FRONT), .shape = Shape::OneKey, .path = TimePath::UpFront}, files);
     RegisterVariant(
         Variant{
-            .name = Title("JSON", "naive time text, ", TABLE_SINK),
-            .shape = Shape::JsonNaive,
+            .name = Title("", TABLE_SINK) + ", 1 thread",
+            .shape = Shape::OneKey,
             .path = TimePath::TableSink,
-        }
+            .threads = 1,
+        },
+        files
     );
     RegisterVariant(
-        Variant{
-            .name = Title("JSON", "integer time values, ", TABLE_SINK),
-            .shape = Shape::JsonInteger,
-            .path = TimePath::TableSink,
-        }
-    );
-    RegisterVariant(
-        Variant{
-            .name = Title("JSON", "two time keys, ", TABLE_SINK),
-            .shape = Shape::JsonTwoKeys,
-            .path = TimePath::TableSink,
-        }
+        Variant{.name = Title("two time keys, ", TABLE_SINK), .shape = Shape::TwoKeys, .path = TimePath::TableSink},
+        files
     );
 }
 

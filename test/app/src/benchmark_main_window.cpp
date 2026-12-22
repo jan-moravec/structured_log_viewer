@@ -335,11 +335,10 @@ private slots:
         // `LevelAt` per side --
         // an extra `Keys().Find` + `unordered_map::find` per compare
         // on top of the enum sibling's array-indexed rank read. The
-        // lib sibling in `benchmark_row_filter.cpp` (multi-sample
-        // `low` over 10 runs) measures ~1916 ms low / ~2201 ms high
-        // on this runner and asserts at 2000 ms; this single-sample
-        // app gate adds ~50% headroom on top of the lib `high` to
-        // absorb single-sample CI noise on the wider fixture.
+        // lib sibling is "CompareRows level sort" in
+        // benchmark_sort.cpp, which has no time limit. This check
+        // takes a single sample, so its ceiling leaves headroom for
+        // CI noise.
         BenchLibOnlySort(
             chain,
             levelCol,
