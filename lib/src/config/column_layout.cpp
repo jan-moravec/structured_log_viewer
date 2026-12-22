@@ -55,12 +55,6 @@ void ColumnLayout::SetColumns(std::vector<Column> columns)
     SanitizePrintFormats();
 }
 
-void ColumnLayout::Reset()
-{
-    mColumns.clear();
-    mCacheStale = true;
-}
-
 std::vector<std::string> ColumnLayout::TakeWarnings()
 {
     return std::exchange(mWarnings, {});

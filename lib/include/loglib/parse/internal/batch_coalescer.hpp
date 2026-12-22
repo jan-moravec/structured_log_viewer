@@ -77,11 +77,6 @@ public:
      */
     void AddConvertedTimeKeys(std::span<const KeyId> ids);
 
-    [[nodiscard]] bool IsPrimed() const noexcept
-    {
-        return mPrimed;
-    }
-
     /**
      * @brief Announces keys in the pending batch, in the order given. A key that an earlier call announced is skipped.
      * The ids must belong to the key index of the sink.

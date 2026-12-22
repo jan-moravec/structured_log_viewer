@@ -67,8 +67,6 @@ public:
      */
     bool Compile(std::string_view pattern, ValidationError &errorOut)
     {
-        mPatternString.assign(pattern);
-
         int errcode = 0;
         PCRE2_SIZE erroffset = 0;
         mCode = internal::CompilePcre2(pattern, /*options*/ 0, errcode, erroffset);
@@ -141,11 +139,6 @@ public:
     [[nodiscard]] const PatternSchema &Schema() const noexcept
     {
         return mSchema;
-    }
-
-    [[nodiscard]] const std::string &PatternString() const noexcept
-    {
-        return mPatternString;
     }
 
     [[nodiscard]] bool JitCompiled() const noexcept
@@ -239,7 +232,6 @@ private:
     Pcre2CodePtr mCode;
     Pcre2MatchContextPtr mContext;
     PatternSchema mSchema;
-    std::string mPatternString;
     bool mJitCompiled = false;
     bool mUtf = false;
 };

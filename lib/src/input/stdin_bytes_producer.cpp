@@ -477,11 +477,6 @@ private:
 
 } // namespace internal
 
-StdinBytesProducer::StdinBytesProducer()
-    : StdinBytesProducer(Options{})
-{
-}
-
 StdinBytesProducer::StdinBytesProducer(Options options)
     : mImpl(std::make_unique<internal::StdinBytesProducerImpl>(DuplicateStdin(), std::move(options)))
 {
