@@ -30,6 +30,8 @@
 #endif
 
 using namespace loglib;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::MessageMatches;
 
 namespace
 {
@@ -474,12 +476,12 @@ TEST_CASE("A column needs a header and keys", "[log_configuration][strict]")
 
 TEST_CASE("Text that is not a configuration is a FormatError", "[log_configuration][strict]")
 {
-    CHECK_THROWS_AS(ParseConfiguration(""), FormatError);
-    CHECK_THROWS_AS(ParseConfiguration("{}"), FormatError);
-    CHECK_THROWS_AS(ParseConfiguration("not json"), FormatError);
-    CHECK_THROWS_AS(ParseConfiguration(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":)"), FormatError);
-    CHECK_THROWS_AS(
-        ParseConfiguration(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":"complex"}]})"), FormatError
+    CHECK(ErrorOf("").contains("no_read_input"));
+    CHECK(ErrorOf("{}").contains("the required key"));
+    CHECK(ErrorOf("not json").contains("expected_brace"));
+    CHECK(ErrorOf(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":)").contains("unexpected_end"));
+    CHECK(
+        ErrorOf(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":"complex"}]})").contains("unexpected_enum")
     );
 }
 
@@ -489,7 +491,7 @@ TEST_CASE("A missing file is an IoError and an empty file a FormatError", "[log_
 
     const test_common::TempDir emptyDir("log_configuration");
     const std::filesystem::path emptyPath = emptyDir.Write("test_log_configuration_empty.json", "");
-    CHECK_THROWS_AS(LoadConfiguration(emptyPath), FormatError);
+    CHECK_THROWS_MATCHES(LoadConfiguration(emptyPath), FormatError, MessageMatches(ContainsSubstring("no_read_input")));
 }
 
 TEST_CASE("A file error names the file", "[log_configuration]")
@@ -500,15 +502,13 @@ TEST_CASE("A file error names the file", "[log_configuration]")
         std::ofstream stream(filePath);
         stream << R"({"version":1,"columns":[],"nope":true})";
     }
-    try
-    {
-        static_cast<void>(LoadConfiguration(filePath));
-        FAIL("the file was accepted");
-    }
-    catch (const FormatError &error)
-    {
-        CHECK(std::string(error.what()).contains("test_log_configuration_named.json"));
-    }
+    CHECK_THROWS_MATCHES(
+        LoadConfiguration(filePath),
+        FormatError,
+        MessageMatches(
+            ContainsSubstring("test_log_configuration_named.json") && ContainsSubstring("unknown key 'nope'")
+        )
+    );
 }
 
 TEST_CASE("Moving a column keeps the sort on the same column without any remapping", "[log_configuration][layout]")
@@ -772,12 +772,26 @@ TEST_CASE("A condition of each kind is read from its documented form", "[log_con
 
 TEST_CASE("A condition of an unknown kind fails to read", "[log_configuration][view]")
 {
-    CHECK_THROWS_AS(
-        ParseConfiguration(
+    CHECK(
+        ErrorOf(
             R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"kind":"range","columnKeys":["n"]}}]}})"
-        ),
-        loglib::FormatError
+        )
+            .contains("no_matching_variant_type")
     );
+}
+
+TEST_CASE("A very deep filter tree is refused with an error that names the depth", "[log_configuration][strict]")
+{
+    constexpr int DEPTH = 100000;
+    std::string tree;
+    for (int i = 0; i < DEPTH; ++i)
+    {
+        tree += R"({"kind":"not","child":)";
+    }
+    tree += R"({"kind":"leaf","condition":{"kind":"text","columnKeys":["n"],"match":"contains","pattern":"1"}})";
+    tree += std::string(DEPTH, '}');
+    CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"expression":)" + tree + "}}")
+              .contains("exceeded_max_recursive_depth"));
 }
 
 TEST_CASE("SaveConfiguration waits for a briefly busy destination", "[log_configuration]")

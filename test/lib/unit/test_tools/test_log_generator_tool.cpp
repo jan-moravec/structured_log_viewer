@@ -84,18 +84,28 @@ TEST_CASE("log_generator ParseTarget recognizes every output kind", "[log_genera
 
 TEST_CASE("log_generator ParseTarget rejects malformed outputs", "[log_generator_tool]")
 {
-    for (const char *text :
-         {"",
-          "ftp://host:1",
-          "tcp://host",
-          "tcp://:1",
-          "tcp://host:0",
-          "tcp://host:70000",
-          "tcp://host:12ab",
-          "udp://[::1]5142"})
+    struct Refused
     {
-        INFO(text);
-        CHECK_THROWS_AS(log_generator::ParseTarget(text), std::invalid_argument);
+        const char *text;
+        const char *reason;
+    };
+    for (const Refused &refused : {
+             Refused{.text = "", .reason = "must not be empty"},
+             Refused{.text = "ftp://host:1", .reason = "unknown scheme"},
+             Refused{.text = "tcp://host", .reason = "scheme://HOST:PORT"},
+             Refused{.text = "tcp://:1", .reason = "scheme://HOST:PORT"},
+             Refused{.text = "tcp://host:0", .reason = "a port in 1..65535"},
+             Refused{.text = "tcp://host:70000", .reason = "a port in 1..65535"},
+             Refused{.text = "tcp://host:12ab", .reason = "a port in 1..65535"},
+             Refused{.text = "udp://[::1]5142", .reason = "scheme://[IPV6]:PORT"},
+         })
+    {
+        INFO(refused.text);
+        CHECK_THROWS_MATCHES(
+            log_generator::ParseTarget(refused.text),
+            std::invalid_argument,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring(refused.reason))
+        );
     }
 }
 
@@ -162,25 +172,34 @@ TEST_CASE("log_generator parses timing and choice options", "[log_generator_tool
 
 TEST_CASE("log_generator rejects inconsistent options", "[log_generator_tool]")
 {
-    const std::vector<std::vector<std::string>> invalid = {
-        {"-f", "xml"},
-        {"-n", "0"},
-        {"--rate", "0"},
-        {"-d", "5"},
-        {"--forever", "-n", "5"},
-        {"--start-time", "yesterday"},
-        {"--roll-strategy", "move"},
-        {"--bursts"},
-        {"--profile", "flat"},
-        {"-o", "-", "--roll-size", "1M"},
-        {"-o", "udp://127.0.0.1:1", "--append"},
-        {"-o", "tcp://127.0.0.1:1", "--tls-skip-verify"},
-        {"-o", "tcp+tls://127.0.0.1:1", "--tls-cert", "client.pem"},
-    };
-    for (const auto &args : invalid)
+    struct Refused
     {
-        INFO(args.front() << (args.size() > 1 ? " " + args[1] : std::string()));
-        CHECK_THROWS_AS(Parse(args), CLI::ParseError);
+        std::vector<std::string> args;
+        const char *reason;
+    };
+    const std::vector<Refused> invalid = {
+        {.args = {"-f", "xml"}, .reason = "unknown format 'xml'"},
+        {.args = {"-n", "0"}, .reason = "--lines"},
+        {.args = {"--rate", "0"}, .reason = "--rate"},
+        {.args = {"-d", "5"}, .reason = "--duration"},
+        {.args = {"--forever", "-n", "5"}, .reason = "--forever"},
+        {.args = {"--start-time", "yesterday"}, .reason = "'yesterday' must be 'now'"},
+        {.args = {"--roll-strategy", "move"}, .reason = "unknown value 'move'"},
+        {.args = {"--bursts"}, .reason = "traffic shaping needs"},
+        {.args = {"--profile", "flat"}, .reason = "traffic shaping needs"},
+        {.args = {"-o", "-", "--roll-size", "1M"}, .reason = "rotation needs a file"},
+        {.args = {"-o", "udp://127.0.0.1:1", "--append"}, .reason = "appending needs a file"},
+        {.args = {"-o", "tcp://127.0.0.1:1", "--tls-skip-verify"}, .reason = "TLS options need"},
+        {.args = {"-o", "tcp+tls://127.0.0.1:1", "--tls-cert", "client.pem"}, .reason = "--tls-key"},
+    };
+    for (const Refused &refused : invalid)
+    {
+        INFO(refused.args.front() << (refused.args.size() > 1 ? " " + refused.args[1] : std::string()));
+        CHECK_THROWS_MATCHES(
+            Parse(refused.args),
+            CLI::ParseError,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring(refused.reason))
+        );
     }
 }
 

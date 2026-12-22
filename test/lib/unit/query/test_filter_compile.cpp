@@ -14,6 +14,8 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -92,6 +94,45 @@ using Leaf = loglib::FilterCondition;
     return std::get_if<loglib::CompiledFilterExpression::Or>(&expr.node);
 }
 
+[[nodiscard]] loglib::LogValue At(std::int64_t micros)
+{
+    return loglib::TimeStamp{std::chrono::microseconds{micros}};
+}
+
+[[nodiscard]] loglib::LogValue Text(const char *value)
+{
+    return std::string(value);
+}
+
+/** A condition on the column v with the cells it has to accept and the cells it has to refuse. */
+struct ConditionCase
+{
+    std::string name;
+    loglib::ColumnType type;
+    Leaf rule;
+    std::vector<loglib::LogValue> accepted;
+    std::vector<loglib::LogValue> refused;
+};
+
+/** Compiles each condition and evaluates it on a table that holds the accepted and then the refused cells. */
+void CheckCases(const std::vector<ConditionCase> &cases)
+{
+    for (const ConditionCase &testCase : cases)
+    {
+        INFO(testCase.name);
+        std::vector<loglib::LogValue> values = testCase.accepted;
+        values.insert(values.end(), testCase.refused.begin(), testCase.refused.end());
+        const loglib::LogTable table = SingleColumnTable("v", testCase.type, values);
+        const auto compiled = loglib::CompileCondition(testCase.rule, table);
+        REQUIRE(compiled.has_value());
+        for (std::size_t row = 0; row < values.size(); ++row)
+        {
+            INFO("row " << row);
+            CHECK(loglib::MatchesRow(*compiled, table, row) == (row < testCase.accepted.size()));
+        }
+    }
+}
+
 } // namespace
 
 TEST_CASE("ResolveEmptyKeysReturnsMinusOne", "[filter_compile]")
@@ -125,21 +166,39 @@ TEST_CASE("ResolveKeysReturnsFirstMatchIndex", "[filter_compile]")
     REQUIRE(loglib::FindColumnByKeys({"level"}, columns) == 1);
 }
 
-TEST_CASE("CompileConditionUnresolvedColumnAbsent", "[filter_compile]")
+TEST_CASE("A condition that tests nothing compiles to no predicate", "[filter_compile]")
 {
-    const std::vector<Column> columns{MakeColumn("level", "level", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("missing", loglib::TextMatch::Contains, "warn");
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileConditionWithoutKeysAbsent", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("level", "level", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("level", loglib::TextMatch::Contains, "warn");
-    Leaf keyless = rule;
+    struct Nothing
+    {
+        std::string name;
+        loglib::ColumnType type;
+        Leaf rule;
+    };
+    Leaf keyless = MakeStringLeaf("v", loglib::TextMatch::Contains, "warn");
     keyless.columnKeys.clear();
-    REQUIRE_FALSE(loglib::CompileCondition(keyless, TableOf(columns)).has_value());
-    REQUIRE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
+    const std::vector<Nothing> cases{
+        {"a key no column has",
+         loglib::ColumnType::String,
+         MakeStringLeaf("missing", loglib::TextMatch::Contains, "warn")},
+        {"no keys at all", loglib::ColumnType::String, keyless},
+        {"only column keys", loglib::ColumnType::String, Leaf{.columnKeys = {"v"}, .test = {}}},
+        {"an empty substring", loglib::ColumnType::String, MakeStringLeaf("v", loglib::TextMatch::Contains, "")},
+        {"an empty wildcard", loglib::ColumnType::String, MakeStringLeaf("v", loglib::TextMatch::Wildcard, "")},
+        {"an empty regular expression",
+         loglib::ColumnType::String,
+         MakeStringLeaf("v", loglib::TextMatch::RegularExpression, "")},
+        {"a time range without bounds", loglib::ColumnType::Time, MakeTimeLeaf("v", std::nullopt, std::nullopt)},
+        {"a number range without bounds", loglib::ColumnType::Number, MakeNumberLeaf("v", std::nullopt, std::nullopt)},
+        {"a boolean with neither value", loglib::ColumnType::Boolean, MakeBooleanLeaf("v", false, false)},
+        {"an enumeration without values", loglib::ColumnType::Enumeration, MakeEnumLeaf("v", {})},
+        {"a level column that has no ranks yet", loglib::ColumnType::Level, MakeEnumLeaf("v", {"Info"})},
+    };
+    for (const Nothing &nothing : cases)
+    {
+        INFO(nothing.name);
+        const loglib::LogTable table = TableOf({MakeColumn("v", "v", nothing.type)});
+        CHECK_FALSE(loglib::CompileCondition(nothing.rule, table).has_value());
+    }
 }
 
 TEST_CASE("CompileConditionFindsItsColumnByKeys", "[filter_compile]")
@@ -156,36 +215,25 @@ TEST_CASE("CompileConditionFindsItsColumnByKeys", "[filter_compile]")
     CHECK(predicate->ColumnIndex() == 1);
 }
 
-TEST_CASE("CompileTimeLeafNoBoundsAbsent", "[filter_compile]")
+TEST_CASE("A time condition accepts the times within its bounds", "[filter_compile]")
 {
-    const std::vector<Column> columns{MakeColumn("ts", "ts", loglib::ColumnType::Time)};
-    const Leaf rule = MakeTimeLeaf("ts", std::nullopt, std::nullopt);
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileTimeLeafLowerOnlyProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("ts", "ts", loglib::ColumnType::Time)};
-    const Leaf rule = MakeTimeLeaf("ts", std::int64_t{0}, std::nullopt);
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
-    REQUIRE(std::holds_alternative<loglib::TimeRangeRowPredicate>(*compiled));
-}
-
-TEST_CASE("CompileTimeLeafUpperOnlyProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("ts", "ts", loglib::ColumnType::Time)};
-    const Leaf rule = MakeTimeLeaf("ts", std::nullopt, std::int64_t{1000});
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
-}
-
-TEST_CASE("CompileTimeLeafBothBoundsProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("ts", "ts", loglib::ColumnType::Time)};
-    const Leaf rule = MakeTimeLeaf("ts", std::int64_t{0}, std::int64_t{1000});
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
+    CheckCases({
+        {"a lower bound",
+         loglib::ColumnType::Time,
+         MakeTimeLeaf("v", std::int64_t{100}, std::nullopt),
+         {At(100), At(101), At(5000)},
+         {At(0), At(99)}},
+        {"an upper bound",
+         loglib::ColumnType::Time,
+         MakeTimeLeaf("v", std::nullopt, std::int64_t{100}),
+         {At(0), At(99), At(100)},
+         {At(101), At(5000)}},
+        {"both bounds",
+         loglib::ColumnType::Time,
+         MakeTimeLeaf("v", std::int64_t{100}, std::int64_t{200}),
+         {At(100), At(150), At(200)},
+         {At(99), At(201)}},
+    });
 }
 
 TEST_CASE("CompileTimeLeafImpossibleRangeRejectsEveryRow", "[filter_compile]")
@@ -207,122 +255,81 @@ TEST_CASE("CompileTimeLeafImpossibleRangeRejectsEveryRow", "[filter_compile]")
     }
 }
 
-TEST_CASE("CompileNumberLeafNoBoundsAbsent", "[filter_compile]")
+TEST_CASE("A number condition accepts the values within its bounds", "[filter_compile]")
 {
-    const std::vector<Column> columns{MakeColumn("latency", "latency", loglib::ColumnType::Number)};
-    const Leaf rule = MakeNumberLeaf("latency", std::nullopt, std::nullopt);
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
+    CheckCases({
+        {"a lower bound",
+         loglib::ColumnType::Number,
+         MakeNumberLeaf("v", 100.0, std::nullopt),
+         {100.0, 100.5, std::int64_t{101}},
+         {99.5, std::int64_t{-100}}},
+        {"an upper bound",
+         loglib::ColumnType::Number,
+         MakeNumberLeaf("v", std::nullopt, 100.0),
+         {100.0, std::int64_t{-100}},
+         {100.5, std::int64_t{101}}},
+        {"both bounds",
+         loglib::ColumnType::Number,
+         MakeNumberLeaf("v", 10.0, 20.0),
+         {10.0, std::int64_t{15}, 20.0},
+         {9.5, 20.5}},
+    });
 }
 
-TEST_CASE("CompileNumberLeafLowerOnlyProduces", "[filter_compile]")
+TEST_CASE("A boolean condition accepts the selected values", "[filter_compile]")
 {
-    const std::vector<Column> columns{MakeColumn("latency", "latency", loglib::ColumnType::Number)};
-    const Leaf rule = MakeNumberLeaf("latency", 100.0, std::nullopt);
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
-    REQUIRE(std::holds_alternative<loglib::NumericRangeRowPredicate>(*compiled));
+    CheckCases({
+        {"true only", loglib::ColumnType::Boolean, MakeBooleanLeaf("v", true, false), {true}, {false}},
+        {"false only", loglib::ColumnType::Boolean, MakeBooleanLeaf("v", false, true), {false}, {true}},
+        {"both by default",
+         loglib::ColumnType::Boolean,
+         Leaf{.columnKeys = {"v"}, .test = loglib::BooleanCondition{}},
+         {true, false},
+         {}},
+    });
 }
 
-TEST_CASE("CompileNumberLeafUpperOnlyProduces", "[filter_compile]")
+TEST_CASE("An enumeration condition accepts the selected values", "[filter_compile]")
 {
-    const std::vector<Column> columns{MakeColumn("latency", "latency", loglib::ColumnType::Number)};
-    const Leaf rule = MakeNumberLeaf("latency", std::nullopt, 100.0);
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
+    CheckCases({
+        {"two of three values",
+         loglib::ColumnType::Enumeration,
+         MakeEnumLeaf("v", {"Info", "Warn"}),
+         {Text("Info"), Text("Warn")},
+         {Text("Error")}},
+        {"a value that no row has", loglib::ColumnType::Enumeration, MakeEnumLeaf("v", {"Trace"}), {}, {Text("Info")}},
+    });
 }
 
-TEST_CASE("CompileBooleanLeafEmptyValuesAbsent", "[filter_compile]")
+TEST_CASE("A text condition accepts the texts that match", "[filter_compile]")
 {
-    const std::vector<Column> columns{MakeColumn("ok", "ok", loglib::ColumnType::Boolean)};
-    const Leaf rule = MakeBooleanLeaf("ok", false, false);
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileBooleanLeafTrueOnlyProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("ok", "ok", loglib::ColumnType::Boolean)};
-    const Leaf rule = MakeBooleanLeaf("ok", true, false);
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
-    REQUIRE(std::holds_alternative<loglib::BoolRowPredicate>(*compiled));
-}
-
-TEST_CASE("A default boolean condition keeps both values", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("ok", "ok", loglib::ColumnType::Boolean)};
-    const Leaf rule{.columnKeys = {"ok"}, .test = loglib::BooleanCondition{}};
-    REQUIRE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileEnumLeafEmptyValuesAbsent", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("level", "level", loglib::ColumnType::Enumeration)};
-    const Leaf rule = MakeEnumLeaf("level", {});
-    const loglib::LogTable table = TableOf(columns);
-    REQUIRE_FALSE(loglib::CompileCondition(rule, table).has_value());
-}
-
-TEST_CASE("CompileEnumLeafNonLevelWithEmptyTableProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("level", "level", loglib::ColumnType::Enumeration)};
-    const Leaf rule = MakeEnumLeaf("level", {"Info", "Warn"});
-    const loglib::LogTable table = TableOf(columns);
-    const auto compiled = loglib::CompileCondition(rule, table);
-    REQUIRE(compiled.has_value());
-    REQUIRE(std::holds_alternative<loglib::EnumRowPredicate>(*compiled));
-}
-
-TEST_CASE("CompileEnumLeafLevelColumnNullRankCacheAbsent", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("level", "level", loglib::ColumnType::Level)};
-    const Leaf rule = MakeEnumLeaf("level", {"Info"});
-    const loglib::LogTable table = TableOf(columns);
-    REQUIRE_FALSE(loglib::CompileCondition(rule, table).has_value());
-}
-
-TEST_CASE("A condition with only column keys does nothing", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("msg", "msg", loglib::ColumnType::String)};
-    const Leaf rule{.columnKeys = {"msg"}, .test = {}};
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileStringLeafContainsEmptyAbsent", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("msg", "msg", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("msg", loglib::TextMatch::Contains, std::string{});
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileStringLeafWildcardEmptyAbsent", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("msg", "msg", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("msg", loglib::TextMatch::Wildcard, std::string{});
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileStringLeafRegexEmptyAbsent", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("msg", "msg", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("msg", loglib::TextMatch::RegularExpression, std::string{});
-    REQUIRE_FALSE(loglib::CompileCondition(rule, TableOf(columns)).has_value());
-}
-
-TEST_CASE("CompileStringLeafExactlyEmptyProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("msg", "msg", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("msg", loglib::TextMatch::Exactly, std::string{});
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
-}
-
-TEST_CASE("CompileStringLeafContainsProduces", "[filter_compile]")
-{
-    const std::vector<Column> columns{MakeColumn("msg", "msg", loglib::ColumnType::String)};
-    const Leaf rule = MakeStringLeaf("msg", loglib::TextMatch::Contains, std::string{"warn"});
-    const auto compiled = loglib::CompileCondition(rule, TableOf(columns));
-    REQUIRE(compiled.has_value());
-    REQUIRE(std::holds_alternative<loglib::TextRowPredicate>(*compiled));
+    CheckCases({
+        {"a substring",
+         loglib::ColumnType::String,
+         MakeStringLeaf("v", loglib::TextMatch::Contains, "warn"),
+         {Text("warn"), Text("a warning")},
+         {Text("info"), Text("")}},
+        {"an exact text",
+         loglib::ColumnType::String,
+         MakeStringLeaf("v", loglib::TextMatch::Exactly, "warn"),
+         {Text("warn")},
+         {Text("warning")}},
+        {"an exact empty text",
+         loglib::ColumnType::String,
+         MakeStringLeaf("v", loglib::TextMatch::Exactly, ""),
+         {Text("")},
+         {Text("x")}},
+        {"a wildcard",
+         loglib::ColumnType::String,
+         MakeStringLeaf("v", loglib::TextMatch::Wildcard, "w?rn*"),
+         {Text("warn"), Text("warning")},
+         {Text("wrn")}},
+        {"a regular expression",
+         loglib::ColumnType::String,
+         MakeStringLeaf("v", loglib::TextMatch::RegularExpression, "^w.+n$"),
+         {Text("warn")},
+         {Text("a warn"), Text("wn")}},
+    });
 }
 
 TEST_CASE("CompileExprEmptyInputAndIsMatchAll", "[filter_compile]")

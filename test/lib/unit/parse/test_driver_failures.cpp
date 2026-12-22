@@ -510,7 +510,11 @@ TEST_CASE("A producer that throws while streaming still finishes the sink once",
         StreamLineSource source("memory.log");
         CollectingSink sink;
 
-        CHECK_THROWS_AS(ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}), std::runtime_error);
+        CHECK_THROWS_MATCHES(
+            ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}),
+            std::runtime_error,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("producer failed"))
+        );
         CHECK(sink.finishedCalls == 1);
         // Every complete line read before the failure reached the sink, and nothing after it.
         CHECK(sink.RowCount() == 20);

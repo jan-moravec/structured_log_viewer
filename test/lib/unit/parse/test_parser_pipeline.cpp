@@ -1030,7 +1030,11 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    CHECK_THROWS_AS(ParseKeyValueLines(source, sink, options, {.multiline = true}), std::runtime_error);
+    CHECK_THROWS_MATCHES(
+        ParseKeyValueLines(source, sink, options, {.multiline = true}),
+        std::runtime_error,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("decoder failure"))
+    );
 
     CHECK(sink.finishedCalls == 1);
     bool failureReported = false;

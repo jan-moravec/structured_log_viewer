@@ -91,21 +91,21 @@ TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[rege
         "futureField": {"someNested": [1, 2, 3]}
     })";
 
-    try
-    {
-        (void)ParseRegexTemplate(K_UNKNOWN_KEY_JSON);
-        FAIL("ParseRegexTemplate accepted an unknown key");
-    }
-    catch (const FormatError &error)
-    {
-        CHECK_THAT(std::string(error.what()), Catch::Matchers::ContainsSubstring("futureField"));
-    }
+    CHECK_THROWS_MATCHES(
+        ParseRegexTemplate(K_UNKNOWN_KEY_JSON),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("futureField"))
+    );
 }
 
 TEST_CASE("RegexTemplate JSON parse throws FormatError on malformed input", "[regex_template_io][regex_templates][io]")
 {
     constexpr std::string_view K_BROKEN_JSON = R"({"name": "broken")";
-    CHECK_THROWS_AS(ParseRegexTemplate(K_BROKEN_JSON), FormatError);
+    CHECK_THROWS_MATCHES(
+        ParseRegexTemplate(K_BROKEN_JSON),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("Invalid regex template JSON"))
+    );
 }
 
 TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_io][regex_templates][io]")

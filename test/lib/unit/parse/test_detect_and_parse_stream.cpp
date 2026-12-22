@@ -70,7 +70,7 @@ loglib::FormatSpec RunStreaming(
     std::thread worker([&] {
         detected = DetectAndParseStream(producer, source, sink, options, detection, std::move(readAhead));
     });
-    static_cast<void>(test_common::WaitUntil([&] { return sink.finished.load(std::memory_order_acquire); }, deadline));
+    CHECK(test_common::WaitUntil([&] { return sink.finished.load(std::memory_order_acquire); }, deadline));
     if (worker.joinable())
     {
         worker.join();
@@ -342,8 +342,7 @@ TEST_CASE("DetectAndParseStream short-circuits the peek once detection commits",
     const auto startedAt = std::chrono::steady_clock::now();
     std::thread worker([&] { DetectAndParseStream(*producer, source, sink, options, detection); });
 
-    static_cast<void>(test_common::WaitUntil([&] { return sink.rows.load(std::memory_order_acquire) > 0; }, 15s));
-    CHECK(sink.rows.load() > 0);
+    CHECK(test_common::WaitUntil([&] { return sink.rows.load(std::memory_order_acquire) > 0; }, 15s));
     CHECK(std::chrono::steady_clock::now() - startedAt < std::chrono::milliseconds(15000));
 
     stopSource.RequestStop();

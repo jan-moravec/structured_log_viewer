@@ -339,10 +339,10 @@ TEST_CASE("TailingBytesProducer recovers from copytruncate rotation", "[tailing_
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
     source.SetRotationCallback([&] { rotationFires.fetch_add(1, std::memory_order_release); });
 
-    // Drain pre-rotation.
-    (void)DrainUntil(source, 60000ms, [](const std::string &acc) {
+    const auto pre = DrainUntil(source, 60000ms, [](const std::string &acc) {
         return std::count(acc.begin(), acc.end(), '\n') >= 3;
     });
+    CHECK(pre == "old1\nold2\nold3\n");
 
     // Simulate copytruncate: copy elsewhere (we ignore the copy), then
     // truncate in place.
@@ -368,9 +368,10 @@ TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[tailing_byte
 
     TailingBytesProducer source(path, /*retentionLines=*/100, FastPollOptions());
 
-    (void)DrainUntil(source, 60000ms, [](const std::string &acc) {
+    const auto pre = DrainUntil(source, 60000ms, [](const std::string &acc) {
         return std::count(acc.begin(), acc.end(), '\n') >= 3;
     });
+    CHECK(pre == "x1\nx2\nx3\n");
 
     // Truncate in place via overwrite (`: > path` equivalent).
     test_common::WriteFile(path, "");
@@ -526,7 +527,8 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
 
     // Wait for pre-fill to consume the seed and for the worker to settle
     // on a steady mReadOffset.
-    (void)DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
+    const auto seed = DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
+    CHECK(seed == "seed\n");
 
     // Rename-and-create rotations flip the path's inode; identity
     // detection (branch i) is state-based, so the worker reliably
@@ -550,7 +552,9 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
     }
 
     // Drain so we know the worker has processed at least the last rotation.
-    (void)DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("rot2\n"); });
+    const auto rotatedLines =
+        DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("rot2\n"); });
+    CHECK(rotatedLines.ends_with("rot2\n"));
 
     // RotationCount counts every detected rotation; the callback
     // collapses them into one per debounce window.
@@ -625,7 +629,8 @@ TEST_CASE(
 
     // Drain the pre-fill so the worker is in its steady-state tail loop
     // before we perturb the file.
-    (void)DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
+    const auto seed = DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("seed\n"); });
+    CHECK(seed == "seed\n");
 
     // Delete the file → branch (ii) → Waiting.
     std::filesystem::remove(path);
@@ -945,13 +950,11 @@ TEST_CASE(
 )
 {
     const test_common::TempDir dir("documented_exceptions_tail");
-    try
-    {
-        const TailingBytesProducer producer(dir.Path() / "missing.log", 100);
-        FAIL("expected IoError");
-    }
-    catch (const loglib::IoError &error)
-    {
-        CHECK(error.Code());
-    }
+    CHECK_THROWS_MATCHES(
+        TailingBytesProducer(dir.Path() / "missing.log", 100),
+        loglib::IoError,
+        Catch::Matchers::Predicate<loglib::IoError>(
+            [](const loglib::IoError &error) { return static_cast<bool>(error.Code()); }, "has an error code"
+        )
+    );
 }

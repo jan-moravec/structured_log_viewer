@@ -268,12 +268,16 @@ TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[decompr
             const auto fixture = fixtureDir.Write(std::string("input") + suffix, truncated);
 
             std::filesystem::path effectiveBefore;
-            CHECK_THROWS_AS(
+            CHECK_THROWS_MATCHES(
                 [&]() {
                     DecompressedFile file = DecompressedFile::Open(fixture, {});
                     effectiveBefore = file.EffectivePath();
                 }(),
-                std::runtime_error
+                loglib::FormatError,
+                Catch::Matchers::MessageMatches(
+                    Catch::Matchers::ContainsSubstring("Unexpected EOF") ||
+                    Catch::Matchers::ContainsSubstring("xz decode error")
+                )
             );
             // Can't observe EffectivePath() post-throw, and scanning
             // temp for orphans is unreliable in parallel runs; just
@@ -316,7 +320,11 @@ TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[decompr
         const test_common::TempDir fixtureDir("decompress");
         const auto fixture = fixtureDir.Write(std::string("input") + suffix, bytes);
 
-        CHECK_THROWS_AS(DecompressedFile::Open(fixture, {}), std::runtime_error);
+        CHECK_THROWS_MATCHES(
+            DecompressedFile::Open(fixture, {}),
+            loglib::FormatError,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("error"))
+        );
     };
 
     SECTION("gzip")
@@ -411,9 +419,8 @@ TEST_CASE("DecompressedFile: OperationCancelled is not a std::runtime_error", "[
     // surface as a modal batch. If the class ever re-parents under
     // `runtime_error`, this static_assert trips before any
     // downstream catch site misclassifies.
-    static_assert(!std::is_base_of_v<std::runtime_error, OperationCancelled>);
-    static_assert(std::is_base_of_v<std::exception, OperationCancelled>);
-    SUCCEED();
+    STATIC_REQUIRE(!std::is_base_of_v<std::runtime_error, OperationCancelled>);
+    STATIC_REQUIRE(std::is_base_of_v<std::exception, OperationCancelled>);
 }
 
 TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[decompressed_file]")

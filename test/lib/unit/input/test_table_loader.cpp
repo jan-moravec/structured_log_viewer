@@ -232,8 +232,10 @@ TEST_CASE("ParseIntoTable passes on a failure and keeps the rows that arrived", 
     LogTable table;
     auto producer = std::make_unique<FailingProducer>();
     auto source = std::make_unique<StreamLineSource>("memory.log");
-    CHECK_THROWS_AS(
-        ParseIntoTable(table, *producer, std::move(source), JsonSpec(), ParserOptionsFor(table)), std::runtime_error
+    CHECK_THROWS_MATCHES(
+        ParseIntoTable(table, *producer, std::move(source), JsonSpec(), ParserOptionsFor(table)),
+        std::runtime_error,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("producer failed"))
     );
     CHECK(table.Data().Sources().size() == 1);
     // The record the parser still holds when it fails is dropped, so the table can hold fewer rows than were read.

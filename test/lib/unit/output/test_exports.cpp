@@ -1092,7 +1092,11 @@ TEST_CASE(
         {
             INFO("format " << loglib::FileExtension(format) << ", fails after " << limit << " of " << counting.total);
             FailAfterBytesSink sink(limit);
-            CHECK_THROWS_AS(loglib::ExportRows(src, sink), std::runtime_error);
+            CHECK_THROWS_MATCHES(
+                loglib::ExportRows(src, sink),
+                std::runtime_error,
+                Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("simulated disk full"))
+            );
             CHECK_FALSE(sink.Finished());
         }
 

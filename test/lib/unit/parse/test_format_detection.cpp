@@ -267,10 +267,8 @@ TEST_CASE("Detection of a multi-line template reports its continuation settings"
                                "2024-04-28 04:02:04,001 INFO [main] recovered\n"
                                "2024-04-28 04:02:05,001 INFO [main] again\n";
     const auto detected = DetectFormat(sample);
-    if (!detected.has_value() || detected->format != loglib::LogFormat::Regex)
-    {
-        SKIP("No shipped template matches this sample.");
-    }
+    REQUIRE(detected.has_value());
+    REQUIRE(detected->format == loglib::LogFormat::Regex);
     const RegexTemplate *tmpl = RegexTemplateCatalog::Builtin().FindByPattern(detected->regex.pattern);
     REQUIRE(tmpl != nullptr);
     CHECK(detected->continuation == tmpl->continuation);

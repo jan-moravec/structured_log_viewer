@@ -150,7 +150,7 @@ TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[stdin_
     // EOF" branch rather than the deadline branch.
     std::atomic<bool> peekReturned{false};
     std::thread lateWriter([&] {
-        static_cast<void>(test_common::WaitUntil([&] { return peekReturned.load(std::memory_order_acquire); }));
+        CHECK(test_common::WaitUntil([&] { return peekReturned.load(std::memory_order_acquire); }));
         pipe.Write("late bytes\n");
     });
 

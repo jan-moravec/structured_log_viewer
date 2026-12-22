@@ -23,7 +23,11 @@ TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[time_
 {
     const test_common::TempDir dir("documented_exceptions_tz");
     CHECK_THROWS_AS(TimeZoneContext::Load(dir.Path() / "missing"), IoError);
-    CHECK_THROWS_AS(TimeZoneContext::Load(FindTestTzdata(), "Not/ARealZone"), FormatError);
+    CHECK_THROWS_MATCHES(
+        TimeZoneContext::Load(FindTestTzdata(), "Not/ARealZone"),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("timezone 'Not/ARealZone' is unavailable"))
+    );
 }
 
 TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process", "[time_zone_context][errors]")
@@ -32,8 +36,16 @@ TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process
     const test_common::TempDir otherFolder("documented_exceptions_other_tzdata");
 
     // A second, different folder is an error, whichever zone is asked for.
-    CHECK_THROWS_AS(TimeZoneContext::Load(otherFolder.Path()), FormatError);
-    CHECK_THROWS_AS(TimeZoneContext::Load(otherFolder.Path(), "Europe/Berlin"), FormatError);
+    CHECK_THROWS_MATCHES(
+        TimeZoneContext::Load(otherFolder.Path()),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("is already loaded from"))
+    );
+    CHECK_THROWS_MATCHES(
+        TimeZoneContext::Load(otherFolder.Path(), "Europe/Berlin"),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("is already loaded from"))
+    );
 
     // The same folder again, for another zone, works.
     const TimeZoneContext tokyo = TimeZoneContext::Load(FindTestTzdata(), "Asia/Tokyo");

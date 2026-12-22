@@ -36,9 +36,15 @@
 
 using namespace loglib;
 using namespace loglib_test;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::MessageMatches;
 
 namespace
 {
+
+/** The metadata line of a bundle without rows, which parses. */
+constexpr const char *VALID_METADATA =
+    R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{"version":1,"columns":[]}}})";
 
 /// Returns a directory private to this process, because test cases run
 /// in parallel processes.
@@ -147,15 +153,9 @@ TEST_CASE("session bundle metadata names an unknown configuration key", "[sessio
 {
     const std::string metadata =
         R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{"version":1,"columns":[],"extraKey":1}}})";
-    try
-    {
-        static_cast<void>(loglib::ParseSessionBundleMetadata(metadata));
-        FAIL("the metadata was accepted");
-    }
-    catch (const loglib::FormatError &error)
-    {
-        CHECK(std::string(error.what()).contains("unknown key 'extraKey'"));
-    }
+    CHECK_THROWS_MATCHES(
+        ParseSessionBundleMetadata(metadata), FormatError, MessageMatches(ContainsSubstring("unknown key 'extraKey'"))
+    );
 }
 
 TEST_CASE("session bundle metadata preserves investigation configuration and flattens source", "[session_bundle]")
@@ -557,22 +557,34 @@ TEST_CASE("session bundle writer preserves unrelated .tmp siblings in the destin
 
 TEST_CASE("session bundle metadata rejects malformed envelope versions and excessive rows", "[session_bundle]")
 {
-    CHECK_THROWS_AS(loglib::ParseSessionBundleMetadata("not json"), loglib::FormatError);
-    CHECK_THROWS_AS(loglib::ParseSessionBundleMetadata("{}"), loglib::FormatError);
-    CHECK_THROWS_AS(
-        loglib::ParseSessionBundleMetadata(R"({"__slv_bundle__":{"formatVersion":0,"rowCount":0,"configuration":{}}})"),
-        loglib::FormatError
+    // Each case breaks one thing in an envelope that parses, so the message shows which check refused it.
+    const std::string valid = VALID_METADATA;
+    REQUIRE_NOTHROW(ParseSessionBundleMetadata(valid));
+
+    const auto broken = [&](std::string_view part, std::string_view replacement) {
+        std::string text = valid;
+        const std::size_t at = text.find(part);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, part.size(), replacement);
+        return text;
+    };
+    const auto refusedWith = [](const std::string &text, const std::string &message) {
+        INFO("metadata: " << text);
+        CHECK_THROWS_MATCHES(ParseSessionBundleMetadata(text), FormatError, MessageMatches(ContainsSubstring(message)));
+    };
+
+    refusedWith("not json", "Session bundle metadata is malformed");
+    refusedWith("{}", "envelope is missing");
+    refusedWith(broken(R"("formatVersion":1)", R"("formatVersion":0)"), "Unsupported session bundle format version");
+    refusedWith(broken(R"("formatVersion":1)", R"("formatVersion":2)"), "Unsupported session bundle format version");
+    refusedWith(
+        broken(R"("rowCount":0)", R"("rowCount":)" + std::to_string(SESSION_BUNDLE_MAX_ROWS + 1)), "row count exceeds"
     );
-    CHECK_THROWS_AS(
-        loglib::ParseSessionBundleMetadata(R"({"__slv_bundle__":{"formatVersion":2,"rowCount":0,"configuration":{}}})"),
-        loglib::FormatError
-    );
-    CHECK_THROWS_AS(
-        loglib::ParseSessionBundleMetadata(
-            R"({"__slv_bundle__":{"formatVersion":1,"rowCount":1000000001,"configuration":{}}})"
-        ),
-        loglib::FormatError
-    );
+    refusedWith(broken(R"("version":1)", R"("version":2)"), "configuration has version");
+
+    LogConfiguration configuration;
+    configuration.source = SourceDescriptor{.locators = {{.path = "app.log", .key = ""}}};
+    refusedWith(SerializeSessionBundleMetadata(0, configuration), "the locator 'app.log' has an empty key.");
 }
 
 TEST_CASE("HasSessionBundleExtension is the one rule for what a bundle is", "[session_bundle]")
@@ -683,13 +695,10 @@ TEST_CASE("a bundle whose metadata line exceeds the reader limit is a format err
 TEST_CASE("a bundle without a complete metadata line is a format error", "[session_bundle]")
 {
     const std::filesystem::path bundle = ScratchPath(".slvbundle");
-    test_common::WriteFile(
-        bundle,
-        test_common::Compress(
-            test_common::Codec::Zstd, R"({"__slv_bundle__":{"formatVersion":1,"rowCount":0,"configuration":{}}})", 1
-        )
+    test_common::WriteFile(bundle, test_common::Compress(test_common::Codec::Zstd, VALID_METADATA, 1));
+    CHECK_THROWS_MATCHES(
+        OpenFileSource(bundle), FormatError, MessageMatches(ContainsSubstring("no metadata line terminator"))
     );
-    CHECK_THROWS_AS(loglib::OpenFileSource(bundle), loglib::FormatError);
 }
 
 TEST_CASE("the rows of a loaded bundle have the line ids of a plain file with the same rows", "[session_bundle]")
@@ -756,14 +765,36 @@ TEST_CASE("WriteSessionBundle with a row list writes exactly those rows in that 
 
 TEST_CASE("Session bundle metadata rejects a very deep filter tree", "[session_bundle][nesting][regression]")
 {
+    // Put the deep tree in place of the one leaf of a document that parses, so only the depth is wrong.
+    LogConfiguration configuration;
+    configuration.view.expression = SingleLeafExpression(
+        {.columnKeys = {"n"}, .test = TextCondition{.match = TextMatch::Contains, .pattern = "1"}}
+    );
+    std::string json = SerializeSessionBundleMetadata(0, configuration);
+    REQUIRE_NOTHROW(ParseSessionBundleMetadata(json));
+
+    const std::size_t begin = json.find(R"({"kind":"leaf")");
+    REQUIRE(begin != std::string::npos);
+    std::size_t end = begin;
+    int open = 0;
+    do
+    {
+        open += json[end] == '{' ? 1 : (json[end] == '}' ? -1 : 0);
+        ++end;
+    } while (open > 0 && end < json.size());
+    const std::string leaf = json.substr(begin, end - begin);
+
     constexpr int DEPTH = 100000;
     std::string tree;
     for (int i = 0; i < DEPTH; ++i)
     {
         tree += R"({"kind":"not","child":)";
     }
-    tree += R"({"kind":"leaf","condition":{"kind":"text","columnKeys":["n"],"match":"contains","pattern":"1"}})";
+    tree += leaf;
     tree += std::string(DEPTH, '}');
-    const std::string json = R"({"bundle":{"configuration":{"expression":)" + tree + "}}}";
-    CHECK_THROWS_AS(ParseSessionBundleMetadata(json), FormatError);
+    json.replace(begin, leaf.size(), tree);
+
+    CHECK_THROWS_MATCHES(
+        ParseSessionBundleMetadata(json), FormatError, MessageMatches(ContainsSubstring("exceeded_max_recursive_depth"))
+    );
 }

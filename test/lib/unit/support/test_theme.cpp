@@ -60,15 +60,11 @@ TEST_CASE("Theme parse rejects an unknown key and names it", "[theme]")
         "app": {}
     })";
 
-    try
-    {
-        (void)ParseTheme(JSON);
-        FAIL("ParseTheme accepted an unknown key");
-    }
-    catch (const FormatError &error)
-    {
-        CHECK_THAT(std::string(error.what()), Catch::Matchers::ContainsSubstring("futureField"));
-    }
+    CHECK_THROWS_MATCHES(
+        ParseTheme(JSON),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("futureField"))
+    );
 }
 
 TEST_CASE("Theme parse rejects bad kind value", "[theme]")
@@ -411,6 +407,10 @@ TEST_CASE("Theme without highlightPalette decodes as an empty vector", "[theme][
 
 TEST_CASE("ParseTheme throws FormatError for content it cannot read", "[theme][errors]")
 {
-    CHECK_THROWS_AS(ParseTheme("{"), FormatError);
+    CHECK_THROWS_MATCHES(
+        ParseTheme("{"),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("Invalid theme JSON"))
+    );
     CHECK_THROWS_AS(ParseTheme(R"({"name": "x", "unknown": 1})"), FormatError);
 }

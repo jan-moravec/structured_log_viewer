@@ -177,19 +177,7 @@ private:
 
 void RequireBrokenPipe(const auto &action)
 {
-    try
-    {
-        action();
-    }
-    catch (const loglib::BrokenPipe &)
-    {
-        return;
-    }
-    catch (const std::runtime_error &ex)
-    {
-        FAIL(std::string("generic I/O error: ") + ex.what());
-    }
-    FAIL("closed read end did not throw");
+    REQUIRE_THROWS_AS(action(), loglib::BrokenPipe);
 }
 
 } // namespace

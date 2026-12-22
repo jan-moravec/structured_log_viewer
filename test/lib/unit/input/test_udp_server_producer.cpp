@@ -138,7 +138,11 @@ TEST_CASE("UdpServerProducer: invalid bind address throws", "[udp_server_produce
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "not-a-host";
-    REQUIRE_THROWS_AS(UdpServerProducer(opts), loglib::IoError);
+    CHECK_THROWS_MATCHES(
+        UdpServerProducer(opts),
+        loglib::IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("invalid bind address"))
+    );
 }
 
 TEST_CASE("UdpServerProducer: DisplayName reflects bound port", "[udp_server_producer][network]")
@@ -160,5 +164,9 @@ TEST_CASE("UdpServerProducer: a port in use fails to bind", "[udp_server_produce
 
     UdpServerProducer::Options again = opts;
     again.port = first.BoundPort();
-    REQUIRE_THROWS_AS(UdpServerProducer(again), loglib::IoError);
+    CHECK_THROWS_MATCHES(
+        UdpServerProducer(again),
+        loglib::IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("bind failed"))
+    );
 }
