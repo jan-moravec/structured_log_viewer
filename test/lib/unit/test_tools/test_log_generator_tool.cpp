@@ -61,7 +61,7 @@ std::int64_t LineNumberOf(const std::string &jsonLine)
 
 } // namespace
 
-TEST_CASE("log_generator ParseTarget recognizes every output kind", "[log_generator_tool]")
+TEST_CASE("The log generator recognizes every output kind", "[log_generator_tool]")
 {
     CHECK(log_generator::ParseTarget("-").kind == TargetKind::Stdout);
 
@@ -82,7 +82,7 @@ TEST_CASE("log_generator ParseTarget recognizes every output kind", "[log_genera
     CHECK(udp6.Describe() == "udp://[::1]:5142");
 }
 
-TEST_CASE("log_generator ParseTarget rejects malformed outputs", "[log_generator_tool]")
+TEST_CASE("The log generator rejects a malformed output target", "[log_generator_tool]")
 {
     struct Refused
     {
@@ -109,7 +109,7 @@ TEST_CASE("log_generator ParseTarget rejects malformed outputs", "[log_generator
     }
 }
 
-TEST_CASE("log_generator defaults to 10MiB of JSON in generated.jsonl", "[log_generator_tool]")
+TEST_CASE("The log generator writes 10 MiB of JSON to generated.jsonl by default", "[log_generator_tool]")
 {
     const GeneratorOptions options = Parse({});
     CHECK(options.format->name == "json");
@@ -121,13 +121,13 @@ TEST_CASE("log_generator defaults to 10MiB of JSON in generated.jsonl", "[log_ge
     CHECK_FALSE(options.rotation.Enabled());
 }
 
-TEST_CASE("log_generator default file name follows the format", "[log_generator_tool]")
+TEST_CASE("The default file name of the log generator follows the format", "[log_generator_tool]")
 {
     CHECK(Parse({"-f", "csv"}).target.path == std::filesystem::path("generated.csv"));
     CHECK(Parse({"-f", "SYSLOG"}).target.path == std::filesystem::path("generated_syslog.log"));
 }
 
-TEST_CASE("log_generator parses limit and rotation suffixes", "[log_generator_tool]")
+TEST_CASE("The log generator parses limit and rotation suffixes", "[log_generator_tool]")
 {
     const GeneratorOptions options =
         Parse({"-n", "10k", "-s", "2MB", "-d", "3h", "--roll-size", "64KiB", "--roll-lines", "1M"});
@@ -138,7 +138,7 @@ TEST_CASE("log_generator parses limit and rotation suffixes", "[log_generator_to
     CHECK(options.rotation.maxLines == 1'000'000U);
 }
 
-TEST_CASE("log_generator giving any limit drops the default size limit", "[log_generator_tool]")
+TEST_CASE("Any limit given to the log generator replaces the default size limit", "[log_generator_tool]")
 {
     CHECK_FALSE(Parse({"-n", "5"}).limits.bytes.has_value());
     CHECK_FALSE(Parse({"-d", "1m"}).limits.bytes.has_value());
@@ -147,7 +147,7 @@ TEST_CASE("log_generator giving any limit drops the default size limit", "[log_g
     CHECK_FALSE(forever.limits.bytes.has_value());
 }
 
-TEST_CASE("log_generator parses timing and choice options", "[log_generator_tool]")
+TEST_CASE("The log generator parses the timing and choice options", "[log_generator_tool]")
 {
     const GeneratorOptions options = Parse(
         {"--start-time",
@@ -170,7 +170,7 @@ TEST_CASE("log_generator parses timing and choice options", "[log_generator_tool
     CHECK(options.rotation.strategy == log_generator::RollStrategy::CopyTruncate);
 }
 
-TEST_CASE("log_generator rejects inconsistent options", "[log_generator_tool]")
+TEST_CASE("The log generator rejects options that contradict each other", "[log_generator_tool]")
 {
     struct Refused
     {
@@ -203,7 +203,7 @@ TEST_CASE("log_generator rejects inconsistent options", "[log_generator_tool]")
     }
 }
 
-TEST_CASE("log_generator regex-template formats name shipped templates", "[log_generator_tool]")
+TEST_CASE("The regex template formats of the log generator name shipped templates", "[log_generator_tool]")
 {
     for (const auto &spec : log_generator::Formats())
     {
@@ -215,7 +215,7 @@ TEST_CASE("log_generator regex-template formats name shipped templates", "[log_g
     }
 }
 
-TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_tool]")
+TEST_CASE("RotateFile of the log generator shifts the numbered backups", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_rotate");
     const auto path = dir.Path() / "app.log";
@@ -247,7 +247,7 @@ TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_to
     }
 }
 
-TEST_CASE("log_generator Run numbers lines continuously across rotations", "[log_generator_tool]")
+TEST_CASE("The log generator numbers lines continuously across rotations", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_run");
     const auto path = dir.Path() / "out.jsonl";
@@ -268,7 +268,7 @@ TEST_CASE("log_generator Run numbers lines continuously across rotations", "[log
     }
 }
 
-TEST_CASE("log_generator Run repeats the CSV header in every rotated file", "[log_generator_tool]")
+TEST_CASE("The log generator repeats the CSV header in every rotated file", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_csv");
     const auto path = dir.Path() / "out.csv";
@@ -298,7 +298,7 @@ TEST_CASE("log_generator Run repeats the CSV header in every rotated file", "[lo
     }
 }
 
-TEST_CASE("log_generator Run stops a simulated run at its duration", "[log_generator_tool]")
+TEST_CASE("A simulated run of the log generator stops at its duration", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_duration");
     const auto path = dir.Path() / "hour.jsonl";

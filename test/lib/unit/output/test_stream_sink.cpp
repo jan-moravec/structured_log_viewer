@@ -24,6 +24,8 @@
 #include <unistd.h>
 #endif
 
+using namespace loglib;
+
 namespace
 {
 
@@ -78,7 +80,7 @@ private:
 
 #endif
 
-/// Write end of a pipe, as a `FILE *` the sink borrows.
+/** The write end of a pipe, as a FILE that the sink borrows. */
 class WritePipe
 {
 public:
@@ -95,7 +97,7 @@ public:
             throw std::runtime_error("CreatePipe failed");
         }
         mRead = readEnd;
-        // NOLINTNEXTLINE(performance-no-int-to-ptr) -- CRT idiom; `_open_osfhandle` takes intptr_t by design.
+        // NOLINTNEXTLINE(performance-no-int-to-ptr) -- CRT idiom; _open_osfhandle takes intptr_t by design.
         const int fd = ::_open_osfhandle(reinterpret_cast<intptr_t>(writeEnd), _O_BINARY);
         if (fd < 0)
         {
@@ -177,12 +179,12 @@ private:
 
 void RequireBrokenPipe(const auto &action)
 {
-    REQUIRE_THROWS_AS(action(), loglib::BrokenPipe);
+    REQUIRE_THROWS_AS(action(), BrokenPipe);
 }
 
 } // namespace
 
-TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sink][exports]")
+TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sink]")
 {
     const test_common::TempDir dir("stream_sink");
     const auto path = dir.Path() / "out.bin";
@@ -191,7 +193,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sin
     {
         std::FILE *file = OpenBinaryWrite(path);
         {
-            loglib::StreamSink sink(file);
+            StreamSink sink(file);
             sink.Write(payload);
             sink.Finish();
             REQUIRE(sink.Finished());
@@ -209,7 +211,7 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sin
     {
         std::FILE *file = OpenBinaryWrite(abandoned);
         {
-            loglib::StreamSink sink(file);
+            StreamSink sink(file);
             sink.Write(payload);
         }
         REQUIRE(std::fclose(file) == 0);
@@ -218,9 +220,9 @@ TEST_CASE("StreamSink writes exact bytes and creates no temp file", "[stream_sin
     REQUIRE_FALSE(test_common::HasTempSiblings(abandoned));
 }
 
-TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink][exports]")
+TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink]")
 {
-    STATIC_REQUIRE_FALSE(std::is_base_of_v<std::runtime_error, loglib::BrokenPipe>);
+    STATIC_REQUIRE_FALSE(std::is_base_of_v<std::runtime_error, BrokenPipe>);
 
 #ifndef _WIN32
     [[maybe_unused]] const IgnoreSigpipe ignoreSigpipe;
@@ -230,7 +232,7 @@ TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink][exports
     {
         WritePipe pipe;
         pipe.CloseRead();
-        loglib::StreamSink sink(pipe.File());
+        StreamSink sink(pipe.File());
         sink.Write(std::string_view("hi"));
         REQUIRE_FALSE(sink.Finished());
         RequireBrokenPipe([&] { sink.Finish(); });
@@ -241,7 +243,7 @@ TEST_CASE("StreamSink closed read end throws BrokenPipe", "[stream_sink][exports
         WritePipe pipe;
         REQUIRE(std::setvbuf(pipe.File(), nullptr, _IONBF, 0) == 0);
         pipe.CloseRead();
-        loglib::StreamSink sink(pipe.File());
+        StreamSink sink(pipe.File());
         RequireBrokenPipe([&] { sink.Write(std::string_view("hi")); });
     }
 }
