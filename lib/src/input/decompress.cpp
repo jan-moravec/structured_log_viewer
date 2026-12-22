@@ -689,6 +689,12 @@ InputInfo InspectInput(const std::filesystem::path &input)
     {
         throw IoError(fmt::format("File '{}' does not exist", PathToUtf8(input)));
     }
+    // MSVC gives a folder a size of zero instead of an error, so it would pass as an empty file.
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    if (std::filesystem::is_directory(input, ec))
+    {
+        throw IoError(fmt::format("'{}' is a folder, not a file", PathToUtf8(input)));
+    }
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     const auto size = std::filesystem::file_size(input, ec);
     if (ec)

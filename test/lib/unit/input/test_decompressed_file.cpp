@@ -636,3 +636,19 @@ TEST_CASE("A compressed file parses to the same rows as the plain file", "[decom
         verifyParity(test_common::Compress(test_common::Codec::Zstd, jsonl), ".jsonl.zst");
     }
 }
+
+TEST_CASE("A missing file and a folder cannot be opened", "[decompressed_file]")
+{
+    const test_common::TempDir dir("decompress_refused");
+
+    CHECK_THROWS_MATCHES(
+        DecompressedFile::Open(dir.Path() / "missing.log", {}),
+        IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("does not exist"))
+    );
+    CHECK_THROWS_MATCHES(
+        DecompressedFile::Open(dir.Path(), {}),
+        IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("is a folder"))
+    );
+}

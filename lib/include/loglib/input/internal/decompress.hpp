@@ -25,7 +25,8 @@ struct InputInfo
     DecompressedFile::Codec codec = DecompressedFile::Codec::None;
 };
 
-/** @brief Returns the size and codec of a file. Throws IoError when the file is missing or cannot be read. */
+/** @brief Returns the size and codec of a file. Throws IoError when the file is missing, is a folder or cannot be read.
+ */
 [[nodiscard]] InputInfo InspectInput(const std::filesystem::path &input);
 
 /** @brief The limits of one decompression. */
