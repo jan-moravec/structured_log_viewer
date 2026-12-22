@@ -21,7 +21,7 @@ using namespace loglib::internal;
 namespace
 {
 
-/** @brief One timestamp as a program writes it, the format that reads it, and the UTC time it stands for. */
+/** One timestamp as a program writes it, the format that reads it and the UTC time it stands for. */
 struct CorpusEntry
 {
     std::string_view source;
@@ -30,7 +30,7 @@ struct CorpusEntry
     std::int64_t expectedUtcMicros;
 };
 
-/** @brief The "now" for formats without a year: 2024-06-01 00:00:00 UTC. */
+/** The reference time for formats without a year: 2024-06-01 00:00:00 UTC. */
 std::chrono::system_clock::time_point ReferenceTime()
 {
     return std::chrono::system_clock::time_point{std::chrono::duration_cast<std::chrono::system_clock::duration>(
@@ -38,7 +38,7 @@ std::chrono::system_clock::time_point ReferenceTime()
     )};
 }
 
-// The ISO 8601 families all use one of these formats.
+/** The ISO 8601 families all use one of these formats. */
 constexpr std::string_view ISO_T = "%FT%T";
 constexpr std::string_view ISO_T_OFFSET = "%FT%T%Ez";
 constexpr std::string_view ISO_SPACE = "%F %T";
@@ -113,8 +113,8 @@ std::vector<CorpusEntry> Corpus()
             .expectedUtcMicros = UtcMicros(2024, 4, 28, 2, 2, 7),
         },
 
-        // Java: the Logback default date, the log4j2 ISO8601 date, and the JSON layouts. The plain dates write the
-        // milliseconds after a comma.
+        // Java: the default date of Logback, the ISO8601 date of log4j2 and the JSON layouts. The plain dates write a
+        // comma before the milliseconds.
         {
             .source = "java",
             .text = "2024-04-28 04:02:05,789",
@@ -355,7 +355,7 @@ TEST_CASE("The corpus holds at least five lines for each source", "[timestamp_co
 namespace
 {
 
-/** @brief Whether the text parses with the format to the expected UTC time. */
+/** Whether the text parses with the format to the expected UTC time. */
 bool ParsesTo(std::string_view text, std::string_view format, std::int64_t expectedUtcMicros)
 {
     TimestampParseScratch scratch;
@@ -367,10 +367,10 @@ bool ParsesTo(std::string_view text, std::string_view format, std::int64_t expec
 
 } // namespace
 
-// Known gap: the klog header is Lmmdd hh:mm:ss.uuuuuu. It has no year, and the general parser fails on a format that
-// leaves the year out, so these timestamps stay text. Only the RFC 3164 header has a parser that fills the year in.
-// The expected values use the same rule as that header: a month after the reference month is last year. This test
-// passes the day a klog or glog format is read.
+/** A klog header is Lmmdd hh:mm:ss.uuuuuu. It has no year, and the general parser fails on a format without one, so
+ * these timestamps stay text. Only the RFC 3164 header has a parser that fills the year in. The expected values follow
+ * its rule: a month after the reference month belongs to the previous year. This test passes once a klog format is
+ * read. */
 TEST_CASE("Kubernetes klog timestamps are read with a month-day format", "[timestamp_corpus][!shouldfail]")
 {
     constexpr std::string_view KLOG = "%m%d %H:%M:%S";

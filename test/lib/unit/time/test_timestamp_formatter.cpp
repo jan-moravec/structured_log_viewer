@@ -25,7 +25,7 @@ namespace
 constexpr std::int64_t MICROS_PER_SECOND = 1'000'000;
 constexpr std::int64_t MICROS_PER_DAY = 86'400 * MICROS_PER_SECOND;
 
-/** @brief The text of the general formatter, or a marker when it throws, so both sides can be compared. */
+/** The text of the general formatter, or a marker when it throws, so that both sides can be compared. */
 std::string Reference(
     const TimeZoneContext &zone, TimeStamp time, const std::string &format, FractionPrecision precision
 )
@@ -52,12 +52,12 @@ std::string Fast(TimestampFormatter &formatter, TimeStamp time)
     }
 }
 
-/** @brief Instants that are likely to break a formatter: the epoch, day and year ends, leap days, far ends. */
+/** Instants that are likely to break a formatter: the epoch, ends of days and years, leap days and the far ends. */
 std::vector<std::int64_t> EdgeInstants()
 {
     std::vector<std::int64_t> instants{0, 1, -1, 999, 1000, 499, 500, 501, 1500, -500, -501, -1500};
-    // 0000-01-01, 0001-01-01, 1969-12-31, 2000-02-29, 2024-02-29, 2100-02-28, 2100-03-01 and 9999-12-31 in days from
-    // the epoch, and the day before 0000.
+    // In days from the epoch: 0000-01-01, 0001-01-01, 1969-12-31, 2000-02-29, 2024-02-29, 2100-02-28, 2100-03-01,
+    // 9999-12-31 and the day before year 0.
     for (const std::int64_t day : {-719'528, -719'162, -1, 11'016, 19'782, 47'541, 47'542, 2'932'896, -719'529})
     {
         for (const std::int64_t offset : {
@@ -79,7 +79,7 @@ std::vector<std::int64_t> EdgeInstants()
     return instants;
 }
 
-/** @brief Instants around every clock change of a zone in a few years, to the microsecond. */
+/** Instants around every clock change of a zone in a few years, to the microsecond. */
 std::vector<std::int64_t> TransitionInstants(const TimeZoneContext &zone)
 {
     std::vector<std::int64_t> instants;

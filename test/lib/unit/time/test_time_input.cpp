@@ -13,9 +13,9 @@
 #include <string>
 #include <vector>
 
+using namespace loglib;
 using namespace loglib_test;
 
-using loglib::ParseTimeInput;
 using loglib::internal::FormatHasZoneSpecifier;
 
 namespace
@@ -30,7 +30,7 @@ constexpr std::int64_t REFERENCE_NOW_MICROS = 1'700'000'000'000'000LL;
 
 } // namespace
 
-TEST_CASE("time_input: relative -Nh / -Nm shortcuts", "[time_input]")
+TEST_CASE("Relative -Nh and -Nm shortcuts count back from now", "[time_input]")
 {
     const std::vector<std::string> noFormats;
 
@@ -45,7 +45,7 @@ TEST_CASE("time_input: relative -Nh / -Nm shortcuts", "[time_input]")
     REQUIRE_FALSE(thirtyMinAgo->isNaive);
 }
 
-TEST_CASE("time_input: now is the reference time", "[time_input]")
+TEST_CASE("The word now means the reference time", "[time_input]")
 {
     const std::vector<std::string> noFormats;
 
@@ -59,7 +59,7 @@ TEST_CASE("time_input: now is the reference time", "[time_input]")
     CHECK_FALSE(ParseTimeInput("nowish", noFormats, InputNow()).has_value());
 }
 
-TEST_CASE("time_input: relative +N and bare N mean units ago", "[time_input]")
+TEST_CASE("A relative +N or a bare N means units ago", "[time_input]")
 {
     const std::vector<std::string> noFormats;
 
@@ -73,7 +73,7 @@ TEST_CASE("time_input: relative +N and bare N mean units ago", "[time_input]")
     REQUIRE(bareOneHour->microseconds == REFERENCE_NOW_MICROS - (3600LL * 1'000'000LL));
 }
 
-TEST_CASE("time_input: relative shortcuts tolerate whitespace and case", "[time_input]")
+TEST_CASE("Relative shortcuts tolerate whitespace and case", "[time_input]")
 {
     const std::vector<std::string> noFormats;
     const auto capitalH = ParseTimeInput("- 2 H", noFormats, InputNow());
@@ -85,7 +85,7 @@ TEST_CASE("time_input: relative shortcuts tolerate whitespace and case", "[time_
     REQUIRE(padded->microseconds == REFERENCE_NOW_MICROS - (3LL * 60LL * 1'000'000LL));
 }
 
-TEST_CASE("time_input: overflowing relative shortcut is rejected", "[time_input]")
+TEST_CASE("A relative shortcut that overflows is rejected", "[time_input]")
 {
     const std::vector<std::string> noFormats;
 
@@ -100,7 +100,7 @@ TEST_CASE("time_input: overflowing relative shortcut is rejected", "[time_input]
     REQUIRE(ParseTimeInput(std::to_string(minuteCap) + "m", noFormats, InputNow()).has_value());
 }
 
-TEST_CASE("time_input: column parseFormats are tried before ISO fallbacks", "[time_input]")
+TEST_CASE("The parse formats of a column are tried before the ISO 8601 forms", "[time_input]")
 {
     const std::vector<std::string> columnFormats{"%Y/%m/%d %H:%M:%S"};
     const auto parsed = ParseTimeInput("2024/04/28 12:34:56", columnFormats, InputNow());
@@ -117,7 +117,7 @@ TEST_CASE("time_input: column parseFormats are tried before ISO fallbacks", "[ti
     REQUIRE(isoT->microseconds == isoSpace->microseconds);
 }
 
-TEST_CASE("time_input: zoned formats are not naive", "[time_input]")
+TEST_CASE("A time read with a zoned format is not naive", "[time_input]")
 {
     const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
     const auto zoned = ParseTimeInput("2024-04-28T12:34:56+02:00", zonedFormats, InputNow());
@@ -125,7 +125,7 @@ TEST_CASE("time_input: zoned formats are not naive", "[time_input]")
     REQUIRE_FALSE(zoned->isNaive);
 }
 
-TEST_CASE("time_input: a trailing Z is not naive", "[time_input]")
+TEST_CASE("A time with a trailing Z is not naive", "[time_input]")
 {
     const std::vector<std::string> isoFormats{"%FT%T%Ez", "%F %T%Ez", "%FT%T", "%F %T"};
     const auto utc = ParseTimeInput("2024-04-28T12:34:56Z", isoFormats, InputNow());
@@ -146,7 +146,7 @@ TEST_CASE("time_input: a trailing Z is not naive", "[time_input]")
     REQUIRE(naive->microseconds == utc->microseconds);
 }
 
-TEST_CASE("time_input: empty and garbage input is rejected", "[time_input]")
+TEST_CASE("Empty and unreadable input is rejected", "[time_input]")
 {
     REQUIRE_FALSE(ParseTimeInput("", {}, InputNow()).has_value());
     REQUIRE_FALSE(ParseTimeInput("   ", {}, InputNow()).has_value());
@@ -155,7 +155,7 @@ TEST_CASE("time_input: empty and garbage input is rejected", "[time_input]")
     REQUIRE_FALSE(ParseTimeInput("--1h", {}, InputNow()).has_value());
 }
 
-TEST_CASE("time_input: FormatHasZoneSpecifier scans z, Z, Ez, Oz, and %%", "[time_input]")
+TEST_CASE("FormatHasZoneSpecifier finds the zone specifiers and skips escaped percent signs", "[time_input]")
 {
     REQUIRE_FALSE(FormatHasZoneSpecifier("%FT%T"));
     REQUIRE_FALSE(FormatHasZoneSpecifier("%F %T"));
@@ -168,7 +168,7 @@ TEST_CASE("time_input: FormatHasZoneSpecifier scans z, Z, Ez, Oz, and %%", "[tim
     REQUIRE(FormatHasZoneSpecifier("%E%z"));
 }
 
-TEST_CASE("time_input: naive parse plus LocalToUtc stays in +/-14h", "[time_input]")
+TEST_CASE("A naive time converted with LocalToUtc stays within 14 hours", "[time_input]")
 {
     InitializeTimezoneData();
 
@@ -187,7 +187,7 @@ TEST_CASE("time_input: naive parse plus LocalToUtc stays in +/-14h", "[time_inpu
     REQUIRE_FALSE(zonedParse->isNaive);
 }
 
-TEST_CASE("time_input: ParseTimeInput does not apply the local-to-UTC shift", "[time_input]")
+TEST_CASE("ParseTimeInput leaves a naive time unshifted", "[time_input]")
 {
     InitializeTimezoneData();
 

@@ -19,7 +19,7 @@
 using namespace loglib;
 using namespace loglib_test;
 
-TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[time_zone_context][errors]")
+TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[time_zone_context]")
 {
     const test_common::TempDir dir("documented_exceptions_tz");
     CHECK_THROWS_AS(TimeZoneContext::Load(dir.Path() / "missing"), IoError);
@@ -30,7 +30,7 @@ TEST_CASE("TimeZoneContext::Load throws only the documented exceptions", "[time_
     );
 }
 
-TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process", "[time_zone_context][errors]")
+TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process", "[time_zone_context]")
 {
     InitializeTimezoneData();
     const test_common::TempDir otherFolder("documented_exceptions_other_tzdata");
@@ -109,9 +109,8 @@ TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[time_zone_con
     const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
     CHECK(berlin.IanaName() == "Europe/Berlin");
 
-    // Berlin DST 2024: spring forward 2024-03-31 02:00 -> 03:00
-    // CEST (02:30 does not exist); fall back 2024-10-27 03:00 ->
-    // 02:00 CET (02:30 exists twice).
+    // In Berlin in 2024 the clocks went from 02:00 to 03:00 on 31 March, so 02:30 did not exist, and back from 03:00 to
+    // 02:00 on 27 October, so 02:30 happened twice.
     const auto naiveLocalMicros = [](int year, unsigned month, unsigned day, int hour, int minute, int second) {
         const auto ymd = date::year{year} / date::month{month} / date::day{day};
         const auto sysDays = date::sys_days{ymd};
@@ -131,8 +130,7 @@ TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[time_zone_con
 
     SECTION("Fall-back ambiguous hour resolves to the earlier candidate")
     {
-        // 2024-10-27 02:30 Berlin occurs twice; `choose::earliest`
-        // picks CEST (+02:00) -> 00:30 UTC.
+        // Of the two instants the earlier one is taken, in summer time, which is 00:30 UTC.
         const int64_t localMicros = naiveLocalMicros(2024, 10, 27, 2, 30, 0);
         const int64_t earlierUtcMicros = naiveLocalMicros(2024, 10, 27, 0, 30, 0);
         const int64_t got = berlin.LocalToUtc(localMicros);
@@ -141,11 +139,8 @@ TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[time_zone_con
 
     SECTION("Spring-forward gap hour snaps to the transition boundary")
     {
-        // 2024-03-31 02:30 Berlin does not exist. `choose::earliest`
-        // returns the transition boundary (01:00 UTC = the instant
-        // clocks jumped forward), not `nonexistent_local_time`.
-        // Pinning the exact value guards against a future date
-        // library changing this semantic.
+        // A time that does not exist gives the instant at which the clocks jumped, 01:00 UTC, and no error. The exact
+        // value is checked so that a change in the date library shows.
         const int64_t localMicros = naiveLocalMicros(2024, 3, 31, 2, 30, 0);
         const int64_t transitionBoundaryUtc = naiveLocalMicros(2024, 3, 31, 1, 0, 0);
         const int64_t got = berlin.LocalToUtc(localMicros);
@@ -161,10 +156,8 @@ TEST_CASE("TimeZoneContext::LocalToUtc handles DST transitions", "[time_zone_con
 
     SECTION("Far-future / far-past instants degrade gracefully")
     {
-        // Well past the tzdata transition table. `to_sys` may
-        // throw a non-DST exception; the catch keeps the helper
-        // exception-safe by yielding the naive value. Either way
-        // the shift stays within +/-14 h.
+        // Far past the last change that the time zone data lists. If the conversion throws, the value stays unshifted,
+        // and either way the shift is within 14 hours.
         const int64_t farFutureMicros = naiveLocalMicros(9999, 12, 31, 23, 59, 59);
         const int64_t gotFuture = berlin.LocalToUtc(farFutureMicros);
         constexpr int64_t MAX_ZONE_OFFSET_MICROS = 14LL * 3600LL * 1'000'000LL;
@@ -244,7 +237,7 @@ TEST_CASE("TimeZoneContext::Format writes local time with the default format", "
     CHECK(formattedDate == expectedDate);
 }
 
-TEST_CASE("OffsetWindowAt agrees with LocalToUtc across a year", "[time_zone_context][offset_window]")
+TEST_CASE("OffsetWindowAt agrees with LocalToUtc across a year", "[time_zone_context]")
 {
     const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
     constexpr std::int64_t HALF_HOUR_US = 1'800'000'000;

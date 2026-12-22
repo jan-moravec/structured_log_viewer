@@ -18,8 +18,8 @@
 #include <string_view>
 #include <vector>
 
+using namespace loglib_test;
 using namespace loglib;
-using loglib_test::ReferenceNow;
 using namespace loglib::internal;
 
 namespace
@@ -31,7 +31,7 @@ std::chrono::system_clock::time_point ReferenceTime()
     return system_clock::time_point{sys_days{year{2024} / June / 15}};
 }
 
-/** @brief The result of one parse: whether it succeeded, and the time if it did. */
+/** The result of one parse: whether it succeeded, and the time if it did. */
 struct Outcome
 {
     bool parsed = false;
@@ -56,13 +56,13 @@ Outcome ParseWithDateLibrary(const std::string &format, std::string_view text)
     return Outcome{.parsed = parsed, .micros = parsed ? out.time_since_epoch().count() : 0};
 }
 
-/** @brief Writes a time with a date::format format, as a program writing a log would. */
+/** Writes a time with a date::format format, as a program that writes a log would. */
 std::string FormatTimestampForTest(TimeStamp value, const std::string &format)
 {
     return date::format(format.c_str(), value);
 }
 
-/** @brief Checks that the compiled format and date::parse agree on text. */
+/** Checks that the compiled format and date::parse agree on the text. */
 void CheckAgrees(const std::string &formatText, std::string_view text)
 {
     const TimestampFormat format(formatText);
@@ -289,7 +289,7 @@ TEST_CASE("A compiled format reads the same as date::parse on random text", "[ti
     }
 }
 
-TEST_CASE("TimestampFormat picks the parser for a format", "[timestamp_parsing][iso8601_fast_path]")
+TEST_CASE("TimestampFormat picks the parser for a format", "[timestamp_parsing]")
 {
     const auto kind = [](std::string format) { return TimestampFormat(std::move(format)).Kind(); };
     CHECK(kind("%FT%T") == TimestampFormatKind::Iso8601T);
@@ -312,7 +312,7 @@ TEST_CASE("TimestampFormat picks the parser for a format", "[timestamp_parsing][
     CHECK(kind("%F %99S") == TimestampFormatKind::Rejected);
 }
 
-TEST_CASE("TryParseIsoTimestamp accepts valid inputs", "[timestamp_parsing][iso8601_fast_path]")
+TEST_CASE("TryParseIsoTimestamp accepts valid inputs", "[timestamp_parsing]")
 {
     const TimeStamp expectedNoFraction{std::chrono::microseconds{1745584496000000}};
     const TimeStamp expectedMs{std::chrono::microseconds{1745584496123000}};
@@ -374,7 +374,7 @@ TEST_CASE("TryParseIsoTimestamp accepts valid inputs", "[timestamp_parsing][iso8
         CHECK(out == TimeStamp{std::chrono::microseconds{1745584496500000}});
     }
 
-    // Regression for #12: epoch and pre-1970 timestamps are valid outputs.
+    // The epoch and the times before it are valid results and must not be taken for a failure.
     SECTION("Posix epoch is parsed (not reported as failure)")
     {
         TimeStamp out{};
@@ -389,7 +389,7 @@ TEST_CASE("TryParseIsoTimestamp accepts valid inputs", "[timestamp_parsing][iso8
         CHECK(out == TimeStamp{std::chrono::microseconds{-3600000000LL}});
     }
 
-    // Session bundles emit UTC timestamps with a trailing `Z`.
+    // Saved sessions write UTC timestamps with a trailing Z.
     SECTION("Trailing Z after seconds")
     {
         TimeStamp out{};
@@ -418,12 +418,8 @@ TEST_CASE("TryParseIsoTimestamp accepts valid inputs", "[timestamp_parsing][iso8
         CHECK(out == expectedMs);
     }
 
-    // ISO 8601 §4.2.2.4 permits `,` as the fractional separator;
-    // Java Logback / log4j2 / SLF4J's default PatternLayout
-    // (`2024-04-28 04:02:03,123 INFO ...`) is the most visible
-    // downstream. The fast path handles both spellings so the
-    // shared `%FT%T` / `%F %T` parseFormat entries cover both
-    // without a dedicated Java-only format string.
+    // ISO 8601 allows a comma before the fraction of a second, and the common Java loggers write one. The fast path
+    // takes both, so one format covers them.
     SECTION("Comma fractional separator with space date/time separator")
     {
         TimeStamp out{};
@@ -453,7 +449,7 @@ TEST_CASE("TryParseIsoTimestamp accepts valid inputs", "[timestamp_parsing][iso8
     }
 }
 
-TEST_CASE("TryParseIsoTimestamp rejects malformed inputs", "[timestamp_parsing][iso8601_fast_path]")
+TEST_CASE("TryParseIsoTimestamp rejects malformed inputs", "[timestamp_parsing]")
 {
     TimeStamp out{};
 
@@ -512,13 +508,13 @@ TEST_CASE("TryParseIsoTimestamp rejects malformed inputs", "[timestamp_parsing][
     SECTION("Empty fractional after dot")
     {
         CHECK_FALSE(TryParseIsoTimestamp("2025-04-25T12:34:56.", 'T', out));
-        // `.` followed only by `Z` is not a valid ISO-8601 fraction.
+        // A point followed by Z only is no fraction.
         CHECK_FALSE(TryParseIsoTimestamp("2025-04-25T12:34:56.Z", 'T', out));
     }
 
     SECTION("Empty fractional after comma")
     {
-        // Same rules apply to the ISO-8601 `,` separator as to `.`.
+        // The same for a comma.
         CHECK_FALSE(TryParseIsoTimestamp("2025-04-25T12:34:56,", 'T', out));
         CHECK_FALSE(TryParseIsoTimestamp("2025-04-25T12:34:56,Z", 'T', out));
     }
@@ -530,11 +526,10 @@ TEST_CASE("TryParseIsoTimestamp rejects malformed inputs", "[timestamp_parsing][
     }
 }
 
-TEST_CASE("TryParseSyslogRfc3164Timestamp accepts valid inputs", "[timestamp_parsing][syslog_rfc3164_fast_path]")
+TEST_CASE("TryParseSyslogRfc3164Timestamp accepts valid inputs", "[timestamp_parsing]")
 {
-    // The parser injects the year via the "if parsed month is later
-    // than the reference month, use the previous year" heuristic. A fixed
-    // reference time makes the year the same on every day the test runs.
+    // The parser fills the year in: a month after the reference month belongs to the previous year. The fixed reference
+    // time gives the same year on every day the test runs.
     const auto today = date::floor<date::days>(ReferenceNow());
     const date::year_month_day nowYmd{today};
     const unsigned nowMonth = static_cast<unsigned>(nowYmd.month());
@@ -602,7 +597,7 @@ TEST_CASE("TryParseSyslogRfc3164Timestamp accepts valid inputs", "[timestamp_par
     }
 }
 
-TEST_CASE("TryParseSyslogRfc3164Timestamp rejects malformed inputs", "[timestamp_parsing][syslog_rfc3164_fast_path]")
+TEST_CASE("TryParseSyslogRfc3164Timestamp rejects malformed inputs", "[timestamp_parsing]")
 {
     TimeStamp out{};
 
@@ -635,8 +630,7 @@ TEST_CASE("TryParseSyslogRfc3164Timestamp rejects malformed inputs", "[timestamp
 
     SECTION("Trailing garbage after the seconds field")
     {
-        // The parser accepts only the exact header; the caller is
-        // expected to strip surrounding record framing.
+        // Only the header itself is accepted. The caller strips whatever surrounds it.
         CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Aug  8 13:25:37 host", out, ReferenceNow()));
         CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Aug  8 13:25:37Z", out, ReferenceNow()));
     }
@@ -655,9 +649,7 @@ TEST_CASE("TimestampFormat sends both syslog day shapes to the syslog parser", "
     CHECK(TimestampFormat("%b %H:%M:%S").Kind() == TimestampFormatKind::Generic);
 }
 
-TEST_CASE(
-    "TryParseIsoTimestamp matches date::parse for representative inputs", "[timestamp_parsing][iso8601_fast_path]"
-)
+TEST_CASE("TryParseIsoTimestamp matches date::parse for representative inputs", "[timestamp_parsing]")
 {
     const std::vector<std::string> isoTInputs = {
         "1970-01-01T00:00:01",
@@ -683,7 +675,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("TimestampFormat parses with the parser it picked", "[timestamp_parsing][iso8601_fast_path]")
+TEST_CASE("TimestampFormat parses with the parser it picked", "[timestamp_parsing]")
 {
     TimestampParseScratch scratch;
     TimeStamp out{};
@@ -742,7 +734,7 @@ TEST_CASE("Default parse formats accept Apache error log timestamps", "[timestam
         CAPTURE(input);
         TimestampParseScratch scratch;
         std::optional<TimeStamp> parsed;
-        for (const std::string &format : loglib::DefaultTimeParseFormats())
+        for (const std::string &format : DefaultTimeParseFormats())
         {
             TimeStamp out{};
             if (TimestampFormat(format).Parse(input, scratch, ReferenceNow(), out))
@@ -756,10 +748,7 @@ TEST_CASE("Default parse formats accept Apache error log timestamps", "[timestam
     }
 }
 
-TEST_CASE(
-    "TryParseSyslogRfc3164Timestamp year rollover uses the reference instant",
-    "[timestamp_parsing][syslog_rfc3164_fast_path]"
-)
+TEST_CASE("TryParseSyslogRfc3164Timestamp year rollover uses the reference instant", "[timestamp_parsing]")
 {
     TimeStamp out{};
     const auto january = date::sys_days{date::year{2026} / date::January / 15};
@@ -773,7 +762,7 @@ TEST_CASE(
     CHECK(static_cast<int>(ymdDec.year()) == 2026);
 }
 
-TEST_CASE("Generic timestamps never read fraction digits as an offset", "[timestamp_parsing][timestamp][generic]")
+TEST_CASE("Generic timestamps never read fraction digits as an offset", "[timestamp_parsing]")
 {
     const std::string format = "%d-%m-%Y %T%Ez";
     TimestampParseScratch scratch;
@@ -791,7 +780,7 @@ TEST_CASE("Generic timestamps never read fraction digits as an offset", "[timest
     CHECK(parsed == expected);
 }
 
-TEST_CASE("IsNaiveTimestamp finds values that name no zone", "[timestamp_parsing][timestamp][naive]")
+TEST_CASE("IsNaiveTimestamp finds values that name no zone", "[timestamp_parsing]")
 {
     CHECK(IsNaiveTimestamp("2024-01-01T10:00:00", TimestampFormat("%FT%T")));
     CHECK_FALSE(IsNaiveTimestamp("2024-01-01T10:00:00Z", TimestampFormat("%FT%T")));
@@ -799,7 +788,7 @@ TEST_CASE("IsNaiveTimestamp finds values that name no zone", "[timestamp_parsing
     CHECK(IsNaiveTimestamp("Jan  1 10:00:00", TimestampFormat("%b %e %H:%M:%S")));
 }
 
-TEST_CASE("TryParseGenericTimestamp rejects a format with a large number in it", "[timestamp_parsing][time][fuzz]")
+TEST_CASE("TryParseGenericTimestamp rejects a format with a large number in it", "[timestamp_parsing]")
 {
     TimestampParseScratch scratch;
     TimeStamp parsed;
@@ -830,6 +819,6 @@ TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only",
         };
     };
     CHECK(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2024, 6, 1)));
-    CHECK(out.time_since_epoch().count() == loglib_test::UtcMicros(2024, 2, 29, 12, 0, 0));
+    CHECK(out.time_since_epoch().count() == UtcMicros(2024, 2, 29, 12, 0, 0));
     CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
 }
