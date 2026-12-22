@@ -843,7 +843,7 @@ TEST_CASE("A format spec round-trips for every format and continuation mode", "[
         }
         specs.push_back({
             .format = loglib::LogFormat::Regex,
-            .regex = {.pattern = "^(?<a>\d+) (?<b>.*)$", .headerAnchor = "^\d+"},
+            .regex = {.pattern = R"(^(?<a>\d+) (?<b>.*)$)", .headerAnchor = R"(^\d+)"},
             .continuation = mode,
         });
     }
