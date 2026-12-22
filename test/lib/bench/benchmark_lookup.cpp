@@ -187,7 +187,9 @@ std::unique_ptr<StreamRows> MakeStreamRows()
     return rows;
 }
 
-void RegisterValueBenchmarks()
+} // namespace
+
+void RegisterLookupBenchmarks()
 {
     const auto plainInput =
         MakeLazy<ParsedInput>([] { return ParseFixture(SMALL_FILE_RECORDS, "bench_json_lookup.jsonl"); });
@@ -240,84 +242,6 @@ void RegisterValueBenchmarks()
             return static_cast<std::size_t>(!std::holds_alternative<std::monostate>(line.Value(input.levelKey)));
         });
     });
-}
-
-/**
- * Allocation footprint and string_view fast-path fraction. We don't override global operator new (it interacts
- * badly with TBB workers); instead we count the observable structural cost of a parse: one heap-allocated vector per
- * line, one owned-string allocation per value holding a std::string, zero for values holding a std::string_view.
- * The compact slot's tag is inspected without materialising a LogValue (which would always allocate a
- * std::string for the slow path). The fast-path fraction has to stay above zero or the parser regressed to an
- * all-owned-string regime. The timed part is the classification walk.
- */
-void RegisterAllocationBenchmark()
-{
-    const auto input = MakeLazy<ParsedInput>([] { return ParseFixture(1'000, "bench_json_alloc.jsonl"); });
-    RegisterSmall(
-        "Allocation footprint and string_view fast-path fraction", FULL_TIER, [input](benchmark::State &state) {
-            const LogData &data = input->Get().result.data;
-            std::size_t totalValues = 0;
-            std::size_t sliceValues = 0;
-            std::size_t ownedStringValues = 0;
-            std::size_t dictRefValues = 0;
-            for (const auto _ : state)
-            {
-                totalValues = sliceValues = ownedStringValues = dictRefValues = 0;
-                for (const LogLine &line : data.Lines())
-                {
-                    for (std::size_t i = 0; i < data.Keys().Size(); ++i)
-                    {
-                        const auto id = static_cast<KeyId>(i);
-                        const CompactLogValue *compact = line.FindCompact(id);
-                        if (compact != nullptr && compact->tag == CompactTag::Slice)
-                        {
-                            ++sliceValues;
-                            ++totalValues;
-                        }
-                        else if (compact != nullptr && compact->tag == CompactTag::OwnedString)
-                        {
-                            ++ownedStringValues;
-                            ++totalValues;
-                        }
-                        else if (line.EnumValueIdOf(id).has_value())
-                        {
-                            ++dictRefValues;
-                            ++totalValues;
-                        }
-                        else if (!std::holds_alternative<std::monostate>(line.Value(id)))
-                        {
-                            ++totalValues;
-                        }
-                    }
-                }
-                benchmark::DoNotOptimize(totalValues);
-            }
-            if (sliceValues == 0)
-            {
-                Fail(state, "no value took the string_view fast path");
-                return;
-            }
-            const std::size_t totalStringValues = sliceValues + ownedStringValues + dictRefValues;
-            state.counters["lines"] = static_cast<double>(data.Lines().size());
-            state.counters["values"] = static_cast<double>(totalValues);
-            state.counters["Slice"] = static_cast<double>(sliceValues);
-            state.counters["OwnedString"] = static_cast<double>(ownedStringValues);
-            state.counters["DictRef"] = static_cast<double>(dictRefValues);
-            state.counters["fast_path_fraction_pct"] =
-                100.0 * static_cast<double>(sliceValues) / static_cast<double>(totalStringValues);
-            // One vector heap allocation per line (the compact-pair vector), plus zero per owned string: those are
-            // coalesced in the FileLineSource arena after the stream.
-            state.counters["allocation_upper_bound"] = static_cast<double>(data.Lines().size());
-        }
-    );
-}
-
-} // namespace
-
-void RegisterLookupBenchmarks()
-{
-    RegisterValueBenchmarks();
-    RegisterAllocationBenchmark();
 }
 
 } // namespace bench

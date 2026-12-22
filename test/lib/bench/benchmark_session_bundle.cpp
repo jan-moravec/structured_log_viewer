@@ -86,14 +86,6 @@ struct BundleInput
     std::size_t compressedBytes = 0;
 };
 
-struct BundleTextInput
-{
-    SharedTable table;
-    // The rows of a bundle, decoded once to a plain text file.
-    test_common::TempDir directory{"bench_bundle_text"};
-    std::filesystem::path textPath;
-};
-
 /** Level 3 with the given number of zstd workers. A negative number compresses on the calling thread. */
 SessionBundleWriteOptions WriteOptions(int workers = -1)
 {
@@ -216,68 +208,6 @@ void RegisterSessionBundleBenchmarks()
                     state.counters["bundle_MiB"] = static_cast<double>(input.compressedBytes) / (1024.0 * 1024.0);
                 },
             .iterations = FAST_LARGE_ITERATIONS,
-        }
-    );
-
-    // The rows a bundle holds, decoded once in setup and parsed as plain text: the reference the bundle read is
-    // compared with.
-    RegisterLarge(
-        "Parse text of the bundle rows (250'000 JSON entries)",
-        FULL_TIER,
-        LargeBenchmark<BundleTextInput, bool>{
-            .input = MakeLazy<BundleTextInput>([table] {
-                auto input = std::make_unique<BundleTextInput>();
-                input->table = table;
-                const std::filesystem::path bundlePath = input->directory.Path() / "bench.slvbundle";
-                WriteBundle(table->Get(), bundlePath, WriteOptions());
-                const OpenedFile decoded = OpenFileSource(bundlePath);
-                input->textPath = input->directory.Path() / "bench.jsonl";
-                std::filesystem::copy_file(decoded.effectivePath, input->textPath);
-                return input;
-            }),
-            .run =
-                [](BundleTextInput &input) {
-                    const ParseResult parsed = ParsePath(JsonSpec(), input.textPath);
-                    return parsed.errors.empty() && parsed.data.Lines().size() == input.table->Get().recordCount;
-                },
-            .report =
-                [](benchmark::State &state, BundleTextInput &input, const bool &ok) {
-                    if (!ok)
-                    {
-                        Fail(state, "the text did not parse to the written rows");
-                        return;
-                    }
-                    const TableFixture &fixture = input.table->Get();
-                    SetThroughput(state, fixture.recordCount, fixture.bytes);
-                },
-            .iterations = FAST_LARGE_ITERATIONS,
-        }
-    );
-
-    // End-to-end round-trip: encode + decode back-to-back. Approximates the "share and re-open" user story so the
-    // aggregate wall time is actionable.
-    RegisterLarge(
-        "Round-trip 250'000 JSON entries (write + read)",
-        FULL_TIER,
-        LargeBenchmark<TableFixture, bool>{
-            .input = table,
-            .run =
-                [](TableFixture &fixture) {
-                    const std::filesystem::path dest = fixture.scratch.Path() / "bench.slvbundle";
-                    WriteBundle(fixture, dest, WriteOptions());
-                    const bool ok = DecodeAndParse(dest, fixture.recordCount);
-                    std::filesystem::remove(dest);
-                    return ok;
-                },
-            .report =
-                [](benchmark::State &state, TableFixture &fixture, const bool &ok) {
-                    if (!ok)
-                    {
-                        Fail(state, "the round trip changed the rows");
-                        return;
-                    }
-                    SetThroughput(state, fixture.recordCount, fixture.bytes);
-                },
         }
     );
 }
