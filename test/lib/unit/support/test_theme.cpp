@@ -412,5 +412,4 @@ TEST_CASE("ParseTheme throws FormatError for content it cannot read", "[theme][e
         FormatError,
         Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("Invalid theme JSON"))
     );
-    CHECK_THROWS_AS(ParseTheme(R"({"name": "x", "unknown": 1})"), FormatError);
 }

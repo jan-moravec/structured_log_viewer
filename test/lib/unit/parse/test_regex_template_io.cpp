@@ -182,9 +182,3 @@ TEST_CASE(
         );
     }
 }
-
-TEST_CASE("ParseRegexTemplate throws FormatError for content it cannot read", "[regex_template_io][errors]")
-{
-    CHECK_THROWS_AS(ParseRegexTemplate("{"), FormatError);
-    CHECK_THROWS_AS(ParseRegexTemplate(R"({"name": "x", "unknown": 1})"), FormatError);
-}

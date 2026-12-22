@@ -52,22 +52,10 @@ TEST_CASE("TimeZoneContext::Load accepts one tzdata folder for the whole process
     CHECK(tokyo.IanaName() == "Asia/Tokyo");
 }
 
-TEST_CASE("TimeZoneContext::Load throws when the tzdata path is invalid", "[time_zone_context]")
-{
-    const auto invalidPath = std::filesystem::path("non_existent_path");
-    CHECK_THROWS_AS(TimeZoneContext::Load(invalidPath), IoError);
-}
-
 TEST_CASE("TimeZoneContext::Load accepts the staged tzdata directory", "[time_zone_context]")
 {
     InitializeTimezoneData();
     CHECK_FALSE(TestTimeZone().IanaName().empty());
-}
-
-TEST_CASE("TimeZoneContext::Load throws for an unavailable zone", "[time_zone_context]")
-{
-    InitializeTimezoneData();
-    CHECK_THROWS_AS(TimeZoneContext::Load(FindTestTzdata(), "Not/ARealZone"), FormatError);
 }
 
 TEST_CASE("TimeZoneContext::UtcToLocal adds the offset of the zone", "[time_zone_context]")

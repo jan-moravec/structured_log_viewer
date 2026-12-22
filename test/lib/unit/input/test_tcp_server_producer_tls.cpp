@@ -287,16 +287,6 @@ TEST_CASE(
     REQUIRE(producer.TotalClientsAccepted() == 1);
 }
 
-TEST_CASE("TcpServerProducer (TLS): missing cert file fails fast in ctor", "[tcp_server_producer_tls][tls][network]")
-{
-    TcpServerProducer::Options opts;
-    opts.bindAddress = "127.0.0.1";
-    opts.tls.emplace();
-    opts.tls->certificateChain = std::filesystem::temp_directory_path() / "definitely-not-here.pem";
-    opts.tls->privateKey = std::filesystem::temp_directory_path() / "definitely-not-here.key";
-    REQUIRE_THROWS_AS(TcpServerProducer(opts), std::runtime_error);
-}
-
 TEST_CASE(
     "A TLS server that requires client certificates takes a line from a trusted client",
     "[tcp_server_producer_tls][tls][network]"
@@ -369,4 +359,18 @@ TEST_CASE("A TLS server that cannot do what its options say does not start", "[t
     TcpServerProducer::Options otherKey = TlsServerOptions();
     otherKey.tls->privateKey = TestIdentities().stranger.key;
     refusedWith(otherKey, "failed to load private key");
+}
+
+TEST_CASE(
+    "TcpServerProducer throws IoError for a TLS certificate that does not exist",
+    "[tcp_server_producer_tls][errors][tls][network]"
+)
+{
+    const test_common::TempDir dir("documented_exceptions_tls");
+    TcpServerProducer::Options options;
+    options.bindAddress = "127.0.0.1";
+    options.tls.emplace();
+    options.tls->certificateChain = dir.Path() / "missing-cert.pem";
+    options.tls->privateKey = dir.Path() / "missing-key.pem";
+    CHECK_THROWS_AS(TcpServerProducer(options), loglib::IoError);
 }

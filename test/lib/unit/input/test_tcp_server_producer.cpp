@@ -4,7 +4,6 @@
 
 #include <loglib_test/producers.hpp>
 #include <test_common/network_log_client.hpp>
-#include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -212,25 +211,6 @@ TEST_CASE("TcpServerProducer: DisplayName starts with tcp:// scheme", "[tcp_serv
     REQUIRE(display.ends_with(std::to_string(producer.BoundPort())));
 }
 
-TEST_CASE("TcpServerProducer: invalid bind address throws", "[tcp_server_producer][network]")
-{
-    TcpServerProducer::Options opts;
-    opts.bindAddress = "not-a-host";
-    REQUIRE_THROWS_AS(TcpServerProducer(opts), loglib::IoError);
-}
-
-TEST_CASE("TcpServerProducer: a port in use fails to bind", "[tcp_server_producer][network]")
-{
-    TcpServerProducer::Options opts;
-    opts.bindAddress = "127.0.0.1";
-    const TcpServerProducer first(opts);
-    REQUIRE(first.BoundPort() != 0);
-
-    TcpServerProducer::Options again = opts;
-    again.port = first.BoundPort();
-    REQUIRE_THROWS_AS(TcpServerProducer(again), loglib::IoError);
-}
-
 TEST_CASE("TcpServerProducer: a port can listen again after a client session ends", "[tcp_server_producer][network]")
 {
     TcpServerProducer::Options opts;
@@ -250,20 +230,6 @@ TEST_CASE("TcpServerProducer: a port can listen again after a client session end
     CHECK(reopened.BoundPort() == port);
 }
 
-TEST_CASE(
-    "TcpServerProducer throws IoError for a TLS certificate that does not exist",
-    "[tcp_server_producer][errors][network]"
-)
-{
-    const test_common::TempDir dir("documented_exceptions_tls");
-    TcpServerProducer::Options options;
-    options.bindAddress = "127.0.0.1";
-    options.tls.emplace();
-    options.tls->certificateChain = dir.Path() / "missing-cert.pem";
-    options.tls->privateKey = dir.Path() / "missing-key.pem";
-    CHECK_THROWS_AS(TcpServerProducer(options), loglib::IoError);
-}
-
 TEST_CASE("TcpServerProducer throws IoError with a code when it cannot bind", "[tcp_server_producer][errors][network]")
 {
     SECTION("an address that cannot be parsed")
@@ -277,6 +243,7 @@ TEST_CASE("TcpServerProducer throws IoError with a code when it cannot bind", "[
         TcpServerProducer::Options options;
         options.bindAddress = "127.0.0.1";
         const TcpServerProducer first(options);
+        REQUIRE(first.BoundPort() != 0);
         options.port = first.BoundPort();
         CHECK_THROWS_MATCHES(TcpServerProducer(options), loglib::IoError, HasErrorCode());
     }
