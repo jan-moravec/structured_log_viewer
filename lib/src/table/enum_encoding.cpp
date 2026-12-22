@@ -10,6 +10,7 @@
 #include "loglib/core/log_line.hpp"
 
 #include <oneapi/tbb/parallel_for.h>
+#include <cassert>
 
 #include <algorithm>
 #include <cstdint>
@@ -48,10 +49,7 @@ bool ColumnTypeInference::EncodeColumnRange(
     LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
 ) const
 {
-    if (aliasKeys.empty())
-    {
-        return true;
-    }
+    assert(!aliasKeys.empty());
     EnumDictionary *dict = nullptr;
     {
         EnumDictionary &ref = data.EnumDictionaries().GetOrInsert(aliasKeys.front(), mValueCap);
@@ -249,17 +247,7 @@ bool ColumnTypeInference::EncodeColumnRangeAsEnum(
 
 void ColumnTypeInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
-    if (columnIndex >= layout.Columns().size())
-    {
-        return;
-    }
-    {
-        const auto &snapshot = layout.Columns()[columnIndex];
-        if (snapshot.type == ColumnType::Enumeration || snapshot.type == ColumnType::Level)
-        {
-            return;
-        }
-    }
+    assert(columnIndex < layout.Columns().size() && layout.Columns()[columnIndex].type == ColumnType::Any);
 
     const std::vector<std::string> columnKeys = layout.Columns()[columnIndex].keys;
     const std::string headerKey = layout.Columns()[columnIndex].header;
@@ -310,16 +298,8 @@ void ColumnTypeInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layou
 
 void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
-    const auto &columns = layout.Columns();
-    if (columnIndex >= columns.size())
-    {
-        return;
-    }
-    const auto &column = columns[columnIndex];
-    if (column.type != ColumnType::Enumeration && column.type != ColumnType::Level)
-    {
-        return;
-    }
+    const Column &column = layout.Columns()[columnIndex];
+    assert(column.type == ColumnType::Enumeration || column.type == ColumnType::Level);
 
     std::vector<KeyId> keyIds;
     keyIds.reserve(column.keys.size());
@@ -388,15 +368,8 @@ void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layo
                 {
                     bytes = dict->Resolve(static_cast<EnumValueId>(slot->payload));
                 }
-                if (source != nullptr)
-                {
-                    const uint64_t offset = source->AppendOwnedBytes(lineId, bytes);
-                    *slot = CompactLogValue::MakeOwnedString(offset, static_cast<uint32_t>(bytes.size())).WithKey(id);
-                }
-                else
-                {
-                    *slot = CompactLogValue::MakeMonostate().WithKey(id);
-                }
+                const uint64_t offset = source->AppendOwnedBytes(lineId, bytes);
+                *slot = CompactLogValue::MakeOwnedString(offset, static_cast<uint32_t>(bytes.size())).WithKey(id);
             }
         }
         data.EnumDictionaries().Erase(keyIds.front());

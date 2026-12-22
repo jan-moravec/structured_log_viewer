@@ -170,10 +170,6 @@ std::optional<std::string_view> LogLine::PeekStringView(KeyId id) const noexcept
 
 std::optional<std::string_view> LogLine::PeekStringView(const loglib::CompactLogValue &slot) const noexcept
 {
-    if (mSource == nullptr)
-    {
-        return std::nullopt;
-    }
     if (slot.tag == loglib::CompactTag::Slice)
     {
         const std::string_view bytes = mSource->ResolveSlice(slot.payload, slot.aux, LineId());

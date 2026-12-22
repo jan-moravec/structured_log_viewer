@@ -269,10 +269,7 @@ void ColumnTypeInference::ApplyUserType(
 )
 {
     mChanges = {};
-    if (columnIndex >= layout.Columns().size())
-    {
-        return;
-    }
+    assert(columnIndex < layout.Columns().size());
     const Column column = layout.Columns()[columnIndex];
     ForgetDecision(data.Keys(), column);
     if (!column.keys.empty())
@@ -294,11 +291,8 @@ void ColumnTypeInference::ApplyUserType(
     {
         return;
     }
+    // RefreshDictionaries has interned every key of the column.
     const KeyId canonical = data.Keys().Find(column.keys.front());
-    if (canonical == INVALID_KEY_ID)
-    {
-        return;
-    }
     EnumColumnHealth &health = mColumnHealth[canonical];
     if (previousType != ColumnType::Enumeration && previousType != ColumnType::Level)
     {
@@ -380,6 +374,7 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
 {
     mChanges = {};
     const auto &columns = layout.Columns();
+    assert(columnKeyIds.size() == columns.size());
     const size_t totalRows = data.Lines().size();
     if (totalRows == 0 || firstNewRow >= totalRows)
     {
@@ -406,11 +401,6 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         {
             continue;
         }
-        if (columnIndex >= columnKeyIds.size())
-        {
-            continue;
-        }
-
         if (column.type == ColumnType::Enumeration || column.type == ColumnType::Level)
         {
             resolveKeys(columnIndex);
@@ -545,7 +535,8 @@ void ColumnTypeInference::Redetect(
         }
     }
     const size_t totalRows = data.Lines().size();
-    if (totalRows == 0 || columnIndex >= columnKeyIds.size())
+    assert(columnKeyIds.size() == columns.size());
+    if (totalRows == 0)
     {
         return;
     }
@@ -629,18 +620,9 @@ ColumnTypeInference::Changes ColumnTypeInference::Finish(LogData &data, ColumnLa
             {
                 continue;
             }
+            // ObserveNewRows drops the evidence of a column it can decide from any value, and promotes one as soon
+            // as it has enough strings. What is left to decide here are columns without a string.
             const ColumnEvidence &evidence = evidenceIt->second;
-            if (evidence.killed)
-            {
-                Decide(layout, columnIndex, canonicalKey, ColumnType::String);
-                continue;
-            }
-            if (!evidence.seen.empty() && evidence.seen.size() <= mValueCap && evidence.presenceCount >= 2 &&
-                ValuesRepeatOrAreLevels(evidence, column))
-            {
-                PromoteColumnToEnum(data, layout, columnIndex);
-                continue;
-            }
             if (evidence.seen.empty() && evidence.presenceCount > 0)
             {
                 Decide(
