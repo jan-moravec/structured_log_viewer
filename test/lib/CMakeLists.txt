@@ -209,18 +209,11 @@ add_executable(
     "bench/benchmark_timestamp.cpp"
 )
 
-# The benchmarks use Google Benchmark, the helper library and the compression codecs that build their fixtures. They
-# link neither Catch2 nor the generator CLI.
+# The benchmarks use Google Benchmark, the helper library and test_compression, which builds their compressed fixtures.
+# LibLZMA and zstd are also used directly. They link neither Catch2 nor the generator CLI.
 target_link_libraries(
     loglib_benchmarks
-    PRIVATE
-        loglib_test_support
-        benchmark::benchmark
-        project_warnings
-        ZLIB::ZLIB
-        BZip2::BZip2
-        LibLZMA::LibLZMA
-        zstd::libzstd
+    PRIVATE loglib_test_support test_compression benchmark::benchmark project_warnings LibLZMA::LibLZMA zstd::libzstd
 )
 
 # On Windows the TBB runtime DLL must sit next to each executable for both

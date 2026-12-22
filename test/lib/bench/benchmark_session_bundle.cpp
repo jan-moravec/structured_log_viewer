@@ -21,18 +21,16 @@
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <benchmark/benchmark.h>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -52,77 +50,6 @@ namespace
 constexpr std::size_t BUNDLE_RECORDS = 250'000;
 
 /**
- * RAII bundle path that also removes unique staging siblings.
- */
-class TempBundlePath
-{
-public:
-    explicit TempBundlePath(std::string_view extension = ".slvbundle")
-    {
-        // Atomic counter is drift-proofing for future parallel runs;
-        // benchmarks are sequential today.
-        static std::atomic<int> counter{0};
-        const auto tmpDir = std::filesystem::temp_directory_path();
-        while (true)
-        {
-            const int n = ++counter;
-            mPath = tmpDir / (std::string("slv_bench_bundle_") + std::to_string(n) + std::string(extension));
-            if (!std::filesystem::exists(mPath))
-            {
-                break;
-            }
-        }
-    }
-
-    ~TempBundlePath()
-    {
-        try
-        {
-            std::error_code ec;
-            std::filesystem::remove(mPath, ec);
-            // Sweep randomized staging names using native path strings.
-            const auto parent = mPath.parent_path();
-            std::error_code iterEc;
-            if (!std::filesystem::exists(parent, iterEc))
-            {
-                return;
-            }
-            const auto basename = mPath.filename().native();
-            const std::filesystem::path::string_type tmpSuffix = std::filesystem::path(".tmp").native();
-            for (const auto &entry : std::filesystem::directory_iterator(parent, iterEc))
-            {
-                const auto name = entry.path().filename().native();
-                if (name == basename)
-                {
-                    continue;
-                }
-                if (name.starts_with(basename) && name.ends_with(tmpSuffix))
-                {
-                    std::error_code rmEc;
-                    std::filesystem::remove(entry.path(), rmEc);
-                }
-            }
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): destructor must not throw during benchmark teardown.
-        {
-        }
-    }
-
-    TempBundlePath(const TempBundlePath &) = delete;
-    TempBundlePath &operator=(const TempBundlePath &) = delete;
-    TempBundlePath(TempBundlePath &&) = delete;
-    TempBundlePath &operator=(TempBundlePath &&) = delete;
-
-    [[nodiscard]] const std::filesystem::path &Path() const noexcept
-    {
-        return mPath;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
-/**
  * A large LogTable built from a JSON fixture with the same seed, timestamps and record shape as the parser
  * benchmarks. The fixture file stays alive because the table reads from it. Requires timezone init for the timestamp
  * columns.
@@ -133,6 +60,8 @@ struct TableFixture
     std::unique_ptr<LoadResult> loaded;
     std::size_t bytes = 0;
     std::size_t recordCount = 0;
+    /** Where the write benchmarks put their bundle. */
+    test_common::TempDir scratch{"bench_bundle"};
 
     LogTable &Table() const
     {
@@ -171,7 +100,8 @@ struct BundleInput
 {
     SharedTable table;
     // Encoded once at level 3 (writer default) so the read benchmark measures pure decode + rehydrate cost.
-    std::unique_ptr<TempBundlePath> bundlePath;
+    test_common::TempDir directory{"bench_bundle_read"};
+    std::filesystem::path bundlePath;
     std::size_t compressedBytes = 0;
 };
 
@@ -179,7 +109,8 @@ struct BundleTextInput
 {
     SharedTable table;
     // The rows of a bundle, decoded once to a plain text file.
-    std::unique_ptr<TempBundlePath> textPath;
+    test_common::TempDir directory{"bench_bundle_text"};
+    std::filesystem::path textPath;
 };
 
 /** Level 3 with the given number of zstd workers. A negative number compresses on the calling thread. */
@@ -230,9 +161,11 @@ void RegisterSessionBundleBenchmarks()
                 .input = table,
                 .run =
                     [workers](TableFixture &fixture) {
-                        const TempBundlePath dest;
-                        WriteBundle(fixture, dest.Path(), WriteOptions(workers));
-                        return std::filesystem::file_size(dest.Path());
+                        const std::filesystem::path dest = fixture.scratch.Path() / "bench.slvbundle";
+                        WriteBundle(fixture, dest, WriteOptions(workers));
+                        const std::uintmax_t size = std::filesystem::file_size(dest);
+                        std::filesystem::remove(dest);
+                        return size;
                     },
                 .report =
                     [](benchmark::State &state, TableFixture &fixture, const std::uintmax_t &compressed) {
@@ -253,14 +186,12 @@ void RegisterSessionBundleBenchmarks()
             .input = MakeLazy<BundleInput>([table] {
                 auto input = std::make_unique<BundleInput>();
                 input->table = table;
-                input->bundlePath = std::make_unique<TempBundlePath>();
-                WriteBundle(table->Get(), input->bundlePath->Path(), WriteOptions());
-                input->compressedBytes = std::filesystem::file_size(input->bundlePath->Path());
+                input->bundlePath = input->directory.Path() / "bench.slvbundle";
+                WriteBundle(table->Get(), input->bundlePath, WriteOptions());
+                input->compressedBytes = std::filesystem::file_size(input->bundlePath);
                 return input;
             }),
-            .run = [](
-                       BundleInput &input
-                   ) { return DecodeAndParse(input.bundlePath->Path(), input.table->Get().recordCount); },
+            .run = [](BundleInput &input) { return DecodeAndParse(input.bundlePath, input.table->Get().recordCount); },
             .report =
                 [](benchmark::State &state, BundleInput &input, const bool &ok) {
                     if (!ok)
@@ -285,16 +216,16 @@ void RegisterSessionBundleBenchmarks()
             .input = MakeLazy<BundleTextInput>([table] {
                 auto input = std::make_unique<BundleTextInput>();
                 input->table = table;
-                const TempBundlePath bundlePath;
-                WriteBundle(table->Get(), bundlePath.Path(), WriteOptions());
-                const OpenedFile decoded = OpenFileSource(bundlePath.Path());
-                input->textPath = std::make_unique<TempBundlePath>(".jsonl");
-                std::filesystem::copy_file(decoded.effectivePath, input->textPath->Path());
+                const std::filesystem::path bundlePath = input->directory.Path() / "bench.slvbundle";
+                WriteBundle(table->Get(), bundlePath, WriteOptions());
+                const OpenedFile decoded = OpenFileSource(bundlePath);
+                input->textPath = input->directory.Path() / "bench.jsonl";
+                std::filesystem::copy_file(decoded.effectivePath, input->textPath);
                 return input;
             }),
             .run =
                 [](BundleTextInput &input) {
-                    const ParseResult parsed = ParsePath(JsonSpec(), input.textPath->Path());
+                    const ParseResult parsed = ParsePath(JsonSpec(), input.textPath);
                     return parsed.errors.empty() && parsed.data.Lines().size() == input.table->Get().recordCount;
                 },
             .report =
@@ -320,9 +251,11 @@ void RegisterSessionBundleBenchmarks()
             .input = table,
             .run =
                 [](TableFixture &fixture) {
-                    const TempBundlePath dest;
-                    WriteBundle(fixture, dest.Path(), WriteOptions());
-                    return DecodeAndParse(dest.Path(), fixture.recordCount);
+                    const std::filesystem::path dest = fixture.scratch.Path() / "bench.slvbundle";
+                    WriteBundle(fixture, dest, WriteOptions());
+                    const bool ok = DecodeAndParse(dest, fixture.recordCount);
+                    std::filesystem::remove(dest);
+                    return ok;
                 },
             .report =
                 [](benchmark::State &state, TableFixture &fixture, const bool &ok) {

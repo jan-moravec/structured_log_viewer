@@ -15,11 +15,12 @@
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <test_common/temp_dir.hpp>
+
 #include <benchmark/benchmark.h>
 #include <zstd.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -28,7 +29,6 @@
 #include <random>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 using namespace loglib;
@@ -79,6 +79,8 @@ struct ExportTable
     GeneratedJsonTable generated;
     ExportRequest ordered;
     ExportRequest shuffled;
+    /** Where the bundle write puts its file. */
+    test_common::TempDir scratch{"bench_export"};
 
     [[nodiscard]] const LogTable &Table() const
     {
@@ -166,35 +168,6 @@ void RegisterExport(
     );
 }
 
-/** A path in the temporary folder that is removed when it goes out of scope. */
-class TempFile
-{
-public:
-    TempFile()
-    {
-        static std::atomic<int> counter{0};
-        mPath =
-            std::filesystem::temp_directory_path() / ("slv_bench_export_" + std::to_string(++counter) + ".slvbundle");
-    }
-    ~TempFile()
-    {
-        std::error_code ec;
-        std::filesystem::remove(mPath, ec);
-    }
-    TempFile(const TempFile &) = delete;
-    TempFile &operator=(const TempFile &) = delete;
-    TempFile(TempFile &&) = delete;
-    TempFile &operator=(TempFile &&) = delete;
-
-    [[nodiscard]] const std::filesystem::path &Path() const noexcept
-    {
-        return mPath;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
 /**
  * The session bundle write at the lowest zstd level, which stores almost every block as it is, so the figure is the
  * serialization and the framing and not the compressor.
@@ -211,14 +184,16 @@ void RegisterBundleWrite(const Tier &tier, const SharedExportTable &table)
                     SessionBundleWriteOptions options;
                     options.compressionLevel = ZSTD_minCLevel();
                     options.totalWorkers = -1;
-                    const TempFile destination;
+                    const std::filesystem::path destination = fixture.scratch.Path() / "bench.slvbundle";
                     WriteSessionBundle(
                         fixture.Table(),
                         LogConfiguration{.columns = fixture.Table().Layout().Columns()},
-                        destination.Path(),
+                        destination,
                         options
                     );
-                    return std::filesystem::file_size(destination.Path());
+                    const std::uintmax_t size = std::filesystem::file_size(destination);
+                    std::filesystem::remove(destination);
+                    return size;
                 },
             .report =
                 [rows = tier.rows](benchmark::State &state, ExportTable & /*fixture*/, const std::uintmax_t &bytes) {

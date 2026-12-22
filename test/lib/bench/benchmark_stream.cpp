@@ -32,7 +32,6 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -55,38 +54,6 @@ namespace bench
 
 namespace
 {
-
-class TempDir
-{
-public:
-    TempDir()
-    {
-        auto base = std::filesystem::temp_directory_path();
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        const uint64_t suffix = gen();
-        mPath = base / ("loglib_stream_latency_" + std::to_string(suffix));
-        std::filesystem::create_directories(mPath);
-    }
-    // MSVC may model throwing paths through STL remove_all; teardown
-    // ignores errors via error_code.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
-    ~TempDir() noexcept
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(mPath, ec);
-    }
-    TempDir(const TempDir &) = delete;
-    TempDir &operator=(const TempDir &) = delete;
-
-    [[nodiscard]] std::filesystem::path File(const std::string &name) const
-    {
-        return mPath / name;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
 
 /**
  * Sink that timestamps every line as it arrives, paired with a side-channel
@@ -197,13 +164,12 @@ double Percentile(const std::vector<double> &sorted, double pct)
  * 100 lines at 10 ms give the worker plenty of poll-tick cycles to coalesce several lines per batch, so the
  * measurement stresses the coalesce window and not only the syscall round-trip, and a run takes about a second.
  */
-std::vector<double> RunLatencyOnce()
+std::vector<double> RunLatencyOnce(const std::filesystem::path &directory)
 {
     constexpr int LINE_COUNT = 100;
     constexpr auto INTER_LINE_DELAY = 10ms;
 
-    const TempDir dir;
-    const auto path = dir.File("latency.log");
+    const auto path = directory / "latency.log";
     {
         const std::ofstream out(path, std::ios::binary | std::ios::trunc);
         if (!out.is_open())
@@ -335,11 +301,12 @@ void RegisterStreamBenchmarks()
     RegisterLarge(
         "Stream Mode write-to-row latency",
         FULL_TIER,
-        LargeBenchmark<NoInput, Latencies>{
-            .input = NoInputs(),
+        LargeBenchmark<test_common::TempDir, Latencies>{
+            .input =
+                MakeLazy<test_common::TempDir>([] { return std::make_unique<test_common::TempDir>("stream_latency"); }),
             .run =
-                [](NoInput & /*input*/) {
-                    std::vector<double> latenciesMs = RunLatencyOnce();
+                [](test_common::TempDir &directory) {
+                    std::vector<double> latenciesMs = RunLatencyOnce(directory.Path());
                     if (latenciesMs.empty())
                     {
                         throw std::runtime_error("no line was measured");
@@ -353,7 +320,7 @@ void RegisterStreamBenchmarks()
                     };
                 },
             .report =
-                [](benchmark::State &state, NoInput & /*input*/, const Latencies &latencies) {
+                [](benchmark::State &state, test_common::TempDir & /*directory*/, const Latencies &latencies) {
                     state.counters["lines_measured"] = static_cast<double>(latencies.count);
                     state.counters["p95_ms"] = latencies.p95;
                     state.counters["max_ms"] = latencies.max;
