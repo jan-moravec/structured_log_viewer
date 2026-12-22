@@ -182,11 +182,7 @@ void RegisterFilterBenchmarks()
         .test = TextCondition{.match = TextMatch::Contains, .pattern = "timeout after"},
     };
     RegisterLeafFilter(
-        FULL_TIER,
-        SharedStreamTable(FULL_TIER),
-        "Contains filter on stream rows",
-        streamContains,
-        [](const MixedTable &fixture) { return fixture.timeoutRows; }
+        FULL_TIER, SharedStreamTable(FULL_TIER), "Contains filter on stream rows", streamContains, timeoutRows
     );
 
     // The Time range covers the middle quarter of the day the times are spread over. The counts come from plain reads.

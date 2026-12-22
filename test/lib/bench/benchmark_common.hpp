@@ -62,11 +62,16 @@ inline constexpr int SMALL_REPETITIONS = 5;
 inline constexpr double SMALL_MIN_TIME_SECONDS = 0.3;
 
 /**
- * @brief Timed iterations per repetition of a large benchmark whose operation takes about 150 ms or less, and of one
- * that takes up to about 500 ms. More work per repetition averages out the noise of a shared machine. A benchmark of
- * about a second or more runs one iteration.
+ * @brief Timed iterations per repetition of a large benchmark whose operation takes about 150 ms or less.
+ *
+ * More work per repetition averages out the noise of a shared machine. A benchmark of about a second or more runs one
+ * iteration.
  */
 inline constexpr int FAST_LARGE_ITERATIONS = 5;
+
+/**
+ * @brief Timed iterations per repetition of a large benchmark whose operation takes up to about 500 ms.
+ */
 inline constexpr int MEDIUM_LARGE_ITERATIONS = 3;
 
 /**

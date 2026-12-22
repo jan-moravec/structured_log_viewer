@@ -1,4 +1,4 @@
-// the regex format benchmarks; mirror of the JSON, logfmt and CSV large streaming benchmarks via the shared
+// The regex format benchmarks; mirror of the JSON, logfmt and CSV large streaming benchmarks via the shared
 // benchmark_common.hpp. One large benchmark per shipped test_common::LogFormat synthesizer, so each streams lines
 // that the corresponding real RegexTemplate pattern parses.
 //

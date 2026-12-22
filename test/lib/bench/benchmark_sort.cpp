@@ -183,8 +183,8 @@ void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, 
 }
 
 /**
- * Registers SortPermutationByColumn over table. Rank is the enum rank, or null for a level column, which reads its
- * own rank cache the way the production proxy chain calls the helper.
+ * Registers SortPermutationByColumn over table. useEnumRank passes the enum rank of the table. A level column passes
+ * none, because it reads its own rank cache.
  */
 void RegisterSortPermutation(const std::string &name, const SharedTable &table, bool useEnumRank)
 {

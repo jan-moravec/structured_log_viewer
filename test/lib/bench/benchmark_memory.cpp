@@ -1,7 +1,3 @@
-#include <loglib_test/format_specs.hpp>
-#include <loglib_test/producers.hpp>
-#include <loglib_test/sources.hpp>
-#include <loglib_test/time_zones.hpp>
 // Memory-per-row benchmark. It loads generated rows and reports where the bytes of the loaded table sit, split by the
 // type that owns them, and the total per row. The figures are deterministic, so a change in the layout of a row shows
 // up as a change in a counter. The unit test in test_row_memory.cpp limits the total for JSON rows. See CONTRIBUTING.md
@@ -13,9 +9,14 @@
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/row_memory.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/file_loading.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
@@ -30,6 +31,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 using namespace loglib_test;
 

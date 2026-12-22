@@ -52,6 +52,7 @@ namespace
  * enough that the slowest codec (bzip2) stays within the time budget of a benchmark.
  */
 constexpr std::size_t BENCH_LINE_COUNT = 250'000;
+
 /**
  * A multi-block .xz stream (equivalent to xz -T <N>). lzma_stream_encoder_mt writes block headers with the compressed
  * size filled in, which the multi-threaded decoder needs: it decodes a single-block stream, as Compress makes one, on
