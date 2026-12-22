@@ -197,3 +197,13 @@ TEST_CASE("ParseTimeInput leaves a naive time unshifted", "[time_input]")
     CHECK(ParseTimeInput("2024-04-28T12:00:00", {}, InputNow())->microseconds == naive->microseconds);
     (void)TestTimeZone().LocalToUtc(naive->microseconds);
 }
+
+TEST_CASE("A relative time needs a unit, nothing after it and a count that fits", "[time_input]")
+{
+    const std::vector<std::string> noFormats;
+    for (const std::string_view text : {"-5", "-h", "-5d", "-5h later", "-99999999999999999999h", "-9999999999999h"})
+    {
+        CAPTURE(text);
+        CHECK_FALSE(ParseTimeInput(text, noFormats, InputNow()).has_value());
+    }
+}

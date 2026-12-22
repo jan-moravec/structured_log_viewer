@@ -217,3 +217,20 @@ TEST_CASE("EnumDictionaryRegistry::Clear wipes everything", "[enum_dictionary]")
     CHECK(registry.Find(A) == nullptr);
     CHECK(registry.Find(B) == nullptr);
 }
+
+TEST_CASE("A key with its own dictionary cannot become an alias", "[enum_dictionary]")
+{
+    EnumDictionaryRegistry registry;
+    constexpr KeyId LEVEL = 1;
+    constexpr KeyId OTHER = 2;
+    const EnumDictionary &level = registry.GetOrInsert(LEVEL);
+    const EnumDictionary &other = registry.GetOrInsert(OTHER);
+
+    CHECK_FALSE(registry.Alias(LEVEL, OTHER));
+    CHECK(registry.Find(OTHER) == &other);
+
+    // Erasing a key without a dictionary leaves the others.
+    registry.Erase(99);
+    CHECK(registry.Find(LEVEL) == &level);
+    CHECK(registry.Find(OTHER) == &other);
+}

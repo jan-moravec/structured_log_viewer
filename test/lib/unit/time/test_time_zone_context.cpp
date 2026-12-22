@@ -268,3 +268,23 @@ TEST_CASE("OffsetWindowAt agrees with LocalToUtc across a year", "[time_zone_con
     CHECK(utc.OffsetWindowAt(START_US).Contains(START_US));
     CHECK(utc.OffsetWindowAt(START_US).utcOffset == 0);
 }
+
+TEST_CASE("A default time zone context is UTC", "[time_zone_context]")
+{
+    const TimeZoneContext utc;
+    constexpr std::int64_t INSTANT = 1'767'225'600'000'000;
+
+    CHECK(utc.IsUtc());
+    CHECK(utc.LocalToUtc(INSTANT) == INSTANT);
+    CHECK(utc.UtcToLocal(INSTANT) == INSTANT);
+
+    const LocalOffsetWindow window = utc.OffsetWindowAt(INSTANT);
+    CHECK(window.Contains(INSTANT));
+    CHECK(window.utcOffset == 0);
+
+    const auto span = utc.ZoneSpanAt(INSTANT);
+    REQUIRE(span.has_value());
+    CHECK(span->offsetSeconds == 0);
+    CHECK(span->abbreviation == "UTC");
+    CHECK(utc.Format(TimeStamp{std::chrono::microseconds{INSTANT}}, "%F %H:%M %Z %z") == "2026-01-01 00:00 UTC +0000");
+}

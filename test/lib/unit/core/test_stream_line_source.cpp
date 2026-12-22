@@ -211,3 +211,16 @@ TEST_CASE("OwnedMemoryBytes counts the line text and the arena of each line", "[
     // Lower bound: payload bytes alone (1024 + 2048 + 512 + 256 = 3840).
     CHECK(bytesAfter >= 3840);
 }
+
+TEST_CASE("A dropped line cannot be read or appended to", "[stream_line_source]")
+{
+    StreamLineSource source(std::filesystem::path("s.log"));
+    source.AppendLine("a", "");
+    source.AppendLine("b", "");
+    source.EvictBefore(2);
+
+    std::string out;
+    CHECK_THROWS_AS(source.AppendRawLine(1, out), std::out_of_range);
+    CHECK(out.empty());
+    CHECK_THROWS_AS(source.AppendOwnedBytes(1, "x"), std::out_of_range);
+}

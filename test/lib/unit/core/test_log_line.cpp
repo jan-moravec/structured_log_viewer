@@ -1,6 +1,7 @@
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <loglib/core/compact_log_value.hpp>
@@ -458,4 +459,30 @@ TEST_CASE("The test support helpers give back the map a line was made from", "[l
     CHECK(ToMap(line, keys) == ValueMap(map.begin(), map.end()));
     CHECK(KeyNames(line, keys).size() == map.size());
     CHECK(std::holds_alternative<std::monostate>(ValueByName(line, keys, "missing")));
+}
+
+TEST_CASE("A stored value without a source for its bytes gives an empty value", "[log_line]")
+{
+    const LogValue slice = CompactLogValue::MakeSlice(0, 3).ToLogValue(nullptr, 1, 0);
+    CHECK(std::holds_alternative<std::monostate>(slice));
+    const LogValue owned = CompactLogValue::MakeOwnedString(0, 3).ToLogValue(nullptr, 1, 0);
+    CHECK(AsStringView(owned) == std::string_view{});
+    const LogValue reference = CompactLogValue::MakeDictRef(EnumValueId{0}).ToLogValue(nullptr, 1, 0);
+    CHECK(std::holds_alternative<std::monostate>(reference));
+}
+
+TEST_CASE("A dictionary reference without its dictionary gives an empty value", "[log_line]")
+{
+    StreamLineSource source(std::filesystem::path("s.log"));
+    const CompactLogValue reference = CompactLogValue::MakeDictRef(EnumValueId{0});
+
+    CHECK(std::holds_alternative<std::monostate>(reference.ToLogValue(&source, 1, 0)));
+
+    // The source of a table has its dictionaries, but none for an unknown key.
+    const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, {std::string("x")});
+    const LineSource *encoded = table.Data().Sources().front().get();
+    const KeyId key = table.Keys().Find("category");
+    REQUIRE(AsStringView(reference.ToLogValue(encoded, 1, key)) == std::string_view{"x"});
+    CHECK(std::holds_alternative<std::monostate>(reference.ToLogValue(encoded, 1, key + 1)));
+    CHECK(std::holds_alternative<std::monostate>(reference.ToLogValue(encoded, 1, INVALID_KEY_ID)));
 }

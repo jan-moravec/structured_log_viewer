@@ -431,3 +431,26 @@ TEST_CASE("Time print formats are kept as written", "[column_layout]")
     CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
     CHECK(manager.TakeWarnings().empty());
 }
+
+TEST_CASE("Setting a property of a column that does not exist changes nothing", "[column_layout]")
+{
+    ColumnLayout layout;
+    layout.SetColumns({{.header = "a", .keys = {"a"}, .printFormat = "{}", .type = ColumnType::Any}});
+    const Column before = layout.Columns()[0];
+
+    layout.SetColumnType(1, ColumnType::Integer);
+    layout.SetColumnAutoDetect(1, !before.autoDetect);
+    layout.SetColumnVisible(1, !before.visible);
+    layout.SetColumnHeader(1, "b");
+    layout.SetColumnPrintFormat(1, "{:x}");
+    layout.SetColumnParseFormats(1, {"%F"});
+
+    REQUIRE(layout.Columns().size() == 1);
+    const Column &after = layout.Columns()[0];
+    CHECK(after.type == before.type);
+    CHECK(after.autoDetect == before.autoDetect);
+    CHECK(after.visible == before.visible);
+    CHECK(after.header == before.header);
+    CHECK(after.printFormat == before.printFormat);
+    CHECK(after.parseFormats == before.parseFormats);
+}

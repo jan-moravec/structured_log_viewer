@@ -1,4 +1,5 @@
 #include <loglib/support/tzdata_search.hpp>
+#include <cstdlib>
 
 #include <test_common/temp_dir.hpp>
 
@@ -56,3 +57,29 @@ TEST_CASE("FindTzdataDirectory ignores a file named tzdata", "[tzdata_search]")
     REQUIRE_FALSE(searched.empty());
     CHECK(searched.front() == exeDir / "tzdata");
 }
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+TEST_CASE("The tzdata of an AppImage is found through APPDIR", "[tzdata_search]")
+{
+    const test_common::TempDir dir("tzdata_appimage");
+    const std::filesystem::path appDir = dir.Path() / "app";
+    std::filesystem::create_directories(appDir);
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test setup.
+    const char *const previous = std::getenv("APPDIR");
+    const std::string saved = previous != nullptr ? previous : "";
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test setup.
+    REQUIRE(setenv("APPDIR", appDir.c_str(), 1) == 0);
+    TzdataSearchRoots roots = DefaultTzdataSearchRoots({});
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test setup.
+    CHECK((previous != nullptr ? setenv("APPDIR", saved.c_str(), 1) : unsetenv("APPDIR")) == 0);
+    CHECK(roots.appImageDirectory == appDir);
+    // The walk would find the tzdata of the build tree.
+    roots.startDirectory.clear();
+
+    std::vector<std::filesystem::path> searched;
+    CHECK(FindTzdataDirectory(roots, searched).empty());
+
+    std::filesystem::create_directories(appDir / "usr" / "share" / "tzdata");
+    CHECK(FindTzdataDirectory(roots, searched) == appDir / "usr" / "share" / "tzdata");
+}
+#endif

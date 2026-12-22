@@ -1517,3 +1517,12 @@ TEST_CASE("A column that does not exist is left alone", "[log_table]")
     CHECK(table.LevelRankCache(MISSING) == nullptr);
     CHECK_FALSE(table.LevelAt(0, MISSING).has_value());
 }
+
+TEST_CASE("A level column without keys has no level ranks", "[log_table]")
+{
+    ColumnLayout layout;
+    layout.SetColumns({{.header = "level", .keys = {}, .printFormat = "{}", .type = ColumnType::Level}});
+    const LogTable table = TableFromData(LogData{}, std::move(layout));
+
+    CHECK(table.LevelRankCache(0) == nullptr);
+}

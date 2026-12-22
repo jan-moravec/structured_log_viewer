@@ -41,6 +41,7 @@ set(LOGLIB_UNIT_CORE_TESTS
     "unit/core/test_path_key.cpp"
     "unit/core/test_row_batch.cpp"
     "unit/core/test_stable_byte_arena.cpp"
+    "unit/core/test_stop_token.cpp"
     "unit/core/test_stream_line_source.cpp"
     "unit/core/test_temp_file.cpp"
     "unit/core/test_version.cpp"

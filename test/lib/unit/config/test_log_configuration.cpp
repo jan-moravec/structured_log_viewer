@@ -8,6 +8,7 @@
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
+#include <initializer_list>
 
 #include <test_common/temp_dir.hpp>
 
@@ -158,6 +159,20 @@ std::string DeepestShape(std::size_t groups)
         query = "(a = 1 OR b = 2 AND " + query + ")";
     }
     return "a = 1 OR b = 2 AND " + query;
+}
+
+/** Applies each change to a copy of the value and expects the copy to differ from it. */
+template <typename T> void CheckEveryChangeCounts(const T &base, std::initializer_list<void (*)(T &)> changes)
+{
+    CHECK(base == T{base});
+    std::size_t index = 0;
+    for (const auto change : changes)
+    {
+        CAPTURE(index++);
+        T changed = base;
+        change(changed);
+        CHECK_FALSE(changed == base);
+    }
 }
 
 } // namespace
@@ -921,5 +936,42 @@ TEST_CASE("An unknown key inside a source format is rejected and named", "[log_c
     CHECK_THROWS_WITH(
         parse(R"j({"type":"regex","regex":{"pattern":"(?<a>.*)","bogusRegexKey":1}})j"),
         Catch::Matchers::ContainsSubstring("bogusRegexKey")
+    );
+}
+
+TEST_CASE("Saved settings differ when any member differs", "[log_configuration]")
+{
+    CheckEveryChangeCounts<AnchorEntry>(
+        {},
+        {[](AnchorEntry &a) { a.pathKey = "x"; },
+         [](AnchorEntry &a) { a.lineId = 1; },
+         [](AnchorEntry &a) { a.colorIndex = 1; },
+         [](AnchorEntry &a) { a.note = "x"; }}
+    );
+    CheckEveryChangeCounts<RegexSettings>(
+        {}, {[](RegexSettings &s) { s.pattern = "x"; }, [](RegexSettings &s) { s.headerAnchor = "x"; }}
+    );
+    CheckEveryChangeCounts<FormatSpec>(
+        {},
+        {[](FormatSpec &s) { s.format = LogFormat::Csv; },
+         [](FormatSpec &s) { s.regex.pattern = "x"; },
+         [](FormatSpec &s) { s.continuation = ContinuationMode::UntilNextHeader; }}
+    );
+    CheckEveryChangeCounts<HighlightStyle>(
+        {},
+        {[](HighlightStyle &s) { s.foregroundIndex = 1; },
+         [](HighlightStyle &s) { s.backgroundIndex = 1; },
+         [](HighlightStyle &s) { s.bold = true; },
+         [](HighlightStyle &s) { s.italic = true; }}
+    );
+    CheckEveryChangeCounts<HighlightRule>(
+        {},
+        {[](HighlightRule &r) { r.name = "x"; },
+         [](HighlightRule &r) { r.enabled = false; },
+         [](HighlightRule &r) { r.condition.columnKeys = {"x"}; },
+         [](HighlightRule &r) { r.style.bold = true; }}
+    );
+    CheckEveryChangeCounts<SourceLocator>(
+        {}, {[](SourceLocator &l) { l.path = "x"; }, [](SourceLocator &l) { l.key = "x"; }}
     );
 }

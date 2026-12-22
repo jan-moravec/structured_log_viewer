@@ -822,3 +822,61 @@ TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only",
     CHECK(out.time_since_epoch().count() == UtcMicros(2024, 2, 29, 12, 0, 0));
     CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
 }
+
+TEST_CASE("An ISO timestamp with a broken date or time is refused", "[timestamp_parsing]")
+{
+    for (const std::string_view text : {
+             "x025-04-25T12:34:56",
+             "2025/04-25T12:34:56",
+             "2025-x4-25T12:34:56",
+             "2025-04/25T12:34:56",
+             "2025-04-x5T12:34:56",
+             "2025-04-25T1x:34:56",
+             "2025-04-25T12-34:56",
+             "2025-04-25T12:3x:56",
+             "2025-04-25T12:34-56",
+             "2025-04-25T12:34:5x",
+             "2025-04-25T12:34:56.",
+         })
+    {
+        CAPTURE(text);
+        TimeStamp out{};
+        CHECK_FALSE(TryParseIsoTimestamp(text, 'T', out));
+    }
+}
+
+TEST_CASE("An ISO timestamp with a broken offset is refused", "[timestamp_parsing]")
+{
+    for (const std::string_view offset :
+         {"", "x", "+", "+1:2", "+:30", "+123:00", "+01:3x", "+0x:00", "+12x4", "+x2", "+123", "+24", "+01:60"})
+    {
+        CAPTURE(offset);
+        TimeStamp out{};
+        CHECK_FALSE(TryParseIsoOffsetTimestamp("2025-04-25T12:34:56" + std::string(offset), 'T', out));
+    }
+}
+
+TEST_CASE("A syslog timestamp with a broken part is refused", "[timestamp_parsing]")
+{
+    for (const std::string_view text : {
+             "Xxx  8 12:34:56",
+             "Aug-08 12:34:56",
+             "Aug  x 12:34:56",
+             "Aug 00 12:34:56",
+             "Aug 32 12:34:56",
+             "Aug 08T12:34:56",
+             "Aug 08 1x:34:56",
+             "Aug 08 12-34:56",
+             "Aug 08 12:3x:56",
+             "Aug 08 12:34-56",
+             "Aug 08 12:34:5x",
+             "Aug 08 24:00:00",
+             "Aug 08 12:60:00",
+             "Aug 08 12:34:56 ",
+         })
+    {
+        CAPTURE(text);
+        TimeStamp out{};
+        CHECK_FALSE(TryParseSyslogRfc3164Timestamp(text, out, std::chrono::system_clock::time_point{}));
+    }
+}
