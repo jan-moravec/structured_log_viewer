@@ -7,8 +7,8 @@
 #include "benchmark_registry.hpp"
 #include <loglib_test/fixture_params.hpp>
 #include <loglib_test/format_specs.hpp>
+#include <loglib_test/row_memory.hpp>
 #include <loglib_test/sources.hpp>
-#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
@@ -19,11 +19,10 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_format.hpp>
-#include <test_common/log_generator.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <benchmark/benchmark.h>
+#include <zstd.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -50,14 +49,12 @@ namespace
 constexpr std::size_t BUNDLE_RECORDS = 250'000;
 
 /**
- * A large LogTable built from a JSON fixture with the same seed, timestamps and record shape as the parser
- * benchmarks. The fixture file stays alive because the table reads from it. Requires timezone init for the timestamp
- * columns.
+ * A large LogTable loaded from a JSON file with the same seed, timestamps and record shape as the parser benchmarks.
+ * The file stays alive because the table reads from it.
  */
 struct TableFixture
 {
-    std::unique_ptr<GeneratedLogFile> file;
-    std::unique_ptr<LoadResult> loaded;
+    GeneratedJsonTable generated;
     std::size_t bytes = 0;
     std::size_t recordCount = 0;
     /** Where the write benchmarks put their bundle. */
@@ -65,32 +62,16 @@ struct TableFixture
 
     LogTable &Table() const
     {
-        return loaded->table;
+        return generated.loaded->table;
     }
 };
 
-std::unique_ptr<TableFixture> BuildLargeJsonTable()
+std::unique_ptr<TableFixture> BuildBundleTable()
 {
     auto fixture = std::make_unique<TableFixture>();
-    fixture->file = std::make_unique<GeneratedLogFile>(
-        "bench_session_bundle.jsonl",
-        StreamedRecords{
-            .count = BUNDLE_RECORDS,
-            .seed = LARGE_FIXTURE_SEED,
-            .timestamps = DeterministicBenchmarkTimestamps(),
-        },
-        test_common::JsonLines()
-    );
-    fixture->bytes = std::filesystem::file_size(fixture->file->Path());
-    fixture->recordCount = fixture->file->RecordCount();
-
-    InitializeTimezoneData();
-
-    fixture->loaded = std::make_unique<LoadResult>(LoadFile(fixture->file->Path()));
-    if (!fixture->loaded->errors.empty() || fixture->loaded->table.RowCount() != fixture->recordCount)
-    {
-        throw std::runtime_error("the bundle fixture did not load");
-    }
+    fixture->generated = LoadGeneratedJsonTable(BUNDLE_RECORDS, "bench_session_bundle.jsonl");
+    fixture->bytes = std::filesystem::file_size(fixture->generated.file->Path());
+    fixture->recordCount = fixture->generated.file->RecordCount();
     return fixture;
 }
 
@@ -146,7 +127,7 @@ void WriteBundle(
 
 void RegisterSessionBundleBenchmarks()
 {
-    const SharedTable table = MakeLazy<TableFixture>(BuildLargeJsonTable);
+    const SharedTable table = MakeLazy<TableFixture>(BuildBundleTable);
 
     // Bundle-write throughput. Level 3 is the writer's default. The default number of workers is left to the writer.
     for (const auto &[name, workers] : {
@@ -177,6 +158,37 @@ void RegisterSessionBundleBenchmarks()
             }
         );
     }
+
+    // The write at the lowest zstd level, which stores almost every block as it is, so the figure is the
+    // serialization and the framing and not the compressor. It reports bytes per second of the output.
+    RegisterLarge(
+        "WriteSessionBundle " + CountText(BUNDLE_RECORDS) + " JSON entries (no compression)",
+        FULL_TIER,
+        LargeBenchmark<TableFixture, std::uintmax_t>{
+            .input = table,
+            .run =
+                [](TableFixture &fixture) {
+                    SessionBundleWriteOptions options;
+                    options.compressionLevel = ZSTD_minCLevel();
+                    options.totalWorkers = -1;
+                    const std::filesystem::path destination = fixture.scratch.Path() / "bench.slvbundle";
+                    WriteBundle(fixture, destination, options);
+                    const std::uintmax_t size = std::filesystem::file_size(destination);
+                    std::filesystem::remove(destination);
+                    return size;
+                },
+            .report =
+                [](benchmark::State &state, TableFixture & /*fixture*/, const std::uintmax_t &bytes) {
+                    if (bytes == 0)
+                    {
+                        Fail(state, "the bundle is empty");
+                        return;
+                    }
+                    SetThroughput(state, BUNDLE_RECORDS, bytes);
+                    state.counters["bundle_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
+                },
+        }
+    );
 
     // Bundle-read throughput.
     RegisterLarge(

@@ -45,17 +45,19 @@ int main(int argc, char **argv)
         bench::RegisterCsvBenchmarks();
         bench::RegisterDecompressionBenchmarks();
         bench::RegisterExportBenchmarks();
-        bench::RegisterTimeHistogramBenchmarks();
+        bench::RegisterFilterBenchmarks();
         bench::RegisterJsonBenchmarks();
-        bench::RegisterRowFilterBenchmarks();
-        bench::RegisterLogfmtBenchmarks();
-        bench::RegisterMemoryBenchmarks();
+        bench::RegisterLatencyBenchmarks();
         bench::RegisterLiveSourceBenchmarks();
+        bench::RegisterLogfmtBenchmarks();
+        bench::RegisterLookupBenchmarks();
+        bench::RegisterMemoryBenchmarks();
         bench::RegisterRegexBenchmarks();
         bench::RegisterSessionBundleBenchmarks();
-        bench::RegisterStreamBenchmarks();
+        bench::RegisterSortBenchmarks();
         bench::RegisterTableBenchmarks();
         bench::RegisterTimeConversionBenchmarks();
+        bench::RegisterTimeHistogramBenchmarks();
         bench::RegisterTimestampBenchmarks();
 
         benchmark::RunSpecifiedBenchmarks();

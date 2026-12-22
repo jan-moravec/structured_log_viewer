@@ -1,8 +1,6 @@
-// Export benchmarks: JSON Lines, CSV, Markdown and snapshot export of every row, JSON Lines export of rows in a
-// shuffled order, and the session bundle write without compression. The exports go to a sink that only counts, so the
-// figures measure the serialization and not the disk. The bundle write goes to a temporary file, so its figure includes
-// writing and flushing that file. All of them report bytes per second of the output. See CONTRIBUTING.md ##
-// Benchmarking.
+// Export benchmarks: JSON Lines, CSV, Markdown and snapshot export of every row, and JSON Lines export of rows in a
+// shuffled order. The exports go to a sink that only counts, so the figures measure the serialization and not the disk.
+// All of them report bytes per second of the output. See CONTRIBUTING.md ## Benchmarking.
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
@@ -12,18 +10,13 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/output/session_bundle.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/temp_dir.hpp>
-
 #include <benchmark/benchmark.h>
-#include <zstd.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -79,8 +72,6 @@ struct ExportTable
     GeneratedJsonTable generated;
     ExportRequest ordered;
     ExportRequest shuffled;
-    /** Where the bundle write puts its file. */
-    test_common::TempDir scratch{"bench_export"};
 
     [[nodiscard]] const LogTable &Table() const
     {
@@ -168,47 +159,6 @@ void RegisterExport(
     );
 }
 
-/**
- * The session bundle write at the lowest zstd level, which stores almost every block as it is, so the figure is the
- * serialization and the framing and not the compressor.
- */
-void RegisterBundleWrite(const Tier &tier, const SharedExportTable &table)
-{
-    RegisterLarge(
-        "WriteSessionBundle " + CountText(tier.rows) + " JSON entries (no compression)",
-        tier,
-        LargeBenchmark<ExportTable, std::uintmax_t>{
-            .input = table,
-            .run =
-                [](ExportTable &fixture) {
-                    SessionBundleWriteOptions options;
-                    options.compressionLevel = ZSTD_minCLevel();
-                    options.totalWorkers = -1;
-                    const std::filesystem::path destination = fixture.scratch.Path() / "bench.slvbundle";
-                    WriteSessionBundle(
-                        fixture.Table(),
-                        LogConfiguration{.columns = fixture.Table().Layout().Columns()},
-                        destination,
-                        options
-                    );
-                    const std::uintmax_t size = std::filesystem::file_size(destination);
-                    std::filesystem::remove(destination);
-                    return size;
-                },
-            .report =
-                [rows = tier.rows](benchmark::State &state, ExportTable & /*fixture*/, const std::uintmax_t &bytes) {
-                    if (bytes == 0)
-                    {
-                        Fail(state, "the bundle is empty");
-                        return;
-                    }
-                    SetThroughput(state, rows, bytes);
-                    state.counters["bundle_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
-                },
-        }
-    );
-}
-
 } // namespace
 
 void RegisterExportBenchmarks()
@@ -222,7 +172,6 @@ void RegisterExportBenchmarks()
     RegisterExport(EXPORT_TIER, full, "Markdown", ExportFormat::Markdown);
     RegisterExport(EXPORT_TIER, full, "Snapshot", ExportFormat::RawLines);
     RegisterExport(EXPORT_TIER, full, "JSON Lines (shuffled rows)", ExportFormat::JsonLines, true);
-    RegisterBundleWrite(EXPORT_TIER, full);
 
     const SharedExportTable smoke = MakeSharedExportTable(SMOKE_TIER);
     RegisterExport(SMOKE_TIER, smoke, "JSON Lines", ExportFormat::JsonLines);

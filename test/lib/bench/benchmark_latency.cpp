@@ -1,6 +1,6 @@
-// Stream-Mode end-to-end latency benchmark.
+// Latency benchmarks: write-to-row latency in Stream Mode, and how fast a parse stops when asked to.
 //
-// Measures the wall-clock delta between a producer's write()+fflush() and the corresponding row landing in
+// The first measures the wall-clock delta between a producer's write()+fflush() and the corresponding row landing in
 // OnBatch, on the parser-side path (no Qt event loop). The median latency of a run is the figure; the 95th
 // percentile and the maximum are reported as counters.
 
@@ -8,8 +8,10 @@
 #include "benchmark_registry.hpp"
 #include <loglib_test/fixture_params.hpp>
 #include <loglib_test/format_specs.hpp>
+#include <loglib_test/sources.hpp>
 #include <test_common/temp_dir.hpp>
 
+#include <loglib/core/file_line_source.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/stop_token.hpp>
@@ -40,6 +42,7 @@
 
 using namespace loglib_test;
 
+using loglib::FileLineSource;
 using loglib::KeyIndex;
 using loglib::ParserOptions;
 using loglib::ParseSink;
@@ -158,8 +161,7 @@ double Percentile(const std::vector<double> &sorted, double pct)
 
 /**
  * One run: the producer writes LINE_COUNT lines at a steady rate well below saturation while the parser drains in real
- * time. Returns the per-line write-to-row deltas in milliseconds, empty when the run failed. The full GUI latency is
- * verified separately by the offscreen Qt smoke test in test/app/src/main_window_test.cpp.
+ * time. Returns the per-line write-to-row deltas in milliseconds, empty when the run failed.
  *
  * 100 lines at 10 ms give the worker plenty of poll-tick cycles to coalesce several lines per batch, so the
  * measurement stresses the coalesce window and not only the syscall round-trip, and a run takes about a second.
@@ -292,9 +294,74 @@ struct Latencies
     std::size_t count = 0;
 };
 
+/** Asks for a stop after the first batch and records when the parse reports it was cancelled. */
+struct LatencySink : ParseSink
+{
+    KeyIndex keys;
+    loglib::StopSource stop;
+    std::chrono::steady_clock::time_point requestedAt;
+    std::chrono::steady_clock::time_point finishedAt;
+    bool cancelled = false;
+    std::size_t batches = 0;
+
+    KeyIndex &Keys() override
+    {
+        return keys;
+    }
+    void OnBatch(RowBatch /*batch*/) override
+    {
+        ++batches;
+        if (batches == 1 && !stop.StopRequested())
+        {
+            requestedAt = std::chrono::steady_clock::now();
+            stop.RequestStop();
+        }
+    }
+    void OnFinished(bool wasCancelled) override
+    {
+        finishedAt = std::chrono::steady_clock::now();
+        cancelled = wasCancelled;
+    }
+};
+
+/**
+ * Asks for a stop after the first batch arrives and times the gap between RequestStop() and
+ * OnFinished(cancelled=true), which validates the ntokens * batchSizeBytes upper bound on latency. The gap is the
+ * iteration time; a repetition is 20 cancelled parses. The gap itself does not depend on the content of the file.
+ */
+void RegisterCancellationBenchmark()
+{
+    RegisterLarge(
+        "Cancellation latency over 20 runs (us)",
+        FULL_TIER,
+        LargeBenchmark<GeneratedLogFile, double>{
+            .input = LargeLogFile(LogFileFormat::Json, FULL_TIER.rows),
+            .run =
+                [](GeneratedLogFile &file) {
+                    FileLineSource source(file.Path());
+                    LatencySink sink;
+                    ParserOptions opts;
+                    opts.stopToken = sink.stop.GetToken();
+                    loglib::ParseFile(source, JsonSpec(), sink, opts);
+                    if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
+                    {
+                        throw std::runtime_error("the parse was not cancelled");
+                    }
+                    return std::chrono::duration<double>(sink.finishedAt - sink.requestedAt).count();
+                },
+            .report = [](benchmark::State & /*state*/, GeneratedLogFile & /*file*/, const double & /*gap*/) {},
+            .seconds = [](const double &gap) { return gap; },
+            .iterations = 20,
+            // The first runs of a process are slower than the steady state; the warm-up is one untimed repetition.
+            .warmUpRuns = 20,
+            .unit = benchmark::kMicrosecond,
+        }
+    );
+}
+
 } // namespace
 
-void RegisterStreamBenchmarks()
+void RegisterLatencyBenchmarks()
 {
     // The iteration time is the median write-to-row latency of one run. The figures are reported and compared between
     // runs, never limited.
@@ -328,6 +395,8 @@ void RegisterStreamBenchmarks()
             .seconds = [](const Latencies &latencies) { return latencies.median / 1000.0; },
         }
     );
+
+    RegisterCancellationBenchmark();
 }
 
 } // namespace bench
