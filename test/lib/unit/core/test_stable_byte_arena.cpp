@@ -13,7 +13,7 @@
 
 using namespace loglib;
 
-TEST_CASE("StableByteArena keeps appended bytes readable and in place", "[stable_byte_arena][regression]")
+TEST_CASE("StableByteArena keeps appended bytes readable and in place", "[stable_byte_arena]")
 {
     internal::StableByteArena arena;
     CHECK(arena.View(0, 1).empty());
@@ -33,7 +33,7 @@ TEST_CASE("StableByteArena keeps appended bytes readable and in place", "[stable
     CHECK(firstView == "first");
 }
 
-TEST_CASE("StableByteArena serves readers while another thread appends", "[stable_byte_arena][threads][regression]")
+TEST_CASE("StableByteArena serves readers while another thread appends", "[stable_byte_arena]")
 {
     internal::StableByteArena arena;
     constexpr size_t COUNT = 20000;

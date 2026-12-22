@@ -4,8 +4,7 @@
 
 #include <string>
 
-using loglib::FormatParseError;
-using loglib::ParseError;
+using namespace loglib;
 
 TEST_CASE("FormatParseError writes one line, a range and no line", "[row_batch]")
 {

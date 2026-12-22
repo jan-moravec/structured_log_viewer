@@ -10,6 +10,7 @@
 #include <string>
 #include <system_error>
 
+using namespace loglib;
 using loglib::internal::RenameRetryingWhileFileBusy;
 using loglib::internal::RetryWhileFileBusy;
 using namespace std::chrono_literals;

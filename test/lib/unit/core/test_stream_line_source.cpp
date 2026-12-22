@@ -18,14 +18,14 @@
 #include <thread>
 #include <utility>
 
-using loglib::StreamLineSource;
+using namespace loglib;
 
 namespace
 {
 
 } // namespace
 
-TEST_CASE("StreamLineSource: capability flags", "[stream_line_source]")
+TEST_CASE("StreamLineSource reports what its rows support", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("stream.log"));
 
@@ -35,7 +35,7 @@ TEST_CASE("StreamLineSource: capability flags", "[stream_line_source]")
     CHECK(source.Size() == 0);
 }
 
-TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[stream_line_source]")
+TEST_CASE("AppendLine gives ids that start at 1 and count up", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
 
@@ -56,13 +56,11 @@ TEST_CASE("StreamLineSource: AppendLine assigns 1-based monotonic ids", "[stream
     CHECK_THROWS_AS(source.RawLine(4), std::out_of_range);
 }
 
-TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[stream_line_source]")
+TEST_CASE("ResolveOwned reads the arena of its own line", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
 
-    // Per-line owned-bytes arena: the parser writes escape-decoded bytes
-    // into a per-line scratch and stamps `OwnedString` payloads with
-    // offsets into it. `StreamLineSource` stores that scratch verbatim.
+    // Each line has its own arena of decoded bytes, and the offsets of its values point into that arena.
     const std::string lineOneArena = "alphabeta";         // 0..4 = "alpha", 5..8 = "beta"
     const std::string lineTwoArena = "gammadeltaepsilon"; // 0..4 = "gamma", 5..9 = "delta", 10..16 = "epsilon"
 
@@ -75,8 +73,7 @@ TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[stream_li
     CHECK(source.ResolveOwned(5, 5, id2) == "delta");
     CHECK(source.ResolveOwned(10, 7, id2) == "epsilon");
 
-    // Resolving across line boundaries is not allowed: each id has its
-    // own private arena.
+    // Each line has its own arena, so there is no reading across lines.
     CHECK(source.ResolveOwned(0, 5, /*lineId=*/0).empty());
     CHECK(source.ResolveOwned(0, 5, /*lineId=*/3).empty());
 
@@ -85,7 +82,7 @@ TEST_CASE("StreamLineSource: ResolveOwned resolves per-line arenas", "[stream_li
     CHECK(source.ResolveOwned(lineOneArena.size(), 1, id1).empty());
 }
 
-TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[stream_line_source]")
+TEST_CASE("ResolveSlice reads slices of the raw line", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     const size_t id = source.AppendLine(R"({"msg":"hello"})", "");
@@ -98,7 +95,7 @@ TEST_CASE("StreamLineSource: ResolveSlice resolves slices of the raw line", "[st
     CHECK(source.ResolveSlice(0, 1, id + 1).empty());
 }
 
-TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk", "[stream_line_source]")
+TEST_CASE("A ReadBatch holds the lock for the reads of a chunk", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     const size_t id = source.AppendLine("raw", "payload");
@@ -119,7 +116,7 @@ TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk",
             source.AppendLine("next", "");
             appended = true;
         });
-        // The append waits for the batch to end.
+        // The append waits for the batch to end. The sleep shows that it does not happen meanwhile.
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         CHECK_FALSE(appended.load());
     }
@@ -128,7 +125,7 @@ TEST_CASE("StreamLineSource: ReadBatch holds the lock for the reads of a chunk",
     CHECK(source.Size() == 2);
 }
 
-TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[stream_line_source]")
+TEST_CASE("EvictBefore drops the lines before an id", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
 
@@ -149,7 +146,7 @@ TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[stream_line_sour
     CHECK(source.ResolveOwned(0, 8, /*lineId=*/3) == "payloadC");
     CHECK(source.ResolveOwned(0, 8, /*lineId=*/4) == "payloadD");
 
-    // Evicted ids no longer resolve.
+    // Dropped ids no longer resolve.
     CHECK_THROWS_AS(source.RawLine(1), std::out_of_range);
     CHECK_THROWS_AS(source.RawLine(2), std::out_of_range);
     CHECK(source.ResolveOwned(0, 8, /*lineId=*/1).empty());
@@ -162,7 +159,7 @@ TEST_CASE("StreamLineSource: EvictBefore drops prefix lines", "[stream_line_sour
     CHECK(source.Size() == 3);
 }
 
-TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no-op", "[stream_line_source]")
+TEST_CASE("EvictBefore does nothing for an id at or before the first line", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine("a", "");
@@ -177,16 +174,14 @@ TEST_CASE("StreamLineSource: EvictBefore with id <= FirstAvailableLineId is a no
     CHECK(source.Size() == 2);
 }
 
-TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", "[stream_line_source]")
+TEST_CASE("EvictBefore past the last line drops everything and keeps the next id", "[stream_line_source]")
 {
     StreamLineSource source(std::filesystem::path("s.log"));
     source.AppendLine("a", "");
     source.AppendLine("b", "");
     source.AppendLine("c", "");
 
-    // Over-shoot: the call is accepted and drops everything, but the
-    // first-available id stays at the next-id watermark so subsequent
-    // appends pick up cleanly.
+    // Everything is dropped, and the first available id stops at the next one, so appending goes on from there.
     source.EvictBefore(1000);
     CHECK(source.FirstAvailableLineId() == 4);
     CHECK(source.Size() == 0);
@@ -198,11 +193,11 @@ TEST_CASE("StreamLineSource: EvictBefore beyond NextLineId clamps at the tail", 
 
 TEST_CASE("Retention bounds stay ordered", "[stream_line_source]")
 {
-    CHECK(loglib::MIN_RETENTION_LINES <= loglib::DEFAULT_RETENTION_LINES);
-    CHECK(loglib::DEFAULT_RETENTION_LINES <= loglib::MAX_RETENTION_LINES);
+    CHECK(MIN_RETENTION_LINES <= DEFAULT_RETENTION_LINES);
+    CHECK(DEFAULT_RETENTION_LINES <= MAX_RETENTION_LINES);
 }
 
-TEST_CASE("StreamLineSource: OwnedMemoryBytes accounts for line text and per-line arenas", "[stream_line_source]")
+TEST_CASE("OwnedMemoryBytes counts the line text and the arena of each line", "[stream_line_source]")
 {
     StreamLineSource emptySource(std::filesystem::path("s.log"));
     const size_t emptyBytes = loglib::internal::MemoryStats::StreamOwnedBytes(emptySource);

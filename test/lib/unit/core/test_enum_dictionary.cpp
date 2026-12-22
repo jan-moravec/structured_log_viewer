@@ -183,8 +183,7 @@ TEST_CASE("EnumDictionaryRegistry::Alias makes multiple KeyIds share storage", "
 
 TEST_CASE("EnumDictionaryRegistry::GetOrInsert honours existing alias mapping", "[enum_dictionary]")
 {
-    // Regression: `GetOrInsert(alias_key)` used to clobber an existing
-    // alias-to-canonical mapping with a fresh dictionary.
+    // A lookup by an alias key must give the dictionary of the column, not put a new one over the alias.
     EnumDictionaryRegistry registry;
 
     constexpr KeyId LEVEL = 1;

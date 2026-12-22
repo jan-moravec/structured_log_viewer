@@ -7,7 +7,7 @@
 
 using namespace loglib;
 
-TEST_CASE("IoError carries the system error code when it has one", "[error][errors]")
+TEST_CASE("IoError carries the system error code when it has one", "[error]")
 {
     SECTION("without a code")
     {

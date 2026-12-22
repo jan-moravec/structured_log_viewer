@@ -2,7 +2,7 @@
 
 #include <loglib_test/row_memory.hpp>
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_all.hpp>
 
 using namespace loglib_test;
 

@@ -7,7 +7,7 @@
 
 #include <test_common/temp_dir.hpp>
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_all.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
@@ -22,7 +22,7 @@ using namespace loglib_test;
 namespace
 {
 
-/// Ends the worker threads before the test process exits.
+/** Ends the worker threads before the test process exits. */
 class ShutdownWorkerThreadsAtRunEnd : public Catch::EventListenerBase
 {
 public:
