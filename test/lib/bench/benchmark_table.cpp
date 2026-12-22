@@ -297,11 +297,6 @@ SharedMixed MakeSharedStreamMessages(const Tier &tier)
     });
 }
 
-struct MixedInput
-{
-    SharedMixed table;
-};
-
 /** Formats every cell of one column. The check is that every cell has text and the first one looks like its type. */
 void RegisterFormatting(
     const Tier &tier,
@@ -313,39 +308,39 @@ void RegisterFormatting(
     int iterations
 )
 {
-    RegisterLarge<MixedInput>(
+    RegisterLarge(
         std::string("LogTable cell formatting, ") + label + " column, " + CountText(rows) + " rows",
         tier,
-        [table] { return std::make_unique<MixedInput>(MixedInput{.table = table}); },
-        [column, firstPrefix = std::move(firstPrefix), rows](MixedInput &input, benchmark::State &state, bool first) {
-            const MixedTable &fixture = input.table->Get();
-            const LogTable &logTable = *fixture.table;
-            const auto formatAll = [&] {
-                std::size_t characters = 0;
-                for (std::size_t row = 0; row < rows; ++row)
-                {
-                    characters += logTable.FormattedValueAt(row, column).size();
-                }
-                return characters;
-            };
-            std::size_t characters = first ? formatAll() : 0;
-            for (const auto _ : state)
-            {
-                characters = formatAll();
-                benchmark::DoNotOptimize(characters);
-            }
-            if (characters < rows || !logTable.FormattedValueAt(0, column).starts_with(firstPrefix))
-            {
-                Fail(
-                    state,
-                    "a cell did not format as expected: " + std::to_string(characters) + " characters, first cell '" +
-                        logTable.FormattedValueAt(0, column) + "'"
-                );
-                return;
-            }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * rows));
-        },
-        LargeOptions{.iterations = iterations}
+        LargeBenchmark<MixedTable, std::size_t>{
+            .input = table,
+            .run =
+                [column, rows](MixedTable &fixture) {
+                    std::size_t characters = 0;
+                    for (std::size_t row = 0; row < rows; ++row)
+                    {
+                        characters += fixture.table->FormattedValueAt(row, column).size();
+                    }
+                    benchmark::DoNotOptimize(characters);
+                    return characters;
+                },
+            .report =
+                [column,
+                 firstPrefix = std::move(firstPrefix),
+                 rows](benchmark::State &state, MixedTable &fixture, const std::size_t &characters) {
+                    const LogTable &logTable = *fixture.table;
+                    if (characters < rows || !logTable.FormattedValueAt(0, column).starts_with(firstPrefix))
+                    {
+                        Fail(
+                            state,
+                            "a cell did not format as expected: " + std::to_string(characters) +
+                                " characters, first cell '" + logTable.FormattedValueAt(0, column) + "'"
+                        );
+                        return;
+                    }
+                    SetThroughput(state, rows);
+                },
+            .iterations = iterations,
+        }
     );
 }
 
@@ -381,7 +376,7 @@ void RegisterSort(
                 Fail(state, "the permutation is not sorted");
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * rows));
+            SetThroughput(state, rows);
         }
     );
 }
@@ -419,7 +414,7 @@ void RegisterRegexFilter(const Tier &tier, const SharedMixed &table, const char 
                 );
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * fixture.rows));
+            SetThroughput(state, fixture.rows);
             state.counters["accepted"] = static_cast<double>(accepted);
         }
     );
@@ -461,7 +456,7 @@ void RegisterLeafFilter(
                 );
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * fixture.rows));
+            SetThroughput(state, fixture.rows);
             state.counters["accepted"] = static_cast<double>(accepted);
         }
     );
@@ -509,7 +504,7 @@ void RegisterTopRows(
                 Fail(state, "the top rows are not the smallest rows in order");
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * fixture.rows));
+            SetThroughput(state, fixture.rows);
         }
     );
 }
@@ -539,10 +534,6 @@ RowBatch MakeStreamBatch(
     return batch;
 }
 
-struct NoInput
-{
-};
-
 /**
  * A stream of rows into a LogTable that keeps the newest tenth, evicting after every batch of 1000, as a live tail with
  * a retention limit does. Building the batch is the parser's work and is not timed; the figure is AppendBatch and
@@ -552,51 +543,44 @@ void RegisterRetention(const Tier &tier)
 {
     constexpr std::size_t BATCH = 1000;
     const std::size_t keep = tier.rows / 10;
-    RegisterLarge<NoInput>(
+    RegisterLarge(
         "Stream " + CountText(tier.rows) + " rows into a LogTable that keeps the newest " + CountText(keep),
         tier,
-        [] { return std::make_unique<NoInput>(); },
-        [rows = tier.rows, keep](NoInput & /*input*/, benchmark::State &state, bool first) {
-            // Returns the time of the table calls in seconds, or a negative number when the surviving rows are wrong.
-            const auto streamOnce = [&] {
-                auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("retention"));
-                StreamLineSource &source = *owned;
-                LogTable table;
-                table.AddSource(std::move(owned));
-                const KeyId valueKey = table.Keys().GetOrInsert(std::string_view("value"));
-                std::chrono::steady_clock::duration timed{};
-                for (std::size_t firstLine = 1; firstLine <= rows; firstLine += BATCH)
-                {
-                    RowBatch batch = MakeStreamBatch(source, valueKey, firstLine, BATCH, firstLine == 1);
-                    const auto start = std::chrono::steady_clock::now();
-                    AppendFixtureBatch(table, std::move(batch));
-                    if (table.RowCount() > keep)
+        LargeBenchmark<NoInput, double>{
+            .input = NoInputs(),
+            // Returns the time of the table calls in seconds.
+            .run =
+                [rows = tier.rows, keep](NoInput & /*input*/) {
+                    auto owned = std::make_unique<StreamLineSource>(std::filesystem::path("retention"));
+                    StreamLineSource &source = *owned;
+                    LogTable table;
+                    table.AddSource(std::move(owned));
+                    const KeyId valueKey = table.Keys().GetOrInsert(std::string_view("value"));
+                    std::chrono::steady_clock::duration timed{};
+                    for (std::size_t firstLine = 1; firstLine <= rows; firstLine += BATCH)
                     {
-                        table.EvictPrefixRows(table.RowCount() - keep);
+                        RowBatch batch = MakeStreamBatch(source, valueKey, firstLine, BATCH, firstLine == 1);
+                        const auto start = std::chrono::steady_clock::now();
+                        AppendFixtureBatch(table, std::move(batch));
+                        if (table.RowCount() > keep)
+                        {
+                            table.EvictPrefixRows(table.RowCount() - keep);
+                        }
+                        timed += std::chrono::steady_clock::now() - start;
                     }
-                    timed += std::chrono::steady_clock::now() - start;
-                }
-                const bool correct = table.RowCount() == keep &&
-                                     std::cmp_equal(std::get<std::int64_t>(table.ValueAt(0, 0)), rows - keep + 1);
-                return correct ? std::chrono::duration<double>(timed).count() : -1.0;
-            };
-            if (first)
-            {
-                streamOnce();
-            }
-            for (const auto _ : state)
-            {
-                const double seconds = streamOnce();
-                if (seconds < 0.0)
-                {
-                    Fail(state, "the table did not keep the newest rows");
-                    return;
-                }
-                state.SetIterationTime(seconds);
-            }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * rows));
-        },
-        LargeOptions{.manualTime = true}
+                    if (table.RowCount() != keep ||
+                        !std::cmp_equal(std::get<std::int64_t>(table.ValueAt(0, 0)), rows - keep + 1))
+                    {
+                        throw std::runtime_error("the table did not keep the newest rows");
+                    }
+                    return std::chrono::duration<double>(timed).count();
+                },
+            .report =
+                [rows = tier.rows](benchmark::State &state, NoInput & /*input*/, const double & /*seconds*/) {
+                    SetThroughput(state, rows);
+                },
+            .seconds = [](const double &seconds) { return seconds; },
+        }
     );
 }
 

@@ -56,15 +56,6 @@ namespace bench
 namespace
 {
 
-/**
- * ParseStream adapter for RegisterStreaming. A free function rather than a ParserStreamFn global
- * to avoid bugprone-throwing-static-initialization (the std::function ctor is not noexcept).
- */
-void JsonStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
-{
-    ParseFile(source, JsonSpec(), sink, options);
-}
-
 constexpr std::size_t SMALL_FILE_RECORDS = 10'000;
 
 /**
@@ -222,11 +213,6 @@ struct LatencySink : ParseSink
     }
 };
 
-struct CancellationInput
-{
-    std::unique_ptr<GeneratedLogFile> file;
-};
-
 struct EnumInput
 {
     std::unique_ptr<GeneratedLogFile> file;
@@ -258,7 +244,7 @@ void RunLookupBenchmark(benchmark::State &state, std::span<const LogLine> lines,
         Fail(state, "no lookup found a value");
         return;
     }
-    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * lines.size() * keysPerLine));
+    SetThroughput(state, lines.size() * keysPerLine);
 }
 
 /** Rows that came from a StreamLineSource. Their strings sit in the source, behind its lock, and not in a mapped file.
@@ -504,66 +490,42 @@ void RegisterEnumBenchmark()
             100.0 * static_cast<double>(dictRefValues) / static_cast<double>(table.RowCount());
         state.counters["dictionary_heap_bytes"] = static_cast<double>(memory.enumDictionaries);
         state.counters["row_memory_bytes"] = static_cast<double>(memory.Total());
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * table.RowCount()));
+        SetThroughput(state, table.RowCount());
     });
 }
 
 /**
  * Asks for a stop after the first batch arrives and times the gap between RequestStop() and
  * OnFinished(cancelled=true), which validates the ntokens * batchSizeBytes upper bound on latency. The gap is the
- * iteration time; a repetition is 20 cancelled parses. Pinned seed and timestamps give reproducible byte counts (the
- * gap itself does not depend on content).
+ * iteration time; a repetition is 20 cancelled parses. The gap itself does not depend on the content of the file.
  */
 void RegisterCancellationBenchmark()
 {
-    RegisterLarge<CancellationInput>(
+    RegisterLarge(
         "Cancellation latency over 20 runs (us)",
         FULL_TIER,
-        [] {
-            auto input = std::make_unique<CancellationInput>();
-            input->file = std::make_unique<GeneratedLogFile>(
-                "bench_json_cancel.jsonl",
-                StreamedRecords{
-                    .count = 1'000'000,
-                    .seed = LARGE_FIXTURE_SEED,
-                    .timestamps = DeterministicBenchmarkTimestamps(),
+        LargeBenchmark<GeneratedLogFile, double>{
+            .input = LargeLogFile(LogFileFormat::Json, FULL_TIER.rows),
+            .run =
+                [](GeneratedLogFile &file) {
+                    FileLineSource source(file.Path());
+                    LatencySink sink;
+                    ParserOptions opts;
+                    opts.stopToken = sink.stop.GetToken();
+                    ParseFile(source, JsonSpec(), sink, opts);
+                    if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
+                    {
+                        throw std::runtime_error("the parse was not cancelled");
+                    }
+                    return std::chrono::duration<double>(sink.finishedAt - sink.requestedAt).count();
                 },
-                test_common::JsonLines()
-            );
-            return input;
-        },
-        [](CancellationInput &input, benchmark::State &state, bool first) {
-            const loglib::FormatSpec format = JsonSpec();
-            // Returns the gap in seconds, or a negative number when the parse was not cancelled.
-            const auto cancelOnce = [&] {
-                FileLineSource source(input.file->Path());
-                LatencySink sink;
-                ParserOptions opts;
-                opts.stopToken = sink.stop.GetToken();
-                ParseFile(source, format, sink, opts);
-                if (!sink.cancelled || sink.requestedAt.time_since_epoch().count() == 0)
-                {
-                    return -1.0;
-                }
-                return std::chrono::duration<double>(sink.finishedAt - sink.requestedAt).count();
-            };
+            .report = [](benchmark::State & /*state*/, GeneratedLogFile & /*file*/, const double & /*gap*/) {},
+            .seconds = [](const double &gap) { return gap; },
+            .iterations = 20,
             // The first runs of a process are slower than the steady state; the warm-up is one untimed repetition.
-            for (int i = 0; first && i < 20; ++i)
-            {
-                cancelOnce();
-            }
-            for (const auto _ : state)
-            {
-                const double gap = cancelOnce();
-                if (gap < 0.0)
-                {
-                    Fail(state, "the parse was not cancelled");
-                    return;
-                }
-                state.SetIterationTime(gap);
-            }
-        },
-        LargeOptions{.iterations = 20, .manualTime = true, .unit = benchmark::kMicrosecond}
+            .warmUpRuns = 20,
+            .unit = benchmark::kMicrosecond,
+        }
     );
 }
 
@@ -578,20 +540,12 @@ void RegisterJsonBenchmarks()
     // It is registered a second time at the smoke size.
     for (const Tier &tier : BOTH_TIERS)
     {
-        RegisterStreaming("Stream " + CountText(tier.rows) + " JSON log entries to LogTable", tier, [rows = tier.rows] {
-            return StreamingFixture{
-                .logFile = std::make_unique<GeneratedLogFile>(
-                    "test.jsonl",
-                    StreamedRecords{
-                        .count = rows,
-                        .seed = LARGE_FIXTURE_SEED,
-                        .timestamps = DeterministicBenchmarkTimestamps(),
-                    },
-                    test_common::JsonLines()
-                ),
-                .parser = JsonStream,
-            };
-        });
+        RegisterStreaming(
+            "Stream " + CountText(tier.rows) + " JSON log entries to LogTable",
+            tier,
+            LargeLogFile(LogFileFormat::Json, tier.rows),
+            JsonSpec()
+        );
     }
 
     // Wide-row streaming benchmark (200'000 lines, ~30 fields per line). Stresses the per-line field-iteration cost
@@ -600,18 +554,16 @@ void RegisterJsonBenchmarks()
     RegisterStreaming(
         "Stream 200'000 wide JSON log entries to LogTable",
         FULL_TIER,
-        [] {
-            return StreamingFixture{
-                .logFile = std::make_unique<GeneratedLogFile>(
-                    "test.jsonl",
-                    GenerateWideLogRecords(
-                        200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
-                    ),
-                    test_common::JsonLines()
+        MakeLazy<GeneratedLogFile>([] {
+            return std::make_unique<GeneratedLogFile>(
+                "test.jsonl",
+                GenerateWideLogRecords(
+                    200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
                 ),
-                .parser = JsonStream,
-            };
-        },
+                test_common::JsonLines()
+            );
+        }),
+        JsonSpec(),
         StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 
@@ -620,32 +572,21 @@ void RegisterJsonBenchmarks()
     RegisterStreaming(
         "Stream 200'000 nested JSON log entries to LogTable",
         FULL_TIER,
-        [] {
-            return StreamingFixture{
-                .logFile = std::make_unique<GeneratedLogFile>(
-                    "test.jsonl", GenerateNestedLogRecords(200'000), test_common::JsonLines()
-                ),
-                .parser = JsonStream,
-            };
-        },
+        MakeLazy<GeneratedLogFile>([] {
+            return std::make_unique<GeneratedLogFile>(
+                "test.jsonl", GenerateNestedLogRecords(200'000), test_common::JsonLines()
+            );
+        }),
+        JsonSpec(),
         StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 
     RegisterStreaming(
-        "Stream 1'000'000 JSON log entries with a broken line every 100 lines to LogTable", FULL_TIER, [] {
-            return StreamingFixture{
-                .logFile = std::make_unique<GeneratedLogFile>(
-                    "test.jsonl",
-                    StreamedRecords{
-                        .count = FULL_TIER.rows,
-                        .seed = LARGE_FIXTURE_SEED,
-                        .timestamps = DeterministicBenchmarkTimestamps(),
-                    },
-                    JsonLinesWithBrokenLines()
-                ),
-                .parser = JsonStream,
-            };
-        }
+        "Stream 1'000'000 JSON log entries with a broken line every 100 lines to LogTable",
+        FULL_TIER,
+        MakeLazy<GeneratedLogFile>([] { return MakeLogFile(FULL_TIER.rows, JsonLinesWithBrokenLines()); }),
+        JsonSpec(),
+        StreamingOptions{.expectedErrors = FULL_TIER.rows / 100}
     );
 
     RegisterLookupBenchmarks();

@@ -105,7 +105,7 @@ void RegisterRebuild(const char *name, HistogramBucketSize size, std::chrono::mi
             Fail(state, "the index holds the wrong number of rows");
             return;
         }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * ROWS));
+        SetThroughput(state, ROWS);
     });
 }
 
@@ -168,7 +168,7 @@ void RegisterTimeHistogramBenchmarks()
                 Fail(state, "the index holds the wrong number of rows");
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * total));
+            SetThroughput(state, total);
         }
     );
 
@@ -185,7 +185,7 @@ void RegisterTimeHistogramBenchmarks()
                 benchmark::DoNotOptimize(last);
             }
         }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * 1'000'000));
+        SetThroughput(state, 1'000'000);
     });
 }
 

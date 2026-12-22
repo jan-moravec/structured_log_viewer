@@ -223,13 +223,6 @@ target_link_libraries(
         zstd::libzstd
 )
 
-# `benchmark_common.cpp` calls `GetProcessMemoryInfo` to report peak working set; on Windows that lives in
-# `psapi.lib` (Windows 7+ also re-exports it from `kernel32.dll`, but linking the import library is the portable
-# form across SDK versions).
-if(WIN32)
-    target_link_libraries(loglib_benchmarks PRIVATE Psapi)
-endif()
-
 # On Windows the TBB runtime DLL must sit next to each executable for both
 # `catch_discover_tests` (which runs `<exe> --list-test-names-only` at build
 # time) and `ctest` itself to find it.

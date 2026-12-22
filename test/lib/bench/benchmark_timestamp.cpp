@@ -71,7 +71,7 @@ template <typename Parse> void RunParse(benchmark::State &state, const std::vect
         }
         benchmark::DoNotOptimize(sum);
     }
-    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * values.size()));
+    SetThroughput(state, values.size());
 }
 
 void RegisterFormat(const std::string &label, const std::string &format)
@@ -154,7 +154,7 @@ void RegisterFormatting(const std::string &label, const std::string &zoneName)
                 Fail(state, "a formatted time has an unexpected length");
                 return;
             }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * values.size()));
+            SetThroughput(state, values.size());
         },
         benchmark::kMicrosecond
     );

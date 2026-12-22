@@ -19,8 +19,6 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_format.hpp>
-
 #include <benchmark/benchmark.h>
 
 #include <chrono>
@@ -47,7 +45,7 @@ namespace
  */
 struct MemoryInput
 {
-    std::unique_ptr<GeneratedLogFile> file;
+    SharedLogFile file;
     std::unique_ptr<loglib::LoadResult> loaded;
     std::unique_ptr<loglib::LogTable> streamed;
 
@@ -57,28 +55,14 @@ struct MemoryInput
     }
 };
 
-std::unique_ptr<GeneratedLogFile> MakeFile(
-    std::size_t rows, const test_common::LogFormat &format, const std::string &name
-)
-{
-    return std::make_unique<GeneratedLogFile>(
-        name,
-        StreamedRecords{
-            .count = rows,
-            .seed = LARGE_FIXTURE_SEED,
-            .timestamps = DeterministicBenchmarkTimestamps(),
-        },
-        format
-    );
-}
-
-std::unique_ptr<MemoryInput> LoadFileInput(std::unique_ptr<GeneratedLogFile> file, std::size_t rows)
+std::unique_ptr<MemoryInput> LoadFileInput(SharedLogFile file)
 {
     auto input = std::make_unique<MemoryInput>();
     input->file = std::move(file);
+    const GeneratedLogFile &logFile = input->file->Get();
     InitializeTimezoneData();
-    input->loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(input->file->Path()));
-    if (!input->loaded->errors.empty() || input->loaded->table.RowCount() != rows)
+    input->loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(logFile.Path()));
+    if (!input->loaded->errors.empty() || input->loaded->table.RowCount() != logFile.RecordCount())
     {
         throw std::runtime_error("the generated file did not load");
     }
@@ -86,11 +70,12 @@ std::unique_ptr<MemoryInput> LoadFileInput(std::unique_ptr<GeneratedLogFile> fil
 }
 
 /** The JSON bytes of a file, fed to a stream source through the parser the way a live tail does. */
-std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string &name)
+std::unique_ptr<MemoryInput> LoadStreamInput(SharedLogFile file)
 {
     auto input = std::make_unique<MemoryInput>();
-    input->file = MakeFile(rows, test_common::JsonLines(), name);
-    std::ifstream in(input->file->Path(), std::ios::binary);
+    input->file = std::move(file);
+    const GeneratedLogFile &logFile = input->file->Get();
+    std::ifstream in(logFile.Path(), std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     input->streamed = std::make_unique<loglib::LogTable>();
     auto producer = std::make_unique<InMemoryBytesProducer>(std::move(bytes));
@@ -100,7 +85,7 @@ std::unique_ptr<MemoryInput> LoadStreamInput(std::size_t rows, const std::string
     StreamSink sink;
     sink.table = input->streamed.get();
     ParseStream(*producer, *parseSource, JsonSpec(), sink);
-    if (input->streamed->RowCount() != rows)
+    if (input->streamed->RowCount() != logFile.RecordCount())
     {
         throw std::runtime_error("the generated stream did not load");
     }
@@ -112,40 +97,38 @@ void RegisterMemoryOf(
     const std::string &name, std::function<std::unique_ptr<MemoryInput>()> make, std::size_t rows, const Tier &tier
 )
 {
-    RegisterLarge<MemoryInput>(
+    RegisterLarge(
         name,
         tier,
-        std::move(make),
-        [rows](MemoryInput &input, benchmark::State &state, bool /*first*/) {
-            RowMemory memory;
-            for (const auto _ : state)
-            {
-                memory = MeasureRowMemory(input.Table());
-                benchmark::DoNotOptimize(memory);
-            }
-            if (memory.rows != rows || memory.Total() == 0)
-            {
-                Fail(state, "the table has the wrong number of rows");
-                return;
-            }
-            state.counters["line_objects_bytes"] = static_cast<double>(memory.lineObjects);
-            state.counters["owned_by_rows_bytes"] = static_cast<double>(memory.ownedByRows);
-            state.counters["field_arenas_bytes"] = static_cast<double>(memory.fieldArenas);
-            state.counters["line_offsets_bytes"] = static_cast<double>(memory.lineOffsets);
-            state.counters["arena_bytes"] = static_cast<double>(memory.arena);
-            state.counters["key_index_bytes"] = static_cast<double>(memory.keyIndex);
-            state.counters["enum_dictionaries_bytes"] = static_cast<double>(memory.enumDictionaries);
-            state.counters["total_bytes"] = static_cast<double>(memory.Total());
-            state.counters["bytes_per_row"] = memory.BytesPerRow();
-        },
-        LargeOptions{.iterations = FAST_LARGE_ITERATIONS}
+        LargeBenchmark<MemoryInput, RowMemory>{
+            .input = MakeLazy<MemoryInput>(std::move(make)),
+            .run =
+                [](MemoryInput &input) {
+                    RowMemory memory = MeasureRowMemory(input.Table());
+                    benchmark::DoNotOptimize(memory);
+                    return memory;
+                },
+            .report =
+                [rows](benchmark::State &state, MemoryInput & /*input*/, const RowMemory &memory) {
+                    if (memory.rows != rows || memory.Total() == 0)
+                    {
+                        Fail(state, "the table has the wrong number of rows");
+                        return;
+                    }
+                    state.counters["line_objects_bytes"] = static_cast<double>(memory.lineObjects);
+                    state.counters["owned_by_rows_bytes"] = static_cast<double>(memory.ownedByRows);
+                    state.counters["field_arenas_bytes"] = static_cast<double>(memory.fieldArenas);
+                    state.counters["line_offsets_bytes"] = static_cast<double>(memory.lineOffsets);
+                    state.counters["arena_bytes"] = static_cast<double>(memory.arena);
+                    state.counters["key_index_bytes"] = static_cast<double>(memory.keyIndex);
+                    state.counters["enum_dictionaries_bytes"] = static_cast<double>(memory.enumDictionaries);
+                    state.counters["total_bytes"] = static_cast<double>(memory.Total());
+                    state.counters["bytes_per_row"] = memory.BytesPerRow();
+                },
+            .iterations = FAST_LARGE_ITERATIONS,
+        }
     );
 }
-
-struct TeardownInput
-{
-    std::unique_ptr<GeneratedLogFile> file;
-};
 
 } // namespace
 
@@ -154,61 +137,59 @@ void RegisterMemoryBenchmarks()
     for (const Tier &tier : BOTH_TIERS)
     {
         const std::size_t rows = tier.rows;
+        const SharedLogFile json = LargeLogFile(LogFileFormat::Json, rows);
+        const SharedLogFile logfmt = LargeLogFile(LogFileFormat::Logfmt, rows);
+        const SharedLogFile combined = LargeLogFile(LogFileFormat::ApacheCombined, rows);
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " loaded JSON rows",
-            [rows] { return LoadFileInput(MakeFile(rows, test_common::JsonLines(), "bench_memory.jsonl"), rows); },
+            [json] { return LoadFileInput(json); },
             rows,
             tier
         );
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " loaded logfmt rows",
-            [rows] { return LoadFileInput(MakeFile(rows, test_common::Logfmt(), "bench_memory_logfmt.logfmt"), rows); },
+            [logfmt] { return LoadFileInput(logfmt); },
             rows,
             tier
         );
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " loaded Apache combined rows",
-            [rows] {
-                return LoadFileInput(
-                    MakeFile(rows, test_common::ApacheCombinedFormat(), "bench_memory_apache.log"), rows
-                );
-            },
+            [combined] { return LoadFileInput(combined); },
             rows,
             tier
         );
         RegisterMemoryOf(
             "Memory per row of " + CountText(rows) + " streamed JSON rows",
-            [rows] { return LoadStreamInput(rows, "bench_memory_stream.jsonl"); },
+            [json] { return LoadStreamInput(json); },
             rows,
             tier
         );
     }
 
-    // The time to destroy a loaded table, which frees every row. Loading is not timed.
-    RegisterLarge<TeardownInput>(
+    // The time to destroy a loaded table, which frees every row and unmaps the file. Loading is not timed. The file is
+    // not shared, because unmapping takes longer for a file that was written long before.
+    RegisterLarge(
         "Table teardown of 1'000'000 loaded JSON rows",
         FULL_TIER,
-        [] {
-            auto input = std::make_unique<TeardownInput>();
-            input->file = MakeFile(FULL_TIER.rows, test_common::JsonLines(), "bench_teardown.jsonl");
-            InitializeTimezoneData();
-            return input;
-        },
-        [](TeardownInput &input, benchmark::State &state, bool /*first*/) {
-            for (const auto _ : state)
-            {
-                auto loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(input.file->Path()));
-                if (loaded->table.RowCount() != FULL_TIER.rows)
-                {
-                    Fail(state, "the table has the wrong number of rows");
-                    return;
-                }
-                const auto start = std::chrono::steady_clock::now();
-                loaded.reset();
-                state.SetIterationTime(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
-            }
-        },
-        LargeOptions{.iterations = FAST_LARGE_ITERATIONS, .manualTime = true}
+        LargeBenchmark<GeneratedLogFile, double>{
+            .input = MakeLazy<GeneratedLogFile>([] { return MakeLogFile(FULL_TIER.rows, test_common::JsonLines()); }),
+            .run =
+                [](GeneratedLogFile &file) {
+                    InitializeTimezoneData();
+                    auto loaded = std::make_unique<loglib::LoadResult>(loglib::LoadFile(file.Path()));
+                    if (loaded->table.RowCount() != file.RecordCount())
+                    {
+                        throw std::runtime_error("the table has the wrong number of rows");
+                    }
+                    const auto start = std::chrono::steady_clock::now();
+                    loaded.reset();
+                    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                },
+            .report = [](benchmark::State & /*state*/, GeneratedLogFile & /*file*/, const double & /*seconds*/) {},
+            .seconds = [](const double &seconds) { return seconds; },
+            .iterations = FAST_LARGE_ITERATIONS,
+            .warmUpRuns = 0,
+        }
     );
 }
 

@@ -70,13 +70,15 @@ private:
     std::size_t mLines = 0;
 };
 
-/** A loaded table with every row and every column selected for export. */
+/**
+ * A loaded table with a request for every row and every column, in table order and in a fixed random order. A request
+ * holds its rows in a vector, so it is built here and not in the timed part.
+ */
 struct ExportTable
 {
     GeneratedJsonTable generated;
-    std::vector<std::size_t> rows;
-    std::vector<std::size_t> shuffledRows;
-    std::vector<std::size_t> columns;
+    ExportRequest ordered;
+    ExportRequest shuffled;
 
     [[nodiscard]] const LogTable &Table() const
     {
@@ -92,22 +94,27 @@ SharedExportTable MakeSharedExportTable(const Tier &tier)
         auto input = std::make_unique<ExportTable>();
         input->generated = LoadGeneratedJsonTable(rows, "bench_export.jsonl");
         const LogTable &table = input->Table();
-        input->rows.resize(table.RowCount());
-        std::iota(input->rows.begin(), input->rows.end(), std::size_t{0});
-        input->shuffledRows = input->rows;
+        input->ordered.table = &table;
+        input->ordered.includeAllFieldsForJson = true;
+        input->ordered.includeHeaderRow = true;
+        input->ordered.rows.resize(table.RowCount());
+        std::iota(input->ordered.rows.begin(), input->ordered.rows.end(), std::size_t{0});
+        input->ordered.columns.resize(table.ColumnCount());
+        std::iota(input->ordered.columns.begin(), input->ordered.columns.end(), std::size_t{0});
+        input->shuffled = input->ordered;
         // A fixed seed keeps the run repeatable.
         // NOLINTNEXTLINE(bugprone-random-generator-seed,cert-msc32-c,cert-msc51-cpp)
         std::mt19937_64 generator(42);
-        std::ranges::shuffle(input->shuffledRows, generator);
-        input->columns.resize(table.ColumnCount());
-        std::iota(input->columns.begin(), input->columns.end(), std::size_t{0});
+        std::ranges::shuffle(input->shuffled.rows, generator);
         return input;
     });
 }
 
-struct ExportInput
+/** What one export wrote. */
+struct ExportOutput
 {
-    SharedExportTable table;
+    std::size_t bytes = 0;
+    std::size_t lines = 0;
 };
 
 /**
@@ -127,45 +134,34 @@ void RegisterExport(
     {
         headerLines = 2;
     }
-    RegisterLarge<ExportInput>(
+    RegisterLarge(
         std::string(label) + " export of " + CountText(tier.rows) + " rows",
         tier,
-        [table] { return std::make_unique<ExportInput>(ExportInput{.table = table}); },
-        [format, headerLines, shuffled, rows = tier.rows](ExportInput &input, benchmark::State &state, bool first) {
-            const ExportTable &fixture = input.table->Get();
-            ExportRequest request{
-                .format = format,
-                .table = &fixture.Table(),
-                .rows = shuffled ? fixture.shuffledRows : fixture.rows,
-                .columns = fixture.columns,
-                .includeAllFieldsForJson = true,
-                .includeHeaderRow = true,
-            };
-            std::size_t bytes = 0;
-            std::size_t lines = 0;
-            const auto exportOnce = [&] {
-                CountingSink sink;
-                ExportRows(request, sink);
-                bytes = sink.Bytes();
-                lines = sink.Lines();
-            };
-            if (first)
-            {
-                exportOnce();
-            }
-            for (const auto _ : state)
-            {
-                exportOnce();
-            }
-            if (lines != rows + headerLines || bytes == 0)
-            {
-                Fail(state, "the export wrote " + std::to_string(lines) + " lines, expected " + std::to_string(rows));
-                return;
-            }
-            const auto iterations = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterations * static_cast<std::int64_t>(bytes));
-            state.SetItemsProcessed(iterations * static_cast<std::int64_t>(rows));
-            state.counters["output_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
+        LargeBenchmark<ExportTable, ExportOutput>{
+            .input = table,
+            .run =
+                [format, shuffled](ExportTable &fixture) {
+                    ExportRequest &request = shuffled ? fixture.shuffled : fixture.ordered;
+                    request.format = format;
+                    CountingSink sink;
+                    ExportRows(request, sink);
+                    return ExportOutput{.bytes = sink.Bytes(), .lines = sink.Lines()};
+                },
+            .report =
+                [headerLines,
+                 rows = tier.rows](benchmark::State &state, ExportTable & /*fixture*/, const ExportOutput &output) {
+                    if (output.lines != rows + headerLines || output.bytes == 0)
+                    {
+                        Fail(
+                            state,
+                            "the export wrote " + std::to_string(output.lines) + " lines, expected " +
+                                std::to_string(rows)
+                        );
+                        return;
+                    }
+                    SetThroughput(state, rows, output.bytes);
+                    state.counters["output_MiB"] = static_cast<double>(output.bytes) / (1024.0 * 1024.0);
+                },
         }
     );
 }
@@ -205,43 +201,35 @@ private:
  */
 void RegisterBundleWrite(const Tier &tier, const SharedExportTable &table)
 {
-    RegisterLarge<ExportInput>(
+    RegisterLarge(
         "WriteSessionBundle " + CountText(tier.rows) + " JSON entries (no compression)",
         tier,
-        [table] { return std::make_unique<ExportInput>(ExportInput{.table = table}); },
-        [rows = tier.rows](ExportInput &input, benchmark::State &state, bool first) {
-            const ExportTable &fixture = input.table->Get();
-            SessionBundleWriteOptions options;
-            options.compressionLevel = ZSTD_minCLevel();
-            options.totalWorkers = -1;
-            std::uintmax_t bytes = 0;
-            const auto writeOnce = [&] {
-                const TempFile destination;
-                WriteSessionBundle(
-                    fixture.Table(),
-                    LogConfiguration{.columns = fixture.Table().Layout().Columns()},
-                    destination.Path(),
-                    options
-                );
-                bytes = std::filesystem::file_size(destination.Path());
-            };
-            if (first)
-            {
-                writeOnce();
-            }
-            for (const auto _ : state)
-            {
-                writeOnce();
-            }
-            if (bytes == 0)
-            {
-                Fail(state, "the bundle is empty");
-                return;
-            }
-            const auto iterations = static_cast<std::int64_t>(state.iterations());
-            state.SetBytesProcessed(iterations * static_cast<std::int64_t>(bytes));
-            state.SetItemsProcessed(iterations * static_cast<std::int64_t>(rows));
-            state.counters["bundle_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
+        LargeBenchmark<ExportTable, std::uintmax_t>{
+            .input = table,
+            .run =
+                [](ExportTable &fixture) {
+                    SessionBundleWriteOptions options;
+                    options.compressionLevel = ZSTD_minCLevel();
+                    options.totalWorkers = -1;
+                    const TempFile destination;
+                    WriteSessionBundle(
+                        fixture.Table(),
+                        LogConfiguration{.columns = fixture.Table().Layout().Columns()},
+                        destination.Path(),
+                        options
+                    );
+                    return std::filesystem::file_size(destination.Path());
+                },
+            .report =
+                [rows = tier.rows](benchmark::State &state, ExportTable & /*fixture*/, const std::uintmax_t &bytes) {
+                    if (bytes == 0)
+                    {
+                        Fail(state, "the bundle is empty");
+                        return;
+                    }
+                    SetThroughput(state, rows, bytes);
+                    state.counters["bundle_MiB"] = static_cast<double>(bytes) / (1024.0 * 1024.0);
+                },
         }
     );
 }

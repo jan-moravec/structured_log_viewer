@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <ios>
 #include <memory>
 #include <stdexcept>
@@ -323,35 +324,10 @@ void CompressToZstd(const std::filesystem::path &input, const std::filesystem::p
 
 using CompressFn = void (*)(const std::filesystem::path &, const std::filesystem::path &);
 
-/** The plain JSONL file, written on first use and kept for the other benchmarks of this file. */
-struct PlainFixture
-{
-    std::unique_ptr<GeneratedLogFile> file;
-    std::size_t bytes = 0;
-};
-
-std::unique_ptr<PlainFixture> MakePlainFixture()
-{
-    auto fixture = std::make_unique<PlainFixture>();
-    fixture->file = std::make_unique<GeneratedLogFile>(
-        "decompression_fixture.jsonl",
-        StreamedRecords{
-            .count = BENCH_LINE_COUNT,
-            .seed = LARGE_FIXTURE_SEED,
-            .timestamps = DeterministicBenchmarkTimestamps(),
-        },
-        test_common::JsonLines()
-    );
-    fixture->bytes = std::filesystem::file_size(fixture->file->Path());
-    return fixture;
-}
-
-using SharedPlain = std::shared_ptr<LazyInput<PlainFixture>>;
-
 /** One compressed copy of the plain file, removed when the benchmark is done. */
 struct CodecFixture
 {
-    SharedPlain plain;
+    SharedLogFile plain;
     std::filesystem::path compressed;
     std::unique_ptr<FileScrubGuard> scrub;
     std::size_t compressedBytes = 0;
@@ -359,54 +335,81 @@ struct CodecFixture
 
 void SetDecompressionCounters(benchmark::State &state, std::size_t readBytes, std::size_t plainBytes)
 {
-    const auto iterations = static_cast<std::int64_t>(state.iterations());
-    state.SetBytesProcessed(iterations * static_cast<std::int64_t>(readBytes));
-    state.SetItemsProcessed(iterations * static_cast<std::int64_t>(BENCH_LINE_COUNT));
+    SetThroughput(state, BENCH_LINE_COUNT, readBytes);
     constexpr double MIB = 1024.0 * 1024.0;
     state.counters["read_MiB"] = static_cast<double>(readBytes) / MIB;
     state.counters["uncompressed_MiB"] = static_cast<double>(plainBytes) / MIB;
 }
 
-void RegisterCodec(
-    const std::string &name, const SharedPlain &plain, const std::string &suffix, CompressFn compress, int iterations
+/** Throws unless the run saw every line of the plain file. */
+void CheckLines(std::size_t lines)
+{
+    if (lines != BENCH_LINE_COUNT)
+    {
+        throw std::runtime_error(
+            "parsed " + std::to_string(lines) + " lines, expected " + std::to_string(BENCH_LINE_COUNT)
+        );
+    }
+}
+
+/** A benchmark that reads the plain file itself; run returns the number of lines or rows it read. */
+void RegisterPlain(
+    const std::string &name, const SharedLogFile &plain, std::function<std::size_t(const std::filesystem::path &)> read
 )
 {
-    RegisterLarge<CodecFixture>(
+    RegisterLarge(
         name,
         FULL_TIER,
-        [plain, suffix, compress] {
-            auto fixture = std::make_unique<CodecFixture>();
-            fixture->plain = plain;
-            const PlainFixture &source = plain->Get();
-            fixture->compressed = BenchScratchPath(suffix);
-            fixture->scrub = std::make_unique<FileScrubGuard>(fixture->compressed);
-            compress(source.file->Path(), fixture->compressed);
-            fixture->compressedBytes = std::filesystem::file_size(fixture->compressed);
-            return fixture;
-        },
-        [](CodecFixture &fixture, benchmark::State &state, bool first) {
-            const loglib::FormatSpec format = JsonSpec();
-            const auto runOnce = [&] {
-                const DecompressedFile file = DecompressedFile::Open(fixture.compressed, {});
-                if (!file.WasDecompressed())
-                {
-                    return std::size_t{0};
-                }
-                return ParsePath(format, file.EffectivePath()).data.Lines().size();
-            };
-            std::size_t lines = first ? runOnce() : BENCH_LINE_COUNT;
-            for (const auto _ : state)
-            {
-                lines = runOnce();
-            }
-            if (lines != BENCH_LINE_COUNT)
-            {
-                Fail(state, "parsed " + std::to_string(lines) + " lines, expected " + std::to_string(BENCH_LINE_COUNT));
-                return;
-            }
-            SetDecompressionCounters(state, fixture.compressedBytes, fixture.plain->Get().bytes);
-        },
-        LargeOptions{.iterations = iterations}
+        LargeBenchmark<GeneratedLogFile, std::size_t>{
+            .input = plain,
+            .run = [read = std::move(read)](GeneratedLogFile &file) { return read(file.Path()); },
+            .report =
+                [](benchmark::State &state, GeneratedLogFile &file, const std::size_t &lines) {
+                    CheckLines(lines);
+                    const std::size_t bytes = std::filesystem::file_size(file.Path());
+                    SetDecompressionCounters(state, bytes, bytes);
+                },
+            .iterations = FAST_LARGE_ITERATIONS,
+        }
+    );
+}
+
+void RegisterCodec(
+    const std::string &name, const SharedLogFile &plain, const std::string &suffix, CompressFn compress, int iterations
+)
+{
+    RegisterLarge(
+        name,
+        FULL_TIER,
+        LargeBenchmark<CodecFixture, std::size_t>{
+            .input = MakeLazy<CodecFixture>([plain, suffix, compress] {
+                auto fixture = std::make_unique<CodecFixture>();
+                fixture->plain = plain;
+                const GeneratedLogFile &source = plain->Get();
+                fixture->compressed = BenchScratchPath(suffix);
+                fixture->scrub = std::make_unique<FileScrubGuard>(fixture->compressed);
+                compress(source.Path(), fixture->compressed);
+                fixture->compressedBytes = std::filesystem::file_size(fixture->compressed);
+                return fixture;
+            }),
+            .run =
+                [](CodecFixture &fixture) {
+                    const DecompressedFile file = DecompressedFile::Open(fixture.compressed, {});
+                    if (!file.WasDecompressed())
+                    {
+                        throw std::runtime_error("the file was not decompressed");
+                    }
+                    return ParsePath(JsonSpec(), file.EffectivePath()).data.Lines().size();
+                },
+            .report =
+                [](benchmark::State &state, CodecFixture &fixture, const std::size_t &lines) {
+                    CheckLines(lines);
+                    SetDecompressionCounters(
+                        state, fixture.compressedBytes, std::filesystem::file_size(fixture.plain->Get().Path())
+                    );
+                },
+            .iterations = iterations,
+        }
     );
 }
 
@@ -414,58 +417,19 @@ void RegisterCodec(
 
 void RegisterDecompressionBenchmarks()
 {
-    const SharedPlain plain = MakeLazy<PlainFixture>(MakePlainFixture);
+    const SharedLogFile plain = LargeLogFile(LogFileFormat::Json, BENCH_LINE_COUNT);
 
     // Baseline: parser cost on the uncompressed file, for reading codec overhead off the numbers below.
-    struct PlainRun
-    {
-        SharedPlain plain;
-    };
-    RegisterLarge<PlainRun>(
-        "Baseline: ParseFile on uncompressed JSONL",
-        FULL_TIER,
-        [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
-        [](PlainRun &run, benchmark::State &state, bool first) {
-            const PlainFixture &fixture = run.plain->Get();
-            const loglib::FormatSpec format = JsonSpec();
-            std::size_t lines = first ? ParsePath(format, fixture.file->Path()).data.Lines().size() : BENCH_LINE_COUNT;
-            for (const auto _ : state)
-            {
-                lines = ParsePath(format, fixture.file->Path()).data.Lines().size();
-            }
-            if (lines != BENCH_LINE_COUNT)
-            {
-                Fail(state, "parsed the wrong number of lines");
-                return;
-            }
-            SetDecompressionCounters(state, fixture.bytes, fixture.bytes);
-        },
-        LargeOptions{.iterations = FAST_LARGE_ITERATIONS}
-    );
+    RegisterPlain("Baseline: ParseFile on uncompressed JSONL", plain, [](const std::filesystem::path &path) {
+        return ParsePath(JsonSpec(), path).data.Lines().size();
+    });
 
     // The same file through the path the GUI and slp use: open, detect, parse into a typed table and finish. Its
     // figure is the reference for the table path, not a replacement for the parse-only baseline above.
-    RegisterLarge<PlainRun>(
-        "LoadFile on uncompressed JSONL",
-        FULL_TIER,
-        [plain] { return std::make_unique<PlainRun>(PlainRun{.plain = plain}); },
-        [](PlainRun &run, benchmark::State &state, bool first) {
-            const PlainFixture &fixture = run.plain->Get();
-            std::size_t rows = first ? LoadFile(fixture.file->Path()).table.RowCount() : BENCH_LINE_COUNT;
-            for (const auto _ : state)
-            {
-                const LoadResult loaded = LoadFile(fixture.file->Path());
-                rows = loaded.table.RowCount();
-            }
-            if (rows != BENCH_LINE_COUNT)
-            {
-                Fail(state, "loaded the wrong number of rows");
-                return;
-            }
-            SetDecompressionCounters(state, fixture.bytes, fixture.bytes);
-        },
-        LargeOptions{.iterations = FAST_LARGE_ITERATIONS}
-    );
+    RegisterPlain("LoadFile on uncompressed JSONL", plain, [](const std::filesystem::path &path) {
+        const LoadResult loaded = LoadFile(path);
+        return loaded.table.RowCount();
+    });
 
     // The iteration counts follow the cost of a run: bzip2 takes over a second, single-block xz a few hundred
     // milliseconds, the others well under 150 ms.

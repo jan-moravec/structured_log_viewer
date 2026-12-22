@@ -32,6 +32,7 @@
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -309,33 +310,29 @@ std::unique_ptr<TableInput> MakeStringInput(const char *fileName)
 
 using SharedTable = std::shared_ptr<LazyInput<TableInput>>;
 
-/** Counts the rows a predicate accepts, one pass per iteration. */
-template <typename Predicate>
-void RunPredicateWalk(benchmark::State &state, const LogTable &table, const Predicate &predicate, bool warmUp = false)
+/** The number of rows a predicate accepts. */
+template <typename Predicate> std::size_t CountAccepted(const LogTable &table, const Predicate &predicate)
 {
-    const auto walk = [&] {
-        std::size_t hits = 0;
-        for (std::size_t row = 0; row < ROW_COUNT; ++row)
-        {
-            if (predicate.MatchesRow(table, row))
-            {
-                ++hits;
-            }
-        }
-        return hits;
-    };
-    std::size_t accepted = warmUp ? walk() : 0;
-    for (const auto _ : state)
+    std::size_t hits = 0;
+    for (std::size_t row = 0; row < ROW_COUNT; ++row)
     {
-        accepted = walk();
-        benchmark::DoNotOptimize(accepted);
+        if (predicate.MatchesRow(table, row))
+        {
+            ++hits;
+        }
     }
+    return hits;
+}
+
+/** Checks that a predicate accepted some of the rows and not all of them, and reports the counters. */
+void ReportAccepted(benchmark::State &state, std::size_t accepted)
+{
     if (accepted == 0 || accepted >= ROW_COUNT)
     {
         Fail(state, "the predicate accepted none or all of the rows");
         return;
     }
-    state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * ROW_COUNT));
+    SetThroughput(state, ROW_COUNT);
     state.counters["accepted"] = static_cast<double>(accepted);
 }
 
@@ -362,46 +359,41 @@ struct ScratchHolder
 template <typename Compare, typename InOrder>
 void RegisterCompareRowsSort(const std::string &name, const SharedTable &table, Compare compare, InOrder inOrder)
 {
-    RegisterLarge<TableScratch>(
+    RegisterLarge(
         name,
         FULL_TIER,
-        [table] {
-            auto scratch = std::make_unique<TableScratch>();
-            scratch->table = table;
-            scratch->indices.resize(ROW_COUNT);
-            return scratch;
-        },
-        [compare, inOrder](TableScratch &scratch, benchmark::State &state, bool first) {
-            const TableInput &input = scratch.table->Get();
-            const LogTable &logTable = input.Table();
-            const auto sortIdentity = [&] {
-                std::iota(scratch.indices.begin(), scratch.indices.end(), std::size_t{0});
-                std::ranges::sort(scratch.indices, [&](std::size_t a, std::size_t b) {
-                    return compare(input, logTable, a, b) < 0;
-                });
-            };
-            if (first)
-            {
-                sortIdentity();
-            }
-            for (const auto _ : state)
-            {
-                state.PauseTiming();
-                std::iota(scratch.indices.begin(), scratch.indices.end(), std::size_t{0});
-                state.ResumeTiming();
-                std::ranges::sort(scratch.indices, [&](std::size_t a, std::size_t b) {
-                    return compare(input, logTable, a, b) < 0;
-                });
-            }
-            for (std::size_t i = 1; i < scratch.indices.size(); ++i)
-            {
-                if (!inOrder(input, logTable, scratch.indices[i - 1], scratch.indices[i]))
-                {
-                    Fail(state, "the sort did not produce ascending order");
-                    return;
-                }
-            }
-            state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * ROW_COUNT));
+        LargeBenchmark<TableScratch, std::size_t>{
+            .input = MakeLazy<TableScratch>([table] {
+                auto scratch = std::make_unique<TableScratch>();
+                scratch->table = table;
+                scratch->indices.resize(ROW_COUNT);
+                return scratch;
+            }),
+            .run =
+                [compare](TableScratch &scratch) {
+                    const TableInput &input = scratch.table->Get();
+                    const LogTable &logTable = input.Table();
+                    std::ranges::sort(scratch.indices, [&](std::size_t a, std::size_t b) {
+                        return compare(input, logTable, a, b) < 0;
+                    });
+                    return scratch.indices.size();
+                },
+            .report =
+                [inOrder](benchmark::State &state, TableScratch &scratch, const std::size_t & /*rows*/) {
+                    const TableInput &input = scratch.table->Get();
+                    for (std::size_t i = 1; i < scratch.indices.size(); ++i)
+                    {
+                        if (!inOrder(input, input.Table(), scratch.indices[i - 1], scratch.indices[i]))
+                        {
+                            Fail(state, "the sort did not produce ascending order");
+                            return;
+                        }
+                    }
+                    SetThroughput(state, ROW_COUNT);
+                },
+            .prepare = [](
+                           TableScratch &scratch
+                       ) { std::iota(scratch.indices.begin(), scratch.indices.end(), std::size_t{0}); },
         }
     );
 }
@@ -464,7 +456,7 @@ void RegisterSortPermutation(const std::string &name, const SharedTable &table, 
             Fail(state, "the permutation is not sorted");
             return;
         }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * ROW_COUNT));
+        SetThroughput(state, ROW_COUNT);
     });
 }
 
@@ -491,7 +483,7 @@ void RegisterFilterAcceptedRows(
             Fail(state, "the filter accepted an unexpected number of rows");
             return;
         }
-        state.SetItemsProcessed(static_cast<std::int64_t>(state.iterations() * ROW_COUNT));
+        SetThroughput(state, ROW_COUNT);
         state.counters["accepted"] = static_cast<double>(accepted);
     });
 }
@@ -517,33 +509,41 @@ void RegisterRowFilterBenchmarks()
             Fail(state, "the enum fast path is not armed");
             return;
         }
-        RunPredicateWalk(state, input.Table(), predicate);
+        std::size_t accepted = 0;
+        for (const auto _ : state)
+        {
+            accepted = CountAccepted(input.Table(), predicate);
+            benchmark::DoNotOptimize(accepted);
+        }
+        ReportAccepted(state, accepted);
     });
 
     // Naive substring matcher; mirrors the cheapest callback the GUI ever installs (the Contains match type
     // without case-folding). Captured by value so the predicate owns its own state.
-    RegisterLarge<TableScratch>(
+    RegisterLarge(
         "TextRowPredicate over 1000000 rows",
         FULL_TIER,
-        [stringTable] {
-            auto scratch = std::make_unique<TableScratch>();
-            scratch->table = stringTable;
-            return scratch;
-        },
-        [](TableScratch &scratch, benchmark::State &state, bool first) {
-            const TableInput &input = scratch.table->Get();
-            const std::string needle = "user-id";
-            // clang-tidy mistakes the lambda's implicit copy constructor (which allocates when duplicating the
-            // captured std::string) for an exception escaping the call operator; the operator only does a
-            // string_view::contains.
-            const TextRowPredicate predicate(
-                0,
-                // NOLINTNEXTLINE(bugprone-exception-escape)
-                [needle](std::string_view slot) { return slot.contains(needle); }
-            );
-            RunPredicateWalk(state, input.Table(), predicate, first);
-        },
-        LargeOptions{}
+        LargeBenchmark<TableInput, std::size_t>{
+            .input = stringTable,
+            .run =
+                [](TableInput &input) {
+                    const std::string needle = "user-id";
+                    // clang-tidy mistakes the lambda's implicit copy constructor (which allocates when duplicating the
+                    // captured std::string) for an exception escaping the call operator; the operator only does a
+                    // string_view::contains.
+                    const TextRowPredicate predicate(
+                        0,
+                        // NOLINTNEXTLINE(bugprone-exception-escape)
+                        [needle](std::string_view slot) { return slot.contains(needle); }
+                    );
+                    std::size_t accepted = CountAccepted(input.Table(), predicate);
+                    benchmark::DoNotOptimize(accepted);
+                    return accepted;
+                },
+            .report = [](benchmark::State &state,
+                         TableInput & /*input*/,
+                         const std::size_t &accepted) { ReportAccepted(state, accepted); },
+        }
     );
 
     RegisterCompareRowsSort(

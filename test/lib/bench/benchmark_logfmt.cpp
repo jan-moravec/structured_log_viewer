@@ -8,82 +8,41 @@
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/sources.hpp>
 
-#include <loglib/core/file_line_source.hpp>
-#include <loglib/parse/parse.hpp>
-#include <loglib/parse/parse_sink.hpp>
-#include <loglib/parse/parser_options.hpp>
-
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
 
-#include <benchmark/benchmark.h>
-
 #include <memory>
 
-using namespace loglib;
 using namespace loglib_test;
 using test_common::GenerateWideLogRecords;
 
 namespace bench
 {
 
-namespace
-{
-
-/**
- * ParseStream adapter for RegisterStreaming. Free function (rather than a ParserStreamFn
- * global) to avoid bugprone-throwing-static-initialization from std::function's ctor.
- */
-void LogfmtStream(FileLineSource &source, ParseSink &sink, const ParserOptions &options)
-{
-    ParseFile(source, LogfmtSpec(), sink, options);
-}
-
-} // namespace
-
 void RegisterLogfmtBenchmarks()
 {
-    // Large-file streaming benchmark (1'000'000 lines). Mirrors the JSON one. The streaming constructor avoids
-    // materializing the 1M records, and the pinned seed and timestamps make the bytes match the JSON fixture.
+    // Large-file streaming benchmark (1'000'000 lines). Mirrors the JSON one. The pinned seed and timestamps make the
+    // records match the JSON fixture.
     // It is registered a second time at the smoke size.
     for (const Tier &tier : BOTH_TIERS)
     {
         RegisterStreaming(
-            "Stream " + CountText(tier.rows) + " logfmt log entries to LogTable", tier, [rows = tier.rows] {
-                return StreamingFixture{
-                    .logFile = std::make_unique<GeneratedLogFile>(
-                        "test.logfmt",
-                        StreamedRecords{
-                            .count = rows,
-                            .seed = LARGE_FIXTURE_SEED,
-                            .timestamps = DeterministicBenchmarkTimestamps(),
-                        },
-                        test_common::Logfmt()
-                    ),
-                    .parser = LogfmtStream,
-                };
-            }
+            "Stream " + CountText(tier.rows) + " logfmt log entries to LogTable",
+            tier,
+            LargeLogFile(LogFileFormat::Logfmt, tier.rows),
+            LogfmtSpec()
         );
     }
 
     // The same rows through LoadFile with no configuration, as the application and slp load them, and through the
     // stream flow with every column declared up front.
-    const auto makeFullFile = [] {
-        return std::make_unique<GeneratedLogFile>(
-            "test.logfmt",
-            StreamedRecords{
-                .count = FULL_TIER.rows,
-                .seed = LARGE_FIXTURE_SEED,
-                .timestamps = DeterministicBenchmarkTimestamps(),
-            },
-            test_common::Logfmt()
-        );
-    };
-    RegisterLoadFile("LoadFile on 1'000'000 logfmt log entries", FULL_TIER, makeFullFile);
+    const SharedLogFile full = LargeLogFile(LogFileFormat::Logfmt, FULL_TIER.rows);
+    RegisterLoadFile("LoadFile on 1'000'000 logfmt log entries", FULL_TIER, full);
     RegisterStreaming(
         "Stream 1'000'000 logfmt log entries to LogTable (declared configuration)",
         FULL_TIER,
-        [makeFullFile] { return StreamingFixture{.logFile = makeFullFile(), .parser = LogfmtStream}; },
+        full,
+        LogfmtSpec(),
         StreamingOptions{.declaredConfiguration = true}
     );
 
@@ -94,18 +53,16 @@ void RegisterLogfmtBenchmarks()
     RegisterStreaming(
         "Stream 200'000 wide logfmt log entries to LogTable",
         FULL_TIER,
-        [] {
-            return StreamingFixture{
-                .logFile = std::make_unique<GeneratedLogFile>(
-                    "test.logfmt",
-                    GenerateWideLogRecords(
-                        200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
-                    ),
-                    test_common::Logfmt()
+        MakeLazy<GeneratedLogFile>([] {
+            return std::make_unique<GeneratedLogFile>(
+                "test.logfmt",
+                GenerateWideLogRecords(
+                    200'000, /*columnCount=*/30, WIDE_FIXTURE_SEED, DeterministicBenchmarkTimestamps()
                 ),
-                .parser = LogfmtStream,
-            };
-        },
+                test_common::Logfmt()
+            );
+        }),
+        LogfmtSpec(),
         StreamingOptions{.iterations = FAST_LARGE_ITERATIONS}
     );
 }

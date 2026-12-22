@@ -33,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -178,13 +179,12 @@ void RunProducer(
     producerDone.store(true, std::memory_order_release);
 }
 
-double Percentile(std::vector<double> sorted, double pct)
+double Percentile(const std::vector<double> &sorted, double pct)
 {
     if (sorted.empty())
     {
         return 0.0;
     }
-    std::ranges::sort(sorted);
     const auto idx = static_cast<size_t>(std::lround((pct / 100.0) * static_cast<double>(sorted.size() - 1)));
     return sorted[std::min(idx, sorted.size() - 1)];
 }
@@ -317,8 +317,13 @@ std::vector<double> RunLatencyOnce()
     return latenciesMs;
 }
 
-struct NoInput
+/** What one run measured, in milliseconds. */
+struct Latencies
 {
+    double median = 0.0;
+    double p95 = 0.0;
+    double max = 0.0;
+    std::size_t count = 0;
 };
 
 } // namespace
@@ -327,37 +332,34 @@ void RegisterStreamBenchmarks()
 {
     // The iteration time is the median write-to-row latency of one run. The figures are reported and compared between
     // runs, never limited.
-    RegisterLarge<NoInput>(
+    RegisterLarge(
         "Stream Mode write-to-row latency",
         FULL_TIER,
-        [] { return std::make_unique<NoInput>(); },
-        [](NoInput & /*input*/, benchmark::State &state, bool first) {
-            if (first)
-            {
-                RunLatencyOnce();
-            }
-            double p95 = 0.0;
-            double maxLatency = 0.0;
-            std::size_t measured = 0;
-            for (const auto _ : state)
-            {
-                std::vector<double> latenciesMs = RunLatencyOnce();
-                if (latenciesMs.empty())
-                {
-                    Fail(state, "no line was measured");
-                    return;
-                }
-                std::ranges::sort(latenciesMs);
-                measured = latenciesMs.size();
-                p95 = Percentile(latenciesMs, 95.0);
-                maxLatency = latenciesMs.back();
-                state.SetIterationTime(Percentile(latenciesMs, 50.0) / 1000.0);
-            }
-            state.counters["lines_measured"] = static_cast<double>(measured);
-            state.counters["p95_ms"] = p95;
-            state.counters["max_ms"] = maxLatency;
-        },
-        LargeOptions{.manualTime = true}
+        LargeBenchmark<NoInput, Latencies>{
+            .input = NoInputs(),
+            .run =
+                [](NoInput & /*input*/) {
+                    std::vector<double> latenciesMs = RunLatencyOnce();
+                    if (latenciesMs.empty())
+                    {
+                        throw std::runtime_error("no line was measured");
+                    }
+                    std::ranges::sort(latenciesMs);
+                    return Latencies{
+                        .median = Percentile(latenciesMs, 50.0),
+                        .p95 = Percentile(latenciesMs, 95.0),
+                        .max = latenciesMs.back(),
+                        .count = latenciesMs.size(),
+                    };
+                },
+            .report =
+                [](benchmark::State &state, NoInput & /*input*/, const Latencies &latencies) {
+                    state.counters["lines_measured"] = static_cast<double>(latencies.count);
+                    state.counters["p95_ms"] = latencies.p95;
+                    state.counters["max_ms"] = latencies.max;
+                },
+            .seconds = [](const Latencies &latencies) { return latencies.median / 1000.0; },
+        }
     );
 }
 

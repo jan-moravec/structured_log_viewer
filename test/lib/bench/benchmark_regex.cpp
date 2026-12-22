@@ -12,11 +12,8 @@
 #include <loglib_test/sources.hpp>
 #include <test_common/log_record.hpp>
 
-#include <loglib/core/file_line_source.hpp>
+#include <loglib/config/format_spec.hpp>
 #include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/parse.hpp>
-#include <loglib/parse/parse_sink.hpp>
-#include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
 #include <test_common/log_format.hpp>
@@ -27,8 +24,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <functional>
 #include <memory>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -46,43 +43,22 @@ namespace
 
 constexpr std::size_t REGEX_BENCH_LINES = 1'000'000;
 
-/**
- * Streams a fixture that the factory produces through the shipped template of the given name. The pattern is copied
- * into a local string so the parser closure outlives every run.
- */
-StreamingFixture MakeTemplateFixture(
-    std::string_view templateName, test_common::LogFormat (*factory)(), const std::string &fileName
-)
+/** The format of the shipped template of the given name. */
+FormatSpec TemplateSpec(std::string_view templateName)
 {
     const RegexTemplate *tmpl = FindTemplateByName(templateName);
     if (tmpl == nullptr)
     {
         throw std::runtime_error("regex template not found: " + std::string(templateName));
     }
-    const RegexSettings settings = tmpl->regex;
-    const ContinuationMode continuation = tmpl->continuation;
-    return StreamingFixture{
-        .logFile = std::make_unique<GeneratedLogFile>(
-            fileName,
-            StreamedRecords{
-                .count = REGEX_BENCH_LINES,
-                .seed = LARGE_FIXTURE_SEED,
-                .timestamps = DeterministicBenchmarkTimestamps(),
-            },
-            factory()
-        ),
-        .parser = [settings, continuation](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
-            ParseFile(source, RegexSpec(settings, continuation), sink, options);
-        },
-    };
+    return RegexSpec(tmpl->regex, tmpl->continuation);
 }
 
-void RegisterTemplateBenchmark(
-    const std::string &name, std::string_view templateName, test_common::LogFormat (*factory)(), std::string fileName
-)
+/** A file of the benchmark's own, written in the format that the factory makes. */
+SharedLogFile TemplateFile(std::function<test_common::LogFormat()> factory)
 {
-    RegisterStreaming(name, FULL_TIER, [templateName, factory, fileName = std::move(fileName)] {
-        return MakeTemplateFixture(templateName, factory, fileName);
+    return MakeLazy<GeneratedLogFile>([factory = std::move(factory)] {
+        return MakeLogFile(REGEX_BENCH_LINES, factory());
     });
 }
 
@@ -175,57 +151,12 @@ constexpr const char PYTHON_TRACEBACK_PATTERN[] =
     R"(^(?<level>TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL): (?<message>.*)$)";
 constexpr const char PYTHON_TRACEBACK_ANCHOR[] = R"(^(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|FATAL): )";
 
-/** Holds the Python-traceback template that one fixture parses with. */
-class TracebackTemplateHolder
+/** The format of the Python-traceback lines, with or without the anchor that recognizes a header line. */
+FormatSpec PythonTracebackSpec(const std::string &headerAnchor)
 {
-public:
-    TracebackTemplateHolder(std::string name, std::string headerAnchor)
-        : mTemplate{
-              .name = std::move(name),
-              .regex =
-                  {
-                      .pattern = PYTHON_TRACEBACK_PATTERN,
-                      .headerAnchor = std::move(headerAnchor),
-                  },
-              .continuation = ContinuationMode::UntilNextHeader,
-              .sampleLines = {"INFO: hello"},
-              .autoDetect = false,
-              .priority = loglib::USER_TEMPLATE_DEFAULT_PRIORITY,
-              .description = "",
-          }
-    {
-    }
-
-    const RegexTemplate &Template() const noexcept
-    {
-        return mTemplate;
-    }
-
-private:
-    RegexTemplate mTemplate;
-};
-
-StreamingFixture MakePythonTracebackFixture(
-    const std::string &name, const std::string &headerAnchor, const std::string &fileName
-)
-{
-    const auto guard = std::make_shared<TracebackTemplateHolder>(name, headerAnchor);
-    const RegexTemplate &extra = guard->Template();
-    return StreamingFixture{
-        .logFile = std::make_unique<GeneratedLogFile>(
-            fileName,
-            StreamedRecords{
-                .count = REGEX_BENCH_LINES,
-                .seed = LARGE_FIXTURE_SEED,
-                .timestamps = DeterministicBenchmarkTimestamps(),
-            },
-            PythonTracebackFormat(/*everyN=*/10)
-        ),
-        .parser = [guard, &extra](
-                      FileLineSource &source, ParseSink &sink, const ParserOptions &options
-                  ) { ParseFile(source, RegexSpec(extra.regex, extra.continuation), sink, options); },
-        .keepAlive = guard,
-    };
+    return RegexSpec(
+        {.pattern = PYTHON_TRACEBACK_PATTERN, .headerAnchor = headerAnchor}, ContinuationMode::UntilNextHeader
+    );
 }
 
 /** A 16 KiB sample of Apache combined lines, as detection reads it from a file head. */
@@ -260,95 +191,65 @@ void RegisterRegexBenchmarks()
         },
         benchmark::kMicrosecond
     );
-    RegisterTemplateBenchmark(
+    RegisterStreaming(
         "Stream 1'000'000 Syslog (RFC3164) entries to LogTable",
-        "Syslog (RFC3164)",
-        &test_common::SyslogRfc3164Format,
-        "bench_regex_syslog.log"
+        FULL_TIER,
+        TemplateFile(&test_common::SyslogRfc3164Format),
+        TemplateSpec("Syslog (RFC3164)")
     );
-    RegisterTemplateBenchmark(
-        "Stream 1'000'000 Apache/nginx Combined entries to LogTable",
-        "Apache/nginx Combined Log Format",
-        &test_common::ApacheCombinedFormat,
-        "bench_regex_apache_combined.log"
-    );
-    // The Apache combined rows through LoadFile with no configuration, and through the stream flow with every column
-    // declared up front.
-    RegisterLoadFile("LoadFile on 1'000'000 Apache/nginx Combined entries", FULL_TIER, [] {
-        return std::make_unique<GeneratedLogFile>(
-            "bench_regex_apache_combined_load.log",
-            StreamedRecords{
-                .count = REGEX_BENCH_LINES,
-                .seed = LARGE_FIXTURE_SEED,
-                .timestamps = DeterministicBenchmarkTimestamps(),
-            },
-            test_common::ApacheCombinedFormat()
-        );
-    });
+
+    // The Apache combined rows through the template, through LoadFile with no configuration, and through the stream
+    // flow with every column declared up front.
+    const SharedLogFile combined = LargeLogFile(LogFileFormat::ApacheCombined, REGEX_BENCH_LINES);
+    const FormatSpec combinedSpec = TemplateSpec("Apache/nginx Combined Log Format");
+    RegisterStreaming("Stream 1'000'000 Apache/nginx Combined entries to LogTable", FULL_TIER, combined, combinedSpec);
+    RegisterLoadFile("LoadFile on 1'000'000 Apache/nginx Combined entries", FULL_TIER, combined);
     RegisterStreaming(
         "Stream 1'000'000 Apache/nginx Combined entries to LogTable (declared configuration)",
         FULL_TIER,
-        [] {
-            return MakeTemplateFixture(
-                "Apache/nginx Combined Log Format",
-                &test_common::ApacheCombinedFormat,
-                "bench_regex_apache_combined_declared.log"
-            );
-        },
+        combined,
+        combinedSpec,
         StreamingOptions{.declaredConfiguration = true}
     );
 
-    RegisterTemplateBenchmark(
+    RegisterStreaming(
         "Stream 1'000'000 Apache/nginx Common entries to LogTable",
-        "Apache/nginx Common Log Format",
-        &test_common::ApacheCommonFormat,
-        "bench_regex_apache_common.log"
+        FULL_TIER,
+        TemplateFile(&test_common::ApacheCommonFormat),
+        TemplateSpec("Apache/nginx Common Log Format")
     );
-    RegisterTemplateBenchmark(
+    RegisterStreaming(
         "Stream 1'000'000 Apache error entries to LogTable",
-        "Apache error log",
-        &test_common::ApacheErrorFormat,
-        "bench_regex_apache_error.log"
+        FULL_TIER,
+        TemplateFile(&test_common::ApacheErrorFormat),
+        TemplateSpec("Apache error log")
     );
-    RegisterTemplateBenchmark(
+    RegisterStreaming(
         "Stream 1'000'000 Java / log4j / SLF4J entries to LogTable",
-        "Java / log4j / SLF4J Logback",
-        &test_common::JavaLogFormat,
-        "bench_regex_java_log.log"
+        FULL_TIER,
+        TemplateFile(&test_common::JavaLogFormat),
+        TemplateSpec("Java / log4j / SLF4J Logback")
     );
 
-    RegisterStreaming("Stream 1'000'000 Java multi-line (indented) records to LogTable", FULL_TIER, [] {
-        const RegexTemplate *tmpl = FindTemplateByName("Java / log4j / SLF4J Logback");
-        if (tmpl == nullptr || tmpl->continuation != ContinuationMode::Indented)
-        {
-            throw std::runtime_error("the Java template is missing or not indented");
-        }
-        const std::string pattern{tmpl->regex.pattern};
-        const std::string headerAnchor{tmpl->regex.headerAnchor};
-        return StreamingFixture{
-            .logFile = std::make_unique<GeneratedLogFile>(
-                "bench_regex_java_multiline.log",
-                StreamedRecords{
-                    .count = REGEX_BENCH_LINES,
-                    .seed = LARGE_FIXTURE_SEED,
-                    .timestamps = DeterministicBenchmarkTimestamps(),
-                },
-                MultilineIndentedFormat(test_common::JavaLogFormat(), /*everyN=*/10)
-            ),
-            .parser = [pattern, headerAnchor](FileLineSource &source, ParseSink &sink, const ParserOptions &options) {
-                ParseFile(
-                    source,
-                    RegexSpec({.pattern = pattern, .headerAnchor = headerAnchor}, ContinuationMode::Indented),
-                    sink,
-                    options
-                );
-            },
-        };
-    });
+    const FormatSpec java = TemplateSpec("Java / log4j / SLF4J Logback");
+    if (java.continuation != ContinuationMode::Indented)
+    {
+        throw std::runtime_error("the Java template is not indented");
+    }
+    RegisterStreaming(
+        "Stream 1'000'000 Java multi-line (indented) records to LogTable",
+        FULL_TIER,
+        TemplateFile([] { return MultilineIndentedFormat(test_common::JavaLogFormat(), /*everyN=*/10); }),
+        java
+    );
 
-    RegisterStreaming("Stream 1'000'000 Python traceback (UntilNextHeader) records to LogTable", FULL_TIER, [] {
-        return MakePythonTracebackFixture("test-python-traceback", "", "bench_regex_python_traceback.log");
-    });
+    const SharedLogFile traceback = TemplateFile([] { return PythonTracebackFormat(/*everyN=*/10); });
+    RegisterStreaming(
+        "Stream 1'000'000 Python traceback (UntilNextHeader) records to LogTable",
+        FULL_TIER,
+        traceback,
+        PythonTracebackSpec("")
+    );
 
     // The header anchor lets the parser recognise a header line without running the full pattern. The two
     // benchmarks parse the same file with and without the anchor and time only the parse loop (LogTable::AppendBatch
@@ -356,19 +257,15 @@ void RegisterRegexBenchmarks()
     RegisterStreaming(
         "Python-traceback header anchor (parse-loop only): baseline (main-pattern probe)",
         FULL_TIER,
-        [] {
-            return MakePythonTracebackFixture("test-python-traceback-anchor", "", "bench_regex_header_baseline.log");
-        },
+        traceback,
+        PythonTracebackSpec(""),
         StreamingOptions{.parseLoopOnly = true, .iterations = FAST_LARGE_ITERATIONS}
     );
     RegisterStreaming(
         "Python-traceback header anchor (parse-loop only): anchored",
         FULL_TIER,
-        [] {
-            return MakePythonTracebackFixture(
-                "test-python-traceback-anchor", PYTHON_TRACEBACK_ANCHOR, "bench_regex_header_anchored.log"
-            );
-        },
+        traceback,
+        PythonTracebackSpec(PYTHON_TRACEBACK_ANCHOR),
         StreamingOptions{.parseLoopOnly = true, .iterations = FAST_LARGE_ITERATIONS}
     );
 }

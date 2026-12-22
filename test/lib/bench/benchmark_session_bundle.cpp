@@ -203,19 +203,13 @@ bool DecodeAndParse(const std::filesystem::path &bundle, std::size_t recordCount
     return parsed.errors.empty() && parsed.data.Lines().size() == recordCount;
 }
 
-void SetBundleCounters(benchmark::State &state, const TableFixture &fixture)
+/** Writes a bundle of the table with the columns of its layout. */
+void WriteBundle(
+    const TableFixture &fixture, const std::filesystem::path &path, const SessionBundleWriteOptions &options
+)
 {
-    // MB/s over the *uncompressed* input size, matching the parse benchmarks, so ratios show the codec speed relative
-    // to raw log volume.
-    const auto iterations = static_cast<std::int64_t>(state.iterations());
-    state.SetBytesProcessed(iterations * static_cast<std::int64_t>(fixture.bytes));
-    state.SetItemsProcessed(iterations * static_cast<std::int64_t>(fixture.recordCount));
+    WriteSessionBundle(fixture.Table(), LogConfiguration{.columns = fixture.Table().Layout().Columns()}, path, options);
 }
-
-struct TableOnly
-{
-    SharedTable table;
-};
 
 } // namespace
 
@@ -229,138 +223,116 @@ void RegisterSessionBundleBenchmarks()
              std::pair<const char *, int>{"WriteSessionBundle 250'000 JSON entries (level=3, default workers)", 0},
          })
     {
-        RegisterLarge<TableOnly>(
+        RegisterLarge(
             name,
             FULL_TIER,
-            [table] { return std::make_unique<TableOnly>(TableOnly{.table = table}); },
-            [workers](TableOnly &input, benchmark::State &state, bool first) {
-                const TableFixture &fixture = input.table->Get();
-                const LogConfiguration cfg{.columns = fixture.Table().Layout().Columns()};
-                std::size_t compressed = 0;
-                const auto writeOnce = [&] {
-                    const TempBundlePath dest;
-                    WriteSessionBundle(fixture.Table(), cfg, dest.Path(), WriteOptions(workers));
-                    compressed = std::filesystem::file_size(dest.Path());
-                };
-                if (first)
-                {
-                    writeOnce();
-                }
-                for (const auto _ : state)
-                {
-                    writeOnce();
-                }
-                SetBundleCounters(state, fixture);
-                state.counters["bundle_MiB"] = static_cast<double>(compressed) / (1024.0 * 1024.0);
-                state.counters["compression_ratio"] =
-                    static_cast<double>(fixture.bytes) / static_cast<double>(compressed == 0 ? 1 : compressed);
+            LargeBenchmark<TableFixture, std::uintmax_t>{
+                .input = table,
+                .run =
+                    [workers](TableFixture &fixture) {
+                        const TempBundlePath dest;
+                        WriteBundle(fixture, dest.Path(), WriteOptions(workers));
+                        return std::filesystem::file_size(dest.Path());
+                    },
+                .report =
+                    [](benchmark::State &state, TableFixture &fixture, const std::uintmax_t &compressed) {
+                        SetThroughput(state, fixture.recordCount, fixture.bytes);
+                        state.counters["bundle_MiB"] = static_cast<double>(compressed) / (1024.0 * 1024.0);
+                        state.counters["compression_ratio"] =
+                            static_cast<double>(fixture.bytes) / static_cast<double>(compressed == 0 ? 1 : compressed);
+                    },
             }
         );
     }
 
     // Bundle-read throughput.
-    RegisterLarge<BundleInput>(
+    RegisterLarge(
         "Decompress and parse session bundle (250'000 JSON entries)",
         FULL_TIER,
-        [table] {
-            auto input = std::make_unique<BundleInput>();
-            input->table = table;
-            const TableFixture &fixture = table->Get();
-            input->bundlePath = std::make_unique<TempBundlePath>();
-            WriteSessionBundle(
-                fixture.Table(),
-                LogConfiguration{.columns = fixture.Table().Layout().Columns()},
-                input->bundlePath->Path(),
-                WriteOptions()
-            );
-            input->compressedBytes = std::filesystem::file_size(input->bundlePath->Path());
-            return input;
-        },
-        [](BundleInput &input, benchmark::State &state, bool first) {
-            const TableFixture &fixture = input.table->Get();
-            bool ok = !first || DecodeAndParse(input.bundlePath->Path(), fixture.recordCount);
-            for (const auto _ : state)
-            {
-                ok = DecodeAndParse(input.bundlePath->Path(), fixture.recordCount);
-            }
-            if (!ok)
-            {
-                Fail(state, "the bundle did not decode to the written rows");
-                return;
-            }
-            SetBundleCounters(state, fixture);
-            state.counters["bundle_MiB"] = static_cast<double>(input.compressedBytes) / (1024.0 * 1024.0);
-        },
-        LargeOptions{.iterations = FAST_LARGE_ITERATIONS}
+        LargeBenchmark<BundleInput, bool>{
+            .input = MakeLazy<BundleInput>([table] {
+                auto input = std::make_unique<BundleInput>();
+                input->table = table;
+                input->bundlePath = std::make_unique<TempBundlePath>();
+                WriteBundle(table->Get(), input->bundlePath->Path(), WriteOptions());
+                input->compressedBytes = std::filesystem::file_size(input->bundlePath->Path());
+                return input;
+            }),
+            .run = [](
+                       BundleInput &input
+                   ) { return DecodeAndParse(input.bundlePath->Path(), input.table->Get().recordCount); },
+            .report =
+                [](benchmark::State &state, BundleInput &input, const bool &ok) {
+                    if (!ok)
+                    {
+                        Fail(state, "the bundle did not decode to the written rows");
+                        return;
+                    }
+                    const TableFixture &fixture = input.table->Get();
+                    SetThroughput(state, fixture.recordCount, fixture.bytes);
+                    state.counters["bundle_MiB"] = static_cast<double>(input.compressedBytes) / (1024.0 * 1024.0);
+                },
+            .iterations = FAST_LARGE_ITERATIONS,
+        }
     );
 
     // The rows a bundle holds, decoded once in setup and parsed as plain text: the reference the bundle read is
     // compared with.
-    RegisterLarge<BundleTextInput>(
+    RegisterLarge(
         "Parse text of the bundle rows (250'000 JSON entries)",
         FULL_TIER,
-        [table] {
-            auto input = std::make_unique<BundleTextInput>();
-            input->table = table;
-            const TableFixture &fixture = table->Get();
-            const TempBundlePath bundlePath;
-            WriteSessionBundle(
-                fixture.Table(),
-                LogConfiguration{.columns = fixture.Table().Layout().Columns()},
-                bundlePath.Path(),
-                WriteOptions()
-            );
-            const OpenedFile decoded = OpenFileSource(bundlePath.Path());
-            input->textPath = std::make_unique<TempBundlePath>(".jsonl");
-            std::filesystem::copy_file(decoded.effectivePath, input->textPath->Path());
-            return input;
-        },
-        [](BundleTextInput &input, benchmark::State &state, bool first) {
-            const TableFixture &fixture = input.table->Get();
-            const auto parseOnce = [&] {
-                const ParseResult parsed = ParsePath(JsonSpec(), input.textPath->Path());
-                return parsed.errors.empty() && parsed.data.Lines().size() == fixture.recordCount;
-            };
-            bool ok = !first || parseOnce();
-            for (const auto _ : state)
-            {
-                ok = parseOnce();
-            }
-            if (!ok)
-            {
-                Fail(state, "the text did not parse to the written rows");
-                return;
-            }
-            SetBundleCounters(state, fixture);
-        },
-        LargeOptions{.iterations = FAST_LARGE_ITERATIONS}
+        LargeBenchmark<BundleTextInput, bool>{
+            .input = MakeLazy<BundleTextInput>([table] {
+                auto input = std::make_unique<BundleTextInput>();
+                input->table = table;
+                const TempBundlePath bundlePath;
+                WriteBundle(table->Get(), bundlePath.Path(), WriteOptions());
+                const OpenedFile decoded = OpenFileSource(bundlePath.Path());
+                input->textPath = std::make_unique<TempBundlePath>(".jsonl");
+                std::filesystem::copy_file(decoded.effectivePath, input->textPath->Path());
+                return input;
+            }),
+            .run =
+                [](BundleTextInput &input) {
+                    const ParseResult parsed = ParsePath(JsonSpec(), input.textPath->Path());
+                    return parsed.errors.empty() && parsed.data.Lines().size() == input.table->Get().recordCount;
+                },
+            .report =
+                [](benchmark::State &state, BundleTextInput &input, const bool &ok) {
+                    if (!ok)
+                    {
+                        Fail(state, "the text did not parse to the written rows");
+                        return;
+                    }
+                    const TableFixture &fixture = input.table->Get();
+                    SetThroughput(state, fixture.recordCount, fixture.bytes);
+                },
+            .iterations = FAST_LARGE_ITERATIONS,
+        }
     );
 
     // End-to-end round-trip: encode + decode back-to-back. Approximates the "share and re-open" user story so the
     // aggregate wall time is actionable.
-    RegisterLarge<TableOnly>(
+    RegisterLarge(
         "Round-trip 250'000 JSON entries (write + read)",
         FULL_TIER,
-        [table] { return std::make_unique<TableOnly>(TableOnly{.table = table}); },
-        [](TableOnly &input, benchmark::State &state, bool first) {
-            const TableFixture &fixture = input.table->Get();
-            const LogConfiguration cfg{.columns = fixture.Table().Layout().Columns()};
-            const auto roundTrip = [&] {
-                const TempBundlePath dest;
-                WriteSessionBundle(fixture.Table(), cfg, dest.Path(), WriteOptions());
-                return DecodeAndParse(dest.Path(), fixture.recordCount);
-            };
-            bool ok = !first || roundTrip();
-            for (const auto _ : state)
-            {
-                ok = roundTrip();
-            }
-            if (!ok)
-            {
-                Fail(state, "the round trip changed the rows");
-                return;
-            }
-            SetBundleCounters(state, fixture);
+        LargeBenchmark<TableFixture, bool>{
+            .input = table,
+            .run =
+                [](TableFixture &fixture) {
+                    const TempBundlePath dest;
+                    WriteBundle(fixture, dest.Path(), WriteOptions());
+                    return DecodeAndParse(dest.Path(), fixture.recordCount);
+                },
+            .report =
+                [](benchmark::State &state, TableFixture &fixture, const bool &ok) {
+                    if (!ok)
+                    {
+                        Fail(state, "the round trip changed the rows");
+                        return;
+                    }
+                    SetThroughput(state, fixture.recordCount, fixture.bytes);
+                },
         }
     );
 }
