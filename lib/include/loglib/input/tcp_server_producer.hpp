@@ -71,7 +71,7 @@ public:
         /**
          * @brief Makes the handshake fail unless the client presents a certificate that caBundle trusts.
          *
-         * It only has an effect when caBundle is set. Otherwise client certificates are optional.
+         * It needs caBundle. The constructor throws IoError when this is set and caBundle is empty.
          */
         bool requireClientCertificate = false;
     };

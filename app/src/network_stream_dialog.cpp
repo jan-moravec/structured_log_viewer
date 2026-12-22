@@ -105,6 +105,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     auto *protoBox = new QGroupBox(tr("Protocol"), this);
     auto *protoLayout = new QHBoxLayout(protoBox);
     mTcpRadio = new QRadioButton(tr("TCP"), protoBox);
+    mTcpRadio->setObjectName(QStringLiteral("networkTcpRadio"));
     mUdpRadio = new QRadioButton(tr("UDP"), protoBox);
     mTcpRadio->setChecked(true);
     protoLayout->addWidget(mTcpRadio);
@@ -118,6 +119,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     auto *formatBox = new QGroupBox(tr("Format"), this);
     auto *formatLayout = new QHBoxLayout(formatBox);
     mFormat = new QComboBox(formatBox);
+    mFormat->setObjectName(QStringLiteral("networkFormat"));
     mFormat->addItem(tr("Auto-detect (recommended)"), QVariant::fromValue(static_cast<int>(Format::AutoDetect)));
     mFormat->addItem(tr("JSON Lines"), QVariant::fromValue(static_cast<int>(Format::Json)));
     mFormat->addItem(tr("logfmt"), QVariant::fromValue(static_cast<int>(Format::Logfmt)));
@@ -240,6 +242,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     auto *bindForm = new QFormLayout(bindBox);
 
     mBindAddress = new QLineEdit("0.0.0.0", bindBox);
+    mBindAddress->setObjectName(QStringLiteral("networkBindAddress"));
     mBindAddress->setToolTip(tr("0.0.0.0 = IPv4-any, :: = IPv6-any dual-stack, 127.0.0.1 = loopback only"));
     mBindAddress->setAccessibleName(tr("Bind address"));
     bindForm->addRow(tr("Bind address:"), mBindAddress);
@@ -268,10 +271,12 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     mTlsGroup = new QGroupBox(tr("TLS (TCP only)"), this);
     auto *tlsLayout = new QFormLayout(mTlsGroup);
     mTlsEnable = new QCheckBox(tr("Enable TLS"), mTlsGroup);
+    mTlsEnable->setObjectName(QStringLiteral("networkTlsEnable"));
     mTlsEnable->setAccessibleName(tr("Enable TLS for this TCP listener"));
     tlsLayout->addRow(mTlsEnable);
 
     mTlsCertPath = new QLineEdit(mTlsGroup);
+    mTlsCertPath->setObjectName(QStringLiteral("networkTlsCertPath"));
     mTlsCertPath->setPlaceholderText(tr("PEM file with the server certificate chain"));
     mTlsCertPath->setAccessibleName(tr("TLS certificate chain path"));
     tlsLayout->addRow(
@@ -280,6 +285,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     );
 
     mTlsKeyPath = new QLineEdit(mTlsGroup);
+    mTlsKeyPath->setObjectName(QStringLiteral("networkTlsKeyPath"));
     mTlsKeyPath->setPlaceholderText(tr("PEM file with the server private key"));
     mTlsKeyPath->setAccessibleName(tr("TLS private key path"));
     tlsLayout->addRow(
@@ -288,7 +294,8 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     );
 
     mTlsCaPath = new QLineEdit(mTlsGroup);
-    mTlsCaPath->setPlaceholderText(tr("Optional PEM CA bundle for client cert verification"));
+    mTlsCaPath->setObjectName(QStringLiteral("networkTlsCaPath"));
+    mTlsCaPath->setPlaceholderText(tr("PEM CA bundle, needed to check client certificates"));
     mTlsCaPath->setAccessibleName(tr("TLS CA bundle path"));
     tlsLayout->addRow(
         tr("CA bundle:"),
@@ -296,6 +303,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     );
 
     mTlsRequireClientCert = new QCheckBox(tr("Require valid client certificate"), mTlsGroup);
+    mTlsRequireClientCert->setObjectName(QStringLiteral("networkTlsRequireClientCert"));
     mTlsRequireClientCert->setAccessibleName(tr("Require valid client certificate"));
     tlsLayout->addRow(mTlsRequireClientCert);
 
@@ -562,6 +570,16 @@ void NetworkStreamDialog::Accepted()
         if (!ca.isEmpty() && !QFileInfo::exists(ca))
         {
             QMessageBox::warning(this, tr("Open Network Stream"), tr("CA bundle file does not exist:\n%1").arg(ca));
+            mTlsCaPath->setFocus();
+            return;
+        }
+        if (ca.isEmpty() && mTlsRequireClientCert->isChecked())
+        {
+            QMessageBox::warning(
+                this,
+                tr("Open Network Stream"),
+                tr("Requiring a client certificate needs a CA bundle to check it against.")
+            );
             mTlsCaPath->setFocus();
             return;
         }

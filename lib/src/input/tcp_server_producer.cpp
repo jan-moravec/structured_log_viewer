@@ -342,6 +342,13 @@ namespace
  */
 asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
 {
+    // Without a CA bundle no client certificate can be checked, so the requirement would be ignored and every client
+    // accepted.
+    if (tls.requireClientCertificate && tls.caBundle.empty())
+    {
+        throw IoError("TcpServerProducer: requiring a client certificate needs a CA bundle to check it against");
+    }
+
     asio::ssl::context ctx(asio::ssl::context::tls_server);
     // Disable the old, broken protocols. TLS 1.0 and TLS 1.1 are deprecated, and only TLS 1.2 and TLS 1.3 remain
     // enabled with this combination.
@@ -382,6 +389,18 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
             verifyMode |= asio::ssl::verify_fail_if_no_peer_cert;
         }
         ctx.set_verify_mode(verifyMode);
+
+        // OpenSSL refuses to resume a session of a server that asks for client certificates unless the context has a
+        // session id.
+        constexpr std::string_view SESSION_ID_CONTEXT = "loglib-tcp-server";
+        if (SSL_CTX_set_session_id_context(
+                ctx.native_handle(),
+                reinterpret_cast<const unsigned char *>(SESSION_ID_CONTEXT.data()),
+                static_cast<unsigned int>(SESSION_ID_CONTEXT.size())
+            ) != 1)
+        {
+            throw IoError("TcpServerProducer: failed to set the TLS session id context");
+        }
     }
     else
     {
