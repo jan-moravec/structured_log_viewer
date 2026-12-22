@@ -30,7 +30,7 @@ using namespace loglib_test;
 namespace
 {
 
-/** @brief A table with one column that holds one row for every value, shown with the given print format. */
+/** A table with one column that holds one row for every value, shown with the given print format. */
 LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &printFormat)
 {
     auto stream = std::make_unique<StreamLineSource>(std::filesystem::path("values.jsonl"));
@@ -45,7 +45,7 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     lines.reserve(values.size());
     for (std::size_t i = 0; i < values.size(); ++i)
     {
-        lines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"v", values[i]}}, keys, *source, i + 1));
+        lines.push_back(MakeLine(Fields{{"v", values[i]}}, keys, *source, i + 1));
     }
     LogData data(std::move(stream), std::move(lines), std::move(keys));
 
@@ -61,10 +61,10 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     );
     ColumnLayout manager;
     manager.SetColumns(std::move(configuration).columns);
-    return loglib_test::TableFromData(std::move(data), std::move(manager));
+    return TableFromData(std::move(data), std::move(manager));
 }
 
-/** @brief Checks that every cell reads as fmt writes the value with the print format. */
+/** Checks that every cell reads as fmt writes the value with the print format. */
 template <typename Number> void CheckAgainstFmt(const std::vector<Number> &numbers, const std::string &printFormat)
 {
     std::vector<LogValue> values;

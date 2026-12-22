@@ -37,13 +37,9 @@
 using namespace loglib;
 using namespace loglib_test;
 
-TEST_CASE(
-    "LogTable -- auto-detected `level` column with canonical values promotes to Type::Level",
-    "[level_detection][log_table][append_batch][level]"
-)
+TEST_CASE("A level column with canonical values is detected as Level", "[level_detection]")
 {
-    // Key matches `IsLevelKeyName` + canonical dict entries trigger
-    // the `Enumeration -> Level` second-step promotion.
+    // A level key whose values are level names makes the enumeration a level column.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
@@ -53,21 +49,16 @@ TEST_CASE(
 
     REQUIRE(table.RowCount() == 6);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
-    // `BuildEnumBatch` cycles values, so row N % 3 picks the value.
+    // The batch repeats the values in turn.
     CHECK(table.LevelAt(0, 0) == LogLevel::Info);
     CHECK(table.LevelAt(1, 0) == LogLevel::Warn);
     CHECK(table.LevelAt(2, 0) == LogLevel::Error);
 }
 
-TEST_CASE(
-    "LogTable -- a promoted Level column asks for a move to the level slot",
-    "[level_detection][log_table][append_batch][level][level_slot]"
-)
+TEST_CASE("A promoted Level column asks for a move to the level slot", "[level_detection]")
 {
-    // The table reports the move to the level slot; the consumer
-    // moves it when the column moves are applied. Asserting both
-    // halves blocks a regression to silent in-`AppendBatch`
-    // rotation that would desync Qt's column-keyed state.
+    // The table only reports the move to the level slot and the consumer applies it, so that a view can follow the
+    // columns.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
@@ -81,8 +72,7 @@ TEST_CASE(
     REQUIRE(table.Layout().Columns().size() == 1);
     REQUIRE(table.Layout().Columns()[0].header == "body");
 
-    // Batch 2: introduces the level column. Promoted + queued
-    // but not moved until the drain.
+    // The second batch brings the level column. The move is reported and not yet made.
     const auto appendResult101 =
         table.AppendBatch(BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 2, 6, true));
 
@@ -90,10 +80,9 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].header == "body");
     CHECK(table.Layout().Columns()[1].header == "level");
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
-    CHECK(loglib::CANONICAL_LEVEL_COLUMN_INDEX == 1);
+    CHECK(CANONICAL_LEVEL_COLUMN_INDEX == 1);
 
-    // Drain via the static-load / test entry point. The app's
-    // streaming consumer wraps this in `begin/endMoveColumns`.
+    // The application applies the moves inside its own column move signals.
     table.ApplyColumnMoves(appendResult101.columnMoves);
     REQUIRE(table.Layout().Columns().size() == 2);
     CHECK(table.Layout().Columns()[0].header == "body");
@@ -101,15 +90,9 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
 }
 
-TEST_CASE(
-    "LogTable -- the move to the level slot keeps the order of the other columns",
-    "[level_detection][log_table][append_batch][level][level_slot]"
-)
+TEST_CASE("The move to the level slot keeps the order of the other columns", "[level_detection]")
 {
-    // After the drain, the Level column lands at the canonical
-    // index in a >2-column config, pushing the previous occupant
-    // outward. (Time column moves are covered in
-    // `test_log_configuration.cpp`.)
+    // The Level column lands in its slot and pushes the previous column outward.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
@@ -127,8 +110,7 @@ TEST_CASE(
     REQUIRE(table.Layout().Columns()[1].header == "col_b");
     REQUIRE(table.Layout().Columns()[2].header == "col_c");
 
-    // Batch 2: level column appended at index 3, promoted and
-    // queued (not yet moved).
+    // The second batch appends the level column at index 3.
     const auto appendResult102 =
         table.AppendBatch(BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 2, 6, true));
 
@@ -136,7 +118,7 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[3].header == "level");
     CHECK(table.Layout().Columns()[3].type == ColumnType::Level);
 
-    // Drain: `level` lands at index 1, `col_b` / `col_c` shift right.
+    // The level column lands at index 1 and the two columns after it shift right.
     table.ApplyColumnMoves(appendResult102.columnMoves);
 
     REQUIRE(table.Layout().Columns().size() == 4);
@@ -149,27 +131,16 @@ TEST_CASE(
     CHECK(table.LevelAt(1, 1) == LogLevel::Info);
 }
 
-TEST_CASE(
-    "LogTable -- multiple Level columns promoted together: first wins canonical slot",
-    "[level_detection][log_table][append_batch][level][level_slot][multi_level]"
-)
+TEST_CASE("With several Level columns the first takes the level slot", "[level_detection]")
 {
-    // Regression: with multiple level-typed keys in one batch
-    // (e.g. `level` + `severity`), the drain must keep the first
-    // at the canonical slot rather than shuffling it on every
-    // iteration. The multi-Level guard in `ShouldMoveToLevelSlot`
-    // does this.
-    //
-    // Pre-fix bug: each iteration moved the freshly-checked Level
-    // column to index 1, displacing the previous occupant. Only
-    // the last drained column ended up at canonical.
+    // Only the first of two level columns may move to the level slot, or each move would push the previous one out
+    // again.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
-    // Pre-existing non-level column so there is a move to make
-    // (size < 2 short-circuits).
+    // A column that is no level column, so that there is a move to make.
     std::vector<std::vector<std::pair<std::string, LogValue>>> firstRows;
     firstRows.emplace_back();
     firstRows.back().emplace_back("body", std::string("hello"));
@@ -178,8 +149,7 @@ TEST_CASE(
     const size_t keyCountBeforeLevelBatch = keys.Size();
     REQUIRE(keyCountBeforeLevelBatch == 1);
 
-    // Two level-typed keys in one batch -- both queue, drain
-    // keeps the first (`level`) at canonical.
+    // Two level keys in one batch.
     std::vector<std::vector<std::pair<std::string, LogValue>>> levelRows;
     levelRows.reserve(6);
     const std::array<std::string_view, 3> values = {"info", "warn", "error"};
@@ -188,9 +158,7 @@ TEST_CASE(
         const std::string value(values[i % values.size()]);
         levelRows.push_back({{"level", value}, {"severity", value}});
     }
-    // Pass the live key count so both `level` and `severity`
-    // land in `newKeys`; hard-pinning would silently drop one if
-    // the fixture later grows an extra pre-existing column.
+    // The live key count makes both new keys appear in the batch.
     const auto appendResult103 =
         table.AppendBatch(BuildRowBatch(keys, *sourcePtr, levelRows, keyCountBeforeLevelBatch, 2));
 
@@ -201,20 +169,17 @@ TEST_CASE(
     const auto &columns = table.Layout().Columns();
     REQUIRE(columns.size() == 3);
 
-    // First-wins: `level` precedes `severity` in `levelRows`, so
-    // it enters the config first and takes the canonical slot.
+    // level comes before severity in the rows, so it takes the level slot.
     CHECK(columns[1].header == "level");
     CHECK(columns[1].type == ColumnType::Level);
 
-    // `severity` stayed at its append index (2) -- the
-    // level slot rule rejected its move.
+    // severity stays where it was appended.
     CHECK(columns[2].header == "severity");
     CHECK(columns[2].type == ColumnType::Level);
 
     CHECK(columns[0].header == "body");
 
-    // Row 1 (first appended level row) resolves to `info` on
-    // both columns.
+    // Both columns give the level of the first appended row.
     CHECK(table.LevelAt(1, 1) == LogLevel::Info);
     CHECK(table.LevelAt(1, 2) == LogLevel::Info);
     // Row 0 (body-only batch) has no level/severity value.
@@ -222,14 +187,9 @@ TEST_CASE(
     CHECK_FALSE(table.LevelAt(0, 2).has_value());
 }
 
-TEST_CASE(
-    "LogTable -- AppendBatch reports the move of a new Level column",
-    "[level_detection][log_table][append_batch][level][level_slot]"
-)
+TEST_CASE("AppendBatch reports the move of a new Level column", "[level_detection]")
 {
-    // The AppendBatch result reports the `KeyId` of the column that
-    // flipped to Level. Fixture uses three pre-existing columns so
-    // the move is multi-step (clearly distinct from a self-move).
+    // Three columns exist already, so the move goes over several places.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
@@ -247,17 +207,14 @@ TEST_CASE(
         table.AppendBatch(BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 2, 6, true));
 
     const KeyId levelKey = table.Keys().Find("level");
-    REQUIRE(levelKey != loglib::INVALID_KEY_ID);
+    REQUIRE(levelKey != INVALID_KEY_ID);
 
     REQUIRE(appendResult10.columnMoves.size() == 1);
     CHECK(appendResult10.columnMoves.front().from == 3);
-    CHECK(appendResult10.columnMoves.front().to == loglib::CANONICAL_LEVEL_COLUMN_INDEX);
+    CHECK(appendResult10.columnMoves.front().to == CANONICAL_LEVEL_COLUMN_INDEX);
 }
 
-TEST_CASE(
-    "LogTable -- a new Level column already in the level slot asks for no move",
-    "[level_detection][log_table][append_batch][level][level_slot]"
-)
+TEST_CASE("A new Level column already in the level slot asks for no move", "[level_detection]")
 {
     TableWithSource fixture;
     LogTable &table = fixture.table;
@@ -284,13 +241,9 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[1].type == ColumnType::Level);
 }
 
-TEST_CASE(
-    "LogTable -- non-level column name does not promote to Type::Level despite canonical values",
-    "[level_detection][log_table][append_batch][level]"
-)
+TEST_CASE("A column whose name is not a level name does not become a Level column", "[level_detection]")
 {
-    // Same dictionary, but key `tier` isn't a level key. Promotion
-    // stops at `Type::Enumeration`.
+    // The same values under a key that is not a level name.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
@@ -303,20 +256,15 @@ TEST_CASE(
     CHECK_FALSE(table.LevelAt(0, 0).has_value());
 }
 
-TEST_CASE(
-    "LogTable -- `level` column with mostly non-canonical values stays Type::Enumeration",
-    "[level_detection][log_table][append_batch][level]"
-)
+TEST_CASE("A level column with mostly unknown values stays an enumeration", "[level_detection]")
 {
-    // Key matches but most dict entries don't resolve to canonical
-    // levels, so the tolerance fails and the column stays Enumeration.
+    // Too few of the values are level names.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
-    // 5 distinct entries, only `info` is canonical: `4 * 4 = 16` > 1,
-    // so promotion is blocked.
+    // Only one of the five values is a level.
     AppendFixtureBatch(
         table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "qux", "wat", "frob", "baz"}, 1, 10, true)
     );
@@ -325,14 +273,10 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
 }
 
-TEST_CASE(
-    "LogTable -- user-pinned Type::Level column populates the rank cache and preserves raw bytes",
-    "[level_detection][log_table][append_batch][level][user_pinned]"
-)
+TEST_CASE("A pinned Level column ranks its values and keeps their raw text", "[level_detection]")
 {
-    // A pinned `Type::Level` column with `levelMapping` overrides
-    // keeps raw user strings in the dictionary; the rank cache holds
-    // the canonical mapping separately.
+    // A pinned Level column with its own mapping keeps the raw strings in the dictionary. The rank cache holds the
+    // levels.
     TableWithSource fixture({{
         .header = "lvl",
         .keys = {"lvl"},
@@ -359,21 +303,15 @@ TEST_CASE(
     CHECK(table.FormattedValueAt(1, 0) == "PANIC");
 }
 
-TEST_CASE(
-    "LogTable -- Type::Level column with a stray non-canonical value reports nullopt for that row",
-    "[level_detection][log_table][append_batch][level]"
-)
+TEST_CASE("A value that is no level has no level in a Level column", "[level_detection]")
 {
-    // 4 canonical + 1 unrecognized entries: `1 * 4 <= 4` so the
-    // tolerance holds and the column promotes to `Type::Level`. The
-    // unrecognized entry stays in the dictionary (display fidelity);
-    // `LevelAt` returns nullopt for its rows.
+    // One unknown value in five is within the tolerance. It stays in the dictionary and its rows have no level.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
-    // 5 distinct values; only `"qux"` is non-canonical.
+    // Only qux is no level.
     AppendFixtureBatch(
         table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error", "fatal", "qux"}, 1, 10, true)
     );
@@ -390,17 +328,9 @@ TEST_CASE(
     CHECK(table.FormattedValueAt(4, 0) == "qux");
 }
 
-TEST_CASE(
-    "LogTable -- short-form key `l` + single-letter values {i,w,e,f} promote to Type::Level",
-    "[level_detection][log_table][append_batch][level][short_form]"
-)
+TEST_CASE("The key l with single letter levels is detected as Level", "[level_detection]")
 {
-    // End-to-end coverage for the short-form aliases:
-    //   - `l` is a level key (name match).
-    //   - `i`/`w`/`e`/`f` are canonical level aliases (dict content).
-    // The full pipeline (`PromoteColumnToEnum -> MaybePromoteToLevel
-    // -> RefreshLevelRankCache -> LevelAt`) must round-trip
-    // the single-letter input to the canonical severity ordinal.
+    // l is a level key by its name, and i, w, e and f are short forms of the levels.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
@@ -420,20 +350,15 @@ TEST_CASE(
     CHECK(table.FormattedValueAt(3, 0) == "f");
 }
 
-TEST_CASE(
-    "LogTable -- short-form key `l` with non-level values stays Type::Enumeration (safety net)",
-    "[level_detection][log_table][append_batch][level][short_form]"
-)
+TEST_CASE("The key l with other values stays an enumeration", "[level_detection]")
 {
-    // Single-letter keys are accepted by `IsLevelKeyName` despite
-    // false-positive risk; the dict-content check is the safety net.
-    // `l` with non-canonical values must stop at Enumeration.
+    // A single letter key may mean something else, so the values decide.
     TableWithSource fixture;
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
-    // None of these resolve via `ParseLevelName` / built-in aliases.
+    // None of these is a level.
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "l", {"red", "green", "blue"}, 1, 6, true));
 
     REQUIRE(table.RowCount() == 6);

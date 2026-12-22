@@ -27,8 +27,7 @@ using namespace loglib_test;
 namespace
 {
 
-// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
-// GetOrInsert so the test does not have to spell KeyIds explicitly.
+/** A line with the given keys and values. Each key is added to the index if it is not there. */
 } // namespace
 
 TEST_CASE("TagMatchesType rejects monostate for every declared type", "[column_type_health]")
@@ -128,14 +127,10 @@ TEST_CASE("ComputeColumnTypeHealth is a stateless walk of borrowed rows", "[colu
     CHECK(absentKeys.matchingSlots == 0);
 }
 
-TEST_CASE(
-    "LogTable::ComputeColumnTypeHealth counts present and type-matching slots per column",
-    "[column_type_health][log_table][diagnostics]"
-)
+TEST_CASE("LogTable::ComputeColumnTypeHealth counts present and type-matching slots per column", "[column_type_health]")
 {
-    // User-pinned `Type::Integer` column over data that mixes ints
-    // and strings: the diagnostic should report all rows present and
-    // only the int rows as matching, so the UI can flag the mismatch.
+    // A column that the user pinned to Integer, over data that mixes numbers and strings. Every row is present and only
+    // the numbers match the type, so the application can report the mismatch.
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
@@ -152,7 +147,7 @@ TEST_CASE(
     });
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
@@ -160,19 +155,20 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys.emplace_back("value");
-    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(10)}}}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(20)}}}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(30)}}}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{std::string("oops")}}}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({{"other", LogValue{static_cast<int64_t>(99)}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"value", LogValue{static_cast<int64_t>(10)}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"value", LogValue{static_cast<int64_t>(20)}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"value", LogValue{static_cast<int64_t>(30)}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"value", LogValue{std::string("oops")}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"other", LogValue{static_cast<int64_t>(99)}}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.RowCount() == 5);
 
     const auto health = table.ComputeColumnTypeHealth(0);
     CHECK(health.totalSlots == 5);
-    CHECK(health.presentSlots == 4);  // 3 ints + 1 string; the absent row doesn't count
-    CHECK(health.matchingSlots == 3); // only the 3 ints match `Type::Integer`
+    CHECK(health.presentSlots == 4); // 3 ints + 1 string; the absent row doesn't count
+    CHECK(health.matchingSlots == 3);
+    CHECK(health.matchingSlots == 3); // only the 3 integers have the type of the column
 
     // Out-of-range index yields a zero-initialised snapshot.
     const auto empty = table.ComputeColumnTypeHealth(99);
@@ -181,10 +177,7 @@ TEST_CASE(
     CHECK(empty.matchingSlots == 0);
 }
 
-TEST_CASE(
-    "LogTable::ComputeColumnTypeHealth treats Type::Any as matching every present slot",
-    "[column_type_health][log_table][diagnostics][type_any]"
-)
+TEST_CASE("LogTable::ComputeColumnTypeHealth treats Type::Any as matching every present slot", "[column_type_health]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -202,14 +195,14 @@ TEST_CASE(
     });
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys.emplace_back("value");
-    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{std::string("x")}}}, keys, *sourcePtr));
-    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(7)}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"value", LogValue{std::string("x")}}}, keys, *sourcePtr));
+    batch.lines.push_back(MakeLine({{"value", LogValue{static_cast<int64_t>(7)}}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const auto health = table.ComputeColumnTypeHealth(0);
