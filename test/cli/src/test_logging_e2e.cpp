@@ -69,7 +69,7 @@ TEST_CASE("slp --log-file writes loglib's diagnostics", "[cli][e2e][logging]")
     CHECK(string_of(line, "command") == "query");
     CHECK(string_of(line, "input").value_or("").ends_with("two_lines.jsonl"));
     CHECK(value_of(line, "rows") == "2");
-    CHECK(value_of(line, "source").value_or("").starts_with("{"));
+    CHECK(value_of(line, "source").value_or("").starts_with('{'));
     CHECK(LineWith(text, "\"file parse started\"").empty());
 
     const std::string started = LineWith(text, "\"command started\"");
