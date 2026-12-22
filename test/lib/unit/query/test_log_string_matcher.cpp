@@ -227,3 +227,36 @@ TEST_CASE(
         }
     }
 }
+
+TEST_CASE("Bytes that are not UTF-8 are matched as the replacement character", "[log_string_matcher]")
+{
+    using loglib::internal::MakeStringMatcher;
+    const std::string broken = "a\xff"
+                               "b";
+
+    CHECK(MakeStringMatcher(broken, TextMatch::Contains)(broken));
+    CHECK(MakeStringMatcher(broken, TextMatch::Exactly)(broken));
+    CHECK(MakeStringMatcher("a.b", TextMatch::RegularExpression)(broken));
+    CHECK(MakeStringMatcher(broken, TextMatch::RegularExpression)("a\xfe"
+                                                                  "b"));
+    CHECK_FALSE(MakeStringMatcher(broken, TextMatch::Contains)("ab"));
+}
+
+TEST_CASE("A wildcard reads bracket classes and takes other characters literally", "[log_string_matcher]")
+{
+    using loglib::internal::MakeStringMatcher;
+
+    // A closing bracket right after the opening one belongs to the class.
+    const auto bracket = MakeStringMatcher("[]a]", TextMatch::Wildcard);
+    CHECK(bracket("]"));
+    CHECK(bracket("a"));
+    CHECK_FALSE(bracket("b"));
+
+    CHECK_FALSE(MakeStringMatcher("[abc", TextMatch::Wildcard)("[abc"));
+    CHECK(loglib::internal::StringPatternProblem("[abc", TextMatch::Wildcard).has_value());
+
+    const std::string special = "a.^$+(){}|b";
+    const auto literal = MakeStringMatcher(special, TextMatch::Wildcard);
+    CHECK(literal(special));
+    CHECK_FALSE(literal("aXb"));
+}

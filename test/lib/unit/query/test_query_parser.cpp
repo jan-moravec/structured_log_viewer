@@ -1,3 +1,4 @@
+#include <loglib/query/internal/query_lexer.hpp>
 #include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/filter_expression.hpp>
@@ -27,6 +28,27 @@ std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view inp
 {
     return ParseQuery(input, TimeZoneContext{});
 }
+/** The position of every token of a query. */
+std::vector<std::size_t> TokenOffsets(std::string_view query)
+{
+    namespace lexer = loglib::internal::query;
+    lexer::Lexer tokens(query);
+    std::vector<std::size_t> offsets;
+    bool regexNext = false;
+    for (;;)
+    {
+        // Only the token after a tilde is read as a regex literal, as the parser does.
+        const auto token = regexNext ? tokens.NextRegex() : tokens.Next();
+        REQUIRE(token.has_value());
+        if (token->kind == lexer::TokenKind::End)
+        {
+            return offsets;
+        }
+        offsets.push_back(token->offset);
+        regexNext = token->kind == lexer::TokenKind::Tilde;
+    }
+}
+
 } // namespace
 
 namespace
@@ -1113,4 +1135,52 @@ TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given",
         CHECK(*inUtc - *inBerlin == HOUR_US);
         CHECK(*inUtc - *inTokyo == 9 * HOUR_US);
     }
+}
+
+TEST_CASE("A broken token is an error wherever it stands", "[query_parser]")
+{
+    // One query for each form of the grammar.
+    const std::vector<std::string> queries = {
+        "a:x",
+        "\"my col\"=\"x\"",
+        "a~/x/",
+        "a%\"x\"",
+        "s=true",
+        "n=1",
+        "n>1",
+        "n>=1",
+        "n<1",
+        "n<=1",
+        "l in [x, y]",
+        "l not in [x]",
+        "n in [1..2]",
+        "n in [..2]",
+        "n in [1..]",
+        "t in [2024-01-01..2024-01-02]",
+        "(a:x OR b:y) AND NOT c:z",
+        "a:x && b:y || !c:z",
+        "a:x b:y",
+    };
+    for (const std::string &query : queries)
+    {
+        CAPTURE(query);
+        REQUIRE(ParseQuery(query).has_value());
+        for (const std::size_t offset : TokenOffsets(query))
+        {
+            // An unterminated string is an error wherever a token may start.
+            const std::string broken = query.substr(0, offset) + "\"";
+            CAPTURE(broken);
+            const auto parsed = ParseQuery(broken);
+            REQUIRE_FALSE(parsed.has_value());
+            CHECK(parsed.error().offset >= offset);
+        }
+    }
+}
+
+TEST_CASE("A number too large for a double is an error at the number", "[query_parser]")
+{
+    const auto parsed = ParseQuery("latency = 1e999");
+    REQUIRE_FALSE(parsed.has_value());
+    CHECK(parsed.error().offset == 10);
+    CHECK(parsed.error().message == "invalid numeric literal");
 }

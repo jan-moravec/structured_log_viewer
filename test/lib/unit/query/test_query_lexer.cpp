@@ -1,4 +1,5 @@
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/query/internal/query_lexer.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -170,5 +171,77 @@ TEST_CASE("A number with a malformed start is an error", "[query_lexer]")
         CAPTURE(q);
         const auto parsed = ParseQuery(q);
         CHECK_FALSE(parsed.has_value());
+    }
+}
+
+TEST_CASE("ParseDouble reads only what the query grammar calls a number", "[query_lexer]")
+{
+    using loglib::internal::query::ParseDouble;
+
+    CHECK(ParseDouble("1.5") == 1.5);
+    CHECK(ParseDouble("-2e3") == -2000.0);
+    CHECK(ParseDouble("4.9e-324").has_value());
+
+    const std::string withZeroByte("1\0", 2);
+    for (const std::string_view text : std::initializer_list<std::string_view>{
+             "", " 1", "0x10", "0X1", withZeroByte, "inf", "nan", "1e999", "1.5x", "x"
+         })
+    {
+        CAPTURE(text);
+        CHECK_FALSE(ParseDouble(text).has_value());
+    }
+}
+
+TEST_CASE("ParseIsoTimestamp checks every field of a timestamp", "[query_lexer]")
+{
+    using loglib::internal::query::ParseIsoTimestamp;
+    const TimeZoneContext utc;
+    constexpr std::int64_t SECOND = 1'000'000;
+    // 2024-01-02T00:00:00Z.
+    constexpr std::int64_t DAY = 1'704'153'600 * SECOND;
+    constexpr std::int64_t AT_03_04 = DAY + (((3 * 3600) + (4 * 60)) * SECOND);
+
+    CHECK(ParseIsoTimestamp("2024-01-02", utc) == DAY);
+    CHECK(ParseIsoTimestamp("2024-01-02T03:04", utc) == AT_03_04);
+    CHECK(ParseIsoTimestamp("2024-01-02 03:04:05Z", utc) == AT_03_04 + (5 * SECOND));
+    CHECK(ParseIsoTimestamp("2024-01-02T03:04:00.25Z", utc) == AT_03_04 + (SECOND / 4));
+    CHECK(ParseIsoTimestamp("2024-01-02T03:04+01:30", utc) == AT_03_04 - (5400 * SECOND));
+    CHECK(ParseIsoTimestamp("2024-01-02T03:04-0130", utc) == AT_03_04 + (5400 * SECOND));
+    CHECK(ParseIsoTimestamp("2024-01-02T03:04+01", utc) == AT_03_04 - (3600 * SECOND));
+    CHECK(ParseIsoTimestamp("2024-01-02T24:00:00", utc) == DAY + (86'400 * SECOND));
+
+    for (const std::string_view text : {
+             // Year, month and day.
+             "24-01-02",
+             "2024",
+             "2024/01/02",
+             "2024-x1-02",
+             "2024-13-02",
+             "2024-01/02",
+             "2024-01-x2",
+             "2024-02-30",
+             // Hour, minute and second.
+             "2024-01-02T3:04",
+             "2024-01-02T03-04",
+             "2024-01-02T03:x4",
+             "2024-01-02T03:04:5",
+             "2024-01-02T25:00",
+             "2024-01-02T00:60",
+             "2024-01-02T00:00:61",
+             "2024-01-02T24:00:01",
+             "2024-01-02T24:00:00.5",
+             // Zone.
+             "2024-01-02T03:04+2",
+             "2024-01-02T03:04+24:00",
+             "2024-01-02T03:04+01:60",
+             "2024-01-02T03:04+01:",
+             "2024-01-02T03:04+013",
+             // Text after the end.
+             "2024-01-02T03:04Zx",
+             "2024-01-02x",
+         })
+    {
+        CAPTURE(text);
+        CHECK_FALSE(ParseIsoTimestamp(text, utc).has_value());
     }
 }

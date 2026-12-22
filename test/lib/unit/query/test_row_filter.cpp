@@ -1013,3 +1013,25 @@ TEST_CASE("An empty table gives no rows", "[row_filter]")
     const std::vector<size_t> accepted = FilterAcceptedRows(table, expr);
     CHECK(accepted.empty());
 }
+
+TEST_CASE("A selected value that no row had yet matches the rows added later", "[row_filter]")
+{
+    LogTable table = BuildEnumTable("category", {"info", "warn"}, 4);
+    const EnumDictionary *dict = FindDictionary(table, "category");
+    REQUIRE(dict != nullptr);
+    // None of the selected values is in the dictionary yet.
+    const std::vector<std::string_view> selected = {"debug"};
+    const EnumRowPredicate predicate(0, selected, dict);
+    CHECK_FALSE(predicate.IsFastPathArmed());
+    CHECK_FALSE(predicate.MatchesRow(table, 0));
+
+    KeyIndex &keys = table.Keys();
+    auto source = MemorySource("");
+    FileLineSource *sourcePtr = source.get();
+    table.AddSource(std::move(source));
+    AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"debug"}, 1, 1, false));
+    REQUIRE(table.RowCount() == 5);
+
+    CHECK(predicate.MatchesRow(table, 4));
+    CHECK_FALSE(predicate.MatchesRow(table, 0));
+}

@@ -468,3 +468,21 @@ TEST_CASE("A NOT without a child is formatted as NOT ()", "[query_format]")
     CHECK(formatted.contains("NOT"));
     CHECK(formatted.contains("()"));
 }
+
+TEST_CASE("Quotes, backslashes and control characters survive formatting", "[query_format]")
+{
+    for (const std::string special : {"a\"b", "a\\b", "a\nb", "a\rb", "a\tb", "\"\\\n\r\t"})
+    {
+        CAPTURE(special);
+        const FilterExpression source = MakeLeaf(
+            FilterCondition{
+                .columnKeys = {special}, .test = TextCondition{.match = TextMatch::Exactly, .pattern = special}
+            }
+        );
+        const std::string formatted = FormatExpression(source);
+        CAPTURE(formatted);
+        const auto parsed = ParseQuery(formatted);
+        REQUIRE(parsed.has_value());
+        CHECK(*parsed == source);
+    }
+}

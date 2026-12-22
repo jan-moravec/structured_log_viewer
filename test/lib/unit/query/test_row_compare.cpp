@@ -954,3 +954,17 @@ TEST_CASE("SortPermutationByColumn handles keys that are already in order or exa
         }
     }
 }
+
+TEST_CASE("An enumeration column sorts by its text without a rank table", "[row_compare]")
+{
+    const LogTable table = SingleColumnTable(
+        "category",
+        ColumnType::Enumeration,
+        {std::string("warn"), std::string("info"), std::string("error"), std::string("info")}
+    );
+    REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    const std::vector<size_t> logRows = {0, 1, 2, 3};
+
+    CHECK(SortPermutationByColumn(table, logRows, 0, /*ascending=*/true, nullptr) == std::vector<size_t>{2, 1, 3, 0});
+    CHECK(SortPermutationByColumn(table, logRows, 0, /*ascending=*/false, nullptr) == std::vector<size_t>{0, 1, 3, 2});
+}

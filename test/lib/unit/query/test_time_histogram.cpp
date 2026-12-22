@@ -300,3 +300,24 @@ TEST_CASE("An outlier timestamp widens histogram buckets instead of allocating",
     }
     CHECK(total == 5);
 }
+
+TEST_CASE("Times before 1970 fall into the bucket that starts before them", "[time_histogram]")
+{
+    const TimeStamp beforeEpoch{-1us};
+    CHECK(TimeHistogram::TruncateToBucket(beforeEpoch, HistogramBucketSize::OneSecond) == TimeStamp{-1s});
+
+    TimeHistogram index{HistogramBucketSize::OneSecond};
+    index.AddRow(beforeEpoch, LogLevel::Info);
+    index.AddRow(TimeStamp{1us}, LogLevel::Info);
+    CHECK(index.Buckets().size() == 2);
+    CHECK(index.TotalRowCount() == 2);
+}
+
+TEST_CASE("A bucket budget of zero or less gives the widest bucket", "[time_histogram]")
+{
+    for (const int budget : {0, -1})
+    {
+        CAPTURE(budget);
+        CHECK(TimeHistogram::AutoBucketSize(Base(), Base() + 1min, budget) == HistogramBucketSize::OneDay);
+    }
+}
