@@ -1,4 +1,3 @@
-#include <loglib_test/common.hpp>
 
 #include <loglib/core/error.hpp>
 #include <loglib/core/internal/temp_file.hpp>
@@ -21,8 +20,6 @@
 #else
 #include <sys/stat.h>
 #endif
-
-using namespace loglib_test;
 
 namespace
 {
@@ -53,9 +50,9 @@ TEST_CASE("A temporary file that is not replaced leaves nothing behind", "[temp_
     {
         loglib::internal::TempFile file(destination);
         file.Write("partial");
-        CHECK(HasTempSiblings(destination));
+        CHECK(test_common::HasTempSiblings(destination));
     }
-    CHECK_FALSE(HasTempSiblings(destination));
+    CHECK_FALSE(test_common::HasTempSiblings(destination));
     CHECK_FALSE(std::filesystem::exists(destination));
 
     std::filesystem::path scratchPath;
@@ -86,7 +83,7 @@ TEST_CASE("ReplaceDestination replaces an existing destination and leaves no sib
     }
 
     CHECK(test_common::ReadFile(destination) == "new content");
-    CHECK_FALSE(HasTempSiblings(destination));
+    CHECK_FALSE(test_common::HasTempSiblings(destination));
 }
 
 #ifdef _WIN32

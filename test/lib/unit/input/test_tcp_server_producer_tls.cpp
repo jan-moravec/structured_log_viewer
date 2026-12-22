@@ -1,4 +1,5 @@
 #include <loglib/input/tcp_server_producer.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib_test/producers.hpp>
 #include <test_common/network_log_client.hpp>
@@ -14,7 +15,6 @@
 
 #include <array>
 #include <filesystem>
-#include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -25,36 +25,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-
-/// RAII scratch dir for the TLS test fixtures (cert + key PEM).
-class TempDir
-{
-public:
-    TempDir()
-    {
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        mPath = std::filesystem::temp_directory_path() / ("loglib_tcp_tls_" + std::to_string(gen()));
-        std::filesystem::create_directories(mPath);
-    }
-    // MSVC may model throwing paths through STL `remove_all`; teardown
-    // ignores errors via `error_code`.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
-    ~TempDir() noexcept
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(mPath, ec);
-    }
-    TempDir(const TempDir &) = delete;
-    TempDir &operator=(const TempDir &) = delete;
-    [[nodiscard]] std::filesystem::path File(const std::string &name) const
-    {
-        return mPath / name;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
 
 /// Generate a 2048-bit RSA key + self-signed cert valid for one year
 /// and write both to PEM files. Throws on any OpenSSL failure;
@@ -159,9 +129,9 @@ void GenerateSelfSignedCert(const std::filesystem::path &certPath, const std::fi
 
 TEST_CASE("TcpServerProducer (TLS): plaintext client cannot exchange data", "[tcp_server_producer_tls][tls][network]")
 {
-    const TempDir tmp;
-    const auto certPath = tmp.File("cert.pem");
-    const auto keyPath = tmp.File("key.pem");
+    const test_common::TempDir tmp("tcp_tls");
+    const auto certPath = tmp.Path() / "cert.pem";
+    const auto keyPath = tmp.Path() / "key.pem";
     GenerateSelfSignedCert(certPath, keyPath);
 
     TcpServerProducer::Options opts;
@@ -193,9 +163,9 @@ TEST_CASE(
     "TcpServerProducer (TLS): TLS client send-receive with self-signed cert", "[tcp_server_producer_tls][tls][network]"
 )
 {
-    const TempDir tmp;
-    const auto certPath = tmp.File("cert.pem");
-    const auto keyPath = tmp.File("key.pem");
+    const test_common::TempDir tmp("tcp_tls");
+    const auto certPath = tmp.Path() / "cert.pem";
+    const auto keyPath = tmp.Path() / "key.pem";
     GenerateSelfSignedCert(certPath, keyPath);
 
     TcpServerProducer::Options opts;

@@ -1,5 +1,8 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -17,7 +20,6 @@
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/time/internal/timestamp_promotion.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -30,7 +32,6 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -166,72 +167,43 @@ private:
     loglib::KeyId mContinuationTarget = loglib::INVALID_KEY_ID;
 };
 
-class KeyValueLineParser
+/** How the key-value test parser treats lines that continue a record. */
+struct KeyValueParseMode
 {
-public:
-    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
-    {
-        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
-            return KeyValueLineDecoder(false);
-        });
-    }
+    /** A continuation line is joined to the last value of the record it follows. */
+    bool multiline = false;
+
+    /** The decoder names no value for a continuation line to join. */
+    bool targetless = false;
 };
 
-class MultilineKeyValueLineParser
+/** Runs the static pipeline over a file of space-separated key=value lines. */
+void ParseKeyValueLines(
+    FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options, KeyValueParseMode mode = {}
+)
+{
+    loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [mode] {
+        return KeyValueLineDecoder(mode.multiline, mode.targetless);
+    });
+}
+
+/** Writes the given lines to a file in a scratch directory of its own, so FileLineSource can map it. */
+class TextFixture
 {
 public:
-    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
+    explicit TextFixture(std::string_view content, const std::string &name = "test_kv.log")
+        : mPath(mDirectory.Write(name, content))
     {
-        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
-            return KeyValueLineDecoder(true);
-        });
-    }
-};
-
-class TargetlessKeyValueLineParser
-{
-public:
-    static void Parse(FileLineSource &source, ParseSink &sink, const loglib::ParserOptions &options)
-    {
-        loglib::internal::RunStaticParserPipeline<KeyValueLineDecoder>(source, sink, options, [] {
-            return KeyValueLineDecoder(true, true);
-        });
-    }
-};
-
-/// Test fixture: writes the given lines to disk so they can be mmap'd by `FileLineSource`.
-class TempTextFile
-{
-public:
-    explicit TempTextFile(const std::string &content, std::string filePath = "test_kv.log")
-        : mFilePath(std::move(filePath)), mFsPath(mFilePath)
-    {
-        std::ofstream file(mFsPath, std::ios::binary);
-        REQUIRE(file.is_open());
-        file.write(content.data(), static_cast<std::streamsize>(content.size()));
     }
 
-    // NOLINTNEXTLINE(bugprone-exception-escape): MSVC may model throwing paths through STL; teardown ignores errors via
-    // `error_code`.
-    ~TempTextFile() noexcept
+    [[nodiscard]] const std::filesystem::path &Path() const noexcept
     {
-        std::error_code ec;
-        std::filesystem::remove(mFsPath, ec);
-    }
-
-    TempTextFile(const TempTextFile &) = delete;
-    TempTextFile &operator=(const TempTextFile &) = delete;
-    TempTextFile(TempTextFile &&) = delete;
-    TempTextFile &operator=(TempTextFile &&) = delete;
-
-    const std::string &Path() const
-    {
-        return mFilePath;
+        return mPath;
     }
 
 private:
-    std::string mFilePath;
-    std::filesystem::path mFsPath;
+    test_common::TempDir mDirectory{"pipeline"};
+    std::filesystem::path mPath;
 };
 
 std::string GenerateRecords(size_t count)
@@ -255,14 +227,14 @@ std::string GenerateRecords(size_t count)
 // goes through the `advance == remaining` branch.
 TEST_CASE("Mock parser: single sub-batchSize file does not overshoot fileEnd", "[parser_pipeline]")
 {
-    const TempTextFile fixture("level=info msg=tiny\n", "test_kv_tiny.log");
+    const TextFixture fixture("level=info msg=tiny\n", "test_kv_tiny.log");
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 4 * 1024 * 1024; // larger than the file
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
@@ -278,13 +250,13 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 {
     SECTION("Empty file")
     {
-        const TempTextFile fixture(std::string{}, "test_kv_empty.log");
+        const TextFixture fixture(std::string{}, "test_kv_empty.log");
         loglib::ParserOptions options;
         options.threads = 1;
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        KeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options);
 
         CHECK(sink.finishedCalls == 1);
         CHECK_FALSE(sink.cancelled);
@@ -295,7 +267,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 
     SECTION("Stop requested before parse starts")
     {
-        const TempTextFile fixture("level=info msg=hi\n", "test_kv_stop_before.log");
+        const TextFixture fixture("level=info msg=hi\n", "test_kv_stop_before.log");
         loglib::StopSource stopSource;
         stopSource.RequestStop();
         loglib::ParserOptions options;
@@ -304,7 +276,7 @@ TEST_CASE("Mock parser: empty and early-stopped parses still emit one OnBatch", 
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        KeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options);
 
         CHECK(sink.finishedCalls == 1);
         CHECK(sink.cancelled);
@@ -332,14 +304,14 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
         content += "level=info index=" + std::to_string(i) + "\n";
     }
 
-    const TempTextFile fixture(content, "test_kv_empty_primed.log");
+    const TextFixture fixture(content, "test_kv_empty_primed.log");
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = errorBlockBytes - 1;
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
@@ -360,14 +332,14 @@ TEST_CASE("Mock parser: firstLineNumber matches the first line in the batch", "[
 TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_pipeline]")
 {
     constexpr size_t RECORD_COUNT = 5'000;
-    const TempTextFile fixture(GenerateRecords(RECORD_COUNT));
+    const TextFixture fixture(GenerateRecords(RECORD_COUNT));
     loglib::ParserOptions options;
     options.batchSizeBytes = 8 * 1024;
     options.threads = 2;
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
@@ -388,7 +360,7 @@ TEST_CASE("Mock parser: multi-batch parse emits LogLines and newKeys", "[parser_
     std::ranges::sort(allNewKeys);
     REQUIRE(allNewKeys == std::vector<std::string>{"index", "level", "msg"});
 
-    LogValue lastIndex = test_common::ValueByName(sink.batches.back().lines.back(), sink.Keys(), "index");
+    LogValue lastIndex = loglib_test::ValueByName(sink.batches.back().lines.back(), sink.Keys(), "index");
     REQUIRE(std::holds_alternative<std::string>(lastIndex));
     REQUIRE(std::get<std::string>(lastIndex) == std::to_string(RECORD_COUNT - 1));
 }
@@ -400,14 +372,14 @@ TEST_CASE("Mock parser: per-line errors propagate through RowBatch::errors", "[p
     content += "level=warn msg=ok2\n";
     content += "!second_error\n";
 
-    const TempTextFile fixture(content);
+    const TextFixture fixture(content);
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 1024 * 1024;
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -454,14 +426,14 @@ TEST_CASE(
         }
     }
 
-    const TempTextFile fixture(content, "test_kv_multi_batch_errors.log");
+    const TextFixture fixture(content, "test_kv_multi_batch_errors.log");
     loglib::ParserOptions options;
     options.threads = 1;
     options.batchSizeBytes = 4 * 1024;
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
@@ -486,7 +458,7 @@ TEST_CASE(
 TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "[parser_pipeline][cancellation]")
 {
     constexpr size_t RECORD_COUNT = 200'000;
-    const TempTextFile fixture(GenerateRecords(RECORD_COUNT));
+    const TextFixture fixture(GenerateRecords(RECORD_COUNT));
     constexpr size_t BATCH_BYTES = 64 * 1024;
     constexpr unsigned int THREADS = 4;
 
@@ -522,7 +494,7 @@ TEST_CASE("Mock parser: cancellation latency bounded by ntokens x batch size", "
     options.stopToken = sink.stop.GetToken();
 
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.cancelled);
     const auto latency = sink.finishedAt - sink.requestedAt;
@@ -547,7 +519,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
     content += "ts=2024-01-15T10:00:00Z level=info msg=first\n";
     content += "ts=2024-01-15T10:00:01Z level=info msg=second\n";
     content += "ts=2024-01-15T10:00:02Z level=warn msg=third\n";
-    const TempTextFile fixture(content);
+    const TextFixture fixture(content);
     auto configuration = std::make_shared<LogConfiguration>();
     Column timeColumn;
     timeColumn.header = "Timestamp";
@@ -562,7 +534,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     size_t promoted = 0;
     size_t totalLines = 0;
@@ -571,7 +543,7 @@ TEST_CASE("Mock parser: timestamp promotion via shared post-decoding hook", "[pa
         for (const auto &line : b.lines)
         {
             ++totalLines;
-            LogValue v = test_common::ValueByName(line, sink.Keys(), "ts");
+            LogValue v = loglib_test::ValueByName(line, sink.Keys(), "ts");
             if (std::holds_alternative<loglib::TimeStamp>(v))
             {
                 ++promoted;
@@ -595,7 +567,7 @@ TEST_CASE(
     content += "\tframe B1\n";
     content += "\tframe B2\n";
 
-    const TempTextFile fixture(content, "test_kv_multiline_xbatch.log");
+    const TextFixture fixture(content, "test_kv_multiline_xbatch.log");
 
     const size_t firstThreeLineBytes = std::string_view("level=info msg=first\n\tframe A1\n\tframe A2\n").size();
 
@@ -605,7 +577,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(!sink.batches.empty());
@@ -620,7 +592,7 @@ TEST_CASE(
     }
     REQUIRE(allLines.size() == 2);
 
-    LogValue msgA = test_common::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msgA = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgA));
     const std::string &msgAStr = std::get<std::string>(msgA);
     INFO("record A msg: " << msgAStr);
@@ -628,7 +600,7 @@ TEST_CASE(
     CHECK(msgAStr.contains("frame A1"));
     CHECK(msgAStr.contains("frame A2"));
 
-    LogValue msgB = test_common::ValueByName(*allLines[1], sink.Keys(), "msg");
+    LogValue msgB = loglib_test::ValueByName(*allLines[1], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgB));
     const std::string &msgBStr = std::get<std::string>(msgB);
     INFO("record B msg: " << msgBStr);
@@ -656,7 +628,7 @@ TEST_CASE(
     content += "\tframe A3\n";
     content += "level=info msg=second\n";
 
-    const TempTextFile fixture(content, "test_kv_multiline_leading_cont.log");
+    const TextFixture fixture(content, "test_kv_multiline_leading_cont.log");
 
     loglib::ParserOptions options;
     options.threads = 1;
@@ -664,7 +636,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -678,7 +650,7 @@ TEST_CASE(
     }
     REQUIRE(allLines.size() == 2);
 
-    LogValue msgA = test_common::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msgA = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msgA));
     const std::string &msgAStr = std::get<std::string>(msgA);
     CHECK(msgAStr.contains("first"));
@@ -706,7 +678,7 @@ TEST_CASE(
     content += "\torphan frame at column 0\n";
     content += "level=info msg=real\n";
 
-    const TempTextFile fixture(content, "test_kv_orphan_continuation.log");
+    const TextFixture fixture(content, "test_kv_orphan_continuation.log");
 
     loglib::ParserOptions options;
     options.threads = 1;
@@ -714,7 +686,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -741,7 +713,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
     content += "\tfollowup 1\n";
     content += "\tfollowup 2\n";
 
-    const TempTextFile fixture(content, "test_kv_multiline_eof.log");
+    const TextFixture fixture(content, "test_kv_multiline_eof.log");
 
     loglib::ParserOptions options;
     options.threads = 1;
@@ -749,7 +721,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
 
@@ -763,7 +735,7 @@ TEST_CASE("Mock parser (multiline): final multi-line record commits at EOF", "[p
     }
     REQUIRE(allLines.size() == 1);
 
-    LogValue msg = test_common::ValueByName(*allLines[0], sink.Keys(), "msg");
+    LogValue msg = loglib_test::ValueByName(*allLines[0], sink.Keys(), "msg");
     REQUIRE(std::holds_alternative<std::string>(msg));
     const std::string &msgStr = std::get<std::string>(msg);
     INFO("record msg: " << msgStr);
@@ -806,7 +778,7 @@ public:
 
 TEST_CASE("Static pipeline limits its own threads and not the process", "[parser_pipeline][threads]")
 {
-    const TempTextFile fixture(GenerateRecords(1000), "test_kv_arena.log");
+    const TextFixture fixture(GenerateRecords(1000), "test_kv_arena.log");
     loglib::ParserOptions options;
     options.threads = 1;
     const size_t parallelismBefore =
@@ -814,7 +786,7 @@ TEST_CASE("Static pipeline limits its own threads and not the process", "[parser
 
     ConcurrencyProbeSink sink;
     FileLineSource source(fixture.Path());
-    KeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options);
 
     REQUIRE(sink.probed);
     CHECK(sink.insideConcurrency == 1);
@@ -834,7 +806,7 @@ std::vector<std::string> MessagesOf(CollectingSink &sink)
     {
         for (const LogLine &line : batch.lines)
         {
-            const LogValue value = test_common::ValueByName(line, sink.Keys(), "msg");
+            const LogValue value = loglib_test::ValueByName(line, sink.Keys(), "msg");
             messages.push_back(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : "");
         }
     }
@@ -876,7 +848,7 @@ TEST_CASE(
         expected += "\n\tframe " + std::to_string(i);
     }
     content += "level=warn msg=second\n";
-    const TempTextFile fixture(content, "test_kv_carry_many.log");
+    const TextFixture fixture(content, "test_kv_carry_many.log");
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -886,7 +858,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        MultilineKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true});
 
         REQUIRE_FALSE(sink.cancelled);
         const std::vector<std::string> messages = MessagesOf(sink);
@@ -909,7 +881,7 @@ TEST_CASE(
     InitializeTimezoneData();
     const std::string content = "ts=2024-01-15T10:00:00Z level=info msg=first\n\tframe A\n\tframe B\n"
                                 "ts=2024-01-15T10:00:01Z level=info msg=second\n\tframe C\n";
-    const TempTextFile fixture(content, "test_kv_carry_time.log");
+    const TextFixture fixture(content, "test_kv_carry_time.log");
 
     for (const unsigned threads : {1U, 4U})
     {
@@ -919,7 +891,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        MultilineKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true});
 
         size_t rows = 0;
         for (const RowBatch &batch : sink.batches)
@@ -927,7 +899,7 @@ TEST_CASE(
             for (const LogLine &line : batch.lines)
             {
                 ++rows;
-                CHECK(std::holds_alternative<loglib::TimeStamp>(test_common::ValueByName(line, sink.Keys(), "ts")));
+                CHECK(std::holds_alternative<loglib::TimeStamp>(loglib_test::ValueByName(line, sink.Keys(), "ts")));
             }
         }
         CHECK(rows == 2);
@@ -943,7 +915,7 @@ TEST_CASE(
     "[parser_pipeline][multiline][orphan]"
 )
 {
-    const TempTextFile fixture(
+    const TextFixture fixture(
         "\torphan 1\n\n\torphan 2\n\torphan 3\nlevel=info msg=real\n", "test_kv_orphan_run_edges.log"
     );
     for (const size_t batchBytes : {size_t{1}, size_t{12}, size_t{0}})
@@ -954,7 +926,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        MultilineKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true});
 
         const auto errors = ErrorsOf(sink);
         INFO("batch bytes " << batchBytes);
@@ -971,7 +943,7 @@ TEST_CASE(
     "[parser_pipeline][multiline][cross_batch]"
 )
 {
-    const TempTextFile fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
+    const TextFixture fixture("a=1\n  one\n  two\n  three\nb=2\n  four\n", "test_kv_dropped_run_edges.log");
     for (const size_t batchBytes : {size_t{1}, size_t{5}, size_t{0}})
     {
         loglib::ParserOptions options;
@@ -980,7 +952,7 @@ TEST_CASE(
 
         CollectingSink sink;
         FileLineSource source(fixture.Path());
-        TargetlessKeyValueLineParser::Parse(source, sink, options);
+        ParseKeyValueLines(source, sink, options, {.multiline = true, .targetless = true});
 
         const auto errors = ErrorsOf(sink);
         INFO("batch bytes " << batchBytes);
@@ -1011,7 +983,7 @@ TEST_CASE(
         content += "\tframe " + std::to_string(i) + "\n";
         frames += "\n\tframe " + std::to_string(i);
     }
-    const TempTextFile fixture(content, "test_kv_carry_stop.log");
+    const TextFixture fixture(content, "test_kv_carry_stop.log");
 
     struct StoppingSink : CollectingSink
     {
@@ -1029,7 +1001,7 @@ TEST_CASE(
     StoppingSink sink;
     options.stopToken = sink.stop.GetToken();
     FileLineSource source(fixture.Path());
-    MultilineKeyValueLineParser::Parse(source, sink, options);
+    ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     CHECK(sink.finishedCalls == 1);
     // Whatever was read of the last record is delivered as one row, with an unbroken run of its continuation lines.
@@ -1049,7 +1021,7 @@ TEST_CASE(
     "[parser_pipeline][multiline][cross_batch]"
 )
 {
-    const TempTextFile fixture(
+    const TextFixture fixture(
         "level=info msg=first\n\tframe A\n\tframe B\nthrow now\nlevel=info msg=never\n", "test_kv_carry_throw.log"
     );
     loglib::ParserOptions options;
@@ -1058,7 +1030,7 @@ TEST_CASE(
 
     CollectingSink sink;
     FileLineSource source(fixture.Path());
-    CHECK_THROWS_AS(MultilineKeyValueLineParser::Parse(source, sink, options), std::runtime_error);
+    CHECK_THROWS_AS(ParseKeyValueLines(source, sink, options, {.multiline = true}), std::runtime_error);
 
     CHECK(sink.finishedCalls == 1);
     bool failureReported = false;

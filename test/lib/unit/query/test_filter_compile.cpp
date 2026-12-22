@@ -1,7 +1,7 @@
 // Compiles conditions and expressions against a table. Covers absent conditions and combinator propagation.
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 #include <loglib_test/parse_only.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -474,11 +474,6 @@ TEST_CASE("CompileExprNotOverResolvableLeafProducesNot", "[filter_compile]")
 
 namespace
 {
-
-ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
-{
-    return ParseSource(format, MemorySource(std::string(text), "input.log"));
-}
 
 LogTable TableOf(LogData data)
 {

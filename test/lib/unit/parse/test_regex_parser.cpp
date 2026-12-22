@@ -1,6 +1,10 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
+#include <loglib_test/sources.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -14,8 +18,6 @@
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -138,19 +140,19 @@ TEST_CASE("Regex format: parses well-formed lines", "[regex_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
         std::string_view{"info"}
     );
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "message")) ==
         std::string_view{"hello"}
     );
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "level")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "level")) ==
         std::string_view{"error"}
     );
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "message")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "message")) ==
         std::string_view{"boom"}
     );
 }
@@ -173,14 +175,14 @@ TEST_CASE("Regex format: types numeric captures", "[regex_parser]")
     REQUIRE(result.data.Lines().size() == 2);
 
     const auto &row0 = result.data.Lines()[0];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row0, result.data.Keys(), "code")) == 200U);
-    CHECK(std::get<double>(test_common::ValueByName(row0, result.data.Keys(), "ratio")) == Catch::Approx(0.75));
-    CHECK(std::get<bool>(test_common::ValueByName(row0, result.data.Keys(), "ok")) == true);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row0, result.data.Keys(), "code")) == 200U);
+    CHECK(std::get<double>(loglib_test::ValueByName(row0, result.data.Keys(), "ratio")) == Catch::Approx(0.75));
+    CHECK(std::get<bool>(loglib_test::ValueByName(row0, result.data.Keys(), "ok")) == true);
 
     const auto &row1 = result.data.Lines()[1];
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "code")) == 404U);
-    CHECK(std::get<double>(test_common::ValueByName(row1, result.data.Keys(), "ratio")) == Catch::Approx(-1.5));
-    CHECK(std::get<bool>(test_common::ValueByName(row1, result.data.Keys(), "ok")) == false);
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row1, result.data.Keys(), "code")) == 404U);
+    CHECK(std::get<double>(loglib_test::ValueByName(row1, result.data.Keys(), "ratio")) == Catch::Approx(-1.5));
+    CHECK(std::get<bool>(loglib_test::ValueByName(row1, result.data.Keys(), "ok")) == false);
 }
 
 TEST_CASE("Regex format: non-matching lines surface as errors", "[regex_parser]")
@@ -242,13 +244,13 @@ TEST_CASE("Regex format: optional unmatched groups -> monostate", "[regex_parser
     REQUIRE(result.data.Lines().size() == 2);
 
     const auto &row0 = result.data.Lines()[0];
-    CHECK(AsStringView(test_common::ValueByName(row0, result.data.Keys(), "program")) == std::string_view{"systemd"});
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(row0, result.data.Keys(), "pid")));
-    CHECK_FALSE(test_common::ToMap(row0, result.data.Keys()).contains("pid"));
+    CHECK(AsStringView(loglib_test::ValueByName(row0, result.data.Keys(), "program")) == std::string_view{"systemd"});
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row0, result.data.Keys(), "pid")));
+    CHECK_FALSE(loglib_test::ToMap(row0, result.data.Keys()).contains("pid"));
 
     const auto &row1 = result.data.Lines()[1];
-    CHECK(AsStringView(test_common::ValueByName(row1, result.data.Keys(), "program")) == std::string_view{"configd"});
-    CHECK(std::get<std::uint64_t>(test_common::ValueByName(row1, result.data.Keys(), "pid")) == 17U);
+    CHECK(AsStringView(loglib_test::ValueByName(row1, result.data.Keys(), "program")) == std::string_view{"configd"});
+    CHECK(std::get<std::uint64_t>(loglib_test::ValueByName(row1, result.data.Keys(), "pid")) == 17U);
 }
 
 TEST_CASE("Regex format: auto-detect picks the matched template", "[regex_parser]")
@@ -270,23 +272,23 @@ TEST_CASE("Regex format: auto-detect picks the matched template", "[regex_parser
     REQUIRE(result.data.Lines().size() == 2);
     // Columns from the syslog template.
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "hostname")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "hostname")) ==
         std::string_view{"host-a"}
     );
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "program")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "program")) ==
         std::string_view{"systemd"}
     );
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "hostname")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "hostname")) ==
         std::string_view{"host-b"}
     );
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "program")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "program")) ==
         std::string_view{"CRON"}
     );
     CHECK(
-        std::get<std::uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "pid")) == 1234U
+        std::get<std::uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "pid")) == 1234U
     );
 }
 
@@ -313,7 +315,7 @@ TEST_CASE("Regex format: does not steal JSON / CSV files", "[regex_parser]")
     REQUIRE(result.data.Lines().size() == 2);
     // If Regex had won, there'd be no `level` JSON column.
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
         std::string_view{"info"}
     );
 }
@@ -327,9 +329,9 @@ TEST_CASE("Regex format: captures named groups as values", "[regex_parser]")
     REQUIRE(result.data.Lines().size() == 1);
 
     const auto &line = result.data.Lines()[0];
-    CHECK(AsStringView(test_common::ValueByName(line, result.data.Keys(), "level")) == std::string_view{"info"});
+    CHECK(AsStringView(loglib_test::ValueByName(line, result.data.Keys(), "level")) == std::string_view{"info"});
     CHECK(
-        AsStringView(test_common::ValueByName(line, result.data.Keys(), "message")) == std::string_view{"hello world"}
+        AsStringView(loglib_test::ValueByName(line, result.data.Keys(), "message")) == std::string_view{"hello world"}
     );
 }
 
@@ -360,7 +362,7 @@ TEST_CASE("Regex format: auto-detect and parse handle a UTF-8 BOM", "[regex_pars
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
     CHECK(
-        AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "hostname")) ==
+        AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "hostname")) ==
         std::string_view{"host-a"}
     );
 }
@@ -385,11 +387,6 @@ TEST_CASE("Regex format: surfaces columns in pattern-source order", "[regex_pars
     REQUIRE(levelKey != INVALID_KEY_ID);
     CHECK(messageKey < levelKey);
 }
-
-namespace
-{
-
-} // namespace
 
 // The pattern's named capture groups are interned into `KeyIndex` before
 // `RunStreamingParseLoop` starts. The parser passes them as declared keys, so
@@ -813,12 +810,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(extra.regex, extra.continuation), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -882,12 +875,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(extra.regex, extra.continuation), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -943,12 +932,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(extra.regex, extra.continuation), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(extra.regex, extra.continuation), std::move(source), options);
     REQUIRE(errors.empty());
     REQUIRE(data.Lines().size() == 2);
 
@@ -1064,20 +1049,20 @@ TEST_CASE("Regex format: leaves optional groups that did not match empty", "[reg
     REQUIRE(result.data.Lines().size() == 2);
 
     const auto &row0 = result.data.Lines()[0];
-    CHECK(AsStringView(test_common::ValueByName(row0, result.data.Keys(), "program")) == std::string_view{"systemd"});
+    CHECK(AsStringView(loglib_test::ValueByName(row0, result.data.Keys(), "program")) == std::string_view{"systemd"});
     CHECK(
-        AsStringView(test_common::ValueByName(row0, result.data.Keys(), "message")) ==
+        AsStringView(loglib_test::ValueByName(row0, result.data.Keys(), "message")) ==
         std::string_view{"System starting"}
     );
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(row0, result.data.Keys(), "pid")));
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row0, result.data.Keys(), "pid")));
 
     const auto &row1 = result.data.Lines()[1];
-    CHECK(AsStringView(test_common::ValueByName(row1, result.data.Keys(), "program")) == std::string_view{"configd"});
+    CHECK(AsStringView(loglib_test::ValueByName(row1, result.data.Keys(), "program")) == std::string_view{"configd"});
     CHECK(
-        AsStringView(test_common::ValueByName(row1, result.data.Keys(), "message")) ==
+        AsStringView(loglib_test::ValueByName(row1, result.data.Keys(), "message")) ==
         std::string_view{"network changed"}
     );
-    CHECK_FALSE(std::holds_alternative<std::monostate>(test_common::ValueByName(row1, result.data.Keys(), "pid")));
+    CHECK_FALSE(std::holds_alternative<std::monostate>(loglib_test::ValueByName(row1, result.data.Keys(), "pid")));
 }
 
 TEST_CASE(
@@ -1168,13 +1153,8 @@ TEST_CASE(
                                  "2026-01-02 INFO recovered\n";
 
     auto source = MemorySource(fileText);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(anchored.regex, anchored.continuation), sink, options);
-
-    LogData data = sink.TakeData();
-    const std::vector<loglib::ParseError> errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(anchored.regex, anchored.continuation), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -1256,13 +1236,8 @@ TEST_CASE(
     const std::string fileText = "2026-01-01 ERROR boom\nTraceback\n2026-01-02 INFO ok\n";
 
     auto source = MemorySource(fileText);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, RegexSpec(bad.regex, bad.continuation), sink, ParserOptions{});
-
-    LogData data = sink.TakeData();
-    const std::vector<loglib::ParseError> errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(RegexSpec(bad.regex, bad.continuation), std::move(source));
     REQUIRE(errors.size() == 1);
     CHECK(loglib::FormatParseError(errors.front()).contains("Header anchor compile failed"));
     CHECK(data.Lines().empty());
@@ -1305,7 +1280,7 @@ TEST_CASE(
         {
             for (auto &l : b.lines)
             {
-                const auto value = test_common::ValueByName(l, sink.Keys(), "message");
+                const auto value = loglib_test::ValueByName(l, sink.Keys(), "message");
                 const auto m = AsStringView(value);
                 REQUIRE(m.has_value());
                 joined.emplace_back(*m);
@@ -1335,4 +1310,43 @@ TEST_CASE("Regex format: ValidateHeaderAnchor rejects patterns that fail to comp
 TEST_CASE("Regex format: ValidateHeaderAnchor accepts patterns without named groups", "[regex_parser][header_anchor]")
 {
     CHECK(ValidateHeaderAnchor(R"(^\d{4}-)").has_value());
+}
+
+TEST_CASE("A saved regex source restores its multi-line parse without the template", "[regex_parser]")
+{
+    // The pattern is deliberately not in any template registry.
+    const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
+    const std::string payload = "error boom\n"
+                                "\tat Foo.bar\n"
+                                "\tat Baz.qux\n"
+                                "info recovered\n";
+
+    SourceDescriptor saved;
+    saved.kind = SourceDescriptor::Kind::NetworkStream;
+    saved.format.format = loglib::LogFormat::Regex;
+    saved.locators = {{.path = "tcp://example", .key = "tcp://example"}};
+    saved.format.regex.pattern = pattern;
+    saved.format.continuation = ContinuationMode::Indented;
+
+    LogConfiguration configuration;
+    configuration.source = saved;
+    const test_common::TempDir configFileDir("configfile");
+    const std::filesystem::path configFilePath = configFileDir.Write("explicit_time_source.json", "");
+    SaveConfiguration(configuration, configFilePath, SaveScope::Full);
+
+    const LogConfiguration loaded = LoadConfiguration(configFilePath);
+    REQUIRE(loaded.source.has_value());
+    const SourceDescriptor &restored = *loaded.source;
+    CHECK(restored.format.continuation == ContinuationMode::Indented);
+    CHECK(restored.format.regex.headerAnchor.empty());
+    CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
+
+    const loglib::FormatSpec format = RegexSpec(restored.format.regex, restored.format.continuation);
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("regex.log"));
+    CollectingSink sink;
+    ParseStream(producer, source, format, sink, ParserOptions{});
+    REQUIRE(sink.finishedCalls == 1);
+    CHECK(sink.Errors().empty());
+    CHECK(sink.Lines().size() == 2);
 }

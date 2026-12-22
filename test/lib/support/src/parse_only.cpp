@@ -1,9 +1,11 @@
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sources.hpp>
 
 #include "loglib/parse/parse.hpp"
 #include "loglib/parse/parser_options.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <iterator>
 #include <memory>
@@ -16,10 +18,46 @@ using namespace loglib;
 namespace loglib_test
 {
 
-BufferingSink::BufferingSink(std::unique_ptr<FileLineSource> source)
-    : mSource(std::move(source))
+namespace
 {
-}
+
+/** Collects every batch of one parse into a single LogData. Use one sink for each parse. */
+class BufferingSink : public ParseSink
+{
+public:
+    /** Takes ownership of the source. The line offsets arrive with the batches and are applied by TakeData. */
+    explicit BufferingSink(std::unique_ptr<FileLineSource> source)
+        : mSource(std::move(source))
+    {
+    }
+
+    KeyIndex &Keys() override
+    {
+        return mKeys;
+    }
+
+    void OnBatch(RowBatch batch) override;
+
+    void OnFinished(bool /*cancelled*/) override
+    {
+    }
+
+    /** Returns the collected data. Call it once, after the parse returns. */
+    LogData TakeData();
+
+    std::vector<ParseError> TakeErrors()
+    {
+        return std::move(mErrors);
+    }
+
+private:
+    std::unique_ptr<FileLineSource> mSource;
+    KeyIndex mKeys;
+    std::vector<LogLine> mLines;
+    std::vector<std::uint64_t> mLineOffsets;
+    std::vector<MultiLineRecordSpan> mMultiLineSpans;
+    std::vector<ParseError> mErrors;
+};
 
 void BufferingSink::OnBatch(RowBatch batch)
 {
@@ -55,16 +93,6 @@ void BufferingSink::OnBatch(RowBatch batch)
     }
 }
 
-void BufferingSink::OnFinished(bool /*cancelled*/)
-{
-    mFinished = true;
-}
-
-KeyIndex &BufferingSink::Keys()
-{
-    return mKeys;
-}
-
 LogData BufferingSink::TakeData()
 {
     // Register spans after offsets so widened line lookups can resolve.
@@ -87,10 +115,7 @@ LogData BufferingSink::TakeData()
     return {std::move(mSource), std::move(mLines), std::move(mKeys)};
 }
 
-std::vector<ParseError> BufferingSink::TakeErrors()
-{
-    return std::move(mErrors);
-}
+} // namespace
 
 ParseResult ParseSource(
     const loglib::FormatSpec &format, std::unique_ptr<FileLineSource> fileSource, const ParserOptions &options
@@ -106,6 +131,11 @@ ParseResult ParseSource(
     LogData data = sink.TakeData();
     std::vector<ParseError> errors = sink.TakeErrors();
     return ParseResult{.data = std::move(data), .errors = std::move(errors)};
+}
+
+ParseResult ParseText(const loglib::FormatSpec &format, std::string text, const ParserOptions &options)
+{
+    return ParseSource(format, MemorySource(std::move(text)), options);
 }
 
 ParseResult ParsePath(const loglib::FormatSpec &format, const std::filesystem::path &path)

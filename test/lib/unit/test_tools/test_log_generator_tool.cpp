@@ -1,4 +1,4 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 
 #include <log_generator/formats.hpp>
 #include <log_generator/generator.hpp>
@@ -57,11 +57,6 @@ std::int64_t LineNumberOf(const std::string &jsonLine)
     const auto at = jsonLine.find(key);
     REQUIRE(at != std::string::npos);
     return std::stoll(jsonLine.substr(at + key.size()));
-}
-
-void WriteFile(const std::filesystem::path &path, const std::string &contents)
-{
-    std::ofstream(path, std::ios::binary) << contents;
 }
 
 } // namespace
@@ -209,9 +204,9 @@ TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_to
 
     SECTION("rename moves the file and drops the oldest backup")
     {
-        WriteFile(path, "current");
-        WriteFile(backup(1), "older");
-        WriteFile(backup(2), "oldest");
+        test_common::WriteFile(path, "current");
+        test_common::WriteFile(backup(1), "older");
+        test_common::WriteFile(backup(2), "oldest");
         log_generator::RotateFile(path, log_generator::RollStrategy::Rename, 2);
         CHECK_FALSE(std::filesystem::exists(path));
         CHECK(test_common::ReadFile(backup(1)) == "current");
@@ -219,14 +214,14 @@ TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_to
     }
     SECTION("copytruncate keeps the file for the caller to truncate")
     {
-        WriteFile(path, "current");
+        test_common::WriteFile(path, "current");
         log_generator::RotateFile(path, log_generator::RollStrategy::CopyTruncate, 3);
         CHECK(test_common::ReadFile(path) == "current");
         CHECK(test_common::ReadFile(backup(1)) == "current");
     }
     SECTION("rename without backups deletes the file")
     {
-        WriteFile(path, "current");
+        test_common::WriteFile(path, "current");
         log_generator::RotateFile(path, log_generator::RollStrategy::Rename, 0);
         CHECK_FALSE(std::filesystem::exists(path));
         CHECK_FALSE(std::filesystem::exists(backup(1)));

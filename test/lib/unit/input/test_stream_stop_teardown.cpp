@@ -1,5 +1,6 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
 #include <loglib_test/sinks.hpp>
+
 // Stop-teardown coverage for `TailingBytesProducer` +
 // `loglib::ParseFile`. Stop must reach the parser worker quickly, both for an
 // idle source and for a worker mid-decode of a 100 KiB buffered batch.
@@ -16,18 +17,14 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 
-#include <memory>
-
+#include <test_common/temp_dir.hpp>
 #include <test_common/wait.hpp>
 
 #include <catch2/catch_all.hpp>
 
 #include <atomic>
 #include <chrono>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <random>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -49,48 +46,6 @@ namespace
 /// The most a Stop may take. It guards a Stop that blocks, so it is far above the normal time and is no speed claim.
 constexpr std::chrono::seconds STOP_DEADLINE{10};
 
-class TempDir
-{
-public:
-    TempDir()
-    {
-        auto base = std::filesystem::temp_directory_path();
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        const uint64_t suffix = gen();
-        mPath = base / ("loglib_stop_teardown_" + std::to_string(suffix));
-        std::filesystem::create_directories(mPath);
-    }
-
-    // MSVC may model throwing paths through STL `remove_all`; teardown
-    // ignores errors via `error_code`.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
-    ~TempDir() noexcept
-    {
-        std::error_code ec;
-        std::filesystem::remove_all(mPath, ec);
-    }
-
-    TempDir(const TempDir &) = delete;
-    TempDir &operator=(const TempDir &) = delete;
-
-    [[nodiscard]] std::filesystem::path File(const std::string &name) const
-    {
-        return mPath / name;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
-void Append(const std::filesystem::path &path, std::string_view text)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::app);
-    REQUIRE(out.is_open());
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    out.flush();
-}
-
 TailingBytesProducer::Options TestOptions()
 {
     TailingBytesProducer::Options options;
@@ -109,10 +64,10 @@ TailingBytesProducer::Options TestOptions()
 // RequestStop() -> thread join -> OnFinished.
 TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[stream_stop_teardown][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("idle.log");
+    const test_common::TempDir dir("stop_teardown");
+    const auto path = dir.Path() / "idle.log";
     // Start with one line so the parser drains pre-fill, then parks.
-    Append(path, "{\"a\":1}\n");
+    test_common::AppendFile(path, "{\"a\":1}\n");
 
     auto producer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/100, TestOptions());
     TailingBytesProducer *producerPtr = producer.get();
@@ -153,8 +108,8 @@ TEST_CASE("Stream Stop teardown unblocks a worker parked in WaitForBytes", "[str
 // boundary, so worst case is one line decode plus Stop-then-join.
 TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardown][fs-events]")
 {
-    const TempDir dir;
-    const auto path = dir.File("buffered.log");
+    const test_common::TempDir dir("stop_teardown");
+    const auto path = dir.Path() / "buffered.log";
 
     // ~100 KiB buffered batch: 1500 lines x ~70 bytes each.
     constexpr int LINE_COUNT = 1500;
@@ -167,7 +122,7 @@ TEST_CASE("Stream Stop teardown stops a mid-decode worker", "[stream_stop_teardo
             blob += std::to_string(i);
             blob += " padding padding padding\"}\n";
         }
-        Append(path, blob);
+        test_common::AppendFile(path, blob);
     }
 
     auto producer = std::make_unique<TailingBytesProducer>(path, /*retentionLines=*/2000, TestOptions());

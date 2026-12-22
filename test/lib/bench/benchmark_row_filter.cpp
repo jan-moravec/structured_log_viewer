@@ -9,12 +9,12 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include <loglib_test/common.hpp>
 #include <loglib_test/filters.hpp>
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -110,7 +110,7 @@ LargeTable BuildLargeEnumTable(std::string_view fileName, size_t rowCount, std::
         for (size_t i = 0; i < batchSize; ++i)
         {
             batch.lines.push_back(
-                test_common::MakeLine({{columnKeyOwned, std::string(values[pick(rng)])}}, keys, *sourcePtr)
+                loglib_test::MakeLine({{columnKeyOwned, std::string(values[pick(rng)])}}, keys, *sourcePtr)
             );
         }
         if (base == 0)
@@ -173,7 +173,7 @@ LargeTable BuildLargeLevelTable(std::string_view fileName, size_t rowCount)
         batch.lines.reserve(batchSize);
         for (size_t i = 0; i < batchSize; ++i)
         {
-            batch.lines.push_back(test_common::MakeLine({{"level", std::string(values[pick(rng)])}}, keys, *sourcePtr));
+            batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(values[pick(rng)])}}, keys, *sourcePtr));
         }
         if (base == 0)
         {
@@ -236,7 +236,7 @@ LargeTable BuildLargeStringTable(std::string_view fileName, size_t rowCount)
         for (size_t i = 0; i < batchSize; ++i)
         {
             batch.lines.push_back(
-                test_common::MakeLine({{"msg", std::string(templates[pick(rng)])}}, keys, *sourcePtr)
+                loglib_test::MakeLine({{"msg", std::string(templates[pick(rng)])}}, keys, *sourcePtr)
             );
         }
         if (base == 0)

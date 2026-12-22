@@ -4,7 +4,8 @@
 // Set LOGLIB_UPDATE_GOLDEN in the environment to write the files again.
 
 #include "golden_dump.hpp"
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -14,16 +15,15 @@
 
 #include <catch2/catch_all.hpp>
 
-#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -63,18 +63,6 @@ std::string Repeat(int count, const std::function<std::string(int)> &block)
         text += block(i);
     }
     return text;
-}
-
-/** The errors section of a dump, which is the text from its heading to the heading of the offsets. */
-std::string ErrorsSection(const std::string &dump)
-{
-    const size_t begin = dump.find("# errors\n");
-    const size_t end = dump.find("# offsets\n", begin);
-    if (begin == std::string::npos || end == std::string::npos)
-    {
-        return {};
-    }
-    return dump.substr(begin, end - begin);
 }
 
 /** Drops carriage returns, so a golden file checked out with other line endings still compares equal. */
@@ -362,37 +350,27 @@ void AddCsvCases(std::vector<GoldenCase> &cases)
 void AddFuzzCorpusCases(std::vector<GoldenCase> &cases)
 {
     const std::filesystem::path root = LOGLIB_TEST_FUZZ_CORPUS_DIR;
+    const auto json = std::make_shared<const loglib::FormatSpec>(JsonSpec());
+    const auto logfmt = std::make_shared<const loglib::FormatSpec>(LogfmtSpec());
+    const auto csv = std::make_shared<const loglib::FormatSpec>(CsvSpec());
     const struct
     {
-        const char *folder;
+        const char *name;
+        const char *file;
         std::shared_ptr<const loglib::FormatSpec> format;
-    } formats[] = {
-        {.folder = "json", .format = std::make_shared<const loglib::FormatSpec>(JsonSpec())},
-        {.folder = "logfmt", .format = std::make_shared<const loglib::FormatSpec>(LogfmtSpec())},
-        {.folder = "csv", .format = std::make_shared<const loglib::FormatSpec>(CsvSpec())},
+    } corpus[] = {
+        {.name = "fuzz_json_invalid_utf8", .file = "json/invalid_utf8", .format = json},
+        {.name = "fuzz_json_nested_types", .file = "json/nested_types.jsonl", .format = json},
+        {.name = "fuzz_json_two_lines", .file = "json/two_lines.jsonl", .format = json},
+        {.name = "fuzz_json_deep_objects", .file = "json/deep_objects.jsonl", .format = json},
+        {.name = "fuzz_logfmt_basic", .file = "logfmt/basic.logfmt", .format = logfmt},
+        {.name = "fuzz_logfmt_odd_quoting", .file = "logfmt/odd_quoting.logfmt", .format = logfmt},
+        {.name = "fuzz_csv_basic", .file = "csv/basic.csv", .format = csv},
+        {.name = "fuzz_csv_ragged", .file = "csv/ragged.csv", .format = csv},
     };
-    for (const auto &corpus : formats)
+    for (const auto &entry : corpus)
     {
-        std::vector<std::filesystem::path> files;
-        for (const auto &entry : std::filesystem::directory_iterator(root / corpus.folder))
-        {
-            if (entry.is_regular_file() && entry.file_size() <= 8192)
-            {
-                files.push_back(entry.path());
-            }
-        }
-        std::ranges::sort(files);
-        if (files.size() > 4)
-        {
-            files.resize(4);
-        }
-        int index = 0;
-        for (const auto &path : files)
-        {
-            cases.emplace_back(
-                std::format("fuzz_{}_{}", corpus.folder, index++), corpus.format, test_common::ReadFile(path)
-            );
-        }
+        cases.emplace_back(entry.name, entry.format, test_common::ReadFile(root / entry.file));
     }
 }
 
@@ -494,37 +472,80 @@ TEST_CASE("Parsers report the same output as the golden files through the stream
     }
 }
 
-TEST_CASE(
-    "The file pipeline and the stream loop report the same errors at every batch size and read size",
-    "[golden_output][errors]"
-)
+namespace
 {
-    InitializeTimezoneData();
-    for (const GoldenCase &testCase : BuildCases())
+
+/** The text of a dump between two headings, without them. Fails the test if either heading is missing. */
+std::string Section(const std::string &dump, const std::string &heading, const std::string &nextHeading)
+{
+    const size_t begin = dump.find(heading);
+    REQUIRE(begin != std::string::npos);
+    const size_t end = dump.find(nextHeading, begin + heading.size());
+    REQUIRE(end != std::string::npos);
+    return dump.substr(begin + heading.size(), end - begin - heading.size());
+}
+
+/** The parts of a dump that a file parse and a stream parse of the same input share. */
+struct SharedFacts
+{
+    std::string rows;
+    std::string errors;
+    std::string keys;
+    std::string finished;
+};
+
+/**
+ * Reads the golden file of one case and mode and keeps what both modes must report alike. Row ids are dropped, and a
+ * string reads the same whether the row holds a slice of its line or a copy.
+ */
+SharedFacts ReadSharedFacts(const std::string &caseName, const std::string &mode)
+{
+    const std::filesystem::path path = std::filesystem::path(LOGLIB_TEST_GOLDEN_DIR) / (caseName + "." + mode + ".txt");
+    INFO(path.string());
+    REQUIRE(std::filesystem::exists(path));
+    const std::string dump = WithoutCarriageReturns(test_common::ReadFile(path));
+
+    SharedFacts facts;
+    std::istringstream rows(Section(dump, "# rows\n", "# errors\n"));
+    for (std::string line; std::getline(rows, line);)
     {
-        std::vector<std::string> streamErrors;
-        for (const std::size_t chunkBytes : {std::size_t{1}, std::size_t{7}, std::size_t{4096}})
+        // A row without values ends after the colon.
+        const size_t colon = line.find(':');
+        if (line.starts_with("row ") && colon != std::string::npos)
         {
-            streamErrors.push_back(ErrorsSection(
-                loglib_test::DumpStreamParse(*testCase.format, testCase.input, testCase.timeKeys, chunkBytes)
-            ));
-            // A parse without errors still has the heading, so an empty section means the helper found nothing.
-            REQUIRE_FALSE(streamErrors.back().empty());
+            line.erase(0, line.find_first_not_of(' ', colon + 1));
         }
-        for (const std::size_t batchBytes :
-             {std::size_t{1}, std::size_t{7}, std::size_t{64}, std::size_t{4096}, std::size_t{0}})
+        for (const std::string_view kind : {"=slice:", "=owned:"})
         {
-            for (const unsigned threads : {1U, 2U, 8U})
+            for (size_t at = line.find(kind); at != std::string::npos; at = line.find(kind, at + 1))
             {
-                const std::string fileErrors = ErrorsSection(
-                    loglib_test::DumpFileParse(*testCase.format, testCase.input, testCase.timeKeys, threads, batchBytes)
-                );
-                INFO(testCase.name << " batch bytes " << batchBytes << " threads " << threads);
-                for (const std::string &expected : streamErrors)
-                {
-                    CHECK(fileErrors == expected);
-                }
+                line.replace(at, kind.size(), "=string:");
             }
         }
+        facts.rows += line + "\n";
+    }
+    facts.errors = Section(dump, "# errors\n", "# offsets\n");
+    facts.keys = Section(dump, "# keys\n", "# last line ");
+    facts.finished = Section(dump, "# finished ", "\n");
+    return facts;
+}
+
+} // namespace
+
+TEST_CASE("The golden files of a file parse and a stream parse agree", "[golden_output][agreement]")
+{
+    if (UpdateRequested())
+    {
+        return;
+    }
+    for (const GoldenCase &testCase : BuildCases())
+    {
+        INFO(testCase.name);
+        const SharedFacts file = ReadSharedFacts(testCase.name, "file");
+        const SharedFacts stream = ReadSharedFacts(testCase.name, "stream");
+        CHECK(file.rows == stream.rows);
+        CHECK(file.errors == stream.errors);
+        CHECK(file.keys == stream.keys);
+        CHECK(file.finished == stream.finished);
     }
 }

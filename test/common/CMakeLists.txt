@@ -24,3 +24,14 @@ if(LOGLIB_NETWORK_TLS)
     target_compile_definitions(test_common PUBLIC LOGLIB_HAS_TLS)
     target_link_libraries(test_common PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif()
+
+# The compressors that tests build compressed input with. It is a library of its own, so a target that needs no codec
+# does not link any.
+add_library(test_compression STATIC src/compress.cpp)
+
+target_include_directories(test_compression PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+target_link_libraries(
+    test_compression
+    PRIVATE ZLIB::ZLIB BZip2::BZip2 LibLZMA::LibLZMA zstd::libzstd project_warnings
+)

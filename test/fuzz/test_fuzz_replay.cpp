@@ -4,13 +4,12 @@
 #include "fuzz_targets.hpp"
 
 #include <catch2/catch_all.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -41,13 +40,6 @@ std::vector<fs::path> FilesIn(const fs::path &folder)
     return files;
 }
 
-std::string ReadBytes(const fs::path &path)
-{
-    std::ifstream stream(path, std::ios::binary);
-    REQUIRE(stream);
-    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-}
-
 /** Runs the target over its corpus and its regression inputs. A corpus is never empty, so no input is a failure. */
 void Replay(std::string_view name, loglib::fuzz::Target target)
 {
@@ -61,7 +53,7 @@ void Replay(std::string_view name, loglib::fuzz::Target target)
         // An abort ends the process before Catch can report, so the input is named first.
         std::cout << "replay " << input.generic_string() << '\n' << std::flush;
         INFO("input " << input.generic_string());
-        const std::string bytes = ReadBytes(input);
+        const std::string bytes = test_common::ReadFile(input);
         target(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size());
     }
 }

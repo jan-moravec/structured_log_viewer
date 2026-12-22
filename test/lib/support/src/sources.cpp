@@ -1,8 +1,4 @@
-#include <loglib_test/common.hpp>
-
-#include <loglib/config/log_configuration.hpp>
-#include <loglib/support/tzdata_search.hpp>
-#include <loglib/time/time_zone_context.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <test_common/log_generator.hpp>
 #include <test_common/temp_dir.hpp>
@@ -11,15 +7,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <string>
-#include <system_error>
+#include <string_view>
 #include <utility>
 #include <vector>
-
-using namespace loglib;
 
 namespace loglib_test
 {
@@ -161,37 +155,6 @@ GeneratedLogFile::GeneratedLogFile(
     {
         throw std::runtime_error("Failed to write the generated log file: " + mPath.string());
     }
-}
-
-std::filesystem::path FindTestTzdata()
-{
-    std::vector<std::filesystem::path> searched;
-    const loglib::TzdataSearchRoots roots{.startDirectory = std::filesystem::current_path()};
-    if (auto found = loglib::FindTzdataDirectory(roots, searched); !found.empty())
-    {
-        return found;
-    }
-
-    throw std::runtime_error(
-        "FindTestTzdata(): no `tzdata` directory found along the "
-        "ancestor chain of the current working directory (" +
-        std::filesystem::current_path().string() +
-        "). Run the binary via `ctest --preset local` or invoke it from a "
-        "directory whose ancestor chain contains the staged `tzdata/` "
-        "(typically `build/<preset>/bin/<config>/`)."
-    );
-    return {};
-}
-
-const loglib::TimeZoneContext &TestTimeZone()
-{
-    static const loglib::TimeZoneContext ZONE = loglib::TimeZoneContext::Load(FindTestTzdata());
-    return ZONE;
-}
-
-void InitializeTimezoneData()
-{
-    static_cast<void>(TestTimeZone());
 }
 
 } // namespace loglib_test

@@ -1,4 +1,6 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
 
 #include <loglib/config/log_configuration.hpp>
@@ -31,6 +33,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace loglib_test;
@@ -39,6 +42,7 @@ using loglib::BytesProducer;
 using loglib::DetectAndParseStream;
 using loglib::KeyIndex;
 using loglib::LogFormat;
+using loglib::LogValue;
 using loglib::ParserOptions;
 using loglib::ParseSink;
 using loglib::RowBatch;
@@ -465,4 +469,52 @@ TEST_CASE("DetectAndParseStream stop ends an idle peek", "[detect_and_parse_stre
     worker.join();
     CHECK(sink.finished.load());
     CHECK(sink.rows.load() == 0);
+}
+
+TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes", "[detect_and_parse_stream]")
+{
+    InMemoryBytesProducer producer("{\"n\":3}\n");
+    StreamLineSource source(std::filesystem::path("unread.log"));
+    const std::string readAhead = "{\"n\":1}\n{\"n\":2}\n";
+
+    SECTION("A parse processes them before the producer's bytes")
+    {
+        CollectingSink sink;
+        ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}, readAhead);
+        REQUIRE(sink.finishedCalls == 1);
+        REQUIRE(sink.Errors().empty());
+
+        const auto lines = sink.Lines();
+        REQUIRE(lines.size() == 3);
+        for (std::size_t i = 0; i < lines.size(); ++i)
+        {
+            const LogValue value = loglib_test::ValueByName(*lines[i], sink.Keys(), "n");
+            const auto *number = std::get_if<std::int64_t>(&value);
+            REQUIRE(number != nullptr);
+            CHECK(*number == static_cast<std::int64_t>(i + 1));
+        }
+    }
+
+    SECTION("DetectAndParseStream keeps the read-ahead it was given")
+    {
+        CollectingSink sink;
+        static_cast<void>(DetectAndParseStream(
+            producer,
+            source,
+            sink,
+            ParserOptions{},
+            StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
+            readAhead
+        ));
+        REQUIRE(sink.finishedCalls == 1);
+
+        const auto lines = sink.Lines();
+        REQUIRE(lines.size() == 3);
+        const LogValue first = loglib_test::ValueByName(*lines[0], sink.Keys(), "n");
+        const LogValue last = loglib_test::ValueByName(*lines[2], sink.Keys(), "n");
+        REQUIRE(std::get_if<std::int64_t>(&first) != nullptr);
+        REQUIRE(std::get_if<std::int64_t>(&last) != nullptr);
+        CHECK(*std::get_if<std::int64_t>(&first) == 1);
+        CHECK(*std::get_if<std::int64_t>(&last) == 3);
+    }
 }

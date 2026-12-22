@@ -1,5 +1,7 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/parse/format_detection.hpp>
@@ -7,7 +9,6 @@
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -238,7 +239,7 @@ TEST_CASE("ParseFile parses each format with its own decoder", "[format_detectio
         const loglib_test::ParseResult result = loglib_test::ParseSource(c.format, MemorySource(c.text));
         CHECK(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 1);
-        const loglib::LogValue b = test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "b");
+        const loglib::LogValue b = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "b");
         CHECK(loglib::AsStringView(b) == std::string_view{"x"});
     }
 }
@@ -256,4 +257,22 @@ TEST_CASE("FormatSpec compares by format and settings", "[format_detection]")
     CHECK(other == regex);
     other.continuation = loglib::ContinuationMode::Indented;
     CHECK(other != regex);
+}
+
+TEST_CASE("Detection of a multi-line template reports its continuation settings", "[format_detection]")
+{
+    const std::string sample = "2024-04-28 04:02:03,123 ERROR [main] boom\n"
+                               "Traceback (most recent call last):\n"
+                               "  File \"a.py\", line 7\n"
+                               "2024-04-28 04:02:04,001 INFO [main] recovered\n"
+                               "2024-04-28 04:02:05,001 INFO [main] again\n";
+    const auto detected = DetectFormat(sample);
+    if (!detected.has_value() || detected->format != loglib::LogFormat::Regex)
+    {
+        SKIP("No shipped template matches this sample.");
+    }
+    const RegexTemplate *tmpl = RegexTemplateCatalog::Builtin().FindByPattern(detected->regex.pattern);
+    REQUIRE(tmpl != nullptr);
+    CHECK(detected->continuation == tmpl->continuation);
+    CHECK(detected->regex.headerAnchor == tmpl->regex.headerAnchor);
 }

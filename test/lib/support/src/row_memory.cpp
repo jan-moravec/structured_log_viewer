@@ -1,6 +1,7 @@
 #include <loglib_test/row_memory.hpp>
 
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/core/enum_dictionary.hpp>
 #include <loglib/core/file_line_source.hpp>

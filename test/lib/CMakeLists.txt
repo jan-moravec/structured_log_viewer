@@ -4,21 +4,20 @@ cmake_minimum_required(VERSION 3.28)
 add_library(
     loglib_test_support
     STATIC
-    "support/src/common.cpp"
     "support/src/filters.cpp"
     "support/src/parse_only.cpp"
     "support/src/row_memory.cpp"
-    "support/src/rows.cpp"
     "support/src/sinks.cpp"
-    "support/src/table_from_data.cpp"
+    "support/src/sources.cpp"
+    "support/src/tables.cpp"
+    "support/src/time_zones.cpp"
 )
 
 target_include_directories(loglib_test_support PUBLIC support/include)
 
-# loglib and test_common are PUBLIC because the helper headers include them. fmt is PRIVATE: only parse_only.cpp uses it.
-# Catch2, TBB and the log generator CLI are not linked here, so the benchmarks do not carry them; each executable below
-# links what its own sources use.
-target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE fmt::fmt project_warnings)
+# loglib and test_common are PUBLIC because the helper headers include them. Catch2, TBB and the log generator CLI are
+# not linked here, so the benchmarks do not carry them; each executable below links what its own sources use.
+target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE project_warnings)
 
 # Unit tests, listed by the folder of the library module they test. The benchmarks are a separate executable,
 # `loglib_benchmarks`, defined below.
@@ -52,6 +51,7 @@ set(LOGLIB_UNIT_INPUT_TESTS
     "unit/input/test_file_identity.cpp"
     "unit/input/test_file_loading.cpp"
     "unit/input/test_line_bytes_queue.cpp"
+    "unit/input/test_load_determinism.cpp"
     "unit/input/test_queued_producer_state.cpp"
     "unit/input/test_rotation_siblings.cpp"
     "unit/input/test_source_plan.cpp"
@@ -77,6 +77,7 @@ set(LOGLIB_UNIT_PARSE_TESTS
     "unit/parse/test_csv_parser.cpp"
     "unit/parse/test_csv_tokenize.cpp"
     "unit/parse/test_detect_and_parse_stream.cpp"
+    "unit/parse/test_driver_failures.cpp"
     "unit/parse/test_explicit_time_inputs.cpp"
     "unit/parse/test_format_detection.cpp"
     "unit/parse/test_golden_output.cpp"
@@ -156,10 +157,9 @@ if(LOGLIB_NETWORK_TLS)
 endif()
 
 # Catch2 is the test framework. TBB is used by the concurrent KeyIndex test and fmt by the cases that include
-# loglib/internal pipeline headers; loglib keeps both PRIVATE. log_generator_core is the generator under test. The
-# compression codecs are linked directly so the decompression tests can build reference compressed fixtures with the
-# same libraries loglib decodes. PCRE2 is linked directly so the regex setup tests can include the internal headers
-# that use its C API.
+# loglib/internal pipeline headers; loglib keeps both PRIVATE. log_generator_core is the generator under test.
+# test_compression builds the compressed fixtures with the same codec libraries loglib decodes. PCRE2 is linked directly
+# so the regex setup tests can include the internal headers that use its C API.
 target_link_libraries(
     tests
     PRIVATE
@@ -170,10 +170,7 @@ target_link_libraries(
         fmt::fmt
         project_warnings
         PCRE2::pcre2-8
-        ZLIB::ZLIB
-        BZip2::BZip2
-        LibLZMA::LibLZMA
-        zstd::libzstd
+        test_compression
 )
 
 # The version the library must report, taken from the same project() call that sets it.
@@ -187,12 +184,6 @@ target_compile_definitions(
         "LOGLIB_TEST_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/test/lib/data/golden\""
         "LOGLIB_TEST_FUZZ_CORPUS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/corpus\""
         "LOGLIB_TEST_FUZZ_REGRESSIONS_DIR=\"${PROJECT_SOURCE_DIR}/test/fuzz/regressions\""
-)
-
-# The configuration files the round-trip test loads. They are also the seed corpus of the configuration fuzz target.
-target_compile_definitions(
-    tests
-    PRIVATE "LOGLIB_TEST_CONFIGURATION_FIXTURES=\"${PROJECT_SOURCE_DIR}/test/fuzz/corpus/log_configuration\""
 )
 
 # Benchmarks: a separate executable on Google Benchmark, so changing one does not relink the unit tests and two builds

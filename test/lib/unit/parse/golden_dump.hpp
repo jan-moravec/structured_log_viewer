@@ -11,7 +11,8 @@
  */
 #pragma once
 
-#include <loglib_test/common.hpp>
+#include <loglib_test/producers.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/core/bytes_producer.hpp>

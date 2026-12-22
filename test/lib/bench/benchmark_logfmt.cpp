@@ -4,8 +4,9 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include <loglib_test/common.hpp>
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/parse.hpp>

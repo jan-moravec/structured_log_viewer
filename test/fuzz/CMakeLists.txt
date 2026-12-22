@@ -46,7 +46,10 @@ foreach(entry IN LISTS LOGLIB_FUZZ_TARGETS)
         target_link_libraries(fuzz_${fuzz_name} PRIVATE loglib project_warnings)
         target_include_directories(
             fuzz_${fuzz_name}
-            PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
+            PRIVATE
+                ${CMAKE_CURRENT_SOURCE_DIR}
+                ${CMAKE_CURRENT_SOURCE_DIR}/../common/include
+                ${CMAKE_CURRENT_SOURCE_DIR}/../lib/support/include
         )
         target_compile_options(fuzz_${fuzz_name} PRIVATE -fsanitize=fuzzer,address,undefined)
         target_link_options(fuzz_${fuzz_name} PRIVATE -fsanitize=fuzzer,address,undefined)

@@ -1,4 +1,3 @@
-#include <loglib_test/common.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -8,6 +7,10 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
+#include <loglib/table/log_table.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -19,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <type_traits>
@@ -33,9 +37,8 @@
 #include <windows.h>
 #endif
 
-using namespace loglib_test;
-
 using namespace loglib;
+using namespace loglib_test;
 using namespace loglib::internal;
 
 namespace
@@ -406,4 +409,67 @@ TEST_CASE("MoveColumn rotates the columns and keeps their keys", "[column_layout
     layout.MoveColumn(0, 9);
     CHECK(layout.Columns().size() == 4);
     CHECK(layout.Columns()[0].keys == std::vector<std::string>{"a"});
+}
+
+TEST_CASE("A print format that no value accepts is replaced on load and never throws", "[column_layout]")
+{
+    ColumnLayout manager;
+    manager.SetColumns(
+        loglib::ParseConfiguration(R"({"version":1,"columns":[
+        {"header":"latency","keys":["latency"],"printFormat":"{:q}","type":"any","parseFormats":[],"visible":true},
+        {"header":"ok","keys":["ok"],"printFormat":"{:.1f}","type":"any","parseFormats":[],"visible":true}
+    ]})")
+            .columns
+    );
+
+    const auto &columns = manager.Columns();
+    REQUIRE(columns.size() == 2);
+    CHECK(columns[0].printFormat == "{}");
+    CHECK(columns[1].printFormat == "{:.1f}");
+
+    const std::vector<std::string> warnings = manager.TakeWarnings();
+    REQUIRE(warnings.size() == 1);
+    CHECK(warnings[0].contains("latency"));
+    CHECK(warnings[0].contains("{:q}"));
+    CHECK(manager.TakeWarnings().empty());
+
+    SECTION("A format set on a column later is checked too")
+    {
+        manager.SetColumnPrintFormat(1, "{:q}");
+        CHECK(manager.Columns()[1].printFormat == "{}");
+        CHECK(manager.TakeWarnings().size() == 1);
+    }
+
+    SECTION("A format that only some value types accept falls back to plain text for the others")
+    {
+        manager.SetColumnPrintFormat(1, "{:d}");
+        REQUIRE(manager.TakeWarnings().empty());
+        const std::string fileText = "{}\n";
+        auto source = IndexedMemorySource(fileText);
+        FileLineSource *sourcePtr = source.get();
+        KeyIndex keys;
+        std::vector<LogLine> lines;
+        lines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
+        LogData data(std::move(source), std::move(lines), std::move(keys));
+        const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
+        REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
+        // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
+        CHECK_NOTHROW(table.FormattedValueAt(0, 1));
+        CHECK(table.FormattedValueAt(0, 1) == "1.5");
+    }
+}
+
+TEST_CASE("Time print formats are kept as written", "[column_layout]")
+{
+    const char *const json = R"({"version":1,"columns":[
+        {"header":"when","keys":["when"],"printFormat":"{:q}","type":"time","parseFormats":[],"visible":true},
+        {"header":"blank","keys":["blank"],"printFormat":"","type":"time","parseFormats":[],"visible":true}
+    ]})";
+
+    ColumnLayout manager(loglib::ParseConfiguration(json).columns);
+
+    REQUIRE(manager.Columns().size() == 2);
+    CHECK(manager.Columns()[0].printFormat == "{:q}");
+    CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
+    CHECK(manager.TakeWarnings().empty());
 }

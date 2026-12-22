@@ -1,11 +1,10 @@
 #include <loglib/parse/regex_templates.hpp>
 #include <loglib/support/user_paths.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
 
-#include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <utility>
 
@@ -137,45 +136,6 @@ private:
 };
 #endif
 
-class TempDir
-{
-public:
-    TempDir()
-    {
-        static int counter = 0;
-        mPath = std::filesystem::temp_directory_path() /
-                ("slv-user-paths-" + std::to_string(++counter) + "-" +
-                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        std::filesystem::create_directories(mPath);
-    }
-
-    // NOLINTNEXTLINE(bugprone-exception-escape): `remove_all` takes an error_code; MSVC still models a throw.
-    ~TempDir() noexcept
-    {
-        std::error_code error;
-        std::filesystem::remove_all(mPath, error);
-    }
-
-    TempDir(const TempDir &) = delete;
-    TempDir &operator=(const TempDir &) = delete;
-
-    [[nodiscard]] const std::filesystem::path &Path() const
-    {
-        return mPath;
-    }
-
-private:
-    std::filesystem::path mPath;
-};
-
-void WriteFile(const std::filesystem::path &path, std::string_view bytes)
-{
-    std::ofstream out(path, std::ios::binary);
-    REQUIRE(out);
-    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    REQUIRE(out);
-}
-
 } // namespace
 
 #ifdef _WIN32
@@ -261,13 +221,15 @@ TEST_CASE("UserDataDirectory falls back when XDG_DATA_HOME is missing", "[user_p
 
 TEST_CASE("LoadRegexTemplatesFromDirectory defaults priority and skips malformed files", "[user_paths]")
 {
-    const TempDir dir;
-    WriteFile(dir.Path() / "b.json", R"({"name":"Beta","pattern":"^(?<message>.*)$","sampleLines":["hello"]})");
-    WriteFile(
+    const test_common::TempDir dir("user_paths");
+    test_common::WriteFile(
+        dir.Path() / "b.json", R"({"name":"Beta","pattern":"^(?<message>.*)$","sampleLines":["hello"]})"
+    );
+    test_common::WriteFile(
         dir.Path() / "a.json", R"({"name":"Alpha","pattern":"^(?<message>.*)$","sampleLines":["hello"],"priority":7})"
     );
-    WriteFile(dir.Path() / "broken.json", "{");
-    WriteFile(dir.Path() / "notes.txt", "not a template");
+    test_common::WriteFile(dir.Path() / "broken.json", "{");
+    test_common::WriteFile(dir.Path() / "notes.txt", "not a template");
 
     const RegexTemplateLoadResult loaded = LoadRegexTemplatesFromDirectory(dir.Path());
 

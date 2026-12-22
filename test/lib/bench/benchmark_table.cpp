@@ -4,10 +4,10 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include <loglib_test/common.hpp>
 #include <loglib_test/fixture_params.hpp>
 #include <loglib_test/row_compare_helpers.hpp>
-#include <loglib_test/table_fixture.hpp>
+#include <loglib_test/tables.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>

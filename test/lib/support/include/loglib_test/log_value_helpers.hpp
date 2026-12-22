@@ -1,9 +1,10 @@
 /**
- * @brief Helpers for comparing and copying LogValue in tests.
+ * @brief Helpers for making, comparing and copying the values that tests expect.
  *
  * The library reads values through AsStringView and AsEpochMicroseconds. These helpers are only for assertions: they
  * tell whether a value holds text, copy a value so that it no longer points into a source, and compare two values while
- * treating text held as a string and as a string_view as equal.
+ * treating text held as a string and as a string_view as equal. UtcMicros gives the number a parsed timestamp is
+ * expected to hold.
  *
  * This is a test helper. It is not part of the library.
  */
@@ -11,6 +12,8 @@
 
 #include "loglib/core/log_value.hpp"
 
+#include <chrono>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -44,6 +47,19 @@ namespace loglib_test
         return lhsString.has_value() && rhsString.has_value() && *lhsString == *rhsString;
     }
     return lhs == rhs;
+}
+
+/** @brief Microseconds since the epoch of a wall-clock time read as UTC. */
+[[nodiscard]] inline std::int64_t UtcMicros(
+    int year, unsigned month, unsigned day, int hour, int minute, int second, int micros = 0
+)
+{
+    const auto days =
+        std::chrono::sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}};
+    const auto total = std::chrono::duration_cast<std::chrono::microseconds>(days.time_since_epoch()) +
+                       std::chrono::hours{hour} + std::chrono::minutes{minute} + std::chrono::seconds{second} +
+                       std::chrono::microseconds{micros};
+    return total.count();
 }
 
 } // namespace loglib_test

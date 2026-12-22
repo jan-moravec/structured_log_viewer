@@ -9,10 +9,9 @@
 #include <loglib/table/internal/column_type_inference.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <loglib_test/table_from_data.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -25,31 +24,6 @@
 using namespace loglib;
 using namespace loglib_test;
 using namespace loglib::internal;
-
-namespace
-{
-
-// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
-// GetOrInsert so the test does not have to spell KeyIds explicitly.
-} // namespace
-
-namespace
-{
-
-/// Build a `ColumnLayout` pre-loaded with an auto-detect
-/// candidate column (`Type::Any + autoDetect = true`) for `key`,
-/// without going through the key list.
-ColumnLayout MakeUnknownColumnManager(const std::string &key)
-{
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = key, .keys = {key}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
-    );
-    ColumnLayout mgr(cfg.columns);
-    return mgr;
-}
-
-} // namespace
 
 TEST_CASE("TypeFromNonStringCounts picks a terminal type from tag counts", "[column_type_inference]")
 {
@@ -280,7 +254,7 @@ TEST_CASE(
     for (size_t row = 0; row < 8; ++row)
     {
         const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
-        batch.lines.push_back(test_common::MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
+        batch.lines.push_back(loglib_test::MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -333,7 +307,7 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"alpha", "beta", "alpha", "beta"})
     {
-        lines.push_back(test_common::MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(loglib_test::MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
     }
     const LogTable table = loglib_test::TableFromData(
         LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")

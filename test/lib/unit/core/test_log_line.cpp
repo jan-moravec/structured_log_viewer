@@ -1,5 +1,7 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/log_value_helpers.hpp>
+#include <loglib_test/sources.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -8,8 +10,6 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_line.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -21,7 +21,7 @@ using namespace loglib_test;
 
 TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]")
 {
-    const test_common::Fields map{
+    const loglib_test::Fields map{
         {"key1", std::string("value1")},
         {"key2", static_cast<uint64_t>(42)},
         {"key3", static_cast<int64_t>(-12)},
@@ -36,17 +36,17 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     auto source = IndexedFileSource(testLogFilePath);
 
     KeyIndex keys;
-    const LogLine line = test_common::MakeLine(map, keys, *source, 1);
+    const LogLine line = loglib_test::MakeLine(map, keys, *source, 1);
 
-    REQUIRE(test_common::ToMap(line, keys).size() == map.size());
-    CHECK(std::get<std::string>(test_common::ValueByName(line, keys, "key1")) == "value1");
-    CHECK(std::get<uint64_t>(test_common::ValueByName(line, keys, "key2")) == 42);
-    CHECK(std::get<int64_t>(test_common::ValueByName(line, keys, "key3")) == -12);
-    CHECK(std::get<double>(test_common::ValueByName(line, keys, "key4")) == Catch::Approx(3.14));
-    CHECK(std::get<bool>(test_common::ValueByName(line, keys, "key5")) == true);
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(line, keys, "key6")));
+    REQUIRE(loglib_test::ToMap(line, keys).size() == map.size());
+    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "key1")) == "value1");
+    CHECK(std::get<uint64_t>(loglib_test::ValueByName(line, keys, "key2")) == 42);
+    CHECK(std::get<int64_t>(loglib_test::ValueByName(line, keys, "key3")) == -12);
+    CHECK(std::get<double>(loglib_test::ValueByName(line, keys, "key4")) == Catch::Approx(3.14));
+    CHECK(std::get<bool>(loglib_test::ValueByName(line, keys, "key5")) == true);
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "key6")));
     CHECK(
-        std::get<TimeStamp>(test_common::ValueByName(line, keys, "key7")) ==
+        std::get<TimeStamp>(loglib_test::ValueByName(line, keys, "key7")) ==
         TimeStamp{std::chrono::microseconds{1'714'298'402'123'456}}
     );
 
@@ -56,7 +56,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     CHECK(line.LineId() == 1);
     CHECK(line.Source()->RawLine(line.LineId()) == "efgh");
 
-    auto resultKeys = test_common::KeyNames(line, keys);
+    auto resultKeys = loglib_test::KeyNames(line, keys);
     REQUIRE(resultKeys.size() == map.size());
     CHECK(std::ranges::find(resultKeys, "key1") != resultKeys.end());
     CHECK(std::ranges::find(resultKeys, "key2") != resultKeys.end());
@@ -66,7 +66,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     CHECK(std::ranges::find(resultKeys, "key6") != resultKeys.end());
     CHECK(std::ranges::find(resultKeys, "key7") != resultKeys.end());
 
-    const test_common::ValueMap resultMap = test_common::ToMap(line, keys);
+    const loglib_test::ValueMap resultMap = loglib_test::ToMap(line, keys);
 
     REQUIRE(resultMap.size() == map.size());
 
@@ -95,53 +95,53 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
 
 TEST_CASE("KeyNames and ToMap are empty for an empty LogLine", "[log_line]")
 {
-    const test_common::Fields emptyMap;
+    const loglib_test::Fields emptyMap;
 
     auto source = IndexedMemorySource("");
 
     KeyIndex keys;
-    const LogLine emptyLine = test_common::MakeLine(emptyMap, keys, *source, 0);
+    const LogLine emptyLine = loglib_test::MakeLine(emptyMap, keys, *source, 0);
 
-    const auto resultKeys = test_common::KeyNames(emptyLine, keys);
+    const auto resultKeys = loglib_test::KeyNames(emptyLine, keys);
     CHECK(resultKeys.empty());
-    CHECK(test_common::ToMap(emptyLine, keys).empty());
+    CHECK(loglib_test::ToMap(emptyLine, keys).empty());
 }
 
 TEST_CASE("LogLine returns monostate for empty and non-existent key", "[log_line]")
 {
-    const test_common::Fields map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
+    const loglib_test::Fields map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
 
     auto source = IndexedMemorySource("");
 
     KeyIndex keys;
-    const LogLine line = test_common::MakeLine(map, keys, *source, 0);
+    const LogLine line = loglib_test::MakeLine(map, keys, *source, 0);
 
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(line, keys, "")));
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(line, keys, "non_existent_key")));
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "")));
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "non_existent_key")));
 
-    CHECK(std::get<std::string>(test_common::ValueByName(line, keys, "key1")) == "value1");
-    CHECK(std::get<uint64_t>(test_common::ValueByName(line, keys, "key2")) == 42);
+    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "key1")) == "value1");
+    CHECK(std::get<uint64_t>(loglib_test::ValueByName(line, keys, "key2")) == 42);
 }
 
 TEST_CASE("Set and update values", "[log_line]")
 {
-    const test_common::Fields map{{"existingKey", std::string("initialValue")}};
+    const loglib_test::Fields map{{"existingKey", std::string("initialValue")}};
 
     auto source = IndexedMemorySource("");
 
     KeyIndex keys;
-    LogLine line = test_common::MakeLine(map, keys, *source, 0);
+    LogLine line = loglib_test::MakeLine(map, keys, *source, 0);
 
-    CHECK(std::get<std::string>(test_common::ValueByName(line, keys, "existingKey")) == "initialValue");
-    CHECK(test_common::ToMap(line, keys).size() == 1);
+    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "existingKey")) == "initialValue");
+    CHECK(loglib_test::ToMap(line, keys).size() == 1);
 
     const std::string updatedValue = "updatedValue";
     line.SetValue(keys.Find("existingKey"), updatedValue);
 
-    CHECK(std::get<std::string>(test_common::ValueByName(line, keys, "existingKey")) == updatedValue);
-    CHECK(test_common::ToMap(line, keys).size() == 1);
+    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "existingKey")) == updatedValue);
+    CHECK(loglib_test::ToMap(line, keys).size() == 1);
 
-    auto resultKeys = test_common::KeyNames(line, keys);
+    auto resultKeys = loglib_test::KeyNames(line, keys);
     REQUIRE(resultKeys.size() == 1);
     CHECK(resultKeys[0] == "existingKey");
 
@@ -150,10 +150,10 @@ TEST_CASE("Set and update values", "[log_line]")
     const std::string newValue = "newValue";
     line.SetValue(keys.GetOrInsert(newKey), newValue);
 
-    REQUIRE(test_common::ToMap(line, keys).size() == 2);
-    CHECK(std::get<std::string>(test_common::ValueByName(line, keys, newKey)) == newValue);
+    REQUIRE(loglib_test::ToMap(line, keys).size() == 2);
+    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, newKey)) == newValue);
 
-    resultKeys = test_common::KeyNames(line, keys);
+    resultKeys = loglib_test::KeyNames(line, keys);
     REQUIRE(resultKeys.size() == 2);
     CHECK(std::ranges::find(resultKeys, newKey) != resultKeys.end());
 }
@@ -307,19 +307,19 @@ TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", 
 
     // Fast vs. slow path must round-trip the same alternative.
     const LogValue fastView = line.Value(viewKey);
-    const LogValue slowView = test_common::ValueByName(line, keys, "view-key");
+    const LogValue slowView = loglib_test::ValueByName(line, keys, "view-key");
     REQUIRE(LogValueEquivalent(fastView, slowView));
     REQUIRE(AsStringView(fastView).has_value());
     CHECK(*AsStringView(fastView) == "view-bytes");
 
     const LogValue fastOwned = line.Value(ownedKey);
-    const LogValue slowOwned = test_common::ValueByName(line, keys, "owned-key");
+    const LogValue slowOwned = loglib_test::ValueByName(line, keys, "owned-key");
     REQUIRE(LogValueEquivalent(fastOwned, slowOwned));
     REQUIRE(AsStringView(fastOwned).has_value());
     CHECK(*AsStringView(fastOwned) == "owned-bytes");
 
     const LogValue fastInt = line.Value(intKey);
-    const LogValue slowInt = test_common::ValueByName(line, keys, "int-key");
+    const LogValue slowInt = loglib_test::ValueByName(line, keys, "int-key");
     REQUIRE(std::holds_alternative<int64_t>(fastInt));
     REQUIRE(std::holds_alternative<int64_t>(slowInt));
     CHECK(std::get<int64_t>(fastInt) == 99);
@@ -343,7 +343,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     REQUIRE(warnId != INVALID_ENUM_VALUE_ID);
 
     const KeyId messageKey = keys.GetOrInsert("message");
-    LogLine line = test_common::MakeLine({}, keys, *source, 1);
+    LogLine line = loglib_test::MakeLine({}, keys, *source, 1);
     line.SetValue(levelKey, LogValue{std::string("placeholder")});
     *line.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
     line.SetValue(messageKey, LogValue{std::string("hello")});
@@ -359,7 +359,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     // A source that belongs to no LogData has no registry, so the same cell resolves to nothing.
     const std::unique_ptr<FileLineSource> loose = IndexedMemorySource("");
     REQUIRE(loose->EnumDictionaries() == nullptr);
-    LogLine looseLine = test_common::MakeLine({}, keys, *loose, 1);
+    LogLine looseLine = loglib_test::MakeLine({}, keys, *loose, 1);
     looseLine.SetValue(levelKey, LogValue{std::string("placeholder")});
     *looseLine.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
     CHECK(std::holds_alternative<std::monostate>(looseLine.Value(levelKey)));
@@ -375,7 +375,7 @@ TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / Owned
     const KeyId stringKey = keys.GetOrInsert("msg");
     const EnumValueId vid = data.EnumDictionaries().GetOrInsert(enumKey).Insert("info");
 
-    LogLine line = test_common::MakeLine({}, keys, *source, 1);
+    LogLine line = loglib_test::MakeLine({}, keys, *source, 1);
     line.SetValue(enumKey, LogValue{std::string("placeholder")});
     *line.FindCompactMutable(enumKey) = CompactLogValue::MakeDictRef(vid).WithKey(enumKey);
     line.SetValue(stringKey, LogValue{std::string("hello")});
@@ -451,7 +451,7 @@ TEST_CASE("Rows that borrow their fields from an arena behave like other rows", 
 
 TEST_CASE("The test support helpers give back the map a line was made from", "[log_line][test_common]")
 {
-    const test_common::Fields map{
+    const loglib_test::Fields map{
         {"text", std::string("hello")},
         {"unsigned", static_cast<uint64_t>(42)},
         {"signed", static_cast<int64_t>(-12)},
@@ -464,9 +464,9 @@ TEST_CASE("The test support helpers give back the map a line was made from", "[l
     auto source = IndexedMemorySource(testLogFileText);
 
     KeyIndex keys;
-    const LogLine line = test_common::MakeLine(map, keys, *source, 0);
+    const LogLine line = loglib_test::MakeLine(map, keys, *source, 0);
 
-    CHECK(test_common::ToMap(line, keys) == test_common::ValueMap(map.begin(), map.end()));
-    CHECK(test_common::KeyNames(line, keys).size() == map.size());
-    CHECK(std::holds_alternative<std::monostate>(test_common::ValueByName(line, keys, "missing")));
+    CHECK(loglib_test::ToMap(line, keys) == loglib_test::ValueMap(map.begin(), map.end()));
+    CHECK(loglib_test::KeyNames(line, keys).size() == map.size());
+    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "missing")));
 }

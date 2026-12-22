@@ -2,7 +2,6 @@
 #include <loglib/input/stdin_peek.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
-#include <loglib_test/common.hpp>
 
 #include <test_common/pipe.hpp>
 #include <test_common/wait.hpp>
@@ -29,8 +28,6 @@
 #include <fcntl.h>
 #include <unistd.h>
 #endif
-
-using namespace loglib_test;
 
 using loglib::IsStdinInteractive;
 using loglib::PeekStdin;

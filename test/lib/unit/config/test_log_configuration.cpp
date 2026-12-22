@@ -1,4 +1,3 @@
-#include <loglib_test/common.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -29,8 +28,6 @@
 #endif
 #include <windows.h>
 #endif
-
-using namespace loglib_test;
 
 using namespace loglib;
 
@@ -191,7 +188,7 @@ TEST_CASE("Saving a loaded configuration again gives the same bytes", "[log_conf
 
 TEST_CASE("Every configuration fixture loads, saves and loads again to equal values", "[log_configuration]")
 {
-    const std::filesystem::path directory = LOGLIB_TEST_CONFIGURATION_FIXTURES;
+    const std::filesystem::path directory = std::filesystem::path(LOGLIB_TEST_FUZZ_CORPUS_DIR) / "log_configuration";
     size_t count = 0;
     for (const auto &entry : std::filesystem::directory_iterator(directory))
     {
@@ -824,7 +821,7 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
     CHECK(elapsed < std::chrono::seconds{10});
 
     // The half-written temporary file does not stay behind.
-    CHECK_FALSE(HasTempSiblings(destination));
+    CHECK_FALSE(test_common::HasTempSiblings(destination));
 
     CloseHandle(held);
 
@@ -846,7 +843,7 @@ TEST_CASE("A format spec round-trips for every format and continuation mode", "[
         }
         specs.push_back({
             .format = loglib::LogFormat::Regex,
-            .regex = {.pattern = "^(?<a>\d+) (?<b>.*)$", .headerAnchor = "^\d+"},
+            .regex = {.pattern = R"(^(?<a>\d+) (?<b>.*)$)", .headerAnchor = R"(^\d+)"},
             .continuation = mode,
         });
     }

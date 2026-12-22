@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace test_common
+namespace loglib_test
 {
 
 /** @brief The fields of a row by key name, in any order. */
@@ -95,4 +95,4 @@ using ValueMap = std::unordered_map<std::string, loglib::LogValue>;
     return map;
 }
 
-} // namespace test_common
+} // namespace loglib_test

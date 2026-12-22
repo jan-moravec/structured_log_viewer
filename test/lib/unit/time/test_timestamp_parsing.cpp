@@ -2,6 +2,7 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/time/internal/generic_timestamp_parsing.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
+#include <loglib_test/log_value_helpers.hpp>
 
 #include <catch2/catch_all.hpp>
 #include <date/date.h>
@@ -827,4 +828,17 @@ TEST_CASE("TryParseGenericTimestamp rejects a format with a large number in it",
     // Short widths and literal digits stay valid.
     CHECK(TryParseGenericTimestamp("2024-05-01", "%4Y-%m-%d", scratch, parsed));
     CHECK(TryParseGenericTimestamp("%1 2024-05-01", "%%1 %Y-%m-%d", scratch, parsed));
+}
+
+TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only", "[timestamp_parsing]")
+{
+    TimeStamp out{};
+    const auto at = [](int year, unsigned month, unsigned day) {
+        return std::chrono::system_clock::time_point{
+            std::chrono::sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}}
+        };
+    };
+    CHECK(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2024, 6, 1)));
+    CHECK(out.time_since_epoch().count() == loglib_test::UtcMicros(2024, 2, 29, 12, 0, 0));
+    CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
 }

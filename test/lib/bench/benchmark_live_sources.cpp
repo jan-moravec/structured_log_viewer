@@ -9,8 +9,9 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include <loglib_test/common.hpp>
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/stop_token.hpp>

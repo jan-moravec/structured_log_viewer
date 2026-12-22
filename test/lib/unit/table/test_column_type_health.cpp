@@ -1,4 +1,5 @@
 #include <loglib/config/column.hpp>
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/key_index.hpp>
@@ -8,9 +9,9 @@
 #include <loglib/table/column_type_health.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <test_common/log_line_debug.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -159,11 +160,11 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys.emplace_back("value");
-    batch.lines.push_back(test_common::MakeLine({{"value", LogValue{static_cast<int64_t>(10)}}}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({{"value", LogValue{static_cast<int64_t>(20)}}}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({{"value", LogValue{static_cast<int64_t>(30)}}}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({{"value", LogValue{std::string("oops")}}}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({{"other", LogValue{static_cast<int64_t>(99)}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(10)}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(20)}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(30)}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{std::string("oops")}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"other", LogValue{static_cast<int64_t>(99)}}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.RowCount() == 5);
@@ -207,8 +208,8 @@ TEST_CASE(
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys.emplace_back("value");
-    batch.lines.push_back(test_common::MakeLine({{"value", LogValue{std::string("x")}}}, keys, *sourcePtr));
-    batch.lines.push_back(test_common::MakeLine({{"value", LogValue{static_cast<int64_t>(7)}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{std::string("x")}}}, keys, *sourcePtr));
+    batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{static_cast<int64_t>(7)}}}, keys, *sourcePtr));
     AppendFixtureBatch(table, std::move(batch));
 
     const auto health = table.ComputeColumnTypeHealth(0);

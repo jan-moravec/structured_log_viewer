@@ -1,9 +1,14 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
+#include <loglib_test/time_zones.hpp>
+#include <test_common/temp_dir.hpp>
 
-#include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -16,13 +21,9 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
-#include <loglib/parse/regex_template_catalog.hpp>
-#include <loglib/parse/regex_templates.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/internal/timestamp_parsing.hpp>
 #include <loglib/time/time_zone_context.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 
@@ -50,16 +51,6 @@ namespace
 
 constexpr std::int64_t HOUR_US = 3'600'000'000;
 
-/** @brief Microseconds since the epoch of a wall-clock time read as UTC. */
-std::int64_t Micros(int year, unsigned month, unsigned day, int hour, int minute, int second)
-{
-    const auto days =
-        std::chrono::sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}};
-    const auto total = std::chrono::duration_cast<std::chrono::microseconds>(days.time_since_epoch()) +
-                       std::chrono::hours{hour} + std::chrono::minutes{minute} + std::chrono::seconds{second};
-    return total.count();
-}
-
 Column TimeColumn(std::string key, std::string parseFormat)
 {
     Column column;
@@ -77,12 +68,9 @@ std::int64_t ParsedTimestampMicros(const std::string &content, const ParserOptio
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("explicit_time_input.json", content);
     auto source = std::make_unique<FileLineSource>(filePath);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
-    ParseFile(*sourcePtr, JsonSpec(), sink, options);
-    const LogData data = sink.TakeData();
+    const LogData data = ParseSource(JsonSpec(), std::move(source), options).data;
     REQUIRE(data.Lines().size() >= 1);
-    const LogValue value = test_common::ValueByName(data.Lines()[0], data.Keys(), "ts");
+    const LogValue value = loglib_test::ValueByName(data.Lines()[0], data.Keys(), "ts");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -101,8 +89,8 @@ TEST_CASE("Two tables in one process format the same timestamp in their own disp
         KeyIndex keys;
         std::vector<LogLine> lines;
         lines.push_back(
-            test_common::MakeLine(
-                test_common::Fields{{"ts", TimeStamp{std::chrono::microseconds{Micros(2026, 1, 15, 12, 0, 0)}}}},
+            loglib_test::MakeLine(
+                loglib_test::Fields{{"ts", TimeStamp{std::chrono::microseconds{UtcMicros(2026, 1, 15, 12, 0, 0)}}}},
                 keys,
                 *sourcePtr,
                 0
@@ -162,7 +150,7 @@ TEST_CASE("A parse reads timestamps without an offset in the zone it is given", 
     // 2026-03-29 02:30 does not exist in Europe/Berlin: the clocks jump from 02:00 to 03:00.
     const std::string content = R"({"ts":"2026-03-29 02:30:00"})"
                                 "\n";
-    const std::int64_t wallClock = Micros(2026, 3, 29, 2, 30, 0);
+    const std::int64_t wallClock = UtcMicros(2026, 3, 29, 2, 30, 0);
     const TimeZoneContext berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
 
     ParserOptions berlinOptions;
@@ -190,9 +178,6 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write("explicit_time_clock_reads.json", content);
     auto source = std::make_unique<FileLineSource>(filePath);
-    FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
-
     std::atomic<int> reads = 0;
     ParserOptions options;
     options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
@@ -201,8 +186,7 @@ TEST_CASE("A file parse reads the clock once, however many lines and batches it 
         ++reads;
         return std::chrono::system_clock::time_point{std::chrono::sys_days{std::chrono::year{2026} / 1 / 15}};
     };
-    ParseFile(*sourcePtr, JsonSpec(), sink, options);
-    CHECK(sink.TakeData().Lines().size() == 2000);
+    CHECK(ParseSource(JsonSpec(), std::move(source), options).data.Lines().size() == 2000);
     CHECK(reads == 1);
 }
 
@@ -215,17 +199,14 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
         const test_common::TempDir fileDir("file");
         const std::filesystem::path filePath = fileDir.Write("explicit_time_reference.json", content);
         auto source = std::make_unique<FileLineSource>(filePath);
-        FileLineSource *sourcePtr = source.get();
-        loglib_test::BufferingSink sink(std::move(source));
         ParserOptions options;
         options.columns = {TimeColumn("ts", "%b %e %H:%M:%S")};
         options.sourceTime.clock = FixedClock(reference);
-        ParseFile(*sourcePtr, JsonSpec(), sink, options);
-        const LogData data = sink.TakeData();
+        const LogData data = ParseSource(JsonSpec(), std::move(source), options).data;
         std::vector<std::int64_t> micros;
         for (const LogLine &line : data.Lines())
         {
-            const LogValue value = test_common::ValueByName(line, data.Keys(), "ts");
+            const LogValue value = loglib_test::ValueByName(line, data.Keys(), "ts");
             const auto *stamp = std::get_if<TimeStamp>(&value);
             REQUIRE(stamp != nullptr);
             micros.push_back(stamp->time_since_epoch().count());
@@ -242,237 +223,14 @@ TEST_CASE("A reference time fixes the year of a syslog timestamp for the whole p
     // In mid-January, December belongs to the year before and January to this year.
     const auto january = parseYears(at(2026, 1, 15));
     REQUIRE(january.size() == 2);
-    CHECK(january[0] == Micros(2025, 12, 31, 23, 59, 59));
-    CHECK(january[1] == Micros(2026, 1, 1, 0, 0, 0));
+    CHECK(january[0] == UtcMicros(2025, 12, 31, 23, 59, 59));
+    CHECK(january[1] == UtcMicros(2026, 1, 1, 0, 0, 0));
 
     // The same lines in the same parse use the same reference, so a later clock does not change them.
     const auto december = parseYears(at(2026, 12, 31));
     REQUIRE(december.size() == 2);
-    CHECK(december[0] == Micros(2026, 12, 31, 23, 59, 59));
-    CHECK(december[1] == Micros(2026, 1, 1, 0, 0, 0));
-}
-
-TEST_CASE("Feb 29 in a syslog timestamp parses with a leap-year reference only", "[explicit_time_inputs]")
-{
-    TimeStamp out{};
-    const auto at = [](int year, unsigned month, unsigned day) {
-        return std::chrono::system_clock::time_point{
-            std::chrono::sys_days{std::chrono::year{year} / std::chrono::month{month} / std::chrono::day{day}}
-        };
-    };
-    CHECK(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2024, 6, 1)));
-    CHECK(out.time_since_epoch().count() == Micros(2024, 2, 29, 12, 0, 0));
-    CHECK_FALSE(TryParseSyslogRfc3164Timestamp("Feb 29 12:00:00", out, at(2025, 6, 1)));
-}
-
-TEST_CASE("A stream parse reads the read-ahead bytes before the producer's bytes", "[explicit_time_inputs]")
-{
-    InMemoryBytesProducer producer("{\"n\":3}\n");
-    StreamLineSource source(std::filesystem::path("unread.log"));
-    const std::string readAhead = "{\"n\":1}\n{\"n\":2}\n";
-
-    SECTION("A parse processes them before the producer's bytes")
-    {
-        CollectingSink sink;
-        ParseStream(producer, source, JsonSpec(), sink, ParserOptions{}, readAhead);
-        REQUIRE(sink.finishedCalls == 1);
-        REQUIRE(sink.Errors().empty());
-
-        const auto lines = sink.Lines();
-        REQUIRE(lines.size() == 3);
-        for (std::size_t i = 0; i < lines.size(); ++i)
-        {
-            const LogValue value = test_common::ValueByName(*lines[i], sink.Keys(), "n");
-            const auto *number = std::get_if<std::int64_t>(&value);
-            REQUIRE(number != nullptr);
-            CHECK(*number == static_cast<std::int64_t>(i + 1));
-        }
-    }
-
-    SECTION("DetectAndParseStream keeps the read-ahead it was given")
-    {
-        CollectingSink sink;
-        static_cast<void>(DetectAndParseStream(
-            producer,
-            source,
-            sink,
-            ParserOptions{},
-            StreamDetection{.peekTimeout = std::chrono::milliseconds{0}},
-            readAhead
-        ));
-        REQUIRE(sink.finishedCalls == 1);
-
-        const auto lines = sink.Lines();
-        REQUIRE(lines.size() == 3);
-        const LogValue first = test_common::ValueByName(*lines[0], sink.Keys(), "n");
-        const LogValue last = test_common::ValueByName(*lines[2], sink.Keys(), "n");
-        REQUIRE(std::get_if<std::int64_t>(&first) != nullptr);
-        REQUIRE(std::get_if<std::int64_t>(&last) != nullptr);
-        CHECK(*std::get_if<std::int64_t>(&first) == 1);
-        CHECK(*std::get_if<std::int64_t>(&last) == 3);
-    }
-}
-
-TEST_CASE("The logfmt continuation switch belongs to the parser", "[explicit_time_inputs]")
-{
-    const std::string payload = "level=info msg=\"first record\"\n"
-                                "\ttab-indented continuation\n";
-
-    const auto rowCount = [&payload](const loglib::FormatSpec &format) {
-        InMemoryBytesProducer producer(payload);
-        StreamLineSource source(std::filesystem::path("logfmt.log"));
-        CollectingSink sink;
-        ParseStream(producer, source, format, sink, ParserOptions{});
-        REQUIRE(sink.finishedCalls == 1);
-        return sink.Lines().size();
-    };
-
-    CHECK(rowCount(LogfmtSpec()) == 1);
-    CHECK(rowCount(LogfmtSpec(true)) == 1);
-    CHECK(rowCount(LogfmtSpec(false)) == 2);
-    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = ContinuationMode::Indented}) == 1);
-    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 2);
-
-    // The detection callback may change the detected format, and the parse uses what it leaves.
-    InMemoryBytesProducer producer(payload);
-    StreamLineSource source(std::filesystem::path("logfmt.log"));
-    CollectingSink sink;
-    const FormatSpec detected = DetectAndParseStream(
-        producer,
-        source,
-        sink,
-        ParserOptions{},
-        StreamDetection{
-            .peekTimeout = std::chrono::milliseconds{0},
-            .onDetected = [](FormatSpec &spec) {
-                CHECK(spec.continuation == ContinuationMode::Indented);
-                spec.continuation = ContinuationMode::None;
-            },
-        }
-    );
-    CHECK(detected.format == loglib::LogFormat::Logfmt);
-    CHECK(detected.continuation == ContinuationMode::None);
-    CHECK(sink.Lines().size() == 2);
-}
-
-TEST_CASE("A saved regex source restores its multi-line parse without the template", "[explicit_time_inputs]")
-{
-    // The pattern is deliberately not in any template registry.
-    const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
-    const std::string payload = "error boom\n"
-                                "\tat Foo.bar\n"
-                                "\tat Baz.qux\n"
-                                "info recovered\n";
-
-    SourceDescriptor saved;
-    saved.kind = SourceDescriptor::Kind::NetworkStream;
-    saved.format.format = loglib::LogFormat::Regex;
-    saved.locators = {{.path = "tcp://example", .key = "tcp://example"}};
-    saved.format.regex.pattern = pattern;
-    saved.format.continuation = ContinuationMode::Indented;
-
-    LogConfiguration configuration;
-    configuration.source = saved;
-    const test_common::TempDir configFileDir("configfile");
-    const std::filesystem::path configFilePath = configFileDir.Write("explicit_time_source.json", "");
-    SaveConfiguration(configuration, configFilePath, SaveScope::Full);
-
-    const LogConfiguration loaded = LoadConfiguration(configFilePath);
-    REQUIRE(loaded.source.has_value());
-    const SourceDescriptor &restored = *loaded.source;
-    CHECK(restored.format.continuation == ContinuationMode::Indented);
-    CHECK(restored.format.regex.headerAnchor.empty());
-    CHECK(RegexTemplateCatalog::Builtin().FindByPattern(restored.format.regex.pattern) == nullptr);
-
-    const loglib::FormatSpec format = RegexSpec(restored.format.regex, restored.format.continuation);
-    InMemoryBytesProducer producer(payload);
-    StreamLineSource source(std::filesystem::path("regex.log"));
-    CollectingSink sink;
-    ParseStream(producer, source, format, sink, ParserOptions{});
-    REQUIRE(sink.finishedCalls == 1);
-    CHECK(sink.Errors().empty());
-    CHECK(sink.Lines().size() == 2);
-}
-
-TEST_CASE("Detection of a multi-line template reports its continuation settings", "[explicit_time_inputs]")
-{
-    const std::string sample = "2024-04-28 04:02:03,123 ERROR [main] boom\n"
-                               "Traceback (most recent call last):\n"
-                               "  File \"a.py\", line 7\n"
-                               "2024-04-28 04:02:04,001 INFO [main] recovered\n"
-                               "2024-04-28 04:02:05,001 INFO [main] again\n";
-    const auto detected = DetectFormat(sample);
-    if (!detected.has_value() || detected->format != loglib::LogFormat::Regex)
-    {
-        SKIP("No shipped template matches this sample.");
-    }
-    const RegexTemplate *tmpl = RegexTemplateCatalog::Builtin().FindByPattern(detected->regex.pattern);
-    REQUIRE(tmpl != nullptr);
-    CHECK(detected->continuation == tmpl->continuation);
-    CHECK(detected->regex.headerAnchor == tmpl->regex.headerAnchor);
-}
-
-TEST_CASE("A print format that no value accepts is replaced on load and never throws", "[explicit_time_inputs]")
-{
-    ColumnLayout manager;
-    manager.SetColumns(
-        loglib::ParseConfiguration(R"({"version":1,"columns":[
-        {"header":"latency","keys":["latency"],"printFormat":"{:q}","type":"any","parseFormats":[],"visible":true},
-        {"header":"ok","keys":["ok"],"printFormat":"{:.1f}","type":"any","parseFormats":[],"visible":true}
-    ]})")
-            .columns
-    );
-
-    const auto &columns = manager.Columns();
-    REQUIRE(columns.size() == 2);
-    CHECK(columns[0].printFormat == "{}");
-    CHECK(columns[1].printFormat == "{:.1f}");
-
-    const std::vector<std::string> warnings = manager.TakeWarnings();
-    REQUIRE(warnings.size() == 1);
-    CHECK(warnings[0].contains("latency"));
-    CHECK(warnings[0].contains("{:q}"));
-    CHECK(manager.TakeWarnings().empty());
-
-    SECTION("A format set on a column later is checked too")
-    {
-        manager.SetColumnPrintFormat(1, "{:q}");
-        CHECK(manager.Columns()[1].printFormat == "{}");
-        CHECK(manager.TakeWarnings().size() == 1);
-    }
-
-    SECTION("A format that only some value types accept falls back to plain text for the others")
-    {
-        manager.SetColumnPrintFormat(1, "{:d}");
-        REQUIRE(manager.TakeWarnings().empty());
-        const std::string fileText = "{}\n";
-        auto source = IndexedMemorySource(fileText);
-        FileLineSource *sourcePtr = source.get();
-        KeyIndex keys;
-        std::vector<LogLine> lines;
-        lines.push_back(test_common::MakeLine(test_common::Fields{{"ok", 1.5}}, keys, *sourcePtr, 0));
-        LogData data(std::move(source), std::move(lines), std::move(keys));
-        const loglib::LogTable table = loglib_test::TableFromData(std::move(data), std::move(manager));
-        REQUIRE(table.Layout().Columns()[1].printFormat == "{:d}");
-        // The "ok" column is the second one, but the table finds cells by key, so ask for its index.
-        CHECK_NOTHROW(table.FormattedValueAt(0, 1));
-        CHECK(table.FormattedValueAt(0, 1) == "1.5");
-    }
-}
-
-TEST_CASE("Time print formats are kept as written", "[explicit_time_inputs]")
-{
-    const char *const json = R"({"version":1,"columns":[
-        {"header":"when","keys":["when"],"printFormat":"{:q}","type":"time","parseFormats":[],"visible":true},
-        {"header":"blank","keys":["blank"],"printFormat":"","type":"time","parseFormats":[],"visible":true}
-    ]})";
-
-    ColumnLayout manager(loglib::ParseConfiguration(json).columns);
-
-    REQUIRE(manager.Columns().size() == 2);
-    CHECK(manager.Columns()[0].printFormat == "{:q}");
-    CHECK(manager.Columns()[1].printFormat == "%F %H:%M:%S");
-    CHECK(manager.TakeWarnings().empty());
+    CHECK(december[0] == UtcMicros(2026, 12, 31, 23, 59, 59));
+    CHECK(december[1] == UtcMicros(2026, 1, 1, 0, 0, 0));
 }
 
 namespace
@@ -551,7 +309,7 @@ struct TableFeedingSink final : ParseSink
 
 std::int64_t TimestampMicros(const LogData &data, std::size_t row)
 {
-    const LogValue value = test_common::ValueByName(data.Lines()[row], data.Keys(), "logged");
+    const LogValue value = loglib_test::ValueByName(data.Lines()[row], data.Keys(), "logged");
     const auto *stamp = std::get_if<TimeStamp>(&value);
     REQUIRE(stamp != nullptr);
     return stamp->time_since_epoch().count();
@@ -590,13 +348,13 @@ TEST_CASE(
     const auto lines = sink.Lines();
     REQUIRE(lines.size() == 2 * CLOCK_TEST_LINES_PER_BATCH);
     const auto micros = [&](std::size_t row) {
-        const LogValue value = test_common::ValueByName(*lines[row], sink.Keys(), "logged");
+        const LogValue value = loglib_test::ValueByName(*lines[row], sink.Keys(), "logged");
         const auto *stamp = std::get_if<TimeStamp>(&value);
         REQUIRE(stamp != nullptr);
         return stamp->time_since_epoch().count();
     };
-    CHECK(micros(0) == Micros(2025, 12, 31, 23, 59, 58));
-    CHECK(micros(CLOCK_TEST_LINES_PER_BATCH) == Micros(2026, 1, 1, 0, 0, 1));
+    CHECK(micros(0) == UtcMicros(2025, 12, 31, 23, 59, 58));
+    CHECK(micros(CLOCK_TEST_LINES_PER_BATCH) == UtcMicros(2026, 1, 1, 0, 0, 1));
 }
 
 TEST_CASE(
@@ -625,8 +383,8 @@ TEST_CASE(
 
     REQUIRE(sink.batches >= 2);
     REQUIRE(table.RowCount() == 2 * CLOCK_TEST_LINES_PER_BATCH);
-    CHECK(TimestampMicros(table.Data(), 0) == Micros(2025, 12, 31, 23, 59, 58));
-    CHECK(TimestampMicros(table.Data(), CLOCK_TEST_LINES_PER_BATCH) == Micros(2026, 1, 1, 0, 0, 1));
+    CHECK(TimestampMicros(table.Data(), 0) == UtcMicros(2025, 12, 31, 23, 59, 58));
+    CHECK(TimestampMicros(table.Data(), CLOCK_TEST_LINES_PER_BATCH) == UtcMicros(2026, 1, 1, 0, 0, 1));
 }
 
 TEST_CASE("A table reads the clock per batch for a stream and once for a file", "[explicit_time_inputs]")

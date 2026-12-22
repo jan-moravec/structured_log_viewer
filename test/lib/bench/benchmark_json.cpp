@@ -5,9 +5,14 @@
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
-#include <loglib_test/common.hpp>
 #include <loglib_test/fixture_params.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/row_memory.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/time_zones.hpp>
+#include <test_common/log_format.hpp>
+#include <test_common/log_record.hpp>
 
 #include <loglib/core/compact_log_value.hpp>
 #include <loglib/core/enum_dictionary.hpp>
@@ -22,7 +27,6 @@
 #include <loglib/table/log_table.hpp>
 
 #include <test_common/log_generator.hpp>
-#include <test_common/log_line_debug.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -320,7 +324,7 @@ void RegisterLookupBenchmarks()
             std::size_t found = 0;
             for (const std::string &key : LOOKUP_KEYS)
             {
-                found += !std::holds_alternative<std::monostate>(test_common::ValueByName(line, data.Keys(), key));
+                found += !std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, data.Keys(), key));
             }
             return found;
         });

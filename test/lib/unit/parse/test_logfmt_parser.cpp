@@ -1,6 +1,10 @@
-#include <loglib_test/common.hpp>
+#include <loglib_test/format_specs.hpp>
+#include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
+#include <loglib_test/producers.hpp>
 #include <loglib_test/sinks.hpp>
+#include <loglib_test/sources.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/file_line_source.hpp>
@@ -14,7 +18,6 @@
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
-#include <test_common/log_line_debug.hpp>
 #include <test_common/log_record.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -36,7 +39,7 @@
 using namespace loglib;
 using namespace loglib_test;
 
-// logfmt fixtures are raw bytes; wrap them in MemorySource from common.hpp. Record-driven fixtures go through
+// logfmt fixtures are raw bytes; wrap them in MemorySource from sources.hpp. Record-driven fixtures go through
 // SerializeRecords.
 
 TEST_CASE("Logfmt format: validate non-existent file", "[logfmt_parser]")
@@ -86,7 +89,7 @@ TEST_CASE("Logfmt format: parse single bare key/value pair", "[logfmt_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
         std::string_view{"value"}
     );
 }
@@ -100,7 +103,7 @@ TEST_CASE("Logfmt format: parse typed bare values", "[logfmt_parser]")
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::get<int64_t>(values.at("i")) == -12);
     CHECK(std::get<uint64_t>(values.at("u")) == 10000000000000000000ULL);
     CHECK(std::get<double>(values.at("d")) == Catch::Approx(3.14));
@@ -118,7 +121,7 @@ TEST_CASE("Logfmt format: quoted values stay strings", "[logfmt_parser]")
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(loglib::AsStringView(values.at("pid")) == std::string_view{"42"});
     CHECK(loglib::AsStringView(values.at("msg")) == std::string_view{"hello world"});
 }
@@ -132,7 +135,7 @@ TEST_CASE("Logfmt format: quoted value with C-style escapes", "[logfmt_parser]")
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     const std::string expected = "a \"quoted\" word\nnew line\ttab\\back";
     CHECK(loglib::AsStringView(values.at("msg")) == std::string_view{expected});
 }
@@ -154,7 +157,7 @@ TEST_CASE("Logfmt format: bare key with no '=' is treated as null", "[logfmt_par
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(std::holds_alternative<std::monostate>(values.at("flag")));
     CHECK(loglib::AsStringView(values.at("level")) == std::string_view{"info"});
 }
@@ -167,7 +170,7 @@ TEST_CASE("Logfmt format: repeated keys: last write wins", "[logfmt_parser]")
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
         std::string_view{"third"}
     );
 }
@@ -188,16 +191,16 @@ TEST_CASE("Logfmt format: multiple lines parse independently", "[logfmt_parser]"
     REQUIRE(result.data.Lines().size() == 3);
 
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level")) ==
         std::string_view{"info"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "msg")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "msg")) ==
         std::string_view{"second line"}
     );
-    CHECK(std::get<uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "code")) == 42u);
+    CHECK(std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "code")) == 42u);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[2], result.data.Keys(), "level")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[2], result.data.Keys(), "level")) ==
         std::string_view{"error"}
     );
 }
@@ -210,7 +213,7 @@ TEST_CASE("Logfmt format: blank lines are skipped", "[logfmt_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "key")) ==
         std::string_view{"value"}
     );
 }
@@ -222,8 +225,8 @@ TEST_CASE("Logfmt format: last line lacks trailing newline", "[logfmt_parser]")
     auto result = loglib_test::ParseSource(format, MemorySource("a=1\nb=2"));
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
-    CHECK(std::get<uint64_t>(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "a")) == 1u);
-    CHECK(std::get<uint64_t>(test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 2u);
+    CHECK(std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "a")) == 1u);
+    CHECK(std::get<uint64_t>(loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "b")) == 2u);
 }
 
 TEST_CASE("Logfmt format: plain text is parsed permissively as null-valued bare keys", "[logfmt_parser]")
@@ -238,12 +241,12 @@ TEST_CASE("Logfmt format: plain text is parsed permissively as null-valued bare 
     REQUIRE(result.data.Lines().size() == 3);
     CHECK(
         std::holds_alternative<std::monostate>(
-            test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "plain")
+            loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "plain")
         )
     );
     CHECK(
         std::holds_alternative<std::monostate>(
-            test_common::ValueByName(result.data.Lines()[1], result.data.Keys(), "text")
+            loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "text")
         )
     );
 }
@@ -271,14 +274,14 @@ TEST_CASE("Logfmt format: parses bare and quoted values", "[logfmt_parser]")
 
     const auto &line = result.data.Lines()[0];
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(line, result.data.Keys(), "level")) == std::string_view{"info"}
+        loglib::AsStringView(loglib_test::ValueByName(line, result.data.Keys(), "level")) == std::string_view{"info"}
     );
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(line, result.data.Keys(), "msg")) ==
+        loglib::AsStringView(loglib_test::ValueByName(line, result.data.Keys(), "msg")) ==
         std::string_view{"hello world"}
     );
-    CHECK(std::get<uint64_t>(test_common::ValueByName(line, result.data.Keys(), "code")) == 42);
-    CHECK(std::get<double>(test_common::ValueByName(line, result.data.Keys(), "ratio")) == 3.14);
+    CHECK(std::get<uint64_t>(loglib_test::ValueByName(line, result.data.Keys(), "code")) == 42);
+    CHECK(std::get<double>(loglib_test::ValueByName(line, result.data.Keys(), "ratio")) == 3.14);
 }
 
 TEST_CASE("Logfmt format: parse a file on disk", "[logfmt_parser]")
@@ -289,7 +292,7 @@ TEST_CASE("Logfmt format: parse a file on disk", "[logfmt_parser]")
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
     CHECK(
-        loglib::AsStringView(test_common::ValueByName(result.data.Lines()[0], result.data.Keys(), "msg")) ==
+        loglib::AsStringView(loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "msg")) ==
         std::string_view{"hello"}
     );
 }
@@ -331,7 +334,7 @@ TEST_CASE(
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 1);
 
-    const auto values = test_common::ToMap(result.data.Lines()[0], result.data.Keys());
+    const auto values = loglib_test::ToMap(result.data.Lines()[0], result.data.Keys());
     CHECK(AsStringView(values.at("bare")) == std::string_view{"info"});
     CHECK(AsStringView(values.at("spaced")) == std::string_view{"hello world"});
     CHECK(AsStringView(values.at("dquote")) == std::string_view{"a\"b"});
@@ -384,7 +387,7 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
     for (std::size_t i = 0; i < LINE_COUNT; ++i)
     {
         INFO("row " << i);
-        const auto values = test_common::ToMap(result.data.Lines()[i], result.data.Keys());
+        const auto values = loglib_test::ToMap(result.data.Lines()[i], result.data.Keys());
         const auto &record = fixtureRecords[i];
         REQUIRE(record.is_object());
 
@@ -399,11 +402,6 @@ TEST_CASE("test_common::Logfmt() round-trips the generator's record shape end-to
         CHECK(std::get<std::uint64_t>(values.at("thread_id")) == expectedThreadId);
     }
 }
-
-namespace
-{
-
-} // namespace
 
 TEST_CASE(
     "Logfmt stream: indented lines fold into the prior record's last field", "[logfmt_parser][stream_line_source]"
@@ -660,12 +658,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, LogfmtSpec(), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(LogfmtSpec(), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -717,12 +711,8 @@ TEST_CASE(
 
     auto source = MemorySource(fileText);
     FileLineSource *sourcePtr = source.get();
-    loglib_test::BufferingSink sink(std::move(source));
 
-    ParseFile(*sourcePtr, LogfmtSpec(), sink, options);
-
-    auto data = sink.TakeData();
-    const auto errors = sink.TakeErrors();
+    auto [data, errors] = ParseSource(LogfmtSpec(), std::move(source), options);
     for (const auto &e : errors)
     {
         UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
@@ -765,11 +755,8 @@ TEST_CASE(
     ParserOptions options;
 
     auto fileSource = MemorySource(fileText);
-    FileLineSource *sourcePtr = fileSource.get();
-    loglib_test::BufferingSink sink(std::move(fileSource));
-    ParseFile(*sourcePtr, format, sink, options);
 
-    auto data = sink.TakeData();
+    auto data = ParseSource(format, std::move(fileSource), options).data;
     REQUIRE(data.Lines().size() == 2);
 
     const KeyId kTab = data.Keys().Find("tab-indented");
@@ -777,16 +764,6 @@ TEST_CASE(
     CHECK(kTab != INVALID_KEY_ID);
     CHECK(kContinuation != INVALID_KEY_ID);
 }
-
-namespace
-{
-
-ParseResult ParseText(const loglib::FormatSpec &format, std::string_view text)
-{
-    return ParseSource(format, MemorySource(std::string(text), "input.log"));
-}
-
-} // namespace
 
 TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_parser][scalars][regression]")
 {
@@ -796,7 +773,7 @@ TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_p
     REQUIRE(result.data.Lines().size() == 1);
     const LogLine &line = result.data.Lines()[0];
     const auto text = [&line, &result](const char *key) {
-        const LogValue value = test_common::ValueByName(line, result.data.Keys(), key);
+        const LogValue value = loglib_test::ValueByName(line, result.data.Keys(), key);
         return std::string(AsStringView(value).value_or("<not a string>"));
     };
     CHECK(text("zip") == "007");
@@ -804,9 +781,9 @@ TEST_CASE("Bare scalars that a number cannot represent stay strings", "[logfmt_p
     CHECK(text("neg") == "-007");
     CHECK(text("small") == "-99999999999999999999");
     CHECK(text("plus") == "+5");
-    CHECK(std::holds_alternative<uint64_t>(test_common::ValueByName(line, result.data.Keys(), "n")));
-    CHECK(std::holds_alternative<double>(test_common::ValueByName(line, result.data.Keys(), "f")));
-    CHECK(std::holds_alternative<uint64_t>(test_common::ValueByName(line, result.data.Keys(), "z")));
+    CHECK(std::holds_alternative<uint64_t>(loglib_test::ValueByName(line, result.data.Keys(), "n")));
+    CHECK(std::holds_alternative<double>(loglib_test::ValueByName(line, result.data.Keys(), "f")));
+    CHECK(std::holds_alternative<uint64_t>(loglib_test::ValueByName(line, result.data.Keys(), "z")));
 }
 
 TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom][regression]")
@@ -821,4 +798,46 @@ TEST_CASE("Logfmt strips a leading BOM", "[logfmt_parser][bom][regression]")
     ParseStream(producer, source, LogfmtSpec(), sink, ParserOptions{});
     CHECK(sink.RowCount() == 2);
     CHECK(sink.keys.Find("\xEF\xBB\xBFts") == INVALID_KEY_ID);
+}
+
+TEST_CASE("The logfmt continuation switch belongs to the parser", "[logfmt_parser]")
+{
+    const std::string payload = "level=info msg=\"first record\"\n"
+                                "\ttab-indented continuation\n";
+
+    const auto rowCount = [&payload](const loglib::FormatSpec &format) {
+        InMemoryBytesProducer producer(payload);
+        StreamLineSource source(std::filesystem::path("logfmt.log"));
+        CollectingSink sink;
+        ParseStream(producer, source, format, sink, ParserOptions{});
+        REQUIRE(sink.finishedCalls == 1);
+        return sink.Lines().size();
+    };
+
+    CHECK(rowCount(LogfmtSpec()) == 1);
+    CHECK(rowCount(LogfmtSpec(true)) == 1);
+    CHECK(rowCount(LogfmtSpec(false)) == 2);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt, .continuation = ContinuationMode::Indented}) == 1);
+    CHECK(rowCount(FormatSpec{.format = loglib::LogFormat::Logfmt}) == 2);
+
+    // The detection callback may change the detected format, and the parse uses what it leaves.
+    InMemoryBytesProducer producer(payload);
+    StreamLineSource source(std::filesystem::path("logfmt.log"));
+    CollectingSink sink;
+    const FormatSpec detected = DetectAndParseStream(
+        producer,
+        source,
+        sink,
+        ParserOptions{},
+        StreamDetection{
+            .peekTimeout = std::chrono::milliseconds{0},
+            .onDetected = [](FormatSpec &spec) {
+                CHECK(spec.continuation == ContinuationMode::Indented);
+                spec.continuation = ContinuationMode::None;
+            },
+        }
+    );
+    CHECK(detected.format == loglib::LogFormat::Logfmt);
+    CHECK(detected.continuation == ContinuationMode::None);
+    CHECK(sink.Lines().size() == 2);
 }

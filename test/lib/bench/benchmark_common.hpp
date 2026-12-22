@@ -21,8 +21,8 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/table/log_table.hpp>
-#include <loglib_test/common.hpp>
 #include <loglib_test/row_memory.hpp>
+#include <loglib_test/sources.hpp>
 
 #include <benchmark/benchmark.h>
 

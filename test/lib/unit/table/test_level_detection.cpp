@@ -1,6 +1,5 @@
-#include <loglib_test/common.hpp>
-#include <loglib_test/table_fixture.hpp>
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -20,7 +19,6 @@
 #include <loglib/table/internal/timestamp_backfill.hpp>
 #include <loglib/table/log_table.hpp>
 
-#include <test_common/log_line_debug.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
@@ -38,72 +36,6 @@
 
 using namespace loglib;
 using namespace loglib_test;
-
-namespace
-{
-
-// Helper that builds a LogLine bound to @p keys, inserting each (key, value) pair via
-// GetOrInsert so the test does not have to spell KeyIds explicitly.
-// Helper that snapshots a column → KeyId range from a given KeyIndex into a RowBatch::newKeys.
-RowBatch BuildRowBatch(
-    KeyIndex &keys,
-    LineSource &source,
-    const std::vector<std::vector<std::pair<std::string, LogValue>>> &lines,
-    size_t prevKeyCount,
-    size_t firstLineNumber
-)
-{
-    RowBatch batch;
-    batch.firstLineNumber = firstLineNumber;
-    batch.lines.reserve(lines.size());
-    for (const auto &fields : lines)
-    {
-        batch.lines.push_back(test_common::MakeLine(fields, keys, source));
-    }
-    const size_t currentKeyCount = keys.Size();
-    if (currentKeyCount > prevKeyCount)
-    {
-        batch.newKeys.reserve(currentKeyCount - prevKeyCount);
-        for (size_t i = prevKeyCount; i < currentKeyCount; ++i)
-        {
-            batch.newKeys.emplace_back(keys.KeyOf(static_cast<KeyId>(i)));
-        }
-    }
-    return batch;
-}
-
-} // namespace
-
-namespace
-{
-
-/// Append `enoughRows` rows alternating between `values` so the per-column
-/// tracker crosses the promotion threshold.
-RowBatch BuildEnumBatch(
-    KeyIndex &keys,
-    LineSource &source,
-    const std::string &columnKey,
-    const std::vector<std::string> &values,
-    size_t firstLineNumber,
-    size_t rowCount,
-    bool announceNewKey
-)
-{
-    std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
-    rows.reserve(rowCount);
-    for (size_t i = 0; i < rowCount; ++i)
-    {
-        rows.push_back({{columnKey, std::string(values[i % values.size()])}});
-    }
-    RowBatch batch = BuildRowBatch(keys, source, rows, announceNewKey ? 0 : keys.Size(), firstLineNumber);
-    if (!announceNewKey)
-    {
-        batch.newKeys.clear();
-    }
-    return batch;
-}
-
-} // namespace
 
 TEST_CASE(
     "LogTable -- auto-detected `level` column with canonical values promotes to Type::Level",

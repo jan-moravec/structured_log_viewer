@@ -1,4 +1,5 @@
-#include <loglib_test/table_from_data.hpp>
+#include <loglib_test/log_line_debug.hpp>
+#include <loglib_test/tables.hpp>
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -9,8 +10,6 @@
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/table/log_table.hpp>
-
-#include <test_common/log_line_debug.hpp>
 
 #include <catch2/catch_all.hpp>
 #include <fmt/format.h>
@@ -46,7 +45,7 @@ LogTable TableOfValues(const std::vector<LogValue> &values, const std::string &p
     lines.reserve(values.size());
     for (std::size_t i = 0; i < values.size(); ++i)
     {
-        lines.push_back(test_common::MakeLine(test_common::Fields{{"v", values[i]}}, keys, *source, i + 1));
+        lines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"v", values[i]}}, keys, *source, i + 1));
     }
     LogData data(std::move(stream), std::move(lines), std::move(keys));
 

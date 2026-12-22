@@ -1,9 +1,9 @@
 /**
- * @brief Sinks that tests hand to a parse to see what it delivered.
+ * @brief Sinks that tests hand to a parse or an export to see what it delivered.
  *
  * CollectingSink keeps every batch for checks after the parse returns. CountingSink only counts, with atomics, so a
  * test may read it while a live parse is still running on another thread. A test that wants the rows in a table uses
- * the library's TableSink instead.
+ * the library's TableSink instead. StringExportSink keeps the bytes of an export in memory.
  *
  * This is a test helper. It is not part of the library.
  */
@@ -13,10 +13,13 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/core/row_batch.hpp>
+#include <loglib/output/exports/export_sink.hpp>
 #include <loglib/parse/parse_sink.hpp>
 
 #include <atomic>
 #include <cstddef>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace loglib_test
@@ -44,6 +47,9 @@ public:
 
     /** @brief The number of rows in all batches. */
     [[nodiscard]] std::size_t RowCount() const;
+
+    /** @brief The last line number the last batch reports, or 0 without a batch. */
+    [[nodiscard]] std::size_t LastLineNumber() const;
 
     /** @brief The key index the parse interned its keys in. */
     loglib::KeyIndex keys;
@@ -86,6 +92,37 @@ public:
 
 private:
     loglib::KeyIndex mKeys;
+};
+
+/** @brief Keeps everything an export writes, and whether the export finished. */
+class StringExportSink final : public loglib::ExportSink
+{
+public:
+    void Write(std::string_view bytes) override
+    {
+        mBytes.append(bytes);
+    }
+
+    void Finish() override
+    {
+        mFinished = true;
+    }
+
+    /** @brief The bytes written so far. */
+    [[nodiscard]] const std::string &Bytes() const noexcept
+    {
+        return mBytes;
+    }
+
+    /** @brief True once Finish was called. */
+    [[nodiscard]] bool Finished() const noexcept
+    {
+        return mFinished;
+    }
+
+private:
+    std::string mBytes;
+    bool mFinished = false;
 };
 
 } // namespace loglib_test

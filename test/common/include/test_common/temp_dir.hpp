@@ -1,14 +1,15 @@
 /**
- * @brief A scratch directory that a test owns, and a helper to read a file back.
+ * @brief A scratch directory that a test owns, and helpers to write a file and read it back.
  *
  * Many tests need a real file on disk. TempDir makes a directory with a unique name under the system temp folder,
- * so tests that run in parallel do not collide, and removes it when the test ends. ReadFile reads a file back for
- * a comparison. Both are header-only, so every test target gets the same behavior.
+ * so tests that run in parallel do not collide, and removes it when the test ends. ReadFile, WriteFile and AppendFile
+ * work on a whole file in binary mode. All are header-only, so every test target gets the same behavior.
  *
  * This is a test helper. It is not part of the library.
  */
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -17,9 +18,54 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace test_common
 {
+
+/** @brief Reads a whole file in binary mode. Throws std::runtime_error when it cannot be opened. */
+[[nodiscard]] inline std::string ReadFile(const std::filesystem::path &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open())
+    {
+        throw std::runtime_error("ReadFile: could not open " + path.string());
+    }
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+namespace detail
+{
+
+/** @brief Writes bytes to a file that is opened in the given mode, and throws when that fails. */
+inline void WriteBytes(const std::filesystem::path &path, std::string_view contents, std::ios::openmode mode)
+{
+    std::ofstream out(path, std::ios::binary | mode);
+    if (!out.is_open())
+    {
+        throw std::runtime_error("could not open for writing: " + path.string());
+    }
+    out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    out.close();
+    if (!out.good())
+    {
+        throw std::runtime_error("could not write to " + path.string());
+    }
+}
+
+} // namespace detail
+
+/** @brief Writes a whole file in binary mode, replacing what was there. Throws std::runtime_error on failure. */
+inline void WriteFile(const std::filesystem::path &path, std::string_view contents)
+{
+    detail::WriteBytes(path, contents, std::ios::trunc);
+}
+
+/** @brief Adds bytes to the end of a file in binary mode. Throws std::runtime_error on failure. */
+inline void AppendFile(const std::filesystem::path &path, std::string_view contents)
+{
+    detail::WriteBytes(path, contents, std::ios::app);
+}
 
 /**
  * @brief A scratch directory under the system temp directory, removed when the object goes away.
@@ -73,16 +119,7 @@ public:
     [[nodiscard]] std::filesystem::path Write(const std::string &name, std::string_view contents) const
     {
         const auto path = mPath / name;
-        std::ofstream out(path, std::ios::binary);
-        if (!out.is_open())
-        {
-            throw std::runtime_error("TempDir::Write: could not open " + path.string());
-        }
-        out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-        if (!out.good())
-        {
-            throw std::runtime_error("TempDir::Write: write failed for " + path.string());
-        }
+        WriteFile(path, contents);
         return path;
     }
 
@@ -90,15 +127,24 @@ private:
     std::filesystem::path mPath;
 };
 
-/** @brief Reads a whole file in binary mode. Throws std::runtime_error when it cannot be opened. */
-[[nodiscard]] inline std::string ReadFile(const std::filesystem::path &path)
+/**
+ * @brief Returns whether a temporary sibling of path exists: a file in its folder that starts with its name and ends in
+ * .tmp.
+ */
+inline bool HasTempSiblings(const std::filesystem::path &path)
 {
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open())
+    const std::filesystem::path parent = path.parent_path();
+    std::error_code error;
+    if (!std::filesystem::exists(parent, error))
     {
-        throw std::runtime_error("ReadFile: could not open " + path.string());
+        return false;
     }
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::string basename = path.filename().string();
+    const std::filesystem::directory_iterator iter(parent, error);
+    return std::ranges::any_of(iter, [&basename](const std::filesystem::directory_entry &entry) {
+        const std::string name = entry.path().filename().string();
+        return name != basename && name.starts_with(basename) && name.ends_with(".tmp");
+    });
 }
 
 } // namespace test_common

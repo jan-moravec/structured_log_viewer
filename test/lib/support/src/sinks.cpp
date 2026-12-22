@@ -63,6 +63,11 @@ std::size_t CollectingSink::RowCount() const
     return rows;
 }
 
+std::size_t CollectingSink::LastLineNumber() const
+{
+    return batches.empty() ? 0 : batches.back().lastLineNumber;
+}
+
 loglib::KeyIndex &CountingSink::Keys()
 {
     return mKeys;
