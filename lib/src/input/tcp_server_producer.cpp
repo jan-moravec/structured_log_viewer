@@ -390,8 +390,8 @@ asio::ssl::context BuildSslContext(const TcpServerProducer::TlsOptions &tls)
         }
         ctx.set_verify_mode(verifyMode);
 
-        // OpenSSL refuses to resume a session of a server that asks for client certificates unless the context has a
-        // session id.
+        // A server that asks for client certificates needs a session ID context. Without one OpenSSL fails the
+        // handshake of every client that resumes a session.
         constexpr std::string_view SESSION_ID_CONTEXT = "loglib-tcp-server";
         if (SSL_CTX_set_session_id_context(
                 ctx.native_handle(),

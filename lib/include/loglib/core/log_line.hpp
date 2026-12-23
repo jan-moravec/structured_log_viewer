@@ -120,7 +120,10 @@ public:
     /** @brief Like FindCompact, but the caller may overwrite the cell in place. */
     [[nodiscard]] CompactLogValue *FindCompactMutable(KeyId id) noexcept;
 
-    /** @brief The bytes of a string cell, or nullopt if the field is not a string or the row has no source. */
+    /**
+     * @brief The bytes of a string cell, or nullopt if the field is missing, is not a string or points at text that the
+     * source no longer holds.
+     */
     [[nodiscard]] std::optional<std::string_view> PeekStringView(KeyId id) const noexcept;
 
     /** @brief Like the key overload, for a cell already found, which saves the search. */

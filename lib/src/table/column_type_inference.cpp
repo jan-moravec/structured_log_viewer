@@ -637,7 +637,6 @@ ColumnTypeInference::Changes ColumnTypeInference::Finish(LogData &data, ColumnLa
                         evidence.longValueCount
                     )
                 );
-                continue;
             }
         }
     }
