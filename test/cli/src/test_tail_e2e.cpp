@@ -272,7 +272,7 @@ TEST_CASE("slp tail keeps a level filter while the level column changes its type
     std::filesystem::remove(path);
     append(Row("info", "alpha") + Row("error", "bravo"));
 
-    SlpChild child(TailArgs({"--filter", "level IN [Error, http]", "--max-rows", "6", "--for", "60s", path.string()}));
+    SlpChild child(TailArgs({"--filter", "level IN [Error, http]", "--max-rows", "8", "--for", "60s", path.string()}));
     REQUIRE(child.WaitForOut("bravo", LONG_WAIT));
 
     // Two words that are no levels next to two that are make the column an enumeration.
@@ -294,15 +294,25 @@ TEST_CASE("slp tail keeps a level filter while the level column changes its type
     append(clean + Row("ERROR", "golf") + Row("info", "hotel"));
     REQUIRE(child.WaitForOut("golf", LONG_WAIT));
     append(Row("http", "india") + Row("err", "juliet"));
+    REQUIRE(child.WaitForOut("juliet", LONG_WAIT));
+
+    // The type goes away a second time. By now the level has more spellings, and all of them must still match.
+    std::string odd;
+    for (int i = 0; i < 5; ++i)
+    {
+        odd += Row("access", "odd") + Row("audit", "odd");
+    }
+    append(odd + Row("err", "kilo") + Row("ERROR", "lima"));
 
     const auto exitCode = child.Wait(LONG_WAIT);
     REQUIRE(exitCode.has_value());
     INFO(child.Err());
     CHECK(*exitCode == 0);
     const std::string out = child.Out();
-    CHECK(CountLines(out) == 6);
+    CHECK(CountLines(out) == 8);
     CHECK(Contains(out, "india"));
-    CHECK(Contains(out, "juliet"));
+    CHECK(Contains(out, "kilo"));
+    CHECK(Contains(out, "lima"));
 }
 
 TEST_CASE("slp tail reports unusable sources", "[cli][tail][e2e]")

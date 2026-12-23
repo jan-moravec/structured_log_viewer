@@ -595,7 +595,8 @@ TEST_CASE("The level names in a filter can be replaced by the raw values of the 
     level.levelMapping = {{"NOTICE", "Info"}};
     const ColumnLayout layout({MakeColumn("msg", "msg", ColumnType::Enumeration), level});
     const std::unordered_map<LogLevel, std::vector<std::string>> rawValues = {
-        {LogLevel::Info, {"info", "NOTICE"}}, {LogLevel::Error, {"error"}}
+        {LogLevel::Info, {"info", "NOTICE"}},
+        {LogLevel::Error, {"error"}},
     };
     const auto replaced = [&](const char *query) {
         auto expression = ParseQuery(query, TimeZoneContext{});

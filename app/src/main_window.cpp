@@ -9980,7 +9980,7 @@ void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(
         return;
     }
     session->SetApplyingEnumRebuild(true);
-    const auto guard = qScopeGuard([session]() { session->SetApplyingEnumRebuild(false); });
+    const auto guard = qScopeGuard([session] { session->SetApplyingEnumRebuild(false); });
 
     const LogModel &model = *session->Model();
     const auto &columns = model.Layout().Columns();

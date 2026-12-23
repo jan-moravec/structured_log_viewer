@@ -107,6 +107,7 @@
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QStandardPaths>
@@ -199,8 +200,10 @@ public:
     }
 
 private:
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     LogModel &mModel;
     loglib::StreamLineSource &mSource;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
     size_t mNextLine = 1;
 };
 
@@ -216,13 +219,18 @@ QStringList ShownLevels(const LogFilterModel &rows, int column)
 }
 
 /// Submits an enumeration filter the way `FilterEditor` does.
-bool SubmitEnumFilter(MainWindow *window, int column, const QStringList &values)
+bool SubmitEnumFilter(
+    MainWindow *window,
+    int column,
+    const QStringList &values,
+    const QString &filterId = QStringLiteral("level-stream-filter")
+)
 {
     const bool invoked = QMetaObject::invokeMethod(
         window,
         "FilterEnumSubmitted",
         Qt::DirectConnection,
-        Q_ARG(QString, QStringLiteral("level-stream-filter")),
+        Q_ARG(QString, filterId),
         Q_ARG(int, column),
         Q_ARG(QStringList, values)
     );
@@ -1856,6 +1864,29 @@ private slots:
         model->EndStreaming(false);
     }
 
+    // A filter on another column can hold a level name as plain text. It must
+    // keep that text when the level column changes its type.
+    void TestFilterOnOtherColumnKeepsItsValuesOnTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "INFO", "warn"});
+        const int msgColumn = ColumnByHeader(*model, QStringLiteral("msg"));
+        QVERIFY(msgColumn >= 0);
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
+        QVERIFY(SubmitEnumFilter(mWindow, msgColumn, {QStringLiteral("Info")}, QStringLiteral("msg-filter")));
+
+        const auto valuesOf = [this](const std::string &filterId) {
+            return std::get<loglib::EnumerationCondition>(mWindow->Filters().at(filterId).test).values;
+        };
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(valuesOf("level-stream-filter"), (std::vector<std::string>{"INFO", "info"}));
+        QCOMPARE(valuesOf("msg-filter"), std::vector<std::string>{"Info"});
+        model->EndStreaming(false);
+    }
+
     // The conditions inside an advanced expression name levels too.
     void TestAdvancedLevelFilterFollowsTypeChange()
     {
@@ -1949,7 +1980,7 @@ private slots:
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
         stream.Append({"error", "info", "warn"});
-        const auto background = [&]() { return model->index(0, 0).data(Qt::BackgroundRole); };
+        const auto background = [&] { return model->index(0, 0).data(Qt::BackgroundRole); };
         QVERIFY(background().isValid());
 
         stream.Append({"access", "audit"});
@@ -1973,7 +2004,7 @@ private slots:
         OverviewRailModel rail(mWindow->FilterModel(), model, /*anchors=*/nullptr);
         rail.SetBucketCount(1);
         const HistogramModel histogram(model, /*anchors=*/nullptr);
-        const auto rowsWithoutLevel = [&rail]() {
+        const auto rowsWithoutLevel = [&rail] {
             rail.RebuildNow();
             return rail.Buckets().front().levels.counts[static_cast<size_t>(loglib::LogLevel::Unknown)];
         };
@@ -2013,6 +2044,28 @@ private slots:
         stream.Append(std::vector<std::string>(300, "info"));
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
         QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
+        model->EndStreaming(false);
+    }
+
+    // A level column with too many values becomes plain text, which has no
+    // list of values to choose from.
+    void TestOpenFilterEditorFollowsLevelColumnToText()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        model->Table().SetEnumValueCap(4);
+        stream.Append({"info", "INFO", "warn"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        editor.Load(stream.Column(), QStringList{QStringLiteral("Info")});
+        const auto *pages = editor.findChild<QStackedWidget *>();
+        QVERIFY(pages != nullptr);
+        const int listPage = pages->currentIndex();
+
+        stream.Append({"error", "fatal"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::String);
+        QVERIFY(pages->currentIndex() != listPage);
         model->EndStreaming(false);
     }
 
@@ -2069,7 +2122,7 @@ private slots:
         mWindow->OpenLogStreamForTest(path);
         LogModel *model = mWindow->Model();
         const LogFilterModel *rows = mWindow->FilterModel();
-        const auto levelType = [&]() {
+        const auto levelType = [&] {
             const int column = ColumnByHeader(*model, QStringLiteral("level"));
             return column < 0 ? loglib::ColumnType::Any : model->Layout().Columns()[static_cast<size_t>(column)].type;
         };

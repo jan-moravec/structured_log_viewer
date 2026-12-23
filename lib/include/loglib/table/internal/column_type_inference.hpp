@@ -123,7 +123,7 @@ struct EnumColumnHealth
      * It holds counts for the values rather than for the levels, so that it stays right when a new level mapping
      * changes what the values mean.
      */
-    std::vector<size_t> valueRows = {};
+    std::vector<size_t> valueRows;
     // NOLINTEND(misc-non-private-member-variables-in-classes)
 
     [[nodiscard]] bool ShouldDemote(double tolerance, size_t minSamples) const noexcept;
