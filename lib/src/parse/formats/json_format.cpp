@@ -86,6 +86,12 @@ constexpr size_t MAX_JSON_KEY_SEGMENTS = 4;
 
 void InsertSorted(std::vector<loglib::CompactLogValue> &out, KeyId id, loglib::CompactLogValue value)
 {
+    // Lines tend to have their fields in the same order, and the first line gave the keys their ids in that order.
+    if (out.empty() || out.back().Key() < id)
+    {
+        out.push_back(value.WithKey(id));
+        return;
+    }
     if (out.size() < INSERT_SORTED_LOWER_BOUND_THRESHOLD)
     {
         auto it = out.end();
@@ -258,6 +264,35 @@ private:
     tsl::robin_set<std::string, TransparentStringHash, TransparentStringEqual> mKeys;
 };
 
+struct JsonLineState;
+
+/**
+ * The key ids of the previous line, by the position of the field. Lines of a log tend to have the same fields in the
+ * same order, so comparing the key with the one met there last time usually saves the lookup.
+ */
+class FieldOrder
+{
+public:
+    /** Starts the next line. */
+    void Rewind() noexcept
+    {
+        mPosition = 0;
+    }
+
+    /** The id of the next key of the line. A key that the decoder has not met before is added to the index. */
+    KeyId Intern(std::string_view key, JsonLineState &state);
+
+private:
+    struct Entry
+    {
+        std::string key;
+        KeyId id = INVALID_KEY_ID;
+    };
+
+    std::vector<Entry> mEntries;
+    size_t mPosition = 0;
+};
+
 /** What the parse of one line writes to and reads from. */
 struct JsonLineState
 {
@@ -273,8 +308,28 @@ struct JsonLineState
     std::string &ownedArena;
     /** The dotted path of the object being read. Empty between the fields of the line itself. */
     std::string &path;
+    FieldOrder &fieldOrder;
     // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 };
+
+KeyId FieldOrder::Intern(std::string_view key, JsonLineState &state)
+{
+    if (mPosition == mEntries.size())
+    {
+        mEntries.emplace_back();
+    }
+    Entry &entry = mEntries[mPosition];
+    ++mPosition;
+    if (entry.id != INVALID_KEY_ID && entry.key == key)
+    {
+        state.keyCache.NoteSeen(entry.id);
+        return entry.id;
+    }
+    entry.id = internal::InternKeyVia(key, state.keys, state.keyCache);
+    entry.key.assign(key);
+    EnsureCacheCapacity(state.cache, entry.id);
+    return entry.id;
+}
 
 /**
  * Stores a number under id if the fast path of the number type last seen for the key accepts it. Returns false, with
@@ -536,8 +591,7 @@ simdjson::error_code ParseObject(JsonLineState &state, simdjson::ondemand::objec
         }
         else
         {
-            const KeyId id = internal::InternKeyVia(key, state.keys, state.keyCache);
-            EnsureCacheCapacity(state.cache, id);
+            const KeyId id = state.fieldOrder.Intern(key, state);
             if (auto error = ParseValue(state, value, type, id); error)
             {
                 // Reading a malformed container has already moved the parser past its start, so only a scalar can
@@ -563,6 +617,7 @@ simdjson::error_code ParseJsonLine(JsonLineState &state, simdjson::ondemand::obj
     state.result.reserve(INITIAL_OBJECT_FIELD_CAPACITY);
     // A line that failed can leave a partial path behind.
     state.path.clear();
+    state.fieldOrder.Rewind();
     return ParseObject(state, object, 0);
 }
 
@@ -657,6 +712,7 @@ public:
                 .fileSize = ctx.stableBytes.size(),
                 .ownedArena = ctx.ownedBytes,
                 .path = mPath,
+                .fieldOrder = mFieldOrder,
             };
             const simdjson::error_code parseError = ParseJsonLine(state, objectValue);
             if (parseError)
@@ -700,6 +756,7 @@ private:
     size_t mMaxLineSize = 0;
     ParseCache mCache;
     std::string mPath;
+    FieldOrder mFieldOrder;
 };
 
 static_assert(internal::LineDecoder<JsonLineDecoder>, "JsonLineDecoder must satisfy the LineDecoder concept");

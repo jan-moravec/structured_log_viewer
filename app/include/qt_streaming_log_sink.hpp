@@ -23,7 +23,7 @@ class LogModel;
 /// schedule a single GUI-thread drain lambda per drain epoch.
 ///
 /// Back-pressure: `OnBatch` blocks the worker once `mPending` holds
-/// `kPendingCapacity` items (default 32). The block propagates back
+/// `PENDING_CAPACITY_DEFAULT` items. The block propagates back
 /// through `BatchCoalescer` -> TBB Stage C -> Stage A, so the parser
 /// runs at the GUI's pace instead of producing unboundedly. `RequestStop`
 /// pairs `mStopSource->RequestStop()` with `mPending.NotifyStop()` so a
@@ -39,10 +39,14 @@ class QtStreamingLogSink : public QObject, public loglib::ParseSink
     Q_OBJECT
 
 public:
-    /// Resident-batch ceiling between worker and GUI under steady state
-    /// streaming. With current `STATIC_BATCH_FLUSH_LINES = 1000` this
-    /// caps in-flight rows at ~32k regardless of file size.
-    static constexpr std::size_t PENDING_CAPACITY_DEFAULT = 32;
+    /**
+     * @brief The number of batches that may wait for the GUI thread.
+     *
+     * A batch of a file is about 1 MiB of text, and the parser reads several of them in a millisecond. With too little
+     * room it waits for the GUI thread most of the time. With too much, one drain appends so many rows that the window
+     * stops reacting for longer.
+     */
+    static constexpr std::size_t PENDING_CAPACITY_DEFAULT = 64;
 
     /// `pendingCapacity` is exposed for tests that want to exercise the
     /// blocking path with small caps; production callers should rely on

@@ -295,8 +295,8 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme = null
 // match the JSON counterparts line-for-line).
 StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme = nullptr);
 
-// Loads a file into a LogModel the way the GUI does for a static file, on the calling thread with the default
-// number of parser threads. Returns the model, which owns the table.
+// Loads a file into a LogModel the way the GUI does for a static file, on a worker thread and with the default number
+// of parser threads, and waits for it to finish. Returns the model, which owns the table.
 std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &format);
 
 // A fixture larger than one parse batch, so the comparison also covers keys and columns that arrive in later batches.

@@ -84,7 +84,9 @@ enum class TimeText
     for (int i = 0; i < LINE_COUNT; ++i)
     {
         const std::string text = TimeTextOf(kind, i);
-        bytes += std::format("{}=\"{}\" n={} level=info\n", timeKey, text, i);
+        // The continuation joins the last field. That is not the level, because how many odd values a column may have
+        // and still be a level column depends on the batch they arrive in, and so on timing.
+        bytes += std::format("{}=\"{}\" n={} level=info msg=hello\n", timeKey, text, i);
         if (i % 500 == 250)
         {
             bytes += "  a continuation line\n";

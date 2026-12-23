@@ -442,12 +442,15 @@ std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const
 
     auto fileSource = std::make_unique<loglib::FileLineSource>(fixturePath.toStdString());
     loglib::FileLineSource *fileSourcePtr = fileSource.get();
-    const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
+    QtStreamingLogSink *sink = model->Sink();
 
-    loglib::ParserOptions options;
-    options.stopToken = stopToken;
-    options.sourceTime.zone = TestTimeZone();
-    loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
+    // The parse needs its own thread. The sink holds a limited number of batches, and only this thread takes them out.
+    model->BeginStreaming(std::move(fileSource), [fileSourcePtr, sink, format](const loglib::StopToken &stopToken) {
+        loglib::ParserOptions options;
+        options.stopToken = stopToken;
+        options.sourceTime.zone = TestTimeZone();
+        loglib::ParseFile(*fileSourcePtr, format, *sink, options);
+    });
 
     if (finishedSpy.count() == 0)
     {

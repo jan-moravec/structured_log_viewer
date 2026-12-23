@@ -21,6 +21,7 @@
 #include "loglib/parse/internal/record_assembler.hpp"
 #include "loglib/time/internal/timestamp_promotion.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -57,6 +58,7 @@ void DecodeBatch(
 )
 {
     parsed.batchIndex = batch.batchIndex;
+    parsed.endsBatch = batch.endsBatch;
 
     const char *cursor = batch.bytesBegin;
     const char *end = batch.bytesEnd;
@@ -95,6 +97,12 @@ void DecodeBatch(
 
     // Turns decoded values into the next row of the batch and converts its time columns.
     const auto addRow = [&](const std::vector<CompactLogValue> &rowValues, size_t headerLine) {
+        if (std::ranges::any_of(rowValues, [](const CompactLogValue &value) {
+                return value.tag == CompactTag::OwnedString;
+            }))
+        {
+            parsed.rowsWithOwnedStrings.push_back(parsed.lines.size());
+        }
         LogLine logLine(rowValues, parsed.fields, source, headerLine - 1);
         parsed.lines.push_back(std::move(logLine));
         // Inline promotion: the values are still hot. OwnedString payloads still point into the batch arena, which the

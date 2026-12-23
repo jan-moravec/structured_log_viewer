@@ -11,12 +11,34 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace loglib::internal
 {
 
-ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options)
+namespace
 {
+
+/** Moves the elements of from to the end of to. When to is empty it takes the memory over instead. */
+template <class T> void MoveToEnd(std::vector<T> &to, std::vector<T> &&from)
+{
+    if (to.empty())
+    {
+        to = std::move(from);
+        return;
+    }
+    to.insert(to.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
+}
+
+} // namespace
+
+ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options, size_t fileBytes)
+{
+    // Several parts per thread keep the threads busy to the end of the file. Below the smallest size the work of
+    // handing over a part shows.
+    constexpr size_t PARTS_PER_THREAD = 4;
+    constexpr size_t MIN_PART_BYTES = size_t{128} * 1024;
+
     ResolvedPipelineSettings out;
     out.effectiveThreads = options.threads != 0
                                ? options.threads
@@ -26,6 +48,17 @@ ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options)
         out.effectiveThreads = 1;
     }
     out.ntokens = size_t{2} * static_cast<size_t>(out.effectiveThreads);
+    if (options.batchSizeBytes != 0)
+    {
+        out.batchBytes = options.batchSizeBytes;
+        out.partBytes = options.batchSizeBytes;
+    }
+    else
+    {
+        const size_t partCount = PARTS_PER_THREAD * static_cast<size_t>(out.effectiveThreads);
+        out.batchBytes = DEFAULT_PARSE_BATCH_BYTES;
+        out.partBytes = std::clamp(fileBytes / partCount, MIN_PART_BYTES, DEFAULT_PARSE_BATCH_BYTES);
+    }
     return out;
 }
 
@@ -158,9 +191,9 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
     if (!parsed.ownedStringsArena.empty())
     {
         const uint64_t delta = mSource.AppendOwnedBytes(parsed.ownedStringsArena);
-        for (LogLine &line : parsed.lines)
+        for (const size_t row : parsed.rowsWithOwnedStrings)
         {
-            line.RebaseOwnedStringOffsets(delta);
+            parsed.lines[row].RebaseOwnedStringOffsets(delta);
         }
     }
 
@@ -185,20 +218,9 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
     if (!parsed.lines.empty())
     {
         mCoalescer.Prime(parsed.lines.front().LineId() + 1);
-        pending.lines.insert(
-            pending.lines.end(),
-            std::make_move_iterator(parsed.lines.begin()),
-            std::make_move_iterator(parsed.lines.end())
-        );
     }
-    if (!parsed.localLineOffsets.empty())
-    {
-        pending.localLineOffsets.insert(
-            pending.localLineOffsets.end(),
-            std::make_move_iterator(parsed.localLineOffsets.begin()),
-            std::make_move_iterator(parsed.localLineOffsets.end())
-        );
-    }
+    MoveToEnd(pending.lines, std::move(parsed.lines));
+    MoveToEnd(pending.localLineOffsets, std::move(parsed.localLineOffsets));
     if (!parsed.completedMultiLineSpans.empty())
     {
         pending.multiLineSpans.insert(
@@ -215,7 +237,10 @@ void FileBatchDelivery::Deliver(DecodedBatch parsed)
 
     mNextLineNumber += parsed.totalLineCount;
 
-    mCoalescer.FlushIfDue(mNextLineNumber - 1);
+    if (parsed.endsBatch)
+    {
+        mCoalescer.FlushIfDue(mNextLineNumber - 1);
+    }
 }
 
 void FileBatchDelivery::FlushOpenRecord()
