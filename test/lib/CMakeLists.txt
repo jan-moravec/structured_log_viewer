@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # Helpers shared by the unit tests and the benchmarks: fixture generation, parse-only drivers and table builders.
 add_library(

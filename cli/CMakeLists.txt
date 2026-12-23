@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # `slp` links loglib only. Qt stays inside `app/`, which the root
 # skips entirely when SLV_BUILD_GUI is OFF.

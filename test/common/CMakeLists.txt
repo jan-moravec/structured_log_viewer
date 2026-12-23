@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # Shared helpers for test-tree binaries: format-agnostic `LogRecord` +
 # pluggable `LogFormat` serializers, the random/wide log generators, and the

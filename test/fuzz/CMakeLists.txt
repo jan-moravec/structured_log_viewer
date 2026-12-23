@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # Fuzz targets for the code that reads untrusted input. Each target is one file with a function in loglib::fuzz and no
 # call into libFuzzer, so the same file builds two ways:
