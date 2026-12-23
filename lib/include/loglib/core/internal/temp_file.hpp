@@ -15,6 +15,7 @@
 #include "loglib/core/internal/file_busy_retry.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <string_view>
@@ -79,6 +80,14 @@ private:
     std::filesystem::path mPath;
     std::FILE *mFile = nullptr;
     bool mReplaced = false;
+    /**
+     * @brief Set when the file will be flushed to the disk at the end. The disk then starts on each part while the next
+     * one is produced, and the flush has less to wait for.
+     */
+    bool mWriteEarly = false;
+    /** @brief The number of bytes written, and how many of them the disk was asked to start on. */
+    std::uint64_t mWritten = 0;
+    std::uint64_t mStarted = 0;
 };
 
 } // namespace loglib::internal
