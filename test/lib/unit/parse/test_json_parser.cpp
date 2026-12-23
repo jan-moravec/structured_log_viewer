@@ -56,8 +56,6 @@ constexpr uint64_t LARGE_UINT = 10000000000000000000ULL;
 
 TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[json_parser]")
 {
-    using namespace loglib;
-
     const ParserOptions defaults;
     CHECK_FALSE(defaults.stopToken.StopRequested());
     CHECK(defaults.columns.empty());
@@ -567,8 +565,6 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser]")
 {
     // The same input parsed with one thread and with all of them must give the same lines, keys and values. A string
     // and a view with the same text count as equal.
-    using namespace loglib;
-
     // About 5000 lines of about 200 bytes, which is more than one batch.
     std::vector<test_common::LogRecord> records;
     records.reserve(5'000);
@@ -625,7 +621,6 @@ TEST_CASE("Parallel parse parity vs. single-thread", "[json_parser]")
 
 TEST_CASE("WorkerKeyCache interns each key once and keeps its id stable", "[json_parser]")
 {
-    using namespace loglib;
     using namespace loglib::internal;
 
     constexpr size_t ROUNDS = 100;
@@ -660,7 +655,6 @@ TEST_CASE("Per-worker key cache survives move construction", "[json_parser]")
 {
     // The state of a worker may be moved when the table of states grows. A cache that lost its entries would still give
     // right answers, only slowly, so no parse would show it.
-    using namespace loglib;
     using namespace loglib::internal;
 
     const std::vector<std::string> names = {"alpha", "beta", "gamma"};
@@ -704,13 +698,9 @@ std::string FormatIsoTimestamp(std::chrono::system_clock::time_point tp)
 
 } // namespace
 
-TEST_CASE(
-    "Stage B promotes Type::Time column values to TimeStamp inline when configuration is supplied", "[json_parser]"
-)
+TEST_CASE("The JSON parser turns the texts of a Time column into timestamps", "[json_parser]")
 {
     // A string in a Time column comes out of the parser as a timestamp already, so no later pass is needed for it.
-    using namespace loglib;
-
     InitializeTimezoneData();
 
     constexpr size_t LINE_COUNT = 1'000;
@@ -765,12 +755,10 @@ TEST_CASE(
     CHECK(promoted == LINE_COUNT);
 }
 
-TEST_CASE("Stage B leaves unparsable timestamp values as strings and pushes no errors", "[json_parser]")
+TEST_CASE("A JSON text that is no time stays a string in a Time column and is no error", "[json_parser]")
 {
     // A value that does not parse as a time stays the string that it was and is no error, so that a later pass can try
     // again.
-    using namespace loglib;
-
     InitializeTimezoneData();
 
     const std::string testFileText = R"({"timestamp": "2024-01-01T12:00:00", "msg": "ok-1"})"
@@ -816,8 +804,6 @@ TEST_CASE("Stage B leaves unparsable timestamp values as strings and pushes no e
 TEST_CASE("Streaming pipeline preserves absolute line numbers across runs of mid-stream empty lines", "[json_parser]")
 {
     // A run of empty lines must not shift the line numbers, and each of them takes one line number and one offset.
-    using namespace loglib;
-
     constexpr size_t EMPTY_LINE_COUNT = 100;
 
     // Five lines, 100 blank ones and five lines. Line ids count from 0, so the rows are 0 to 4 and 105 to 109, and the
@@ -883,8 +869,6 @@ TEST_CASE("Streaming pipeline preserves absolute line numbers across runs of mid
 TEST_CASE("ExtractFieldKey round-trips quoted, escaped, and Unicode-escape keys", "[json_parser]")
 {
     // A key without a backslash is a view into the input, and one with a backslash is an owned string.
-    using namespace loglib;
-
     const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
         format,
@@ -924,8 +908,6 @@ TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of E
 {
     // A line that ends near the end of the file is copied to a padded buffer before it is parsed. Three payloads of
     // growing size make the buffer grow, and the values must be the same as on the direct path.
-    using namespace loglib;
-
     const FormatSpec format = JsonSpec();
     const ParseResult result = ParseSource(
         format,
@@ -962,8 +944,6 @@ TEST_CASE("InsertSorted preserves last-write-wins on duplicate keys above the lo
 {
     // With more than a few fields a key is placed by binary search instead of a linear scan. The last value must win on
     // both paths.
-    using namespace loglib;
-
     // A row of 12 fields and a row of 4, each with the key dup twice. The JSON is written by hand, because a JSON
     // object model would drop the duplicate.
 
@@ -1000,8 +980,6 @@ TEST_CASE("InsertSorted preserves last-write-wins on duplicate keys above the lo
 
 TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = R"({"k":"hello","n":1})"
                                 "\n"
                                 R"({"k":"world","n":2})"
@@ -1057,8 +1035,6 @@ TEST_CASE("ParseStream with JSON emits LogLines tagged with the source", "[json_
 
 TEST_CASE("ParseStream with JSON reports per-line errors with absolute line numbers", "[json_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = R"({"k":"ok"})"
                                 "\n"
                                 "not-json\n"

@@ -5,7 +5,9 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <cstdint>
 #include <expected>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <variant>

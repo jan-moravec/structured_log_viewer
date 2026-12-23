@@ -291,7 +291,7 @@ TEST_CASE("The first line number of a batch matches its first line", "[parser_pi
     ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
-    REQUIRE(!sink.batches.empty());
+    REQUIRE_FALSE(sink.batches.empty());
     for (const auto &b : sink.batches)
     {
         if (!b.lines.empty())
@@ -319,7 +319,7 @@ TEST_CASE("A parse of several batches delivers lines and new keys", "[parser_pip
 
     REQUIRE(sink.finishedCalls == 1);
     REQUIRE_FALSE(sink.cancelled);
-    REQUIRE(!sink.batches.empty());
+    REQUIRE_FALSE(sink.batches.empty());
 
     size_t totalLines = 0;
     std::vector<std::string> allNewKeys;
@@ -409,7 +409,7 @@ TEST_CASE("Error line numbers count from the start of the file across batches", 
     ParseKeyValueLines(source, sink, options);
 
     REQUIRE_FALSE(sink.cancelled);
-    REQUIRE(!sink.batches.empty());
+    REQUIRE_FALSE(sink.batches.empty());
 
     std::vector<std::string> allErrors;
     for (const auto &b : sink.batches)
@@ -549,7 +549,7 @@ TEST_CASE("A continuation line in the next batch joins the open record in the pi
     ParseKeyValueLines(source, sink, options, {.multiline = true});
 
     REQUIRE_FALSE(sink.cancelled);
-    REQUIRE(!sink.batches.empty());
+    REQUIRE_FALSE(sink.batches.empty());
 
     std::vector<const LogLine *> allLines;
     for (const auto &b : sink.batches)
@@ -665,7 +665,7 @@ TEST_CASE("A continuation line at the start of a file is an error", "[parser_pip
         }
     }
     CHECK(totalLines == 1);
-    REQUIRE(!allErrors.empty());
+    REQUIRE_FALSE(allErrors.empty());
     INFO("first error: " << allErrors.front());
     CHECK(allErrors.front().contains("1 orphaned continuation line dropped."));
 }

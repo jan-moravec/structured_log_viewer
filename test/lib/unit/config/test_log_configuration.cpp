@@ -1,3 +1,4 @@
+#include "every_change.hpp"
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -8,7 +9,6 @@
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
-#include <initializer_list>
 
 #include <test_common/temp_dir.hpp>
 
@@ -159,20 +159,6 @@ std::string DeepestShape(std::size_t groups)
         query = "(a = 1 OR b = 2 AND " + query + ")";
     }
     return "a = 1 OR b = 2 AND " + query;
-}
-
-/** Applies each change to a copy of the value and expects the copy to differ from it. */
-template <typename T> void CheckEveryChangeCounts(const T &base, std::initializer_list<void (*)(T &)> changes)
-{
-    CHECK(base == T{base});
-    std::size_t index = 0;
-    for (const auto change : changes)
-    {
-        CAPTURE(index++);
-        T changed = base;
-        change(changed);
-        CHECK_FALSE(changed == base);
-    }
 }
 
 } // namespace

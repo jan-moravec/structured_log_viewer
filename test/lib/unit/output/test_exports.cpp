@@ -772,21 +772,13 @@ TEST_CASE("Every export format passes on a failed write", "[exports]")
         // Rows are written in blocks, so a small export reaches the sink in a single call.
         ThrowOnNthWriteSink sink(/*failOnWrite=*/0);
         src.format = format;
-        bool threw = false;
-        try
-        {
-            ExportRows(src, sink);
-        }
-        catch (const OperationCancelled &)
-        {
-            FAIL("format " << FileExtension(format) << " wrongly surfaced OperationCancelled");
-        }
-        catch (const std::runtime_error &)
-        {
-            threw = true;
-        }
-        REQUIRE(threw);
-        REQUIRE(sink.WriteCount() == std::size_t(1));
+        INFO("format " << FileExtension(format));
+        CHECK_THROWS_MATCHES(
+            ExportRows(src, sink),
+            std::runtime_error,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("simulated disk full"))
+        );
+        CHECK(sink.WriteCount() == 1);
     }
 }
 
@@ -821,17 +813,8 @@ TEST_CASE("A cancelled export leaves no partial file", "[exports]")
     {
         FileSink sink(destination);
         src.format = ExportFormat::JsonLines;
-        bool threw = false;
-        try
-        {
-            src.stopToken = stopSource.GetToken();
-            ExportRows(src, sink);
-        }
-        catch (const OperationCancelled &)
-        {
-            threw = true;
-        }
-        REQUIRE(threw);
+        src.stopToken = stopSource.GetToken();
+        CHECK_THROWS_AS(ExportRows(src, sink), OperationCancelled);
     }
     CHECK_FALSE(std::filesystem::exists(destination));
     CHECK_FALSE(test_common::HasTempSiblings(destination));

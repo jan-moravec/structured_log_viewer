@@ -1,12 +1,15 @@
+#include "every_change.hpp"
+
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
-#include <initializer_list>
 
 #include <catch2/catch_all.hpp>
 
+#include <cstddef>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace loglib;
 
@@ -23,20 +26,6 @@ FilterExpression ParseOrFail(std::string_view input)
         return {};
     }
     return std::move(*parsed);
-}
-
-/** Applies each change to a copy of the value and expects the copy to differ from it. */
-template <typename T> void CheckEveryChangeCounts(const T &base, std::initializer_list<void (*)(T &)> changes)
-{
-    CHECK(base == T{base});
-    std::size_t index = 0;
-    for (const auto change : changes)
-    {
-        CAPTURE(index++);
-        T changed = base;
-        change(changed);
-        CHECK_FALSE(changed == base);
-    }
 }
 
 } // namespace

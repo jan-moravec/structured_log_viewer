@@ -1,6 +1,3 @@
-#include <loglib/core/diagnostic_fields.hpp>
-#include <loglib/core/file_line_source.hpp>
-#include <jspdlog/testing.h>
 #include <loglib_test/format_specs.hpp>
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/parse_only.hpp>
@@ -8,6 +5,8 @@
 #include <loglib_test/sources.hpp>
 
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/core/diagnostic_fields.hpp>
+#include <loglib/core/file_line_source.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -16,11 +15,14 @@
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
+#include <jspdlog/testing.h>
 
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 using namespace loglib;
 using namespace loglib_test;

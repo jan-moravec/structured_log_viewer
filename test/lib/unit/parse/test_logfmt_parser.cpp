@@ -267,8 +267,6 @@ TEST_CASE("A logfmt file on disk is parsed", "[logfmt_parser]")
  */
 TEST_CASE("What the test logfmt writer writes reads back for every value family", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     // One field for each kind of value: bare, quoted with each escape, the number and boolean forms and null.
     test_common::LogRecord record;
     record["bare"] = std::string("info");
@@ -312,8 +310,6 @@ TEST_CASE("What the test logfmt writer writes reads back for every value family"
 TEST_CASE("Generated records written as logfmt read back", "[logfmt_parser]")
 {
     // The records of the benchmarks have to read back.
-    using namespace loglib;
-
     constexpr std::size_t LINE_COUNT = 32;
     constexpr std::uint32_t SEED = 0xBA0BABu;
 
@@ -360,8 +356,6 @@ TEST_CASE("Generated records written as logfmt read back", "[logfmt_parser]")
 
 TEST_CASE("Indented lines of a logfmt stream join the last field of the record before them", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "level=error msg=\"boom\"\n"
                                 "\tgoroutine 1 [running]:\n"
@@ -415,8 +409,6 @@ TEST_CASE("Indented lines of a logfmt stream join the last field of the record b
 
 TEST_CASE("A logfmt stream without multiline records reads indented lines as keys", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = "level=info msg=\"first record\"\n"
                                 "\ttab-indented continuation\n";
 
@@ -439,8 +431,6 @@ TEST_CASE("A logfmt stream without multiline records reads indented lines as key
 
 TEST_CASE("A continuation line before any record is an error in a logfmt stream", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = "\torphan indented at start\n"
                                 "level=info msg=\"first real record\"\n";
 
@@ -467,8 +457,6 @@ TEST_CASE("A continuation line before any record is an error in a logfmt stream"
 
 TEST_CASE("Consecutive orphan lines of a logfmt stream give one error", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = "\torphan 1\n"
                                 "\torphan 2\n"
                                 "\torphan 3\n"
@@ -499,8 +487,6 @@ TEST_CASE("Consecutive orphan lines of a logfmt stream give one error", "[logfmt
 
 TEST_CASE("A run of orphan lines open at the end of a logfmt stream is still reported", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = "\torphan 1\n"
                                 "\torphan 2\n"
                                 "\torphan 3\n";
@@ -528,8 +514,6 @@ TEST_CASE("A run of orphan lines open at the end of a logfmt stream is still rep
 
 TEST_CASE("The last record of a logfmt stream is delivered at its end", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string payload = "level=warn msg=\"trailing\"\n"
                                 "\tone continuation line\n"
                                 "\tanother one\n";
@@ -555,8 +539,6 @@ TEST_CASE("The last record of a logfmt stream is delivered at its end", "[logfmt
 
 TEST_CASE("Indented lines of a logfmt file join the record before them", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string fileText = "level=error msg=\"boom\"\n"
                                  "\tgoroutine 1 [running]:\n"
                                  "\tmain.main()\n"
@@ -588,8 +570,6 @@ TEST_CASE("Indented lines of a logfmt file join the record before them", "[logfm
 
 TEST_CASE("A continuation line in the next batch joins its record in a logfmt file", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     ParserOptions options;
     options.batchSizeBytes = 24; // Force a cross-batch continuation.
 
@@ -639,8 +619,6 @@ TEST_CASE("A continuation line in the next batch joins its record in a logfmt fi
 
 TEST_CASE("A blank line among continuation lines across batches stays in the span of the record", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     ParserOptions options;
     options.batchSizeBytes = 24;
 
@@ -683,8 +661,6 @@ TEST_CASE("A blank line among continuation lines across batches stays in the spa
 
 TEST_CASE("A logfmt file without multiline records reads indented lines as keys", "[logfmt_parser]")
 {
-    using namespace loglib;
-
     const std::string fileText = "level=info msg=\"first record\"\n"
                                  "\ttab-indented continuation\n";
 

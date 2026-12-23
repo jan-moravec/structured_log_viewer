@@ -425,8 +425,6 @@ bool HasColumnFor(const LogTable &table, std::string_view key)
 
 TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_nested_objects]")
 {
-    using loglib::ColumnType;
-
     SECTION("a top-level object")
     {
         const ParseResult result = ParseText(
@@ -479,7 +477,6 @@ TEST_CASE("A String column the user fixed keeps a JSON object whole", "[json_nes
 
 TEST_CASE("Other columns do not keep a JSON object whole", "[json_nested_objects]")
 {
-    using loglib::ColumnType;
     const Column column = GENERATE(
         ColumnOf("source", ColumnType::Any, true),
         ColumnOf("source", ColumnType::Any, false),

@@ -350,8 +350,6 @@ TEST_CASE("Columns appear in the order of the groups in the pattern", "[regex_pa
  */
 TEST_CASE("A streamed regex parse announces the columns of the named groups", "[regex_parser]")
 {
-    using namespace loglib;
-
     const FormatSpec format = RegexSpec({.pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)"});
 
     const std::string payload = "info hello\n"
@@ -442,8 +440,6 @@ TEST_CASE("A streamed regex parse with only anonymous groups is an error", "[reg
 
 TEST_CASE("An indented continuation joins the last named group in a stream", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-indented-multiline",
@@ -504,8 +500,6 @@ TEST_CASE("An indented continuation joins the last named group in a stream", "[r
 
 TEST_CASE("A blank line before a continuation stays out of the field", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-stream-multiline-blank",
@@ -560,8 +554,6 @@ TEST_CASE("A blank line before a continuation stays out of the field", "[regex_p
 
 TEST_CASE("UntilNextHeader joins lines that do not match to the last named group", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^\[(?<level>\w+)\]\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-header-multiline",
@@ -610,11 +602,9 @@ TEST_CASE("UntilNextHeader joins lines that do not match to the last named group
 
 TEST_CASE("A template without a continuation mode reads single lines", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
-        .name = "test-legacy-singleline",
+        .name = "test-singleline",
         .regex = {.pattern = pattern, .headerAnchor = ""},
         .continuation = ContinuationMode::None,
         .sampleLines = {"info hello"},
@@ -652,8 +642,6 @@ TEST_CASE("A template without a continuation mode reads single lines", "[regex_p
 
 TEST_CASE("Indented continuations of a file join the last named group", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-static-indented",
@@ -703,8 +691,6 @@ TEST_CASE("Indented continuations of a file join the last named group", "[regex_
 
 TEST_CASE("A continuation line in the next batch joins the open record in a file", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-static-crossbatch",
@@ -766,8 +752,6 @@ TEST_CASE("A continuation line in the next batch joins the open record in a file
 
 TEST_CASE("A blank line among continuation lines across batches stays in the span", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-crossbatch-blank-leading",
@@ -821,8 +805,6 @@ TEST_CASE("A blank line among continuation lines across batches stays in the spa
 
 TEST_CASE("Leading blank lines and a new header are not joined to the open record", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate extra{
         .name = "test-crossbatch-blank-no-cont",
@@ -945,8 +927,6 @@ TEST_CASE("Optional groups that did not match are left empty", "[regex_parser]")
 
 TEST_CASE("A header anchor replaces the header probe in a stream", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate anchored{
         .name = "test-header-anchor-streaming",
@@ -1002,8 +982,6 @@ TEST_CASE("A header anchor replaces the header probe in a stream", "[regex_parse
 
 TEST_CASE("A header anchor replaces the header probe across batches of a file", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate anchored{
         .name = "test-header-anchor-static",
@@ -1049,8 +1027,6 @@ TEST_CASE("A header anchor replaces the header probe across batches of a file", 
 
 TEST_CASE("A header anchor that does not compile is an error in a stream", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate bad{
         .name = "test-header-anchor-bad-streaming",
@@ -1088,8 +1064,6 @@ TEST_CASE("A header anchor that does not compile is an error in a stream", "[reg
 
 TEST_CASE("A header anchor that does not compile is an error in a file", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<ts>\d{4}-\d{2}-\d{2})\s+(?<level>\w+)\s+(?<message>.*)$)";
     const RegexTemplate bad{
         .name = "test-header-anchor-bad-static",
@@ -1113,8 +1087,6 @@ TEST_CASE("A header anchor that does not compile is an error in a file", "[regex
 
 TEST_CASE("The header anchor is ignored without UntilNextHeader", "[regex_parser]")
 {
-    using namespace loglib;
-
     const std::string pattern = R"(^(?<level>\w+)\s+(?<message>.*)$)";
     const std::string payload = "error boom\n"
                                 "\tat com.example.Foo.bar(Foo.java:42)\n"

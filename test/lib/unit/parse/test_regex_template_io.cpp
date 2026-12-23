@@ -5,8 +5,10 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #ifndef _WIN32
 #include <unistd.h>

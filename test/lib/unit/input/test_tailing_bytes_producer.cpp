@@ -373,7 +373,7 @@ TEST_CASE("TailingBytesProducer recovers from in-place truncate", "[tailing_byte
         return std::count(acc.begin(), acc.end(), '\n') >= 1;
     });
     const auto postLines = SplitLines(post);
-    REQUIRE(!postLines.empty());
+    REQUIRE_FALSE(postLines.empty());
     CHECK(postLines[0] == "y1");
     CHECK(TailingBytesProducerTestAccess::RotationCount(source) >= 1);
 }
@@ -423,7 +423,7 @@ TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_by
         return std::count(acc.begin(), acc.end(), '\n') >= 1;
     });
     auto firstLines = SplitLines(first);
-    REQUIRE(!firstLines.empty());
+    REQUIRE_FALSE(firstLines.empty());
     CHECK(firstLines[0] == "complete");
 
     // A truncation in place. The partial line is discarded.
@@ -433,7 +433,7 @@ TEST_CASE("TailingBytesProducer discards partial line on rotation", "[tailing_by
 
     const auto post = DrainUntil(source, 60000ms, [](const std::string &acc) { return acc.contains("after\n"); });
     const auto postLines = SplitLines(post);
-    REQUIRE(!postLines.empty());
+    REQUIRE_FALSE(postLines.empty());
     CHECK(postLines.back() == "after");
     // The partial "incomplete" must NEVER appear.
     CHECK_FALSE(post.contains("incomplete"));
@@ -451,7 +451,7 @@ TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[tailing_byt
         return std::count(acc.begin(), acc.end(), '\n') >= 1;
     });
     auto preLines = SplitLines(pre);
-    REQUIRE(!preLines.empty());
+    REQUIRE_FALSE(preLines.empty());
     CHECK(preLines[0] == "first");
 
     // Stop flushes the partial line as a last line.
@@ -459,7 +459,7 @@ TEST_CASE("TailingBytesProducer flushes the partial line on Stop", "[tailing_byt
 
     const auto post = DrainUntil(source, 60000ms, [&](const std::string & /*acc*/) { return source.IsClosed(); });
     const auto postLines = SplitLines(post);
-    REQUIRE(!postLines.empty());
+    REQUIRE_FALSE(postLines.empty());
     CHECK(postLines.back() == "trailing-no-newline");
     CHECK(source.IsClosed());
 }

@@ -29,8 +29,7 @@ using namespace loglib_test;
 namespace
 {
 
-using Column = loglib::Column;
-using Leaf = loglib::FilterCondition;
+using Leaf = FilterCondition;
 
 /** A column with one key. */
 [[nodiscard]] Column MakeColumn(std::string header, std::string key, ColumnType type)

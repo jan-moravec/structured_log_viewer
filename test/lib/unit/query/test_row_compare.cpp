@@ -343,8 +343,8 @@ TEST_CASE("Cells without a dictionary id all sort to the end under a rank table"
     REQUIRE(table.EnumValueIdAt(0, 0).has_value());
     REQUIRE(table.EnumValueIdAt(1, 0).has_value());
     // Rows 2 + 3 are non-DictRef.
-    REQUIRE(!table.EnumValueIdAt(2, 0).has_value());
-    REQUIRE(!table.EnumValueIdAt(3, 0).has_value());
+    REQUIRE_FALSE(table.EnumValueIdAt(2, 0).has_value());
+    REQUIRE_FALSE(table.EnumValueIdAt(3, 0).has_value());
 
     // DictRef vs non-DictRef -> DictRef sorts before tail.
     CHECK(SignOf(CompareRows(table, 0, 2, 0, &rank)) == -1); // info < monostate

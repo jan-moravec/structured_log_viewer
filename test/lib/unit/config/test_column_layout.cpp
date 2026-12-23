@@ -1,115 +1,25 @@
 
 #include <loglib/config/column_layout.hpp>
-#include <loglib/config/filter_expression.hpp>
-#include <loglib/config/internal/log_configuration_glaze_meta.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_data.hpp>
-#include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
 #include <loglib/table/log_table.hpp>
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/sources.hpp>
 #include <loglib_test/tables.hpp>
 
-#include <test_common/temp_dir.hpp>
-
 #include <catch2/catch_all.hpp>
-#include <glaze/glaze.hpp>
 
-#include <array>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <memory>
+#include <algorithm>
 #include <string>
 #include <string_view>
-#include <thread>
-#include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
 
 using namespace loglib;
 using namespace loglib_test;
 using namespace loglib::internal;
-
-namespace
-{
-
-/** The top-level leaves of an expression: its own leaf, or the leaf children of an AND. Empty for the default one. */
-[[nodiscard]] std::vector<FilterCondition> LegacyLeavesOf(const FilterExpression &expression)
-{
-    std::vector<FilterCondition> out;
-    if (const auto *leaf = std::get_if<FilterExpression::Leaf>(&expression.node); leaf != nullptr)
-    {
-        out.push_back(leaf->condition);
-        return out;
-    }
-    if (const auto *asAnd = std::get_if<FilterExpression::And>(&expression.node); asAnd != nullptr)
-    {
-        for (const auto &child : asAnd->children)
-        {
-            if (const auto *childLeaf = std::get_if<FilterExpression::Leaf>(&child.node); childLeaf != nullptr)
-            {
-                out.push_back(childLeaf->condition);
-            }
-        }
-    }
-    return out;
-}
-
-/** An AND of one leaf for each condition. */
-[[nodiscard]] FilterExpression LeavesAsExpression(std::vector<FilterCondition> leaves)
-{
-    FilterExpression::And node;
-    node.children.reserve(leaves.size());
-    for (auto &rule : leaves)
-    {
-        FilterExpression child;
-        child.node = FilterExpression::Leaf{std::move(rule)};
-        node.children.push_back(std::move(child));
-    }
-    FilterExpression expression;
-    expression.node = std::move(node);
-    return expression;
-}
-
-/** The first column whose keys are all among the given keys, or -1. It does not use the library's own lookup. */
-[[nodiscard]] int LegacyColumnKeysToRow(const std::vector<std::string> &keys, const std::vector<Column> &columns)
-{
-    if (keys.empty())
-    {
-        return -1;
-    }
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        const auto &columnKeys = columns[i].keys;
-        bool ok = true;
-        for (const auto &k : keys)
-        {
-            if (std::ranges::find(columnKeys, k) == columnKeys.end())
-            {
-                ok = false;
-                break;
-            }
-        }
-        if (ok)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
-} // namespace
 
 TEST_CASE("AppendKeys with no keys should not modify configuration", "[column_layout]")
 {

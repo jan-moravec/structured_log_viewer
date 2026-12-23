@@ -186,7 +186,8 @@ void SendLine(std::uint16_t port, const std::optional<Identity> &client, const s
     }
     catch (const std::runtime_error &error)
     {
-        INFO("the client failed: " << error.what());
+        // Shown if the next assertion of the case fails.
+        UNSCOPED_INFO("the client failed: " << error.what());
     }
 }
 

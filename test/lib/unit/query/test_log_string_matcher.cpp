@@ -146,7 +146,7 @@ TEST_CASE(
     "[log_string_matcher]"
 )
 {
-    using Match = loglib::TextMatch;
+    using Match = TextMatch;
     const std::vector<std::string> haystacks = {
         "",
         "abc",

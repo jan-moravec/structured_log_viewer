@@ -23,11 +23,13 @@ using namespace loglib_test;
 
 namespace
 {
+
 /** Parses a query with UTC as the zone for timestamps without an offset. Zone tests pass their own. */
 std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view input)
 {
     return ParseQuery(input, TimeZoneContext{});
 }
+
 /** The position of every token of a query. */
 std::vector<std::size_t> TokenOffsets(std::string_view query)
 {
@@ -48,11 +50,6 @@ std::vector<std::size_t> TokenOffsets(std::string_view query)
         regexNext = token->kind == lexer::TokenKind::Tilde;
     }
 }
-
-} // namespace
-
-namespace
-{
 
 /** The leaf of an expression, or nullptr when its root is not a leaf. */
 const FilterCondition *AsLeaf(const FilterExpression &expr)

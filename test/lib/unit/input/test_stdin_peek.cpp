@@ -141,8 +141,9 @@ TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[stdin_
 
     // The write end stays open, because an end of file would end the peek early and the deadline would not be tested.
     std::atomic<bool> peekReturned{false};
+    bool writerSawReturn = false;
     std::thread lateWriter([&] {
-        CHECK(test_common::WaitUntil([&] { return peekReturned.load(std::memory_order_acquire); }));
+        writerSawReturn = test_common::WaitUntil([&] { return peekReturned.load(std::memory_order_acquire); });
         pipe.Write("late bytes\n");
     });
 
@@ -157,6 +158,8 @@ TEST_CASE("PeekStdin stops at the timeout when the producer is silent", "[stdin_
 
     // The writer must end before the pipe is destroyed.
     lateWriter.join();
+    // Checked here and not in the thread, because the assertions of Catch2 are not thread safe.
+    CHECK(writerSawReturn);
     pipe.CloseWrite();
 }
 
