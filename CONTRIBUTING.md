@@ -824,7 +824,7 @@ To run only some library benchmarks, set the environment variable `BENCHMARK_FIL
 BENCHMARK_FILTER="JSON" ctest --preset release-benchmark -R loglib_benchmarks
 ```
 
-In PowerShell, set `$env:BENCHMARK_FILTER = "JSON"` first. The filter replaces the one that leaves out the [smoke tier](#smoke-tier), so smoke benchmarks whose names match run too; their names end in "(smoke)", so they never mix with the full figures. `loglib_benchmarks --benchmark_list_tests` prints every name.
+In PowerShell, set `$env:BENCHMARK_FILTER = "JSON"` first. The filter replaces the one that leaves out the [smoke tier](#smoke-tier), so smoke benchmarks whose names match run too; their names end in "(smoke)", so they never mix with the full figures. The [1 GB tier](#1-gb-tier) runs only when the filter contains "1 GB". `loglib_benchmarks --benchmark_list_tests` prints every name, and those of the 1 GB tier with `--benchmark_filter="1 GB"`.
 
 The figures are also written as JSON to `benchmark-results/loglib_benchmarks.json` in the build tree (for example `build/release/benchmark-results/`). Each run overwrites the file, so copy it next to the log if you want to keep it.
 
@@ -846,7 +846,7 @@ The 1 GB tier loads a service log of 2'500'000 lines and works with it. It shows
 ctest --preset release-benchmark-1gb
 ```
 
-It takes about a minute and needs about 3 GB of memory and 4 GB of space in the temporary folder. `loglib_benchmarks_1gb` measures the load with the default threads and with one, four sorts, a text filter, and the JSON Lines and snapshot export to a file. Its load reports `peak_memory_MiB`, which counts the mapped log file too. `apptest_window_load_bench_1gb` loads the same file into a main window. The figures are written to `benchmark-results/loglib_benchmarks_1gb.json`.
+It takes about a minute and needs about 3 GB of memory and 4 GB of space in the temporary folder. `loglib_benchmarks_1gb` measures the load with the default threads and with one, four sorts, a text filter, and the JSON Lines and snapshot export to a file. Its load reports `peak_memory_bytes`, which counts the mapped log file too. `apptest_window_load_bench_1gb` loads the same file into a main window. The figures are written to `benchmark-results/loglib_benchmarks_1gb.json`.
 
 ### Memory per row
 

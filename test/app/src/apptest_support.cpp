@@ -32,17 +32,20 @@ const loglib::TimeZoneContext &TestTimeZone()
     return ZONE;
 }
 
+void UseTestProfile()
+{
+    // QStandardPaths gives folders for tests only, so a run never touches the recent sessions or templates of the user.
+    QStandardPaths::setTestModeEnabled(true);
+    // Test mode does not cover QSettings. Its store follows from these names. Each executable has its own name, so
+    // executables that run at the same time never share settings or folders.
+    QCoreApplication::setOrganizationName(QStringLiteral("structured-log-viewer-tests"));
+    QCoreApplication::setApplicationName(QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName());
+    QSettings().clear();
+}
+
 void AppTestBase::initTestCase()
 {
-    // Redirect `QStandardPaths::writableLocation(...)` to a per-user test-only subdirectory so a run never touches the
-    // user's real recents profile.
-    QStandardPaths::setTestModeEnabled(true);
-    // Use a dedicated test identity for QSettings so the recents and open-windows round-trip tests have a writable
-    // backing store that does not collide with the real app profile.
-    QCoreApplication::setOrganizationName(QStringLiteral("structured-log-viewer-tests"));
-    // Each test executable gets its own application name, so executables that run at the same time never share
-    // settings or the recents directory.
-    QCoreApplication::setApplicationName(QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName());
+    UseTestProfile();
 
     // Initialise loglib's timezone database before any test loads a saved configuration containing a time-range
     // filter; mirrors what production `main()` does before constructing the primary window. CMake pins the working

@@ -60,6 +60,13 @@ namespace apptest_support
 /// they build, as the application does.
 [[nodiscard]] const loglib::TimeZoneContext &TestTimeZone();
 
+/**
+ * @brief Keeps the settings and files of this executable apart from those of the user and of other test executables.
+ *
+ * Also clears what an earlier run saved. Call it before the first window or theme is created.
+ */
+void UseTestProfile();
+
 /// Saves the columns of @p model as a configuration file.
 void SaveLayoutForTest(const LogModel &model, const std::string &path);
 

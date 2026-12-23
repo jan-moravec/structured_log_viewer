@@ -251,13 +251,14 @@ endif()
 catch_discover_tests(tests ADD_TAGS_AS_LABELS)
 
 # The library benchmarks are three CTest tests. loglib_benchmarks runs the full benchmarks: with no filter, the
-# benchmark main leaves out the other two tiers with a negative filter. The smoke tier is the same benchmarks at a
-# smaller size, registered a second time with names that end in " (smoke)", for checking that they work and for rough
-# figures. The gigabyte tier, with names that end in " (1 GB)", loads a file of that size and works with it. It has a
-# label of its own because it takes about a minute and several gigabytes of memory and disk space.
+# benchmark main leaves out the other two tiers. The smoke tier is the same benchmarks at a smaller size, registered a
+# second time with names that end in " (smoke)", for checking that they work and for rough figures. The gigabyte tier,
+# with names that end in " (1 GB)", loads a file of that size and works with it. It has a label of its own because it
+# takes about a minute and several gigabytes of memory and disk space.
 # Google Benchmark writes the figures as JSON to the build tree, one file for each test; the console output still goes
 # to the CTest log. Set BENCHMARK_FILTER (a regex) in the environment to run only some of the benchmarks by hand. It
-# replaces the filter that leaves out the smoke tier, so it selects smoke benchmarks too when their names match.
+# replaces the filter that leaves out the smoke tier, so it selects smoke benchmarks too when their names match. It
+# selects the gigabyte tier only when it contains "1 GB".
 # SKIP_RETURN_CODE 4 is the exit code of a Debug build, which refuses to run benchmarks.
 set(LOGLIB_BENCHMARK_RESULTS_DIR "${CMAKE_BINARY_DIR}/benchmark-results")
 file(MAKE_DIRECTORY "${LOGLIB_BENCHMARK_RESULTS_DIR}")

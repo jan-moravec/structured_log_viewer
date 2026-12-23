@@ -53,8 +53,8 @@ namespace bench
 namespace
 {
 
-/** The most memory the process has used so far, in MiB. It counts the pages of the mapped log file too. */
-double PeakMemoryMiB()
+/** The most memory the process has used so far, in bytes. It counts the pages of the mapped log file too. */
+double PeakMemoryBytes()
 {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS counters{};
@@ -62,7 +62,7 @@ double PeakMemoryMiB()
     {
         return 0.0;
     }
-    return static_cast<double>(counters.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    return static_cast<double>(counters.PeakWorkingSetSize);
 #else
     rusage usage{};
     if (getrusage(RUSAGE_SELF, &usage) != 0)
@@ -70,12 +70,12 @@ double PeakMemoryMiB()
         return 0.0;
     }
 #ifdef __APPLE__
-    constexpr double UNITS_PER_MIB = 1024.0 * 1024.0;
+    constexpr double BYTES_PER_UNIT = 1.0;
 #else
-    constexpr double UNITS_PER_MIB = 1024.0;
+    constexpr double BYTES_PER_UNIT = 1024.0;
 #endif
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): glibc declares the field in a union.
-    return static_cast<double>(usage.ru_maxrss) / UNITS_PER_MIB;
+    return static_cast<double>(usage.ru_maxrss) * BYTES_PER_UNIT;
 #endif
 }
 
@@ -111,7 +111,7 @@ void RegisterLoad()
     struct Loaded
     {
         std::size_t rows = 0;
-        double peakMemoryMiB = 0.0;
+        double peakMemoryBytes = 0.0;
     };
     RegisterLarge(
         "LoadFile on a service log",
@@ -121,7 +121,7 @@ void RegisterLoad()
             .run =
                 [](GeneratedLogFile &file) {
                     const LoadResult loaded = LoadFile(file.Path());
-                    return Loaded{.rows = loaded.table.RowCount(), .peakMemoryMiB = PeakMemoryMiB()};
+                    return Loaded{.rows = loaded.table.RowCount(), .peakMemoryBytes = PeakMemoryBytes()};
                 },
             .report =
                 [](benchmark::State &state, GeneratedLogFile &file, const Loaded &loaded) {
@@ -132,7 +132,8 @@ void RegisterLoad()
                     }
                     SetThroughput(state, loaded.rows, std::filesystem::file_size(file.Path()));
                     // This is the first benchmark of the tier, so the peak is that of the load.
-                    state.counters["peak_memory_MiB"] = loaded.peakMemoryMiB;
+                    // scripts/bench_compare.py compares counters with "bytes" in their name.
+                    state.counters["peak_memory_bytes"] = loaded.peakMemoryBytes;
                 },
         }
     );
