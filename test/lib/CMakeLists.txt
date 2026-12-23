@@ -181,6 +181,11 @@ target_link_libraries(
 # The version the library must report, taken from the same project() call that sets it.
 target_compile_definitions(tests PRIVATE "LOGLIB_TEST_PROJECT_VERSION=\"${PROJECT_VERSION}\"")
 
+# A system PCRE2 may be built without the JIT, so the test that requires it is skipped there.
+if(USE_SYSTEM_PCRE2)
+    target_compile_definitions(tests PRIVATE LOGLIB_TEST_SYSTEM_PCRE2)
+endif()
+
 # The golden dumps the parser output tests compare with, and the fuzz corpora and regression inputs that the tests parse
 # and replay.
 target_compile_definitions(
