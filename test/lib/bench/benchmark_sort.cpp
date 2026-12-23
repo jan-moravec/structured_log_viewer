@@ -36,9 +36,18 @@ namespace bench
 namespace
 {
 
-/** SortPermutationByColumn over all rows. After the timed part the permutation is checked against CompareRows. */
+/**
+ * SortPermutationByColumn over all rows of a MixedTable or a TableInput. After the timed part the permutation is
+ * checked against CompareRows.
+ */
+template <typename Input>
 void RegisterColumnSort(
-    const Tier &tier, const SharedMixed &table, const char *label, std::size_t column, bool ascending, std::size_t rows
+    const Tier &tier,
+    const std::shared_ptr<LazyInput<Input>> &table,
+    const char *label,
+    std::size_t column,
+    bool ascending,
+    std::size_t rows
 )
 {
     RegisterSmall(
@@ -46,8 +55,7 @@ void RegisterColumnSort(
             CountText(rows) + " rows",
         tier,
         [table, column, ascending, rows](benchmark::State &state) {
-            const MixedTable &fixture = table->Get();
-            const LogTable &logTable = *fixture.table;
+            const LogTable &logTable = *table->Get().table;
             std::vector<std::size_t> logRows(rows);
             std::iota(logRows.begin(), logRows.end(), std::size_t{0});
             std::vector<std::size_t> permutation;
@@ -264,6 +272,10 @@ void RegisterSortBenchmarks()
     // The text table has a path column whose cells share a long prefix and a column with doubled spaces.
     const SharedMixed text = SharedTextTable(FULL_TIER);
     RegisterColumnSort(FULL_TIER, text, "string column with long common prefixes", PATH_COLUMN, true, FULL_TIER.rows);
+
+    RegisterColumnSort(
+        FULL_TIER, SharedRepeatedTextTable(), "string column with long texts that repeat", 0, true, ROW_COUNT
+    );
 
     const SharedTable enumTable = SharedEnumTable();
     const SharedTable levelTable = SharedLevelTable();
