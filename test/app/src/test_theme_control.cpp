@@ -432,16 +432,17 @@ private slots:
             const double second = luminance(b);
             return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
         };
-        for (const char *name :
-             {"Dark",
-              "GitHub Dark",
-              "Material Dark",
-              "Monokai Dark",
-              "Solarized Dark",
-              "Nord",
-              "Dracula",
-              "Tokyo Night",
-              "Catppuccin Mocha"})
+        for (const char *name : {
+                 "Dark",
+                 "GitHub Dark",
+                 "Material Dark",
+                 "Monokai Dark",
+                 "Solarized Dark",
+                 "Nord",
+                 "Dracula",
+                 "Tokyo Night",
+                 "Catppuccin Mocha",
+             })
         {
             mTheme->SetActiveSelection(QString::fromLatin1(name));
             QCOMPARE(QString::fromStdString(mTheme->Active().name), QString::fromLatin1(name));

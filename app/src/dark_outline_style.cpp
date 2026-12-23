@@ -53,7 +53,8 @@ void DarkOutlineStyle::drawPrimitive(
     painter->setPen(QPen(OutlineColor(option->palette), 1));
     painter->setBrush(Qt::NoBrush);
     // Half a pixel in, so the line covers whole pixels and lies on the outline that Fusion drew.
-    painter->drawRect(QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5));
+    constexpr qreal HALF_PIXEL = 0.5;
+    painter->drawRect(QRectF(option->rect).adjusted(HALF_PIXEL, HALF_PIXEL, -HALF_PIXEL, -HALF_PIXEL));
     painter->restore();
 }
 
