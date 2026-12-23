@@ -5119,7 +5119,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
 
     LogSession::OpenResult result = watcher->result();
     const std::shared_ptr<loglib::OpenedFile> opened = std::move(result.file);
-    const bool cancelled = result.cancelled;
+    // The worker can finish just before the user cancels, while its
+    // completion still waits in the event queue. The cancel wins.
+    const bool cancelled = result.cancelled || origin->DecompressionStopSource().StopRequested();
     QString errorEntry = QString::fromStdString(result.error);
     if (!cancelled && errorEntry.isEmpty() && (opened == nullptr || opened->source == nullptr))
     {
