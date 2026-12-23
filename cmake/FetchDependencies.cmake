@@ -378,11 +378,17 @@ else()
     # whether the system package exposes it under that name or as
     # a non-namespaced `pcre2-8` / `PCRE2::8BIT`.
     if(NOT TARGET PCRE2::pcre2-8)
-        if(TARGET PCRE2::8BIT)
-            add_library(PCRE2::pcre2-8 ALIAS PCRE2::8BIT)
-        elseif(TARGET pcre2-8)
-            add_library(PCRE2::pcre2-8 ALIAS pcre2-8)
-        endif()
+        foreach(_pcre2_target PCRE2::8BIT pcre2-8)
+            if(TARGET ${_pcre2_target})
+                # Since 10.47 the package of PCRE2 defines `PCRE2::8BIT` as an alias, and CMake cannot alias an alias.
+                get_target_property(_pcre2_aliased_target ${_pcre2_target} ALIASED_TARGET)
+                if(_pcre2_aliased_target)
+                    set(_pcre2_target ${_pcre2_aliased_target})
+                endif()
+                add_library(PCRE2::pcre2-8 ALIAS ${_pcre2_target})
+                break()
+            endif()
+        endforeach()
     endif()
 endif()
 
