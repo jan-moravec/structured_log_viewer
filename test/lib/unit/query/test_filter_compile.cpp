@@ -176,31 +176,45 @@ TEST_CASE("A condition that tests nothing compiles to no predicate", "[filter_co
     Leaf keyless = MakeStringLeaf("v", TextMatch::Contains, "warn");
     keyless.columnKeys.clear();
     const std::vector<Nothing> cases{
-        {.name = "a key no column has",
-         .type = ColumnType::String,
-         .rule = MakeStringLeaf("missing", TextMatch::Contains, "warn")},
+        {
+            .name = "a key no column has",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("missing", TextMatch::Contains, "warn"),
+        },
         {.name = "no keys at all", .type = ColumnType::String, .rule = keyless},
         {.name = "only column keys", .type = ColumnType::String, .rule = Leaf{.columnKeys = {"v"}, .test = {}}},
-        {.name = "an empty substring",
-         .type = ColumnType::String,
-         .rule = MakeStringLeaf("v", TextMatch::Contains, "")},
+        {
+            .name = "an empty substring",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::Contains, ""),
+        },
         {.name = "an empty wildcard", .type = ColumnType::String, .rule = MakeStringLeaf("v", TextMatch::Wildcard, "")},
-        {.name = "an empty regular expression",
-         .type = ColumnType::String,
-         .rule = MakeStringLeaf("v", TextMatch::RegularExpression, "")},
-        {.name = "a time range without bounds",
-         .type = ColumnType::Time,
-         .rule = MakeTimeLeaf("v", std::nullopt, std::nullopt)},
-        {.name = "a number range without bounds",
-         .type = ColumnType::Number,
-         .rule = MakeNumberLeaf("v", std::nullopt, std::nullopt)},
-        {.name = "a boolean with neither value",
-         .type = ColumnType::Boolean,
-         .rule = MakeBooleanLeaf("v", false, false)},
+        {
+            .name = "an empty regular expression",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::RegularExpression, ""),
+        },
+        {
+            .name = "a time range without bounds",
+            .type = ColumnType::Time,
+            .rule = MakeTimeLeaf("v", std::nullopt, std::nullopt),
+        },
+        {
+            .name = "a number range without bounds",
+            .type = ColumnType::Number,
+            .rule = MakeNumberLeaf("v", std::nullopt, std::nullopt),
+        },
+        {
+            .name = "a boolean with neither value",
+            .type = ColumnType::Boolean,
+            .rule = MakeBooleanLeaf("v", false, false),
+        },
         {.name = "an enumeration without values", .type = ColumnType::Enumeration, .rule = MakeEnumLeaf("v", {})},
-        {.name = "a level column that has no ranks yet",
-         .type = ColumnType::Level,
-         .rule = MakeEnumLeaf("v", {"Info"})},
+        {
+            .name = "a level column that has no ranks yet",
+            .type = ColumnType::Level,
+            .rule = MakeEnumLeaf("v", {"Info"}),
+        },
     };
     for (const Nothing &nothing : cases)
     {
@@ -299,16 +313,20 @@ TEST_CASE("A number condition accepts the values within its bounds", "[filter_co
 TEST_CASE("A boolean condition accepts the selected values", "[filter_compile]")
 {
     CheckCases({
-        {.name = "true only",
-         .type = ColumnType::Boolean,
-         .rule = MakeBooleanLeaf("v", true, false),
-         .accepted = {true},
-         .refused = {false}},
-        {.name = "false only",
-         .type = ColumnType::Boolean,
-         .rule = MakeBooleanLeaf("v", false, true),
-         .accepted = {false},
-         .refused = {true}},
+        {
+            .name = "true only",
+            .type = ColumnType::Boolean,
+            .rule = MakeBooleanLeaf("v", true, false),
+            .accepted = {true},
+            .refused = {false},
+        },
+        {
+            .name = "false only",
+            .type = ColumnType::Boolean,
+            .rule = MakeBooleanLeaf("v", false, true),
+            .accepted = {false},
+            .refused = {true},
+        },
         {
             .name = "both by default",
             .type = ColumnType::Boolean,
@@ -329,11 +347,13 @@ TEST_CASE("An enumeration condition accepts the selected values", "[filter_compi
             .accepted = {Text("Info"), Text("Warn")},
             .refused = {Text("Error")},
         },
-        {.name = "a value that no row has",
-         .type = ColumnType::Enumeration,
-         .rule = MakeEnumLeaf("v", {"Trace"}),
-         .accepted = {},
-         .refused = {Text("Info")}},
+        {
+            .name = "a value that no row has",
+            .type = ColumnType::Enumeration,
+            .rule = MakeEnumLeaf("v", {"Trace"}),
+            .accepted = {},
+            .refused = {Text("Info")},
+        },
     });
 }
 
