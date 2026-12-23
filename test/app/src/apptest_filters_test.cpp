@@ -2070,6 +2070,64 @@ private slots:
         QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{END});
     }
 
+    /**
+     * When the clocks go back, an hour occurs twice and looks the same in the edits both times. An untouched limit in
+     * the second one must not move to the first.
+     */
+    void TestFilterEditorKeepsUntouchedLimitInRepeatedHour()
+    {
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
+        auto *model = mWindow->Model();
+        std::vector<std::filesystem::path> searched;
+        const auto tzdata = loglib::FindTzdataDirectory(
+            loglib::DefaultTzdataSearchRoots(logapp::QStringToFsPath(QCoreApplication::applicationDirPath())), searched
+        );
+        QVERIFY2(!tzdata.empty(), "tzdata must be available next to the test binary");
+        const loglib::TimeZoneContext previousZone = model->TimeZone();
+        const QScopeGuard zoneRestorer([model, &previousZone] { model->SetTimeZone(previousZone); });
+        model->SetTimeZone(loglib::TimeZoneContext::Load(tzdata, "Europe/Prague"));
+
+        // 02:10 and 02:40 local time, after the change at 01:00 UTC.
+        const qint64 begin = QDateTime(QDate(2024, 10, 27), QTime(1, 10), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
+        const qint64 end = QDateTime(QDate(2024, 10, 27), QTime(1, 40), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
+        FilterEditor editor(*model, QStringLiteral("repeated-hour"));
+        editor.Load(timeCol, std::optional<qint64>{begin}, std::optional<qint64>{end});
+
+        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(ok != nullptr);
+        ok->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{begin});
+        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{end});
+    }
+
+    /** Moving the end to the shown begin selects the row at the begin, not an empty range. */
+    void TestFilterEditorRangeWithinOneMillisecondIsNotInverted()
+    {
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
+        FilterEditor editor(*mWindow->Model(), QStringLiteral("one-millisecond"));
+        constexpr qint64 BEGIN = 1'714'262'400'000'123;
+        constexpr qint64 END = 1'714'262'402'000'456;
+        editor.Load(timeCol, std::optional<qint64>{BEGIN}, std::optional<qint64>{END});
+
+        const auto *beginTime = editor.findChild<QTimeEdit *>(QStringLiteral("beginTimeEdit"));
+        auto *endTime = editor.findChild<QTimeEdit *>(QStringLiteral("endTimeEdit"));
+        QVERIFY(beginTime != nullptr);
+        QVERIFY(endTime != nullptr);
+        endTime->setTime(beginTime->time());
+
+        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(ok != nullptr);
+        ok->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
+        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
+    }
+
     // At its minimum width the find bar still has room for every child.
     void TestFindBarChildrenDoNotOverlapAtMinimumWidth()
     {

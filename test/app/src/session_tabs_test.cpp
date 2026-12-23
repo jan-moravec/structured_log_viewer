@@ -28,6 +28,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDockWidget>
@@ -41,9 +42,11 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QObject>
+#include <QPalette>
 #include <QPointF>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -624,6 +627,30 @@ private slots:
         QVERIFY(!first->horizontalHeader()->styleSheet().isEmpty());
         QCOMPARE(second->horizontalHeader()->styleSheet(), first->horizontalHeader()->styleSheet());
         QCOMPARE(second->styleSheet(), first->styleSheet());
+    }
+
+    /** The filter icon in a column header is cached per tab, so a palette change must reach background tabs too. */
+    static void TestPaletteChangeRefreshesHeaderIconsOfBackgroundTabs()
+    {
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
+        MainWindow window;
+        LoadFileIntoActiveTab(window, path);
+        window.AddNewTabForTest(/*makeActive=*/true);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        LogModel *background = window.SessionAtTab(0)->Model();
+        QVERIFY(background != window.activeSession()->Model());
+        background->SetColumnFilterDetails({QStringList{QStringLiteral("filtered")}});
+
+        const QPalette original = QApplication::palette();
+        const QScopeGuard restore([&original] { QApplication::setPalette(original); });
+        const QSignalSpy spy(background, &QAbstractItemModel::headerDataChanged);
+        QPalette palette = original;
+        palette.setColor(QPalette::WindowText, QColor(255, 0, 0));
+        QApplication::setPalette(palette);
+        QCoreApplication::processEvents();
+        QVERIFY(spy.count() > 0);
     }
 
     static void TestAddNewTabInBackgroundKeepsActiveTab()

@@ -63,6 +63,7 @@
 #include <test_common/network_log_client.hpp>
 #include <test_common/wait.hpp>
 
+#include <QAbstractButton>
 #include <QAbstractItemDelegate>
 #include <QAbstractItemModel>
 #include <QAction>
@@ -4212,6 +4213,61 @@ private slots:
             }
             QVERIFY(opaque > 0);
         }
+    }
+
+    /** In a dark theme the dock buttons are light, also after floating, and a disabled action is dimmer. */
+    void TestDockButtonsAndDisabledIconsFollowDarkPalette()
+    {
+        auto *dock = mWindow->findChild<FindDock *>();
+        const auto *openAction = mWindow->findChild<QAction *>(QStringLiteral("actionOpen"));
+        QVERIFY(dock != nullptr);
+        QVERIFY(openAction != nullptr);
+        mWindow->show();
+        dock->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mWindow));
+
+        const QPalette original = QApplication::palette();
+        const QScopeGuard restore([&original] { QApplication::setPalette(original); });
+        const QColor light(240, 240, 240);
+        const QColor dimmed(90, 90, 90);
+        QPalette palette = original;
+        palette.setColor(QPalette::WindowText, light);
+        palette.setColor(QPalette::Disabled, QPalette::WindowText, dimmed);
+        QApplication::setPalette(palette);
+        QCoreApplication::processEvents();
+
+        // The brightest pixel, as the thin lines of a small icon are mostly blended.
+        const auto brightest = [](const QIcon &icon, QIcon::Mode mode) {
+            const QImage image = icon.pixmap(QSize(20, 20), mode).toImage().convertToFormat(QImage::Format_ARGB32);
+            int result = 0;
+            for (int y = 0; y < image.height(); ++y)
+            {
+                for (int x = 0; x < image.width(); ++x)
+                {
+                    const QColor pixel = image.pixelColor(x, y);
+                    result = std::max(result, pixel.alpha() > 128 ? pixel.red() : 0);
+                }
+            }
+            return result;
+        };
+        const auto checkButtons = [&] {
+            for (const char *name : {"qt_dockwidget_closebutton", "qt_dockwidget_floatbutton"})
+            {
+                const auto *button = dock->findChild<QAbstractButton *>(QLatin1String(name));
+                QVERIFY(button != nullptr);
+                QVERIFY2(brightest(button->icon(), QIcon::Normal) >= 230, name);
+            }
+        };
+        checkButtons();
+        dock->setFloating(true);
+        QCoreApplication::processEvents();
+        checkButtons();
+        dock->setFloating(false);
+        QCoreApplication::processEvents();
+        checkButtons();
+
+        QVERIFY(brightest(openAction->icon(), QIcon::Normal) >= 230);
+        QVERIFY(brightest(openAction->icon(), QIcon::Disabled) <= 100);
     }
 
     // A saved draft becomes a normal user template: the form names its

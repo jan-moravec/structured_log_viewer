@@ -98,6 +98,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScopedPointer>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
@@ -3521,9 +3522,6 @@ private slots:
         QCoreApplication::processEvents();
     }
 
-    // Live preview + rollback: toggling Preferences checkboxes
-    // updates the model + theme immediately, and Cancel/X-close
-    // rewinds to the pre-dialog state.
     // A click on a column header sorts by that column, and a second
     // click reverses the order.
     void TestHeaderClickSortsColumn()
@@ -3553,6 +3551,18 @@ private slots:
         QVERIFY(header->sortIndicatorOrder() != firstOrder);
     }
 
+    /** The window is wide enough for its content, which has no horizontal scroll bar. */
+    void TestPreferencesFitsItsContent()
+    {
+        PreferencesEditor editor(mTheme.data(), mWindow);
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+        const auto *area = editor.findChild<QScrollArea *>(QStringLiteral("preferencesScrollArea"));
+        QVERIFY(area != nullptr);
+        QVERIFY(editor.rect().contains(area->geometry()));
+        QVERIFY(area->widget()->width() <= area->viewport()->width());
+    }
+
     void TestEscapeClosesPreferences()
     {
         auto *editor = mWindow->findChild<PreferencesEditor *>();
@@ -3565,6 +3575,9 @@ private slots:
         QTRY_VERIFY(!editor->isVisible());
     }
 
+    // Live preview + rollback: toggling Preferences checkboxes
+    // updates the model + theme immediately, and Cancel/X-close
+    // rewinds to the pre-dialog state.
     void TestPreferencesEditorLevelIconsLivePreviewAndRevert()
     {
         QVERIFY(mTheme != nullptr);

@@ -606,14 +606,13 @@ void FilterEditor::SetBeginEnd(std::optional<qint64> begin, std::optional<qint64
     mLoadedEnd = end;
 }
 
-qint64 FilterEditor::RestoreMicroseconds(qint64 shown, std::optional<qint64> loaded)
+qint64 FilterEditor::TimeLimitFromEdits(const QDate &date, const QTime &time, std::optional<qint64> loaded) const
 {
-    constexpr qint64 MICROSECONDS_PER_MILLISECOND = 1000;
-    if (loaded.has_value() && *loaded >= shown && *loaded - shown < MICROSECONDS_PER_MILLISECOND)
+    if (loaded.has_value() && ConvertToQDateTime(*loaded) == QDateTime(date, time, QTimeZone::utc()))
     {
         return *loaded;
     }
-    return shown;
+    return ConvertToTimeStamp(date, time);
 }
 
 void FilterEditor::ClearTimeLimits()
@@ -686,17 +685,21 @@ void FilterEditor::OnOkClicked()
             mEndUnboundedCheckBox->setStyleSheet(warning);
             return;
         }
-        const std::optional<qint64> beginMicros =
-            beginUnbounded ? std::nullopt
-                           : std::optional<qint64>{RestoreMicroseconds(
-                                 ConvertToTimeStamp(mBeginDateEdit->date(), mBeginTimeEdit->time()), mLoadedBegin
-                             )};
-        const std::optional<qint64> endMicros =
-            endUnbounded
-                ? std::nullopt
-                : std::optional<qint64>{
-                      RestoreMicroseconds(ConvertToTimeStamp(mEndDateEdit->date(), mEndTimeEdit->time()), mLoadedEnd)
-                  };
+        std::optional<qint64> beginMicros;
+        std::optional<qint64> endMicros;
+        if (!beginUnbounded)
+        {
+            beginMicros = TimeLimitFromEdits(mBeginDateEdit->date(), mBeginTimeEdit->time(), mLoadedBegin);
+        }
+        if (!endUnbounded)
+        {
+            endMicros = TimeLimitFromEdits(mEndDateEdit->date(), mEndTimeEdit->time(), mLoadedEnd);
+        }
+        if (beginMicros.has_value() && endMicros.has_value())
+        {
+            // Both sides can show the same millisecond while only the begin has microseconds.
+            endMicros = std::max(*beginMicros, *endMicros);
+        }
         emit FilterTimeStampSubmitted(mFilterID, index, beginMicros, endMicros);
     }
     else if (column.type == ColumnType::Enumeration || column.type == ColumnType::Level)

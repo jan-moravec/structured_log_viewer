@@ -59,6 +59,7 @@
 #include <loglib/support/tzdata_search.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
+#include <QAbstractButton>
 #include <QAbstractProxyModel>
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -7780,6 +7781,12 @@ void MainWindow::BuildMainToolbar()
     }
 
     RefreshThemedIcons();
+    // Qt puts its own icons back when a dock is floated or docked.
+    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    for (const QDockWidget *dock : docks)
+    {
+        connect(dock, &QDockWidget::topLevelChanged, this, &MainWindow::RefreshDockButtonIcons, Qt::QueuedConnection);
+    }
     mMainToolbar->installEventFilter(this);
     if (mStreamToolbar != nullptr)
     {
@@ -7793,9 +7800,14 @@ void MainWindow::RefreshThemedIcons()
     // null guard below: the model outlives the toolbar across
     // construction and teardown, so the funnel refresh needs to
     // run even when the toolbar leg is a no-op.
-    if (mModel != nullptr)
+    // Every tab has its own model, and switching tabs does not
+    // refresh the incoming one.
+    for (const auto &tab : mTabs)
     {
-        mModel->RefreshHeaderIcons();
+        if (tab != nullptr && !tab->session.isNull())
+        {
+            tab->session->Model()->RefreshHeaderIcons();
+        }
     }
 
     // Constructor-time `changeEvent` (an initial palette
@@ -7831,6 +7843,24 @@ void MainWindow::RefreshThemedIcons()
         }
         return icon;
     };
+    // The disabled icon that the style derives from a light glyph is
+    // almost as bright as the glyph, so a disabled action would look
+    // enabled in a dark theme.
+    const auto addDisabledPixmaps =
+        [](QIcon &icon, const QString &offPath, const QString &onPath, const QWidget *anchor) {
+            const icon_loader::IconRenderParams params = icon_loader::ResolveAnchorIconParams(anchor);
+            const QColor tint = anchor->palette().color(QPalette::Disabled, QPalette::WindowText);
+            const auto add = [&](const QString &path, QIcon::State state) {
+                const QPixmap pixmap =
+                    icon_loader::MakeThemedPixmap(path, tint, params.sizePx, params.devicePixelRatio);
+                if (!pixmap.isNull())
+                {
+                    icon.addPixmap(pixmap, QIcon::Disabled, state);
+                }
+            };
+            add(offPath, QIcon::Off);
+            add(onPath.isEmpty() ? offPath : onPath, QIcon::On);
+        };
 
     for (const ThemedActionEntry &entry : std::as_const(mThemedActions))
     {
@@ -7853,8 +7883,38 @@ void MainWindow::RefreshThemedIcons()
         // whose anchor widget has been torn down still re-tints
         // (with the window's palette / DPR) instead of silently
         // going stale.
-        const QWidget *anchor = entry.anchor.data();
-        action->setIcon(buildIcon(path, onPath, anchor != nullptr ? anchor : this));
+        const QWidget *anchor = entry.anchor.data() != nullptr ? entry.anchor.data() : this;
+        QIcon icon = buildIcon(path, onPath, anchor);
+        if (!icon.isNull())
+        {
+            addDisabledPixmaps(icon, path, onPath, anchor);
+        }
+        action->setIcon(icon);
+    }
+
+    RefreshDockButtonIcons();
+}
+
+void MainWindow::RefreshDockButtonIcons()
+{
+    // About the size of the glyphs that the style draws.
+    constexpr int DOCK_BUTTON_ICON_SIZE_PX = 12;
+    // The application palette, as a dock can still have the old one while the theme changes.
+    const QColor tint = QApplication::palette().color(QPalette::Active, QPalette::WindowText);
+    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    for (const QDockWidget *dock : docks)
+    {
+        const auto setButtonIcon = [&](const QString &buttonName, const QString &path) {
+            auto *button = dock->findChild<QAbstractButton *>(buttonName, Qt::FindDirectChildrenOnly);
+            if (button != nullptr)
+            {
+                button->setIcon(
+                    icon_loader::MakeThemedIcon(path, tint, DOCK_BUTTON_ICON_SIZE_PX, dock->devicePixelRatioF())
+                );
+            }
+        };
+        setButtonIcon(QStringLiteral("qt_dockwidget_closebutton"), QStringLiteral(":/icons/x.svg"));
+        setButtonIcon(QStringLiteral("qt_dockwidget_floatbutton"), QStringLiteral(":/icons/copy.svg"));
     }
 }
 

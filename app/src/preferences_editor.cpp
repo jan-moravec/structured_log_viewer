@@ -674,7 +674,9 @@ void PreferencesEditor::showEvent(QShowEvent *event)
         return;
     }
     mSizedToScreen = true;
-    const QScreen *currentScreen = screen();
+    // Use the owner's screen: on the first show this window may still be on another one.
+    const QWidget *owner = parentWidget() != nullptr ? parentWidget()->window() : nullptr;
+    const QScreen *currentScreen = owner != nullptr ? owner->screen() : screen();
     if (currentScreen == nullptr)
     {
         return;
@@ -684,10 +686,11 @@ void PreferencesEditor::showEvent(QShowEvent *event)
     // `QScrollArea` caps its size hint, so ask the content instead. The
     // horizontal scroll bar is off, so a narrow area would cut the content.
     const int scrollBarWidth = mScrollArea->verticalScrollBar()->sizeHint().width();
+    // Set this first, as the size hints of this window depend on it.
+    mScrollArea->setMinimumWidth(mScrollArea->widget()->minimumSizeHint().width() + scrollBarWidth);
     const QSize contentSize = mScrollArea->widget()->sizeHint();
     QSize size = sizeHint() + (contentSize - mScrollArea->sizeHint()).expandedTo(QSize(0, 0));
     size = size.expandedTo(minimumSizeHint());
-    mScrollArea->setMinimumWidth(mScrollArea->widget()->minimumSizeHint().width() + scrollBarWidth);
     if (size.height() > maxHeight)
     {
         size.setHeight(maxHeight);
@@ -698,12 +701,12 @@ void PreferencesEditor::showEvent(QShowEvent *event)
 
     const int frameExtra = frameGeometry().height() - geometry().height();
     const int maxTop = available.bottom() - size.height() - frameExtra;
-    // Centre over the owner. `pos()` is still the origin here on X11,
+    // Center over the owner. `pos()` is still the origin here on X11,
     // where the window manager has not placed the window yet.
     QPoint wanted = pos();
-    if (const QWidget *owner = parentWidget(); owner != nullptr)
+    if (owner != nullptr)
     {
-        const QRect ownerFrame = owner->window()->frameGeometry();
+        const QRect ownerFrame = owner->frameGeometry();
         wanted = ownerFrame.center() - QPoint(size.width() / 2, (size.height() + frameExtra) / 2);
     }
     const int top = std::max(available.top(), std::min(wanted.y(), maxTop));
