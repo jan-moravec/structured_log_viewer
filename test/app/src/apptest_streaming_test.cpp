@@ -326,8 +326,8 @@ private slots:
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
         QtStreamingLogSink *sink = model.Sink();
         QVERIFY(sink != nullptr);
-        const loglib::KeyId valueKey = sink->Keys().GetOrInsert(std::string("value"));
-        const loglib::KeyId timeKey = sink->Keys().GetOrInsert(std::string("timestamp"));
+        const loglib::KeyId valueKey = sink->Keys().GetOrInsert("value");
+        const loglib::KeyId timeKey = sink->Keys().GetOrInsert("timestamp");
 
         sink->Pause();
         sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 1, true));

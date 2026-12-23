@@ -265,6 +265,7 @@ TEST_CASE("The sink gets the same batches when they are decoded in parts", "[par
         FileLineSource source(fixture.Path());
         ParseKeyValueLines(source, sink, options);
         std::vector<std::pair<size_t, size_t>> lines;
+        lines.reserve(sink.batches.size());
         for (const RowBatch &batch : sink.batches)
         {
             lines.emplace_back(batch.firstLineNumber, batch.lines.size());
