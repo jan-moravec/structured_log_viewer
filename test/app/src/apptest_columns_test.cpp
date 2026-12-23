@@ -3524,6 +3524,47 @@ private slots:
     // Live preview + rollback: toggling Preferences checkboxes
     // updates the model + theme immediately, and Cancel/X-close
     // rewinds to the pre-dialog state.
+    // A click on a column header sorts by that column, and a second
+    // click reverses the order.
+    void TestHeaderClickSortsColumn()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        // The header has no size to click on until the window is shown.
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mWindow));
+        const auto *table = mWindow->findChild<LogTableView *>();
+        QVERIFY(table != nullptr);
+        const QHeaderView *header = table->horizontalHeader();
+        QVERIFY(header->sectionsClickable());
+
+        const int column = header->logicalIndex(0);
+        const QPoint middle(
+            header->sectionViewportPosition(column) + (header->sectionSize(column) / 2), header->height() / 2
+        );
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier, middle);
+        QCOMPARE(header->sortIndicatorSection(), column);
+        const Qt::SortOrder firstOrder = header->sortIndicatorOrder();
+
+        // Past the double-click interval, so this is a second click.
+        QTest::mouseClick(
+            header->viewport(), Qt::LeftButton, Qt::NoModifier, middle, QApplication::doubleClickInterval() + 50
+        );
+        QCOMPARE(header->sortIndicatorSection(), column);
+        QVERIFY(header->sortIndicatorOrder() != firstOrder);
+    }
+
+    void TestEscapeClosesPreferences()
+    {
+        auto *editor = mWindow->findChild<PreferencesEditor *>();
+        QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
+        editor->UpdateFields();
+        editor->show();
+        editor->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(editor));
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QTRY_VERIFY(!editor->isVisible());
+    }
+
     void TestPreferencesEditorLevelIconsLivePreviewAndRevert()
     {
         QVERIFY(mTheme != nullptr);

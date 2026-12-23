@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -110,6 +110,7 @@ set(PROJECT_SOURCES
     src/session_bind_context.cpp
     include/session_bind_context.hpp
     include/uuid_utils.hpp
+    include/close_on_escape.hpp
     include/qstring_path.hpp
     include/log_warning.hpp
     include/cli_parser.hpp

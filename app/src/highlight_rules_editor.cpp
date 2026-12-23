@@ -1,5 +1,6 @@
 #include "highlight_rules_editor.hpp"
 
+#include "close_on_escape.hpp"
 #include "theme_control.hpp"
 
 #include <loglib/config/highlight_rule.hpp>
@@ -145,6 +146,7 @@ HighlightRulesEditor::HighlightRulesEditor(
     setWindowTitle(tr("Highlight rules"));
     setAttribute(Qt::WA_DeleteOnClose, false);
     resize(DIALOG_INITIAL_WIDTH_PX, DIALOG_INITIAL_HEIGHT_PX);
+    logapp::CloseOnEscape(this);
 
     // -- List side ---------------------------------------------------------
     mListWidget = new QListWidget(this);

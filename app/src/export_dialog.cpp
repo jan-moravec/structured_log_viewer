@@ -38,6 +38,9 @@ struct FormatEntry
     QString fileFilter; // "JSON Lines (*.jsonl);;All Files (*)"
 };
 
+/// Wide enough to show the folder and the file name of a typical path.
+constexpr int DESTINATION_MIN_WIDTH_PX = 420;
+
 std::array<FormatEntry, 4> BuildFormatEntries()
 {
     constexpr std::array<ExportFormat, 4> ORDER = {
@@ -166,6 +169,12 @@ ExportDialog::ExportDialog(
     {
         defaultStem = QStringLiteral("export");
     }
+    else
+    {
+        // The stem and the directory come from the source log, so without
+        // a suffix the default could name the log itself.
+        defaultStem += QStringLiteral("-export");
+    }
     const auto &initialEntry = EntryFor(static_cast<ExportFormat>(mFormatCombo->currentData().toInt()));
     QString initialPath = mDefaultDir;
     if (!initialPath.isEmpty() && !initialPath.endsWith(QDir::separator()) && !initialPath.endsWith(QLatin1Char('/')))
@@ -174,6 +183,7 @@ ExportDialog::ExportDialog(
     }
     initialPath += defaultStem + QStringLiteral(".") + initialEntry.extension;
     mDestinationEdit->setText(QDir::toNativeSeparators(initialPath));
+    mDestinationEdit->setMinimumWidth(DESTINATION_MIN_WIDTH_PX);
     destRow->addWidget(mDestinationEdit);
     mBrowseButton = new QPushButton(tr("&Browse..."), this);
     destRow->addWidget(mBrowseButton);

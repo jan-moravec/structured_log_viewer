@@ -1,5 +1,6 @@
 #include "regex_templates_editor.hpp"
 
+#include "close_on_escape.hpp"
 #include "regex_template_registry.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
@@ -87,6 +88,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, QWid
     setWindowFlags(Qt::Window);
     setWindowTitle(tr("Regex templates"));
     setMinimumSize(EDITOR_MIN_WIDTH_PX, EDITOR_MIN_HEIGHT_PX);
+    logapp::CloseOnEscape(this);
 
     // ------------------------------------------------------------
     // Toolbar (top row): list-side actions on the left, folder /
@@ -717,7 +719,9 @@ void RegexTemplatesEditor::OnSaveClicked()
         return;
     }
 
-    MarkClean();
+    // Show the saved template instead of the draft, so the source label
+    // and the Duplicate and Delete buttons match it.
+    LoadIntoForm(name);
     ShowStatus(tr("Saved \"%1\".").arg(name));
 }
 

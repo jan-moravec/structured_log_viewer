@@ -37,10 +37,6 @@ constexpr int MATCH_COUNT_MAX_AGE_MS = 750;
 /// Visual minimum for the search field.
 constexpr int EDIT_MIN_WIDTH = 220;
 
-/// Widget-level minimum so a floating `FindDock` can't be dragged
-/// narrow enough to truncate the toggles or count label.
-constexpr int WIDGET_MIN_WIDTH = 360;
-
 constexpr int LAYOUT_OUTER_H_MARGIN = 6;
 constexpr int LAYOUT_OUTER_V_MARGIN = 4;
 constexpr int LAYOUT_SPACING = 4;
@@ -173,7 +169,8 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
     RefreshArrowIcons();
 
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
-    setMinimumWidth(WIDGET_MIN_WIDTH);
+    // No explicit minimum width: it would override the layout's own
+    // minimum, and a value below that makes the children overlap.
     // Focus order must name every focusable widget: each `setTabOrder`
     // detaches `b` from its prior slot, so omitting the toggles here
     // would make them keyboard-unreachable.

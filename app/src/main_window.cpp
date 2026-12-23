@@ -2091,7 +2091,9 @@ void MainWindow::ApplyTableChromeToView(LogSessionView *view)
     if (QHeaderView *header = table->horizontalHeader(); header != nullptr)
     {
         header->setContextMenuPolicy(Qt::CustomContextMenu);
+        header->setStyleSheet(mLastHeaderStyleSheet);
     }
+    table->setStyleSheet(mLastBodyStyleSheet);
     // Level cell delegate: attach now so new tabs render the
     // level-icon column correctly from the first paint. The
     // scoped bag reapplies on `modelReset` / `columnsInserted` /
@@ -3205,10 +3207,18 @@ bool MainWindow::event(QEvent *event)
     }
     case QEvent::ApplicationFontChange:
     {
-        QFont applicationFont = qApp->font();
-        mTableView->setFont(applicationFont);
-        applicationFont.setBold(true);
-        mTableView->horizontalHeader()->setFont(applicationFont);
+        const QFont applicationFont = qApp->font();
+        QFont headerFont = applicationFont;
+        headerFont.setBold(true);
+        for (const auto &tab : mTabs)
+        {
+            if (LogTableView *table = (tab != nullptr && !tab->view.isNull()) ? tab->view->TableView() : nullptr;
+                table != nullptr)
+            {
+                table->setFont(applicationFont);
+                table->horizontalHeader()->setFont(headerFont);
+            }
+        }
         break;
     }
     case QEvent::ApplicationPaletteChange:
@@ -3270,6 +3280,13 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             }
             return true;
         }
+    }
+
+    // Qt updates the window's palette before the toolbars', so the icons
+    // must be tinted again once a toolbar has its new palette.
+    if (event->type() == QEvent::PaletteChange && (watched == mMainToolbar || watched == mStreamToolbar))
+    {
+        RefreshThemedIcons();
     }
 
     if (watched == mTabRenameEditor.data() && event->type() == QEvent::KeyPress)
@@ -7763,6 +7780,11 @@ void MainWindow::BuildMainToolbar()
     }
 
     RefreshThemedIcons();
+    mMainToolbar->installEventFilter(this);
+    if (mStreamToolbar != nullptr)
+    {
+        mStreamToolbar->installEventFilter(this);
+    }
 }
 
 void MainWindow::RefreshThemedIcons()
@@ -11483,15 +11505,31 @@ void MainWindow::ApplyTableStyleSheet()
 
     // Skip unchanged writes -- even an empty `setStyleSheet`
     // triggers Qt's full polish cascade.
-    if (bodyRule != mLastBodyStyleSheet)
+    const bool bodyChanged = bodyRule != mLastBodyStyleSheet;
+    const bool headerChanged = headerRule != mLastHeaderStyleSheet;
+    mLastBodyStyleSheet = bodyRule;
+    mLastHeaderStyleSheet = headerRule;
+    if (!bodyChanged && !headerChanged)
     {
-        mTableView->setStyleSheet(bodyRule);
-        mLastBodyStyleSheet = bodyRule;
+        return;
     }
-    if (headerRule != mLastHeaderStyleSheet)
+    // Every tab, not only the selected one: switching tabs does not
+    // restyle the incoming table.
+    for (const auto &tab : mTabs)
     {
-        mTableView->horizontalHeader()->setStyleSheet(headerRule);
-        mLastHeaderStyleSheet = headerRule;
+        LogTableView *table = (tab != nullptr && !tab->view.isNull()) ? tab->view->TableView() : nullptr;
+        if (table == nullptr)
+        {
+            continue;
+        }
+        if (bodyChanged)
+        {
+            table->setStyleSheet(bodyRule);
+        }
+        if (headerChanged)
+        {
+            table->horizontalHeader()->setStyleSheet(headerRule);
+        }
     }
 }
 

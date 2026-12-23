@@ -23,6 +23,8 @@
 #include "record_detail_dock.hpp"
 #include "record_detail_widget.hpp"
 #include "record_detail_window.hpp"
+#include "regex_template_registry.hpp"
+#include "regex_templates_editor.hpp"
 #include "row_order_proxy_model.hpp"
 #include "session_bundle_dialog.hpp"
 #include "session_history_manager.hpp"
@@ -4173,6 +4175,94 @@ private slots:
         const int bluePixels = opaquePixelCount(openAction->icon(), qRgb(0, 0, 255));
         QVERIFY2(bluePixels > 0, "primary toolbar icons must repaint after a palette flip");
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
+    }
+
+    // An application-wide palette reaches the window before its toolbars.
+    // The icons must end up in the new colour, not in the previous one.
+    void TestMainToolbarIconsTrackApplicationPalette()
+    {
+        const auto *openAction = mWindow->findChild<QAction *>(QStringLiteral("actionOpen"));
+        QVERIFY(openAction != nullptr);
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mWindow));
+
+        const QPalette original = QApplication::palette();
+        const QScopeGuard restore([&original]() { QApplication::setPalette(original); });
+        for (const QColor &color : {QColor(255, 0, 0), QColor(0, 0, 255)})
+        {
+            QPalette palette = original;
+            palette.setColor(QPalette::WindowText, color);
+            QApplication::setPalette(palette);
+            QCoreApplication::processEvents();
+
+            const QImage image =
+                openAction->icon().pixmap(QSize(20, 20)).toImage().convertToFormat(QImage::Format_ARGB32);
+            int opaque = 0;
+            for (int y = 0; y < image.height(); ++y)
+            {
+                for (int x = 0; x < image.width(); ++x)
+                {
+                    const QColor pixel = image.pixelColor(x, y);
+                    if (pixel.alpha() == 255)
+                    {
+                        ++opaque;
+                        QCOMPARE(pixel.rgb(), color.rgb());
+                    }
+                }
+            }
+            QVERIFY(opaque > 0);
+        }
+    }
+
+    // A saved draft becomes a normal user template: the form names its
+    // source and lets the user duplicate or delete it.
+    void TestSavingNewRegexTemplateLeavesDraftState()
+    {
+        RegexTemplateRegistry registry;
+        const QString name = QStringLiteral("apptest saved draft");
+        const QScopeGuard cleanup([&registry, &name]() {
+            if (registry.IsUserTemplate(name))
+            {
+                registry.DeleteUserTemplate(name);
+            }
+        });
+        RegexTemplatesEditor editor(&registry);
+        const auto button = [&editor](const QString &text) -> QPushButton * {
+            for (auto *candidate : editor.findChildren<QPushButton *>())
+            {
+                if (candidate->text().remove(QLatin1Char('&')) == text)
+                {
+                    return candidate;
+                }
+            }
+            return nullptr;
+        };
+        QPushButton *newButton = button(QStringLiteral("New template..."));
+        QPushButton *saveButton = button(QStringLiteral("Save"));
+        const QPushButton *duplicateButton = button(QStringLiteral("Duplicate selected"));
+        const QPushButton *deleteButton = button(QStringLiteral("Delete user template"));
+        QVERIFY(newButton != nullptr);
+        QVERIFY(saveButton != nullptr);
+        QVERIFY(duplicateButton != nullptr);
+        QVERIFY(deleteButton != nullptr);
+
+        newButton->click();
+        // The first line edit and the first text edit are the name and the pattern.
+        auto *nameEdit = editor.findChild<QLineEdit *>();
+        auto *patternEdit = editor.findChild<QPlainTextEdit *>();
+        QVERIFY(nameEdit != nullptr);
+        QVERIFY(patternEdit != nullptr);
+        nameEdit->setFocus();
+        QTest::keyClicks(nameEdit, name);
+        patternEdit->setPlainText(QStringLiteral("^(?<msg>.*)$"));
+        QVERIFY(!deleteButton->isEnabled());
+
+        saveButton->click();
+        QVERIFY(registry.IsUserTemplate(name));
+        QVERIFY(deleteButton->isEnabled());
+        QVERIFY(duplicateButton->isEnabled());
+        QVERIFY(!saveButton->isEnabled());
+        QCOMPARE(nameEdit->text(), name);
     }
 
     // `IsStyleOnlyRoleChange` is the helper the find cache and

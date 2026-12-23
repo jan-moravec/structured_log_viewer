@@ -102,6 +102,9 @@ private:
     /// across Edit -> OK round-trips.
     QCheckBox *mBeginUnboundedCheckBox;
     QCheckBox *mEndUnboundedCheckBox;
+    /// The limits from the last `SetBeginEnd`, with their microseconds.
+    std::optional<qint64> mLoadedBegin;
+    std::optional<qint64> mLoadedEnd;
 
     /// Multi-select picker for `Type::Enumeration` columns. Items are
     /// alphabetised; Select/Clear All operate on visible rows only.
@@ -133,6 +136,15 @@ private:
     /// Push @p begin / @p end into the Time page; `std::nullopt` checks
     /// the matching unbounded checkbox and disables its date/time edits.
     void SetBeginEnd(std::optional<qint64> begin, std::optional<qint64> end);
+    /// The edits show milliseconds only. Returns @p loaded when @p shown is
+    /// that value cut to milliseconds, so an untouched side keeps its exact
+    /// time and a row at the limit still matches.
+    [[nodiscard]] static qint64 RestoreMicroseconds(qint64 shown, std::optional<qint64> loaded);
+    /// Remove the limits that `SyncTimeLimits` puts on the date and time edits.
+    void ClearTimeLimits();
+    /// Limit the date and time edits so that the end is not before the begin.
+    /// There is no limit while either side is unbounded.
+    void SyncTimeLimits();
     /// Repopulate the enum picker from the column's current dictionary.
     void PopulateEnumValues(int columnIndex);
     /// Populate the enum picker with the six canonical level names

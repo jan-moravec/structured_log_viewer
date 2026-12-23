@@ -12,6 +12,7 @@
 #include "log_session.hpp"
 #include "log_session_presentation.hpp"
 #include "log_session_view.hpp"
+#include "log_table_view.hpp"
 #include "main_window.hpp"
 #include "qstring_path.hpp"
 #include "session_history_manager.hpp"
@@ -33,6 +34,7 @@
 #include <QDropEvent>
 #include <QEvent>
 #include <QFile>
+#include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
@@ -608,6 +610,20 @@ private slots:
         QVERIFY(window.activeSession() != nullptr);
         QVERIFY(window.activeSession() != originalSession);
         QCOMPARE(window.activeSession()->InstanceId(), newId);
+    }
+
+    // Every tab's table gets the same style, not only the first one.
+    static void TestNewTabTableHasTheSameStyleAsTheFirst()
+    {
+        MainWindow window;
+        window.AddNewTabForTest(/*makeActive=*/true);
+        const LogTableView *first = window.ViewAtTab(0)->TableView();
+        const LogTableView *second = window.ViewAtTab(1)->TableView();
+        QVERIFY(first != nullptr);
+        QVERIFY(second != nullptr);
+        QVERIFY(!first->horizontalHeader()->styleSheet().isEmpty());
+        QCOMPARE(second->horizontalHeader()->styleSheet(), first->horizontalHeader()->styleSheet());
+        QCOMPARE(second->styleSheet(), first->styleSheet());
     }
 
     static void TestAddNewTabInBackgroundKeepsActiveTab()
