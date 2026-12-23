@@ -10,9 +10,9 @@
 #include "loglib/core/log_line.hpp"
 
 #include <oneapi/tbb/parallel_for.h>
-#include <cassert>
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <optional>
 #include <ranges>

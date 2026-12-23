@@ -1,10 +1,10 @@
 #include <loglib/support/tzdata_search.hpp>
-#include <cstdlib>
 
 #include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
