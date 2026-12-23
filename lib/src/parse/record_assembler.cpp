@@ -229,10 +229,8 @@ void RecordAssembler::AddBlank()
 
 void RecordAssembler::Drop(DropCause cause, size_t lineNumber)
 {
-    if (mRun.lines != 0 && mRun.cause != cause)
-    {
-        EndRun();
-    }
+    // The cause only changes when a record opens or closes or a header has no target, and each of them ends the run.
+    assert(mRun.lines == 0 || mRun.cause == cause);
     if (mRun.lines == 0)
     {
         mRun = Run{.cause = cause, .firstLine = lineNumber, .lastLine = lineNumber, .lines = 1};

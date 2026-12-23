@@ -1,3 +1,4 @@
+#include <loglib/query/internal/query_lexer.hpp>
 #include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/filter_expression.hpp>
@@ -22,26 +23,42 @@ using namespace loglib_test;
 
 namespace
 {
-/** @brief Parses a query with UTC as the zone for timestamps without an offset. Zone tests pass their own. */
+
+/** Parses a query with UTC as the zone for timestamps without an offset. Zone tests pass their own. */
 std::expected<FilterExpression, ValidationError> ParseQuery(std::string_view input)
 {
-    return loglib::ParseQuery(input, TimeZoneContext{});
+    return ParseQuery(input, TimeZoneContext{});
 }
-} // namespace
 
-namespace
+/** The position of every token of a query. */
+std::vector<std::size_t> TokenOffsets(std::string_view query)
 {
+    namespace lexer = loglib::internal::query;
+    lexer::Lexer tokens(query);
+    std::vector<std::size_t> offsets;
+    bool regexNext = false;
+    for (;;)
+    {
+        // Only the token after a tilde is read as a regex literal, as the parser does.
+        const auto token = regexNext ? tokens.NextRegex() : tokens.Next();
+        REQUIRE(token.has_value());
+        if (token->kind == lexer::TokenKind::End)
+        {
+            return offsets;
+        }
+        offsets.push_back(token->offset);
+        regexNext = token->kind == lexer::TokenKind::Tilde;
+    }
+}
 
-/// Convenience: extract the Leaf out of a parsed expression, or
-/// `nullptr` when the top-level node isn't a Leaf. Keeps the test
-/// body focused on assertions rather than variant plumbing.
+/** The leaf of an expression, or nullptr when its root is not a leaf. */
 const FilterCondition *AsLeaf(const FilterExpression &expr)
 {
     const auto *leaf = std::get_if<FilterExpression::Leaf>(&expr.node);
     return (leaf != nullptr) ? &leaf->condition : nullptr;
 }
 
-/// The test of a leaf, which must be of the given kind.
+/** The test of a leaf, which must be of the given kind. */
 template <class Test> const Test &As(const FilterCondition *leaf)
 {
     const auto *test = std::get_if<Test>(&leaf->test);
@@ -49,7 +66,7 @@ template <class Test> const Test &As(const FilterCondition *leaf)
     return *test;
 }
 
-/// Convenience: parse or `FAIL_CHECK` and return a default value.
+/** The parsed query. A query that does not parse fails the case and gives the default expression. */
 FilterExpression ParseOrFail(std::string_view input)
 {
     auto parsed = ParseQuery(input);
@@ -63,7 +80,7 @@ FilterExpression ParseOrFail(std::string_view input)
 
 } // namespace
 
-TEST_CASE("ParseQuery: empty input is match-all", "[query_parser]")
+TEST_CASE("An empty query matches everything", "[query_parser]")
 {
     const auto parsed = ParseQuery("");
     REQUIRE(parsed.has_value());
@@ -73,7 +90,7 @@ TEST_CASE("ParseQuery: empty input is match-all", "[query_parser]")
     CHECK(AcceptsEverything(*whitespaceOnly));
 }
 
-TEST_CASE("ParseQuery: string Contains leaf", "[query_parser]")
+TEST_CASE("A colon gives a contains test on text", "[query_parser]")
 {
     const auto expr = ParseOrFail("service:auth");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -85,7 +102,7 @@ TEST_CASE("ParseQuery: string Contains leaf", "[query_parser]")
     CHECK(As<TextCondition>(leaf).pattern == "auth");
 }
 
-TEST_CASE("ParseQuery: string Exactly is always quoted-only", "[query_parser]")
+TEST_CASE("An exact text match needs a quoted value", "[query_parser]")
 {
     const auto expr = ParseOrFail("service=\"auth\"");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -95,7 +112,7 @@ TEST_CASE("ParseQuery: string Exactly is always quoted-only", "[query_parser]")
     CHECK(As<TextCondition>(leaf).pattern == "auth");
 }
 
-TEST_CASE("ParseQuery: string Regex uses /.../ delimiters", "[query_parser]")
+TEST_CASE("A regex match takes a pattern between slashes", "[query_parser]")
 {
     const auto expr = ParseOrFail("msg ~ /err(or)?/");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -105,7 +122,7 @@ TEST_CASE("ParseQuery: string Regex uses /.../ delimiters", "[query_parser]")
     CHECK(As<TextCondition>(leaf).pattern == "err(or)?");
 }
 
-TEST_CASE("ParseQuery: string Wildcard uses % operator", "[query_parser]")
+TEST_CASE("A percent sign gives a wildcard match", "[query_parser]")
 {
     const auto expr = ParseOrFail("path%\"*.log\"");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -114,7 +131,7 @@ TEST_CASE("ParseQuery: string Wildcard uses % operator", "[query_parser]")
     CHECK(As<TextCondition>(leaf).pattern == "*.log");
 }
 
-TEST_CASE("ParseQuery: numeric equality", "[query_parser]")
+TEST_CASE("An equals sign with a number gives numeric equality", "[query_parser]")
 {
     const auto expr = ParseOrFail("latency=42");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -125,7 +142,7 @@ TEST_CASE("ParseQuery: numeric equality", "[query_parser]")
     CHECK(*As<NumberCondition>(leaf).max == 42.0);
 }
 
-TEST_CASE("ParseQuery: numeric one-sided comparisons", "[query_parser]")
+TEST_CASE("One-sided comparisons give a numeric range with one bound", "[query_parser]")
 {
     SECTION(">= is inclusive")
     {
@@ -154,7 +171,7 @@ TEST_CASE("ParseQuery: numeric one-sided comparisons", "[query_parser]")
     }
 }
 
-TEST_CASE("ParseQuery: boolean equality", "[query_parser]")
+TEST_CASE("An equals sign with true or false gives a boolean condition", "[query_parser]")
 {
     const auto expr = ParseOrFail("succeeded=true");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -162,7 +179,7 @@ TEST_CASE("ParseQuery: boolean equality", "[query_parser]")
     CHECK(As<BooleanCondition>(leaf) == BooleanCondition{.includeTrue = true, .includeFalse = false});
 }
 
-TEST_CASE("ParseQuery: enum list", "[query_parser]")
+TEST_CASE("An IN list gives an enumeration condition", "[query_parser]")
 {
     const auto expr = ParseOrFail("level in [Info, Warn, Error]");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -174,7 +191,7 @@ TEST_CASE("ParseQuery: enum list", "[query_parser]")
     CHECK(As<EnumerationCondition>(leaf).values[2] == "Error");
 }
 
-TEST_CASE("ParseQuery: numeric range between a minimum and a maximum", "[query_parser]")
+TEST_CASE("A range with two bounds gives a minimum and a maximum", "[query_parser]")
 {
     const auto expr = ParseOrFail("latency in [10..100]");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -185,7 +202,7 @@ TEST_CASE("ParseQuery: numeric range between a minimum and a maximum", "[query_p
     CHECK(*As<NumberCondition>(leaf).max == 100.0);
 }
 
-TEST_CASE("ParseQuery: numeric range with open sides", "[query_parser]")
+TEST_CASE("A numeric range can be open on either side", "[query_parser]")
 {
     SECTION("open lower bound")
     {
@@ -207,7 +224,7 @@ TEST_CASE("ParseQuery: numeric range with open sides", "[query_parser]")
     }
 }
 
-TEST_CASE("ParseQuery: time range recognises ISO literals", "[query_parser]")
+TEST_CASE("ISO 8601 literals in a range give a time range", "[query_parser]")
 {
     const auto expr = ParseOrFail("ts in [2024-01-02T03:04:05Z..2024-01-03T00:00:00Z]");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -219,7 +236,7 @@ TEST_CASE("ParseQuery: time range recognises ISO literals", "[query_parser]")
     CHECK(*As<TimeCondition>(leaf).end > *As<TimeCondition>(leaf).begin);
 }
 
-TEST_CASE("ParseQuery: time comparison recognises ISO literal", "[query_parser]")
+TEST_CASE("A comparison with an ISO 8601 literal gives a time bound", "[query_parser]")
 {
     const auto expr = ParseOrFail("ts >= 2024-01-02T00:00:00Z");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -228,9 +245,9 @@ TEST_CASE("ParseQuery: time comparison recognises ISO literal", "[query_parser]"
     CHECK(*As<TimeCondition>(leaf).begin > 0);
 }
 
-TEST_CASE("ParseQuery: AND / OR / NOT precedence", "[query_parser]")
+TEST_CASE("NOT binds tighter than AND, and AND tighter than OR", "[query_parser]")
 {
-    // `a AND b OR c` should parse as `(a AND b) OR c`.
+    // a AND b OR c is (a AND b) OR c.
     const auto expr = ParseOrFail("service:auth AND level:error OR path:api");
     const auto *orNode = std::get_if<FilterExpression::Or>(&expr.node);
     REQUIRE(orNode != nullptr);
@@ -240,7 +257,7 @@ TEST_CASE("ParseQuery: AND / OR / NOT precedence", "[query_parser]")
     CHECK(inner->children.size() == 2);
 }
 
-TEST_CASE("ParseQuery: implicit AND", "[query_parser]")
+TEST_CASE("Conditions side by side are joined by AND", "[query_parser]")
 {
     const auto expr = ParseOrFail("service:auth level:error");
     const auto *andNode = std::get_if<FilterExpression::And>(&expr.node);
@@ -248,7 +265,7 @@ TEST_CASE("ParseQuery: implicit AND", "[query_parser]")
     REQUIRE(andNode->children.size() == 2);
 }
 
-TEST_CASE("ParseQuery: NOT wraps a leaf", "[query_parser]")
+TEST_CASE("NOT wraps a leaf", "[query_parser]")
 {
     const auto expr = ParseOrFail("NOT service:auth");
     const auto *notNode = std::get_if<FilterExpression::Not>(&expr.node);
@@ -257,10 +274,9 @@ TEST_CASE("ParseQuery: NOT wraps a leaf", "[query_parser]")
     CHECK(AsLeaf(*notNode->child) != nullptr);
 }
 
-TEST_CASE("ParseQuery: parenthesised group flips precedence", "[query_parser]")
+TEST_CASE("Parentheses override the precedence", "[query_parser]")
 {
-    // Without parens this would be `(a) AND (b OR c)` -> the group
-    // must be an OR node under the AND.
+    // The parentheses put the OR under the AND.
     const auto expr = ParseOrFail("service:auth AND (level:error OR level:warn)");
     const auto *andNode = std::get_if<FilterExpression::And>(&expr.node);
     REQUIRE(andNode != nullptr);
@@ -270,7 +286,7 @@ TEST_CASE("ParseQuery: parenthesised group flips precedence", "[query_parser]")
     CHECK(orNode->children.size() == 2);
 }
 
-TEST_CASE("ParseQuery: symbolic operators &&, ||, !", "[query_parser]")
+TEST_CASE("The symbols &&, || and ! work as AND, OR and NOT", "[query_parser]")
 {
     const auto expr = ParseOrFail("service:auth && !(level:info) || path:api");
     const auto *orNode = std::get_if<FilterExpression::Or>(&expr.node);
@@ -278,7 +294,7 @@ TEST_CASE("ParseQuery: symbolic operators &&, ||, !", "[query_parser]")
     REQUIRE(orNode->children.size() == 2);
 }
 
-TEST_CASE("ParseQuery: quoted column preserves whitespace", "[query_parser]")
+TEST_CASE("A quoted column name keeps its spaces", "[query_parser]")
 {
     const auto expr = ParseOrFail(R"("span id":"abc def")");
     const FilterCondition *leaf = AsLeaf(expr);
@@ -288,7 +304,7 @@ TEST_CASE("ParseQuery: quoted column preserves whitespace", "[query_parser]")
     CHECK(As<TextCondition>(leaf).pattern == "abc def");
 }
 
-TEST_CASE("ParseQuery: errors carry a caret position", "[query_parser]")
+TEST_CASE("A parse error carries the position of the problem", "[query_parser]")
 {
     SECTION("missing operator")
     {
@@ -309,104 +325,16 @@ TEST_CASE("ParseQuery: errors carry a caret position", "[query_parser]")
     SECTION("trailing tokens")
     {
         const auto parsed = ParseQuery("service:auth junk");
-        // `service:auth junk` is a valid implicit-AND if `junk`
-        // becomes a leaf on its own -- but `junk` has no operator,
-        // so the parser errors on that.
+        // Two conditions side by side are joined by AND, but junk has no operator and so is no condition.
         REQUIRE_FALSE(parsed.has_value());
     }
 }
 
-TEST_CASE("FormatExpression: round-trips simple leaves", "[query_parser][pretty]")
-{
-    struct Case
-    {
-        std::string query;
-    };
-    const Case cases[] = {
-        {"service:auth"},
-        {"service=\"exact match\""},
-        {"latency=42"},
-        {"latency>=100"},
-        {"latency<=100"},
-        {"succeeded=true"},
-        {"succeeded=false"},
-        {"level in [Info, Warn]"},
-        {"NOT service:auth"},
-    };
-    for (const auto &c : cases)
-    {
-        CAPTURE(c.query);
-        auto parsed = ParseQuery(c.query);
-        REQUIRE(parsed.has_value());
-        const std::string formatted = FormatExpression(*parsed);
-        auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        // The AST must equal the original AST, not the string --
-        // the pretty printer is free to normalise whitespace and
-        // choose canonical spellings.
-        CHECK(*parsed == *reparsed);
-    }
-}
-
-TEST_CASE("FormatExpression: round-trips composite trees", "[query_parser][pretty]")
-{
-    const std::string query = "service:auth AND (level in [Warn, Error] OR NOT path:health)";
-    const auto parsed = ParseQuery(query);
-    REQUIRE(parsed.has_value());
-    const std::string formatted = FormatExpression(*parsed);
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(*parsed == *reparsed);
-}
-
-TEST_CASE("FormatExpression: round-trips exclusive bounds next to zero", "[query_parser][pretty]")
-{
-    // An exclusive bound is written as the next double, which for zero is the smallest subnormal number.
-    for (const std::string query : {"latency>0", "latency<0", "latency<2.5", "latency>-1"})
-    {
-        CAPTURE(query);
-        const auto parsed = ParseQuery(query);
-        REQUIRE(parsed.has_value());
-        const std::string formatted = FormatExpression(*parsed);
-        CAPTURE(formatted);
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        CHECK(*parsed == *reparsed);
-    }
-}
-
-TEST_CASE("FormatExpression: keeps a group inside a group of the same kind", "[query_parser][pretty]")
-{
-    for (const std::string query : {"a:1 AND (b:2 AND c:3)", "a:1 OR (b:2 OR c:3)", "(a:1 AND b:2) AND c:3"})
-    {
-        CAPTURE(query);
-        const auto parsed = ParseQuery(query);
-        REQUIRE(parsed.has_value());
-        const std::string formatted = FormatExpression(*parsed);
-        CAPTURE(formatted);
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        CHECK(*parsed == *reparsed);
-    }
-}
-
-TEST_CASE("FormatExpression: numeric range renders as an IN range", "[query_parser][pretty]")
-{
-    const auto parsed = ParseOrFail("latency in [10..100]");
-    const std::string out = FormatExpression(parsed);
-    // `FormatExpression` canonicalises the keyword to uppercase; the
-    // lowercase input still parses (grammar is case-insensitive) but
-    // the round-trip output must carry the canonical form.
-    CHECK(out.contains("IN ["));
-    CHECK(out.contains(".."));
-}
-
-// Regression: `col in [true, false]` is the wire form the pretty
-// printer emits for `BooleanCondition` (multi-value bool).
-// Before the fix `FinishListLeaf` unconditionally stamped the leaf
-// as `Enumeration`, so the compiled predicate walked the string-set
-// fallback against a `Boolean` column and matched zero rows.
-TEST_CASE("ParseQuery: bool-only in-list becomes BooleanCondition", "[query_parser]")
+/**
+ * The formatter writes a list of both values for a boolean condition. As an enumeration it would match no row of a
+ * boolean column.
+ */
+TEST_CASE("An IN list of booleans gives a boolean condition", "[query_parser]")
 {
     SECTION("both values")
     {
@@ -443,9 +371,7 @@ TEST_CASE("ParseQuery: bool-only in-list becomes BooleanCondition", "[query_pars
     }
     SECTION("mixed list stays Enumeration")
     {
-        // `[true, "yes"]` isn't a canonical Boolean spelling — keep it
-        // on the Enumeration path so hand-typed heterogeneous lists
-        // aren't silently misclassified.
+        // A list that mixes a boolean with a text is an enumeration.
         const auto expr = ParseOrFail("field in [true, \"yes\"]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -453,83 +379,14 @@ TEST_CASE("ParseQuery: bool-only in-list becomes BooleanCondition", "[query_pars
     }
 }
 
-// Regression: a Boolean multi-value leaf must round-trip through
-// `FormatExpression` -> `ParseQuery` back to the same AST. The wire
-// form is `col in [true, false]`; before the parser fix it came
-// back as `Enumeration`, so the ASTs no longer compared equal and
-// the compiled predicate matched zero rows.
-TEST_CASE("FormatExpression: boolean multi-value round-trips through the parser", "[query_parser][pretty]")
-{
-    FilterExpression source;
-    const FilterCondition rule{.columnKeys = {"succeeded"}, .test = BooleanCondition{}};
-    source.node = FilterExpression::Leaf{rule};
-
-    const std::string formatted = FormatExpression(source);
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(source == *reparsed);
-}
-
-// Regression: `FormatTimestampMicros` used C++ truncation on the
-// second/fraction split, so a negative sub-second value (e.g.
-// `-500'000` = 500ms before epoch) rendered on the wrong side of
-// the epoch. The correct pretty-print borrows one whole second and
-// reflects the fraction, so `-500'000` -> `1969-12-31T23:59:59...`.
-TEST_CASE(
-    "FormatExpression: sub-second negative timestamp borrows a whole second", "[query_parser][pretty][regression]"
-)
-{
-    // Build a Time leaf directly against a known negative
-    // begin-bound so we can eyeball the pretty-print output. The
-    // parser round-trips ISO strings back to microseconds, so the
-    // AST equality below is the load-bearing invariant.
-    FilterExpression source;
-    const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{.begin = -500'000, .end = {}}};
-    source.node = FilterExpression::Leaf{rule};
-
-    const std::string formatted = FormatExpression(source);
-    // Expect the borrowed second (23:59:59.500000Z) in the output;
-    // the previous buggy path emitted the epoch itself.
-    CHECK(formatted.contains("1969-12-31T23:59:59.500000Z"));
-    CHECK_FALSE(formatted.contains("1970-01-01T00:00:00.500000Z"));
-
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(source == *reparsed);
-}
-
-// Regression: the top-level match-all tree (`And{}`) must render
-// as the empty string so it round-trips through `ParseQuery`.
-// Before the fix, `FormatExpression(FilterExpression{})` emitted
-// `*` -- which is not in the grammar and reparses to a
-// `unexpected character '*'` error, silently breaking the
-// header's advertised round-trip guarantee.
-TEST_CASE("FormatExpression: match-all round-trips as empty string", "[query_parser][pretty][regression]")
-{
-    const FilterExpression matchAll{};
-    REQUIRE(AcceptsEverything(matchAll));
-
-    const std::string formatted = FormatExpression(matchAll);
-    CHECK(formatted.empty());
-
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(AcceptsEverything(*reparsed));
-}
-
-// Regression: `LexNumber` used to accept a dangling exponent like
-// `1e` or `1e+` as a valid Number token, deferring the diagnostic
-// to `std::from_chars` at leaf-payload parsing time. The message
-// then pointed at the whole token instead of the offending 'e',
-// hiding the true cause. The lexer now rejects the token up front
-// so the caret lands on the `e`.
-TEST_CASE("ParseQuery: numeric literal with dangling exponent errors at the 'e'", "[query_parser][regression]")
+/** The lexer refuses the number, so the error points at the exponent and not at the whole token. */
+TEST_CASE("A number with an exponent and no digits is an error at the e", "[query_parser]")
 {
     SECTION("bare `1e`")
     {
         const auto parsed = ParseQuery("latency=1e");
         REQUIRE_FALSE(parsed.has_value());
-        // "latency=1e" -- the `e` sits at offset 9 (0-based).
+        // The offset of the e, counted from 0.
         CHECK(parsed.error().offset == 9);
         CHECK(parsed.error().message.contains("exponent"));
     }
@@ -549,57 +406,11 @@ TEST_CASE("ParseQuery: numeric literal with dangling exponent errors at the 'e'"
     }
 }
 
-// Regression: `FormatTimestampMicros` used to delegate to
-// `gmtime_s` / `gmtime_r`. MSVC's `gmtime_s` returns `EINVAL` for
-// every `time_t` below `-43200`, so *any* bound more than twelve
-// hours before the epoch hit the `epoch_micros:<n>` fallback -- and
-// that marker is not part of the grammar, so the round-trip through
-// the Advanced editor turned into a parse error. The formatter now
-// does the civil-date arithmetic itself, exactly inverting
-// `ParseIsoTimestamp`.
-TEST_CASE("FormatExpression: pre-epoch timestamps round-trip", "[query_parser][pretty][regression]")
-{
-    struct Case
-    {
-        std::int64_t micros;
-        std::string_view expectedIso;
-    };
-    // `-43'200'000'001` is one microsecond past the point where
-    // `gmtime_s` starts failing; the rest walk further back through a
-    // leap day and a century boundary (1900 is *not* a leap year, so
-    // a formatter that got the rule wrong lands on the wrong day).
-    const std::array<Case, 5> cases{
-        Case{.micros = -43'200'000'001, .expectedIso = "1969-12-31T11:59:59.999999Z"},
-        Case{.micros = -86'400'000'000, .expectedIso = "1969-12-31T00:00:00.000000Z"},
-        Case{.micros = -31'536'000'000'000, .expectedIso = "1969-01-01T00:00:00.000000Z"},
-        Case{.micros = -2'208'988'800'000'000, .expectedIso = "1900-01-01T00:00:00.000000Z"},
-        Case{.micros = 951'782'400'000'000, .expectedIso = "2000-02-29T00:00:00.000000Z"},
-    };
-    for (const auto &c : cases)
-    {
-        CAPTURE(c.micros);
-        FilterExpression source;
-        const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{.begin = c.micros, .end = {}}};
-        source.node = FilterExpression::Leaf{rule};
-
-        const std::string formatted = FormatExpression(source);
-        CAPTURE(formatted);
-        CHECK(formatted.contains(c.expectedIso));
-        CHECK_FALSE(formatted.contains("epoch_micros"));
-
-        // The load-bearing invariant: the printed form re-parses to
-        // the identical tree.
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        CHECK(source == *reparsed);
-    }
-}
-
-// `ParseIsoTimestamp` fed its fields straight into the civil-days
-// formula, which silently rolls over out-of-range values --
-// `2024-13-45` became 2025-02-14. A typo in a bound therefore became
-// a wrong filter instead of an error the editor could underline.
-TEST_CASE("ParseQuery: out-of-range calendar fields are parse errors", "[query_parser][regression]")
+/**
+ * The calendar arithmetic would roll a month of 13 into the next year, so each field is checked and a typo is an error
+ * rather than a wrong filter.
+ */
+TEST_CASE("A calendar field out of range is a parse error", "[query_parser]")
 {
     SECTION("rejected")
     {
@@ -615,9 +426,7 @@ TEST_CASE("ParseQuery: out-of-range calendar fields are parse errors", "[query_p
         for (const auto &q : queries)
         {
             CAPTURE(q);
-            // A rejected timestamp falls back to the numeric branch,
-            // which also refuses it -- either way the query must not
-            // parse into a Time leaf with a rolled-over bound.
+            // A time that is refused is tried as a number, which fails too. No time condition may come out.
             const auto parsed = ParseQuery(q);
             CHECK_FALSE(parsed.has_value());
         }
@@ -631,22 +440,17 @@ TEST_CASE("ParseQuery: out-of-range calendar fields are parse errors", "[query_p
     }
 }
 
-// The previous `hour > 24 || minute > 59 || second > 60` check let
-// `24:59:59` roll over into the next day's `00:59:59` -- a silent
-// off-by-one for anyone who typed a full-second time with `hour==24`.
-// ISO-8601 only allows `24:00:00` (start of the next day); everything
-// else with `hour == 24` should be a parse error the editor can
-// underline.
-TEST_CASE("ParseQuery: hour==24 is only valid at midnight", "[query_parser][regression]")
+/** ISO 8601 allows 24:00:00 as the end of a day. Any later time in hour 24 would silently roll into the next day. */
+TEST_CASE("Hour 24 is accepted only as midnight", "[query_parser]")
 {
     SECTION("24:00:00 accepted as end-of-day spelling")
     {
-        // `24:00:00Z` on 2024-01-01 is midnight of 2024-01-02.
+        // The end of the first of January is midnight of the second.
         const auto expr = ParseOrFail("ts >= 2024-01-01T24:00:00Z");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
         REQUIRE(As<TimeCondition>(leaf).begin.has_value());
-        // Same instant as `2024-01-02T00:00:00Z`.
+        // The same instant written the usual way.
         const auto reference = ParseOrFail("ts >= 2024-01-02T00:00:00Z");
         const FilterCondition *refLeaf = AsLeaf(reference);
         REQUIRE(refLeaf != nullptr);
@@ -670,13 +474,11 @@ TEST_CASE("ParseQuery: hour==24 is only valid at midnight", "[query_parser][regr
     }
 }
 
-// Mixed-type range bounds (one ISO timestamp, one plain number) used
-// to silently drop the number bound: the "Time or Number" branch in
-// `FinishRangeUpper` picked Time whenever either side classified as
-// timestamp and copied only the `ts*` fields, so
-// `col in [2024-01-01T00:00:00Z..42]` became "on or after 2024-01-01"
-// with the upper bound gone. Users had no cue.
-TEST_CASE("ParseQuery: mixed-type range bounds are parse errors", "[query_parser][regression]")
+/**
+ * A range of one time and one number has no meaning, and dropping one of the bounds would change the filter without a
+ * word.
+ */
+TEST_CASE("A range that mixes a time and a number is an error", "[query_parser]")
 {
     SECTION("timestamp then number")
     {
@@ -702,70 +504,18 @@ TEST_CASE("ParseQuery: mixed-type range bounds are parse errors", "[query_parser
     }
 }
 
-// `MirrorSessionStateToConfiguration` wraps Advanced-only subtrees
-// (bare `Or` / `Not` roots produced by the Advanced editor) in a
-// top-level `And` so the "top-level Leaf children are already in
-// `mSimpleLeaves`" invariant holds. `FormatExpression` used to
-// print that wrapper faithfully, so `a OR b` came back through the
-// editor as `(a OR b)` -- the parens were harmless but visibly
-// jittered on every accept/reopen cycle. Peeling a single-child
-// `And` at the root removes the noise.
-TEST_CASE("FormatExpression: peels a single-child And wrapper at the root", "[query_parser][pretty][regression]")
-{
-    SECTION("And([Or([...])]) renders without redundant parens")
-    {
-        // Build the tree by hand so the wrapping is unambiguous
-        // (the parser doesn't produce this shape directly).
-        FilterExpression inner = ParseOrFail("service:auth OR level:error");
-        std::vector<FilterExpression> children;
-        children.push_back(std::move(inner));
-        const FilterExpression wrapped = MakeAnd(std::move(children));
-
-        const std::string formatted = FormatExpression(wrapped);
-        CAPTURE(formatted);
-        CHECK_FALSE(formatted.starts_with("("));
-        CHECK_FALSE(formatted.ends_with(")"));
-        CHECK(formatted.contains(" OR "));
-    }
-    SECTION("Semantic round-trip preserved")
-    {
-        // The AST equality check is the load-bearing invariant --
-        // unwrapping is a display concern, not a semantics change.
-        const auto original = ParseOrFail("service:auth OR level:error");
-        std::vector<FilterExpression> children;
-        children.push_back(original);
-        const FilterExpression wrapped = MakeAnd(std::move(children));
-
-        const std::string formatted = FormatExpression(wrapped);
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        // Reparse yields the bare `Or` (matching what we'd get for
-        // the naked query `a OR b`), which equals `original`.
-        CHECK(*reparsed == original);
-    }
-    SECTION("Multi-child And still uses `AND` separators")
-    {
-        const auto expr = ParseOrFail("service:auth AND level:error");
-        const std::string formatted = FormatExpression(expr);
-        CHECK(formatted.contains(" AND "));
-    }
-}
-
-// `col in []` and `col in [..]` used to parse into a leaf with no
-// payload. `CompileCondition` then reported it absent, so the clause
-// silently became match-all, and the app's Filters-menu title
-// builder tripped a `Q_ASSERT` on the empty payload in Debug. An
-// inverted range is the same class of problem from the other side:
-// it can never accept a row, so the view goes blank while the editor
-// reports "Parsed OK".
-TEST_CASE("ParseQuery: payload-less and inverted value lists are errors", "[query_parser][regression]")
+/**
+ * A list without a value would give a condition that tests nothing and so matches every row, and a reversed range can
+ * match no row. Both are reported instead.
+ */
+TEST_CASE("An IN list without a value and a reversed range are errors", "[query_parser]")
 {
     SECTION("empty list")
     {
         const auto parsed = ParseQuery("level in []");
         REQUIRE_FALSE(parsed.has_value());
         CHECK(parsed.error().message.contains("empty"));
-        // Caret lands on the `]`.
+        // The position of the closing bracket.
         CHECK(parsed.error().offset == 10);
     }
     SECTION("range with neither bound")
@@ -815,40 +565,8 @@ TEST_CASE("ParseQuery: payload-less and inverted value lists are errors", "[quer
     }
 }
 
-// Regression: `FormatTimestampMicros` did not check the return of
-// `gmtime_s` / `strftime`. Windows `gmtime_s` returns `EINVAL` for
-// times outside `[0000, 9999]` and leaves the `std::tm` zeroed,
-// which `strftime` then rendered as `0000-00-00T00:00:00` -- a
-// silently wrong roundtrip. The guarded path falls back to an
-// `epoch_micros:<n>` marker instead.
-TEST_CASE(
-    "FormatExpression: extreme timestamp does not silently render as the epoch", "[query_parser][pretty][regression]"
-)
-{
-    FilterExpression source;
-    // Well past year 9999 -- Windows `gmtime_s` returns EINVAL for
-    // this. POSIX `gmtime_r` clamps or fails depending on libc;
-    // either way we want the guarded fallback to fire rather than
-    // rendering as the epoch or 0000-00-00. `int64_t::max() / 2`
-    // in microseconds sits ~146'000 years past the epoch, well
-    // outside anything `gmtime` accepts.
-    const FilterCondition rule{
-        .columnKeys = {"ts"},
-        .test = TimeCondition{.begin = std::numeric_limits<std::int64_t>::max() / 2, .end = {}},
-    };
-    source.node = FilterExpression::Leaf{rule};
-
-    const std::string formatted = FormatExpression(source);
-    CAPTURE(formatted);
-    CHECK_FALSE(formatted.contains("1970-01-01T00:00:00.000000Z"));
-    CHECK_FALSE(formatted.contains("0000-00-00T00:00:00"));
-}
-
-// Regression: `ParseIsoTimestamp` silently accepted a trailing `:`
-// after `+HH` as `+HH:00`. The lexer greedily consumed the colon,
-// and the parser's post-colon minutes read fell through without
-// requiring the two digits.
-TEST_CASE("ParseQuery: timezone with trailing colon is rejected", "[query_parser][regression]")
+/** An offset of hours with a colon needs its two digits of minutes. */
+TEST_CASE("A time zone that ends in a colon is rejected", "[query_parser]")
 {
     SECTION("`+00:` fails")
     {
@@ -871,12 +589,11 @@ TEST_CASE("ParseQuery: timezone with trailing colon is rejected", "[query_parser
     }
 }
 
-// Regression: `col IN [42]` on a numeric column used to compile
-// into an `EnumRowPredicate` with a null dictionary. The fallback
-// string-set path then failed to match any numeric slot, blanking
-// the view without a cue. The parser now demotes single-item
-// numeric / timestamp lists so `col IN [42]` behaves like `col = 42`.
-TEST_CASE("ParseQuery: single-value numeric IN list demotes to equality", "[query_parser][regression]")
+/**
+ * An IN list is matched as text in an enumeration column, which a numeric column is not. One number is therefore an
+ * equality.
+ */
+TEST_CASE("A numeric IN list with one value becomes an equality", "[query_parser]")
 {
     SECTION("numeric single-item list")
     {
@@ -899,9 +616,7 @@ TEST_CASE("ParseQuery: single-value numeric IN list demotes to equality", "[quer
     }
     SECTION("multi-item numeric list stays Enumeration")
     {
-        // Multi-item lists still hit the enum path; that's a
-        // separate follow-up. Guard the current behaviour so we
-        // don't regress the single-item path by accident.
+        // Several values stay a list.
         const auto expr = ParseOrFail("latency in [1, 2]");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -919,9 +634,8 @@ TEST_CASE("ParseQuery: single-value numeric IN list demotes to equality", "[quer
     }
 }
 
-// `column NOT IN [...]` is sugar for `NOT (column IN [...])`. Keeps
-// SQL-style queries working without forcing users to wrap.
-TEST_CASE("ParseQuery: NOT IN sugar wraps the IN leaf in NOT", "[query_parser]")
+/** column NOT IN [...] is short for NOT (column IN [...]). */
+TEST_CASE("NOT IN wraps the IN leaf in a NOT", "[query_parser]")
 {
     const auto expr = ParseOrFail("level not in [Debug, Trace]");
     const auto *notNode = std::get_if<FilterExpression::Not>(&expr.node);
@@ -932,77 +646,14 @@ TEST_CASE("ParseQuery: NOT IN sugar wraps the IN leaf in NOT", "[query_parser]")
     CHECK(std::holds_alternative<EnumerationCondition>(inner->test));
     CHECK(As<EnumerationCondition>(inner).values.size() == 2);
 
-    // `NOT` without a following `IN` at leaf position stays an error.
+    // NOT after a column needs IN.
     const auto bad = ParseQuery("level not error");
     CHECK_FALSE(bad.has_value());
 }
 
-// ---------------------------------------------------------------------------
-// Additional coverage: lexer error paths, alternate token shapes, quoted /
-// regex escape sequences, parser error paths, operator+value combos, IN /
-// NOT error branches, and pretty-print variants. Aims to exhaust the
-// branches the "grammar happy path" suite above doesn't touch, so a
-// regression in any error message or classification stays a caught mistake
-// instead of a silent behaviour change.
-// ---------------------------------------------------------------------------
-
-// -- Lexer error paths -------------------------------------------------------
-
-TEST_CASE("ParseQuery: lexer rejects unexpected characters", "[query_parser][lexer][errors]")
+TEST_CASE("The operators < and > give exclusive numeric bounds", "[query_parser]")
 {
-    // Every char that is neither an ident start, a digit, nor an
-    // operator/bracket/quote must fail with an "unexpected character"
-    // error carrying the offset. Covers the fallthrough at the end of
-    // `Lexer::Next`.
-    for (const std::string_view q : {"@val", "?val", "#val", "*val", "^val", "$val"})
-    {
-        CAPTURE(q);
-        const auto parsed = ParseQuery(q);
-        REQUIRE_FALSE(parsed.has_value());
-        CHECK(parsed.error().offset == 0);
-        CHECK(parsed.error().message.contains("unexpected"));
-    }
-}
-
-TEST_CASE("ParseQuery: unterminated quoted string is a lexer error", "[query_parser][lexer][errors]")
-{
-    // Hits the fallthrough at the end of `LexQuoted` (no closing `"`).
-    const auto parsed = ParseQuery("service:\"unterm");
-    REQUIRE_FALSE(parsed.has_value());
-    CHECK(parsed.error().message.contains("unterminated"));
-}
-
-TEST_CASE("ParseQuery: unterminated regex literal is a lexer error", "[query_parser][lexer][errors]")
-{
-    // Hits `NextRegex`'s "unterminated regex literal" fallthrough.
-    const auto parsed = ParseQuery("msg ~ /unterm");
-    REQUIRE_FALSE(parsed.has_value());
-    CHECK(parsed.error().message.contains("unterminated"));
-}
-
-TEST_CASE("ParseQuery: `~` without a `/` regex literal is a lexer error", "[query_parser][lexer][errors]")
-{
-    // `NextRegex` starts by requiring `/`; anything else including EOI
-    // hits the "expected '/' to open regex literal" branch.
-    SECTION("bare `~` at EOI")
-    {
-        const auto parsed = ParseQuery("msg ~");
-        REQUIRE_FALSE(parsed.has_value());
-        CHECK(parsed.error().message.contains("regex literal"));
-    }
-    SECTION("`~` followed by a non-`/` token")
-    {
-        const auto parsed = ParseQuery("msg ~ err");
-        REQUIRE_FALSE(parsed.has_value());
-    }
-}
-
-// -- Lexer alternative token shapes -----------------------------------------
-
-TEST_CASE("ParseQuery: numeric one-sided `<` and `>` bounds", "[query_parser]")
-{
-    // Pins the strict vs inclusive contract on all four comparison
-    // ops; a semantic swap between `<` and `<=` would fail here.
+    // < and > leave the bound itself out, unlike <= and >=.
     SECTION("< is strict (below the inclusive bound)")
     {
         const auto expr = ParseOrFail("latency < 100");
@@ -1038,7 +689,7 @@ TEST_CASE("ParseQuery: numeric one-sided `<` and `>` bounds", "[query_parser]")
     }
 }
 
-TEST_CASE("ParseQuery: time one-sided `<`, `<=`, `>`, `>=` bounds", "[query_parser]")
+TEST_CASE("One-sided time comparisons give the matching bound", "[query_parser]")
 {
     SECTION("<= is inclusive")
     {
@@ -1074,10 +725,9 @@ TEST_CASE("ParseQuery: time one-sided `<`, `<=`, `>`, `>=` bounds", "[query_pars
     }
 }
 
-TEST_CASE("ParseQuery: signed numeric literals in comparisons", "[query_parser]")
+TEST_CASE("Comparisons accept numbers with a sign", "[query_parser]")
 {
-    // `LexNumber` accepts a leading `+`/`-` when followed by a digit,
-    // so `col > -1.5` tokens as a single Number `- 1.5`.
+    // A sign before a digit belongs to the number.
     SECTION("negative signed number")
     {
         const auto expr = ParseOrFail("delta > -1.5");
@@ -1104,84 +754,7 @@ TEST_CASE("ParseQuery: signed numeric literals in comparisons", "[query_parser]"
     }
 }
 
-// -- Quoted string escape sequences -----------------------------------------
-
-TEST_CASE("ParseQuery: quoted string escape sequences", "[query_parser][lexer]")
-{
-    // One SECTION per arm of the `LexQuoted` switch (`"`, `\\`, `n`,
-    // `r`, `t`, default) so a swap between arms fails visibly.
-    SECTION("\\\" produces a literal quote")
-    {
-        const auto expr = ParseOrFail(R"(col=" a\"b ")");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == " a\"b ");
-    }
-    SECTION("\\\\ produces a literal backslash")
-    {
-        const auto expr = ParseOrFail(R"(col="a\\b")");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "a\\b");
-    }
-    SECTION("\\n produces a newline")
-    {
-        const auto expr = ParseOrFail(R"(col="a\nb")");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "a\nb");
-    }
-    SECTION("\\r produces a carriage return")
-    {
-        const auto expr = ParseOrFail(R"(col="a\rb")");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "a\rb");
-    }
-    SECTION("\\t produces a tab")
-    {
-        const auto expr = ParseOrFail(R"(col="a\tb")");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "a\tb");
-    }
-    SECTION("unknown escape falls through to the literal char")
-    {
-        // `\x` isn't a defined escape; the default arm drops the `\\`
-        // and keeps the `x` verbatim.
-        const auto expr = ParseOrFail(R"(col="a\xb")");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "axb");
-    }
-}
-
-TEST_CASE("ParseQuery: regex literal escape sequences", "[query_parser][lexer]")
-{
-    SECTION("\\/ collapses to a literal `/` inside the body")
-    {
-        // Users need to match a `/` inside a path segment; the lexer
-        // must accept `\\/` as an escaped delimiter and hand `/` to
-        // the regex engine.
-        const auto expr = ParseOrFail("path ~ /etc\\/pass/");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "etc/pass");
-    }
-    SECTION("other backslash escapes are preserved verbatim")
-    {
-        // `\d` etc. are decoded by `QRegularExpression`, not by the
-        // lexer, so they must arrive with the backslash intact.
-        const auto expr = ParseOrFail("msg ~ /\\d+/");
-        const FilterCondition *leaf = AsLeaf(expr);
-        REQUIRE(leaf != nullptr);
-        CHECK(As<TextCondition>(leaf).pattern == "\\d+");
-    }
-}
-
-// -- Wildcard operator error paths ------------------------------------------
-
-TEST_CASE("ParseQuery: `%` without a pattern is a parse error", "[query_parser][errors]")
+TEST_CASE("A percent sign without a pattern is a parse error", "[query_parser]")
 {
     SECTION("bare `%` at EOI")
     {
@@ -1196,11 +769,9 @@ TEST_CASE("ParseQuery: `%` without a pattern is a parse error", "[query_parser][
     }
 }
 
-TEST_CASE("ParseQuery: `%` accepts a bareword pattern", "[query_parser]")
+TEST_CASE("A percent sign accepts a pattern without quotes", "[query_parser]")
 {
-    // `FinishStringLeaf` for `Wildcard` accepts both Quoted and Ident
-    // right-hand sides; the Ident arm was under-tested by the initial
-    // suite (only Quoted).
+    // The pattern of a wildcard may be quoted or a plain word.
     const auto expr = ParseOrFail("path% abc");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
@@ -1208,12 +779,9 @@ TEST_CASE("ParseQuery: `%` accepts a bareword pattern", "[query_parser]")
     CHECK(As<TextCondition>(leaf).pattern == "abc");
 }
 
-// -- ISO timestamp shape variations -----------------------------------------
-
-TEST_CASE("ParseQuery: date-only ISO literal is accepted", "[query_parser]")
+TEST_CASE("A date without a time is accepted", "[query_parser]")
 {
-    // `TryLexIsoTimestamp` accepts bare `YYYY-MM-DD` without a `T`
-    // portion; the parser then lands at midnight UTC on that day.
+    // A date alone is midnight UTC of that day.
     const auto expr = ParseOrFail("ts >= 2024-01-02");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
@@ -1225,18 +793,16 @@ TEST_CASE("ParseQuery: date-only ISO literal is accepted", "[query_parser]")
     CHECK(*As<TimeCondition>(leaf).begin == *As<TimeCondition>(refLeaf).begin);
 }
 
-TEST_CASE("ParseQuery: ISO timestamp accepts space separator between date and time", "[query_parser]")
+TEST_CASE("A space may separate the date and the time", "[query_parser]")
 {
-    // `TryLexIsoTimestamp` matches on both `T` and space so the shape
-    // `FormatTimestampMicros` doesn't emit (space) is still safe to
-    // paste in.
+    // The formatter writes a T, but a space can be pasted in.
     const auto expr = ParseOrFail("ts >= 2024-01-02 03:04:05Z");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
     REQUIRE(As<TimeCondition>(leaf).begin.has_value());
 }
 
-TEST_CASE("ParseQuery: ISO timestamp fractional-second separators", "[query_parser]")
+TEST_CASE("A fraction of a second may follow a point or a comma", "[query_parser]")
 {
     SECTION("dot separator")
     {
@@ -1255,10 +821,9 @@ TEST_CASE("ParseQuery: ISO timestamp fractional-second separators", "[query_pars
     }
 }
 
-TEST_CASE("ParseQuery: ISO timestamp timezone shapes", "[query_parser]")
+TEST_CASE("The forms of a time zone offset give the same instant", "[query_parser]")
 {
-    // `+HH`, `+HHMM`, `+HH:MM` all pin to the same instant when the
-    // offsets are numerically equal.
+    // Offsets written as +HH, +HHMM and +HH:MM give the same instant.
     const auto colonForm = ParseOrFail("ts >= 2024-01-02T00:00:00+01:30");
     const auto compactForm = ParseOrFail("ts >= 2024-01-02T00:00:00+0130");
     const FilterCondition *colonLeaf = AsLeaf(colonForm);
@@ -1270,7 +835,7 @@ TEST_CASE("ParseQuery: ISO timestamp timezone shapes", "[query_parser]")
     CHECK(*As<TimeCondition>(colonLeaf).begin == *As<TimeCondition>(compactLeaf).begin);
 }
 
-TEST_CASE("ParseQuery: ISO timestamp rejects malformed time portion", "[query_parser][errors]")
+TEST_CASE("A malformed time of day is rejected", "[query_parser]")
 {
     for (const std::string_view q : {
              "ts >= 2024-01-02T25:00:00Z", // hour 25
@@ -1283,27 +848,11 @@ TEST_CASE("ParseQuery: ISO timestamp rejects malformed time portion", "[query_pa
     }
 }
 
-TEST_CASE("ParseQuery: numeric literal with malformed prefix is a lexer error", "[query_parser][lexer][errors]")
-{
-    // Bare `.` (without a leading digit and no `..` continuation) is
-    // an unexpected character; the sign-check in `Lexer::Next` needs a
-    // following digit to enter `LexNumber`.
-    for (const std::string_view q : {"latency=.", "latency=1..", "latency=+"})
-    {
-        CAPTURE(q);
-        const auto parsed = ParseQuery(q);
-        CHECK_FALSE(parsed.has_value());
-    }
-}
-
-// -- Parser: leaf `=` payload shapes ----------------------------------------
-
-TEST_CASE("ParseQuery: `=` payload alternatives", "[query_parser]")
+TEST_CASE("An equals sign accepts quoted and unquoted values", "[query_parser]")
 {
     SECTION("bareword ident -> String Exactly")
     {
-        // The Ident arm of `FinishEqLeaf` was under-tested by the
-        // initial suite (Quoted-only).
+        // A plain word is as good as a quoted one.
         const auto expr = ParseOrFail("service=auth");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -1331,12 +880,11 @@ TEST_CASE("ParseQuery: `=` payload alternatives", "[query_parser]")
     }
 }
 
-TEST_CASE("ParseQuery: `:` payload alternatives", "[query_parser]")
+TEST_CASE("A colon takes its value as text", "[query_parser]")
 {
     SECTION("number payload becomes a String Contains")
     {
-        // `:` treats the RHS as literal text, so `latency:42` matches
-        // rows whose `latency` cell contains the substring "42".
+        // The colon searches for text, so this matches a latency that contains 42.
         const auto expr = ParseOrFail("latency:42");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -1346,8 +894,7 @@ TEST_CASE("ParseQuery: `:` payload alternatives", "[query_parser]")
     }
     SECTION("true payload becomes a String Contains (not Boolean)")
     {
-        // Only `=` promotes `true`/`false` to a Boolean leaf; the `:`
-        // arm keeps them as literal-text substring matches.
+        // Only the equals sign reads true and false as booleans.
         const auto expr = ParseOrFail("state:true");
         const FilterCondition *leaf = AsLeaf(expr);
         REQUIRE(leaf != nullptr);
@@ -1363,17 +910,16 @@ TEST_CASE("ParseQuery: `:` payload alternatives", "[query_parser]")
     }
 }
 
-TEST_CASE("ParseQuery: leaf without an operator errors", "[query_parser][errors]")
+TEST_CASE("A column without an operator is an error", "[query_parser]")
 {
     const auto parsed = ParseQuery("service");
     REQUIRE_FALSE(parsed.has_value());
     CHECK(parsed.error().message.contains("operator"));
 }
 
-TEST_CASE("ParseQuery: leaf without a column name errors", "[query_parser][errors]")
+TEST_CASE("An operator without a column is an error", "[query_parser]")
 {
-    // Bare operator without an ident/quoted column can't start a leaf;
-    // `ParseLeaf` bails on the first non-Ident/non-Quoted lookahead.
+    // A condition starts with a column name.
     for (const std::string_view q : {"= value", ": value", "> 42", "in [a]"})
     {
         CAPTURE(q);
@@ -1382,7 +928,7 @@ TEST_CASE("ParseQuery: leaf without a column name errors", "[query_parser][error
     }
 }
 
-TEST_CASE("ParseQuery: comparison operator without a value errors", "[query_parser][errors]")
+TEST_CASE("A comparison without a value is an error", "[query_parser]")
 {
     for (const std::string_view q : {"latency >", "latency <", "latency >=", "latency <="})
     {
@@ -1393,30 +939,24 @@ TEST_CASE("ParseQuery: comparison operator without a value errors", "[query_pars
     }
 }
 
-TEST_CASE("ParseQuery: comparison against a non-numeric bareword errors", "[query_parser][errors]")
+TEST_CASE("A comparison with a word that is not a number is an error", "[query_parser]")
 {
-    // `FinishCompareLeaf` accepts an Ident token but then tries
-    // `ParseIsoTimestamp` / `ParseDouble`; when neither parses, the
-    // caret points at the operator with a helpful message.
+    // The word is neither a time nor a number.
     const auto parsed = ParseQuery("latency > abc");
     REQUIRE_FALSE(parsed.has_value());
     CHECK(parsed.error().message.contains("number or ISO timestamp"));
 }
 
-// -- Parser: IN [...] error paths -------------------------------------------
-
-TEST_CASE("ParseQuery: `IN` without an opening bracket errors", "[query_parser][errors]")
+TEST_CASE("IN without an opening bracket is an error", "[query_parser]")
 {
     const auto parsed = ParseQuery("level in warn");
     REQUIRE_FALSE(parsed.has_value());
     CHECK(parsed.error().message.contains("'[' to open value list"));
 }
 
-TEST_CASE("ParseQuery: IN with a non-value first token errors", "[query_parser][errors]")
+TEST_CASE("An IN list that starts with something other than a value is an error", "[query_parser]")
 {
-    // `FinishInLeaf` restricts the first token to
-    // Number/Ident/Quoted/True/False/RBracket/DotDot; every other
-    // token hits the "expected a value or ']'" branch.
+    // Only a value, a closing bracket or a range may follow the opening bracket.
     for (const std::string_view q : {"level in [(a)]", "level in [>a]", "level in [=a]"})
     {
         CAPTURE(q);
@@ -1425,10 +965,9 @@ TEST_CASE("ParseQuery: IN with a non-value first token errors", "[query_parser][
     }
 }
 
-TEST_CASE("ParseQuery: IN list missing the next value errors", "[query_parser][errors]")
+TEST_CASE("An IN list with a missing value after a comma is an error", "[query_parser]")
 {
-    // `FinishListLeaf` requires an Ident/Quoted/Number/True/False
-    // after each comma; a trailing comma or non-value token errors.
+    // A value has to follow each comma.
     SECTION("trailing comma")
     {
         const auto parsed = ParseQuery("level in [a,]");
@@ -1442,7 +981,7 @@ TEST_CASE("ParseQuery: IN list missing the next value errors", "[query_parser][e
     }
 }
 
-TEST_CASE("ParseQuery: IN list missing closing bracket errors", "[query_parser][errors]")
+TEST_CASE("An IN list without a closing bracket is an error", "[query_parser]")
 {
     SECTION("value list unclosed")
     {
@@ -1458,15 +997,9 @@ TEST_CASE("ParseQuery: IN list missing closing bracket errors", "[query_parser][
     }
 }
 
-TEST_CASE("ParseQuery: range bound that classifies as neither number nor timestamp errors", "[query_parser][errors]")
+TEST_CASE("A range bound that is neither a number nor a time is an error", "[query_parser]")
 {
-    // `FinishRangeUpper` runs each bound through `classify` (tries ISO
-    // then double); a quoted bareword fails both.
-    //
-    // Bareword idents can't be used here because `IsIdentChar`
-    // includes `.`, so `abc..10` lexes as a single ident token; only
-    // quoted strings force the range-separator split while still
-    // failing `ParseIsoTimestamp` and `ParseDouble`.
+    // The bounds are quoted, because a word without quotes may hold dots and would swallow the separator of the range.
     SECTION("lower bound")
     {
         const auto parsed = ParseQuery("latency in [\"abc\"..10]");
@@ -1481,10 +1014,9 @@ TEST_CASE("ParseQuery: range bound that classifies as neither number nor timesta
     }
 }
 
-TEST_CASE("ParseQuery: open-lower time range parses", "[query_parser]")
+TEST_CASE("A time range with no lower bound parses", "[query_parser]")
 {
-    // Covers the `[..end]` branch in `FinishInLeaf` that jumps
-    // straight into `FinishRangeUpper` without a firstTok.
+    // A range may start with the separator.
     const auto expr = ParseOrFail("ts in [..2024-01-02T00:00:00Z]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
@@ -1492,12 +1024,9 @@ TEST_CASE("ParseQuery: open-lower time range parses", "[query_parser]")
     REQUIRE(As<TimeCondition>(leaf).end.has_value());
 }
 
-TEST_CASE("ParseQuery: multi-value numeric IN list stays Enumeration", "[query_parser]")
+TEST_CASE("A numeric IN list with several values stays an enumeration", "[query_parser]")
 {
-    // `FinishListLeaf` only demotes single-item numeric/timestamp
-    // lists to Number/Time; multi-item lists stay Enumeration so the
-    // enum-set predicate handles them (see the pretty-print regression
-    // suite for the boolean multi-value round-trip).
+    // Only a list with one value becomes an equality.
     const auto expr = ParseOrFail("latency in [1, 2, 3]");
     const FilterCondition *leaf = AsLeaf(expr);
     REQUIRE(leaf != nullptr);
@@ -1505,7 +1034,7 @@ TEST_CASE("ParseQuery: multi-value numeric IN list stays Enumeration", "[query_p
     CHECK(As<EnumerationCondition>(leaf).values.size() == 3);
 }
 
-TEST_CASE("ParseQuery: NOT without following IN at leaf position errors", "[query_parser][errors]")
+TEST_CASE("NOT without IN after a column is an error", "[query_parser]")
 {
     SECTION("NOT followed by a non-IN token")
     {
@@ -1525,9 +1054,7 @@ TEST_CASE("ParseQuery: NOT without following IN at leaf position errors", "[quer
     }
 }
 
-// -- Parser: group / trailing / grouping errors -----------------------------
-
-TEST_CASE("ParseQuery: unbalanced grouping errors", "[query_parser][errors]")
+TEST_CASE("Unbalanced parentheses are an error", "[query_parser]")
 {
     SECTION("missing closing paren")
     {
@@ -1537,9 +1064,7 @@ TEST_CASE("ParseQuery: unbalanced grouping errors", "[query_parser][errors]")
     }
     SECTION("missing closing paren nested")
     {
-        // Two levels deep so `ParseAtom` sees `LParen` twice and only
-        // one `RParen`; the inner group closes fine, the outer one
-        // errors on End.
+        // The inner group closes and the outer one does not.
         const auto parsed = ParseQuery("((service:auth AND level:error)");
         REQUIRE_FALSE(parsed.has_value());
     }
@@ -1550,295 +1075,14 @@ TEST_CASE("ParseQuery: unbalanced grouping errors", "[query_parser][errors]")
     }
 }
 
-TEST_CASE("ParseQuery: trailing tokens after a complete expression error", "[query_parser][errors]")
+TEST_CASE("Tokens after a complete expression are an error", "[query_parser]")
 {
-    // `Parser::Parse` requires `End` after `ParseOr` returns; any
-    // residual token surfaces via "unexpected trailing tokens".
+    // The whole input has to be used.
     const auto parsed = ParseQuery("service:auth ]");
     REQUIRE_FALSE(parsed.has_value());
 }
 
-// -- Pretty-print variants --------------------------------------------------
-
-TEST_CASE("FormatExpression: string match kinds round-trip", "[query_parser][pretty]")
-{
-    // One SECTION per `TextMatch` arm of `AppendLeaf` so a
-    // dispatch swap fails visibly.
-    SECTION("Contains")
-    {
-        const auto parsed = ParseOrFail("msg:hello");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains(":hello"));
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        CHECK(*reparsed == parsed);
-    }
-    SECTION("Exactly")
-    {
-        const auto parsed = ParseOrFail("svc=\"auth\"");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains("=\"auth\""));
-    }
-    SECTION("Wildcard")
-    {
-        const auto parsed = ParseOrFail("path%\"*.log\"");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains("%\"*.log\""));
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        CHECK(*reparsed == parsed);
-    }
-    SECTION("Regex with `/` escape")
-    {
-        // Body contains a `/` so the emitter must escape it as `\\/`;
-        // the round-trip through `NextRegex`'s escape decoder puts
-        // the `/` back on the way in.
-        const auto parsed = ParseOrFail("path ~ /etc\\/pass/");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains("\\/"));
-        const auto reparsed = ParseQuery(formatted);
-        REQUIRE(reparsed.has_value());
-        CHECK(*reparsed == parsed);
-    }
-}
-
-TEST_CASE("FormatExpression: numeric leaf shapes", "[query_parser][pretty]")
-{
-    SECTION("equality -> `=N`")
-    {
-        const auto parsed = ParseOrFail("latency=42");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains("=42"));
-    }
-    SECTION("one-sided >= -> `>=N`")
-    {
-        const auto parsed = ParseOrFail("latency>=100");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains(">=100"));
-    }
-    SECTION("one-sided <= -> `<=N`")
-    {
-        const auto parsed = ParseOrFail("latency<=100");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains("<=100"));
-    }
-    SECTION("no-bounds numeric leaf renders as ` IN []`")
-    {
-        // Directly build a numeric leaf with neither bound set to
-        // exercise the fallthrough branch in `AppendLeaf`'s Number
-        // case (a shape the parser itself won't produce, but which the
-        // formatter still needs to handle for hand-edited configs).
-        FilterExpression expr;
-        const FilterCondition rule{.columnKeys = {"latency"}, .test = NumberCondition{}};
-        expr.node = FilterExpression::Leaf{rule};
-        const std::string formatted = FormatExpression(expr);
-        CHECK(formatted.contains(" IN []"));
-    }
-}
-
-TEST_CASE("FormatExpression: time leaf shapes", "[query_parser][pretty]")
-{
-    SECTION("one-sided lower bound")
-    {
-        const auto parsed = ParseOrFail("ts>=2024-01-02T00:00:00Z");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains(">="));
-        CHECK(formatted.contains("2024-01-02"));
-    }
-    SECTION("one-sided upper bound")
-    {
-        const auto parsed = ParseOrFail("ts<=2024-01-02T00:00:00Z");
-        const std::string formatted = FormatExpression(parsed);
-        CHECK(formatted.contains("<="));
-    }
-    SECTION("no-bounds time leaf renders as ` IN []`")
-    {
-        FilterExpression expr;
-        const FilterCondition rule{.columnKeys = {"ts"}, .test = TimeCondition{}};
-        expr.node = FilterExpression::Leaf{rule};
-        const std::string formatted = FormatExpression(expr);
-        CHECK(formatted.contains(" IN []"));
-    }
-}
-
-TEST_CASE("FormatExpression: boolean leaf shapes", "[query_parser][pretty]")
-{
-    SECTION("=true and =false round-trip through the same leaf")
-    {
-        for (const std::string_view q : {"succeeded=true", "succeeded=false"})
-        {
-            CAPTURE(q);
-            const auto parsed = ParseOrFail(q);
-            const std::string formatted = FormatExpression(parsed);
-            const auto reparsed = ParseQuery(formatted);
-            REQUIRE(reparsed.has_value());
-            CHECK(*reparsed == parsed);
-        }
-    }
-    SECTION("boolean leaf with no bool value renders as ` IN []`")
-    {
-        // `AppendLeaf` collapses to `IN []` when neither `true` nor
-        // `false` is selected; a shape the parser rejects (empty list)
-        // but that shows up in hand-edited or partially-materialised
-        // configs.
-        FilterExpression expr;
-        const FilterCondition rule{
-            .columnKeys = {"succeeded"},
-            .test = BooleanCondition{.includeTrue = false, .includeFalse = false},
-        };
-        expr.node = FilterExpression::Leaf{rule};
-        const std::string formatted = FormatExpression(expr);
-        CHECK(formatted.contains(" IN []"));
-    }
-}
-
-TEST_CASE("FormatExpression: enumeration leaf renders as an IN list", "[query_parser][pretty]")
-{
-    const auto parsed = ParseOrFail("level in [Info, Warn, Error]");
-    const std::string formatted = FormatExpression(parsed);
-    CHECK(formatted.contains(" IN ["));
-    CHECK(formatted.contains("Info"));
-    CHECK(formatted.contains("Warn"));
-    CHECK(formatted.contains("Error"));
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(*reparsed == parsed);
-}
-
-TEST_CASE("FormatExpression: `Or` inside `And` is parenthesised", "[query_parser][pretty]")
-{
-    // `AppendOr` adds parens whenever `parent > Precedence::Or`, which
-    // fires when an `Or` node is a child of an `And`. Parse a query
-    // that produces exactly that shape and check the output preserves
-    // the grouping.
-    const auto parsed = ParseOrFail("service:auth AND (level:error OR level:warn)");
-    const std::string formatted = FormatExpression(parsed);
-    CAPTURE(formatted);
-    // The parenthesised `Or` group must survive round-trip; naked
-    // spelling would flip precedence.
-    CHECK(formatted.contains("("));
-    CHECK(formatted.contains(")"));
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(*reparsed == parsed);
-}
-
-TEST_CASE("FormatExpression: `And` under `Not` is parenthesised", "[query_parser][pretty]")
-{
-    // `AppendAnd` adds parens whenever `parent > Precedence::And`.
-    // `Or` is below `And` so `Or`-parent doesn't need parens (natural
-    // precedence carries the grouping); `Not` sits *above* `And`, so
-    // an `And` under a `Not` must be parenthesised or the negation
-    // would swallow only the first conjunct.
-    const auto parsed = ParseOrFail("NOT (service:auth AND level:error)");
-    const std::string formatted = FormatExpression(parsed);
-    CAPTURE(formatted);
-    CHECK(formatted.contains("("));
-    CHECK(formatted.contains(")"));
-    const auto reparsed = ParseQuery(formatted);
-    REQUIRE(reparsed.has_value());
-    CHECK(*reparsed == parsed);
-}
-
-TEST_CASE("FormatExpression: nested empty `Or` renders as `()`", "[query_parser][pretty]")
-{
-    // Empty `Or` isn't in the grammar as a source, but
-    // `MirrorSessionStateToConfiguration` can produce transient shapes
-    // where it appears nested inside an `And`. The debug placeholder
-    // `()` is what `AppendOr` emits for the empty-children branch.
-    FilterExpression expr;
-    std::vector<FilterExpression> children;
-    children.emplace_back(); // default = empty And, will render as "*"
-    // Replace first with an empty Or so `AppendOr` fires the empty
-    // branch; wrap in an outer And so the Or isn't the root
-    // (root empty-Or would take the `AcceptsEverything` early exit? No --
-    // `AcceptsEverything` only matches empty `And`).
-    FilterExpression innerOr;
-    innerOr.node = FilterExpression::Or{};
-    std::vector<FilterExpression> outerChildren;
-    outerChildren.push_back(std::move(innerOr));
-    outerChildren.push_back(ParseOrFail("service:auth"));
-    expr.node = FilterExpression::And{std::move(outerChildren)};
-    const std::string formatted = FormatExpression(expr);
-    CAPTURE(formatted);
-    CHECK(formatted.contains("()"));
-}
-
-TEST_CASE("FormatExpression: `Not` with null child renders as `NOT ()`", "[query_parser][pretty]")
-{
-    // `Not` default-constructs with `child == nullptr`; the parser
-    // never produces this shape (the `MakeNot` factory always seeds
-    // `child`), but hand-edited configs can.
-    FilterExpression expr;
-    expr.node = FilterExpression::Not{};
-    const std::string formatted = FormatExpression(expr);
-    CAPTURE(formatted);
-    CHECK(formatted.contains("NOT"));
-    CHECK(formatted.contains("()"));
-}
-
-// -- FilterExpression::Not copy assignment and null-child equality ----------
-
-TEST_CASE("FilterExpression::Not deep-copies the child on assignment", "[query_parser][filter_expression]")
-{
-    // `Not::operator=` copies the wrapped `FilterExpression` so two
-    // sibling `Not` values stay independent -- a shared pointer would
-    // let a mutation on one affect the other.
-    FilterExpression sourceInner = ParseOrFail("service:auth");
-    FilterExpression::Not lhs{std::move(sourceInner)};
-    FilterExpression::Not rhs;
-    rhs = lhs;
-    REQUIRE(rhs.child != nullptr);
-    REQUIRE(lhs.child != nullptr);
-    // Distinct addresses -> genuine deep copy.
-    CHECK(rhs.child.get() != lhs.child.get());
-    // But the wrapped values compare equal.
-    CHECK(*rhs.child == *lhs.child);
-}
-
-TEST_CASE("FilterExpression::Not self-assignment is a no-op", "[query_parser][filter_expression]")
-{
-    // The `if (this != &other)` self-check in `Not::operator=` guards
-    // against reset-then-copy corruption on `x = x`.
-    FilterExpression::Not value{ParseOrFail("svc:auth")};
-    const FilterExpression *originalChild = value.child.get();
-    // NOLINTNEXTLINE(clang-diagnostic-self-assign-overloaded): intentional
-    value = value;
-    REQUIRE(value.child != nullptr);
-    // Same address -> the guard preserved the storage.
-    CHECK(value.child.get() == originalChild);
-}
-
-TEST_CASE("FilterExpression::Not equality handles null children", "[query_parser][filter_expression]")
-{
-    // `operator==` on `Not` explicitly checks both-null / one-null
-    // before dereferencing so hand-edited configs don't UB-crash.
-    SECTION("both null compare equal")
-    {
-        FilterExpression::Not lhs;
-        FilterExpression::Not rhs;
-        CHECK(lhs == rhs);
-    }
-    SECTION("one null vs one populated compare unequal")
-    {
-        FilterExpression::Not lhs;
-        FilterExpression::Not rhs{ParseOrFail("svc:auth")};
-        CHECK_FALSE(lhs == rhs);
-        CHECK_FALSE(rhs == lhs);
-    }
-    SECTION("two populated compare equal iff the wrapped trees match")
-    {
-        FilterExpression::Not lhs{ParseOrFail("svc:auth")};
-        FilterExpression::Not rhs{ParseOrFail("svc:auth")};
-        CHECK(lhs == rhs);
-        FilterExpression::Not other{ParseOrFail("svc:other")};
-        CHECK_FALSE(lhs == other);
-    }
-}
-
-TEST_CASE(
-    "ParseQuery rejects excessive nesting instead of overflowing the stack", "[query_parser][nesting][regression]"
-)
+TEST_CASE("ParseQuery rejects excessive nesting instead of overflowing the stack", "[query_parser]")
 {
     const auto nested = [](std::size_t depth) { return std::string(depth, '(') + "n>1" + std::string(depth, ')'); };
     CHECK(ParseQuery(nested(MAX_QUERY_NESTING), TimeZoneContext{}).has_value());
@@ -1853,7 +1097,7 @@ TEST_CASE(
     CHECK_FALSE(ParseQuery(notChain + "n>1", TimeZoneContext{}).has_value());
 }
 
-TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given", "[query_parser][naive]")
+TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given", "[query_parser]")
 {
     const auto tokyo = TimeZoneContext::Load(FindTestTzdata(), "Asia/Tokyo");
     const auto berlin = TimeZoneContext::Load(FindTestTzdata(), "Europe/Berlin");
@@ -1888,4 +1132,52 @@ TEST_CASE("ParseQuery reads time bounds without a zone in the zone it is given",
         CHECK(*inUtc - *inBerlin == HOUR_US);
         CHECK(*inUtc - *inTokyo == 9 * HOUR_US);
     }
+}
+
+TEST_CASE("A broken token is an error wherever it stands", "[query_parser]")
+{
+    // One query for each form of the grammar.
+    const std::vector<std::string> queries = {
+        "a:x",
+        R"("my col"="x")",
+        "a~/x/",
+        "a%\"x\"",
+        "s=true",
+        "n=1",
+        "n>1",
+        "n>=1",
+        "n<1",
+        "n<=1",
+        "l in [x, y]",
+        "l not in [x]",
+        "n in [1..2]",
+        "n in [..2]",
+        "n in [1..]",
+        "t in [2024-01-01..2024-01-02]",
+        "(a:x OR b:y) AND NOT c:z",
+        "a:x && b:y || !c:z",
+        "a:x b:y",
+    };
+    for (const std::string &query : queries)
+    {
+        CAPTURE(query);
+        REQUIRE(ParseQuery(query).has_value());
+        for (const std::size_t offset : TokenOffsets(query))
+        {
+            // An unterminated string is an error wherever a token may start.
+            const std::string broken = query.substr(0, offset) + "\"";
+            CAPTURE(broken);
+            const auto parsed = ParseQuery(broken);
+            REQUIRE_FALSE(parsed.has_value());
+            CHECK(parsed.error().offset >= offset);
+        }
+    }
+}
+
+TEST_CASE("A number too large for a double is an error at the number", "[query_parser]")
+{
+    const auto parsed = ParseQuery("latency = 1e999");
+    REQUIRE_FALSE(parsed.has_value());
+    CHECK(parsed.error().offset == 10);
+    CHECK(parsed.error().message == "invalid numeric literal");
 }

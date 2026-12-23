@@ -12,6 +12,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -27,51 +28,26 @@ namespace loglib::internal
 
 void ColumnTypeInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, size_t columnIndex)
 {
-    if (columnIndex >= layout.Columns().size())
-    {
-        return;
-    }
-    const auto snapshotColumn = [&] -> const Column & { return layout.Columns()[columnIndex]; };
-    if (snapshotColumn().type != ColumnType::Enumeration)
-    {
-        return;
-    }
-    if (!snapshotColumn().autoDetect)
-    {
-        return;
-    }
-
-    if (!std::ranges::any_of(snapshotColumn().keys, IsLevelKeyName))
-    {
-        return;
-    }
-
-    const KeyId canonical = CanonicalKeyOf(data.Keys(), snapshotColumn());
-    if (canonical == INVALID_KEY_ID)
-    {
-        return;
-    }
+    // The callers pass an enumeration column that takes part in detection, has a level key and has its values in
+    // a dictionary.
+    const Column &column = layout.Columns()[columnIndex];
+    assert(column.type == ColumnType::Enumeration && column.autoDetect);
+    const KeyId canonical = CanonicalKeyOf(data.Keys(), column);
     const EnumDictionary *dict = data.EnumDictionaries().Find(canonical);
-    if (dict == nullptr || dict->Size() == 0)
-    {
-        return;
-    }
+    assert(dict != nullptr);
 
     size_t canonicalEntries = 0;
     size_t unrecognizedEntries = 0;
+    for (size_t valueId = 0; valueId < dict->Size(); ++valueId)
     {
-        const auto &column = snapshotColumn();
-        for (size_t valueId = 0; valueId < dict->Size(); ++valueId)
+        const std::string_view bytes = dict->Resolve(static_cast<EnumValueId>(valueId));
+        if (ResolveLevel(bytes, column.levelMapping).has_value())
         {
-            const std::string_view bytes = dict->Resolve(static_cast<EnumValueId>(valueId));
-            if (ResolveLevel(bytes, column.levelMapping).has_value())
-            {
-                ++canonicalEntries;
-            }
-            else
-            {
-                ++unrecognizedEntries;
-            }
+            ++canonicalEntries;
+        }
+        else
+        {
+            ++unrecognizedEntries;
         }
     }
     if (canonicalEntries == 0 || unrecognizedEntries * LEVEL_DICT_TOLERANCE_RATIO > canonicalEntries)
@@ -86,16 +62,8 @@ void ColumnTypeInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layou
 
 void ColumnTypeInference::RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex)
 {
-    const auto &columns = layout.Columns();
-    if (columnIndex >= columns.size())
-    {
-        return;
-    }
-    const auto &column = columns[columnIndex];
-    if (column.type != ColumnType::Level)
-    {
-        return;
-    }
+    const Column &column = layout.Columns()[columnIndex];
+    assert(column.type == ColumnType::Level);
 
     const KeyId canonical = CanonicalKeyOf(data.Keys(), column);
     if (canonical == INVALID_KEY_ID)
@@ -103,17 +71,10 @@ void ColumnTypeInference::RefreshLevelRankCache(const LogData &data, const Colum
         return;
     }
     const EnumDictionary *dict = data.EnumDictionaries().Find(canonical);
-    if (dict == nullptr)
-    {
-        mLevelRankCache[canonical] = {};
-        return;
-    }
+    assert(dict != nullptr);
 
+    // Dictionaries only grow while the cache holds their ranks, so only the new values need a rank.
     std::vector<LogLevel> &ranks = mLevelRankCache[canonical];
-    if (ranks.size() > dict->Size())
-    {
-        ranks.clear();
-    }
     ranks.reserve(dict->Size());
     for (size_t valueId = ranks.size(); valueId < dict->Size(); ++valueId)
     {

@@ -1,4 +1,5 @@
-// Tests of the regex setup that a parse and the validators share. The validators must report what the setup reports.
+/** Tests of the regex setup that a parse and the validators share. The validators must report what the setup reports.
+ */
 
 #include <loglib/parse/internal/regex_probe.hpp>
 #include <loglib/parse/internal/regex_setup.hpp>

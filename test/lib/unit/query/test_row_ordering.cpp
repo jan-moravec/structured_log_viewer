@@ -146,7 +146,7 @@ TEST_CASE("RowOrdering Compare and Permute match CompareRows / SortPermutationBy
     }
 }
 
-TEST_CASE("RowOrdering Floating NaN and monostate join the tail bucket", "[row_ordering][floating]")
+TEST_CASE("RowOrdering Floating NaN and monostate join the tail bucket", "[row_ordering]")
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {1.5, nan, std::monostate{}, -2.0, 0.0};
@@ -160,7 +160,7 @@ TEST_CASE("RowOrdering Floating NaN and monostate join the tail bucket", "[row_o
     CHECK(ordering.Compare(3, 0) < 0); // -2 < 1.5
 }
 
-TEST_CASE("RowOrdering Boolean false < true and sinks non-bool to tail", "[row_ordering][boolean]")
+TEST_CASE("RowOrdering Boolean false < true and sinks non-bool to tail", "[row_ordering]")
 {
     const std::vector<LogValue> values = {true, std::monostate{}, false, true, std::string("x")};
     const LogTable table = SingleColumnTable("ok", ColumnType::Boolean, values);
@@ -171,7 +171,7 @@ TEST_CASE("RowOrdering Boolean false < true and sinks non-bool to tail", "[row_o
     CHECK(ordering.LessThan(2, 0, 2, 0)); // false before true
 }
 
-TEST_CASE("RowOrdering String missing slots are monostate tail", "[row_ordering][string]")
+TEST_CASE("RowOrdering String missing slots are monostate tail", "[row_ordering]")
 {
     const std::vector<LogValue> values = {std::string("b"), std::monostate{}, std::string("a"), std::string("b")};
     const LogTable table = SingleColumnTable("s", ColumnType::String, values);
@@ -181,7 +181,7 @@ TEST_CASE("RowOrdering String missing slots are monostate tail", "[row_ordering]
     RequirePermuteMatchesSortPermutation(table, logRows, ordering);
 }
 
-TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering][time]")
+TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering]")
 {
     const TimeStamp t0{std::chrono::microseconds(1)};
     const TimeStamp t1{std::chrono::microseconds(100)};
@@ -193,32 +193,17 @@ TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering][
     RequirePermuteMatchesSortPermutation(table, logRows, ordering);
 }
 
-TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ties", "[row_ordering][enum]")
+TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ties", "[row_ordering]")
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-    });
-    const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-
-    KeyIndex &keys = table.Keys();
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("category");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {
+        std::string("warn"),
+        std::string("info"),
+        std::string("error"),
+        std::string("debug"),
+        std::string("warn"),
+    };
+    const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
+    const KeyIndex &keys = table.Keys();
 
     const KeyId categoryKey = keys.Find("category");
     REQUIRE(categoryKey != INVALID_KEY_ID);
@@ -246,28 +231,16 @@ TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ti
     CHECK(*secondWarn == 4);
 }
 
-TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ordering][level]")
+TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ordering]")
 {
-    auto source = IndexedMemorySource("");
-    FileLineSource *sourcePtr = source.get();
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Level, .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
-    KeyIndex &keys = table.Keys();
-
-    RowBatch batch;
-    batch.firstLineNumber = 1;
-    const std::vector<std::string> rowValues = {"WARN", "INFO", "ERROR", "FATAL", "qux"};
-    for (const auto &v : rowValues)
-    {
-        batch.lines.push_back(loglib_test::MakeLine({{"level", std::string(v)}}, keys, *sourcePtr));
-    }
-    batch.newKeys.emplace_back("level");
-    AppendFixtureBatch(table, std::move(batch));
+    const std::vector<LogValue> rowValues = {
+        std::string("WARN"),
+        std::string("INFO"),
+        std::string("ERROR"),
+        std::string("FATAL"),
+        std::string("qux"),
+    };
+    const LogTable table = SingleColumnTable("level", ColumnType::Level, rowValues);
 
     const auto logRows = IotaRows(rowValues.size());
     const RowOrdering ascending(table, 0, SortDirection::Ascending);
@@ -281,7 +254,7 @@ TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ord
     REQUIRE(perm.front() == 4); // unmapped tail first when descending
 }
 
-TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[row_ordering][mixed]")
+TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[row_ordering]")
 {
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -293,7 +266,7 @@ TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[ro
         {.header = "s", .keys = {"s"}, .printFormat = "{}", .type = ColumnType::String, .parseFormats = {}}
     );
     const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
@@ -309,7 +282,7 @@ TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[ro
     };
     for (const auto &[n, s] : rows)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"n", n}, {"s", s}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"n", n}, {"s", s}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("n");
     batch.newKeys.emplace_back("s");
@@ -328,7 +301,7 @@ TEST_CASE("RowOrdering mixed-column table sorts the requested column only", "[ro
     CHECK(logRows[byN.back()] == 1); // monostate tail
 }
 
-TEST_CASE("RowOrdering input-index tie-break is stable across direction", "[row_ordering][stable]")
+TEST_CASE("RowOrdering input-index tie-break is stable across direction", "[row_ordering]")
 {
     const std::vector<LogValue> values = {int64_t{1}, int64_t{1}, int64_t{1}};
     const LogTable table = SingleColumnTable("n", ColumnType::Integer, values);
@@ -344,7 +317,7 @@ TEST_CASE("RowOrdering input-index tie-break is stable across direction", "[row_
     }
 }
 
-TEST_CASE("RowOrdering LessThan and Permute agree for every pair on a mixed column with ties", "[row_ordering][mixed]")
+TEST_CASE("RowOrdering LessThan and Permute agree for every pair on a mixed column with ties", "[row_ordering]")
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<LogValue> values = {
@@ -369,7 +342,7 @@ TEST_CASE("RowOrdering LessThan and Permute agree for every pair on a mixed colu
     }
 }
 
-TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alphabetically", "[row_ordering][enum]")
+TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alphabetically", "[row_ordering]")
 {
     auto source = IndexedMemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -382,7 +355,7 @@ TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alpha
         .parseFormats = {},
     });
     const ColumnLayout mgr(cfg.columns);
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     table.AddSource(std::move(source));
     KeyIndex &keys = table.Keys();
 
@@ -392,7 +365,7 @@ TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alpha
     const std::vector<std::string> rowValues = {"warn", "info", "error", "debug", "warn", "info"};
     for (const auto &v : rowValues)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"category", std::string(v)}}, keys, *sourcePtr));
     }
     batch.newKeys.emplace_back("category");
     AppendFixtureBatch(table, std::move(batch));
@@ -419,7 +392,7 @@ TEST_CASE("RowOrdering on an Enumeration column builds its ranks and sorts alpha
     {
         RowBatch more;
         more.firstLineNumber = 7;
-        more.lines.push_back(loglib_test::MakeLine({{"category", std::string("alert")}}, keys, *sourcePtr));
+        more.lines.push_back(MakeLine({{"category", std::string("alert")}}, keys, *sourcePtr));
         AppendFixtureBatch(table, std::move(more));
     }
     CHECK(ascending.IsOutdated());

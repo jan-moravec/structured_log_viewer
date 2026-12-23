@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+using namespace loglib;
 using loglib::internal::EnumerateRotatedSiblings;
 using loglib::internal::PartitionAsRotationSeries;
 using loglib::internal::RotatedFile;
@@ -19,7 +20,7 @@ using test_common::TempDir;
 namespace
 {
 
-// Avoid active-code-page narrowing of Windows filenames.
+/** The names come back as UTF-8, because the active code page on Windows cannot hold every file name. */
 std::vector<std::string> Basenames(const RotationSeries &series)
 {
     std::vector<std::string> out;
@@ -238,7 +239,7 @@ TEST_CASE("PartitionAsRotationSeries selecting a rotated sibling alone still fin
 
 TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compressed dated sibling", "[rotation_siblings]")
 {
-    // A compressed tail-dated sibling derives `app.log`, not `app.log.gz`.
+    // A compressed dated sibling gives the base name app.log, not app.log.gz.
     const TempDir dir("rotation_partition_dated_compressed_derives");
     (void)dir.Write("app.log", "primary");
     (void)dir.Write("app.log-2025-04-27", "yesterday");
@@ -256,7 +257,7 @@ TEST_CASE("PartitionAsRotationSeries derives the correct primary for a compresse
     CHECK(partitioned.series.front().files.back().origin == RotatedFile::Origin::Primary);
 }
 
-TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residual", "[rotation_siblings]")
+TEST_CASE("A log without siblings is not part of a rotation series", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_lone_primary");
     const auto lone = dir.Write("app.log", "just this");
@@ -267,13 +268,9 @@ TEST_CASE("PartitionAsRotationSeries: lone log with no siblings stays in residua
     CHECK(partitioned.residual.front().filename().string() == "app.log");
 }
 
-TEST_CASE(
-    "PartitionAsRotationSeries: caller-listed rotated input that no longer exists on disk "
-    "reports Origin::CallerListed",
-    "[rotation_siblings]"
-)
+TEST_CASE("A listed rotated file that no longer exists is reported as listed by the caller", "[rotation_siblings]")
 {
-    // A missing caller-listed segment retains `CallerListed` after unioning.
+    // A segment that the caller listed stays listed by the caller after it is merged, even though the file is gone.
     const TempDir dir("rotation_partition_caller_listed");
     (void)dir.Write("app.log", "primary");
     (void)dir.Write("app.log.1", "older");
@@ -293,7 +290,7 @@ TEST_CASE(
     CHECK(it->origin == RotatedFile::Origin::CallerListed);
 }
 
-TEST_CASE("PartitionAsRotationSeries: mixed families and a residual", "[rotation_siblings]")
+TEST_CASE("PartitionAsRotationSeries separates two families from the other files", "[rotation_siblings]")
 {
     const TempDir dir("rotation_partition_mixed_residual");
     const auto app0 = dir.Write("app.log", "primary");
@@ -340,7 +337,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects pathological numbered suffixes", "[r
     CHECK(series.files.back().path.filename().string() == "app.log");
 }
 
-TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[rotation_siblings]")
+TEST_CASE("EnumerateRotatedSiblings rejects a .0 suffix", "[rotation_siblings]")
 {
     const TempDir dir("rotation_numbered_zero");
     (void)dir.Write("app.log", "primary");
@@ -353,9 +350,7 @@ TEST_CASE("EnumerateRotatedSiblings rejects `.0` numbered suffix", "[rotation_si
     CHECK(series.files.back().path.filename().string() == "app.log");
 }
 
-TEST_CASE(
-    "PartitionAsRotationSeries rejects `.0` and pathological numbered suffixes for derivation", "[rotation_siblings]"
-)
+TEST_CASE("PartitionAsRotationSeries derives no base name from a .0 or an absurdly large suffix", "[rotation_siblings]")
 {
     // Derivation applies the same numbered-suffix limits as enumeration.
     const TempDir dir("rotation_partition_reject_zero_and_overflow");
@@ -393,4 +388,58 @@ TEST_CASE("EnumerateRotatedSiblings does not throw when the primary basename is 
     REQUIRE_NOTHROW(series = EnumerateRotatedSiblings(nonAsciiPrimary));
     REQUIRE(series.files.size() == 1);
     CHECK(series.files.front().origin == RotatedFile::Origin::Primary);
+}
+
+TEST_CASE("A base name with regular expression characters is matched literally", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_special");
+    const std::string name = "app.v2+(a)[1]$.log";
+    (void)dir.Write(name, "primary");
+    (void)dir.Write(name + ".1", "rotated");
+    // The points of the base name are no wildcards.
+    (void)dir.Write("appXv2+(a)[1]$.log.1", "unrelated");
+
+    const RotationSeries series = EnumerateRotatedSiblings(dir.Path() / name);
+
+    CHECK(Basenames(series) == std::vector<std::string>{name + ".1", name});
+}
+
+TEST_CASE("A date that does not exist is no rotation suffix", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_dates");
+    (void)dir.Write("app.log", "primary");
+    for (const std::string_view suffix : {"2025-02-30", "2025-13-01", "2025-00-10", "1899-01-01"})
+    {
+        (void)dir.Write("app.log." + std::string(suffix), "no sibling");
+        (void)dir.Write("app-" + std::string(suffix) + ".log", "no sibling");
+    }
+
+    const RotationSeries series = EnumerateRotatedSiblings(dir.Path() / "app.log");
+
+    CHECK(Basenames(series) == std::vector<std::string>{"app.log"});
+}
+
+TEST_CASE("A file with a date inside its name leads to the series of its base name", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_infix_start");
+    (void)dir.Write("app.log", "primary");
+    const auto dated = dir.Write("app-2025-04-27.log", "older");
+    const std::vector<std::filesystem::path> input{dated};
+
+    const auto partitioned = PartitionAsRotationSeries(std::span<const std::filesystem::path>(input));
+
+    REQUIRE(partitioned.series.size() == 1);
+    CHECK(Basenames(partitioned.series.front()) == std::vector<std::string>{"app-2025-04-27.log", "app.log"});
+}
+
+TEST_CASE("A name that starts with a point has no extension", "[rotation_siblings]")
+{
+    const TempDir dir("rotation_hidden");
+    (void)dir.Write(".hidden", "primary");
+    (void)dir.Write(".hidden.1", "rotated");
+    (void)dir.Write(".hidden-2025-01-01", "dated");
+
+    const RotationSeries series = EnumerateRotatedSiblings(dir.Path() / ".hidden");
+
+    CHECK(Basenames(series) == std::vector<std::string>{".hidden-2025-01-01", ".hidden.1", ".hidden"});
 }

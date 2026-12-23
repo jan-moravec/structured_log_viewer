@@ -285,3 +285,18 @@ TEST_CASE("EnvironmentPath ignores empty values and EnvironmentIsSet does not", 
     CHECK(EnvironmentPath("SLV_TEST_ENVIRONMENT_PATH") == std::filesystem::path("/tmp/templates"));
 }
 #endif
+
+#ifndef _WIN32
+TEST_CASE("UserDataDirectory asks the user database when HOME is not set", "[user_paths]")
+{
+    const EnvVarGuard home("HOME");
+    const EnvVarGuard xdg("XDG_DATA_HOME");
+    EnvVarGuard::Unset("HOME");
+    EnvVarGuard::Unset("XDG_DATA_HOME");
+
+    const std::filesystem::path directory = UserDataDirectory();
+
+    CHECK(directory.is_absolute());
+    CHECK(directory.filename() == std::filesystem::path(std::string{USER_DATA_APPLICATION_NAME}));
+}
+#endif

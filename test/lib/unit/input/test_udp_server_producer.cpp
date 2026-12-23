@@ -15,7 +15,7 @@
 #include <system_error>
 #include <thread>
 
-using loglib::UdpServerProducer;
+using namespace loglib;
 using namespace loglib_test;
 using namespace std::chrono_literals;
 
@@ -24,7 +24,7 @@ namespace
 
 } // namespace
 
-TEST_CASE("UdpServerProducer: receives single datagram and queues bytes", "[udp_server_producer][network]")
+TEST_CASE("UdpServerProducer queues the bytes of a datagram", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -37,12 +37,12 @@ TEST_CASE("UdpServerProducer: receives single datagram and queues bytes", "[udp_
     client.Send("hello world");
 
     const std::string drained = DrainBytes(producer, /*target*/ 12, 60000ms);
-    REQUIRE(drained == "hello world\n");
+    CHECK(drained == "hello world\n");
     REQUIRE(producer.DatagramCount() >= 1);
 }
 
 TEST_CASE(
-    "UdpServerProducer: counts an oversize datagram and delivers no partial line", "[udp_server_producer][network]"
+    "UdpServerProducer counts an oversized datagram and delivers no partial line", "[udp_server_producer][network]"
 )
 {
     UdpServerProducer::Options opts;
@@ -62,7 +62,7 @@ TEST_CASE(
     CHECK(drained == "after\n");
 }
 
-TEST_CASE("UdpServerProducer: appends synthetic newline only when missing", "[udp_server_producer][network]")
+TEST_CASE("UdpServerProducer adds a newline only when a datagram lacks one", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -73,10 +73,10 @@ TEST_CASE("UdpServerProducer: appends synthetic newline only when missing", "[ud
     client.Send("without-newline");
 
     const std::string drained = DrainBytes(producer, /*target*/ 29, 60000ms);
-    REQUIRE(drained == "with-newline\nwithout-newline\n");
+    CHECK(drained == "with-newline\nwithout-newline\n");
 }
 
-TEST_CASE("UdpServerProducer: multi-line datagrams pass through verbatim", "[udp_server_producer][network]")
+TEST_CASE("A datagram with several lines passes through unchanged", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -86,10 +86,10 @@ TEST_CASE("UdpServerProducer: multi-line datagrams pass through verbatim", "[udp
     client.Send("line-a\nline-b\nline-c\n");
 
     const std::string drained = DrainBytes(producer, /*target*/ 21, 60000ms);
-    REQUIRE(drained == "line-a\nline-b\nline-c\n");
+    CHECK(drained == "line-a\nline-b\nline-c\n");
 }
 
-TEST_CASE("UdpServerProducer: many datagrams interleave in arrival order", "[udp_server_producer][network]")
+TEST_CASE("UdpServerProducer queues many datagrams in arrival order", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -102,17 +102,14 @@ TEST_CASE("UdpServerProducer: many datagrams interleave in arrival order", "[udp
         client.Send("line-" + std::to_string(i));
     }
 
-    // Each line is "line-N\n" so the lower bound is at least 7 bytes
-    // per datagram; we just want to know we have all 64 lines.
+    // Each line is at least 7 bytes, so this many bytes hold all of them.
     const std::string drained = DrainBytes(producer, /*target*/ 7 * COUNT, 60000ms);
-    // Count newlines as a structural assertion: even if datagram drops
-    // happen on a lossy localhost (rare but possible on Windows), we
-    // demand at least 90% landed.
+    // UDP may drop datagrams even on localhost, so most lines arriving is enough.
     const size_t newlines = static_cast<size_t>(std::count(drained.begin(), drained.end(), '\n'));
-    REQUIRE(newlines >= COUNT * 9 / 10);
+    CHECK(newlines >= COUNT * 9 / 10);
 }
 
-TEST_CASE("UdpServerProducer: Stop() unblocks WaitForBytes", "[udp_server_producer][network]")
+TEST_CASE("Stop unblocks WaitForBytes of UdpServerProducer", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -129,29 +126,33 @@ TEST_CASE("UdpServerProducer: Stop() unblocks WaitForBytes", "[udp_server_produc
     test_common::LetWaiterPark(waiterEntering);
     producer.Stop();
     waiter.join();
-    REQUIRE(woke.load());
+    CHECK(woke.load());
     // Idempotent: second Stop must not deadlock or throw.
     producer.Stop();
 }
 
-TEST_CASE("UdpServerProducer: invalid bind address throws", "[udp_server_producer][network]")
+TEST_CASE("UdpServerProducer throws for an invalid bind address", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "not-a-host";
-    REQUIRE_THROWS_AS(UdpServerProducer(opts), loglib::IoError);
+    CHECK_THROWS_MATCHES(
+        UdpServerProducer(opts),
+        IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("invalid bind address"))
+    );
 }
 
-TEST_CASE("UdpServerProducer: DisplayName reflects bound port", "[udp_server_producer][network]")
+TEST_CASE("The display name of UdpServerProducer holds the bound port", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
     UdpServerProducer producer(opts);
     const std::string display = producer.DisplayName();
-    REQUIRE(display.starts_with("udp://127.0.0.1:"));
-    REQUIRE(display.ends_with(std::to_string(producer.BoundPort())));
+    CHECK(display.starts_with("udp://127.0.0.1:"));
+    CHECK(display.ends_with(std::to_string(producer.BoundPort())));
 }
 
-TEST_CASE("UdpServerProducer: a port in use fails to bind", "[udp_server_producer][network]")
+TEST_CASE("UdpServerProducer throws for a port that is in use", "[udp_server_producer][network]")
 {
     UdpServerProducer::Options opts;
     opts.bindAddress = "127.0.0.1";
@@ -160,5 +161,9 @@ TEST_CASE("UdpServerProducer: a port in use fails to bind", "[udp_server_produce
 
     UdpServerProducer::Options again = opts;
     again.port = first.BoundPort();
-    REQUIRE_THROWS_AS(UdpServerProducer(again), loglib::IoError);
+    CHECK_THROWS_MATCHES(
+        UdpServerProducer(again),
+        IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("bind failed"))
+    );
 }

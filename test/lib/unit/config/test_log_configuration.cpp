@@ -1,10 +1,14 @@
+#include "every_change.hpp"
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/path_key.hpp>
 #include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_parser.hpp>
+#include <loglib/time/time_zone_context.hpp>
 
 #include <test_common/temp_dir.hpp>
 
@@ -30,6 +34,8 @@
 #endif
 
 using namespace loglib;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::MessageMatches;
 
 namespace
 {
@@ -91,7 +97,7 @@ namespace
         .test = TextCondition{.match = TextMatch::Contains, .pattern = "boot"},
     };
     configuration.view.expression = LeavesAsExpression({leaf});
-    configuration.view.sort = Sort{.columnKeys = {"ts"}, .direction = loglib::SortDirection::Descending};
+    configuration.view.sort = Sort{.columnKeys = {"ts"}, .direction = SortDirection::Descending};
     configuration.view.highlightRules.push_back(
         HighlightRule{
             .name = "errors",
@@ -104,7 +110,7 @@ namespace
 
     SourceDescriptor source;
     source.kind = SourceDescriptor::Kind::File;
-    source.format.format = loglib::LogFormat::Json;
+    source.format.format = LogFormat::Json;
     source.locators = {{.path = "C:/Logs/App.json", .key = "c:/logs/app.json"}};
     configuration.source = source;
     return configuration;
@@ -144,6 +150,18 @@ void CheckSameColumns(const std::vector<Column> &actual, const std::vector<Colum
 
 constexpr std::string_view MINIMAL = R"({"version":1,"columns":[]})";
 
+/** A query whose groups each hold an OR with an AND inside, the shape that takes the most levels when saved. */
+std::string DeepestShape(std::size_t groups)
+{
+    std::string query = "a = 1";
+    for (std::size_t i = 0; i < groups; ++i)
+    {
+        query.insert(0, "(a = 1 OR b = 2 AND ");
+        query += ')';
+    }
+    return "a = 1 OR b = 2 AND " + query;
+}
+
 } // namespace
 
 TEST_CASE("A full configuration round-trips through a file", "[log_configuration]")
@@ -157,7 +175,7 @@ TEST_CASE("A full configuration round-trips through a file", "[log_configuration
     CheckSameColumns(loaded.columns, original.columns);
     CHECK(loaded.view.expression == original.view.expression);
     CHECK(loaded.view.sort.columnKeys == original.view.sort.columnKeys);
-    CHECK(loaded.view.sort.direction == loglib::SortDirection::Descending);
+    CHECK(loaded.view.sort.direction == SortDirection::Descending);
     CHECK(loaded.view.highlightRules == original.view.highlightRules);
     CHECK(loaded.view.anchors == original.view.anchors);
     REQUIRE(loaded.source.has_value());
@@ -212,7 +230,7 @@ TEST_CASE("Every configuration fixture loads, saves and loads again to equal val
     CHECK(count >= 3);
 }
 
-TEST_CASE("A Columns save writes the columns and nothing else", "[log_configuration][save_scope]")
+TEST_CASE("A Columns save writes the columns and nothing else", "[log_configuration]")
 {
     const test_common::TempDir fileDir("log_configuration");
     const std::filesystem::path filePath = fileDir.Path() / "test_log_configuration_scope.json";
@@ -234,7 +252,7 @@ TEST_CASE("A Columns save writes the columns and nothing else", "[log_configurat
     CHECK_FALSE(loaded.source.has_value());
 }
 
-TEST_CASE("A Full save writes the documented keys", "[log_configuration][wire_format]")
+TEST_CASE("A Full save writes the documented keys", "[log_configuration]")
 {
     const std::string raw = SerializeConfiguration(MakeFullConfiguration());
     for (const char *key : {
@@ -258,7 +276,7 @@ TEST_CASE("A compact serialization is one line and reads back", "[log_configurat
     CheckSameColumns(ParseConfiguration(compact).columns, MakeFullConfiguration().columns);
 }
 
-TEST_CASE("A column is saved with its type only when the user chose it", "[log_configuration][auto_detect]")
+TEST_CASE("A column is saved with its type only when the user chose it", "[log_configuration]")
 {
     const LogConfiguration configuration = MakeFullConfiguration();
     const std::string raw = SerializeConfiguration(configuration);
@@ -284,7 +302,7 @@ TEST_CASE("A column is saved with its type only when the user chose it", "[log_c
     }
 }
 
-TEST_CASE("A detected type is not saved even when the column holds one", "[log_configuration][auto_detect]")
+TEST_CASE("A detected type is not saved even when the column holds one", "[log_configuration]")
 {
     Column column;
     column.header = "Count";
@@ -301,7 +319,7 @@ TEST_CASE("A detected type is not saved even when the column holds one", "[log_c
     CHECK(loaded.columns[0].type == ColumnType::Any);
 }
 
-TEST_CASE("Every ColumnType survives a round trip when chosen", "[log_configuration][type_round_trip]")
+TEST_CASE("Every ColumnType survives a round trip when chosen", "[log_configuration]")
 {
     LogConfiguration configuration;
     for (const ColumnType type : {
@@ -327,7 +345,7 @@ TEST_CASE("Every ColumnType survives a round trip when chosen", "[log_configurat
     CheckSameColumns(loaded.columns, configuration.columns);
 }
 
-TEST_CASE("Missing optional fields take the defaults of their members", "[log_configuration][defaults]")
+TEST_CASE("Missing optional fields take the defaults of their members", "[log_configuration]")
 {
     const LogConfiguration loaded =
         ParseConfiguration(R"({"version":1,"columns":[{"header":"a","keys":["a"]}]})", "defaults.json");
@@ -341,24 +359,24 @@ TEST_CASE("Missing optional fields take the defaults of their members", "[log_co
     CHECK(loaded.columns[0].autoDetect);
     CHECK(AcceptsEverything(loaded.view.expression));
     CHECK(loaded.view.sort.columnKeys.empty());
-    CHECK(loaded.view.sort.direction == loglib::SortDirection::Ascending);
+    CHECK(loaded.view.sort.direction == SortDirection::Ascending);
     CHECK(loaded.view.highlightRules.empty());
     CHECK(loaded.view.anchors.empty());
     CHECK_FALSE(loaded.source.has_value());
 }
 
-TEST_CASE("A view may leave out any of its parts", "[log_configuration][defaults]")
+TEST_CASE("A view may leave out any of its parts", "[log_configuration]")
 {
     const LogConfiguration loaded = ParseConfiguration(
         R"({"version":1,"columns":[],"view":{"sort":{"columnKeys":["a"],"direction":"descending"}}})", "view.json"
     );
     CHECK(loaded.view.sort.columnKeys == std::vector<std::string>{"a"});
-    CHECK(loaded.view.sort.direction == loglib::SortDirection::Descending);
+    CHECK(loaded.view.sort.direction == SortDirection::Descending);
     CHECK(AcceptsEverything(loaded.view.expression));
     CHECK(loaded.view.anchors.empty());
 }
 
-TEST_CASE("A sort direction is saved by name", "[log_configuration][view]")
+TEST_CASE("A sort direction is saved by name", "[log_configuration]")
 {
     for (const auto &[direction, name] : {
              std::pair{SortDirection::Ascending, std::string_view{"ascending"}},
@@ -374,14 +392,14 @@ TEST_CASE("A sort direction is saved by name", "[log_configuration][view]")
     CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"sort":{"direction":"sideways"}}})").size() > 0);
 }
 
-TEST_CASE("A missing version is a FormatError that names the file", "[log_configuration][version]")
+TEST_CASE("A missing version is a FormatError that names the file", "[log_configuration]")
 {
     const std::string message = ErrorOf(R"({"columns":[]})", "no-version.json");
     CHECK(message.contains("no-version.json"));
     CHECK(message.contains("version"));
 }
 
-TEST_CASE("A version other than 1 is a FormatError that names the file", "[log_configuration][version]")
+TEST_CASE("A version other than 1 is a FormatError that names the file", "[log_configuration]")
 {
     for (const char *text : {R"({"version":2,"columns":[]})", R"({"version":0,"columns":[]})"})
     {
@@ -392,7 +410,7 @@ TEST_CASE("A version other than 1 is a FormatError that names the file", "[log_c
     CHECK_NOTHROW(ParseConfiguration(MINIMAL));
 }
 
-TEST_CASE("An unknown key is a FormatError that names the key and the file", "[log_configuration][strict]")
+TEST_CASE("An unknown key is a FormatError that names the key and the file", "[log_configuration]")
 {
     SECTION("at the top level")
     {
@@ -465,21 +483,21 @@ TEST_CASE("An unknown key is a FormatError that names the key and the file", "[l
     }
 }
 
-TEST_CASE("A column needs a header and keys", "[log_configuration][strict]")
+TEST_CASE("A column needs a header and keys", "[log_configuration]")
 {
     CHECK(ErrorOf(R"({"version":1,"columns":[{"keys":["a"]}]})").contains("header"));
     CHECK(ErrorOf(R"({"version":1,"columns":[{"header":"a"}]})").contains("keys"));
     CHECK(ErrorOf(R"({"version":1})").contains("columns"));
 }
 
-TEST_CASE("Text that is not a configuration is a FormatError", "[log_configuration][strict]")
+TEST_CASE("Text that is not a configuration is a FormatError", "[log_configuration]")
 {
-    CHECK_THROWS_AS(ParseConfiguration(""), FormatError);
-    CHECK_THROWS_AS(ParseConfiguration("{}"), FormatError);
-    CHECK_THROWS_AS(ParseConfiguration("not json"), FormatError);
-    CHECK_THROWS_AS(ParseConfiguration(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":)"), FormatError);
-    CHECK_THROWS_AS(
-        ParseConfiguration(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":"complex"}]})"), FormatError
+    CHECK(ErrorOf("").contains("no_read_input"));
+    CHECK(ErrorOf("{}").contains("the required key"));
+    CHECK(ErrorOf("not json").contains("expected_brace"));
+    CHECK(ErrorOf(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":)").contains("unexpected_end"));
+    CHECK(
+        ErrorOf(R"({"version":1,"columns":[{"header":"a","keys":["a"],"type":"complex"}]})").contains("unexpected_enum")
     );
 }
 
@@ -489,7 +507,7 @@ TEST_CASE("A missing file is an IoError and an empty file a FormatError", "[log_
 
     const test_common::TempDir emptyDir("log_configuration");
     const std::filesystem::path emptyPath = emptyDir.Write("test_log_configuration_empty.json", "");
-    CHECK_THROWS_AS(LoadConfiguration(emptyPath), FormatError);
+    CHECK_THROWS_MATCHES(LoadConfiguration(emptyPath), FormatError, MessageMatches(ContainsSubstring("no_read_input")));
 }
 
 TEST_CASE("A file error names the file", "[log_configuration]")
@@ -500,18 +518,16 @@ TEST_CASE("A file error names the file", "[log_configuration]")
         std::ofstream stream(filePath);
         stream << R"({"version":1,"columns":[],"nope":true})";
     }
-    try
-    {
-        static_cast<void>(LoadConfiguration(filePath));
-        FAIL("the file was accepted");
-    }
-    catch (const FormatError &error)
-    {
-        CHECK(std::string(error.what()).contains("test_log_configuration_named.json"));
-    }
+    CHECK_THROWS_MATCHES(
+        LoadConfiguration(filePath),
+        FormatError,
+        MessageMatches(
+            ContainsSubstring("test_log_configuration_named.json") && ContainsSubstring("unknown key 'nope'")
+        )
+    );
 }
 
-TEST_CASE("Moving a column keeps the sort on the same column without any remapping", "[log_configuration][layout]")
+TEST_CASE("Moving a column keeps the sort on the same column without any remapping", "[log_configuration]")
 {
     ColumnLayout layout;
     layout.SetColumns(MakeFullConfiguration().columns);
@@ -527,7 +543,7 @@ TEST_CASE("Moving a column keeps the sort on the same column without any remappi
     CHECK(layout.Columns()[0].keys == std::vector<std::string>{"ts"});
 }
 
-TEST_CASE("Source round-trips every kind and the logfmt format", "[log_configuration][source]")
+TEST_CASE("Source round-trips every kind and the logfmt format", "[log_configuration]")
 {
     for (const SourceDescriptor::Kind kind :
          {SourceDescriptor::Kind::File, SourceDescriptor::Kind::NetworkStream, SourceDescriptor::Kind::Stdin})
@@ -535,7 +551,7 @@ TEST_CASE("Source round-trips every kind and the logfmt format", "[log_configura
         LogConfiguration configuration;
         SourceDescriptor source;
         source.kind = kind;
-        source.format.format = loglib::LogFormat::Logfmt;
+        source.format.format = LogFormat::Logfmt;
         source.locators = {{.path = "tcp://127.0.0.1:9000", .key = "tcp://127.0.0.1:9000"}};
         source.followRotationSiblings = false;
         configuration.source = source;
@@ -543,18 +559,18 @@ TEST_CASE("Source round-trips every kind and the logfmt format", "[log_configura
         const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
         REQUIRE(loaded.source.has_value());
         CHECK(loaded.source->kind == kind);
-        CHECK(loaded.source->format.format == loglib::LogFormat::Logfmt);
+        CHECK(loaded.source->format.format == LogFormat::Logfmt);
         CHECK_FALSE(loaded.source->followRotationSiblings);
         CHECK(loaded.source->locators == source.locators);
     }
 }
 
-TEST_CASE("Source round-trips a multi-file descriptor and a regex pattern", "[log_configuration][source]")
+TEST_CASE("Source round-trips a multi-file descriptor and a regex pattern", "[log_configuration]")
 {
     LogConfiguration configuration;
     SourceDescriptor source;
     source.kind = SourceDescriptor::Kind::File;
-    source.format.format = loglib::LogFormat::Regex;
+    source.format.format = LogFormat::Regex;
     source.locators = {
         {.path = "C:/Logs/a.log", .key = "c:/logs/a.log"},
         {.path = "C:/Logs/b.log", .key = "c:/logs/b.log"},
@@ -570,7 +586,7 @@ TEST_CASE("Source round-trips a multi-file descriptor and a regex pattern", "[lo
     CHECK(loaded.source->format.continuation == ContinuationMode::Indented);
 }
 
-TEST_CASE("Locators are saved as objects with a path and a key", "[log_configuration][source]")
+TEST_CASE("Locators are saved as objects with a path and a key", "[log_configuration]")
 {
     const LogConfiguration loaded = ParseConfiguration(
         R"({"version":1,"columns":[],"source":{"kind":"file","locators":[{"path":"C:/p1","key":"c:/p1"},{"path":"p2","key":"k2"}]}})"
@@ -588,7 +604,7 @@ TEST_CASE("Locators are saved as objects with a path and a key", "[log_configura
               .contains(R"("locators":[{"path":"C:/p1","key":"c:/p1"}])"));
 }
 
-TEST_CASE("A locator without a key does not load and the message names the key", "[log_configuration][source]")
+TEST_CASE("A locator without a key does not load and the message names the key", "[log_configuration]")
 {
     SECTION("the key is missing")
     {
@@ -615,20 +631,20 @@ TEST_CASE("A locator without a key does not load and the message names the key",
     }
 }
 
-TEST_CASE("AppendLocator computes the key and ContainsPathKey finds it", "[log_configuration][source]")
+TEST_CASE("AppendLocator computes the key and ContainsPathKey finds it", "[log_configuration]")
 {
     SourceDescriptor source;
     AppendLocator(source, "logs/app.log");
     REQUIRE(source.locators.size() == 1);
     CHECK(source.locators[0].path == "logs/app.log");
-    CHECK(source.locators[0].key == loglib::MakePathKey("logs/app.log"));
-    CHECK(ContainsPathKey(source, loglib::MakePathKey("./logs/../logs/app.log")));
+    CHECK(source.locators[0].key == MakePathKey("logs/app.log"));
+    CHECK(ContainsPathKey(source, MakePathKey("./logs/../logs/app.log")));
     CHECK_FALSE(ContainsPathKey(source, "other"));
     source.locators.clear();
     CHECK_FALSE(HasLocators(source));
 }
 
-TEST_CASE("An empty list of locators round-trips as an empty array", "[log_configuration][source]")
+TEST_CASE("An empty list of locators round-trips as an empty array", "[log_configuration]")
 {
     LogConfiguration configuration;
     configuration.source = SourceDescriptor{};
@@ -639,7 +655,7 @@ TEST_CASE("An empty list of locators round-trips as an empty array", "[log_confi
     CHECK(loaded.source->locators.empty());
 }
 
-TEST_CASE("Anchors and highlight rules round-trip in the view", "[log_configuration][view]")
+TEST_CASE("Anchors and highlight rules round-trip in the view", "[log_configuration]")
 {
     LogConfiguration configuration;
     configuration.view.anchors = {
@@ -657,8 +673,7 @@ TEST_CASE("Anchors and highlight rules round-trip in the view", "[log_configurat
 }
 
 TEST_CASE(
-    "A highlight rule of every condition type round-trips with a nested condition and style",
-    "[log_configuration][view]"
+    "A highlight rule of every condition type round-trips with a nested condition and style", "[log_configuration]"
 )
 {
     LogConfiguration configuration;
@@ -692,7 +707,7 @@ TEST_CASE(
     CHECK(json.contains(R"("style":{"foregroundIndex":1,"backgroundIndex":2,"bold":true,"italic":true})"));
 }
 
-TEST_CASE("An anchor without a note loads with an empty note", "[log_configuration][view]")
+TEST_CASE("An anchor without a note loads with an empty note", "[log_configuration]")
 {
     const LogConfiguration loaded = ParseConfiguration(
         R"({"version":1,"columns":[],"view":{"anchors":[{"pathKey":"c:/l.json","lineId":7,"colorIndex":2}]}})"
@@ -701,7 +716,7 @@ TEST_CASE("An anchor without a note loads with an empty note", "[log_configurati
     CHECK(loaded.view.anchors[0].note.empty());
 }
 
-TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
+TEST_CASE("A filter of every kind round-trips", "[log_configuration]")
 {
     const FilterCondition number{.columnKeys = {"latency"}, .test = NumberCondition{.min = 1.5, .max = 9.0}};
     const FilterCondition boolean{
@@ -733,7 +748,7 @@ TEST_CASE("A filter of every kind round-trips", "[log_configuration][view]")
     CHECK(loaded.view.expression == configuration.view.expression);
 }
 
-TEST_CASE("A condition of each kind is read from its documented form", "[log_configuration][view]")
+TEST_CASE("A condition of each kind is read from its documented form", "[log_configuration]")
 {
     const auto read = [](std::string_view condition) {
         const LogConfiguration loaded = ParseConfiguration(
@@ -770,14 +785,45 @@ TEST_CASE("A condition of each kind is read from its documented form", "[log_con
     );
 }
 
-TEST_CASE("A condition of an unknown kind fails to read", "[log_configuration][view]")
+TEST_CASE("A condition of an unknown kind fails to read", "[log_configuration]")
 {
-    CHECK_THROWS_AS(
-        ParseConfiguration(
+    CHECK(
+        ErrorOf(
             R"({"version":1,"columns":[],"view":{"highlightRules":[{"condition":{"kind":"range","columnKeys":["n"]}}]}})"
-        ),
-        loglib::FormatError
+        )
+            .contains("no_matching_variant_type")
     );
+}
+
+TEST_CASE("The deepest filter that a query allows can be saved and opened again", "[log_configuration]")
+{
+    CHECK_FALSE(ParseQuery(DeepestShape(MAX_QUERY_NESTING + 1), TimeZoneContext{}).has_value());
+
+    const auto parsed = ParseQuery(DeepestShape(MAX_QUERY_NESTING), TimeZoneContext{});
+    REQUIRE(parsed.has_value());
+    // A NOT and an AND around the tree, as the options of the command line tool add them.
+    LogConfiguration configuration;
+    configuration.view.expression = MakeAnd({MakeNot(*parsed), *parsed});
+
+    const LogConfiguration loaded = ParseConfiguration(SerializeConfiguration(configuration));
+    CHECK(loaded.view.expression == configuration.view.expression);
+
+    const SessionBundleMetadata metadata = ParseSessionBundleMetadata(SerializeSessionBundleMetadata(0, configuration));
+    CHECK(metadata.configuration.view.expression == configuration.view.expression);
+}
+
+TEST_CASE("A very deep filter tree is refused with an error that names the depth", "[log_configuration]")
+{
+    constexpr int DEPTH = 100000;
+    std::string tree;
+    for (int i = 0; i < DEPTH; ++i)
+    {
+        tree += R"({"kind":"not","child":)";
+    }
+    tree += R"({"kind":"leaf","condition":{"kind":"text","columnKeys":["n"],"match":"contains","pattern":"1"}})";
+    tree += std::string(DEPTH, '}');
+    CHECK(ErrorOf(R"({"version":1,"columns":[],"view":{"expression":)" + tree + "}}")
+              .contains("exceeded_max_recursive_depth"));
 }
 
 TEST_CASE("SaveConfiguration waits for a briefly busy destination", "[log_configuration]")
@@ -798,7 +844,7 @@ TEST_CASE("SaveConfiguration waits for a briefly busy destination", "[log_config
 }
 
 #ifdef _WIN32
-TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_configuration][file_busy_retry]")
+TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_configuration]")
 {
     const test_common::TempDir dir("config_busy");
     const std::filesystem::path destination = dir.Path() / "busy.json";
@@ -830,25 +876,24 @@ TEST_CASE("SaveConfiguration gives up when the destination stays busy", "[log_co
 }
 #endif
 
-TEST_CASE("A format spec round-trips for every format and continuation mode", "[log_configuration][source]")
+TEST_CASE("A format spec round-trips for every format and continuation mode", "[log_configuration]")
 {
-    std::vector<loglib::FormatSpec> specs;
+    std::vector<FormatSpec> specs;
     for (const ContinuationMode mode :
          {ContinuationMode::None, ContinuationMode::Indented, ContinuationMode::UntilNextHeader})
     {
-        for (const loglib::LogFormat format :
-             {loglib::LogFormat::Json, loglib::LogFormat::Logfmt, loglib::LogFormat::Csv})
+        for (const LogFormat format : {LogFormat::Json, LogFormat::Logfmt, LogFormat::Csv})
         {
             specs.push_back({.format = format, .continuation = mode});
         }
         specs.push_back({
-            .format = loglib::LogFormat::Regex,
+            .format = LogFormat::Regex,
             .regex = {.pattern = R"(^(?<a>\d+) (?<b>.*)$)", .headerAnchor = R"(^\d+)"},
             .continuation = mode,
         });
     }
 
-    for (const loglib::FormatSpec &spec : specs)
+    for (const FormatSpec &spec : specs)
     {
         CAPTURE(static_cast<int>(spec.format), static_cast<int>(spec.continuation));
         LogConfiguration configuration;
@@ -859,14 +904,14 @@ TEST_CASE("A format spec round-trips for every format and continuation mode", "[
 
         const std::string json = SerializeConfiguration(configuration);
         // The regex settings are written for the regex format only.
-        CHECK(json.contains("\"regex\"") == (spec.format == loglib::LogFormat::Regex));
+        CHECK(json.contains("\"regex\"") == (spec.format == LogFormat::Regex));
         const LogConfiguration loaded = ParseConfiguration(json);
         REQUIRE(loaded.source.has_value());
         CHECK(loaded.source->format == spec);
     }
 }
 
-TEST_CASE("An unknown key inside a source format is rejected and named", "[log_configuration][source]")
+TEST_CASE("An unknown key inside a source format is rejected and named", "[log_configuration]")
 {
     const auto parse = [](std::string_view format) {
         return ParseConfiguration(
@@ -878,5 +923,50 @@ TEST_CASE("An unknown key inside a source format is rejected and named", "[log_c
     CHECK_THROWS_WITH(
         parse(R"j({"type":"regex","regex":{"pattern":"(?<a>.*)","bogusRegexKey":1}})j"),
         Catch::Matchers::ContainsSubstring("bogusRegexKey")
+    );
+}
+
+TEST_CASE("Saved settings differ when any member differs", "[log_configuration]")
+{
+    CheckEveryChangeCounts<AnchorEntry>(
+        {},
+        {
+            [](AnchorEntry &a) { a.pathKey = "x"; },
+            [](AnchorEntry &a) { a.lineId = 1; },
+            [](AnchorEntry &a) { a.colorIndex = 1; },
+            [](AnchorEntry &a) { a.note = "x"; },
+        }
+    );
+    CheckEveryChangeCounts<RegexSettings>(
+        {}, {[](RegexSettings &s) { s.pattern = "x"; }, [](RegexSettings &s) { s.headerAnchor = "x"; }}
+    );
+    CheckEveryChangeCounts<FormatSpec>(
+        {},
+        {
+            [](FormatSpec &s) { s.format = LogFormat::Csv; },
+            [](FormatSpec &s) { s.regex.pattern = "x"; },
+            [](FormatSpec &s) { s.continuation = ContinuationMode::UntilNextHeader; },
+        }
+    );
+    CheckEveryChangeCounts<HighlightStyle>(
+        {},
+        {
+            [](HighlightStyle &s) { s.foregroundIndex = 1; },
+            [](HighlightStyle &s) { s.backgroundIndex = 1; },
+            [](HighlightStyle &s) { s.bold = true; },
+            [](HighlightStyle &s) { s.italic = true; },
+        }
+    );
+    CheckEveryChangeCounts<HighlightRule>(
+        {},
+        {
+            [](HighlightRule &r) { r.name = "x"; },
+            [](HighlightRule &r) { r.enabled = false; },
+            [](HighlightRule &r) { r.condition.columnKeys = {"x"}; },
+            [](HighlightRule &r) { r.style.bold = true; },
+        }
+    );
+    CheckEveryChangeCounts<SourceLocator>(
+        {}, {[](SourceLocator &l) { l.path = "x"; }, [](SourceLocator &l) { l.key = "x"; }}
     );
 }

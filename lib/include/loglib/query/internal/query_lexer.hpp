@@ -108,11 +108,6 @@ public:
      */
     [[nodiscard]] std::expected<Token, ValidationError> NextRegex();
 
-    [[nodiscard]] std::size_t Position() const noexcept
-    {
-        return mPos;
-    }
-
 private:
     void SkipWhitespace() noexcept;
 

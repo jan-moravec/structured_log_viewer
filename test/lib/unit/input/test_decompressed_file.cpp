@@ -23,17 +23,13 @@
 #include <system_error>
 #include <type_traits>
 
+using namespace loglib;
 using namespace loglib_test;
-
-using loglib::DecompressedFile;
-using loglib::OperationCancelled;
-using loglib::StopSource;
 
 namespace
 {
 
-/// Points this process's temp directory at a private folder, so a test
-/// can count its own temp files while other test processes run.
+/** Points the temporary directory of this process at a private folder, so a test can count its own temporary files. */
 class IsolatedTempDirectory
 {
 public:
@@ -70,14 +66,13 @@ std::string SampleContent(std::size_t targetBytes)
 {
     std::string out;
     out.reserve(targetBytes);
-    // Fixed seed for reproducible fixtures.
+    // A fixed seed, so the content is the same in every run.
     // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)
     std::mt19937 gen(42);
     while (out.size() < targetBytes)
     {
-        // Mix of repetition + pseudo-random keeps every codec's
-        // output non-trivial. JSONL shape so integration tests can
-        // reuse the fixture.
+        // Repeated text mixed with random text, so no codec can shrink it to nothing. The lines are JSON, so a test can
+        // parse them.
         out += "{\"index\":";
         out += std::to_string(gen());
         out += ",\"msg\":\"decompression fixture line - hello world hello world\"}\n";
@@ -87,7 +82,7 @@ std::string SampleContent(std::size_t targetBytes)
 
 } // namespace
 
-TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[decompressed_file]")
+TEST_CASE("DecompressedFile passes an uncompressed input through", "[decompressed_file]")
 {
     const test_common::TempDir dir("decompress");
     const std::string content = SampleContent(4 * 1024);
@@ -103,7 +98,7 @@ TEST_CASE("DecompressedFile: passthrough for uncompressed input", "[decompressed
     CHECK(file.DecompressedSize() == 0);
 }
 
-TEST_CASE("DecompressedFile: passthrough for empty file", "[decompressed_file]")
+TEST_CASE("DecompressedFile passes an empty file through", "[decompressed_file]")
 {
     const test_common::TempDir fixtureDir("decompress");
     const auto fixture = fixtureDir.Write("input.log", "");
@@ -116,7 +111,7 @@ TEST_CASE("DecompressedFile: passthrough for empty file", "[decompressed_file]")
     CHECK(file.CompressedSize() == 0);
 }
 
-TEST_CASE("DecompressedFile: zstd content keeps its first line", "[decompressed_file]")
+TEST_CASE("DecompressedFile keeps the first line of zstd content", "[decompressed_file]")
 {
     const std::string content = "first line\nsecond line\n";
     const test_common::TempDir fixtureDir("decompress");
@@ -128,7 +123,7 @@ TEST_CASE("DecompressedFile: zstd content keeps its first line", "[decompressed_
     CHECK(file.DecompressedSize() == content.size());
 }
 
-TEST_CASE("DecompressedFile: round-trip each codec", "[decompressed_file]")
+TEST_CASE("Every codec survives a round trip through DecompressedFile", "[decompressed_file]")
 {
     const std::string content = SampleContent(256 * 1024); // 256 KiB
     const auto verifyRoundTrip =
@@ -173,7 +168,7 @@ TEST_CASE("DecompressedFile: round-trip each codec", "[decompressed_file]")
     }
 }
 
-TEST_CASE("DecompressedFile: detects codec by content, not extension", "[decompressed_file]")
+TEST_CASE("DecompressedFile detects the codec from the content, not the extension", "[decompressed_file]")
 {
     const std::string content = SampleContent(4 * 1024);
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, content);
@@ -188,7 +183,7 @@ TEST_CASE("DecompressedFile: detects codec by content, not extension", "[decompr
     CHECK(test_common::ReadFile(file.EffectivePath()) == content);
 }
 
-TEST_CASE("DecompressedFile: multi-member gzip stream", "[decompressed_file]")
+TEST_CASE("DecompressedFile reads a gzip stream with several members", "[decompressed_file]")
 {
     const std::string first = "member-one\n";
     const std::string second = "member-two\n";
@@ -204,10 +199,8 @@ TEST_CASE("DecompressedFile: multi-member gzip stream", "[decompressed_file]")
     CHECK(test_common::ReadFile(file.EffectivePath()) == first + second);
 }
 
-// Large multi-member streams so decoder chunking straddles member
-// boundaries. Exercises the concatenation reset AND the pending-
-// output drain paths that the tiny multi-member test can't reach.
-TEST_CASE("DecompressedFile: large multi-member gzip stream", "[decompressed_file]")
+/** The members are large, so the decoder chunks straddle their boundaries and its pending output has to be drained. */
+TEST_CASE("DecompressedFile reads a large gzip stream with several members", "[decompressed_file]")
 {
     const std::string first = SampleContent(200 * 1024);
     const std::string second = SampleContent(150 * 1024);
@@ -231,7 +224,7 @@ TEST_CASE("DecompressedFile: large multi-member gzip stream", "[decompressed_fil
     CHECK(test_common::ReadFile(file.EffectivePath()) == expected);
 }
 
-TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[decompressed_file]")
+TEST_CASE("DecompressedFile reads a large bzip2 stream with several members", "[decompressed_file]")
 {
     const std::string first = SampleContent(200 * 1024);
     const std::string second = SampleContent(150 * 1024);
@@ -255,7 +248,7 @@ TEST_CASE("DecompressedFile: large multi-member bzip2 stream", "[decompressed_fi
     CHECK(test_common::ReadFile(file.EffectivePath()) == expected);
 }
 
-TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[decompressed_file]")
+TEST_CASE("Truncated compressed input is an error", "[decompressed_file]")
 {
     const std::string content = SampleContent(64 * 1024);
 
@@ -268,16 +261,19 @@ TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[decompr
             const auto fixture = fixtureDir.Write(std::string("input") + suffix, truncated);
 
             std::filesystem::path effectiveBefore;
-            CHECK_THROWS_AS(
+            CHECK_THROWS_MATCHES(
                 [&]() {
-                    DecompressedFile file = DecompressedFile::Open(fixture, {});
+                    const DecompressedFile file = DecompressedFile::Open(fixture, {});
                     effectiveBefore = file.EffectivePath();
                 }(),
-                std::runtime_error
+                FormatError,
+                Catch::Matchers::MessageMatches(
+                    Catch::Matchers::ContainsSubstring("Unexpected EOF") ||
+                    Catch::Matchers::ContainsSubstring("xz decode error")
+                )
             );
-            // Can't observe EffectivePath() post-throw, and scanning
-            // temp for orphans is unreliable in parallel runs; just
-            // check the source file is intact.
+            // The temporary file of a failed load cannot be named, and other tests use the folder, so only the source
+            // is checked.
             CHECK(std::filesystem::file_size(fixture) == truncatedSize);
         };
 
@@ -299,14 +295,13 @@ TEST_CASE("DecompressedFile: truncated codec input surfaces an error", "[decompr
     }
 }
 
-TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[decompressed_file]")
+TEST_CASE("Corrupted compressed input is an error", "[decompressed_file]")
 {
     const std::string content = SampleContent(64 * 1024);
 
     const auto verifyCorruptionThrows = [](std::string bytes, const std::string &suffix) {
-        // Flip bytes past every codec's magic + header (offset 24)
-        // so detection still routes to the codec but the payload
-        // fails.
+        // The flipped bytes are past the magic number and header of every codec, so the codec is detected and its
+        // payload fails.
         REQUIRE(bytes.size() > 32);
         for (const std::size_t i : {std::size_t{24}, std::size_t{25}, std::size_t{26}})
         {
@@ -316,7 +311,11 @@ TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[decompr
         const test_common::TempDir fixtureDir("decompress");
         const auto fixture = fixtureDir.Write(std::string("input") + suffix, bytes);
 
-        CHECK_THROWS_AS(DecompressedFile::Open(fixture, {}), std::runtime_error);
+        CHECK_THROWS_MATCHES(
+            DecompressedFile::Open(fixture, {}),
+            FormatError,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("error"))
+        );
     };
 
     SECTION("gzip")
@@ -337,7 +336,7 @@ TEST_CASE("DecompressedFile: corrupted codec input surfaces an error", "[decompr
     }
 }
 
-TEST_CASE("DecompressedFile: destructor removes the temp file", "[decompressed_file]")
+TEST_CASE("The destructor of DecompressedFile removes the temporary file", "[decompressed_file]")
 {
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, SampleContent(16 * 1024));
     const test_common::TempDir fixtureDir("decompress");
@@ -352,10 +351,9 @@ TEST_CASE("DecompressedFile: destructor removes the temp file", "[decompressed_f
     CHECK_FALSE(std::filesystem::exists(effective));
 }
 
-TEST_CASE("DecompressedFile: progress callback observations", "[decompressed_file]")
+TEST_CASE("DecompressedFile reports progress while it decompresses", "[decompressed_file]")
 {
-    // ~4 MB gives >=60 chunks of 64 KiB, enough firings to see
-    // monotonicity clearly.
+    // About 4 MB, so there are dozens of chunks and progress reports to compare.
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, SampleContent(4 * 1024 * 1024));
     const test_common::TempDir fixtureDir("decompress");
     const auto fixture = fixtureDir.Write("input.log.gz", compressed);
@@ -378,7 +376,7 @@ TEST_CASE("DecompressedFile: progress callback observations", "[decompressed_fil
     CHECK(observedTotal == compressed.size());
 }
 
-TEST_CASE("DecompressedFile: StopToken cancels mid-decompress", "[decompressed_file]")
+TEST_CASE("A stop token cancels a decompression that is running", "[decompressed_file]")
 {
     // Large enough that the cancel lands before natural completion.
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, SampleContent(32 * 1024 * 1024));
@@ -389,40 +387,30 @@ TEST_CASE("DecompressedFile: StopToken cancels mid-decompress", "[decompressed_f
 
     StopSource stopSource;
 
-    // Fire the stop from the first progress tick to guarantee we cancel
-    // mid-decompress, however fast the decompression runs.
+    // The stop comes with the first progress report, so it lands in the middle however fast the machine is.
     const auto callback = [&stopSource](const DecompressedFile::Progress &) { stopSource.RequestStop(); };
 
     CHECK_THROWS_AS(
         DecompressedFile::Open(fixture, {.progress = callback, .stopToken = stopSource.GetToken()}), OperationCancelled
     );
 
-    // Cleanup: any temp file created by the worker must be gone;
-    // source file intact.
+    // The source file is left as it was.
     CHECK(std::filesystem::file_size(fixture) == compressed.size());
     CHECK(std::filesystem::is_empty(std::filesystem::temp_directory_path()));
 }
 
-TEST_CASE("DecompressedFile: OperationCancelled is not a std::runtime_error", "[decompressed_file]")
+TEST_CASE("OperationCancelled is not a std::runtime_error", "[decompressed_file]")
 {
-    // Regression guard. `MainWindow::OnDecompressionFinished` relies
-    // on `catch (OperationCancelled)` matching before
-    // `catch (std::exception)` so cancels toast and codec errors
-    // surface as a modal batch. If the class ever re-parents under
-    // `runtime_error`, this static_assert trips before any
-    // downstream catch site misclassifies.
-    static_assert(!std::is_base_of_v<std::runtime_error, OperationCancelled>);
-    static_assert(std::is_base_of_v<std::exception, OperationCancelled>);
-    SUCCEED();
+    // The application catches OperationCancelled before std::exception to tell a cancel from a failure, so it must not
+    // be a runtime_error.
+    STATIC_REQUIRE(!std::is_base_of_v<std::runtime_error, OperationCancelled>);
+    STATIC_REQUIRE(std::is_base_of_v<std::exception, OperationCancelled>);
 }
 
-TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[decompressed_file]")
+TEST_CASE("DecompressedFile detects zstd behind a skippable frame", "[decompressed_file]")
 {
-    // RFC 8878 §3.1.2 skippable frame: 32-bit LE magic in
-    // `[0x184D2A50, 0x184D2A5F]` + 32-bit LE size + payload. Zstd
-    // streams may start with one (dictionary IDs, custom headers).
-    // Regression: we used to sniff only the regular frame magic and
-    // route these files to the plain-text path.
+    // A zstd stream may start with a skippable frame: a magic number from 0x184D2A50 to 0x184D2A5F, a size and that
+    // many bytes. The regular frame magic then comes later.
     const std::string payload = SampleContent(4 * 1024);
     const auto zstd = test_common::Compress(test_common::Codec::Zstd, payload);
 
@@ -442,10 +430,9 @@ TEST_CASE("DecompressedFile: zstd skippable-frame prefix detected", "[decompress
     CHECK(test_common::ReadFile(file.EffectivePath()) == payload);
 }
 
-TEST_CASE("DecompressedFile: max decompressed size cap trips", "[decompressed_file]")
+TEST_CASE("DecompressedFile stops at the maximum decompressed size", "[decompressed_file]")
 {
-    // Cap below the payload size guarantees a trip on the first
-    // output chunk.
+    // The limit is below the payload, so the first output chunk passes it.
     const std::string payload = SampleContent(256 * 1024);
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, payload);
     const test_common::TempDir fixtureDir("decompress");
@@ -457,17 +444,15 @@ TEST_CASE("DecompressedFile: max decompressed size cap trips", "[decompressed_fi
     // 16 KiB cap << 256 KiB payload => trip on the first output chunk.
     options.maxDecompressedBytes = 16 * 1024;
 
-    CHECK_THROWS_AS(DecompressedFile::Open(fixture, options), loglib::LimitError);
+    CHECK_THROWS_AS(DecompressedFile::Open(fixture, options), LimitError);
 
     // Partial temp cleaned up on unwind, same as the cancel path.
     CHECK(std::filesystem::is_empty(std::filesystem::temp_directory_path()));
 }
 
-TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[decompressed_file]")
+TEST_CASE("A maximum decompressed size of 0 sets no limit", "[decompressed_file]")
 {
-    // 0 disables the cap per the Options documentation. Regression guard
-    // against a `> 0` -> `>= 0` off-by-one that would reject
-    // every decompress.
+    // 0 means no limit, not a limit of nothing.
     const std::string payload = SampleContent(4 * 1024);
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, payload);
     const test_common::TempDir fixtureDir("decompress");
@@ -480,12 +465,10 @@ TEST_CASE("DecompressedFile: max decompressed size cap of 0 is disabled", "[deco
     CHECK(test_common::ReadFile(file.EffectivePath()) == payload);
 }
 
-TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[decompressed_file]")
+TEST_CASE("Moving a DecompressedFile hands over the temporary file", "[decompressed_file]")
 {
-    // Regression guard: after move, the destination owns the temp
-    // file and the source must NOT unlink it. Historical bug
-    // shapes: shallow move (both own -> double-delete) or missing
-    // source-clear (source's dtor unlinks the file dst still reads).
+    // After the move only the destination owns the temporary file. The source must neither remove it nor keep a claim
+    // on it.
     const std::string payload = SampleContent(64 * 1024);
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, payload);
     const test_common::TempDir fixtureDir("decompress");
@@ -499,19 +482,17 @@ TEST_CASE("DecompressedFile: move-construct transfers temp-file ownership", "[de
         REQUIRE(std::filesystem::exists(effective));
 
         DecompressedFile dst(std::move(src));
-        // dst owns the file; src's dtor (running at scope end)
-        // must NOT unlink it.
+        // The source is destroyed at the end of this scope and must leave the file.
         CHECK(dst.EffectivePath() == effective);
         CHECK(std::filesystem::exists(effective));
     }
     // Both destroyed -> temp file gone.
-    CHECK(!std::filesystem::exists(effective));
+    CHECK_FALSE(std::filesystem::exists(effective));
 }
 
-TEST_CASE("DecompressedFile: move-assign releases previous temp file", "[decompressed_file]")
+TEST_CASE("Move assignment of a DecompressedFile releases its own temporary file", "[decompressed_file]")
 {
-    // Move-assignment must release the destination's existing
-    // temp before adopting the source's, else it leaks.
+    // The assignment must remove the file that the destination owned before, or it stays behind.
     const std::string payload = SampleContent(64 * 1024);
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, payload);
     const test_common::TempDir fixtureDir("decompress");
@@ -531,23 +512,18 @@ TEST_CASE("DecompressedFile: move-assign releases previous temp file", "[decompr
         REQUIRE(dstOriginal != srcEffective);
 
         dst = std::move(src);
-        CHECK(!std::filesystem::exists(dstOriginal)); // released
-        CHECK(dst.EffectivePath() == srcEffective);   // adopted
+        CHECK_FALSE(std::filesystem::exists(dstOriginal)); // released
+        CHECK(dst.EffectivePath() == srcEffective);        // adopted
         CHECK(std::filesystem::exists(srcEffective));
     }
-    CHECK(!std::filesystem::exists(srcEffective));
-    CHECK(!std::filesystem::exists(dstOriginal));
+    CHECK_FALSE(std::filesystem::exists(srcEffective));
+    CHECK_FALSE(std::filesystem::exists(dstOriginal));
 }
 
-TEST_CASE(
-    "DecompressedFile: FileLineSource::AttachLifetimeAnchor unlinks temp on FileLineSource destruction",
-    "[decompressed_file][file_line_source][anchor_lifetime]"
-)
+TEST_CASE("A lifetime anchor removes the temporary file when its FileLineSource is destroyed", "[decompressed_file]")
 {
-    // Mirrors `MainWindow::ContinueOpenAfterPrepared`: wrap the file
-    // in a shared_ptr, attach as a `FileLineSource` lifetime anchor. The
-    // anchor must be destroyed AFTER the mmap unmap or Windows
-    // silently leaks the temp file. Uses a real DecompressedFile + real FileLineSource.
+    // The application keeps the file alive with an anchor on the source. The anchor has to outlive the mapping, or
+    // Windows cannot remove the file.
     const std::string payload = SampleContent(4 * 1024);
     const auto compressed = test_common::Compress(test_common::Codec::Gzip, payload);
     const test_common::TempDir fixtureDir("decompress");
@@ -560,23 +536,20 @@ TEST_CASE(
         tempPath = file->EffectivePath();
         REQUIRE(std::filesystem::exists(tempPath));
 
-        auto logFile = std::make_unique<loglib::FileLineSource>(tempPath);
+        auto logFile = std::make_unique<FileLineSource>(tempPath);
         logFile->AttachLifetimeAnchor(std::move(file));
 
         // Alive FileLineSource -> temp file survives (mmap holds a handle).
         CHECK(std::filesystem::exists(tempPath));
     }
-    // FileLineSource destroyed: mmap unmapped first (member order), then
-    // the anchor's dtor ran its destructor.
-    CHECK(!std::filesystem::exists(tempPath));
+    // The source unmaps the file before it releases the anchor.
+    CHECK_FALSE(std::filesystem::exists(tempPath));
 }
 
-TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::None", "[decompressed_file]")
+TEST_CASE("SniffCodec reports no codec for an empty or missing file", "[decompressed_file]")
 {
-    // `SniffCodec` gates the sync-vs-async decision in
-    // `StreamNextPendingFile`. Must be noexcept on any input and
-    // collapse any I/O failure to `Codec::None` so the downstream
-    // `FileLineSource` ctor emits the canonical open error.
+    // The application asks this before it decides how to open a file, so any read failure has to give no codec and
+    // leave the error to the open.
     using Codec = DecompressedFile::Codec;
 
     // Empty file: cannot hold any codec's header.
@@ -584,13 +557,13 @@ TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::N
     const auto empty = emptyDir.Write("input.log", "");
     CHECK(DecompressedFile::SniffCodec(empty) == Codec::None);
 
-    // Missing path: `file_size` sets `ec`; must not throw.
+    // A missing path must not throw.
     const auto missing = std::filesystem::temp_directory_path() / "slv-test-does-not-exist-8f4b3c2d1e5a.tmp";
     std::error_code ignoreEc;
     std::filesystem::remove(missing, ignoreEc);
     CHECK(DecompressedFile::SniffCodec(missing) == Codec::None);
 
-    // Directory: `file_size` on a directory is an error; must not throw.
+    // A directory must not throw.
     CHECK(DecompressedFile::SniffCodec(std::filesystem::temp_directory_path()) == Codec::None);
 
     // 1-byte non-matching prefix.
@@ -599,21 +572,21 @@ TEST_CASE("DecompressedFile::SniffCodec: empty and missing paths report Codec::N
     CHECK(DecompressedFile::SniffCodec(tiny) == Codec::None);
 }
 
-TEST_CASE("DecompressedFile: CodecName maps every enum value", "[decompressed_file]")
+TEST_CASE("CodecName names every codec", "[decompressed_file]")
 {
     using Codec = DecompressedFile::Codec;
-    CHECK(loglib::CodecName(Codec::None) == "none");
-    CHECK(loglib::CodecName(Codec::Gzip) == "gzip");
-    CHECK(loglib::CodecName(Codec::Bzip2) == "bzip2");
-    CHECK(loglib::CodecName(Codec::Xz) == "xz");
-    CHECK(loglib::CodecName(Codec::Zstd) == "zstd");
+    CHECK(CodecName(Codec::None) == "none");
+    CHECK(CodecName(Codec::Gzip) == "gzip");
+    CHECK(CodecName(Codec::Bzip2) == "bzip2");
+    CHECK(CodecName(Codec::Xz) == "xz");
+    CHECK(CodecName(Codec::Zstd) == "zstd");
 }
 
-// Integration: compressed input -> DecompressedFile ->
-// ParseFile with JSON. Row + error counts must match the
-// uncompressed reference. Mirrors MainWindow's sniff + decompress +
-// FileLineSource + parse flow.
-TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_file][parse_file]")
+/**
+ * The application decompresses first and then parses the result, so that has to give the rows and errors of the plain
+ * file.
+ */
+TEST_CASE("A compressed file parses to the same rows as the plain file", "[decompressed_file]")
 {
     constexpr std::size_t LINE_COUNT = 5000;
     std::string jsonl;
@@ -629,7 +602,7 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
     const test_common::TempDir plainFileDir("decompress");
     const auto plainFile = plainFileDir.Write("input.jsonl", jsonl);
 
-    const loglib::FormatSpec format = JsonSpec();
+    const FormatSpec format = JsonSpec();
     const auto reference = ParsePath(format, plainFile);
     REQUIRE(reference.data.Lines().size() == LINE_COUNT);
     REQUIRE(reference.errors.empty());
@@ -662,4 +635,20 @@ TEST_CASE("DecompressedFile: row-count parity with ParseFile", "[decompressed_fi
     {
         verifyParity(test_common::Compress(test_common::Codec::Zstd, jsonl), ".jsonl.zst");
     }
+}
+
+TEST_CASE("A missing file and a folder cannot be opened", "[decompressed_file]")
+{
+    const test_common::TempDir dir("decompress_refused");
+
+    CHECK_THROWS_MATCHES(
+        DecompressedFile::Open(dir.Path() / "missing.log", {}),
+        IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("does not exist"))
+    );
+    CHECK_THROWS_MATCHES(
+        DecompressedFile::Open(dir.Path(), {}),
+        IoError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("is a folder"))
+    );
 }

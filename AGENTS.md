@@ -4,9 +4,9 @@ This file is the binding, agent-facing summary. Read it before running a build o
 
 ## Comments and Doxygen
 
-Public and non-obvious C++ APIs use Doxygen comments. These rules apply to `lib/` headers and to the shared test code
-(`test/common`, `test/lib/support`, `test/lib/bench` and `test/fuzz`) now, and to the rest of the code when it is
-touched. Match the example below.
+Public and non-obvious C++ APIs use Doxygen comments. These rules apply to `lib/` headers, to the shared test code
+(`test/common`, `test/lib/support`, `test/lib/bench` and `test/fuzz`) and to the unit tests (`test/lib/unit`) now, and
+to the rest of the code when it is touched. Match the example below.
 
 1. Every header starts with a file comment, above `#pragma once`. It has a one-sentence `@brief` describing the header,
    then a body saying what the unit is, why it exists, what it connects to, and where it sits in the library.
@@ -31,7 +31,7 @@ touched. Match the example below.
    comment by hand.
 1. Every comment must be true. Check what the code does before writing about it.
 
-`scripts/check-loglib-docs.py` checks `lib/include`, `lib/src` and the shared test code, and fails on a violation. It checks rules 1 and 2, that no `///` comment is used, where `@brief` is used, that no `@p` is used, and that a multi-line comment ends with `*/` on its own line. Rule 1 applies only to headers.
+`scripts/check-loglib-docs.py` checks `lib/include`, `lib/src`, the shared test code and the unit tests, and fails on a violation. It checks rules 1 and 2, that no `///` comment is used, where `@brief` is used, that no `@p` is used, and that a multi-line comment ends with `*/` on its own line. Rule 1 applies only to headers.
 
 ```cpp
 /**
@@ -51,6 +51,18 @@ touched. Match the example below.
  * The result may point into buffer, so keep buffer alive while using it. A missing cell gives an empty result.
  */
 ```
+
+## Unit tests
+
+These rules apply to the tests in `test/lib/unit`. `scripts/check-test-tags.py` checks rules 1 and 2 in pre-commit.
+
+1. A case name is a plain English sentence that says what holds: "A quoted CSV cell may contain a line break". It starts with a capital letter or a digit, has more than one word, and has no colon followed by a space, no double hyphen between spaces, no backtick and no brackets. A type or function name may start it if it starts with a capital letter. Reword a name that would start with a lowercase identifier.
+1. The first tag is the file name without `test_`. The only other tags are `network`, `tls` and `fs-events` where they apply, and Catch2 tags that start with `!`.
+1. A test file that uses loglib or loglib_test names has the matching `using namespace loglib;` or `using namespace loglib_test;` after its includes and does not write that prefix. `test_common::` and `loglib::internal::` stay written out, unless the file tests an internal part and has a using line for it. Write a prefix where the name would be ambiguous.
+1. Use `REQUIRE` for what the rest of the case needs, such as a size before an index, and `CHECK` for everything else, so one run shows every wrong value. Write `CHECK_FALSE(x)` and `REQUIRE_FALSE(x)`, not `CHECK(!x)` and `REQUIRE(!x)`.
+1. For an expected error use `CHECK_THROWS_MATCHES` with the message when more than one thing could be refused, and `CHECK_THROWS_AS` otherwise. Do not use `try` with `FAIL`.
+1. Include `<catch2/catch_all.hpp>`.
+1. Wait with `test_common::WaitUntil` and a condition. A fixed sleep only shows that something does not happen, or paces a writer, and a comment says so.
 
 ## Non-negotiable rules
 
@@ -100,7 +112,7 @@ ctest --preset release -L network              # socket cases; -L fs-events sele
 ctest --preset release -L log_table -V         # verbose failure reproduction
 ```
 
-The first tag of every unit test case is its file name without `test_`, so `-L log_table` selects `test_log_table.cpp`. Tags are lowercase words joined by underscores, a case name has no brackets, and `scripts/check-test-tags.py` checks it in pre-commit.
+The first tag of every unit test case is its file name without `test_`, so `-L log_table` selects `test_log_table.cpp`. See [Unit tests](#unit-tests) for the other tags and the case names.
 
 ## CLI tests
 

@@ -1,11 +1,18 @@
 #include <loglib/core/error.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/parse/regex_templates.hpp>
+#include <test_common/temp_dir.hpp>
 
 #include <catch2/catch_all.hpp>
 
+#include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 using namespace loglib;
 
@@ -28,7 +35,7 @@ RegexTemplate MakeExampleTemplate()
 
 } // namespace
 
-TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_template_io]")
 {
     const RegexTemplate original = MakeExampleTemplate();
 
@@ -47,7 +54,7 @@ TEST_CASE("RegexTemplate JSON round-trip preserves every field", "[regex_templat
     CHECK(reloaded.regex.headerAnchor == original.regex.headerAnchor);
 }
 
-TEST_CASE("ContinuationMode name / parse helpers round-trip", "[regex_template_io][regex_templates][io]")
+TEST_CASE("ContinuationMode name / parse helpers round-trip", "[regex_template_io]")
 {
     CHECK(ContinuationModeName(ContinuationMode::None) == "none");
     CHECK(ContinuationModeName(ContinuationMode::Indented) == "indented");
@@ -60,10 +67,10 @@ TEST_CASE("ContinuationMode name / parse helpers round-trip", "[regex_template_i
     CHECK_FALSE(ParseContinuationMode("").has_value());
 }
 
-TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_template_io]")
 {
-    // Optional fields take the defaults documented on the members: autoDetect=true,
-    // priority=USER_TEMPLATE_DEFAULT_PRIORITY and an empty description.
+    // Optional fields take the defaults documented on the members: autoDetect is true, the priority is
+    // USER_TEMPLATE_DEFAULT_PRIORITY and the description is empty.
     constexpr std::string_view K_MINIMAL_JSON = R"({
         "name": "Minimal template",
         "pattern": "^(?<msg>.*)$",
@@ -82,7 +89,7 @@ TEST_CASE("RegexTemplate JSON parse fills defaults for absent fields", "[regex_t
     CHECK(parsed.regex.headerAnchor.empty());
 }
 
-TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[regex_template_io]")
 {
     constexpr std::string_view K_UNKNOWN_KEY_JSON = R"({
         "name": "Unknown key template",
@@ -91,24 +98,24 @@ TEST_CASE("RegexTemplate JSON parse rejects an unknown key and names it", "[rege
         "futureField": {"someNested": [1, 2, 3]}
     })";
 
-    try
-    {
-        (void)ParseRegexTemplate(K_UNKNOWN_KEY_JSON);
-        FAIL("ParseRegexTemplate accepted an unknown key");
-    }
-    catch (const FormatError &error)
-    {
-        CHECK_THAT(std::string(error.what()), Catch::Matchers::ContainsSubstring("futureField"));
-    }
+    CHECK_THROWS_MATCHES(
+        ParseRegexTemplate(K_UNKNOWN_KEY_JSON),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("futureField"))
+    );
 }
 
-TEST_CASE("RegexTemplate JSON parse throws FormatError on malformed input", "[regex_template_io][regex_templates][io]")
+TEST_CASE("RegexTemplate JSON parse throws FormatError on malformed input", "[regex_template_io]")
 {
     constexpr std::string_view K_BROKEN_JSON = R"({"name": "broken")";
-    CHECK_THROWS_AS(ParseRegexTemplate(K_BROKEN_JSON), FormatError);
+    CHECK_THROWS_MATCHES(
+        ParseRegexTemplate(K_BROKEN_JSON),
+        FormatError,
+        Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring("Invalid regex template JSON"))
+    );
 }
 
-TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_io][regex_templates][io]")
+TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_io]")
 {
     // FindByPattern searches the built-ins and the extras of a catalog. The catalog the extras were added to finds the
     // pattern, and the catalog it was made from does not.
@@ -134,7 +141,7 @@ TEST_CASE("WithExtras exposes user entries to FindByPattern", "[regex_template_i
     CHECK(RegexTemplateCatalog::Builtin().FindByPattern(extra.regex.pattern) == nullptr);
 }
 
-TEST_CASE("A regex template file keeps its flat keys", "[regex_template_io][regex_templates][io]")
+TEST_CASE("A regex template file keeps its flat keys", "[regex_template_io]")
 {
     RegexTemplate tmpl;
     tmpl.name = "Flat";
@@ -151,10 +158,7 @@ TEST_CASE("A regex template file keeps its flat keys", "[regex_template_io][rege
     CHECK(parsed.regex == tmpl.regex);
 }
 
-TEST_CASE(
-    "RegexTemplate JSON parse rejects a pattern or header anchor that the checks refuse",
-    "[regex_template_io][regex_templates][io]"
-)
+TEST_CASE("RegexTemplate JSON parse rejects a pattern or header anchor that the checks refuse", "[regex_template_io]")
 {
     struct Refused
     {
@@ -183,8 +187,35 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("ParseRegexTemplate throws FormatError for content it cannot read", "[regex_template_io][errors]")
+TEST_CASE("A template path that is a file gives an error", "[regex_template_io]")
 {
-    CHECK_THROWS_AS(ParseRegexTemplate("{"), FormatError);
-    CHECK_THROWS_AS(ParseRegexTemplate(R"({"name": "x", "unknown": 1})"), FormatError);
+    const test_common::TempDir dir("regex_templates_file");
+    const auto file = dir.Write("templates.json", "{}");
+
+    const auto loaded = LoadRegexTemplatesFromDirectory(file);
+
+    CHECK(loaded.templates.empty());
+    REQUIRE(loaded.errors.size() == 1);
+    CHECK(loaded.errors[0].contains("not a directory"));
 }
+
+#ifndef _WIN32
+TEST_CASE("A template that cannot be read does not stop the others", "[regex_template_io]")
+{
+    if (::geteuid() == 0)
+    {
+        SKIP("root reads a file whatever its permissions are");
+    }
+    const test_common::TempDir dir("regex_templates_locked");
+    const auto locked = dir.Write("locked.json", R"({"name": "Locked", "pattern": "^(?<a>.*)$"})");
+    (void)dir.Write("open.json", R"({"name": "Open", "pattern": "^(?<b>.*)$"})");
+    std::filesystem::permissions(locked, std::filesystem::perms::none);
+
+    const auto loaded = LoadRegexTemplatesFromDirectory(dir.Path());
+
+    REQUIRE(loaded.templates.size() == 1);
+    CHECK(loaded.templates[0].name == "Open");
+    REQUIRE(loaded.errors.size() == 1);
+    CHECK(loaded.errors[0].contains("Cannot read regex template"));
+}
+#endif

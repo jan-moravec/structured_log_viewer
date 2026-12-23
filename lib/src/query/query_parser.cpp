@@ -329,13 +329,6 @@ private:
             {
                 return std::unexpected(ok.error());
             }
-            if (mLookahead.kind != TokenKind::Regex)
-            {
-                ValidationError err;
-                err.offset = mLookahead.offset;
-                err.message = "expected a regex literal '/.../' after '~'";
-                return std::unexpected(err);
-            }
             rule.test = TextCondition{.match = TextMatch::RegularExpression, .pattern = mLookahead.text};
             if (auto ok = Advance(); !ok.has_value())
             {

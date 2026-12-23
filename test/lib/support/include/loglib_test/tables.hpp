@@ -12,7 +12,9 @@
  */
 #pragma once
 
+#include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
+#include <loglib/core/file_line_source.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/line_source.hpp>
 #include <loglib/core/log_data.hpp>
@@ -101,7 +103,8 @@ private:
  * @brief A one-column table whose rows hold the given values, one row each.
  *
  * The column has the given type, and its key and header are columnKey. The rows read their raw text from an indexed
- * memory source, so the text of each row is empty. Type detection is not run: the column keeps the type it was given.
+ * memory source, so the text of each row is empty. An Any column does not detect a type. An enumeration column under a
+ * level key still becomes a level column.
  */
 [[nodiscard]] loglib::LogTable SingleColumnTable(
     const std::string &columnKey,
@@ -109,6 +112,17 @@ private:
     const std::vector<loglib::LogValue> &values,
     std::string printFormat = "{}"
 );
+
+/** @brief A table with the given columns and one empty memory source, for a test that appends batches itself. */
+struct TableWithSource
+{
+    explicit TableWithSource(std::vector<loglib::Column> columns = {});
+
+    loglib::LogTable table;
+
+    /** @brief The source that the rows of the batches name. The table owns it. */
+    loglib::FileLineSource *source = nullptr;
+};
 
 /**
  * @brief Adds the sources and rows of data to table as one batch and maps the keys of data onto the table's keys.

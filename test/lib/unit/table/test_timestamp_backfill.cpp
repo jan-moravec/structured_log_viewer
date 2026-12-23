@@ -1,5 +1,6 @@
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/sources.hpp>
+#include <loglib_test/time_zones.hpp>
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -25,13 +26,7 @@ using namespace loglib::internal;
 namespace
 {
 
-/** @brief A fixed "now" for formats without a year, so the assumed year does not depend on the day the test runs. */
-std::chrono::system_clock::time_point ReferenceNow()
-{
-    return std::chrono::sys_days{std::chrono::year{2025} / std::chrono::June / 15} + std::chrono::hours{12};
-}
-
-/** @brief Converts the text of every time column of logData, as the table does for a batch. */
+/** Converts the text of every time column of logData, as the table does for a batch. */
 void ConvertTimeColumns(LogData &logData, const LogConfiguration &configuration)
 {
     for (const auto &column : configuration.columns)
@@ -57,13 +52,9 @@ TEST_CASE("Converting time columns keeps the values that do not parse", "[timest
     FileLineSource *sourcePtr = source.get();
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
-    testLines.push_back(
-        loglib_test::MakeLine(loglib_test::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
-    );
-    testLines.push_back(
-        loglib_test::MakeLine(loglib_test::Fields{{"key1", std::string("value2")}}, testKeys, *sourcePtr, 1)
-    );
-    testLines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 2));
+    testLines.push_back(MakeLine(Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0));
+    testLines.push_back(MakeLine(Fields{{"key1", std::string("value2")}}, testKeys, *sourcePtr, 1));
+    testLines.push_back(MakeLine(Fields{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 2));
 
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -93,22 +84,10 @@ TEST_CASE("Converting time columns accepts different formats", "[timestamp_backf
     FileLineSource *sourcePtr = source.get();
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
-    testLines.push_back(
-        loglib_test::MakeLine(
-            loglib_test::Fields{{"key", std::string("2025-04-25T12:34:56+00:00")}}, testKeys, *sourcePtr, 0
-        )
-    );
-    testLines.push_back(
-        loglib_test::MakeLine(
-            loglib_test::Fields{{"key", std::string("2025-04-25 12:34:56+00:00")}}, testKeys, *sourcePtr, 1
-        )
-    );
-    testLines.push_back(
-        loglib_test::MakeLine(loglib_test::Fields{{"key", std::string("2025-04-25T12:34:56")}}, testKeys, *sourcePtr, 2)
-    );
-    testLines.push_back(
-        loglib_test::MakeLine(loglib_test::Fields{{"key", std::string("2025-04-25 12:34:56")}}, testKeys, *sourcePtr, 3)
-    );
+    testLines.push_back(MakeLine(Fields{{"key", std::string("2025-04-25T12:34:56+00:00")}}, testKeys, *sourcePtr, 0));
+    testLines.push_back(MakeLine(Fields{{"key", std::string("2025-04-25 12:34:56+00:00")}}, testKeys, *sourcePtr, 1));
+    testLines.push_back(MakeLine(Fields{{"key", std::string("2025-04-25T12:34:56")}}, testKeys, *sourcePtr, 2));
+    testLines.push_back(MakeLine(Fields{{"key", std::string("2025-04-25 12:34:56")}}, testKeys, *sourcePtr, 3));
 
     LogData logData(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -127,8 +106,8 @@ TEST_CASE("Converting time columns accepts different formats", "[timestamp_backf
 
     const TimeStamp timestamp{std::chrono::microseconds{1745584496000000}};
 
-    CHECK(std::get<TimeStamp>(loglib_test::ValueByName(logData.Lines()[0], logData.Keys(), "key")) == timestamp);
-    CHECK(std::get<TimeStamp>(loglib_test::ValueByName(logData.Lines()[1], logData.Keys(), "key")) == timestamp);
-    CHECK(std::get<TimeStamp>(loglib_test::ValueByName(logData.Lines()[2], logData.Keys(), "key")) == timestamp);
-    CHECK(std::get<TimeStamp>(loglib_test::ValueByName(logData.Lines()[3], logData.Keys(), "key")) == timestamp);
+    CHECK(std::get<TimeStamp>(ValueByName(logData.Lines()[0], logData.Keys(), "key")) == timestamp);
+    CHECK(std::get<TimeStamp>(ValueByName(logData.Lines()[1], logData.Keys(), "key")) == timestamp);
+    CHECK(std::get<TimeStamp>(ValueByName(logData.Lines()[2], logData.Keys(), "key")) == timestamp);
+    CHECK(std::get<TimeStamp>(ValueByName(logData.Lines()[3], logData.Keys(), "key")) == timestamp);
 }

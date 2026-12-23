@@ -183,8 +183,7 @@ TEST_CASE("EnumDictionaryRegistry::Alias makes multiple KeyIds share storage", "
 
 TEST_CASE("EnumDictionaryRegistry::GetOrInsert honours existing alias mapping", "[enum_dictionary]")
 {
-    // Regression: `GetOrInsert(alias_key)` used to clobber an existing
-    // alias-to-canonical mapping with a fresh dictionary.
+    // A lookup by an alias key must give the dictionary of the column, not put a new one over the alias.
     EnumDictionaryRegistry registry;
 
     constexpr KeyId LEVEL = 1;
@@ -217,4 +216,21 @@ TEST_CASE("EnumDictionaryRegistry::Clear wipes everything", "[enum_dictionary]")
     CHECK(registry.Empty());
     CHECK(registry.Find(A) == nullptr);
     CHECK(registry.Find(B) == nullptr);
+}
+
+TEST_CASE("A key with its own dictionary cannot become an alias", "[enum_dictionary]")
+{
+    EnumDictionaryRegistry registry;
+    constexpr KeyId LEVEL = 1;
+    constexpr KeyId OTHER = 2;
+    const EnumDictionary &level = registry.GetOrInsert(LEVEL);
+    const EnumDictionary &other = registry.GetOrInsert(OTHER);
+
+    CHECK_FALSE(registry.Alias(LEVEL, OTHER));
+    CHECK(registry.Find(OTHER) == &other);
+
+    // Erasing a key without a dictionary leaves the others.
+    registry.Erase(99);
+    CHECK(registry.Find(LEVEL) == &level);
+    CHECK(registry.Find(OTHER) == &other);
 }

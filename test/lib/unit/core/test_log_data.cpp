@@ -28,10 +28,8 @@ TEST_CASE(
 
     KeyIndex testKeys;
     std::vector<LogLine> testLines;
-    testLines.push_back(
-        loglib_test::MakeLine(loglib_test::Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0)
-    );
-    testLines.push_back(loglib_test::MakeLine(loglib_test::Fields{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 0));
+    testLines.push_back(MakeLine(Fields{{"key1", std::string("value1")}}, testKeys, *sourcePtr, 0));
+    testLines.push_back(MakeLine(Fields{{"key2", int64_t{42}}}, testKeys, *sourcePtr, 0));
 
     LogData data(std::move(source), std::move(testLines), std::move(testKeys));
 
@@ -40,8 +38,8 @@ TEST_CASE(
     REQUIRE(data.Sources()[0].get() == sourcePtr);
 
     REQUIRE(data.Lines().size() == 2);
-    CHECK(std::get<std::string>(loglib_test::ValueByName(data.Lines()[0], data.Keys(), "key1")) == "value1");
-    CHECK(std::get<int64_t>(loglib_test::ValueByName(data.Lines()[1], data.Keys(), "key2")) == 42);
+    CHECK(std::get<std::string>(ValueByName(data.Lines()[0], data.Keys(), "key1")) == "value1");
+    CHECK(std::get<int64_t>(ValueByName(data.Lines()[1], data.Keys(), "key2")) == 42);
 
     const auto sortedKeys = SortedKeys(data);
     REQUIRE(sortedKeys.size() == 2);

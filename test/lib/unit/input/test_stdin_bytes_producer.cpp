@@ -23,7 +23,7 @@
 #include <thread>
 #include <utility>
 
-using loglib::StdinBytesProducer;
+using namespace loglib;
 using loglib::internal::StdinBytesProducerTestAccess;
 using test_common::Pipe;
 using namespace loglib_test;
@@ -58,8 +58,7 @@ TEST_CASE("StdinBytesProducer marks closed after write-end EOF", "[stdin_bytes_p
     pipe.Write("chunk\n");
     pipe.CloseWrite();
 
-    // The producer is closed once the worker has reached the end of input and every queued byte has been read, so read
-    // while waiting. Give the worker a generous budget on slow CI.
+    // The producer closes only when every queued byte has been read, so the loop reads while it waits.
     std::array<char, 64> buffer{};
     const auto deadline = std::chrono::steady_clock::now() + 2000ms;
     while (!producer->IsClosed() && std::chrono::steady_clock::now() < deadline)
@@ -88,10 +87,7 @@ TEST_CASE("StdinBytesProducer Stop() unblocks a pending WaitForBytes", "[stdin_b
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), {});
     REQUIRE(producer != nullptr);
 
-    // Start a waiter on a background thread. Without `Stop()`
-    // this would park until either the write-end sends bytes
-    // or the wait-for timeout expires (whichever comes first).
-    // The test enforces the "wakes up fast" property directly.
+    // Without Stop this wait would end only on data or on its timeout.
     std::atomic<bool> waiterReturned{false};
     std::atomic<bool> waiterEntering{false};
     std::thread waiter([&] {
@@ -125,11 +121,8 @@ TEST_CASE("StdinBytesProducer Stop is idempotent", "[stdin_bytes_producer]")
 
 TEST_CASE("StdinBytesProducer Stop is safe under concurrent callers", "[stdin_bytes_producer]")
 {
-    // Regression: two threads racing `Stop()` used to both call
-    // `mWorker.join()` on the CAS-loser branch (UB). Peers now
-    // park on a "stop finished" latch until the CAS winner
-    // publishes it, so all peer returns imply a fully quiesced
-    // producer.
+    // Threads that call Stop together must all return only after the producer has stopped, and only one of them may
+    // join the worker.
     constexpr int PEER_COUNT = 8;
     Pipe pipe;
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), {});
@@ -162,8 +155,7 @@ TEST_CASE("StdinBytesProducer Stop is safe under concurrent callers", "[stdin_by
         t.join();
     }
 
-    // Every peer's `Stop()` return has to imply the producer is
-    // observably closed, regardless of which thread won the CAS.
+    // Every caller sees a closed producer after Stop, whichever thread did the work.
     CHECK(producer->IsClosed());
 }
 
@@ -193,7 +185,7 @@ TEST_CASE("StdinBytesProducer waits for the reader when its queue is full and lo
     });
 
     // Nothing reads yet, so the queue fills and the worker stops taking bytes from the pipe. The writer must still be
-    // blocked after a while; a producer that dropped bytes would have let it finish.
+    // blocked after a while. A producer that dropped bytes would have let it finish.
     test_common::SleepToProveAbsence(300ms);
     CHECK_FALSE(writerDone.load(std::memory_order_acquire));
 
@@ -217,11 +209,11 @@ TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the que
     auto producer = StdinBytesProducerTestAccess::Create(pipe.TakeReadEndOpaque(), std::move(options));
     REQUIRE(producer != nullptr);
 
-    // Two reads fill the queue and the third waits for room. The writes complete because the worker keeps reading
-    // until it waits, and the pipe holds the rest.
+    // Two reads fill the queue and the third waits for room. The writes complete because the worker keeps reading until
+    // it waits, and the pipe holds the rest.
     pipe.Write(std::string(4096, 'x'));
-    // Nothing marks the moment the worker starts to wait, so give it time to get there. The test also passes if it has
-    // not, but then it does not exercise the wait.
+    // Nothing marks the moment the worker starts to wait, so the sleep gives it time to get there. The test also passes
+    // if it has not, but then it does not exercise the wait.
     test_common::SleepToProveAbsence(200ms);
 
     const auto start = std::chrono::steady_clock::now();
@@ -240,10 +232,8 @@ TEST_CASE("StdinBytesProducer Stop wakes a worker that waits for room in the que
     CHECK(producer->IsClosed());
 }
 
-TEST_CASE("StdinBytesProducer throws IoError for an invalid standard input handle", "[stdin_bytes_producer][errors]")
+TEST_CASE("StdinBytesProducer throws IoError for an invalid standard input handle", "[stdin_bytes_producer]")
 {
     void *const invalidHandle = std::bit_cast<void *>(static_cast<std::intptr_t>(-1));
-    CHECK_THROWS_AS(
-        StdinBytesProducerTestAccess::Create(invalidHandle, StdinBytesProducer::Options{}), loglib::IoError
-    );
+    CHECK_THROWS_AS(StdinBytesProducerTestAccess::Create(invalidHandle, StdinBytesProducer::Options{}), IoError);
 }
