@@ -114,6 +114,14 @@ struct EnumColumnHealth
     // NOLINTEND(misc-non-private-member-variables-in-classes)
 
     [[nodiscard]] bool ShouldDemote(double tolerance, size_t minSamples) const noexcept;
+
+    /** @brief Adds the counts of more rows. */
+    void Add(const EnumColumnHealth &rows) noexcept
+    {
+        totalSlots += rows.totalSlots;
+        longValueSlots += rows.longValueSlots;
+        wrongTypeSlots += rows.wrongTypeSlots;
+    }
 };
 
 /**
@@ -309,12 +317,38 @@ private:
     /** @brief Builds or extends the level cache of a Level column. Other columns are ignored. */
     void RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex);
 
+    /** @brief An enumeration column whose new rows are being encoded, and what the pass over them has found so far. */
+    struct ColumnPass
+    {
+        /** @brief The key ids of the column. The first one is the key of its dictionary. */
+        std::vector<KeyId> keys;
+        /** @brief The counts of the rows encoded so far, to be added to the health of the column. */
+        EnumColumnHealth counts;
+        /** @brief The rows whose value the dictionary does not know, in row order. */
+        std::vector<size_t> newValueRows;
+    };
+
     /**
-     * @brief Encodes the values of a column in the given row range as DictRef cells.
+     * @brief Encodes the values that the dictionaries already know as DictRef cells, for several columns at once.
+     *
+     * A large row range is split between threads. Going through the rows once for all columns, instead of once for
+     * each, keeps the serial part of a file load short, because loading does this for every batch. A row that brings a
+     * new value is left as it is and noted in newValueRows, for EncodeNewValues.
+     */
+    void EncodeKnownValues(LogData &data, std::span<ColumnPass> columns, size_t rowBegin, size_t rowEnd) const;
+
+    /**
+     * @brief Encodes the rows that EncodeKnownValues left, adding their values to the dictionary in row order.
      *
      * Returns false if the dictionary overflowed. A value the dictionary already knows is still encoded after an
-     * overflow, so a pinned column keeps its known values encoded. Values that are too long or of the wrong type are
-     * counted in health.
+     * overflow, so a pinned column keeps its known values encoded.
+     */
+    [[nodiscard]] bool EncodeNewValues(LogData &data, ColumnPass &column) const;
+
+    /**
+     * @brief Encodes the values of a column in the given row range as DictRef cells, in both steps.
+     *
+     * Returns false if the dictionary overflowed. Values that are too long or of the wrong type are counted in health.
      */
     bool EncodeColumnRange(
         LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health

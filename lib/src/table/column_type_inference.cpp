@@ -394,6 +394,24 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         }
     };
 
+    // The columns that are enumerations already are encoded together. What is left for the loop below is to add their
+    // new values and to look at the result, column by column.
+    std::vector<ColumnPass> passes;
+    for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
+    {
+        const ColumnType type = columns[columnIndex].type;
+        if (type == ColumnType::Enumeration || type == ColumnType::Level)
+        {
+            resolveKeys(columnIndex);
+            if (!resolvedKeys.empty())
+            {
+                passes.emplace_back().keys = resolvedKeys;
+            }
+        }
+    }
+    EncodeKnownValues(data, passes, firstNewRow, totalRows);
+    auto nextPass = passes.begin();
+
     for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
     {
         const auto &column = columns[columnIndex];
@@ -408,12 +426,15 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             {
                 continue;
             }
+            assert(nextPass != passes.end() && nextPass->keys == resolvedKeys);
+            ColumnPass &pass = *nextPass++;
             EnumColumnHealth &health = mColumnHealth[resolvedKeys.front()];
 
             const EnumDictionary *dictBefore = data.EnumDictionaries().Find(resolvedKeys.front());
             const size_t oldDictSize = (dictBefore != nullptr) ? dictBefore->Size() : 0;
 
-            const bool encodeOk = EncodeColumnRange(data, resolvedKeys, firstNewRow, totalRows, health);
+            const bool encodeOk = EncodeNewValues(data, pass);
+            health.Add(pass.counts);
             if (!encodeOk)
             {
                 if (column.autoDetect)

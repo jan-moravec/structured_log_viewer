@@ -1213,3 +1213,66 @@ TEST_CASE("A large batch keeps long values and other types beside the encoded on
     CHECK(table.ValueAt(9700, 0) == LogValue{int64_t{7}});
     CHECK(table.FormattedValueAt(9999, 0) == "odd");
 }
+
+TEST_CASE("Several enumeration columns in large batches encode as they do in small ones", "[enum_encoding]")
+{
+    // All enumeration columns of a batch are encoded together, and a large batch on several threads. New values must
+    // still get their ids in row order, column by column, and a column that overflows must not disturb the others.
+    constexpr size_t ROWS = 6'000;
+    const auto cellsOf = [](size_t row) {
+        std::vector<std::pair<std::string, LogValue>> cells;
+        cells.emplace_back("host", std::string("host-") + std::to_string((row * 7919) % 53));
+        if (row % 3 != 0)
+        {
+            // Two keys of one column.
+            cells.emplace_back(row % 2 == 0 ? "level" : "severity", std::string(row % 5 == 0 ? "error" : "info"));
+        }
+        // More distinct values than a dictionary holds, but only from the second half on.
+        cells.emplace_back("path", "/p/" + std::to_string(row < ROWS / 2 ? row % 10 : row));
+        cells.emplace_back("zone", std::string(row % 1'500 == 1'400 ? std::string(100, 'z') : "eu"));
+        return cells;
+    };
+    const auto load = [&](TableWithSource &fixture, size_t batchRows) {
+        for (size_t first = 0; first < ROWS; first += batchRows)
+        {
+            std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+            for (size_t row = first; row < std::min(first + batchRows, ROWS); ++row)
+            {
+                rows.push_back(cellsOf(row));
+            }
+            AppendFixtureBatch(fixture.table, BuildRowBatch(fixture.table.Keys(), *fixture.source, rows, 0, first + 1));
+        }
+    };
+    const auto column = [](const std::string &name, std::vector<std::string> keys, ColumnType type) {
+        return Column{.header = name, .keys = std::move(keys), .printFormat = "{}", .type = type, .parseFormats = {}};
+    };
+    const std::vector<Column> columns = {
+        column("host", {"host"}, ColumnType::Enumeration),
+        column("level", {"level", "severity"}, ColumnType::Level),
+        column("path", {"path"}, ColumnType::Enumeration),
+        column("zone", {"zone"}, ColumnType::Enumeration),
+    };
+    TableWithSource small(columns);
+    load(small, 100);
+    TableWithSource large(columns);
+    load(large, ROWS / 2);
+
+    REQUIRE(small.table.RowCount() == ROWS);
+    REQUIRE(large.table.RowCount() == ROWS);
+    CHECK(large.table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    CHECK(large.table.Layout().Columns()[2].type == ColumnType::String);
+    size_t differences = 0;
+    for (size_t index = 0; index < columns.size(); ++index)
+    {
+        CHECK(large.table.Layout().Columns()[index].type == small.table.Layout().Columns()[index].type);
+        for (size_t row = 0; row < ROWS; ++row)
+        {
+            differences += large.table.EnumValueIdAt(row, index) == small.table.EnumValueIdAt(row, index) ? 0U : 1U;
+            differences +=
+                large.table.FormattedValueAt(row, index) == small.table.FormattedValueAt(row, index) ? 0U : 1U;
+        }
+    }
+    CHECK(differences == 0);
+    CHECK(large.table.FormattedValueAt(1'400, 3) == std::string(100, 'z'));
+    CHECK(large.table.FormattedValueAt(ROWS - 1, 2) == "/p/" + std::to_string(ROWS - 1));
+}
