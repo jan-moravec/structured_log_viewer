@@ -68,9 +68,9 @@ public:
     }
 
     /** The time from the start to the end of the last long turn, or to the given time when that is later. */
-    [[nodiscard]] Milliseconds BusyUntil(Clock::time_point atLeast) const
+    [[nodiscard]] Milliseconds BusyUntil(Clock::time_point earliestEnd) const
     {
-        return std::max(mLastBusy, atLeast) - mStart;
+        return std::max(mLastBusy, earliestEnd) - mStart;
     }
 
     [[nodiscard]] Milliseconds LongestTurn() const
