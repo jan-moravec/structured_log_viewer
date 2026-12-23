@@ -62,6 +62,8 @@ set(PROJECT_SOURCES
     include/advanced_filter_highlighter.hpp
     src/preferences_editor.cpp
     include/preferences_editor.hpp
+    src/dark_outline_style.cpp
+    include/dark_outline_style.hpp
     src/theme_control.cpp
     include/theme_control.hpp
     src/streaming_control.cpp
