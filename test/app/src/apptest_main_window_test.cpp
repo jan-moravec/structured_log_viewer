@@ -1178,6 +1178,23 @@ private slots:
         QCOMPARE(manager.Replace(clean), std::size_t{0});
     }
 
+    /** The line id alone does not name a row, because every file of a session counts its lines from the start. */
+    void TestAnchorsOnTheSameLineOfTwoFilesStayApart()
+    {
+        AnchorManager manager;
+        QVERIFY(manager.SetAnchor({.locator = "/logs/a.json", .lineId = 7}, 1));
+        QVERIFY(manager.SetAnchor({.locator = "/logs/b.json", .lineId = 7}, 2));
+        QCOMPARE(manager.Count(), std::size_t{2});
+        QCOMPARE(manager.ColorFor({.locator = "/logs/a.json", .lineId = 7}).value_or(255U), uint8_t{1});
+        QCOMPARE(manager.ColorFor({.locator = "/logs/b.json", .lineId = 7}).value_or(255U), uint8_t{2});
+        QVERIFY(!manager.ColorFor({.locator = "/logs/c.json", .lineId = 7}).has_value());
+        QVERIFY(!manager.ColorFor({.locator = "/logs/a.json", .lineId = 8}).has_value());
+
+        QVERIFY(manager.RemoveAnchor({.locator = "/logs/a.json", .lineId = 7}));
+        QVERIFY(!manager.ColorFor({.locator = "/logs/a.json", .lineId = 7}).has_value());
+        QCOMPARE(manager.ColorFor({.locator = "/logs/b.json", .lineId = 7}).value_or(255U), uint8_t{2});
+    }
+
     // `Entries()` (the save snapshot) drops empty-locator anchors:
     // their `lineId` is not stable across sessions, so persisting
     // them would later collide with unrelated rows.

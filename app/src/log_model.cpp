@@ -1184,38 +1184,32 @@ int LogModel::ComputeFirstLevelColumnIndex() const noexcept
     return LEVEL_COLUMN_NONE;
 }
 
+std::optional<AnchorManager::KeyView> LogModel::AnchorKeyViewForRow(int row) const noexcept
+{
+    const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
+    if (row < 0 || static_cast<std::size_t>(row) >= lines.size())
+    {
+        return std::nullopt;
+    }
+    const loglib::LogLine &line = lines[static_cast<std::size_t>(row)];
+    // Only looks up: PrewarmCanonicalLocatorCache fills the cache whenever the sources change. A source without a path
+    // is not in it and gets an empty locator.
+    const auto it = mCanonicalLocatorCache.find(line.Source());
+    const std::string_view locator = it != mCanonicalLocatorCache.end() ? std::string_view(it->second) : "";
+    return AnchorManager::KeyView{.locator = locator, .lineId = static_cast<uint64_t>(line.LineId())};
+}
+
 std::optional<AnchorManager::Key> LogModel::AnchorKeyForRow(int row) const noexcept
 {
-    if (row < 0)
+    const auto view = AnchorKeyViewForRow(row);
+    if (!view.has_value())
     {
         return std::nullopt;
     }
-    const auto unsignedRow = static_cast<std::size_t>(row);
-    const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
-    if (unsignedRow >= lines.size())
-    {
-        return std::nullopt;
-    }
-    const loglib::LogLine &line = lines[unsignedRow];
-    const loglib::LineSource *source = line.Source();
-    // Qt's paint stack invokes `data()` and can't unwind through
-    // `bad_alloc`. Swallow alloc failures and report no anchor.
+    // Qt calls this while it paints and cannot unwind through a failed allocation, so that counts as no anchor.
     try
     {
-        AnchorManager::Key key;
-        key.lineId = static_cast<uint64_t>(line.LineId());
-        if (source != nullptr && !source->Path().empty())
-        {
-            // Lookup only; `PrewarmCanonicalLocatorCache` fills the
-            // cache on every source mutation. Misses produce an
-            // empty locator (anchor simply won't match).
-            const auto it = mCanonicalLocatorCache.find(source);
-            if (it != mCanonicalLocatorCache.end())
-            {
-                key.locator = it->second;
-            }
-        }
-        return key;
+        return AnchorManager::Key{.locator = std::string(view->locator), .lineId = view->lineId};
     }
     catch (...)
     {
@@ -1252,12 +1246,8 @@ std::optional<uint8_t> LogModel::AnchorSlotForRow(int row) const noexcept
     {
         return std::nullopt;
     }
-    const auto key = AnchorKeyForRow(row);
-    if (!key.has_value())
-    {
-        return std::nullopt;
-    }
-    return mAnchors->ColorFor(*key);
+    const auto key = AnchorKeyViewForRow(row);
+    return key.has_value() ? mAnchors->ColorFor(*key) : std::nullopt;
 }
 
 std::optional<QString> LogModel::AnchorNoteForRow(int row) const noexcept
