@@ -262,6 +262,49 @@ TEST_CASE("slp tail follows a file and stops at --max-rows", "[cli][tail][e2e]")
     CHECK(out.find("alpha") < out.find("delta"));
 }
 
+TEST_CASE("slp tail keeps a level filter while the level column changes its type", "[cli][tail][e2e]")
+{
+    const auto path = ScratchRoot() / "level_type.jsonl";
+    const auto append = [&path](const std::string &rows) {
+        std::ofstream output(path, std::ios::binary | std::ios::app);
+        output << rows;
+    };
+    std::filesystem::remove(path);
+    append(Row("info", "alpha") + Row("error", "bravo"));
+
+    SlpChild child(TailArgs({"--filter", "level IN [Error, http]", "--max-rows", "6", "--for", "60s", path.string()}));
+    REQUIRE(child.WaitForOut("bravo", LONG_WAIT));
+
+    // Two words that are no levels next to two that are make the column an enumeration.
+    append(Row("access", "charlie") + Row("audit", "delta") + Row("error", "echo"));
+    REQUIRE(child.WaitForOut("echo", LONG_WAIT));
+    // A new column makes slp resolve the filter again.
+    append(
+        R"({"level":"error","msg":"foxtrot","extra":1})"
+        "\n"
+    );
+    REQUIRE(child.WaitForOut("foxtrot", LONG_WAIT));
+
+    // Enough clean rows bring the level type back, and with it every spelling of the level.
+    std::string clean;
+    for (int i = 0; i < 400; ++i)
+    {
+        clean += Row("info", "clean");
+    }
+    append(clean + Row("ERROR", "golf") + Row("info", "hotel"));
+    REQUIRE(child.WaitForOut("golf", LONG_WAIT));
+    append(Row("http", "india") + Row("err", "juliet"));
+
+    const auto exitCode = child.Wait(LONG_WAIT);
+    REQUIRE(exitCode.has_value());
+    INFO(child.Err());
+    CHECK(*exitCode == 0);
+    const std::string out = child.Out();
+    CHECK(CountLines(out) == 6);
+    CHECK(Contains(out, "india"));
+    CHECK(Contains(out, "juliet"));
+}
+
 TEST_CASE("slp tail reports unusable sources", "[cli][tail][e2e]")
 {
     const auto missing = RunSlp(TailArgs({(ScratchRoot() / "no_such_file.log").string()}));

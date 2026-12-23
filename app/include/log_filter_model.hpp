@@ -116,6 +116,15 @@ public:
     /// `MainWindow` calls this on `enumColumnsChanged(Demoted)`.
     void InvalidateOrdering();
 
+    /// Rebuild the row map if the rows are sorted by @p column.
+    /// `MainWindow` calls this when the type of the column changed:
+    /// a `Type::Level` column sorts by severity and an enumeration by
+    /// text, so the current order may be wrong.
+    void ResortIfSortedBy(int column);
+
+    /// True if the installed filter tests @p column, in source coords.
+    [[nodiscard]] bool FiltersByColumn(int column) const;
+
     /// Active sort column (source coords); `-1` if no user sort is
     /// installed. Pairs with `SortOrder()` for the session-save
     /// mirror.

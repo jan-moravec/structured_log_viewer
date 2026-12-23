@@ -172,4 +172,8 @@ private:
 private slots:
     void OnOkClicked();
     void UpdateSelectedColumn(int index);
+
+    /// Fills the value list again when the column on show changes between
+    /// `Type::Level` and `Type::Enumeration`, and keeps the ticks.
+    void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
 };

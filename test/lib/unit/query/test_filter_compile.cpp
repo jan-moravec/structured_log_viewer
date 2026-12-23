@@ -6,7 +6,9 @@
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/core/log_level.hpp>
 #include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_format.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
@@ -19,6 +21,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -566,6 +569,53 @@ TEST_CASE("A level selection with no matching rows matches nothing", "[filter_co
     CHECK(rowsFor("level IN [Trace]") == 0);
     CHECK(rowsFor("level IN [Warn]") == 1);
     CHECK(rowsFor("NOT level IN [Trace]") == 3);
+}
+
+TEST_CASE("A selected value that names no level matches itself in a level column", "[filter_compile]")
+{
+    ParseResult result = ParseText(
+        JsonSpec(), "{\"level\":\"info\"}\n{\"level\":\"INFO\"}\n{\"level\":\"http\"}\n{\"level\":\"warn\"}\n"
+    );
+    const LogTable table = TableOf(std::move(result.data));
+    REQUIRE(table.Layout().Columns().at(0).type == ColumnType::Level);
+
+    const auto rowsFor = [&](const char *query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FilterAcceptedRows(table, CompileFilter(*expression, table)).size();
+    };
+    CHECK(rowsFor("level IN [http]") == 1);
+    CHECK(rowsFor("level IN [Info, http]") == 3);
+    CHECK(rowsFor("level IN [smtp]") == 0);
+}
+
+TEST_CASE("The level names in a filter can be replaced by the raw values of the levels", "[filter_compile]")
+{
+    Column level = MakeColumn("level", "level", ColumnType::Enumeration);
+    level.levelMapping = {{"NOTICE", "Info"}};
+    const ColumnLayout layout({MakeColumn("msg", "msg", ColumnType::Enumeration), level});
+    const std::unordered_map<LogLevel, std::vector<std::string>> rawValues = {
+        {LogLevel::Info, {"info", "NOTICE"}}, {LogLevel::Error, {"error"}}
+    };
+    const auto replaced = [&](const char *query) {
+        auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        ReplaceLevelNames(*expression, layout, 1, rawValues);
+        return FormatExpression(*expression);
+    };
+    const auto formatted = [](const char *query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FormatExpression(*expression);
+    };
+
+    CHECK(replaced("level IN [Info]") == formatted("level IN [NOTICE, info]"));
+    CHECK(replaced("level IN [Error, http]") == formatted("level IN [error, http]"));
+    // Fatal has no raw values, so its name stays. An empty selection would accept every row.
+    CHECK(replaced("level IN [Fatal]") == formatted("level IN [Fatal]"));
+    CHECK(replaced("NOT level IN [Error] OR msg:x") == formatted("NOT level IN [error] OR msg:x"));
+    CHECK(replaced("msg IN [Error]") == formatted("msg IN [Error]"));
+    CHECK(replaced("level IN [error]") == formatted("level IN [error]"));
 }
 
 TEST_CASE("FindFilterProblems reports unknown columns and invalid patterns", "[filter_compile]")

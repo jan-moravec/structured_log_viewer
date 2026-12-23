@@ -67,7 +67,10 @@ struct ColumnEvent
         EnumGrew,
         /** @brief The column became an Enumeration or Level column, or an Enumeration column became a Level column. */
         EnumPromoted,
-        /** @brief The column stopped being an Enumeration or Level column. */
+        /**
+         * @brief The column stopped being an Enumeration or Level column, or a Level column became an Enumeration
+         * column. In the second case it keeps its dictionary.
+         */
         EnumDemoted,
     };
 

@@ -69,7 +69,8 @@ enum class StreamingResult : int
 ///   - `Demoted` -- an enum column lost its dictionary (registry
 ///     erase). The cached `EnumDictionary*` is now dangling, so the
 ///     ordering must be dropped and rules rebuilt onto the
-///     string-set fallback.
+///     string-set fallback. Also reported when a `Type::Level` column
+///     becomes `Type::Enumeration`, which keeps the dictionary.
 enum class EnumColumnsChangeReason : int
 {
     Promoted = 0,
@@ -342,7 +343,7 @@ public:
     void ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, bool newAutoDetect);
 
     /// Canonical-level -> raw-dictionary-bytes mapping captured just
-    /// before a `Type::Level` column lost its dictionary in the most
+    /// before a `Type::Level` column lost that type in the most
     /// recent `AppendBatch`. Lets the `enumColumnsChanged(Demoted)`
     /// receiver translate canonical-name filters (`"Info"`) into the
     /// raw entries (`"info"`, `"INF"`, ...) the column actually
@@ -352,6 +353,14 @@ public:
     [[nodiscard]] const std::unordered_map<loglib::LogLevel, std::vector<std::string>> *LastBatchLevelDemoteMappingFor(
         int columnIndex
     ) const noexcept;
+
+    /// Turns the selection of a level filter into raw dictionary entries
+    /// with `loglib::RawValuesOfLevels`, for a column that
+    /// `LastBatchLevelDemoteMappingFor` has a mapping for. Without a
+    /// mapping @p names comes back unchanged.
+    [[nodiscard]] std::vector<std::string> RawValuesOfDemotedLevels(
+        int columnIndex, const std::vector<std::string> &names
+    ) const;
 
     /// Emit `dataChanged` for the theme-derived style roles
     /// (Background, Foreground, Font) across the whole table.

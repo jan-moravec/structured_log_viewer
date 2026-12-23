@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <ranges>
@@ -75,6 +76,10 @@ bool EncodeRow(LogLine &line, std::span<const KeyId> aliasKeys, EnumColumnHealth
         }
         *slot = CompactLogValue::MakeDictRef(valueId).WithKey(id);
         ++counts.totalSlots;
+        if (const auto index = static_cast<size_t>(valueId); index < counts.valueRows.size())
+        {
+            ++counts.valueRows[index];
+        }
         return true;
     }
     if (sawLong)
@@ -144,7 +149,16 @@ void ColumnTypeInference::EncodeKnownValues(
     std::vector<ChunkResult> results(chunkCount * columns.size());
     const auto encodeChunk = [&](size_t chunk) {
         std::vector<KnownValues> known = knownValues;
-        const std::span<ChunkResult> found = std::span(results).subspan(chunk * columns.size(), columns.size());
+        // Counted here and handed over at the end. Tasks that count next to each other in results write to the same
+        // cache lines for every row, which slows all of them down.
+        std::vector<ChunkResult> found(columns.size());
+        for (size_t i = 0; i < columns.size(); ++i)
+        {
+            if (columns[i].countValueRows)
+            {
+                found[i].counts.valueRows.resize(known[i].dictionary->Size());
+            }
+        }
         const size_t chunkBegin = rowBegin + (chunk * chunkRows);
         const size_t chunkEnd = std::min(chunkBegin + chunkRows, rowEnd);
         for (size_t row = chunkBegin; row < chunkEnd; ++row)
@@ -159,6 +173,7 @@ void ColumnTypeInference::EncodeKnownValues(
                 }
             }
         }
+        std::ranges::move(found, results.begin() + static_cast<std::ptrdiff_t>(chunk * columns.size()));
     };
     if (chunkCount == 1)
     {
@@ -195,7 +210,12 @@ bool ColumnTypeInference::EncodeNewValues(LogData &data, ColumnPass &column) con
     {
         // After an overflow, later rows may still hold values the dictionary knows.
         if (!EncodeRow(lines[row], column.keys, column.counts, [&](std::string_view bytes) {
-                return dictionary.Insert(bytes);
+                const EnumValueId id = dictionary.Insert(bytes);
+                if (column.countValueRows)
+                {
+                    column.counts.valueRows.resize(dictionary.Size());
+                }
+                return id;
             }))
         {
             overflowed = true;
@@ -204,37 +224,29 @@ bool ColumnTypeInference::EncodeNewValues(LogData &data, ColumnPass &column) con
     return !overflowed;
 }
 
-bool ColumnTypeInference::EncodeColumnRange(
-    LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-) const
-{
-    ColumnPass column;
-    column.keys.assign(aliasKeys.begin(), aliasKeys.end());
-    EncodeKnownValues(data, std::span(&column, 1), rowBegin, rowEnd);
-    const bool complete = EncodeNewValues(data, column);
-    health.Add(column.counts);
-    return complete;
-}
-
 bool ColumnTypeInference::EncodeColumnRangeAsEnum(
     LogData &data, const Column &column, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
 ) const
 {
-    std::vector<KeyId> keyIds;
-    keyIds.reserve(column.keys.size());
+    ColumnPass pass;
+    pass.countValueRows = HasLevelKey(column);
+    pass.keys.reserve(column.keys.size());
     for (const std::string &key : column.keys)
     {
         const KeyId id = data.Keys().Find(key);
         if (id != INVALID_KEY_ID)
         {
-            keyIds.push_back(id);
+            pass.keys.push_back(id);
         }
     }
-    if (keyIds.empty())
+    if (pass.keys.empty())
     {
         return true;
     }
-    return EncodeColumnRange(data, keyIds, rowBegin, rowEnd, health);
+    EncodeKnownValues(data, std::span(&pass, 1), rowBegin, rowEnd);
+    const bool complete = EncodeNewValues(data, pass);
+    health.Add(pass.counts);
+    return complete;
 }
 
 void ColumnTypeInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layout, size_t columnIndex)
@@ -282,9 +294,9 @@ void ColumnTypeInference::PromoteColumnToEnum(LogData &data, ColumnLayout &layou
         return;
     }
 
-    if (std::ranges::any_of(columnKeys, IsLevelKeyName))
+    if (HasLevelKey(layout.Columns()[columnIndex]))
     {
-        MaybePromoteToLevel(data, layout, columnIndex);
+        SettleLevelType(data, layout, columnIndex);
     }
 }
 
@@ -316,33 +328,7 @@ void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layo
         const EnumDictionary *dict = data.EnumDictionaries().Find(keyIds.front());
         if (column.type == ColumnType::Level && dict != nullptr)
         {
-            if (const auto ranksIt = mLevelRankCache.find(keyIds.front()); ranksIt != mLevelRankCache.end())
-            {
-                LevelValueMap values;
-                const std::vector<LogLevel> &ranks = ranksIt->second;
-                const size_t known = std::min<size_t>(ranks.size(), dict->Size());
-                for (size_t valueId = 0; valueId < known; ++valueId)
-                {
-                    if (ranks[valueId] != LogLevel::Unknown)
-                    {
-                        values[ranks[valueId]].emplace_back(dict->Resolve(static_cast<EnumValueId>(valueId)));
-                    }
-                }
-                if (!values.empty())
-                {
-                    auto &recorded = mChanges.levelValuesBeforeDemotion;
-                    const auto entry =
-                        std::ranges::find(recorded, keyIds.front(), &std::pair<KeyId, LevelValueMap>::first);
-                    if (entry == recorded.end())
-                    {
-                        recorded.emplace_back(keyIds.front(), std::move(values));
-                    }
-                    else
-                    {
-                        entry->second = std::move(values);
-                    }
-                }
-            }
+            RecordLevelValues(keyIds.front(), *dict);
         }
         for (auto &line : lines)
         {
@@ -373,6 +359,7 @@ void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layo
     {
         mColumnHealth.erase(keyIds.front());
         mLevelRankCache.erase(keyIds.front());
+        mReportedLevelColumns.erase(keyIds.front());
     }
 }
 

@@ -540,8 +540,17 @@ void LogTable::BuildColumnEvents(BatchInProgress &progress, AppendBatchResult &r
 {
     const auto &columnsAfter = mLayout.Columns();
 
-    // Level values exist only if a dictionary was erased, and an erase is always recorded in the demoted keys.
+    // An erased dictionary is always recorded in the demoted keys.
     const bool anyDemotion = !progress.changes.demoted.empty();
+
+    const auto takeLevelValues = [&progress](KeyId key, ColumnEvent &event) {
+        auto &recorded = progress.changes.levelValuesBeforeDemotion;
+        if (const auto values = std::ranges::find(recorded, key, &std::pair<KeyId, internal::LevelValueMap>::first);
+            values != recorded.end())
+        {
+            event.levelValuesBeforeDemotion = std::move(values->second);
+        }
+    };
 
     // Columns that were enumerations before the batch, in index order. Dictionaries stay at their address until they
     // are erased, so the recorded pointer is looked up again only when the batch demoted a column.
@@ -554,15 +563,7 @@ void LogTable::BuildColumnEvents(BatchInProgress &progress, AppendBatchResult &r
             ColumnEvent event = EnumEvent(ColumnEvent::Kind::EnumDemoted, entry.column);
             if (entry.typeBefore == ColumnType::Level)
             {
-                if (const auto values = std::ranges::find(
-                        progress.changes.levelValuesBeforeDemotion,
-                        entry.key,
-                        &std::pair<KeyId, internal::LevelValueMap>::first
-                    );
-                    values != progress.changes.levelValuesBeforeDemotion.end())
-                {
-                    event.levelValuesBeforeDemotion = std::move(values->second);
-                }
+                takeLevelValues(entry.key, event);
             }
             demotedColumns.push_back(entry.column);
             result.events.push_back(std::move(event));
@@ -573,6 +574,12 @@ void LogTable::BuildColumnEvents(BatchInProgress &progress, AppendBatchResult &r
         if (entry.typeBefore == ColumnType::Enumeration && typeAfter == ColumnType::Level)
         {
             result.events.push_back(EnumEvent(ColumnEvent::Kind::EnumPromoted, entry.column));
+        }
+        else if (entry.typeBefore == ColumnType::Level && typeAfter == ColumnType::Enumeration)
+        {
+            ColumnEvent event = EnumEvent(ColumnEvent::Kind::EnumDemoted, entry.column);
+            takeLevelValues(entry.key, event);
+            result.events.push_back(std::move(event));
         }
         else if (dictionary->Size() != entry.sizeBefore)
         {

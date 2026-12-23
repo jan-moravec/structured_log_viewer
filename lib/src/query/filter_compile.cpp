@@ -15,6 +15,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -83,8 +85,9 @@ std::optional<loglib::RowPredicate> CompileTest(const loglib::EnumerationConditi
     }
     const loglib::EnumDictionary *dictionary = column.table->ResolveEnumColumn(column.index).dictionary;
     // Level columns store canonical names ("Info", ...); expand via LevelRankCache so a rule saved as Info matches
-    // INFO, warning, or any levelMapping alias. EnumRowPredicate deep-copies the views before these scaffolding
-    // vectors go out of scope.
+    // INFO, warning, or any levelMapping alias. A name that is no level stands for itself, so a filter on an odd value
+    // still works after an enumeration has become a level column. EnumRowPredicate deep-copies the views before these
+    // scaffolding vectors go out of scope.
     std::vector<std::string> expandedStorage;
     std::vector<std::string_view> selectedViews;
     const bool isLevelColumn =
@@ -106,8 +109,12 @@ std::optional<loglib::RowPredicate> CompileTest(const loglib::EnumerationConditi
             {
                 selectedLevels.insert(*level);
             }
+            else
+            {
+                expandedStorage.push_back(name);
+            }
         }
-        expandedStorage.reserve(ranks->size());
+        expandedStorage.reserve(expandedStorage.size() + ranks->size());
         for (std::size_t valueId = 0; valueId < ranks->size(); ++valueId)
         {
             if (selectedLevels.contains((*ranks)[valueId]))
@@ -391,6 +398,70 @@ loglib::CompiledFilterExpression CompileFilter(
     referencedColumns.erase(std::unique(referencedColumns.begin(), referencedColumns.end()), referencedColumns.end());
     result.referencedColumns = std::move(referencedColumns);
     return result;
+}
+
+std::vector<std::string> RawValuesOfLevels(
+    const std::vector<std::string> &names,
+    const loglib::Column &column,
+    const std::unordered_map<loglib::LogLevel, std::vector<std::string>> &rawValues
+)
+{
+    std::vector<std::string> values;
+    for (const std::string &name : names)
+    {
+        const std::optional<loglib::LogLevel> level = loglib::ResolveLevel(name, column.levelMapping);
+        const auto raw = level.has_value() ? rawValues.find(*level) : rawValues.end();
+        if (raw == rawValues.end())
+        {
+            values.push_back(name);
+            continue;
+        }
+        values.insert(values.end(), raw->second.begin(), raw->second.end());
+    }
+    std::ranges::sort(values);
+    const auto duplicates = std::ranges::unique(values);
+    values.erase(duplicates.begin(), duplicates.end());
+    return values;
+}
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void ReplaceLevelNames(
+    loglib::FilterExpression &expression,
+    const loglib::ColumnLayout &layout,
+    std::size_t column,
+    const std::unordered_map<loglib::LogLevel, std::vector<std::string>> &rawValues
+)
+{
+    using Node = loglib::FilterExpression;
+    std::visit(
+        // NOLINTNEXTLINE(misc-no-recursion)
+        [&](auto &node) {
+            using T = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, Node::Leaf>)
+            {
+                auto *const selection = std::get_if<loglib::EnumerationCondition>(&node.condition.test);
+                if (selection != nullptr && FindColumnByKeys(node.condition.columnKeys, layout.Columns()) == column)
+                {
+                    selection->values = RawValuesOfLevels(selection->values, layout.Columns()[column], rawValues);
+                }
+            }
+            else if constexpr (std::is_same_v<T, Node::Not>)
+            {
+                if (node.child != nullptr)
+                {
+                    ReplaceLevelNames(*node.child, layout, column, rawValues);
+                }
+            }
+            else
+            {
+                for (loglib::FilterExpression &child : node.children)
+                {
+                    ReplaceLevelNames(child, layout, column, rawValues);
+                }
+            }
+        },
+        expression.node
+    );
 }
 
 } // namespace loglib

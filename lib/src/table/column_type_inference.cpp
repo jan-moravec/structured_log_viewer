@@ -73,7 +73,7 @@ void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector
  */
 bool ValuesRepeatOrAreLevels(const ColumnEvidence &evidence, const Column &column)
 {
-    return evidence.seen.size() * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLevelKeyName);
+    return evidence.seen.size() * 2U <= evidence.presenceCount || HasLevelKey(column);
 }
 
 } // namespace
@@ -89,6 +89,23 @@ KeyId CanonicalKeyOf(const KeyIndex &keys, const Column &column)
         }
     }
     return INVALID_KEY_ID;
+}
+
+bool HasLevelKey(const Column &column) noexcept
+{
+    return std::ranges::any_of(column.keys, IsLevelKeyName);
+}
+
+void EnumColumnHealth::Add(const EnumColumnHealth &rows)
+{
+    totalSlots += rows.totalSlots;
+    longValueSlots += rows.longValueSlots;
+    wrongTypeSlots += rows.wrongTypeSlots;
+    valueRows.resize(std::max(valueRows.size(), rows.valueRows.size()));
+    for (size_t valueId = 0; valueId < rows.valueRows.size(); ++valueId)
+    {
+        valueRows[valueId] += rows.valueRows[valueId];
+    }
 }
 
 bool EnumColumnHealth::ShouldDemote(double tolerance, size_t minSamples) const noexcept
@@ -185,6 +202,7 @@ void ColumnTypeInference::Reset()
     mDecidedKeys.clear();
     mColumnHealth.clear();
     mLevelRankCache.clear();
+    mReportedLevelColumns.clear();
     mChanges = {};
     mPendingErrors.clear();
 }
@@ -331,6 +349,7 @@ void ColumnTypeInference::DropDictionary(LogData &data, ColumnLayout &layout, si
     }
     mColumnHealth.erase(canonical);
     mLevelRankCache.erase(canonical);
+    mReportedLevelColumns.erase(canonical);
 }
 
 void ColumnTypeInference::RefreshDictionaries(LogData &data, const ColumnLayout &layout)
@@ -405,7 +424,9 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             resolveKeys(columnIndex);
             if (!resolvedKeys.empty())
             {
-                passes.emplace_back().keys = resolvedKeys;
+                ColumnPass &pass = passes.emplace_back();
+                pass.keys = resolvedKeys;
+                pass.countValueRows = HasLevelKey(columns[columnIndex]);
             }
         }
     }
@@ -430,9 +451,6 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             ColumnPass &pass = *nextPass++;
             EnumColumnHealth &health = mColumnHealth[resolvedKeys.front()];
 
-            const EnumDictionary *dictBefore = data.EnumDictionaries().Find(resolvedKeys.front());
-            const size_t oldDictSize = (dictBefore != nullptr) ? dictBefore->Size() : 0;
-
             const bool encodeOk = EncodeNewValues(data, pass);
             health.Add(pass.counts);
             if (!encodeOk)
@@ -450,17 +468,11 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
                 RecordRewrite(columnIndex);
                 continue;
             }
-            if (column.type == ColumnType::Enumeration && column.autoDetect)
+            if (column.autoDetect && pass.countValueRows)
             {
-                const EnumDictionary *dictAfter = data.EnumDictionaries().Find(resolvedKeys.front());
-                const size_t newDictSize = (dictAfter != nullptr) ? dictAfter->Size() : 0;
-                if (newDictSize > oldDictSize && std::ranges::any_of(column.keys, IsLevelKeyName))
-                {
-                    MaybePromoteToLevel(data, layout, columnIndex);
-                }
+                SettleLevelType(data, layout, columnIndex);
             }
-            const auto &columnAfterMaybe = columns[columnIndex];
-            if (columnAfterMaybe.type == ColumnType::Level)
+            else if (column.type == ColumnType::Level)
             {
                 RefreshLevelRankCache(data, layout, columnIndex);
             }

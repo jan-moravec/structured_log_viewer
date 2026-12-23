@@ -18,6 +18,7 @@
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
+#include <loglib/query/filter_compile.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
 #include <QApplication>
@@ -2119,6 +2120,18 @@ const std::unordered_map<loglib::LogLevel, std::vector<std::string>> *LogModel::
         return nullptr;
     }
     return &it->second;
+}
+
+std::vector<std::string> LogModel::RawValuesOfDemotedLevels(
+    int columnIndex, const std::vector<std::string> &names
+) const
+{
+    const auto *rawValues = LastBatchLevelDemoteMappingFor(columnIndex);
+    if (rawValues == nullptr || columnIndex >= columnCount())
+    {
+        return names;
+    }
+    return loglib::RawValuesOfLevels(names, Layout().Columns()[static_cast<size_t>(columnIndex)], *rawValues);
 }
 
 bool LogModel::MoveColumn(int srcIndex, int destIndex)

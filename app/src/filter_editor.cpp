@@ -21,8 +21,10 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 using namespace loglib;
 
@@ -168,6 +170,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     connect(mOkButton, &QPushButton::clicked, this, &FilterEditor::OnOkClicked);
     connect(mCancelButton, &QPushButton::clicked, this, &FilterEditor::reject);
     connect(mRowComboBox, &QComboBox::currentIndexChanged, this, &FilterEditor::UpdateSelectedColumn);
+    connect(&mModel, &LogModel::enumColumnsChanged, this, &FilterEditor::OnEnumColumnsChanged);
 
     // Keep the end at or after the begin.
     connect(mBeginDateEdit, &QDateEdit::dateChanged, this, &FilterEditor::SyncTimeLimits);
@@ -800,6 +803,32 @@ void FilterEditor::OnOkClicked()
     }
 
     accept();
+}
+
+void FilterEditor::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex)
+{
+    if (reason == EnumColumnsChangeReason::Grew || columnIndex != mRowComboBox->currentIndex() ||
+        mStackedWidget->currentIndex() != PAGE_ENUM)
+    {
+        return;
+    }
+    // Level and enumeration columns offer different names, so what is
+    // ticked has to be translated for the new list.
+    std::vector<std::string> selected;
+    for (const QString &value : GetSelectedEnumValues())
+    {
+        selected.push_back(value.toStdString());
+    }
+    QStringList translated;
+    for (const std::string &value : mModel.RawValuesOfDemotedLevels(columnIndex, selected))
+    {
+        translated.append(QString::fromStdString(value));
+    }
+    UpdateSelectedColumn(columnIndex);
+    if (mStackedWidget->currentIndex() == PAGE_ENUM)
+    {
+        Load(columnIndex, translated);
+    }
 }
 
 void FilterEditor::UpdateSelectedColumn(int index)
