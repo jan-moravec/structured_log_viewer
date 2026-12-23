@@ -23,7 +23,7 @@
 class LogHeaderView : public QHeaderView
 {
 public:
-    using QHeaderView::QHeaderView;
+    explicit LogHeaderView(Qt::Orientation orientation, QWidget *parent = nullptr);
 
     /// If @p option has an icon and no text, flip `iconAlignment`
     /// to `Qt::AlignCenter`. Exposed as a static pure transform so

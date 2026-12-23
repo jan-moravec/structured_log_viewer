@@ -2797,6 +2797,13 @@ private:
     void RefreshThemedIcons();
 
     /**
+     * @brief Gives the float and close buttons of the docks icons in the theme's text color.
+     *
+     * The icons that the style supplies are dark in every theme, so they are almost invisible in a dark one.
+     */
+    void RefreshDockButtonIcons();
+
+    /**
      * @brief Repopulate the Add-filter split-button dropdown with one
      * `Add filter on "<col>"…` entry per *visible* column.
      * Connected to the menu's `aboutToShow` so the listing

@@ -506,11 +506,12 @@ private:
                 // Preserve a busy active tab before opening forwarded files.
                 routeTarget->raise();
                 routeTarget->activateWindow();
+                // Forwarded files use the same non-destructive tab routing as OS opens.
+                routeTarget->EnsureFreshActiveTab();
+                // The override belongs to the active session, so set it after the tab switch.
                 routeTarget->SetRotationHistoryLaunchOverride(
                     forwardedFlags.testFlag(SingleInstanceGuard::LaunchFlags::DisableRotationHistory)
                 );
-                // Forwarded files use the same non-destructive tab routing as OS opens.
-                routeTarget->EnsureFreshActiveTab();
                 routeTarget->OpenFilesForCli(files);
                 if (truncatedCount > 0)
                 {

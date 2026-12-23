@@ -662,6 +662,9 @@ void LogSessionView::JumpToNewestRow()
     }
 
     const auto position = tailIsTop ? QAbstractItemView::PositionAtTop : QAbstractItemView::PositionAtBottom;
+    // New rows reach the scroll bar's range only in the next layout pass.
+    // Without this, `scrollTo` stops at the old maximum, one batch short.
+    mTableView->doItemsLayout();
     mTableView->scrollTo(proxyIndex, position);
 }
 

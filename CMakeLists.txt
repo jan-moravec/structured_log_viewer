@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 project(structured_log_viewer VERSION 0.18.0 LANGUAGES CXX)
 

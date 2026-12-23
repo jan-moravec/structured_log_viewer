@@ -1,5 +1,6 @@
 #include "record_detail_window.hpp"
 
+#include "close_on_escape.hpp"
 #include "record_detail_widget.hpp"
 
 #include <QVBoxLayout>
@@ -22,6 +23,7 @@ RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, QWidg
     const QString titleSummary = content.valid && !content.summary.isEmpty() ? content.summary : tr("Record Details");
     setWindowTitle(tr("Record Details \u2014 %1").arg(titleSummary));
     resize(WINDOW_INITIAL_WIDTH, WINDOW_INITIAL_HEIGHT);
+    logapp::CloseOnEscape(this);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

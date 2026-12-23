@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # `Network` / `Svg` are required at this scope because logapp now
 # PUBLIC-links both: `QHostAddress` validates the network-stream

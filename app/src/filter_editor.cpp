@@ -12,6 +12,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPalette>
+#include <QSignalBlocker>
 #include <QStandardItem>
 #include <QTimeZone>
 
@@ -168,19 +169,11 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     connect(mCancelButton, &QPushButton::clicked, this, &FilterEditor::reject);
     connect(mRowComboBox, &QComboBox::currentIndexChanged, this, &FilterEditor::UpdateSelectedColumn);
 
-    // Keep min/max date and time edits in sync as a contiguous range.
-    QObject::connect(mBeginDateEdit, &QDateEdit::dateChanged, [this](const QDate &date) {
-        mEndDateEdit->setMinimumDate(date);
-    });
-    QObject::connect(mBeginTimeEdit, &QTimeEdit::timeChanged, [this](const QTime &time) {
-        mEndTimeEdit->setMinimumTime(time);
-    });
-    QObject::connect(mEndDateEdit, &QDateEdit::dateChanged, [this](const QDate &date) {
-        mBeginDateEdit->setMaximumDate(date);
-    });
-    QObject::connect(mEndTimeEdit, &QTimeEdit::timeChanged, [this](const QTime &time) {
-        mBeginTimeEdit->setMaximumTime(time);
-    });
+    // Keep the end at or after the begin.
+    connect(mBeginDateEdit, &QDateEdit::dateChanged, this, &FilterEditor::SyncTimeLimits);
+    connect(mBeginTimeEdit, &QTimeEdit::timeChanged, this, &FilterEditor::SyncTimeLimits);
+    connect(mEndDateEdit, &QDateEdit::dateChanged, this, &FilterEditor::SyncTimeLimits);
+    connect(mEndTimeEdit, &QTimeEdit::timeChanged, this, &FilterEditor::SyncTimeLimits);
 
     // Unbounded checkbox disables the matching date/time edits and clears
     // any "both unbounded" warning border. OnOkClicked reads the checkbox
@@ -188,11 +181,13 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     connect(mBeginUnboundedCheckBox, &QCheckBox::toggled, this, [this](bool checked) {
         mBeginDateEdit->setEnabled(!checked);
         mBeginTimeEdit->setEnabled(!checked);
+        SyncTimeLimits();
         ClearWarningStyles();
     });
     connect(mEndUnboundedCheckBox, &QCheckBox::toggled, this, [this](bool checked) {
         mEndDateEdit->setEnabled(!checked);
         mEndTimeEdit->setEnabled(!checked);
+        SyncTimeLimits();
         ClearWarningStyles();
     });
 
@@ -589,52 +584,67 @@ void FilterEditor::SetBeginEnd(std::optional<qint64> begin, std::optional<qint64
     const QDateTime beginDateTime = pickSeed(begin, end);
     const QDateTime endDateTime = pickSeed(end, begin);
 
-    // Apply seed + constraint per widget. The two MUST stay paired
-    // (don't batch all setDateTime then all setMin/Max): each
-    // setDateTime fires the cross-coupling that propagates begin <-> end
-    // constraints, and reordering lets the cascade clamp to unintended
-    // values. The unbounded side must explicitly clear any stale
-    // constraint left over from `UpdateSelectedColumn` so an Edit on
-    // e.g. `(nullopt, X)` doesn't keep begin pinned to `[X, X]`.
-    enum class Side
     {
-        Lower,
-        Upper
-    };
-    auto applySeedAndBound = [](QDateTimeEdit *edit, const QDateTime &seed, std::optional<qint64> bound, Side side) {
-        edit->setDateTime(seed);
-        if (bound.has_value())
-        {
-            if (side == Side::Lower)
-            {
-                edit->setMinimumDateTime(seed);
-            }
-            else
-            {
-                edit->setMaximumDateTime(seed);
-            }
-        }
-        else
-        {
-            if (side == Side::Lower)
-            {
-                edit->clearMinimumDateTime();
-            }
-            else
-            {
-                edit->clearMaximumDateTime();
-            }
-        }
-    };
-
-    applySeedAndBound(mBeginDateEdit, beginDateTime, begin, Side::Lower);
-    applySeedAndBound(mBeginTimeEdit, beginDateTime, begin, Side::Lower);
-    applySeedAndBound(mEndDateEdit, endDateTime, end, Side::Upper);
-    applySeedAndBound(mEndTimeEdit, endDateTime, end, Side::Upper);
+        // Drop the old limits first so they cannot clamp the new values,
+        // and stay silent so a half-loaded range is never synced.
+        const QSignalBlocker beginDateBlocker(mBeginDateEdit);
+        const QSignalBlocker beginTimeBlocker(mBeginTimeEdit);
+        const QSignalBlocker endDateBlocker(mEndDateEdit);
+        const QSignalBlocker endTimeBlocker(mEndTimeEdit);
+        ClearTimeLimits();
+        mBeginDateEdit->setDateTime(beginDateTime);
+        mBeginTimeEdit->setDateTime(beginDateTime);
+        mEndDateEdit->setDateTime(endDateTime);
+        mEndTimeEdit->setDateTime(endDateTime);
+    }
 
     // The toggled handler disables the matching edits as a side effect.
     mBeginUnboundedCheckBox->setChecked(!begin.has_value());
     mEndUnboundedCheckBox->setChecked(!end.has_value());
+    SyncTimeLimits();
+    mLoadedBegin = begin;
+    mLoadedEnd = end;
+}
+
+qint64 FilterEditor::TimeLimitFromEdits(const QDate &date, const QTime &time, std::optional<qint64> loaded) const
+{
+    if (loaded.has_value() && ConvertToQDateTime(*loaded) == QDateTime(date, time, QTimeZone::utc()))
+    {
+        return *loaded;
+    }
+    return ConvertToTimeStamp(date, time);
+}
+
+void FilterEditor::ClearTimeLimits()
+{
+    mBeginDateEdit->clearMaximumDate();
+    mBeginTimeEdit->clearMaximumTime();
+    mEndDateEdit->clearMinimumDate();
+    mEndTimeEdit->clearMinimumTime();
+}
+
+void FilterEditor::SyncTimeLimits()
+{
+    // Moving a limit can clamp an edit, which would re-enter this slot.
+    const QSignalBlocker beginDateBlocker(mBeginDateEdit);
+    const QSignalBlocker beginTimeBlocker(mBeginTimeEdit);
+    const QSignalBlocker endDateBlocker(mEndDateEdit);
+    const QSignalBlocker endTimeBlocker(mEndTimeEdit);
+    ClearTimeLimits();
+    if (mBeginUnboundedCheckBox->isChecked() || mEndUnboundedCheckBox->isChecked())
+    {
+        // A side that is not used must not restrict the other one.
+        return;
+    }
+    mEndDateEdit->setMinimumDate(mBeginDateEdit->date());
+    mBeginDateEdit->setMaximumDate(mEndDateEdit->date());
+    // The time of day only matters within one day: 22:00 to 02:00 is a
+    // valid range when the end is on a later date.
+    if (mBeginDateEdit->date() == mEndDateEdit->date())
+    {
+        mEndTimeEdit->setMinimumTime(mBeginTimeEdit->time());
+        mBeginTimeEdit->setMaximumTime(mEndTimeEdit->time());
+    }
 }
 
 QDateTime FilterEditor::ConvertToQDateTime(qint64 timestamp) const
@@ -675,12 +685,21 @@ void FilterEditor::OnOkClicked()
             mEndUnboundedCheckBox->setStyleSheet(warning);
             return;
         }
-        const std::optional<qint64> beginMicros =
-            beginUnbounded ? std::nullopt
-                           : std::optional<qint64>{ConvertToTimeStamp(mBeginDateEdit->date(), mBeginTimeEdit->time())};
-        const std::optional<qint64> endMicros =
-            endUnbounded ? std::nullopt
-                         : std::optional<qint64>{ConvertToTimeStamp(mEndDateEdit->date(), mEndTimeEdit->time())};
+        std::optional<qint64> beginMicros;
+        std::optional<qint64> endMicros;
+        if (!beginUnbounded)
+        {
+            beginMicros = TimeLimitFromEdits(mBeginDateEdit->date(), mBeginTimeEdit->time(), mLoadedBegin);
+        }
+        if (!endUnbounded)
+        {
+            endMicros = TimeLimitFromEdits(mEndDateEdit->date(), mEndTimeEdit->time(), mLoadedEnd);
+        }
+        if (beginMicros.has_value() && endMicros.has_value())
+        {
+            // Both sides can show the same millisecond while only the begin has microseconds.
+            endMicros = std::max(*beginMicros, *endMicros);
+        }
         emit FilterTimeStampSubmitted(mFilterID, index, beginMicros, endMicros);
     }
     else if (column.type == ColumnType::Enumeration || column.type == ColumnType::Level)

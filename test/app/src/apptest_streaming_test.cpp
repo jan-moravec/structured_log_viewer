@@ -1557,6 +1557,46 @@ private slots:
         model->EndStreaming(false);
     }
 
+    // Following ends on the last row of each batch, not one batch short.
+    void TestFollowNewestReachesLastRowOfEachBatch()
+    {
+        auto *tableView = mWindow->findChild<LogTableView *>();
+        auto *model = mWindow->findChild<LogModel *>();
+        QAction *followAction = FindActionByObjectName(mWindow, QStringLiteral("actionFollowTail"));
+        QVERIFY(tableView != nullptr);
+        QVERIFY(model != nullptr);
+        QVERIFY(followAction != nullptr);
+
+        auto restore = qScopeGuard([this] { mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Idle); });
+        mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mWindow));
+
+        loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
+        QtStreamingLogSink *sink = model->Sink();
+        QVERIFY(sink != nullptr);
+        const loglib::KeyId valueKey = sink->Keys().GetOrInsert("value");
+        tableView->SetTailEdge(LogTableView::TailEdge::Bottom);
+        followAction->setEnabled(true);
+        followAction->setChecked(true);
+
+        const QScrollBar *vbar = tableView->verticalScrollBar();
+        constexpr int BATCH_ROWS = 200;
+        for (int batch = 0; batch < 3; ++batch)
+        {
+            sink->OnBatch(MakeSyntheticBatch(
+                streamSource, valueKey, (batch * BATCH_ROWS) + 1, BATCH_ROWS, /*declareNewKey=*/batch == 0
+            ));
+            QTRY_COMPARE(model->rowCount(), (batch + 1) * BATCH_ROWS);
+            QCoreApplication::processEvents();
+            QVERIFY(vbar->maximum() > 0);
+            QCOMPARE(vbar->value(), vbar->maximum());
+        }
+        QVERIFY(followAction->isChecked());
+
+        model->EndStreaming(false);
+    }
+
     // `SetTailEdge(Top)` must flip the pill arrow to Up so the
     // glyph reads correctly in newest-first mode.
     void TestJumpToTailPillArrowFollowsTailEdge()

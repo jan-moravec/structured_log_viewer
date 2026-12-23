@@ -1,5 +1,6 @@
 #include "preferences_editor.hpp"
 
+#include "close_on_escape.hpp"
 #include "session_history_manager.hpp"
 #include "streaming_control.hpp"
 #include "theme_control.hpp"
@@ -371,6 +372,8 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
     scrollArea->setWidget(content);
     layout->addWidget(scrollArea, 1);
 
+    logapp::CloseOnEscape(this);
+
     auto *okButton = new QPushButton("Ok", this);
     auto *cancelButton = new QPushButton("Cancel", this);
 
@@ -671,26 +674,43 @@ void PreferencesEditor::showEvent(QShowEvent *event)
         return;
     }
     mSizedToScreen = true;
-    const QScreen *currentScreen = screen();
+    // Use the owner's screen: on the first show this window may still be on another one.
+    const QWidget *owner = parentWidget() != nullptr ? parentWidget()->window() : nullptr;
+    const QScreen *currentScreen = owner != nullptr ? owner->screen() : screen();
     if (currentScreen == nullptr)
     {
         return;
     }
     const QRect available = currentScreen->availableGeometry();
     const int maxHeight = static_cast<int>(available.height() * PREFERENCES_MAX_SCREEN_HEIGHT_FRACTION);
-    QSize size = sizeHint().expandedTo(minimumSizeHint());
+    // `QScrollArea` caps its size hint, so ask the content instead. The
+    // horizontal scroll bar is off, so a narrow area would cut the content.
+    const int scrollBarWidth = mScrollArea->verticalScrollBar()->sizeHint().width();
+    // Set this first, as the size hints of this window depend on it.
+    mScrollArea->setMinimumWidth(mScrollArea->widget()->minimumSizeHint().width() + scrollBarWidth);
+    const QSize contentSize = mScrollArea->widget()->sizeHint();
+    QSize size = sizeHint() + (contentSize - mScrollArea->sizeHint()).expandedTo(QSize(0, 0));
+    size = size.expandedTo(minimumSizeHint());
     if (size.height() > maxHeight)
     {
         size.setHeight(maxHeight);
         // The vertical scroll bar now takes width from the content.
-        size.setWidth(size.width() + mScrollArea->verticalScrollBar()->sizeHint().width());
+        size.setWidth(size.width() + scrollBarWidth);
     }
     resize(size);
 
     const int frameExtra = frameGeometry().height() - geometry().height();
     const int maxTop = available.bottom() - size.height() - frameExtra;
-    const int top = std::max(available.top(), std::min(y(), maxTop));
-    const int left = std::max(available.left(), std::min(x(), available.right() - size.width()));
+    // Center over the owner. `pos()` is still the origin here on X11,
+    // where the window manager has not placed the window yet.
+    QPoint wanted = pos();
+    if (owner != nullptr)
+    {
+        const QRect ownerFrame = owner->frameGeometry();
+        wanted = ownerFrame.center() - QPoint(size.width() / 2, (size.height() + frameExtra) / 2);
+    }
+    const int top = std::max(available.top(), std::min(wanted.y(), maxTop));
+    const int left = std::max(available.left(), std::min(wanted.x(), available.right() - size.width()));
     move(left, top);
 }
 

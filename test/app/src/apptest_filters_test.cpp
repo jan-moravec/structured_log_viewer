@@ -2013,6 +2013,147 @@ private slots:
         QCOMPARE(*submittedEnd, row2Micros);
     }
 
+    // A range may cross midnight, and an edit may widen it past the
+    // values it was loaded with.
+    void TestFilterEditorTimeRangeCrossesMidnightAndWidens()
+    {
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
+
+        FilterEditor editor(*mWindow->Model(), QStringLiteral("overnight"));
+        const qint64 begin = QDateTime(QDate(2024, 4, 27), QTime(22, 0), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
+        const qint64 end = QDateTime(QDate(2024, 4, 28), QTime(2, 0), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
+        editor.Load(timeCol, std::optional<qint64>{begin}, std::optional<qint64>{end});
+
+        auto *beginDate = editor.findChild<QDateEdit *>(QStringLiteral("beginDateEdit"));
+        auto *beginTime = editor.findChild<QTimeEdit *>(QStringLiteral("beginTimeEdit"));
+        auto *endDate = editor.findChild<QDateEdit *>(QStringLiteral("endDateEdit"));
+        auto *endTime = editor.findChild<QTimeEdit *>(QStringLiteral("endTimeEdit"));
+        QVERIFY(beginDate != nullptr);
+        QVERIFY(beginTime != nullptr);
+        QVERIFY(endDate != nullptr);
+        QVERIFY(endTime != nullptr);
+
+        // Fixed wall-clock values, so the display zone does not matter.
+        beginDate->setDate(QDate(2024, 4, 20));
+        endDate->setDate(QDate(2024, 4, 30));
+        beginTime->setTime(QTime(22, 0));
+        endTime->setTime(QTime(2, 0));
+        QCOMPARE(beginDate->date(), QDate(2024, 4, 20));
+        QCOMPARE(endDate->date(), QDate(2024, 4, 30));
+        QCOMPARE(beginTime->time(), QTime(22, 0));
+        QCOMPARE(endTime->time(), QTime(2, 0));
+
+        // On one day the end cannot be before the begin.
+        endDate->setDate(QDate(2024, 4, 20));
+        QCOMPARE(endDate->date(), QDate(2024, 4, 20));
+        QVERIFY(endTime->time() >= beginTime->time());
+    }
+
+    // The edits show milliseconds, but an untouched limit is submitted
+    // with its microseconds, or the row at the end would not match.
+    void TestFilterEditorKeepsMicrosecondsOfUntouchedTimeRange()
+    {
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
+        FilterEditor editor(*mWindow->Model(), QStringLiteral("microseconds"));
+        constexpr qint64 BEGIN = 1'714'262'400'000'123;
+        constexpr qint64 END = 1'714'262'402'000'456;
+        editor.Load(timeCol, std::optional<qint64>{BEGIN}, std::optional<qint64>{END});
+
+        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(ok != nullptr);
+        ok->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
+        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{END});
+    }
+
+    /**
+     * When the clocks go back, an hour occurs twice and looks the same in the edits both times. An untouched limit in
+     * the second one must not move to the first.
+     */
+    void TestFilterEditorKeepsUntouchedLimitInRepeatedHour()
+    {
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
+        auto *model = mWindow->Model();
+        std::vector<std::filesystem::path> searched;
+        const auto tzdata = loglib::FindTzdataDirectory(
+            loglib::DefaultTzdataSearchRoots(logapp::QStringToFsPath(QCoreApplication::applicationDirPath())), searched
+        );
+        QVERIFY2(!tzdata.empty(), "tzdata must be available next to the test binary");
+        const loglib::TimeZoneContext previousZone = model->TimeZone();
+        const QScopeGuard zoneRestorer([model, &previousZone] { model->SetTimeZone(previousZone); });
+        model->SetTimeZone(loglib::TimeZoneContext::Load(tzdata, "Europe/Prague"));
+
+        // 02:10 and 02:40 local time, after the change at 01:00 UTC.
+        const qint64 begin = QDateTime(QDate(2024, 10, 27), QTime(1, 10), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
+        const qint64 end = QDateTime(QDate(2024, 10, 27), QTime(1, 40), QTimeZone::UTC).toMSecsSinceEpoch() * 1000;
+        FilterEditor editor(*model, QStringLiteral("repeated-hour"));
+        editor.Load(timeCol, std::optional<qint64>{begin}, std::optional<qint64>{end});
+
+        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(ok != nullptr);
+        ok->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{begin});
+        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{end});
+    }
+
+    /** Moving the end to the shown begin selects the row at the begin, not an empty range. */
+    void TestFilterEditorRangeWithinOneMillisecondIsNotInverted()
+    {
+        const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
+        QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
+        FilterEditor editor(*mWindow->Model(), QStringLiteral("one-millisecond"));
+        constexpr qint64 BEGIN = 1'714'262'400'000'123;
+        constexpr qint64 END = 1'714'262'402'000'456;
+        editor.Load(timeCol, std::optional<qint64>{BEGIN}, std::optional<qint64>{END});
+
+        const auto *beginTime = editor.findChild<QTimeEdit *>(QStringLiteral("beginTimeEdit"));
+        auto *endTime = editor.findChild<QTimeEdit *>(QStringLiteral("endTimeEdit"));
+        QVERIFY(beginTime != nullptr);
+        QVERIFY(endTime != nullptr);
+        endTime->setTime(beginTime->time());
+
+        const QSignalSpy spy(&editor, &FilterEditor::FilterTimeStampSubmitted);
+        auto *ok = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(ok != nullptr);
+        ok->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(2).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
+        QCOMPARE(spy.at(0).at(3).value<std::optional<qint64>>(), std::optional<qint64>{BEGIN});
+    }
+
+    // At its minimum width the find bar still has room for every child.
+    void TestFindBarChildrenDoNotOverlapAtMinimumWidth()
+    {
+        FindRecordWidget bar;
+        bar.resize(bar.minimumSizeHint());
+        bar.show();
+        QCoreApplication::processEvents();
+
+        const auto children = bar.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(children.size() > 1);
+        for (qsizetype i = 0; i < children.size(); ++i)
+        {
+            for (qsizetype j = i + 1; j < children.size(); ++j)
+            {
+                if (children[i]->isVisible() && children[j]->isVisible())
+                {
+                    QVERIFY2(
+                        !children[i]->geometry().intersects(children[j]->geometry()),
+                        qPrintable(QStringLiteral("%1 overlaps %2")
+                                       .arg(children[i]->accessibleName(), children[j]->accessibleName()))
+                    );
+                }
+            }
+        }
+    }
+
     // Regression: loading a configuration must reset the active
     // sort. Saved column layouts can reorder or remove columns, so
     // a stale `mSortColumn` index from before the load now points

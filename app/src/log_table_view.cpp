@@ -41,6 +41,14 @@ namespace
 constexpr int PILL_VIEWPORT_MARGIN_PX = 12;
 } // namespace
 
+LogHeaderView::LogHeaderView(Qt::Orientation orientation, QWidget *parent)
+    : QHeaderView(orientation, parent)
+{
+    // A header made by hand ignores clicks; only the default header that
+    // `QTableView` creates is clickable. Click-to-sort needs this.
+    setSectionsClickable(true);
+}
+
 void LogHeaderView::CenterIconAlignmentForIconOnlySection(QStyleOptionHeader *option)
 {
     // `iconAlignment` defaults to left-aligned, so an icon-only

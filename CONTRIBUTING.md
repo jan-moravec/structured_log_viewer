@@ -500,7 +500,7 @@ The `Network Stream` dialog only consumes the picker; the `Save as template...` 
 
 ## Prerequisites
 
-- **CMake** 3.28 or newer
+- **CMake** 3.31 or newer (the pinned Glaze release requires it). Ubuntu 24.04 ships 3.28; `pipx install "cmake>=3.31,<4"` installs a newer one for your user
 - **Qt** 6.1 or newer (CI builds with Qt 6.12 LTS)
 - A C++23-capable toolchain:
   - Linux: GCC 13+ or Clang 17+
@@ -529,7 +529,7 @@ When adding a new third-party dependency to `cmake/FetchDependencies.cmake`, app
 
 ## Building
 
-All build configurations are defined in [`CMakePresets.json`](CMakePresets.json) (CMake 3.28+). The shared presets are:
+All build configurations are defined in [`CMakePresets.json`](CMakePresets.json) (CMake 3.31+). The shared presets are:
 
 | Preset             | Build type       | Purpose                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -573,7 +573,7 @@ For paths that differ between machines (typically your Qt install), add a `CMake
 ```json
 {
     "version": 6,
-    "cmakeMinimumRequired": { "major": 3, "minor": 25 },
+    "cmakeMinimumRequired": { "major": 3, "minor": 31 },
     "include": ["CMakePresets.json"],
     "configurePresets": [
         {

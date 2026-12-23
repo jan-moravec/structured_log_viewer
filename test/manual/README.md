@@ -39,16 +39,16 @@ checklist. All commands are PowerShell 7.4+ and run from the repository root.
 ## Fixtures
 
 All fixtures use a simulated clock starting at 2026-03-01 00:00 and a fixed
-seed, so the counts below are stable. Timestamps carry no zone and are read as
-UTC.
+seed, so the counts below are stable. Timestamps carry no zone and are read in
+the local zone.
 
-| File                      | Content                                                      | Useful counts                                                     |
-| ------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
-| `app.jsonl`               | 1,000 JSON lines                                             | error+fatal 44; `component:database` 202; both 9                  |
-| `fmt_<format>.*`          | 2,000 lines each: logfmt, csv, syslog, apache-\*, java       | error+fatal 89 (logfmt, csv, java)                                |
-| `day.jsonl`               | one day at 2 lines/s average, daily profile, bursts          | 222,019 rows; warn+ 63,726; error+ 36,143; 13:00-14:00 UTC 15,664 |
-| `rot\app.jsonl` (+ .1-.3) | 5,000 lines rotated every 1,000, 3 backups kept              | 4,000 rows with history (`line_number` 1000-4999); 1,000 without  |
-| `big.jsonl`               | 1,000,000 JSON lines, about 200 MB (`-SkipLarge` to omit it) | error+fatal 47,448; `message ~ /^lorem ipsum/` 2,534              |
+| File                      | Content                                                      | Useful counts                                                    |
+| ------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| `app.jsonl`               | 1,000 JSON lines                                             | error+fatal 44; `component:database` 202; both 9                 |
+| `fmt_<format>.*`          | 2,000 lines each: logfmt, csv, syslog, apache-\*, java       | error+fatal 89 (logfmt, csv, java)                               |
+| `day.jsonl`               | one day at 2 lines/s average, daily profile, bursts          | 222,019 rows; warn+ 63,726; error+ 36,143; 13:00-14:00 15,664    |
+| `rot\app.jsonl` (+ .1-.3) | 5,000 lines rotated every 1,000, 3 backups kept              | 4,000 rows with history (`line_number` 1000-4999); 1,000 without |
+| `big.jsonl`               | 1,000,000 JSON lines, about 200 MB (`-SkipLarge` to omit it) | error+fatal 47,448; `message ~ /^lorem ipsum/` 2,534             |
 
 Every record has a `line_number` that counts from 0 and continues across
 rotations. A gap in `line_number` means a lost line.
@@ -123,10 +123,10 @@ Open `app.jsonl` and use **Filters → Advanced Filter…**:
 
 Open `day.jsonl`, then **View → Histogram** (`Ctrl+H`):
 
-- [x] The histogram shows a day/night curve: low around 02:00 UTC, high around 14:00 UTC (shifted by your offset from UTC).
+- [x] The histogram shows a day/night curve: low around 02:00, high around 14:00.
 - [x] Short spikes dominated by warning and error colours are visible (bursts).
-- [x] Dragging across 13:00-14:00 UTC filters to 15,664 rows.
-- [x] **Edit → Go to Timestamp…** with `2026-03-01T13:00:00Z` lands on the first row at or after 13:00 UTC.
+- [x] Dragging across 13:00-14:00 filters to 15,664 rows.
+- [x] **Edit → Go to Timestamp…** with `2026-03-01 13:00:00` lands on the first row at or after 13:00.
 
 ### G4. Rotation history
 
@@ -210,7 +210,7 @@ TLS, with a self-signed certificate:
 
 ### G10. Time zones
 
-- [ ] With the display zone set to UTC, `app.jsonl` shows the first row at 2026-03-01 00:00:00.082, matching `& $slp query --tz UTC --limit 1 $fx\app.jsonl`.
+- [x] `app.jsonl` shows the first row at 2026-03-01 00:00:00.082, matching `& $slp query --limit 1 $fx\app.jsonl`.
 - [x] With the local zone, GUI and `slp` (default `--tz local`) show the same times.
 
 ## Findings from the first run
@@ -279,3 +279,24 @@ GUI findings:
 1. **Fixed: the Apache access `bytes` column showed a type warning** because
    Apache writes `-` for a zero-byte response. The access-log and AWS
    templates now leave such fields empty.
+
+### Linux GUI results
+
+Run on 2026-12-23 with the `release` settings and Qt 6.12.1 on Linux Mint 22.3
+(X11), local zone UTC+1. The commands in this plan work in a POSIX shell with
+the paths adapted.
+
+| Step | Result                                                                                                                  |
+| ---- | ----------------------------------------------------------------------------------------------------------------------- |
+| G1   | Pass: seven formats, 2,000 rows each, timestamps parsed. The error+fatal count was not checked.                         |
+| G2   | Pass: 44, 9, 798, 100; the parse error disables OK.                                                                     |
+| G3   | Pass: 15,664; Go to Timestamp lands on `line_number` 97711.                                                             |
+| G4   | Pass after a fix: 4,000 with history, 1,000 without, also when a running instance opens the file.                       |
+| G5   | Pass: 1,000,000 and 47,448. The regular expression count was not checked.                                               |
+| G6   | Pass: 5,000 JSON and 1,500 logfmt rows.                                                                                 |
+| G7   | Pass: `rename` gives 3,987 rows with no gap; a file emptied in place goes from 500 to 800 rows. `copytruncate` not run. |
+| G8   | Pass: two TCP senders 2,000, UDP 1,000, TLS logfmt 200, and a sender that does not trust the certificate is refused.    |
+| G9   | Pass: 63,726 filtered and 222,019 after clearing. A GUI export of `app.jsonl` opens with 1,000 rows.                    |
+| G10  | Pass: GUI and `slp` show the same local times.                                                                          |
+
+Drag and drop from a file manager and native Wayland were not tested.

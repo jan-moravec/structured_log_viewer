@@ -12,6 +12,7 @@
 #include "log_session.hpp"
 #include "log_session_presentation.hpp"
 #include "log_session_view.hpp"
+#include "log_table_view.hpp"
 #include "main_window.hpp"
 #include "qstring_path.hpp"
 #include "session_history_manager.hpp"
@@ -27,21 +28,25 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDockWidget>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFile>
+#include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
 #include <QObject>
+#include <QPalette>
 #include <QPointF>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -608,6 +613,44 @@ private slots:
         QVERIFY(window.activeSession() != nullptr);
         QVERIFY(window.activeSession() != originalSession);
         QCOMPARE(window.activeSession()->InstanceId(), newId);
+    }
+
+    // Every tab's table gets the same style, not only the first one.
+    static void TestNewTabTableHasTheSameStyleAsTheFirst()
+    {
+        MainWindow window;
+        window.AddNewTabForTest(/*makeActive=*/true);
+        const LogTableView *first = window.ViewAtTab(0)->TableView();
+        const LogTableView *second = window.ViewAtTab(1)->TableView();
+        QVERIFY(first != nullptr);
+        QVERIFY(second != nullptr);
+        QVERIFY(!first->horizontalHeader()->styleSheet().isEmpty());
+        QCOMPARE(second->horizontalHeader()->styleSheet(), first->horizontalHeader()->styleSheet());
+        QCOMPARE(second->styleSheet(), first->styleSheet());
+    }
+
+    /** The filter icon in a column header is cached per tab, so a palette change must reach background tabs too. */
+    static void TestPaletteChangeRefreshesHeaderIconsOfBackgroundTabs()
+    {
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
+        MainWindow window;
+        LoadFileIntoActiveTab(window, path);
+        window.AddNewTabForTest(/*makeActive=*/true);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        LogModel *background = window.SessionAtTab(0)->Model();
+        QVERIFY(background != window.activeSession()->Model());
+        background->SetColumnFilterDetails({QStringList{QStringLiteral("filtered")}});
+
+        const QPalette original = QApplication::palette();
+        const QScopeGuard restore([&original] { QApplication::setPalette(original); });
+        const QSignalSpy spy(background, &QAbstractItemModel::headerDataChanged);
+        QPalette palette = original;
+        palette.setColor(QPalette::WindowText, QColor(255, 0, 0));
+        QApplication::setPalette(palette);
+        QCoreApplication::processEvents();
+        QVERIFY(spy.count() > 0);
     }
 
     static void TestAddNewTabInBackgroundKeepsActiveTab()

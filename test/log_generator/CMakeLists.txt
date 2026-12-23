@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # Standalone multi-format log generator. Lives in the test tree because its
 # only consumers are local fixture generation and manual Stream Mode smoke

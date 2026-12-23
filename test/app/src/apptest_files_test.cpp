@@ -2183,10 +2183,8 @@ private slots:
         QVERIFY(model != nullptr);
         mWindow->SetSuppressDialogsForTest(true);
 
-        // Big enough that the worker is still running when cancel
-        // lands. Small fixtures race the cancel and pass vacuously.
-        // 20K padded lines -> ~2 MiB, plenty of `ObservePoll`
-        // checkpoints for the stop token.
+        // Big enough that the worker is usually still running when
+        // the cancel lands. The result is the same if it is not.
         QByteArray uncompressed;
         uncompressed.reserve(3'000'000);
         const QString pad =
@@ -2239,6 +2237,36 @@ private slots:
         QVERIFY2(finishedSpy.wait(60000), "follow-up open after cancel must produce a streamingFinished event");
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), followUpLines.size());
+    }
+
+    /** A cancel that comes when the worker is done, but before the window has handled that, still stops the open. */
+    void TestCancelAfterDecompressionFinishedStopsTheOpen()
+    {
+        auto *model = mWindow->Model();
+        QVERIFY(model != nullptr);
+        mWindow->SetSuppressDialogsForTest(true);
+
+        const QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString gzipPath = tempDir.filePath(QStringLiteral("late_cancel.jsonl.gz"));
+        WriteBinaryForTest(gzipPath, GzipCompressForTest(QByteArrayLiteral("{\"idx\": 0}\n{\"idx\": 1}\n")));
+
+        const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
+        QVERIFY(finishedSpy.isValid());
+        mWindow->OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
+        LogSession *session = mWindow->activeSession();
+        QVERIFY(session != nullptr);
+        QVERIFY(session->DecompressionWatcherPtr() != nullptr);
+
+        // This blocks without handling events, so the window does not know yet that the worker is done.
+        session->DecompressionWatcherPtr()->waitForFinished();
+        QVERIFY(session->IsDecompressionInFlight());
+        mWindow->RequestDecompressionCancelForTest();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!session->IsDecompressionInFlight(), 60000);
+        QCOMPARE(finishedSpy.count(), 0);
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(!model->IsStreamingActive());
     }
 
     // A cancel that lands after the worker has read part of the input stops the open: nothing is parsed, the

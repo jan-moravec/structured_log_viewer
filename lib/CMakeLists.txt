@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.31)
 
 # Generate regex_templates_embedded.cpp from every JSON file under data/regex_templates/ at configure time. The
 # generated source plays the role of a Qt resource file for the library: it lets RegexTemplateCatalog::Builtin() ship

@@ -1,6 +1,6 @@
 {
     "version": 6,
-    "cmakeMinimumRequired": { "major": 3, "minor": 28 },
+    "cmakeMinimumRequired": { "major": 3, "minor": 31 },
 
     "configurePresets": [
         {

@@ -1,5 +1,6 @@
 #include "theme_control.hpp"
 
+#include "dark_outline_style.hpp"
 #include "icon_loader.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
@@ -805,7 +806,7 @@ void ThemeControl::LoadConfiguration()
     {
         if (qApp->style() != nullptr)
         {
-            mStartupStyleName = qApp->style()->name();
+            mStartupStyleName = StyleName(qApp->style());
         }
         mStartupFont = qApp->font();
         if (const QStyleHints *hints = QGuiApplication::styleHints(); hints != nullptr)
@@ -1041,8 +1042,19 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
     {
         targetStyleName = mStartupStyleName;
     }
-    if (!targetStyleName.isEmpty() && qApp->style() != nullptr &&
-        qApp->style()->name().compare(targetStyleName, Qt::CaseInsensitive) != 0)
+    const bool wantsFusion = targetStyleName.compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0;
+    if (wantsFusion)
+    {
+        // The startup style can be a plain Fusion, so compare the type and not the name.
+        if (dynamic_cast<const DarkOutlineStyle *>(qApp->style()) == nullptr)
+        {
+            qApp->setStyle(new DarkOutlineStyle());
+        }
+    }
+    else if (
+        !targetStyleName.isEmpty() && qApp->style() != nullptr &&
+        StyleName(qApp->style()).compare(targetStyleName, Qt::CaseInsensitive) != 0
+    )
     {
         if (QStyle *newStyle = QStyleFactory::create(targetStyleName); newStyle != nullptr)
         {

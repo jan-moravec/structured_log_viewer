@@ -59,6 +59,7 @@
 #include <loglib/support/tzdata_search.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
+#include <QAbstractButton>
 #include <QAbstractProxyModel>
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -2091,7 +2092,9 @@ void MainWindow::ApplyTableChromeToView(LogSessionView *view)
     if (QHeaderView *header = table->horizontalHeader(); header != nullptr)
     {
         header->setContextMenuPolicy(Qt::CustomContextMenu);
+        header->setStyleSheet(mLastHeaderStyleSheet);
     }
+    table->setStyleSheet(mLastBodyStyleSheet);
     // Level cell delegate: attach now so new tabs render the
     // level-icon column correctly from the first paint. The
     // scoped bag reapplies on `modelReset` / `columnsInserted` /
@@ -3205,10 +3208,18 @@ bool MainWindow::event(QEvent *event)
     }
     case QEvent::ApplicationFontChange:
     {
-        QFont applicationFont = qApp->font();
-        mTableView->setFont(applicationFont);
-        applicationFont.setBold(true);
-        mTableView->horizontalHeader()->setFont(applicationFont);
+        const QFont applicationFont = qApp->font();
+        QFont headerFont = applicationFont;
+        headerFont.setBold(true);
+        for (const auto &tab : mTabs)
+        {
+            if (LogTableView *table = (tab != nullptr && !tab->view.isNull()) ? tab->view->TableView() : nullptr;
+                table != nullptr)
+            {
+                table->setFont(applicationFont);
+                table->horizontalHeader()->setFont(headerFont);
+            }
+        }
         break;
     }
     case QEvent::ApplicationPaletteChange:
@@ -3270,6 +3281,13 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             }
             return true;
         }
+    }
+
+    // Qt updates the window's palette before the toolbars', so the icons
+    // must be tinted again once a toolbar has its new palette.
+    if (event->type() == QEvent::PaletteChange && (watched == mMainToolbar || watched == mStreamToolbar))
+    {
+        RefreshThemedIcons();
     }
 
     if (watched == mTabRenameEditor.data() && event->type() == QEvent::KeyPress)
@@ -5101,7 +5119,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
 
     LogSession::OpenResult result = watcher->result();
     const std::shared_ptr<loglib::OpenedFile> opened = std::move(result.file);
-    const bool cancelled = result.cancelled;
+    // The worker can finish just before the user cancels, while its
+    // completion still waits in the event queue. The cancel wins.
+    const bool cancelled = result.cancelled || origin->DecompressionStopSource().StopRequested();
     QString errorEntry = QString::fromStdString(result.error);
     if (!cancelled && errorEntry.isEmpty() && (opened == nullptr || opened->source == nullptr))
     {
@@ -7763,6 +7783,17 @@ void MainWindow::BuildMainToolbar()
     }
 
     RefreshThemedIcons();
+    // Qt puts its own icons back when a dock is floated or docked.
+    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    for (const QDockWidget *dock : docks)
+    {
+        connect(dock, &QDockWidget::topLevelChanged, this, &MainWindow::RefreshDockButtonIcons, Qt::QueuedConnection);
+    }
+    mMainToolbar->installEventFilter(this);
+    if (mStreamToolbar != nullptr)
+    {
+        mStreamToolbar->installEventFilter(this);
+    }
 }
 
 void MainWindow::RefreshThemedIcons()
@@ -7771,9 +7802,14 @@ void MainWindow::RefreshThemedIcons()
     // null guard below: the model outlives the toolbar across
     // construction and teardown, so the funnel refresh needs to
     // run even when the toolbar leg is a no-op.
-    if (mModel != nullptr)
+    // Every tab has its own model, and switching tabs does not
+    // refresh the incoming one.
+    for (const auto &tab : mTabs)
     {
-        mModel->RefreshHeaderIcons();
+        if (tab != nullptr && !tab->session.isNull())
+        {
+            tab->session->Model()->RefreshHeaderIcons();
+        }
     }
 
     // Constructor-time `changeEvent` (an initial palette
@@ -7809,6 +7845,24 @@ void MainWindow::RefreshThemedIcons()
         }
         return icon;
     };
+    // The disabled icon that the style derives from a light glyph is
+    // almost as bright as the glyph, so a disabled action would look
+    // enabled in a dark theme.
+    const auto addDisabledPixmaps =
+        [](QIcon &icon, const QString &offPath, const QString &onPath, const QWidget *anchor) {
+            const icon_loader::IconRenderParams params = icon_loader::ResolveAnchorIconParams(anchor);
+            const QColor tint = anchor->palette().color(QPalette::Disabled, QPalette::WindowText);
+            const auto add = [&](const QString &path, QIcon::State state) {
+                const QPixmap pixmap =
+                    icon_loader::MakeThemedPixmap(path, tint, params.sizePx, params.devicePixelRatio);
+                if (!pixmap.isNull())
+                {
+                    icon.addPixmap(pixmap, QIcon::Disabled, state);
+                }
+            };
+            add(offPath, QIcon::Off);
+            add(onPath.isEmpty() ? offPath : onPath, QIcon::On);
+        };
 
     for (const ThemedActionEntry &entry : std::as_const(mThemedActions))
     {
@@ -7831,8 +7885,38 @@ void MainWindow::RefreshThemedIcons()
         // whose anchor widget has been torn down still re-tints
         // (with the window's palette / DPR) instead of silently
         // going stale.
-        const QWidget *anchor = entry.anchor.data();
-        action->setIcon(buildIcon(path, onPath, anchor != nullptr ? anchor : this));
+        const QWidget *anchor = entry.anchor.data() != nullptr ? entry.anchor.data() : this;
+        QIcon icon = buildIcon(path, onPath, anchor);
+        if (!icon.isNull())
+        {
+            addDisabledPixmaps(icon, path, onPath, anchor);
+        }
+        action->setIcon(icon);
+    }
+
+    RefreshDockButtonIcons();
+}
+
+void MainWindow::RefreshDockButtonIcons()
+{
+    // About the size of the glyphs that the style draws.
+    constexpr int DOCK_BUTTON_ICON_SIZE_PX = 12;
+    // The application palette, as a dock can still have the old one while the theme changes.
+    const QColor tint = QApplication::palette().color(QPalette::Active, QPalette::WindowText);
+    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    for (const QDockWidget *dock : docks)
+    {
+        const auto setButtonIcon = [&](const QString &buttonName, const QString &path) {
+            auto *button = dock->findChild<QAbstractButton *>(buttonName, Qt::FindDirectChildrenOnly);
+            if (button != nullptr)
+            {
+                button->setIcon(
+                    icon_loader::MakeThemedIcon(path, tint, DOCK_BUTTON_ICON_SIZE_PX, dock->devicePixelRatioF())
+                );
+            }
+        };
+        setButtonIcon(QStringLiteral("qt_dockwidget_closebutton"), QStringLiteral(":/icons/x.svg"));
+        setButtonIcon(QStringLiteral("qt_dockwidget_floatbutton"), QStringLiteral(":/icons/copy.svg"));
     }
 }
 
@@ -11483,15 +11567,31 @@ void MainWindow::ApplyTableStyleSheet()
 
     // Skip unchanged writes -- even an empty `setStyleSheet`
     // triggers Qt's full polish cascade.
-    if (bodyRule != mLastBodyStyleSheet)
+    const bool bodyChanged = bodyRule != mLastBodyStyleSheet;
+    const bool headerChanged = headerRule != mLastHeaderStyleSheet;
+    mLastBodyStyleSheet = bodyRule;
+    mLastHeaderStyleSheet = headerRule;
+    if (!bodyChanged && !headerChanged)
     {
-        mTableView->setStyleSheet(bodyRule);
-        mLastBodyStyleSheet = bodyRule;
+        return;
     }
-    if (headerRule != mLastHeaderStyleSheet)
+    // Every tab, not only the selected one: switching tabs does not
+    // restyle the incoming table.
+    for (const auto &tab : mTabs)
     {
-        mTableView->horizontalHeader()->setStyleSheet(headerRule);
-        mLastHeaderStyleSheet = headerRule;
+        LogTableView *table = (tab != nullptr && !tab->view.isNull()) ? tab->view->TableView() : nullptr;
+        if (table == nullptr)
+        {
+            continue;
+        }
+        if (bodyChanged)
+        {
+            table->setStyleSheet(bodyRule);
+        }
+        if (headerChanged)
+        {
+            table->horizontalHeader()->setStyleSheet(headerRule);
+        }
     }
 }
 

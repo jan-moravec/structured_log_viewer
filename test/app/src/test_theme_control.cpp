@@ -2,14 +2,19 @@
 // `QApplication` is alive and the production palette / style code
 // path runs under test.
 
+#include "dark_outline_style.hpp"
 #include "theme_control.hpp"
 
 #include <loglib/support/theme.hpp>
 
 #include <QApplication>
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
+#include <QPainter>
+#include <QPalette>
 #include <QScopedPointer>
 #include <QSettings>
 #include <QSignalSpy>
@@ -19,9 +24,13 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
+#include <QStyleOption>
 #include <QTextStream>
 #include <QtTest/QtTest>
 #include <Qt>
+
+#include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -79,7 +88,7 @@ private slots:
         // tests that pin `app.qtStyle`.
         if (qApp != nullptr && qApp->style() != nullptr)
         {
-            mInitStyleName = qApp->style()->name();
+            mInitStyleName = StyleName(qApp->style());
         }
         ClearActiveSelection();
         RemoveAllUserThemes(ThemeControl::UserThemesDir());
@@ -104,7 +113,7 @@ private slots:
         // Restore the entry-time style so a follow-on test doesn't
         // inherit a `qtStyle: "fusion"` override.
         if (qApp != nullptr && !mInitStyleName.isEmpty() && qApp->style() != nullptr &&
-            qApp->style()->name().compare(mInitStyleName, Qt::CaseInsensitive) != 0)
+            StyleName(qApp->style()).compare(mInitStyleName, Qt::CaseInsensitive) != 0)
         {
             if (QStyle *style = QStyleFactory::create(mInitStyleName); style != nullptr)
             {
@@ -402,12 +411,57 @@ private slots:
             })"));
         mTheme->ReloadAll();
 
-        const QString priorStyle = qApp->style()->name();
+        const QString priorStyle = StyleName(qApp->style());
         mTheme->SetActiveSelection(QStringLiteral("BadStyle"));
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("BadStyle"));
         // Unknown style -> apply path skips `setStyle`.
-        QCOMPARE(qApp->style()->name(), priorStyle);
+        QCOMPARE(StyleName(qApp->style()), priorStyle);
+    }
+
+    /** The outline of an empty checkbox has a contrast of at least 3:1 to its surroundings in every dark theme. */
+    void TestCheckBoxOutlineIsVisibleInDarkThemes()
+    {
+        const auto luminance = [](const QColor &color) {
+            const auto linear = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+            return (0.2126 * linear(color.redF())) + (0.7152 * linear(color.greenF())) +
+                   (0.0722 * linear(color.blueF()));
+        };
+        const auto contrast = [&](const QColor &a, const QColor &b) {
+            const double first = luminance(a);
+            const double second = luminance(b);
+            return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
+        };
+        for (const char *name : {
+                 "Dark",
+                 "GitHub Dark",
+                 "Material Dark",
+                 "Monokai Dark",
+                 "Solarized Dark",
+                 "Nord",
+                 "Dracula",
+                 "Tokyo Night",
+                 "Catppuccin Mocha",
+             })
+        {
+            mTheme->SetActiveSelection(QString::fromLatin1(name));
+            QCOMPARE(QString::fromStdString(mTheme->Active().name), QString::fromLatin1(name));
+
+            constexpr int SIZE = 14;
+            QImage image(SIZE, SIZE, QImage::Format_ARGB32_Premultiplied);
+            const QPalette palette = QApplication::palette();
+            image.fill(palette.color(QPalette::Window));
+            QStyleOptionButton option;
+            option.rect = image.rect();
+            option.palette = palette;
+            option.state = QStyle::State_Enabled | QStyle::State_Off;
+            QPainter painter(&image);
+            qApp->style()->drawPrimitive(QStyle::PE_IndicatorCheckBox, &option, &painter);
+            painter.end();
+
+            const double ratio = contrast(image.pixelColor(0, SIZE / 2), palette.color(QPalette::Window));
+            QVERIFY2(ratio >= 3.0, qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(name)).arg(ratio)));
+        }
     }
 
     /// Regression: a theme that omits `app.fontFamily` must
@@ -416,7 +470,7 @@ private slots:
     void TestRevertToStartupFontWhenThemeOmitsField()
     {
         const QFont startupFont = qApp->font();
-        const QString startupStyleName = qApp->style()->name();
+        const QString startupStyleName = StyleName(qApp->style());
 
         // Bump the point size so the revert is observable even
         // when CI font substitution lands on the startup family.
@@ -448,7 +502,7 @@ private slots:
         QCOMPARE(qApp->font().pointSize(), startupFont.pointSize());
 
         // Sanity-check the style apply path doesn't crash.
-        QVERIFY(!qApp->style()->name().isEmpty());
+        QVERIFY(!StyleName(qApp->style()).isEmpty());
         Q_UNUSED(startupStyleName);
     }
 
