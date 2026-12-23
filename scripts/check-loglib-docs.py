@@ -1,6 +1,6 @@
 """Check loglib comments against the rules in AGENTS.md.
 
-In lib/include, lib/src and the test support folders (TEST_ROOTS) the check fails on:
+In lib/include, lib/src and the test folders (TEST_ROOTS) the check fails on:
 
 - a header under lib/include or TEST_ROOTS that does not start with a /** */ file comment
   with an @brief, placed above #pragma once. Source files need no file comment;
@@ -27,11 +27,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HEADER_ROOT = ROOT / "lib" / "include"
 SOURCE_ROOT = ROOT / "lib" / "src"
-# Test code that is shared between test files. The unit test files themselves are not checked.
+# Test code. The unit tests and the code that they share with the benchmarks and the fuzz targets.
 TEST_ROOTS = [
     ROOT / "test" / "common",
     ROOT / "test" / "lib" / "support",
     ROOT / "test" / "lib" / "bench",
+    ROOT / "test" / "lib" / "unit",
     ROOT / "test" / "fuzz",
 ]
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)

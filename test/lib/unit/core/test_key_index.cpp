@@ -126,8 +126,7 @@ TEST_CASE("KeyIndex GetOrInsert is safe under concurrent contention with overlap
     constexpr int KEY_COUNT = 100;
     constexpr int THREAD_COUNT = 8;
 
-    // Pre-build the key strings so the concurrent loop does only inserts (no string formatting
-    // contention via the global allocator).
+    // The strings are built first, so the threads do not also contend on the allocator.
     std::vector<std::string> keys;
     keys.reserve(KEY_COUNT);
     for (int i = 0; i < KEY_COUNT; ++i)
@@ -137,14 +136,11 @@ TEST_CASE("KeyIndex GetOrInsert is safe under concurrent contention with overlap
 
     KeyIndex index;
 
-    // Each iteration inserts every key, so every worker race-inserts overlapping ids. The
-    // postcondition is that exactly KEY_COUNT distinct ids exist and every key maps to exactly
-    // one of them.
+    // Every thread inserts every key, so the threads race on the same ids.
     oneapi::tbb::parallel_for(0, THREAD_COUNT, [&](int /*thread*/) {
         for (const auto &k : keys)
         {
-            // Throwaway return — we only care that all calls converge on the same
-            // canonical id afterwards.
+            // Only the ids that the index ends up with matter.
             (void)index.GetOrInsert(k);
         }
     });
@@ -190,11 +186,8 @@ TEST_CASE("KeyIndex move construction preserves the dictionary", "[key_index]")
     CHECK(moved.KeyOf(b) == "beta");
 }
 
-// Heterogeneous-lookup race stress test. Eight workers race
-// `GetOrInsert`/`Find` against a small (200-key) overlapping pool.
-// Postcondition: exactly 200 distinct ids, every Find matches its
-// GetOrInsert, KeyOf round-trips correctly, and ids are dense in [0, 200).
-TEST_CASE("KeyIndex heterogeneous fast path is safe under concurrent insert+find storm", "[key_index][stress]")
+/** Threads that insert and look up the same few keys must agree on one dense id for each. */
+TEST_CASE("KeyIndex heterogeneous fast path is safe under concurrent insert+find storm", "[key_index]")
 {
     constexpr int KEY_COUNT = 200;
     constexpr int THREAD_COUNT = 8;
@@ -216,9 +209,7 @@ TEST_CASE("KeyIndex heterogeneous fast path is safe under concurrent insert+find
         for (int i = 0; i < ITERATIONS_PER_THREAD; ++i)
         {
             const std::string &k = keys[static_cast<size_t>(pickKey(rng))];
-            // Mix of GetOrInsert + Find so both code paths race against
-            // each other on the same shard. Throwaway results — the
-            // postcondition is checked once after the parallel_for.
+            // Both calls race on the same shard. The result is checked after the loop.
             (void)index.GetOrInsert(k);
             (void)index.Find(k);
         }
@@ -243,11 +234,8 @@ TEST_CASE("KeyIndex heterogeneous fast path is safe under concurrent insert+find
     CHECK(index.Size() == static_cast<size_t>(KEY_COUNT));
 }
 
-// Regression: `KeyOf` previously read the `reverse` deque without a lock
-// while `GetOrInsert` was emplace-ing into it. One writer grows the deque
-// while four readers spin on `KeyOf` and round-trip each result through
-// `Find`. Surfaces deterministically under TSan / Windows debug iterators.
-TEST_CASE("KeyIndex KeyOf is safe to call while GetOrInsert grows the dictionary", "[key_index][stress]")
+/** One thread grows the index while others read keys back by id, which TSan reports if KeyOf reads without a lock. */
+TEST_CASE("KeyIndex KeyOf is safe to call while GetOrInsert grows the dictionary", "[key_index]")
 {
     constexpr int KEY_COUNT = 4'096;
     constexpr int READER_THREADS = 4;
@@ -264,9 +252,7 @@ TEST_CASE("KeyIndex KeyOf is safe to call while GetOrInsert grows the dictionary
     std::atomic<KeyId> highWater{0};
     std::atomic<bool> writerDone{false};
 
-    // Catch2's REQUIRE/CHECK macros are not thread-safe (they touch
-    // process-global state in RunContext), so reader threads only record
-    // mismatches into atomics and the actual assertions happen post-join.
+    // Catch2 assertions are not thread safe, so the readers count mismatches and the case checks the counts afterwards.
     std::atomic<uint64_t> mismatchCount{0};
     std::atomic<KeyId> firstMismatchId{INVALID_KEY_ID};
     std::atomic<KeyId> firstMismatchFound{INVALID_KEY_ID};
@@ -334,21 +320,14 @@ TEST_CASE("KeyIndex KeyOf is safe to call while GetOrInsert grows the dictionary
     }
 }
 
-// Heterogeneous-lookup unit test. Exercises the no-alloc fast path: a
-// `string_view` query (built from a stack `char` buffer) must succeed
-// without the caller materialising a `std::string`. Lookups by `string_view`, by C string and by `std::string` all find
-// the same key.
-TEST_CASE(
-    "KeyIndex heterogeneous lookup never requires the caller to materialise a std::string", "[key_index][heterogeneous]"
-)
+/** Lookups by a string view, a C string and a string find the same key. */
+TEST_CASE("KeyIndex heterogeneous lookup never requires the caller to materialise a std::string", "[key_index]")
 {
     KeyIndex index;
     const KeyId alphaId = index.GetOrInsert("alpha");
     const KeyId betaId = index.GetOrInsert("beta");
 
-    // Build the query as a string_view over a stack-allocated char buffer so
-    // there is no chance of an implicit std::string ever being constructed
-    // along the call path.
+    // The view is over a char buffer, so no string exists on the way to the lookup.
     constexpr char ALPHA_BUF[] = "alpha";
     constexpr char BETA_BUF[] = "beta";
     constexpr char ABSENT_BUF[] = "missing";
@@ -360,8 +339,7 @@ TEST_CASE(
     CHECK(index.Find(betaView) == betaId);
     CHECK(index.Find(absentView) == INVALID_KEY_ID);
 
-    // Repeat-`GetOrInsert` for an existing key must take the fast path
-    // (heterogeneous `find` on the per-shard map) and not allocate a new id.
+    // A second insert of a key gives the same id.
     CHECK(index.GetOrInsert(alphaView) == alphaId);
     CHECK(index.GetOrInsert(betaView) == betaId);
     CHECK(index.Size() == 2);

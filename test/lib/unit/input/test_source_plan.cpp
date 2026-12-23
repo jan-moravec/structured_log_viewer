@@ -11,10 +11,7 @@
 #include <string>
 #include <vector>
 
-using loglib::FilePlanOptions;
-using loglib::MakePathKey;
-using loglib::PlanFiles;
-using loglib::PlannedFile;
+using namespace loglib;
 using test_common::TempDir;
 
 namespace
@@ -206,4 +203,27 @@ TEST_CASE("PlanFiles skipPathKeys drops already loaded paths", "[source_plan]")
     CHECK(Basename(plan.front().path) == "app.log.1");
     CHECK(plan.front().autoAdded);
     CHECK(Basename(plan.front().familyPrimary) == "app.log");
+}
+
+TEST_CASE("PlanFiles leaves out the files to skip, alone or in a series", "[source_plan]")
+{
+    const TempDir dir("source_plan_skip");
+    (void)dir.Write("app.log", "primary");
+    (void)dir.Write("app.log.1", "rotated");
+    (void)dir.Write("other.log", "other");
+    const std::filesystem::path other = dir.Path() / "other.log";
+    const std::string loaded[] = {MakePathKey(dir.Path() / "app.log.1"), MakePathKey(other)};
+    const std::filesystem::path input[] = {dir.Path() / "app.log", other};
+    FilePlanOptions options;
+    options.skipPathKeys = loaded;
+
+    CHECK(Basenames(PlanFiles(input, options)) == std::vector<std::string>{"app.log"});
+
+    options.rotationHistory = false;
+    CHECK(Basenames(PlanFiles(input, options)) == std::vector<std::string>{"app.log"});
+}
+
+TEST_CASE("PlanFiles with no paths plans nothing", "[source_plan]")
+{
+    CHECK(PlanFiles({}, {}).empty());
 }

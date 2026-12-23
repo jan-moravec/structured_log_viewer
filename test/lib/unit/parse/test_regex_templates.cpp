@@ -34,9 +34,7 @@ using namespace loglib_test;
 namespace
 {
 
-/// Slugify @p name into something safe to use as a file basename:
-/// the built-in template names contain `/` and other punctuation
-/// that would be interpreted as path separators in a file name.
+/** A file name for a template, whose name may hold a slash and other punctuation. */
 std::string SlugifyName(std::string_view name)
 {
     std::string slug{name};
@@ -46,10 +44,7 @@ std::string SlugifyName(std::string_view name)
     return slug;
 }
 
-/// Drive @p pattern through the regex format over a synthetic file
-/// of @p lines. Wraps the static pipeline plus the
-/// `ParseFile`-style sink so we can assert on row /
-/// error counts directly. Returns the `ParseResult`.
+/** Parses a file of the lines with the pattern. */
 ParseResult ParseLinesWith(std::string_view pattern, std::span<const std::string> lines, std::string_view filePath)
 {
     std::string content;
@@ -58,11 +53,11 @@ ParseResult ParseLinesWith(std::string_view pattern, std::span<const std::string
         content.append(line);
         content.push_back('\n');
     }
-    const loglib::FormatSpec format = RegexSpec({.pattern = std::string(pattern)});
+    const FormatSpec format = RegexSpec({.pattern = std::string(pattern)});
     return ParseSource(format, MemorySource(std::move(content), filePath));
 }
 
-/// The template that detection picks for the head of @p file, or nullopt.
+/** The template that detection picks for the head of the file, or nullopt. */
 std::optional<RegexTemplate> DetectTemplate(
     const std::filesystem::path &file, const RegexTemplateCatalog &catalog = RegexTemplateCatalog::Builtin()
 )
@@ -71,7 +66,7 @@ std::optional<RegexTemplate> DetectTemplate(
     return found != nullptr ? std::optional<RegexTemplate>(*found) : std::nullopt;
 }
 
-/// The template that detection picks for @p sample, or nullopt.
+/** The template that detection picks for the sample, or nullopt. */
 std::optional<RegexTemplate> DetectTemplateIn(
     std::string_view sample, const RegexTemplateCatalog &catalog = RegexTemplateCatalog::Builtin()
 )
@@ -80,7 +75,7 @@ std::optional<RegexTemplate> DetectTemplateIn(
     return found != nullptr ? std::optional<RegexTemplate>(*found) : std::nullopt;
 }
 
-/// A catalog with @p extras after the built-in templates.
+/** A catalog with the extras after the built-in templates. */
 RegexTemplateCatalog CatalogWith(std::vector<RegexTemplate> extras)
 {
     return RegexTemplateCatalog::Builtin().WithExtras(std::move(extras));
@@ -90,11 +85,7 @@ RegexTemplateCatalog CatalogWith(std::vector<RegexTemplate> extras)
 
 TEST_CASE("Built-in regex templates compile and parse their sample lines", "[regex_templates]")
 {
-    // For every built-in entry: compile the pattern and assert
-    // that every sample line emits exactly one row (no errors).
-    // Doubles as a syntax check (PCRE2 wouldn't compile a
-    // malformed pattern) and a behavioural check (named groups
-    // wired as the template documents).
+    // Every sample line of every built-in template has to give one row, which also shows that the patterns compile.
     const auto builtins = RegexTemplateCatalog::Builtin().Builtins();
     REQUIRE_FALSE(builtins.empty());
 
@@ -103,10 +94,7 @@ TEST_CASE("Built-in regex templates compile and parse their sample lines", "[reg
         INFO("template: " << t.name);
         REQUIRE_FALSE(t.sampleLines.empty());
 
-        // ParseFile needs at least two non-blank lines or the
-        // regex auto-detect probe declines. Drive the
-        // pinned-pattern the regex format directly so single-sample
-        // templates still parse.
+        // Detection needs two lines, so the pattern is given directly and a template with one sample parses too.
         const ParseResult result = ParseLinesWith(
             t.regex.pattern,
             std::span<const std::string>(t.sampleLines),
@@ -119,9 +107,7 @@ TEST_CASE("Built-in regex templates compile and parse their sample lines", "[reg
 
 TEST_CASE("Detect identifies syslog samples", "[regex_templates]")
 {
-    // Cross-template check: syslog samples aren't misidentified
-    // as one of the other formats. The probe scans templates in
-    // registry order and the first hit wins.
+    // The syslog samples must not be claimed by another template. The first template in the order of the probe wins.
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write(
         "regex_templates_detect.log",
@@ -150,23 +136,18 @@ TEST_CASE("Detect identifies Apache CLF samples", "[regex_templates]")
 
 TEST_CASE("Detect identifies every built-in template's sample lines", "[regex_templates]")
 {
-    // Exercise full registry detection for every built-in sample.
-    // `KNOWN_SHADOWS` records cases where a higher-precedence
-    // template (lower numeric priority) intentionally wins.
+    // Detection over every built-in sample. KNOWN_SHADOWS lists the cases where a template that is tried earlier takes
+    // the sample on purpose.
     struct Shadow
     {
         std::string_view sampleTemplate;
         std::string_view expectedName;
     };
     constexpr std::array<Shadow, 2> KNOWN_SHADOWS{{
-        // Java sample lines 2 and 4 use the ISO-8601 `T` / offset
-        // shape that Zap's pattern (priority 10) accepts; Java lives
-        // at priority 20 so Zap wins the probe.
+        // Two Java sample lines write the time as Zap does, and Zap is tried first.
         {.sampleTemplate = "Java / log4j / SLF4J Logback", .expectedName = "Uber Zap (console)"},
-        // spdlog's `[timestamp] [logger] [level] message` shape
-        // fits Apache error's generic `[X] [Y] message` grammar
-        // (priority 15) with `[logger]` captured as `level`; spdlog
-        // itself is priority 20, so Apache error wins.
+        // A spdlog line fits the general form of the Apache error log, with the logger taken for the level, and that
+        // template is tried first.
         {.sampleTemplate = "spdlog", .expectedName = "Apache error log"},
     }};
 
@@ -189,10 +170,8 @@ TEST_CASE("Detect identifies every built-in template's sample lines", "[regex_te
         REQUIRE(detected.has_value());
 
         std::string_view expectedName = t.name;
-        // std::array iterator type is implementation-defined -- libstdc++
-        // exposes raw pointers, MSVC uses class iterators. Keeping plain
-        // `auto` compiles portably; suppress the qualified-auto suggestion
-        // that only makes sense on libstdc++.
+        // The iterator of std::array is a pointer in one standard library and a class in another, so plain auto is what
+        // compiles on both.
         const auto shadow = // NOLINT(readability-qualified-auto)
             std::ranges::find_if(KNOWN_SHADOWS, [&](const Shadow &s) {
                 return s.sampleTemplate == std::string_view(t.name);
@@ -220,9 +199,7 @@ TEST_CASE("Detect identifies every built-in template's sample lines", "[regex_te
 
 TEST_CASE("FindByPattern round-trips every built-in entry", "[regex_templates]")
 {
-    // GUI / config persistence uses this lookup to recover the
-    // display name from a saved pattern. Regression guard against
-    // a future refactor that changes string identity.
+    // The application finds the name of a template again from a saved pattern.
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
     {
         INFO("template: " << t.name);
@@ -237,15 +214,8 @@ TEST_CASE("FindByPattern round-trips every built-in entry", "[regex_templates]")
 
 TEST_CASE("Built-in regex templates are returned in priority-then-document order", "[regex_templates]")
 {
-    // The probe loop scans templates in `priority` ascending, so
-    // the curated order is load-bearing. Assert the relative
-    // order of the Apache-family templates plus the generic
-    // fallback to lock the documented "Combined before Common
-    // before Apache error before Generic" invariant.
-    //
-    // Purely structural — behavioural coverage of "the right
-    // template wins for an ambiguous file" lives in the existing
-    // detect cases.
+    // Templates are tried in the order of their priority, so the order of the Apache templates and of the general one
+    // is fixed: Combined, Common, Apache error and then Generic.
     const auto builtins = RegexTemplateCatalog::Builtin().Builtins();
     auto indexOf = [&](std::string_view name) -> size_t {
         for (size_t i = 0; i < builtins.size(); ++i)
@@ -276,10 +246,7 @@ TEST_CASE("Built-in regex templates are returned in priority-then-document order
     CHECK(common <= apacheError);
     CHECK(apacheError < generic);
 
-    // Built-in priorities must be set — user templates default
-    // to `USER_TEMPLATE_DEFAULT_PRIORITY`, so a built-in at that
-    // value would mean someone forgot to curate. All built-ins
-    // should be strictly below the user-template default bucket.
+    // A built-in template needs a priority below that of user templates, which is the default.
     for (const RegexTemplate &t : builtins)
     {
         INFO("template: " << t.name);
@@ -287,14 +254,10 @@ TEST_CASE("Built-in regex templates are returned in priority-then-document order
     }
 }
 
-TEST_CASE("autoDetect=false templates are excluded from the probe", "[regex_templates]")
+TEST_CASE("Templates without auto-detection are left out of the probe", "[regex_templates]")
 {
-    // Register a high-priority (priority=1, would beat every
-    // built-in) user template with `autoDetect=false` and a
-    // catch-all pattern. The probe must still pick the matching
-    // built-in rather than the higher-priority extra. Reset
-    // extras on the way out so other test cases don't inherit
-    // the registration.
+    // A user template that matches everything and would be tried first, but has auto-detection off. The built-in
+    // template must still be picked.
     const RegexTemplate hiddenCatchAll{
         .name = "Hidden catch-all",
         .regex = {.pattern = R"(^(?<line>.*)$)"},
@@ -318,10 +281,7 @@ TEST_CASE("autoDetect=false templates are excluded from the probe", "[regex_temp
 
 TEST_CASE("User-registered templates with autoDetect=true participate in the probe", "[regex_templates]")
 {
-    // Symmetric of the autoDetect=false case: an extra with
-    // `autoDetect=true` and a high priority beats a built-in that
-    // would otherwise win. The pattern is contrived so it can't
-    // mismatch syslog samples used elsewhere.
+    // With auto-detection on, the same priority does beat the built-in template.
     const RegexTemplate userTemplate{
         .name = "User priority test",
         .regex = {.pattern = R"(^FOO\s+(?<id>\d+)\s+(?<msg>.*)$)"},
@@ -345,11 +305,8 @@ TEST_CASE("User-registered templates with autoDetect=true participate in the pro
 
 TEST_CASE("FindByPattern round-trips built-in and user templates", "[regex_templates]")
 {
-    // Persistence layer dependency: saved sessions store the raw
-    // pattern; `FindByPattern` is what the UI calls to
-    // re-derive the display name on load. Sweep the built-in
-    // catalog AND a stub user slice so a regression missing
-    // either tier fails here loudly.
+    // A saved session holds the pattern, and the name is found again from it, among the built-in templates and the user
+    // ones.
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
     {
         INFO("built-in template: " << t.name);
@@ -388,12 +345,7 @@ TEST_CASE("FindByPattern round-trips built-in and user templates", "[regex_templ
 
 TEST_CASE("Every shipped JSON declares a description", "[regex_templates]")
 {
-    // Cheap structural assertion: a built-in without a
-    // description would slip past the source-of-truth
-    // requirement that every shipped template cites where its
-    // pattern came from (lnav, logstash-patterns-core, vendor
-    // docs, ...). Text is free-form; only check that something
-    // is there.
+    // Every built-in template says where its pattern comes from.
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
     {
         INFO("template: " << t.name);
@@ -403,15 +355,8 @@ TEST_CASE("Every shipped JSON declares a description", "[regex_templates]")
 
 TEST_CASE("Built-ins probe before user templates regardless of priority", "[regex_templates]")
 {
-    // Regression guard for `CompiledProbeSnapshot`'s ordering
-    // invariant. `Syslog (RFC3164)` ships with priority=10; a
-    // user template with priority=1 (which would outrank every
-    // built-in on a priority-only sort) must still lose the
-    // probe race for a syslog-shaped file, because the compile
-    // cache preserves the two-tier "built-ins first" ordering.
-    //
-    // The user template's `^.*$` matches every non-blank line,
-    // so it would definitely win if the probe ordering broke.
+    // The built-in templates are tried before the user ones, whatever their priorities. The user template matches every
+    // line and would win if only the priority counted.
     const RegexTemplate userCatchAll{
         .name = "User catch-all with low priority",
         .regex = {.pattern = R"(^.*$)"},
@@ -435,14 +380,8 @@ TEST_CASE("Built-ins probe before user templates regardless of priority", "[rege
 
 TEST_CASE("Unanchored user templates cannot substring-match the probe", "[regex_templates]")
 {
-    // Regression guard for `MatchesFullyForProbe` passing
-    // `PCRE2_ANCHORED | PCRE2_ENDANCHORED`. Without those flags
-    // a user template like `USER (?<id>\d+)` (no `^...$`) would
-    // partial-match any line mentioning `USER 42`, silently
-    // claiming files it wasn't meant for and producing junk
-    // afterwards. With the anchor flags in place, a substring-
-    // only match must fail auto-detect and let the properly
-    // anchored syslog template win.
+    // A pattern has to match the whole line. Without that, a user pattern without ^ and $ would claim any file that
+    // mentions its words.
     const RegexTemplate userUnanchored{
         .name = "User unanchored substring",
         .regex = {.pattern = R"(USER\s+(?<id>\d+))"},
@@ -453,9 +392,7 @@ TEST_CASE("Unanchored user templates cannot substring-match the probe", "[regex_
     };
     const RegexTemplateCatalog catalog = CatalogWith({userUnanchored});
 
-    // Fixture lines mention "USER 42" mid-line so an unanchored
-    // probe would match. The anchored probe must refuse and let
-    // syslog claim the file.
+    // The lines mention USER 42 in the middle, so only a pattern that may match a part of a line would claim them.
     const test_common::TempDir fileDir("file");
     const std::filesystem::path filePath = fileDir.Write(
         "regex_templates_unanchored_user.log",
@@ -469,22 +406,8 @@ TEST_CASE("Unanchored user templates cannot substring-match the probe", "[regex_
 
 TEST_CASE("Java template captures logger separately from message for colon-fused lines", "[regex_templates]")
 {
-    // Regression guard for the `\s*[-:]\s+` separator in the Java
-    // template. Logback's default layout uses `logger - message`;
-    // log4j and some vendor overrides use the fused-colon shape
-    // `logger: message` (no space between the logger name and the
-    // colon). The earlier `\s+[-:]?\s+` shape required whitespace
-    // on both sides of the separator, so the entire optional
-    // logger group failed on colon-fused lines and the message
-    // column swallowed the logger name — silent data loss the
-    // "Built-in regex templates compile and parse their sample
-    // lines" sweep didn't catch because it only asserted a row
-    // gets emitted.
-    // Look the pattern up out-of-band via the template name
-    // rather than hardcoding the pattern string here; if someone
-    // renames or reshapes the template we want the test to fail
-    // loudly with the assertion below, not silently via a stale
-    // pattern literal.
+    // The Java template has to take both "logger - message" and "logger: message", or the logger ends up in the message
+    // while a row is still given. The pattern is looked up by name, so that a renamed template fails here.
     std::string javaPattern;
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
     {
@@ -495,7 +418,7 @@ TEST_CASE("Java template captures logger separately from message for colon-fused
         }
     }
     REQUIRE_FALSE(javaPattern.empty());
-    const loglib::FormatSpec format = RegexSpec({.pattern = javaPattern});
+    const FormatSpec format = RegexSpec({.pattern = javaPattern});
 
     const std::string fileText =
         "2024-04-28 04:02:05.789 ERROR [pool-1-thread-3] com.example.Worker$Inner: Task failed after 3 retries\n"
@@ -505,33 +428,29 @@ TEST_CASE("Java template captures logger separately from message for colon-fused
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
-    // Row 0: colon-fused. `logger` must be the class name, and
-    // `message` must be the payload only (no logger prefix folded
-    // in).
-    const auto row0logger = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "logger");
-    const auto row0message = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "message");
+    // The first row has the colon against the logger. The logger is the class name and the message holds the text only.
+    const auto row0logger = ValueByName(result.data.Lines()[0], result.data.Keys(), "logger");
+    const auto row0message = ValueByName(result.data.Lines()[0], result.data.Keys(), "message");
     REQUIRE(std::holds_alternative<std::string_view>(row0logger));
     CHECK(std::get<std::string_view>(row0logger) == std::string_view{"com.example.Worker$Inner"});
     REQUIRE(std::holds_alternative<std::string_view>(row0message));
     CHECK(std::get<std::string_view>(row0message) == std::string_view{"Task failed after 3 retries"});
 
-    // Row 1: dash-with-spaces, the Logback-default shape. Same
-    // expectations — regression guard both shapes symmetrically.
-    const auto row1logger = loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "logger");
-    const auto row1message = loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "message");
+    // The second row has the dash between spaces.
+    const auto row1logger = ValueByName(result.data.Lines()[1], result.data.Keys(), "logger");
+    const auto row1message = ValueByName(result.data.Lines()[1], result.data.Keys(), "message");
     REQUIRE(std::holds_alternative<std::string_view>(row1logger));
     CHECK(std::get<std::string_view>(row1logger) == std::string_view{"com.example.App"});
     REQUIRE(std::holds_alternative<std::string_view>(row1message));
     CHECK(std::get<std::string_view>(row1message) == std::string_view{"Application starting"});
 }
 
-TEST_CASE("Apache error log splits module:level into module and level", "[regex_templates][regex_parser]")
+TEST_CASE("Apache error log splits module:level into module and level", "[regex_templates]")
 {
-    // Apache 2.4 writes `[module:level]`; a bare level would otherwise
-    // keep the column from resolving to canonical log levels.
+    // Apache 2.4 writes the module and the level in one tag, and the level column can only resolve a bare level.
     const RegexTemplate *tmpl = FindTemplateByName("Apache error log");
     REQUIRE(tmpl != nullptr);
-    const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
+    const FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
     const std::string fileText =
         "[Sun Mar 01 00:00:00.017 2026] [authz_core:error] [pid 29982] [client 198.51.100.9:43994] AH01630: denied\n"
@@ -541,9 +460,9 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     REQUIRE(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
-    const auto row0module = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "module");
-    const auto row0level = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "level");
-    const auto row0client = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "client");
+    const auto row0module = ValueByName(result.data.Lines()[0], result.data.Keys(), "module");
+    const auto row0level = ValueByName(result.data.Lines()[0], result.data.Keys(), "level");
+    const auto row0client = ValueByName(result.data.Lines()[0], result.data.Keys(), "client");
     REQUIRE(std::holds_alternative<std::string_view>(row0module));
     CHECK(std::get<std::string_view>(row0module) == std::string_view{"authz_core"});
     REQUIRE(std::holds_alternative<std::string_view>(row0level));
@@ -551,24 +470,23 @@ TEST_CASE("Apache error log splits module:level into module and level", "[regex_
     REQUIRE(std::holds_alternative<std::string_view>(row0client));
     CHECK(std::get<std::string_view>(row0client) == std::string_view{"198.51.100.9:43994"});
 
-    // Legacy form: no module, the whole tag is the level.
-    const auto row1module = loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "module");
-    const auto row1level = loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "level");
+    // The older form has no module, so the whole tag is the level.
+    const auto row1module = ValueByName(result.data.Lines()[1], result.data.Keys(), "module");
+    const auto row1level = ValueByName(result.data.Lines()[1], result.data.Keys(), "level");
     CHECK_FALSE(std::holds_alternative<std::string_view>(row1module));
     REQUIRE(std::holds_alternative<std::string_view>(row1level));
     CHECK(std::get<std::string_view>(row1level) == std::string_view{"error"});
 }
 
-TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][regex_parser]")
+TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates]")
 {
-    // A `-` byte count means no body; capturing it as text would mark the
-    // otherwise numeric `bytes` column as mixed.
+    // A - means that there is no body. Taken as text it would make the column of byte counts mixed.
     for (const std::string_view name : {"Apache/nginx Combined Log Format", "Apache/nginx Common Log Format"})
     {
         CAPTURE(name);
         const RegexTemplate *tmpl = FindTemplateByName(name);
         REQUIRE(tmpl != nullptr);
-        const loglib::FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
+        const FormatSpec format = RegexSpec(tmpl->regex, tmpl->continuation);
 
         const std::string tail = name.contains("Combined") ? R"( "-" "curl/8.5.0")" : "";
         std::string content = R"(10.0.0.1 - - [11/Feb/2013:06:43:36 +0000] "GET /a HTTP/1.1" 200 5778)";
@@ -581,15 +499,9 @@ TEST_CASE("Apache access logs leave a '-' byte count empty", "[regex_templates][
         REQUIRE(result.errors.empty());
         REQUIRE(result.data.Lines().size() == 2);
         CHECK_FALSE(
-            std::holds_alternative<std::monostate>(
-                loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), "bytes")
-            )
+            std::holds_alternative<std::monostate>(ValueByName(result.data.Lines()[0], result.data.Keys(), "bytes"))
         );
-        CHECK(
-            std::holds_alternative<std::monostate>(
-                loglib_test::ValueByName(result.data.Lines()[1], result.data.Keys(), "bytes")
-            )
-        );
+        CHECK(std::holds_alternative<std::monostate>(ValueByName(result.data.Lines()[1], result.data.Keys(), "bytes")));
     }
 }
 
@@ -641,18 +553,18 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
 
     const std::string fileText = content;
 
-    const loglib::FormatSpec format = RegexSpec(t.regex, t.continuation);
+    const FormatSpec format = RegexSpec(t.regex, t.continuation);
     const ParseResult result = ParseSource(format, MemorySource(fileText));
 
     for (const auto &e : result.errors)
     {
-        UNSCOPED_INFO("parse error: " << loglib::FormatParseError(e));
+        UNSCOPED_INFO("parse error: " << FormatParseError(e));
     }
     CHECK(result.errors.empty());
     REQUIRE(result.data.Lines().size() == 2);
 
     // Keep LogValue alive while its string_view is used.
-    const LogValue joined = loglib_test::ValueByName(result.data.Lines()[0], result.data.Keys(), tc.lastField);
+    const LogValue joined = ValueByName(result.data.Lines()[0], result.data.Keys(), tc.lastField);
     const auto joinedView = AsStringView(joined);
     REQUIRE(joinedView.has_value());
     for (const std::string_view needle : tc.expectedContainsInLastField)
@@ -665,7 +577,7 @@ void ExpectMultilineTemplateFolds(const MultilineCase &tc)
 
 } // namespace
 
-TEST_CASE("Shipped indented-continuation templates fold indented follow-up lines", "[regex_templates][multiline]")
+TEST_CASE("Shipped indented-continuation templates fold indented follow-up lines", "[regex_templates]")
 {
     const MultilineCase cases[] = {
         MultilineCase{
@@ -758,7 +670,7 @@ TEST_CASE("Shipped indented-continuation templates fold indented follow-up lines
     }
 }
 
-TEST_CASE("Shipped until-next-header templates fold mixed-indent continuation lines", "[regex_templates][multiline]")
+TEST_CASE("Shipped until-next-header templates fold mixed-indent continuation lines", "[regex_templates]")
 {
     const MultilineCase cases[] = {
         MultilineCase{
@@ -832,9 +744,7 @@ TEST_CASE("Shipped until-next-header templates fold mixed-indent continuation li
     }
 }
 
-TEST_CASE(
-    "Every shipped template's continuation contract stays in sync with its pattern", "[regex_templates][multiline]"
-)
+TEST_CASE("Every shipped template's continuation contract stays in sync with its pattern", "[regex_templates]")
 {
     for (const RegexTemplate &t : RegexTemplateCatalog::Builtin().Builtins())
     {
@@ -850,7 +760,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("Every built-in template passes the regex checks", "[regex_templates][header_anchor]")
+TEST_CASE("Every built-in template passes the regex checks", "[regex_templates]")
 {
     // Reading a template runs both checks, so this covers each shipped file, including one the catalog would leave out.
     for (const auto &entry : loglib::internal::EmbeddedBuiltinRegexTemplates())

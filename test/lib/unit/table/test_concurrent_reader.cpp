@@ -91,8 +91,7 @@ private:
 } // namespace
 
 TEST_CASE(
-    "A reader thread appends batches and reads cells while an enumeration column is demoted",
-    "[concurrent_reader][threads]"
+    "A reader thread appends batches and reads cells while an enumeration column is demoted", "[concurrent_reader]"
 )
 {
     constexpr int STABLE_ROWS = 600;

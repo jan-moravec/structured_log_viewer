@@ -1,6 +1,7 @@
 #include <loglib_test/log_line_debug.hpp>
 #include <loglib_test/log_value_helpers.hpp>
 #include <loglib_test/sources.hpp>
+#include <loglib_test/tables.hpp>
 #include <test_common/temp_dir.hpp>
 
 #include <loglib/core/compact_log_value.hpp>
@@ -21,7 +22,7 @@ using namespace loglib_test;
 
 TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]")
 {
-    const loglib_test::Fields map{
+    const Fields map{
         {"key1", std::string("value1")},
         {"key2", static_cast<uint64_t>(42)},
         {"key3", static_cast<int64_t>(-12)},
@@ -36,17 +37,17 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     auto source = IndexedFileSource(testLogFilePath);
 
     KeyIndex keys;
-    const LogLine line = loglib_test::MakeLine(map, keys, *source, 1);
+    const LogLine line = MakeLine(map, keys, *source, 1);
 
-    REQUIRE(loglib_test::ToMap(line, keys).size() == map.size());
-    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "key1")) == "value1");
-    CHECK(std::get<uint64_t>(loglib_test::ValueByName(line, keys, "key2")) == 42);
-    CHECK(std::get<int64_t>(loglib_test::ValueByName(line, keys, "key3")) == -12);
-    CHECK(std::get<double>(loglib_test::ValueByName(line, keys, "key4")) == Catch::Approx(3.14));
-    CHECK(std::get<bool>(loglib_test::ValueByName(line, keys, "key5")) == true);
-    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "key6")));
+    REQUIRE(ToMap(line, keys).size() == map.size());
+    CHECK(std::get<std::string>(ValueByName(line, keys, "key1")) == "value1");
+    CHECK(std::get<uint64_t>(ValueByName(line, keys, "key2")) == 42);
+    CHECK(std::get<int64_t>(ValueByName(line, keys, "key3")) == -12);
+    CHECK(std::get<double>(ValueByName(line, keys, "key4")) == Catch::Approx(3.14));
+    CHECK(std::get<bool>(ValueByName(line, keys, "key5")) == true);
+    CHECK(std::holds_alternative<std::monostate>(ValueByName(line, keys, "key6")));
     CHECK(
-        std::get<TimeStamp>(loglib_test::ValueByName(line, keys, "key7")) ==
+        std::get<TimeStamp>(ValueByName(line, keys, "key7")) ==
         TimeStamp{std::chrono::microseconds{1'714'298'402'123'456}}
     );
 
@@ -56,7 +57,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     CHECK(line.LineId() == 1);
     CHECK(line.Source()->RawLine(line.LineId()) == "efgh");
 
-    auto resultKeys = loglib_test::KeyNames(line, keys);
+    auto resultKeys = KeyNames(line, keys);
     REQUIRE(resultKeys.size() == map.size());
     CHECK(std::ranges::find(resultKeys, "key1") != resultKeys.end());
     CHECK(std::ranges::find(resultKeys, "key2") != resultKeys.end());
@@ -66,7 +67,7 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
     CHECK(std::ranges::find(resultKeys, "key6") != resultKeys.end());
     CHECK(std::ranges::find(resultKeys, "key7") != resultKeys.end());
 
-    const loglib_test::ValueMap resultMap = loglib_test::ToMap(line, keys);
+    const ValueMap resultMap = ToMap(line, keys);
 
     REQUIRE(resultMap.size() == map.size());
 
@@ -95,53 +96,53 @@ TEST_CASE("Construct LogLine with valid values and file reference", "[log_line]"
 
 TEST_CASE("KeyNames and ToMap are empty for an empty LogLine", "[log_line]")
 {
-    const loglib_test::Fields emptyMap;
+    const Fields emptyMap;
 
     auto source = IndexedMemorySource("");
 
     KeyIndex keys;
-    const LogLine emptyLine = loglib_test::MakeLine(emptyMap, keys, *source, 0);
+    const LogLine emptyLine = MakeLine(emptyMap, keys, *source, 0);
 
-    const auto resultKeys = loglib_test::KeyNames(emptyLine, keys);
+    const auto resultKeys = KeyNames(emptyLine, keys);
     CHECK(resultKeys.empty());
-    CHECK(loglib_test::ToMap(emptyLine, keys).empty());
+    CHECK(ToMap(emptyLine, keys).empty());
 }
 
 TEST_CASE("LogLine returns monostate for empty and non-existent key", "[log_line]")
 {
-    const loglib_test::Fields map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
+    const Fields map{{"key1", std::string("value1")}, {"key2", static_cast<uint64_t>(42)}};
 
     auto source = IndexedMemorySource("");
 
     KeyIndex keys;
-    const LogLine line = loglib_test::MakeLine(map, keys, *source, 0);
+    const LogLine line = MakeLine(map, keys, *source, 0);
 
-    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "")));
-    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "non_existent_key")));
+    CHECK(std::holds_alternative<std::monostate>(ValueByName(line, keys, "")));
+    CHECK(std::holds_alternative<std::monostate>(ValueByName(line, keys, "non_existent_key")));
 
-    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "key1")) == "value1");
-    CHECK(std::get<uint64_t>(loglib_test::ValueByName(line, keys, "key2")) == 42);
+    CHECK(std::get<std::string>(ValueByName(line, keys, "key1")) == "value1");
+    CHECK(std::get<uint64_t>(ValueByName(line, keys, "key2")) == 42);
 }
 
 TEST_CASE("Set and update values", "[log_line]")
 {
-    const loglib_test::Fields map{{"existingKey", std::string("initialValue")}};
+    const Fields map{{"existingKey", std::string("initialValue")}};
 
     auto source = IndexedMemorySource("");
 
     KeyIndex keys;
-    LogLine line = loglib_test::MakeLine(map, keys, *source, 0);
+    LogLine line = MakeLine(map, keys, *source, 0);
 
-    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "existingKey")) == "initialValue");
-    CHECK(loglib_test::ToMap(line, keys).size() == 1);
+    CHECK(std::get<std::string>(ValueByName(line, keys, "existingKey")) == "initialValue");
+    CHECK(ToMap(line, keys).size() == 1);
 
     const std::string updatedValue = "updatedValue";
     line.SetValue(keys.Find("existingKey"), updatedValue);
 
-    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, "existingKey")) == updatedValue);
-    CHECK(loglib_test::ToMap(line, keys).size() == 1);
+    CHECK(std::get<std::string>(ValueByName(line, keys, "existingKey")) == updatedValue);
+    CHECK(ToMap(line, keys).size() == 1);
 
-    auto resultKeys = loglib_test::KeyNames(line, keys);
+    auto resultKeys = KeyNames(line, keys);
     REQUIRE(resultKeys.size() == 1);
     CHECK(resultKeys[0] == "existingKey");
 
@@ -150,17 +151,16 @@ TEST_CASE("Set and update values", "[log_line]")
     const std::string newValue = "newValue";
     line.SetValue(keys.GetOrInsert(newKey), newValue);
 
-    REQUIRE(loglib_test::ToMap(line, keys).size() == 2);
-    CHECK(std::get<std::string>(loglib_test::ValueByName(line, keys, newKey)) == newValue);
+    REQUIRE(ToMap(line, keys).size() == 2);
+    CHECK(std::get<std::string>(ValueByName(line, keys, newKey)) == newValue);
 
-    resultKeys = loglib_test::KeyNames(line, keys);
+    resultKeys = KeyNames(line, keys);
     REQUIRE(resultKeys.size() == 2);
     CHECK(std::ranges::find(resultKeys, newKey) != resultKeys.end());
 }
 
-// AsStringView reads text whether the parser stored a view or an owned string. HoldsString, ToOwnedLogValue and
-// LogValueEquivalent are test helpers built on the same rule.
-TEST_CASE("AsStringView returns bytes for both string alternatives, nullopt for non-strings", "[log_line][helpers]")
+/** AsStringView reads a view and an owned string alike, and the test helpers for values follow the same rule. */
+TEST_CASE("AsStringView returns bytes for both string alternatives, nullopt for non-strings", "[log_line]")
 {
     const std::string owned = "owned-bytes";
     const std::string_view view = "view-bytes";
@@ -182,7 +182,7 @@ TEST_CASE("AsStringView returns bytes for both string alternatives, nullopt for 
     CHECK_FALSE(AsStringView(monoValue).has_value());
 }
 
-TEST_CASE("HoldsString covers both string alternatives", "[log_line][helpers]")
+TEST_CASE("HoldsString covers both string alternatives", "[log_line]")
 {
     CHECK(HoldsString(LogValue{std::string("a")}));
     CHECK(HoldsString(LogValue{std::string_view{"b"}}));
@@ -194,10 +194,9 @@ TEST_CASE("HoldsString covers both string alternatives", "[log_line][helpers]")
     CHECK_FALSE(HoldsString(LogValue{std::monostate{}}));
 }
 
-TEST_CASE("ToOwnedLogValue copies string_view bytes and detaches from source storage", "[log_line][helpers]")
+TEST_CASE("ToOwnedLogValue copies string_view bytes and detaches from source storage", "[log_line]")
 {
-    // Allocate the source bytes on the heap so we can free them and prove
-    // the owned LogValue does not retain a dangling view.
+    // The source bytes are on the heap and are freed, so a view that outlives them shows up under ASan.
     auto source = std::make_unique<std::string>("ephemeral");
     const LogValue viewValue{std::string_view{*source}};
 
@@ -206,8 +205,7 @@ TEST_CASE("ToOwnedLogValue copies string_view bytes and detaches from source sto
 
     source.reset();
 
-    // Reading bytes through the owned value must remain safe after the
-    // backing storage is gone — that is the contract the helper is for.
+    // The owned value does not need the freed source.
     CHECK(std::get<std::string>(owned) == "ephemeral");
 
     // Non-string values pass through unchanged.
@@ -220,7 +218,7 @@ TEST_CASE("ToOwnedLogValue copies string_view bytes and detaches from source sto
     CHECK(std::holds_alternative<std::monostate>(monoCopy));
 }
 
-TEST_CASE("LogValueEquivalent treats string and string_view byte-equal as equivalent", "[log_line][helpers]")
+TEST_CASE("LogValueEquivalent treats string and string_view byte-equal as equivalent", "[log_line]")
 {
     const std::string owned = "hello";
     const std::string_view view = "hello";
@@ -236,33 +234,29 @@ TEST_CASE("LogValueEquivalent treats string and string_view byte-equal as equiva
     CHECK_FALSE(LogValueEquivalent(LogValue{int64_t{1}}, LogValue{int64_t{2}}));
     CHECK(LogValueEquivalent(LogValue{int64_t{42}}, LogValue{int64_t{42}}));
 
-    // Tag-mismatched non-string values must not be equivalent even when the
-    // numeric payloads happen to coincide — the alternative is part of the
-    // contract.
+    // Values of different types are not equivalent, even with the same number.
     CHECK_FALSE(LogValueEquivalent(LogValue{int64_t{1}}, LogValue{uint64_t{1}}));
     CHECK_FALSE(LogValueEquivalent(LogValue{1.0}, LogValue{int64_t{1}}));
 }
 
-TEST_CASE("AsEpochMicroseconds matches the TimeRangeRowPredicate slot acceptance set", "[log_line][helpers][time]")
+TEST_CASE("AsEpochMicroseconds matches the TimeRangeRowPredicate slot acceptance set", "[log_line]")
 {
     using namespace std::chrono;
 
-    // `TimeStamp`: the dominant shape, returned as raw epoch micros.
+    // A timestamp gives its microseconds since the epoch.
     const TimeStamp ts{microseconds{1'700'000'123'456'789LL}};
     const auto fromTimestamp = AsEpochMicroseconds(LogValue{ts});
     REQUIRE(fromTimestamp.has_value());
     CHECK(*fromTimestamp == 1'700'000'123'456'789LL);
 
-    // Promoted-int slots (epoch micros parsed as integers) pass
-    // through; negatives included so pre-1970 timestamps survive.
+    // An integer is taken as microseconds since the epoch. A negative one is before 1970.
     CHECK(AsEpochMicroseconds(LogValue{int64_t{42}}) == int64_t{42});
     CHECK(AsEpochMicroseconds(LogValue{int64_t{-7}}) == int64_t{-7});
     CHECK(AsEpochMicroseconds(LogValue{int64_t{0}}) == int64_t{0});
     CHECK(AsEpochMicroseconds(LogValue{std::numeric_limits<int64_t>::max()}) == std::numeric_limits<int64_t>::max());
     CHECK(AsEpochMicroseconds(LogValue{std::numeric_limits<int64_t>::min()}) == std::numeric_limits<int64_t>::min());
 
-    // `uint64_t` casts down up to INT64_MAX; out-of-range returns
-    // nullopt rather than wrapping to a negative int64.
+    // An unsigned value past the range of int64 gives nothing rather than a negative number.
     CHECK(AsEpochMicroseconds(LogValue{uint64_t{0}}) == int64_t{0});
     CHECK(AsEpochMicroseconds(LogValue{uint64_t{12345}}) == int64_t{12345});
     CHECK(
@@ -283,10 +277,8 @@ TEST_CASE("AsEpochMicroseconds matches the TimeRangeRowPredicate slot acceptance
     CHECK_FALSE(AsEpochMicroseconds(LogValue{false}).has_value());
 }
 
-// Fast path (`Value(KeyId)` over the sorted-by-id flat vector) and slow
-// path (`Value(string)` routing through the back-pointer) must observe
-// the same value regardless of which alternative the parser chose.
-TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", "[log_line][helpers]")
+/** Lookup by key id and by name must give the same value, whichever string alternative holds it. */
+TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", "[log_line]")
 {
     auto source = IndexedMemorySource("");
 
@@ -295,9 +287,7 @@ TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", 
     const KeyId ownedKey = keys.GetOrInsert("owned-key");
     const KeyId intKey = keys.GetOrInsert("int-key");
 
-    // Build the sorted-by-KeyId pair vector by hand so the fast path is
-    // exercised directly. KeyId allocation is monotonic so the GetOrInsert
-    // order above is also the sorted order here.
+    // The pairs are built by hand, in the order the ids were given out, which is the order the line needs.
     std::vector<std::pair<KeyId, LogValue>> sorted;
     sorted.emplace_back(viewKey, LogValue{std::string_view{"view-bytes"}});
     sorted.emplace_back(ownedKey, LogValue{std::string{"owned-bytes"}});
@@ -307,26 +297,26 @@ TEST_CASE("LogLine Value and ValueByName agree under both string alternatives", 
 
     // Fast vs. slow path must round-trip the same alternative.
     const LogValue fastView = line.Value(viewKey);
-    const LogValue slowView = loglib_test::ValueByName(line, keys, "view-key");
+    const LogValue slowView = ValueByName(line, keys, "view-key");
     REQUIRE(LogValueEquivalent(fastView, slowView));
     REQUIRE(AsStringView(fastView).has_value());
     CHECK(*AsStringView(fastView) == "view-bytes");
 
     const LogValue fastOwned = line.Value(ownedKey);
-    const LogValue slowOwned = loglib_test::ValueByName(line, keys, "owned-key");
+    const LogValue slowOwned = ValueByName(line, keys, "owned-key");
     REQUIRE(LogValueEquivalent(fastOwned, slowOwned));
     REQUIRE(AsStringView(fastOwned).has_value());
     CHECK(*AsStringView(fastOwned) == "owned-bytes");
 
     const LogValue fastInt = line.Value(intKey);
-    const LogValue slowInt = loglib_test::ValueByName(line, keys, "int-key");
+    const LogValue slowInt = ValueByName(line, keys, "int-key");
     REQUIRE(std::holds_alternative<int64_t>(fastInt));
     REQUIRE(std::holds_alternative<int64_t>(slowInt));
     CHECK(std::get<int64_t>(fastInt) == 99);
     CHECK(std::get<int64_t>(slowInt) == 99);
 }
 
-TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryRegistry", "[log_line][enum]")
+TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryRegistry", "[log_line]")
 {
     LogData data;
     LineSource *source = &data.AddSource(IndexedMemorySource(""));
@@ -343,7 +333,7 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     REQUIRE(warnId != INVALID_ENUM_VALUE_ID);
 
     const KeyId messageKey = keys.GetOrInsert("message");
-    LogLine line = loglib_test::MakeLine({}, keys, *source, 1);
+    LogLine line = MakeLine({}, keys, *source, 1);
     line.SetValue(levelKey, LogValue{std::string("placeholder")});
     *line.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
     line.SetValue(messageKey, LogValue{std::string("hello")});
@@ -359,13 +349,13 @@ TEST_CASE("LogLine resolves DictRef slots through the source's EnumDictionaryReg
     // A source that belongs to no LogData has no registry, so the same cell resolves to nothing.
     const std::unique_ptr<FileLineSource> loose = IndexedMemorySource("");
     REQUIRE(loose->EnumDictionaries() == nullptr);
-    LogLine looseLine = loglib_test::MakeLine({}, keys, *loose, 1);
+    LogLine looseLine = MakeLine({}, keys, *loose, 1);
     looseLine.SetValue(levelKey, LogValue{std::string("placeholder")});
     *looseLine.FindCompactMutable(levelKey) = CompactLogValue::MakeDictRef(warnId).WithKey(levelKey);
     CHECK(std::holds_alternative<std::monostate>(looseLine.Value(levelKey)));
 }
 
-TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / OwnedString", "[log_line][enum][helpers]")
+TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / OwnedString", "[log_line]")
 {
     LogData data;
     LineSource *source = &data.AddSource(IndexedMemorySource(""));
@@ -375,7 +365,7 @@ TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / Owned
     const KeyId stringKey = keys.GetOrInsert("msg");
     const EnumValueId vid = data.EnumDictionaries().GetOrInsert(enumKey).Insert("info");
 
-    LogLine line = loglib_test::MakeLine({}, keys, *source, 1);
+    LogLine line = MakeLine({}, keys, *source, 1);
     line.SetValue(enumKey, LogValue{std::string("placeholder")});
     *line.FindCompactMutable(enumKey) = CompactLogValue::MakeDictRef(vid).WithKey(enumKey);
     line.SetValue(stringKey, LogValue{std::string("hello")});
@@ -386,7 +376,7 @@ TEST_CASE("LogLine::EnumValueIdOf discriminates DictRef slots from Slice / Owned
     CHECK(line.FindCompact(stringKey)->tag == CompactTag::OwnedString);
 }
 
-TEST_CASE("Rows that borrow their fields from an arena behave like other rows", "[log_line][field_arena]")
+TEST_CASE("Rows that borrow their fields from an arena behave like other rows", "[log_line]")
 {
     const std::string testLogFileText = "abcd\nefgh\n";
     auto source = IndexedMemorySource(testLogFileText);
@@ -449,9 +439,9 @@ TEST_CASE("Rows that borrow their fields from an arena behave like other rows", 
     }
 }
 
-TEST_CASE("The test support helpers give back the map a line was made from", "[log_line][test_common]")
+TEST_CASE("The test support helpers give back the map a line was made from", "[log_line]")
 {
-    const loglib_test::Fields map{
+    const Fields map{
         {"text", std::string("hello")},
         {"unsigned", static_cast<uint64_t>(42)},
         {"signed", static_cast<int64_t>(-12)},
@@ -464,9 +454,35 @@ TEST_CASE("The test support helpers give back the map a line was made from", "[l
     auto source = IndexedMemorySource(testLogFileText);
 
     KeyIndex keys;
-    const LogLine line = loglib_test::MakeLine(map, keys, *source, 0);
+    const LogLine line = MakeLine(map, keys, *source, 0);
 
-    CHECK(loglib_test::ToMap(line, keys) == loglib_test::ValueMap(map.begin(), map.end()));
-    CHECK(loglib_test::KeyNames(line, keys).size() == map.size());
-    CHECK(std::holds_alternative<std::monostate>(loglib_test::ValueByName(line, keys, "missing")));
+    CHECK(ToMap(line, keys) == ValueMap(map.begin(), map.end()));
+    CHECK(KeyNames(line, keys).size() == map.size());
+    CHECK(std::holds_alternative<std::monostate>(ValueByName(line, keys, "missing")));
+}
+
+TEST_CASE("A stored value without a source for its bytes gives an empty value", "[log_line]")
+{
+    const LogValue slice = CompactLogValue::MakeSlice(0, 3).ToLogValue(nullptr, 1, 0);
+    CHECK(std::holds_alternative<std::monostate>(slice));
+    const LogValue owned = CompactLogValue::MakeOwnedString(0, 3).ToLogValue(nullptr, 1, 0);
+    CHECK(AsStringView(owned) == std::string_view{});
+    const LogValue reference = CompactLogValue::MakeDictRef(EnumValueId{0}).ToLogValue(nullptr, 1, 0);
+    CHECK(std::holds_alternative<std::monostate>(reference));
+}
+
+TEST_CASE("A dictionary reference without its dictionary gives an empty value", "[log_line]")
+{
+    StreamLineSource source(std::filesystem::path("s.log"));
+    const CompactLogValue reference = CompactLogValue::MakeDictRef(EnumValueId{0});
+
+    CHECK(std::holds_alternative<std::monostate>(reference.ToLogValue(&source, 1, 0)));
+
+    // The source of a table has its dictionaries, but none for an unknown key.
+    const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, {std::string("x")});
+    const LineSource *encoded = table.Data().Sources().front().get();
+    const KeyId key = table.Keys().Find("category");
+    REQUIRE(AsStringView(reference.ToLogValue(encoded, 1, key)) == std::string_view{"x"});
+    CHECK(std::holds_alternative<std::monostate>(reference.ToLogValue(encoded, 1, key + 1)));
+    CHECK(std::holds_alternative<std::monostate>(reference.ToLogValue(encoded, 1, INVALID_KEY_ID)));
 }

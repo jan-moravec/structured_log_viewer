@@ -61,7 +61,7 @@ std::int64_t LineNumberOf(const std::string &jsonLine)
 
 } // namespace
 
-TEST_CASE("log_generator ParseTarget recognizes every output kind", "[log_generator_tool]")
+TEST_CASE("The log generator recognizes every output kind", "[log_generator_tool]")
 {
     CHECK(log_generator::ParseTarget("-").kind == TargetKind::Stdout);
 
@@ -82,24 +82,34 @@ TEST_CASE("log_generator ParseTarget recognizes every output kind", "[log_genera
     CHECK(udp6.Describe() == "udp://[::1]:5142");
 }
 
-TEST_CASE("log_generator ParseTarget rejects malformed outputs", "[log_generator_tool]")
+TEST_CASE("The log generator rejects a malformed output target", "[log_generator_tool]")
 {
-    for (const char *text :
-         {"",
-          "ftp://host:1",
-          "tcp://host",
-          "tcp://:1",
-          "tcp://host:0",
-          "tcp://host:70000",
-          "tcp://host:12ab",
-          "udp://[::1]5142"})
+    struct Refused
     {
-        INFO(text);
-        CHECK_THROWS_AS(log_generator::ParseTarget(text), std::invalid_argument);
+        const char *text;
+        const char *reason;
+    };
+    for (const Refused &refused : {
+             Refused{.text = "", .reason = "must not be empty"},
+             Refused{.text = "ftp://host:1", .reason = "unknown scheme"},
+             Refused{.text = "tcp://host", .reason = "scheme://HOST:PORT"},
+             Refused{.text = "tcp://:1", .reason = "scheme://HOST:PORT"},
+             Refused{.text = "tcp://host:0", .reason = "a port in 1..65535"},
+             Refused{.text = "tcp://host:70000", .reason = "a port in 1..65535"},
+             Refused{.text = "tcp://host:12ab", .reason = "a port in 1..65535"},
+             Refused{.text = "udp://[::1]5142", .reason = "scheme://[IPV6]:PORT"},
+         })
+    {
+        INFO(refused.text);
+        CHECK_THROWS_MATCHES(
+            log_generator::ParseTarget(refused.text),
+            std::invalid_argument,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring(refused.reason))
+        );
     }
 }
 
-TEST_CASE("log_generator defaults to 10MiB of JSON in generated.jsonl", "[log_generator_tool]")
+TEST_CASE("The log generator writes 10 MiB of JSON to generated.jsonl by default", "[log_generator_tool]")
 {
     const GeneratorOptions options = Parse({});
     CHECK(options.format->name == "json");
@@ -111,13 +121,13 @@ TEST_CASE("log_generator defaults to 10MiB of JSON in generated.jsonl", "[log_ge
     CHECK_FALSE(options.rotation.Enabled());
 }
 
-TEST_CASE("log_generator default file name follows the format", "[log_generator_tool]")
+TEST_CASE("The default file name of the log generator follows the format", "[log_generator_tool]")
 {
     CHECK(Parse({"-f", "csv"}).target.path == std::filesystem::path("generated.csv"));
     CHECK(Parse({"-f", "SYSLOG"}).target.path == std::filesystem::path("generated_syslog.log"));
 }
 
-TEST_CASE("log_generator parses limit and rotation suffixes", "[log_generator_tool]")
+TEST_CASE("The log generator parses limit and rotation suffixes", "[log_generator_tool]")
 {
     const GeneratorOptions options =
         Parse({"-n", "10k", "-s", "2MB", "-d", "3h", "--roll-size", "64KiB", "--roll-lines", "1M"});
@@ -128,7 +138,7 @@ TEST_CASE("log_generator parses limit and rotation suffixes", "[log_generator_to
     CHECK(options.rotation.maxLines == 1'000'000U);
 }
 
-TEST_CASE("log_generator giving any limit drops the default size limit", "[log_generator_tool]")
+TEST_CASE("Any limit given to the log generator replaces the default size limit", "[log_generator_tool]")
 {
     CHECK_FALSE(Parse({"-n", "5"}).limits.bytes.has_value());
     CHECK_FALSE(Parse({"-d", "1m"}).limits.bytes.has_value());
@@ -137,7 +147,7 @@ TEST_CASE("log_generator giving any limit drops the default size limit", "[log_g
     CHECK_FALSE(forever.limits.bytes.has_value());
 }
 
-TEST_CASE("log_generator parses timing and choice options", "[log_generator_tool]")
+TEST_CASE("The log generator parses the timing and choice options", "[log_generator_tool]")
 {
     const GeneratorOptions options = Parse(
         {"--start-time",
@@ -160,31 +170,40 @@ TEST_CASE("log_generator parses timing and choice options", "[log_generator_tool
     CHECK(options.rotation.strategy == log_generator::RollStrategy::CopyTruncate);
 }
 
-TEST_CASE("log_generator rejects inconsistent options", "[log_generator_tool]")
+TEST_CASE("The log generator rejects options that contradict each other", "[log_generator_tool]")
 {
-    const std::vector<std::vector<std::string>> invalid = {
-        {"-f", "xml"},
-        {"-n", "0"},
-        {"--rate", "0"},
-        {"-d", "5"},
-        {"--forever", "-n", "5"},
-        {"--start-time", "yesterday"},
-        {"--roll-strategy", "move"},
-        {"--bursts"},
-        {"--profile", "flat"},
-        {"-o", "-", "--roll-size", "1M"},
-        {"-o", "udp://127.0.0.1:1", "--append"},
-        {"-o", "tcp://127.0.0.1:1", "--tls-skip-verify"},
-        {"-o", "tcp+tls://127.0.0.1:1", "--tls-cert", "client.pem"},
-    };
-    for (const auto &args : invalid)
+    struct Refused
     {
-        INFO(args.front() << (args.size() > 1 ? " " + args[1] : std::string()));
-        CHECK_THROWS_AS(Parse(args), CLI::ParseError);
+        std::vector<std::string> args;
+        const char *reason;
+    };
+    const std::vector<Refused> invalid = {
+        {.args = {"-f", "xml"}, .reason = "unknown format 'xml'"},
+        {.args = {"-n", "0"}, .reason = "--lines"},
+        {.args = {"--rate", "0"}, .reason = "--rate"},
+        {.args = {"-d", "5"}, .reason = "--duration"},
+        {.args = {"--forever", "-n", "5"}, .reason = "--forever"},
+        {.args = {"--start-time", "yesterday"}, .reason = "'yesterday' must be 'now'"},
+        {.args = {"--roll-strategy", "move"}, .reason = "unknown value 'move'"},
+        {.args = {"--bursts"}, .reason = "traffic shaping needs"},
+        {.args = {"--profile", "flat"}, .reason = "traffic shaping needs"},
+        {.args = {"-o", "-", "--roll-size", "1M"}, .reason = "rotation needs a file"},
+        {.args = {"-o", "udp://127.0.0.1:1", "--append"}, .reason = "appending needs a file"},
+        {.args = {"-o", "tcp://127.0.0.1:1", "--tls-skip-verify"}, .reason = "TLS options need"},
+        {.args = {"-o", "tcp+tls://127.0.0.1:1", "--tls-cert", "client.pem"}, .reason = "--tls-key"},
+    };
+    for (const Refused &refused : invalid)
+    {
+        INFO(refused.args.front() << (refused.args.size() > 1 ? " " + refused.args[1] : std::string()));
+        CHECK_THROWS_MATCHES(
+            Parse(refused.args),
+            CLI::ParseError,
+            Catch::Matchers::MessageMatches(Catch::Matchers::ContainsSubstring(refused.reason))
+        );
     }
 }
 
-TEST_CASE("log_generator regex-template formats name shipped templates", "[log_generator_tool]")
+TEST_CASE("The regex template formats of the log generator name shipped templates", "[log_generator_tool]")
 {
     for (const auto &spec : log_generator::Formats())
     {
@@ -196,7 +215,7 @@ TEST_CASE("log_generator regex-template formats name shipped templates", "[log_g
     }
 }
 
-TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_tool]")
+TEST_CASE("RotateFile of the log generator shifts the numbered backups", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_rotate");
     const auto path = dir.Path() / "app.log";
@@ -228,7 +247,7 @@ TEST_CASE("log_generator RotateFile shifts numbered backups", "[log_generator_to
     }
 }
 
-TEST_CASE("log_generator Run numbers lines continuously across rotations", "[log_generator_tool]")
+TEST_CASE("The log generator numbers lines continuously across rotations", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_run");
     const auto path = dir.Path() / "out.jsonl";
@@ -249,7 +268,7 @@ TEST_CASE("log_generator Run numbers lines continuously across rotations", "[log
     }
 }
 
-TEST_CASE("log_generator Run repeats the CSV header in every rotated file", "[log_generator_tool]")
+TEST_CASE("The log generator repeats the CSV header in every rotated file", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_csv");
     const auto path = dir.Path() / "out.csv";
@@ -279,7 +298,7 @@ TEST_CASE("log_generator Run repeats the CSV header in every rotated file", "[lo
     }
 }
 
-TEST_CASE("log_generator Run stops a simulated run at its duration", "[log_generator_tool]")
+TEST_CASE("A simulated run of the log generator stops at its duration", "[log_generator_tool]")
 {
     const TempDir dir("log_generator_duration");
     const auto path = dir.Path() / "hour.jsonl";

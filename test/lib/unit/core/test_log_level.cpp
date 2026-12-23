@@ -32,8 +32,8 @@ TEST_CASE("IsLevelKeyName recognises canonical level aliases case-insensitively"
     CHECK(IsLevelKeyName("priority"));
     CHECK(IsLevelKeyName("Priority"));
 
-    // Short forms. The dictionary-content check in
-    // `MaybePromoteToLevel` is the safety net against false positives.
+    // Short forms. Level detection also looks at the values, so a column that only has such a name is not taken for a
+    // level.
     CHECK(IsLevelKeyName("l"));
     CHECK(IsLevelKeyName("L"));
     CHECK(IsLevelKeyName("lv"));
@@ -58,7 +58,7 @@ TEST_CASE("IsLevelKeyName recognises canonical level aliases case-insensitively"
     CHECK(IsLevelKeyName("logseverity"));
     CHECK(IsLevelKeyName("LogSeverity"));
 
-    // Separator variants of `levelname`.
+    // Separator variants of levelname.
     CHECK(IsLevelKeyName("level_name"));
     CHECK(IsLevelKeyName("Level_Name"));
     CHECK(IsLevelKeyName("level.name"));
@@ -82,9 +82,7 @@ TEST_CASE("IsLevelKeyName recognises canonical level aliases case-insensitively"
 
 TEST_CASE("ParseLevelName matches the documented alias table", "[log_level]")
 {
-    // Every alias in `BUILTIN_ALIASES`, plus mixed-case spellings for
-    // each new short-form/library-specific entry. Keeps the table in
-    // sync with the header docstring.
+    // Every built-in alias, and mixed case for the short and library specific ones.
     using Expected = std::pair<std::string_view, LogLevel>;
     constexpr std::array<Expected, 52> CASES = {
         {
@@ -160,12 +158,11 @@ TEST_CASE("ParseLevelName matches the documented alias table", "[log_level]")
     CHECK_FALSE(ParseLevelName("INFOZ").has_value()); // near-miss of "info"; alias table is exact-match only
     CHECK_FALSE(ParseLevelName("unknown").has_value());
     CHECK_FALSE(ParseLevelName("\\t info").has_value());
-    // Deliberately *not* built-in (see header + README). Catches
-    // drift if they're added without updating the docs.
+    // Not built in. A level mapping can give these a level.
     CHECK_FALSE(ParseLevelName("config").has_value());
     CHECK_FALSE(ParseLevelName("default").has_value());
     CHECK_FALSE(ParseLevelName("http").has_value());
-    // Numeric-string levels: handled via `levelMapping`, not built-in.
+    // Numeric levels need a level mapping.
     CHECK_FALSE(ParseLevelName("10").has_value());
     CHECK_FALSE(ParseLevelName("30").has_value());
     CHECK_FALSE(ParseLevelName("0").has_value());
@@ -190,9 +187,7 @@ TEST_CASE("ResolveLevel honours per-column alias overrides", "[log_level]")
         {"WAT", "NotARealLevel"},
         // Re-map a built-in alias to a different level.
         {"warn", "Error"},
-        // Numeric mapping: numbers are deliberately *not* in the
-        // built-in table, but `levelMapping` makes them work when the
-        // producer emits them as JSON strings.
+        // Numbers are not built in. A level mapping covers producers that write them as JSON strings.
         {"30", "Info"},
         {"40", "Warn"},
     };

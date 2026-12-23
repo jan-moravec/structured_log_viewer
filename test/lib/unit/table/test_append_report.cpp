@@ -27,17 +27,15 @@ using namespace loglib_test;
 namespace
 {
 
-// A batch of the given rows. Keys that the index did not hold before the call become newKeys, in id order.
-RowBatch MakeBatch(
-    KeyIndex &keys, LineSource &source, const std::vector<loglib_test::Fields> &rows, size_t firstLineNumber
-)
+/** A batch of the given rows. Keys that the index did not hold before the call become new keys, in id order. */
+RowBatch MakeBatch(KeyIndex &keys, LineSource &source, const std::vector<Fields> &rows, size_t firstLineNumber)
 {
     const size_t keyCountBefore = keys.Size();
     RowBatch batch;
     batch.firstLineNumber = firstLineNumber;
-    for (const loglib_test::Fields &fields : rows)
+    for (const Fields &fields : rows)
     {
-        batch.lines.push_back(loglib_test::MakeLine(fields, keys, source));
+        batch.lines.push_back(MakeLine(fields, keys, source));
     }
     for (size_t id = keyCountBefore; id < keys.Size(); ++id)
     {
@@ -68,10 +66,11 @@ LogConfiguration LevelConfiguration(std::vector<std::string> keys)
     return configuration;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// A table fed batch by batch. Each call consumes the report the way a view does and returns what the view announced,
-// in order: "rows 0-1" for rewritten columns, "Promoted 2" for an enumeration column and "move 3->1" for a column move.
-// ---------------------------------------------------------------------------------------------------------------------
+/**
+ * A table that is fed batch by batch. Each call applies the report as a view does and returns what the view was told,
+ * in order: "rows 0-1" for rewritten columns, "Promoted 2" for a new enumeration column and "move 3->1" for a column
+ * move.
+ */
 
 using BatchMaker = std::function<RowBatch(KeyIndex &, LineSource &)>;
 using Described = std::vector<std::string>;
@@ -176,7 +175,7 @@ private:
 
 } // namespace
 
-TEST_CASE("Level rank cache is found when the first configured key appears after an alias", "[append_report][c20]")
+TEST_CASE("Level rank cache is found when the first configured key appears after an alias", "[append_report]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -185,7 +184,7 @@ TEST_CASE("Level rank cache is found when the first configured key appears after
     table.AddSource(std::move(source));
 
     // Only the alias "severity" appears; "level" is never interned.
-    const std::vector<loglib_test::Fields> rows = {
+    const std::vector<Fields> rows = {
         {{"severity", std::string("info")}},
         {{"severity", std::string("warn")}},
         {{"severity", std::string("error")}},
@@ -202,7 +201,7 @@ TEST_CASE("Level rank cache is found when the first configured key appears after
     CHECK(ranks->size() == 3);
 }
 
-TEST_CASE("A new Level column moves although its first key is in no row", "[append_report][placement]")
+TEST_CASE("A new Level column moves although its first key is in no row", "[append_report]")
 {
     // Promotion interns every key of the column, so the key the move is reported under is one no batch announced.
     LogConfiguration configuration;
@@ -219,7 +218,7 @@ TEST_CASE("A new Level column moves although its first key is in no row", "[appe
     LogTable table(ColumnLayout(configuration.columns));
     table.AddSource(std::move(source));
 
-    const std::vector<loglib_test::Fields> rows = {
+    const std::vector<Fields> rows = {
         {{"severity", std::string("info")}},
         {{"severity", std::string("warn")}},
         {{"severity", std::string("info")}},
@@ -233,7 +232,7 @@ TEST_CASE("A new Level column moves although its first key is in no row", "[appe
     CHECK(result.columnMoves[0].to == CANONICAL_LEVEL_COLUMN_INDEX);
 }
 
-TEST_CASE("The append report of a static-like load in two batch sizes", "[append_report][events]")
+TEST_CASE("The append report of a static-like load in two batch sizes", "[append_report]")
 {
     const size_t batchSize = GENERATE(size_t{1000}, size_t{4096});
     constexpr size_t TOTAL_ROWS = 4200;
@@ -245,7 +244,7 @@ TEST_CASE("The append report of a static-like load in two batch sizes", "[append
     {
         const size_t last = std::min(first + batchSize, TOTAL_ROWS);
         steps.push_back(stream.Append([&](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             for (size_t i = first; i < last; ++i)
             {
                 rows.push_back({
@@ -281,12 +280,12 @@ TEST_CASE("The append report of a static-like load in two batch sizes", "[append
     CHECK(columns[1].type == ColumnType::Level);
 }
 
-TEST_CASE("The append report of a column that grows and then demotes", "[append_report][events]")
+TEST_CASE("The append report of a column that grows and then demotes", "[append_report]")
 {
     Stream stream("append_report_grow_demote", 4);
     const auto kinds = [](std::vector<std::string> values, size_t first) {
         return [values = std::move(values), first](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             rows.reserve(values.size());
             for (const std::string &value : values)
             {
@@ -313,7 +312,7 @@ TEST_CASE("The append report of a column that grows and then demotes", "[append_
     CHECK(stream.Table().Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE("The append report of a column that is promoted and demoted in one batch", "[append_report][events]")
+TEST_CASE("The append report of a column that is promoted and demoted in one batch", "[append_report]")
 {
     Stream stream("append_report_same_batch", 2);
     const Described batch = stream.Append([](KeyIndex &keys, LineSource &source) {
@@ -329,12 +328,12 @@ TEST_CASE("The append report of a column that is promoted and demoted in one bat
     CHECK(stream.Table().Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE("The append report carries the level values of a demoted Level column", "[append_report][events]")
+TEST_CASE("The append report carries the level values of a demoted Level column", "[append_report]")
 {
     Stream stream("append_report_level_demote", 4);
     std::vector<Described> steps;
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         for (const char *level : {"info", "warn", "error", "info", "warn", "error"})
         {
             rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
@@ -375,9 +374,7 @@ TEST_CASE("The append report carries the level values of a demoted Level column"
     CHECK(demoted->levelValuesBeforeDemotion.at(LogLevel::Error) == std::vector<std::string>{"error"});
 }
 
-TEST_CASE(
-    "The append report keeps the first of two Level-like columns in the canonical slot", "[append_report][events]"
-)
+TEST_CASE("The append report keeps the first of two Level-like columns in the canonical slot", "[append_report]")
 {
     Stream stream("append_report_two_levels");
     std::vector<Described> steps;
@@ -385,7 +382,7 @@ TEST_CASE(
         return MakeBatch(keys, source, {{{"body", std::string("hello")}}}, 1);
     }));
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         for (const char *level : {"info", "warn", "error", "info", "warn", "error"})
         {
             rows.push_back({{"level", std::string(level)}, {"severity", std::string(level)}});
@@ -406,7 +403,7 @@ TEST_CASE(
     CHECK(columns[2].type == ColumnType::Level);
 }
 
-TEST_CASE("The append report moves two new time columns of one batch to the front in order", "[append_report][events]")
+TEST_CASE("The append report moves two new time columns of one batch to the front in order", "[append_report]")
 {
     Stream stream("append_report_two_times");
     std::vector<Described> steps;
@@ -431,7 +428,7 @@ TEST_CASE("The append report moves two new time columns of one batch to the fron
     CHECK(columns[2].header == "msg");
 }
 
-TEST_CASE("The append report of promotions and demotions at the end of a stream", "[append_report][events]")
+TEST_CASE("The append report of promotions and demotions at the end of a stream", "[append_report]")
 {
     SECTION("a column seen too rarely to decide in a batch gets its type when the stream ends")
     {
@@ -451,7 +448,7 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
         Stream stream("append_report_finalize_demote");
         std::vector<Described> steps;
         steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             for (const char *level : {"info", "warn", "error", "info", "warn", "error"})
             {
                 rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
@@ -459,7 +456,7 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
             return MakeBatch(keys, source, rows, 1);
         }));
         steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             rows.reserve(10);
             for (int i = 0; i < 10; ++i)
             {
@@ -480,12 +477,12 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
     }
 }
 
-TEST_CASE("The append report of an enumeration column that becomes a Level column", "[append_report][events]")
+TEST_CASE("The append report of an enumeration column that becomes a Level column", "[append_report]")
 {
     Stream stream("append_report_enum_to_level");
     const auto rowsOf = [](std::vector<std::string> levels, size_t first) {
         return [levels = std::move(levels), first](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             rows.reserve(levels.size());
             for (const std::string &level : levels)
             {
@@ -509,11 +506,11 @@ TEST_CASE("The append report of an enumeration column that becomes a Level colum
     CHECK(stream.Table().Layout().Columns()[1].type == ColumnType::Level);
 }
 
-TEST_CASE("A replaced layout makes detection decide a column again", "[append_report][types]")
+TEST_CASE("A replaced layout makes detection decide a column again", "[append_report]")
 {
     Stream stream("append_report_replaced_layout");
     static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         rows.reserve(8);
         for (int i = 0; i < 8; ++i)
         {
@@ -530,12 +527,12 @@ TEST_CASE("A replaced layout makes detection decide a column again", "[append_re
     CHECK(table.IsAwaitingDetection(0));
 }
 
-TEST_CASE("The append report of several column changes in one batch", "[append_report][events]")
+TEST_CASE("The append report of several column changes in one batch", "[append_report]")
 {
     Stream stream("append_report_several", 4);
     std::vector<Described> steps;
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         for (const char *level : {"info", "warn", "error", "info"})
         {
             rows.push_back({{"msg", std::string("m")}, {"level", std::string(level)}});
@@ -544,7 +541,7 @@ TEST_CASE("The append report of several column changes in one batch", "[append_r
     }));
     // The batch overflows the level column, and brings a time column, a second level column and an enumeration.
     steps.push_back(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         int index = 0;
         for (const char *level : {"x1", "x2", "x3", "x4"})
         {
@@ -568,16 +565,16 @@ TEST_CASE("The append report of several column changes in one batch", "[append_r
     CHECK(stream.Headers() == Described{"timestamp", "severity", "msg", "level", "host"});
 }
 
-TEST_CASE("The append report of new time and level columns beside an existing Level column", "[append_report][events]")
+TEST_CASE("The append report of new time and level columns beside an existing Level column", "[append_report]")
 {
     Stream stream("append_report_beside_level");
     const auto levelRows = [](std::vector<std::string> extraKeys, size_t first) {
         return [extraKeys = std::move(extraKeys), first](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             int index = 0;
             for (const char *level : {"info", "warn", "info", "warn"})
             {
-                loglib_test::Fields fields{{"msg", std::string("m")}, {"level", std::string(level)}};
+                Fields fields{{"msg", std::string("m")}, {"level", std::string(level)}};
                 for (const std::string &key : extraKeys)
                 {
                     fields.emplace_back(
@@ -596,18 +593,18 @@ TEST_CASE("The append report of new time and level columns beside an existing Le
     CHECK(time == Described{"rows 2-2", "move 2->0"});
     CHECK(stream.Headers() == Described{"timestamp", "msg", "level"});
 
-    // The new column takes the level slot, because the older Level column no longer sits in it.
+    // The new column takes the level slot, because the older Level column is not in it.
     const Described severity = stream.Append(levelRows({"timestamp", "severity"}, 9));
     CHECK(severity == Described{"rows 3-3", "Promoted 3", "move 3->1"});
     CHECK(stream.Headers() == Described{"timestamp", "severity", "msg", "level"});
 }
 
-TEST_CASE("A new Level column moves to the level slot from either side", "[append_report][placement]")
+TEST_CASE("A new Level column moves to the level slot from either side", "[append_report]")
 {
     const auto headersAfter = [](const std::string &name, const std::vector<std::string> &keyOrder) {
         Stream stream(name);
         static_cast<void>(stream.Append([&](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             for (const char *level : {"info", "warn", "info", "warn"})
             {
                 // Keys become columns in the order they are first seen.
@@ -615,7 +612,7 @@ TEST_CASE("A new Level column moves to the level slot from either side", "[appen
                 {
                     static_cast<void>(keys.GetOrInsert(key));
                 }
-                loglib_test::Fields fields;
+                Fields fields;
                 for (const std::string &key : keyOrder)
                 {
                     fields.emplace_back(key, key == "level" ? std::string(level) : std::string(80, 'x'));
@@ -641,7 +638,7 @@ TEST_CASE("A new Level column moves to the level slot from either side", "[appen
     CHECK(headersAfter("level_slot_only_column", {"level"}) == Headers{"level"});
 }
 
-TEST_CASE("A new time column is placed without the table having streamed its keys", "[append_report][placement]")
+TEST_CASE("A new time column is placed without the table having streamed its keys", "[append_report]")
 {
     Stream stream("append_report_placement_no_streaming");
     static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
@@ -660,7 +657,7 @@ TEST_CASE("A new time column is placed without the table having streamed its key
     CHECK(table.ColumnHeader(0) == "timestamp");
 }
 
-TEST_CASE("AppendBatch returns the batch errors and the row and column counts", "[append_report][errors]")
+TEST_CASE("AppendBatch returns the batch errors and the row and column counts", "[append_report]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -686,9 +683,7 @@ TEST_CASE("AppendBatch returns the batch errors and the row and column counts", 
     CHECK(second.columnsAdded == 0);
 }
 
-TEST_CASE(
-    "A pinned enumeration column keeps encoding known values after its dictionary is full", "[append_report][c21]"
-)
+TEST_CASE("A pinned enumeration column keeps encoding known values after its dictionary is full", "[append_report]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -709,7 +704,7 @@ TEST_CASE(
     table.AddSource(std::move(source));
 
     const auto rowsOf = [](const std::vector<std::string> &values) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         rows.reserve(values.size());
         for (const std::string &value : values)
         {
@@ -740,7 +735,7 @@ TEST_CASE(
 namespace
 {
 
-// The column types after feeding the same rows in pieces of the given size. The key late appears from lateFrom on.
+/** The column types after feeding the same rows in pieces of the given size. The key late appears from lateFrom on. */
 std::vector<ColumnType> TypesAfterSplit(const std::string &name, size_t rowCount, size_t lateFrom, size_t piece)
 {
     Stream stream(name);
@@ -749,10 +744,10 @@ std::vector<ColumnType> TypesAfterSplit(const std::string &name, size_t rowCount
     {
         const size_t end = std::min(rowCount, next + piece);
         static_cast<void>(stream.Append([&](KeyIndex &keys, LineSource &source) {
-            std::vector<loglib_test::Fields> rows;
+            std::vector<Fields> rows;
             for (size_t i = next; i < end; ++i)
             {
-                loglib_test::Fields fields{
+                Fields fields{
                     {"count", static_cast<int64_t>(i)},
                     {"tag", std::string(i % 3 == 0 ? "a" : "b")},
                 };
@@ -777,7 +772,7 @@ std::vector<ColumnType> TypesAfterSplit(const std::string &name, size_t rowCount
 
 } // namespace
 
-TEST_CASE("Column types do not depend on how the rows are split across AppendBatch calls", "[append_report][types]")
+TEST_CASE("Column types do not depend on how the rows are split across AppendBatch calls", "[append_report]")
 {
     const bool large = GENERATE(false, true);
     const size_t rowCount = large ? 9000 : 60;
@@ -797,11 +792,11 @@ TEST_CASE("Column types do not depend on how the rows are split across AppendBat
     }
 }
 
-TEST_CASE("A streamed column of all-distinct values does not stay an enumeration", "[append_report][types]")
+TEST_CASE("A streamed column of all-distinct values does not stay an enumeration", "[append_report]")
 {
     Stream stream("append_report_distinct_ids");
     static_cast<void>(stream.Append([](KeyIndex &keys, LineSource &source) {
-        std::vector<loglib_test::Fields> rows;
+        std::vector<Fields> rows;
         rows.reserve(30);
         for (size_t i = 0; i < 30; ++i)
         {
@@ -822,12 +817,12 @@ TEST_CASE("A streamed column of all-distinct values does not stay an enumeration
 
 TEST_CASE(
     "A streamed column with more values than the enumeration cap before promotion is decided as String",
-    "[append_report][types]"
+    "[append_report]"
 )
 {
     Stream stream("append_report_over_cap", 1);
     const Described events = stream.Append([](KeyIndex &keys, LineSource &source) {
-        const std::vector<loglib_test::Fields> rows = {
+        const std::vector<Fields> rows = {
             {{"status", std::string("ok")}},
             {{"status", std::string("bad")}},
         };

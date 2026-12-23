@@ -8,6 +8,7 @@
 #include <fstream>
 #include <system_error>
 
+using namespace loglib;
 using loglib::internal::FileIdentity;
 using loglib::internal::FromPath;
 

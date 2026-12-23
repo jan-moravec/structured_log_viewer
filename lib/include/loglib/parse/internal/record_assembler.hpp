@@ -140,11 +140,6 @@ public:
         return mLastLine;
     }
 
-    [[nodiscard]] KeyId Target() const noexcept
-    {
-        return mTarget;
-    }
-
     /** @brief Notes a blank line after the record. It joins the record only if another continuation follows. */
     void AddBlank();
 

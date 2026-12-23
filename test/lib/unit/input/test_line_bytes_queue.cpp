@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+using namespace loglib;
 using loglib::internal::LineBytesQueue;
 
 namespace

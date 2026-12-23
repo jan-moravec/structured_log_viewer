@@ -79,7 +79,6 @@ public:
      * The handle of standard input is duplicated first, so reads in the worker cannot race with other code that still
      * uses standard input. Throws IoError if duplicating fails.
      */
-    StdinBytesProducer();
     explicit StdinBytesProducer(Options options);
 
     ~StdinBytesProducer() override;

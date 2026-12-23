@@ -68,7 +68,7 @@ struct TableFacts
 };
 
 [[nodiscard]] TableFacts ParseIntoTable(
-    const loglib::FormatSpec &format,
+    const FormatSpec &format,
     const std::string &fileName,
     unsigned int threads,
     const std::string &bytes,
@@ -113,7 +113,7 @@ struct TableFacts
     };
     StringExportSink exportSink;
     rowSource.format = ExportFormat::JsonLines;
-    loglib::ExportRows(rowSource, exportSink);
+    ExportRows(rowSource, exportSink);
     facts.jsonLines = exportSink.Bytes();
     return facts;
 }
@@ -185,7 +185,7 @@ constexpr int DETERMINISM_ROWS = 6800;
 }
 
 /** Parses with every thread count and batch size, five times each, and compares each result with a single thread. */
-void CheckDeterministic(const loglib::FormatSpec &format, const std::string &bytes, const std::string &fileName)
+void CheckDeterministic(const FormatSpec &format, const std::string &bytes, const std::string &fileName)
 {
     const TableFacts expected = ParseIntoTable(format, fileName, 1, bytes, 1024 * 1024);
     REQUIRE(expected.headers.size() >= 4);
@@ -211,7 +211,7 @@ void CheckDeterministic(const loglib::FormatSpec &format, const std::string &byt
 
 TEST_CASE(
     "The same file gives the same columns, cell types and export for every thread count and batch size",
-    "[load_determinism][determinism]"
+    "[load_determinism]"
 )
 {
     SECTION("json")
@@ -236,7 +236,7 @@ TEST_CASE(
     }
     SECTION("regex")
     {
-        const loglib::FormatSpec format = RegexSpec(
+        const FormatSpec format = RegexSpec(
             {
                 .pattern = R"(^(?<id>\d+) (?<num>\S+) (?<level>[A-Z]+) (?<msg>.*)$)",
             },

@@ -276,22 +276,13 @@ bool ShouldMoveToLevelSlot(const std::vector<ColumnType> &types, size_t columnIn
     return CANONICAL_LEVEL_COLUMN_INDEX >= types.size() || types[CANONICAL_LEVEL_COLUMN_INDEX] != ColumnType::Level;
 }
 
-/** Where the column at index sits after the move. */
+/**
+ * Where the column at index, which is still waiting for its own move, sits after the move. Columns only move left,
+ * apart from a Level column going from slot 0 to slot 1, and then no other waiting column is at slot 1.
+ */
 size_t IndexAfterMove(const ColumnMove &move, size_t index) noexcept
 {
-    if (index == move.from)
-    {
-        return move.to;
-    }
-    if (move.from > move.to && index >= move.to && index < move.from)
-    {
-        return index + 1;
-    }
-    if (move.from < move.to && index > move.from && index <= move.to)
-    {
-        return index - 1;
-    }
-    return index;
+    return index >= move.to && index < move.from ? index + 1 : index;
 }
 
 /**

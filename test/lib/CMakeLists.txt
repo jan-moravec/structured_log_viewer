@@ -23,6 +23,7 @@ target_link_libraries(loglib_test_support PUBLIC loglib test_common PRIVATE proj
 # `loglib_benchmarks`, defined below.
 set(LOGLIB_UNIT_CONFIG_TESTS
     "unit/config/test_column_layout.cpp"
+    "unit/config/test_filter_expression.cpp"
     "unit/config/test_log_configuration.cpp"
     "unit/config/test_visible_column_indices.cpp"
 )
@@ -40,6 +41,7 @@ set(LOGLIB_UNIT_CORE_TESTS
     "unit/core/test_path_key.cpp"
     "unit/core/test_row_batch.cpp"
     "unit/core/test_stable_byte_arena.cpp"
+    "unit/core/test_stop_token.cpp"
     "unit/core/test_stream_line_source.cpp"
     "unit/core/test_temp_file.cpp"
     "unit/core/test_version.cpp"
@@ -81,6 +83,7 @@ set(LOGLIB_UNIT_PARSE_TESTS
     "unit/parse/test_explicit_time_inputs.cpp"
     "unit/parse/test_format_detection.cpp"
     "unit/parse/test_golden_output.cpp"
+    "unit/parse/test_json_nested_objects.cpp"
     "unit/parse/test_json_parser.cpp"
     "unit/parse/test_logfmt_parser.cpp"
     "unit/parse/test_parser_pipeline.cpp"
@@ -96,6 +99,8 @@ set(LOGLIB_UNIT_PARSE_TESTS
 set(LOGLIB_UNIT_QUERY_TESTS
     "unit/query/test_filter_compile.cpp"
     "unit/query/test_log_string_matcher.cpp"
+    "unit/query/test_query_format.cpp"
+    "unit/query/test_query_lexer.cpp"
     "unit/query/test_query_parser.cpp"
     "unit/query/test_row_compare.cpp"
     "unit/query/test_row_filter.cpp"

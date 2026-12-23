@@ -46,10 +46,6 @@ std::optional<std::string_view> ExtractStringBytes(
     const LineSource *source = line.Source();
     if (value.tag == CompactTag::Slice)
     {
-        if (source == nullptr)
-        {
-            return std::nullopt;
-        }
         const std::string_view bytes = source->ResolveSlice(value.payload, value.aux, line.LineId());
         if (bytes.empty() && value.aux != 0)
         {
@@ -66,10 +62,6 @@ std::optional<std::string_view> ExtractStringBytes(
                 return std::nullopt;
             }
             return std::string_view(ownedArena.data() + value.payload, value.aux);
-        }
-        if (source == nullptr)
-        {
-            return std::nullopt;
         }
         const std::string_view bytes = source->ResolveOwned(value.payload, value.aux, line.LineId());
         if (bytes.empty() && value.aux != 0)

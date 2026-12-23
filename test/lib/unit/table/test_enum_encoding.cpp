@@ -38,18 +38,12 @@
 using namespace loglib;
 using namespace loglib_test;
 
-TEST_CASE(
-    "LogTable::AppendBatch -- stream-mode auto-promotion encodes existing rows as DictRef",
-    "[enum_encoding][log_table][append_batch][enum][stream_mode]"
-)
+TEST_CASE("A streamed batch that promotes a column encodes the rows already there", "[enum_encoding]")
 {
-    // Promotion happens at `ENUM_PROMOTION_MIN_ROWS = 2`; the dictionary
-    // cap and length cap still bound false positives.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // Two rows are enough to promote a column. The limits on the number and length of the values still apply.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const std::string columnName = "tier";
@@ -93,19 +87,13 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "LogTable::AppendBatch -- enum auto-detection observes long (>SSO) string values without dangling reads",
-    "[enum_encoding][log_table][append_batch][enum][regression]"
-)
+TEST_CASE("Enumeration detection keeps long string values readable", "[enum_encoding]")
 {
-    // Regression: `RunEnumPassForAppendBatch` used to free the backing
-    // `LogValue` before `Observe` ran, dangling non-SSO `OwnedString`
-    // payloads. Long values reach the heap so ASan catches a regression.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // The values are too long for the small string buffer, so ASan reports a read of a freed one if the encoding drops
+    // the value before it is observed.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     // Each value is past the SSO threshold so the bytes live on the heap.
@@ -120,8 +108,7 @@ TEST_CASE(
         REQUIRE(v.size() > 15);
     }
 
-    // Drive the tracker past the promotion threshold to exercise every
-    // pre-promotion `Observe` call.
+    // Enough rows that every value before the promotion is observed.
     constexpr size_t ROWS = 320;
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", levels, 1, ROWS, true));
 
@@ -143,29 +130,20 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "LogTable::AppendBatch -- pre-configured Type::Enumeration column encodes incoming rows without re-walking",
-    "[enum_encoding][log_table][append_batch][enum]"
-)
+TEST_CASE("A configured enumeration column encodes rows as they arrive", "[enum_encoding]")
 {
-    // Non-level key (`category`) keeps the column Enumeration. A
-    // `level`-named column would flip to Level here, which is not
-    // what this test is exercising.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
+    // The key is not a level key, so the column stays an enumeration.
+    TableWithSource fixture({
+        {
+            .header = "category",
+            .keys = {"category"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const auto appendResult7 =
@@ -178,8 +156,7 @@ TEST_CASE(
     const KeyId categoryKey = keys.Find("category");
     REQUIRE(categoryKey != INVALID_KEY_ID);
 
-    // Every row encodes on first arrival; no whole-table back-fill since
-    // the column was already configured.
+    // The column is configured already, so every row is encoded as it arrives and none has to be rewritten.
     for (size_t row = 0; row < table.RowCount(); ++row)
     {
         CHECK(table.Data().Lines()[row].EnumValueIdOf(categoryKey).has_value());
@@ -188,13 +165,10 @@ TEST_CASE(
     REQUIRE(dict != nullptr);
     CHECK(dict->Size() == 2);
 
-    CHECK(!RewrittenColumns(appendResult7).has_value());
+    CHECK_FALSE(RewrittenColumns(appendResult7).has_value());
 }
 
-TEST_CASE(
-    "LogTable::AppendBatch -- (cap+1)th distinct value demotes enum column to string",
-    "[enum_encoding][log_table][append_batch][enum]"
-)
+TEST_CASE("One value over the dictionary limit turns an enumeration column into a string column", "[enum_encoding]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -205,7 +179,7 @@ TEST_CASE(
     );
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     // Small cap pins the boundary behaviour without bulk-filling.
     constexpr uint16_t TEST_CAP = 16;
     table.SetEnumValueCap(TEST_CAP);
@@ -230,13 +204,12 @@ TEST_CASE(
         CHECK(table.Data().Lines()[row].EnumValueIdOf(tagKey).has_value());
     }
 
-    // (cap+1)th distinct value forces demotion: prior `DictRef`s become
-    // `OwnedString` and the column flips to the terminal `Type::String`.
+    // One value over the limit turns the earlier cells back into text, and the column into a String column for good.
     const auto appendResult8 =
         table.AppendBatch(BuildEnumBatch(keys, *sourcePtr, "tag", {"never-seen"}, TEST_CAP + 1, 1, false));
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
-    CHECK(!table.EnumDictionaries().Contains(tagKey));
+    CHECK_FALSE(table.EnumDictionaries().Contains(tagKey));
     REQUIRE(table.RowCount() == TEST_CAP + 1);
 
     for (uint16_t i = 0; i < TEST_CAP; ++i)
@@ -261,28 +234,17 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "LogTable -- Type::Any column loaded from saved configuration is locked from auto-promotion",
-    "[enum_encoding][log_table][append_batch][enum][lock_any][regression]"
-)
+TEST_CASE("A column loaded as Any is never promoted", "[enum_encoding]")
 {
-    // A loaded `Type::Any` is terminal and never re-promotes, even if
-    // the data shape looks enum-like.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}
+    // A column loaded as Any is never promoted, however much the data looks like an enumeration.
+    TableWithSource fixture(
+        {{.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Any, .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
-    // Plenty of rows + low cardinality would normally promote, but the
-    // user-locked `Type::Any` is terminal and skipped by the auto-detector.
+    // Many rows with few values would promote the column, but Any was chosen by the user.
     constexpr size_t ROWS = 320;
     AppendFixtureBatch(
         table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error", "debug"}, 1, ROWS, false)
@@ -295,13 +257,10 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(levelKey));
 }
 
-TEST_CASE(
-    "LogTable -- multi-key column kill state is keyed on the configured canonical key, not the first-resolved KeyId",
-    "[enum_encoding][log_table][append_batch][enum][multi_key][kill_once][regression]"
-)
+TEST_CASE("A killed column with several keys stays killed when its first key arrives later", "[enum_encoding]")
 {
-    // Regression: a multi-key column killed via its alias used to
-    // re-promote once the canonical key arrived in a later batch.
+    // A column with two keys that was killed through its alias must stay killed when the first key arrives in a later
+    // batch.
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
@@ -316,14 +275,14 @@ TEST_CASE(
     });
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
     constexpr uint16_t TEST_CAP = 4;
     table.SetEnumValueCap(TEST_CAP);
     table.AddSource(std::move(source));
 
     KeyIndex &keys = table.Keys();
 
-    // Batch 1: alias-only with `cap + 1` distinct values forces demotion.
+    // The first batch holds only the alias, with one value over the limit.
     std::vector<std::string> overflowValues;
     overflowValues.reserve(TEST_CAP + 1);
     for (uint16_t i = 0; i < TEST_CAP + 1; ++i)
@@ -332,11 +291,10 @@ TEST_CASE(
     }
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "severity", overflowValues, 1, TEST_CAP + 1, true));
     REQUIRE(table.Layout().Columns().size() == 1);
-    // Demote routes to terminal `Type::String`, blocking re-promotion.
+    // A String column is not promoted again.
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::String);
 
-    // Batch 2: canonical key `level` arrives with cap-friendly data.
-    // Terminal `Type::String` blocks re-promotion.
+    // The second batch brings the key level with few values, which would be enough for a promotion.
     constexpr size_t MIN_ROWS_FOR_PROMOTION = 4096;
     const std::vector<std::string> fewLevelValues = {"info", "warn"};
     AppendFixtureBatch(
@@ -352,26 +310,20 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(levelKey));
 }
 
-TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encoding][log_table][reset][enum]")
+TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encoding]")
 {
-    // Non-level key (`category`) so `Reset` doesn't have to walk the
-    // extra `Type::Level` transition; the contract under test is
-    // "configured type survives `Reset`".
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
+    // The key is not a level key, so that only the configured type is tested.
+    TableWithSource fixture({
+        {
+            .header = "category",
+            .keys = {"category"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 4, true));
@@ -385,9 +337,7 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encod
     }
 
     table.Reset();
-    // Reset re-seeds empty dictionary slots for every configured
-    // enum / level column, so the registry isn't strictly empty --
-    // each slot just has zero observed values until the next batch.
+    // The configured enumeration columns have their dictionaries again, empty until the next batch.
     CHECK(table.RowCount() == 0);
     REQUIRE(table.Layout().Columns().size() == 1);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -400,13 +350,9 @@ TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encod
     }
 }
 
-TEST_CASE(
-    "LogTable -- a column killed by overflow stays Type::String across subsequent batches",
-    "[enum_encoding][log_table][append_batch][enum][kill_once]"
-)
+TEST_CASE("A column that overflowed stays a string column in later batches", "[enum_encoding]")
 {
-    // A tracker overflow flips the column to `Type::String`; the type itself
-    // blocks future re-promotion via `TakesPartInDetection`.
+    // The overflow turns the column into a String column, which takes no part in detection.
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
@@ -417,8 +363,7 @@ TEST_CASE(
 
     KeyIndex &keys = table.Keys();
 
-    // Batch 1: cap+1 distinct values past the row threshold kills the
-    // tracker before promotion (many unique values trip the dict-cap kill).
+    // The first batch holds one value over the limit, so detection gives the column up.
     constexpr size_t MIN_ROWS_FOR_PROMOTION = 4096;
     std::vector<std::string> manyValues;
     manyValues.reserve(TEST_CAP + 1);
@@ -448,35 +393,27 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(levelKey));
 }
 
-TEST_CASE(
-    "LogTable -- multi-key enum column emits exactly one DictRef slot per row",
-    "[enum_encoding][log_table][append_batch][enum][multi_key]"
-)
+TEST_CASE("An enumeration column with several keys encodes one value for each row", "[enum_encoding]")
 {
-    // Aliased keys share a dictionary; a row populating both ends up with
-    // a single `DictRef` slot.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "severity",
-        .keys = {"level", "severity"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
+    // The two keys share one dictionary, and a row with both holds one encoded value.
+    TableWithSource fixture({
+        {
+            .header = "severity",
+            .keys = {"level", "severity"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys = {"level", "severity"};
     batch.lines.push_back(
-        loglib_test::MakeLine({{"level", std::string("info")}, {"severity", std::string("warn")}}, keys, *sourcePtr)
+        MakeLine({{"level", std::string("info")}, {"severity", std::string("warn")}}, keys, *sourcePtr)
     );
     AppendFixtureBatch(table, std::move(batch));
 
@@ -486,7 +423,7 @@ TEST_CASE(
     REQUIRE(levelKey != INVALID_KEY_ID);
     REQUIRE(severityKey != INVALID_KEY_ID);
 
-    // Exactly one slot becomes `DictRef`; the encode loop breaks on the first match.
+    // The encoding stops at the first key of the column that the row holds.
     const auto &line = table.Data().Lines()[0];
     const bool levelDict = line.EnumValueIdOf(levelKey).has_value();
     const bool severityDict = line.EnumValueIdOf(severityKey).has_value();
@@ -499,13 +436,9 @@ TEST_CASE(
     CHECK(dict->Size() == 1);
 }
 
-TEST_CASE(
-    "Appending data -- snapshot-enum keys are seeded against the merged KeyIndex",
-    "[enum_encoding][log_table][append][enum]"
-)
+TEST_CASE("Appended data keeps the configured enumeration columns", "[enum_encoding]")
 {
-    // Appending data must refresh the enum-key snapshot so configured
-    // enum columns survive the merge.
+    // The keys of the enumeration columns have to be looked up again after appending, or they are lost in the merge.
     auto sourceA = MemorySource("");
     FileLineSource *sourceAPtr = sourceA.get();
 
@@ -515,17 +448,17 @@ TEST_CASE(
     );
     const ColumnLayout mgr(cfg.columns);
 
-    loglib::LogTable table(mgr);
+    LogTable table(mgr);
 
     KeyIndex keysA;
     std::vector<LogLine> linesA;
-    linesA.push_back(loglib_test::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
-    linesA.push_back(loglib_test::MakeLine({{"level", std::string("warn")}}, keysA, *sourceAPtr));
-    linesA.push_back(loglib_test::MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
-    linesA.push_back(loglib_test::MakeLine({{"level", std::string("error")}}, keysA, *sourceAPtr));
+    linesA.push_back(MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
+    linesA.push_back(MakeLine({{"level", std::string("warn")}}, keysA, *sourceAPtr));
+    linesA.push_back(MakeLine({{"level", std::string("info")}}, keysA, *sourceAPtr));
+    linesA.push_back(MakeLine({{"level", std::string("error")}}, keysA, *sourceAPtr));
     LogData dataA(std::move(sourceA), std::move(linesA), std::move(keysA));
 
-    loglib_test::AppendData(table, std::move(dataA));
+    AppendData(table, std::move(dataA));
     table.ApplyColumnMoves(table.FinishTypeDetection().columnMoves);
 
     REQUIRE(table.RowCount() == 4);
@@ -541,21 +474,19 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enum_encoding][log_table][enum][get_value]"
-)
+TEST_CASE("LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enum_encoding]")
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "level", .keys = {"level"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
-    );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    TableWithSource fixture({
+        {
+            .header = "level",
+            .keys = {"level"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
+    });
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, 6, true));
@@ -579,34 +510,25 @@ TEST_CASE(
     CHECK_FALSE(table.EnumValueIdAt(0, table.ColumnCount()).has_value());
 }
 
-TEST_CASE(
-    "LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[enum_encoding][log_table][enum][get_value]"
-)
+TEST_CASE("LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[enum_encoding]")
 {
-    // Pin the column to `Type::Any` with `autoDetect = false` so the
-    // auto-detector skips it; pre-promotion / post-demote slots stay
-    // `OwnedString` for the filter's string-set fallback path.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "channel",
-        .keys = {"channel"},
-        .printFormat = "{}",
-        .type = ColumnType::Any,
-        .parseFormats = {},
-        .visible = true,
-        .levelMapping = {},
-        .autoDetect = false,
+    // Any without detection keeps the cells as text.
+    TableWithSource fixture({
+        {
+            .header = "channel",
+            .keys = {"channel"},
+            .printFormat = "{}",
+            .type = ColumnType::Any,
+            .parseFormats = {},
+            .visible = true,
+            .levelMapping = {},
+            .autoDetect = false,
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
-    // `announceNewKey=true` refreshes the column's KeyId cache after the
-    // first batch (the column itself was loaded, not freshly added).
+    // The new key is announced, so that the column finds its key id after the first batch.
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "channel", {"alpha"}, 1, 4, true));
 
     REQUIRE(table.RowCount() == 4);
@@ -617,19 +539,12 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "LogTable -- auto-discovered column tolerates a single stray long value",
-    "[enum_encoding][log_table][append_batch][enum][length_cap]"
-)
+TEST_CASE("A single long value does not demote a detected enumeration column", "[enum_encoding]")
 {
-    // Length-cap policy is percentile-based: a single overlong line in an
-    // otherwise enum-shaped column stays under the 1% tolerance and the
-    // column still promotes.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // The limit on long values is a share of the rows, so one long line in an enumeration column leaves it promoted.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     // 1/320 = 0.3% long values: well below the 1% tolerance.
@@ -646,13 +561,12 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
     REQUIRE(table.RowCount() == 320);
-    // Column promoted; the lone long line stays as `OwnedString`
-    // (under the 1% health tolerance).
+    // The long value stays a string.
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     const KeyId tierKey = keys.Find("tier");
     REQUIRE(tierKey != INVALID_KEY_ID);
@@ -663,18 +577,12 @@ TEST_CASE(
     CHECK(dict->Size() == 2);
 }
 
-TEST_CASE(
-    "LogTable -- auto-discovered column demotes when long values exceed the percentile tolerance",
-    "[enum_encoding][log_table][append_batch][enum][length_cap]"
-)
+TEST_CASE("A detected column with too many long values is demoted", "[enum_encoding]")
 {
-    // Inverse of the previous test: 10% long values blow the 1% tolerance
-    // once the 50-sample min is satisfied; column flips to `Type::String`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // One value in ten is too long, which is over the limit once there are 50 rows.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'x');
@@ -690,7 +598,7 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"tier", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -701,26 +609,15 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(tierKey));
 }
 
-TEST_CASE(
-    "LogTable -- user-pinned enum column applies the same percentile length-cap policy",
-    "[enum_encoding][log_table][append_batch][enum][length_cap][user_pinned]"
-)
+TEST_CASE("A pinned enumeration column accepts long values while there are few rows", "[enum_encoding]")
 {
-    // User-pinned columns share the same tolerance. With 4 rows we are
-    // under the 50-sample min, so the column stays `Type::Enumeration`
-    // even though 50% of slots are over-cap; long values stay as
-    // `OwnedString` and never enter the dictionary.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
+    // A pinned column follows the same rule. With 4 rows there are too few to judge, so it stays an enumeration
+    // although half of its values are too long.
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -733,31 +630,18 @@ TEST_CASE(
     REQUIRE(table.EnumDictionaries().Contains(tagKey));
     const EnumDictionary *dict = table.EnumDictionaries().Find(tagKey);
     REQUIRE(dict != nullptr);
-    // Only "short" enters the dictionary; the long value stays as
-    // `OwnedString` and counts against `longValueSlots`.
+    // Only the short value enters the dictionary. The long one stays a string.
     CHECK(dict->Size() == 1);
 }
 
-TEST_CASE(
-    "LogTable -- user-pinned enum column demotes once long-value tolerance is exceeded across batches",
-    "[enum_encoding][log_table][append_batch][enum][length_cap][user_pinned]"
-)
+TEST_CASE("A pinned enumeration column is demoted when long values pile up over batches", "[enum_encoding]")
 {
-    // Cumulative health check: a user-pinned column's `EnumColumnHealth`
-    // accumulates across batches. Once the sample size is large enough
-    // and the over-cap fraction breaks 1%, the column demotes to
-    // `Type::String` (no more "pinned forever" escape hatch).
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back(
-        {.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}
+    // The counts of a pinned column add up over the batches, and a pin does not protect it once there are enough rows.
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}}
     );
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     const std::string longValue(80, 'q');
@@ -773,7 +657,7 @@ TEST_CASE(
     batch.newKeys = {"tag"};
     for (const std::string &value : values)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"tag", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"tag", LogValue{value}}}, keys, *sourcePtr));
     }
     const auto appendResult9 = table.AppendBatch(std::move(batch));
 
@@ -785,38 +669,26 @@ TEST_CASE(
     REQUIRE(RewrittenColumns(appendResult9).has_value());
 }
 
-TEST_CASE(
-    "LogTable -- sparse stream column with leading missing rows still promotes",
-    "[enum_encoding][log_table][append_batch][enum][stream_mode][sparse]"
-)
+TEST_CASE("A sparse streamed column that starts late is still promoted", "[enum_encoding]")
 {
-    // Regression: leading missing rows used to trip the no-string bail
-    // and route the column to `Type::Any` permanently. `presenceCount`
-    // now gates that bail and the candidate stays alive across batches.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // Rows without the key come first. They must not settle the type of the column.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
-    // Pre-register both keys so `feature` lands as a candidate
-    // (`Type::Any + autoDetect = true`) column on the first batch,
-    // even though no row in batch 1 carries it.
+    // Both keys are known up front, so feature is a column that takes part in detection although the first batch lacks
+    // it.
     static_cast<void>(keys.GetOrInsert("unrelated"));
     static_cast<void>(keys.GetOrInsert("feature"));
 
-    // Batch 1: 6 rows where `feature` is absent. The candidate scan walks
-    // the first `scanCap = 4` rows, sees no presence, and resets
-    // `rowsObserved` instead of routing to a terminal type.
+    // The first batch holds no feature at all, so the column stays undecided.
     RowBatch batch1;
     batch1.firstLineNumber = 1;
     batch1.newKeys = {"unrelated", "feature"};
     for (size_t i = 0; i < 6; ++i)
     {
-        batch1.lines.push_back(
-            loglib_test::MakeLine({{"unrelated", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
-        );
+        batch1.lines.push_back(MakeLine({{"unrelated", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch1));
 
@@ -829,14 +701,13 @@ TEST_CASE(
         CHECK(featureCol->autoDetect);
     }
 
-    // Batch 2: the column finally appears; the candidate scan sees two
-    // presences and promotes via the stream-mode threshold.
+    // Two rows of the second batch hold the key, which is enough in a stream.
     RowBatch batch2;
     batch2.firstLineNumber = 7;
     for (size_t i = 0; i < 4; ++i)
     {
         const char *value = (i % 2 == 0) ? "info" : "warn";
-        batch2.lines.push_back(loglib_test::MakeLine({{"feature", LogValue{std::string(value)}}}, keys, *sourcePtr));
+        batch2.lines.push_back(MakeLine({{"feature", LogValue{std::string(value)}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch2));
 
@@ -853,36 +724,26 @@ TEST_CASE(
     CHECK(dict->Size() == 2);
 }
 
-TEST_CASE(
-    "LogTable -- a loaded Type::Any column with autoDetect=false opts the user out of auto-detection",
-    "[enum_encoding][log_table][append_batch][enum][auto_detect_opt_out]"
-)
+TEST_CASE("A column saved without auto-detection is left as it is", "[enum_encoding]")
 {
-    // To opt out of auto-detection per-column, save the column with
-    // `autoDetect = false`. The candidate-scan gate
-    // (`TakesPartInDetection`) requires `Type::Any + autoDetect == true`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "level",
-        .keys = {"level"},
-        .printFormat = "{}",
-        .type = ColumnType::Any,
-        .parseFormats = {},
-        .visible = true,
-        .levelMapping = {},
-        .autoDetect = false,
+    // Only a column of type Any with auto-detection takes part in it.
+    TableWithSource fixture({
+        {
+            .header = "level",
+            .keys = {"level"},
+            .printFormat = "{}",
+            .type = ColumnType::Any,
+            .parseFormats = {},
+            .visible = true,
+            .levelMapping = {},
+            .autoDetect = false,
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
-    // Plenty of rows would normally promote the column; the
-    // user-locked `Type::Any` keeps it as text.
+    // Enough rows to promote a column that takes part in detection.
     constexpr size_t ROWS = 320;
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "level", {"info", "warn", "error"}, 1, ROWS, false));
 
@@ -894,29 +755,20 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(levelKey));
 }
 
-TEST_CASE(
-    "LogTable -- user-pinned enum columns survive across batches without auto-detection running",
-    "[enum_encoding][log_table][append_batch][enum][user_pinned]"
-)
+TEST_CASE("A pinned enumeration column encodes later batches without detection", "[enum_encoding]")
 {
-    // A user-pinned `Type::Enumeration` column still encodes as
-    // `DictRef`. Non-level key (`category`) so the data doesn't flip
-    // to `Type::Level` -- that path has its own tests.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
+    // The key is not a level key, so the column stays an enumeration.
+    TableWithSource fixture({
+        {
+            .header = "category",
+            .keys = {"category"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"info", "warn"}, 1, 6, true));
 
@@ -933,8 +785,7 @@ TEST_CASE(
 namespace
 {
 
-/// Build a batch where every row carries the same numeric kind under
-/// `columnKey`. Used by the no-string-bail routing tests.
+/** A batch in which every row holds a number of the same kind under the column key. */
 template <typename T>
 RowBatch BuildNumericBatch(
     KeyIndex &keys, LineSource &source, const std::string &columnKey, T value, size_t rowCount, bool announceNewKey
@@ -956,18 +807,12 @@ RowBatch BuildNumericBatch(
 
 } // namespace
 
-TEST_CASE(
-    "LogTable -- no-string bail routes int-only candidates to Type::Integer",
-    "[enum_encoding][log_table][append_batch][enum][routing][integer]"
-)
+TEST_CASE("A column of only integers is detected as Integer", "[enum_encoding]")
 {
-    // The candidate scan counts `Int64`/`UInt64` tags so the no-string
-    // bail flips int-only columns straight to `Type::Integer`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // A column without any string is typed by the numbers it holds.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     // 8 rows comfortably exceeds scanCap (4) so the bail fires.
     AppendFixtureBatch(table, BuildNumericBatch<int64_t>(keys, *sourcePtr, "count", 42, 8, true));
@@ -976,16 +821,11 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Integer);
 }
 
-TEST_CASE(
-    "LogTable -- no-string bail routes double-only candidates to Type::Floating",
-    "[enum_encoding][log_table][append_batch][enum][routing][double]"
-)
+TEST_CASE("A column of only floating point numbers is detected as Floating", "[enum_encoding]")
 {
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
     AppendFixtureBatch(table, BuildNumericBatch<double>(keys, *sourcePtr, "ratio", 1.5, 8, true));
 
@@ -993,17 +833,12 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Floating);
 }
 
-TEST_CASE(
-    "LogTable -- no-string bail routes mixed numeric candidates to Type::Number",
-    "[enum_encoding][log_table][append_batch][enum][routing][number]"
-)
+TEST_CASE("A column of mixed numbers is detected as Number", "[enum_encoding]")
 {
-    // Mixed int + double observations route to `Type::Number`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // Integers and floating point numbers together give Number.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -1013,11 +848,11 @@ TEST_CASE(
     {
         if (i % 2 == 0)
         {
-            batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{int64_t{17}}}}, keys, *sourcePtr));
+            batch.lines.push_back(MakeLine({{"value", LogValue{int64_t{17}}}}, keys, *sourcePtr));
         }
         else
         {
-            batch.lines.push_back(loglib_test::MakeLine({{"value", LogValue{2.5}}}, keys, *sourcePtr));
+            batch.lines.push_back(MakeLine({{"value", LogValue{2.5}}}, keys, *sourcePtr));
         }
     }
     AppendFixtureBatch(table, std::move(batch));
@@ -1026,18 +861,12 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Number);
 }
 
-TEST_CASE(
-    "LogTable -- bool-only column auto-detects to Type::Boolean",
-    "[enum_encoding][log_table][append_batch][enum][routing][boolean]"
-)
+TEST_CASE("A column of only booleans is detected as Boolean", "[enum_encoding]")
 {
-    // Bool-only columns route through the dedicated `Type::Boolean`
-    // branch instead of the historical `Type::Any` fallback.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // Booleans have their own type.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -1045,7 +874,7 @@ TEST_CASE(
     batch.newKeys = {"flag"};
     for (size_t i = 0; i < 8; ++i)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"flag", LogValue{i % 2 == 0}}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"flag", LogValue{i % 2 == 0}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1053,18 +882,12 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Boolean);
 }
 
-TEST_CASE(
-    "LogTable -- bool mixed with numerics still routes to Type::Any",
-    "[enum_encoding][log_table][append_batch][enum][routing][any]"
-)
+TEST_CASE("A column of booleans and numbers is detected as Any", "[enum_encoding]")
 {
-    // Mixed bool + integer has no single specialised widget, so the
-    // no-string bail falls through to `Type::Any`.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // No single type fits both booleans and numbers.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
 
     RowBatch batch;
@@ -1074,13 +897,11 @@ TEST_CASE(
     {
         if (i % 2 == 0)
         {
-            batch.lines.push_back(loglib_test::MakeLine({{"flag", LogValue{i % 4 == 0}}}, keys, *sourcePtr));
+            batch.lines.push_back(MakeLine({{"flag", LogValue{i % 4 == 0}}}, keys, *sourcePtr));
         }
         else
         {
-            batch.lines.push_back(
-                loglib_test::MakeLine({{"flag", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr)
-            );
+            batch.lines.push_back(MakeLine({{"flag", LogValue{static_cast<int64_t>(i)}}}, keys, *sourcePtr));
         }
     }
     AppendFixtureBatch(table, std::move(batch));
@@ -1089,38 +910,30 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
 }
 
-TEST_CASE(
-    "LogTable -- a high-cardinality column routes to Type::String",
-    "[enum_encoding][log_table][update][enum][routing][cardinality_bail]"
-)
+TEST_CASE("A column with many distinct values is detected as String", "[enum_encoding]")
 {
-    // High-cardinality columns route to `Type::String` via the
-    // dict-cap kill in `ColumnEvidence::Observe` (cap = 64).
+    // More distinct values than a dictionary holds give a String column.
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    // 600 distinct rows exceed the 64-entry dict cap inside `Observe`,
-    // kill the tracker, and flip the column to `Type::String`.
+    // Far more than the 64 values that a dictionary takes during detection.
     lines.reserve(600);
     for (size_t i = 0; i < 600; ++i)
     {
-        lines.push_back(loglib_test::MakeLine({{"id", std::string("id-" + std::to_string(i))}}, keys, *sourcePtr));
+        lines.push_back(MakeLine({{"id", std::string("id-" + std::to_string(i))}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const LogTable table = TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
     REQUIRE(table.RowCount() == 600);
     REQUIRE(table.ColumnCount() == 1);
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- small all-distinct columns of a streamed load are enums",
-    "[enum_encoding][log_table][finalize][enum]"
-)
+TEST_CASE("A small streamed column of distinct values ends as an enumeration", "[enum_encoding]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -1129,21 +942,18 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"a1", "a2", "a3"})
     {
-        lines.push_back(loglib_test::MakeLine({{"id", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(MakeLine({{"id", std::string(value)}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("id"));
+    const LogTable table = TableFromData(std::move(data), MakeUnknownColumnManager("id"));
 
-    // A stream promotes a column after two rows, but FinishTypeDetection demotes an enumeration whose values never
+    // A stream promotes a column after two rows, but the end of the load demotes an enumeration whose values never
     // repeat, so these three distinct values end as plain text.
     CHECK(table.Layout().Columns()[0].type == ColumnType::String);
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- all-distinct level columns stay levels",
-    "[enum_encoding][log_table][finalize][enum]"
-)
+TEST_CASE("A level column of distinct values stays a level column", "[enum_encoding]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -1152,34 +962,30 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"info", "warn", "error"})
     {
-        lines.push_back(loglib_test::MakeLine({{"level", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(MakeLine({{"level", std::string(value)}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("level"));
+    const LogTable table = TableFromData(std::move(data), MakeUnknownColumnManager("level"));
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- promotes small-file candidates the per-batch threshold missed",
-    "[enum_encoding][log_table][finalize][enum][small_file]"
-)
+TEST_CASE("The end of a load promotes a small column that no batch promoted", "[enum_encoding]")
 {
-    // A file with only 4 rows. `FinishTypeDetection` applies the
-    // permissive end-of-parse rule, so the column is an enumeration.
+    // At the end of a load the rule is lenient, so a file of 4 rows gives an enumeration.
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    lines.push_back(loglib_test::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
-    lines.push_back(loglib_test::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
-    lines.push_back(loglib_test::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
-    lines.push_back(loglib_test::MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
+    lines.push_back(MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
+    lines.push_back(MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(MakeLine({{"tier", std::string("beta")}}, keys, *sourcePtr));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    LogTable table = TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 4);
     REQUIRE(table.ColumnCount() == 1);
@@ -1193,23 +999,18 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- single-row candidate stays a candidate",
-    "[enum_encoding][log_table][finalize][enum][small_file]"
-)
+TEST_CASE("A column with one row stays undecided at the end of a load", "[enum_encoding]")
 {
-    // The permissive rule needs `rowsObserved >= 2`; a 1-row file
-    // leaves the column at `Type::Any + autoDetect = true` so a later
-    // re-load can decide.
+    // The lenient rule needs two rows, so a later load can still decide.
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
 
     KeyIndex keys;
     std::vector<LogLine> lines;
-    lines.push_back(loglib_test::MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
+    lines.push_back(MakeLine({{"tier", std::string("alpha")}}, keys, *sourcePtr));
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const LogTable table = TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 1);
     REQUIRE(table.ColumnCount() == 1);
@@ -1218,7 +1019,7 @@ TEST_CASE(
     CHECK(col.autoDetect);
 }
 
-TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encoding][log_table][enum][threshold]")
+TEST_CASE("A file of 100 rows promotes a column with two values", "[enum_encoding]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -1228,32 +1029,22 @@ TEST_CASE("LogTable -- a 100-row file promotes a two-value column", "[enum_encod
     lines.reserve(100);
     for (size_t i = 0; i < 100; ++i)
     {
-        lines.push_back(
-            loglib_test::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
-        );
+        lines.push_back(MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr));
     }
     LogData data(std::move(source), std::move(lines), std::move(keys));
 
-    const loglib::LogTable table = loglib_test::TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
+    const LogTable table = TableFromData(std::move(data), MakeUnknownColumnManager("tier"));
 
     REQUIRE(table.RowCount() == 100);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- demotes small-file enum whose health budget the per-batch min-samples missed",
-    "[enum_encoding][log_table][finalize][enum][small_file][demote]"
-)
+TEST_CASE("The end of a load demotes a small enumeration column with mostly long values", "[enum_encoding]")
 {
-    // Per-batch `ShouldDemote` is gated by a 50-sample floor, so a
-    // 30-row file where most slots are over-cap-length stays stuck
-    // at `Enumeration`. `FinishTypeDetection` rechecks the ratio
-    // without the floor and demotes at end-of-parse.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // A batch judges long values only from 50 rows on. The end of the load judges them however few the rows are.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
@@ -1262,15 +1053,13 @@ TEST_CASE(
     batch.newKeys = {"message"};
     for (size_t i = 0; i < 30; ++i)
     {
-        // Mostly over the 64-byte cap; one short value keeps the
-        // candidate scan flipping to `Enumeration` after a few rows.
+        // Mostly too long, with one short value that lets the column be promoted.
         const std::string value = (i == 1) ? "short" : longValue;
-        batch.lines.push_back(loglib_test::MakeLine({{"message", LogValue{value}}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"message", LogValue{value}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
-    // Per-batch path leaves the column promoted: ratio is above the
-    // budget but the 50-sample floor prevents a mid-batch demote.
+    // Too few rows for a batch to demote the column.
     REQUIRE(table.RowCount() == 30);
     REQUIRE(table.Layout().Columns().size() == 1);
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
@@ -1284,18 +1073,12 @@ TEST_CASE(
     CHECK_FALSE(table.EnumDictionaries().Contains(messageKey));
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- preserves small-file enum without long-value health breach",
-    "[enum_encoding][log_table][finalize][enum][small_file]"
-)
+TEST_CASE("The end of a load keeps a small enumeration column with short values", "[enum_encoding]")
 {
-    // Counterpart to the demote test: a 30-row file with short,
-    // genuinely-enum values must keep the streaming promotion.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // Short values that repeat stay an enumeration.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     RowBatch batch;
@@ -1303,9 +1086,7 @@ TEST_CASE(
     batch.newKeys = {"tier"};
     for (size_t i = 0; i < 30; ++i)
     {
-        batch.lines.push_back(
-            loglib_test::MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr)
-        );
+        batch.lines.push_back(MakeLine({{"tier", std::string(i % 2 == 0 ? "alpha" : "beta")}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1319,41 +1100,31 @@ TEST_CASE(
     REQUIRE(table.EnumDictionaries().Contains(tierKey));
 }
 
-TEST_CASE(
-    "LogTable::FinishTypeDetection -- spares user-pinned (autoDetect=false) enum from finalize-time demote",
-    "[enum_encoding][log_table][finalize][enum][user_pinned]"
-)
+TEST_CASE("The end of a load does not demote a pinned enumeration column", "[enum_encoding]")
 {
-    // User pinned the column to `Enumeration`; finalize-time
-    // demote must respect that. Only the dictionary cap and the
-    // per-batch `ShouldDemote` (firing >=50 samples) override a pin.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogConfiguration cfg;
-    cfg.columns.push_back({
-        .header = "tag",
-        .keys = {"tag"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-        .autoDetect = false,
+    // The end of a load respects a pin. Only the dictionary limit and a batch with at least 50 rows override it.
+    TableWithSource fixture({
+        {
+            .header = "tag",
+            .keys = {"tag"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+            .autoDetect = false,
+        },
     });
-    const ColumnLayout mgr(cfg.columns);
-
-    loglib::LogTable table(mgr);
-    table.AddSource(std::move(source));
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
     const std::string longValue(80, 'q');
     RowBatch batch;
     batch.firstLineNumber = 1;
     batch.newKeys = {"tag"};
-    // All over-cap: would demote an autoDetect column at finalize,
-    // must not demote a user-pinned one.
+    // Every value is too long, which would demote a detected column.
     for (size_t i = 0; i < 30; ++i)
     {
-        batch.lines.push_back(loglib_test::MakeLine({{"tag", LogValue{longValue}}}, keys, *sourcePtr));
+        batch.lines.push_back(MakeLine({{"tag", LogValue{longValue}}}, keys, *sourcePtr));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -1365,36 +1136,17 @@ TEST_CASE(
     CHECK_FALSE(table.Layout().Columns()[0].autoDetect);
 }
 
-TEST_CASE(
-    "LogTable -- renaming a column header mid-stream does not orphan the enum tracker",
-    "[enum_encoding][log_table][append_batch][enum][rename_header][regression]"
-)
+TEST_CASE("Renaming a column while streaming keeps its detection state", "[enum_encoding]")
 {
-    // Regression: trackers and column health used to be keyed by
-    // `column.header`, so a `SetColumnHeader` mid-session reset the
-    // promotion budget and the column never promoted -- silently.
-    // The keying now rides the canonical `KeyId`, which is invariant
-    // under display-only renames.
-    //
-    // `ENUM_PROMOTION_MIN_ROWS == 2`, so promotion happens once
-    // the tracker has seen two present slots. We sandwich the
-    // rename between two single-row batches so neither side alone
-    // would promote -- before the fix that meant the column
-    // permanently stayed at `Type::Any` because batch-2 started
-    // with a fresh, empty tracker keyed on the new header.
-    auto source = MemorySource("");
-    FileLineSource *sourcePtr = source.get();
-
-    LogTable table;
-    table.AddSource(std::move(source));
+    // The detection state belongs to the key of the column, not to its header. One row comes before the rename and one
+    // after, so the column is promoted only if the first row is still counted.
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    FileLineSource *sourcePtr = fixture.source;
 
     KeyIndex &keys = table.Keys();
 
-    // Batch 1: a single row -- enough to register the tracker but
-    // one short of the streaming promote threshold. The key is
-    // chosen so `IsLevelKeyName` does NOT match, otherwise the
-    // promote path routes to `Type::Level` and our assertion below
-    // has to special-case it.
+    // One row is one short of a promotion. The key is not a level key, so the column becomes an enumeration.
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"first"}, /*firstLineNumber*/ 1, 1, true));
     REQUIRE(table.Layout().Columns().size() == 1);
     REQUIRE(table.Layout().Columns()[0].type == ColumnType::Any);
@@ -1403,8 +1155,7 @@ TEST_CASE(
     // Rename the display header out from under the running tracker.
     table.SetColumnHeader(0, "Display Name");
 
-    // Batch 2: a second present row pushes `presenceCount` to 2 and
-    // promotion fires *only* if the tracker survived the rename.
+    // The second row completes the two that a promotion needs.
     AppendFixtureBatch(table, BuildEnumBatch(keys, *sourcePtr, "category", {"second"}, 2, 1, false));
 
     const auto &column = table.Layout().Columns()[0];
@@ -1413,4 +1164,52 @@ TEST_CASE(
     const KeyId categoryKey = keys.Find("category");
     REQUIRE(categoryKey != INVALID_KEY_ID);
     CHECK(table.EnumDictionaries().Contains(categoryKey));
+}
+
+TEST_CASE("A large batch keeps long values and other types beside the encoded ones", "[enum_encoding]")
+{
+    TableWithSource fixture(
+        {{.header = "tag", .keys = {"tag"}, .printFormat = "{}", .type = ColumnType::Enumeration, .parseFormats = {}}}
+    );
+    LogTable &table = fixture.table;
+    // Enough rows in one batch that they are encoded on several threads.
+    constexpr size_t ROWS = 10'000;
+    const std::string longValue(100, 'x');
+    const auto valueOf = [&](size_t row) -> LogValue {
+        if (row % 1000 == 500)
+        {
+            return longValue;
+        }
+        if (row % 1000 == 700)
+        {
+            return int64_t{7};
+        }
+        // A value that first appears late, among values that the dictionary already holds.
+        if (row == 6000)
+        {
+            return std::string("late");
+        }
+        return std::string(row % 2 == 0 ? "even" : "odd");
+    };
+    std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+    rows.reserve(ROWS);
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        rows.push_back({{"tag", valueOf(row)}});
+    }
+    AppendFixtureBatch(table, BuildRowBatch(table.Keys(), *fixture.source, rows, 0, 1));
+
+    REQUIRE(table.RowCount() == ROWS);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    const auto lookup = table.ResolveEnumColumn(0);
+    REQUIRE(lookup.dictionary != nullptr);
+    CHECK(lookup.dictionary->Size() == 3);
+    CHECK(table.EnumValueIdAt(0, 0) == EnumValueId{0});
+    CHECK(table.EnumValueIdAt(1, 0) == EnumValueId{1});
+    CHECK(table.EnumValueIdAt(6000, 0) == EnumValueId{2});
+    CHECK_FALSE(table.EnumValueIdAt(9500, 0).has_value());
+    CHECK(table.FormattedValueAt(9500, 0) == longValue);
+    CHECK_FALSE(table.EnumValueIdAt(9700, 0).has_value());
+    CHECK(table.ValueAt(9700, 0) == LogValue{int64_t{7}});
+    CHECK(table.FormattedValueAt(9999, 0) == "odd");
 }

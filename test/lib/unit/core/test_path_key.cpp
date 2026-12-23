@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-using loglib::MakePathKey;
+using namespace loglib;
 
 TEST_CASE("MakePathKey makes a relative path absolute", "[path_key]")
 {
@@ -43,8 +43,8 @@ TEST_CASE("AppendLocator reads a non-ASCII path as UTF-8", "[path_key]")
 {
     const std::filesystem::path p(u8"/logs/日志/app.log"); // /logs/日志/app.log
     const std::u8string utf8 = p.u8string();
-    loglib::SourceDescriptor source;
-    loglib::AppendLocator(source, std::string(utf8.begin(), utf8.end()));
+    SourceDescriptor source;
+    AppendLocator(source, std::string(utf8.begin(), utf8.end()));
     REQUIRE(source.locators.size() == 1);
     CHECK(source.locators.front().key == MakePathKey(p));
 }

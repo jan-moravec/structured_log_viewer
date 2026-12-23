@@ -1,11 +1,14 @@
+/**
+ * @brief The cases on which the string matcher of loglib is compared with Qt.
+ *
+ * The expected flags are the results of the regular expressions of Qt 6.11. A Wildcard pattern uses the default
+ * conversion of Qt, which is anchored and lets neither * nor ? match a slash or a backslash. Cells are judged after the
+ * whitespace normalization of the application, and so are Exactly and Wildcard patterns. A Contains pattern has its
+ * whitespace collapsed too, but keeps one space at an end.
+ *
+ * The test of the string matcher reads this corpus. It is not part of the library.
+ */
 #pragma once
-
-// Differential corpus for `MakeStringMatcher`. Expected flags are the
-// results of Qt 6.11 `QRegularExpression`.
-// `Wildcard` uses Qt's default conversion: anchored, and `*` / `?` do
-// not cross `/` or `\`. Haystacks are judged after the GUI's
-// `simplified()` normalisation. So are `Exactly` and `Wildcard` patterns;
-// `Contains` patterns collapse whitespace but keep one space at an end.
 
 #include <loglib/config/filter_expression.hpp>
 
@@ -278,7 +281,7 @@ struct StringMatcherCase
          .haystack = "xxq\xc3\xa9yy",
          .expected = true},
 
-        // Wildcards. Anchored; `*` and `?` do not match `/` or `\`.
+        // Wildcards are anchored, and * and ? do not match a slash or a backslash.
         {.id = "wildcard-exact", .match = Match::Wildcard, .pattern = "error", .haystack = "error", .expected = true},
         {.id = "wildcard-exact-miss",
          .match = Match::Wildcard,

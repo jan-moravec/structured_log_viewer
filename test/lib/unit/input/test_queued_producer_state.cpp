@@ -13,6 +13,7 @@
 #include <string_view>
 #include <thread>
 
+using namespace loglib;
 using loglib::internal::QueuedProducerState;
 using loglib::internal::QueueFullPolicy;
 using namespace std::chrono_literals;
@@ -20,7 +21,7 @@ using namespace std::chrono_literals;
 namespace
 {
 
-// Plays the worker side of a producer, so a test can append and stop without a thread or a socket.
+/** Plays the worker side of a producer, so a test can append and stop without a thread or a socket. */
 class TestState final : public QueuedProducerState
 {
 public:

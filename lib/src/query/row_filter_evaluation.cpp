@@ -122,25 +122,11 @@ public:
     {
     }
 
-    [[nodiscard]] size_t RowCount() const noexcept
-    {
-        return mRowCount;
-    }
-    [[nodiscard]] size_t WordSize() const noexcept
-    {
-        return mWords.size();
-    }
-
     void Set(size_t row) noexcept
     {
         // A write past the last row would set a bit that every operation relies on being zero.
         assert(row < mRowCount);
         mWords[row / WORD_BITS] |= (uint64_t{1} << (row % WORD_BITS));
-    }
-
-    [[nodiscard]] bool Test(size_t row) const noexcept
-    {
-        return (mWords[row / WORD_BITS] & (uint64_t{1} << (row % WORD_BITS))) != 0U;
     }
 
     void OrInPlace(const RowBitset &other) noexcept

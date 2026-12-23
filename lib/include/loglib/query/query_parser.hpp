@@ -20,8 +20,14 @@
 namespace loglib
 {
 
-/** @brief Deepest group and NOT nesting ParseQuery accepts. */
-inline constexpr std::size_t MAX_QUERY_NESTING = 64;
+/**
+ * @brief Deepest group and NOT nesting ParseQuery accepts.
+ *
+ * A filter that parses must also open again after it is saved. A group can take four levels of the saved JSON and the
+ * JSON reader stops at 256, so 48 groups leave room for the levels around the filter and for the NOT and AND that are
+ * added to a parsed query.
+ */
+inline constexpr std::size_t MAX_QUERY_NESTING = 48;
 
 /**
  * @brief Parses query text into a FilterExpression.

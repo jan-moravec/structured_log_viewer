@@ -15,8 +15,7 @@ using namespace std::chrono_literals;
 namespace
 {
 
-// 2026-01-01T00:00:00Z as a system_clock time_point. All fixtures
-// derive their timestamps from this so the tests are TZ-agnostic.
+/** 2026-01-01T00:00:00Z. The fixtures are relative to it, so the tests do not depend on the time zone. */
 constexpr TimeStamp Base()
 {
     constexpr auto EPOCH_SECONDS = std::chrono::seconds{1767225600};
@@ -57,16 +56,14 @@ TEST_CASE("TimeHistogram is empty on construction", "[time_histogram]")
     CHECK(index.Buckets().empty());
     CHECK(index.TotalRowCount() == 0);
     CHECK(index.BucketSize() == HistogramBucketSize::OneMinute);
-    CHECK(!index.MinTimestamp().has_value());
-    CHECK(!index.MaxTimestamp().has_value());
+    CHECK_FALSE(index.MinTimestamp().has_value());
+    CHECK_FALSE(index.MaxTimestamp().has_value());
 }
 
 TEST_CASE("MinTimestamp / MaxTimestamp track the precise observed range", "[time_histogram]")
 {
     TimeHistogram index{HistogramBucketSize::TenMinutes};
-    // Boundary-hugging rows: bucket boundaries at 00:00 and 00:10
-    // would overstate the range by 10 minutes on either side. The
-    // precise min / max must clamp to the actual first / last row.
+    // The range is that of the first and last row, not of the buckets around them.
     const auto firstTs = At(Base(), 15s);
     const auto lastTs = At(Base(), 45s);
     index.AddRow(firstTs, LogLevel::Info);
@@ -79,8 +76,8 @@ TEST_CASE("MinTimestamp / MaxTimestamp track the precise observed range", "[time
 
     // Reset clears the range along with the buckets.
     index.Reset();
-    CHECK(!index.MinTimestamp().has_value());
-    CHECK(!index.MaxTimestamp().has_value());
+    CHECK_FALSE(index.MinTimestamp().has_value());
+    CHECK_FALSE(index.MaxTimestamp().has_value());
 }
 
 TEST_CASE("MinTimestamp / MaxTimestamp survive out-of-order backfill", "[time_histogram]")
@@ -206,14 +203,12 @@ TEST_CASE("AutoBucketSize picks the coarsest rung under budget", "[time_histogra
     }
     SECTION("~1 hour of data -> TenSeconds or OneMinute depending on budget")
     {
-        // 3600 s / 10 s = 360 buckets < 500 -> TenSeconds wins over OneMinute
-        // because we walk the ladder from finest to coarsest.
+        // An hour is 360 buckets of ten seconds, under the limit, and the finest size that fits wins.
         CHECK(TimeHistogram::AutoBucketSize(Base(), Base() + std::chrono::hours{1}) == HistogramBucketSize::TenSeconds);
     }
     SECTION("A full day -> TenMinutes is the coarsest that fits 500")
     {
-        // 86400 s / 60 s = 1440 buckets; too many.
-        // 86400 s / 600 s = 144 buckets; fits.
+        // A day is too many buckets of one minute and fits in buckets of ten minutes.
         CHECK(
             TimeHistogram::AutoBucketSize(Base(), Base() + std::chrono::hours{24}) == HistogramBucketSize::TenMinutes
         );
@@ -270,9 +265,7 @@ TEST_CASE("TimeHistogram handles 100k dense rows quickly", "[time_histogram]")
     CHECK(index.Buckets().size() <= 61);
 }
 
-TEST_CASE(
-    "An outlier timestamp widens histogram buckets instead of allocating", "[time_histogram][outlier][regression]"
-)
+TEST_CASE("An outlier timestamp widens histogram buckets instead of allocating", "[time_histogram]")
 {
     const auto at = [](int64_t seconds) { return TimeStamp{std::chrono::seconds{seconds}}; };
     constexpr int64_t YEAR = 31'536'000;
@@ -306,4 +299,25 @@ TEST_CASE(
         total += bucket.Total();
     }
     CHECK(total == 5);
+}
+
+TEST_CASE("Times before 1970 fall into the bucket that starts before them", "[time_histogram]")
+{
+    const TimeStamp beforeEpoch{-1us};
+    CHECK(TimeHistogram::TruncateToBucket(beforeEpoch, HistogramBucketSize::OneSecond) == TimeStamp{-1s});
+
+    TimeHistogram index{HistogramBucketSize::OneSecond};
+    index.AddRow(beforeEpoch, LogLevel::Info);
+    index.AddRow(TimeStamp{1us}, LogLevel::Info);
+    CHECK(index.Buckets().size() == 2);
+    CHECK(index.TotalRowCount() == 2);
+}
+
+TEST_CASE("A bucket budget of zero or less gives the widest bucket", "[time_histogram]")
+{
+    for (const int budget : {0, -1})
+    {
+        CAPTURE(budget);
+        CHECK(TimeHistogram::AutoBucketSize(Base(), Base() + 1min, budget) == HistogramBucketSize::OneDay);
+    }
 }

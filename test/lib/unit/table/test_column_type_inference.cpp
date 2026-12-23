@@ -164,8 +164,10 @@ TEST_CASE("ColumnTypeInference encodes a pinned Enumeration column as DictRef", 
 namespace
 {
 
-// Rows [first, first + count) of a column "flag". With alternate, every other row holds true and the rest hold 1.
-// Without it, every row holds 1.
+/**
+ * Rows of a column "flag", from first on. With alternate, every other row holds true and the rest hold 1. Without it,
+ * every row holds 1.
+ */
 RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t count, bool alternate, bool declareKey)
 {
     RowBatch batch;
@@ -186,9 +188,7 @@ RowBatch MakeFlagBatch(LineSource &source, KeyId flagKey, size_t first, size_t c
 
 } // namespace
 
-TEST_CASE(
-    "A column decided as a mix of booleans and numbers stays Any", "[column_type_inference][log_table][auto_detect]"
-)
+TEST_CASE("A column decided as a mix of booleans and numbers stays Any", "[column_type_inference]")
 {
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &sourceRef = *source;
@@ -214,10 +214,7 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
 }
 
-TEST_CASE(
-    "A mix of booleans and numbers in one batch of a file ends as Any",
-    "[column_type_inference][log_table][auto_detect]"
-)
+TEST_CASE("A mix of booleans and numbers in one batch of a file ends as Any", "[column_type_inference]")
 {
     auto source = MemorySource("");
     FileLineSource &sourceRef = *source;
@@ -237,10 +234,7 @@ TEST_CASE(
     CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
 }
 
-TEST_CASE(
-    "A column whose first values are too long for an enumeration is decided as String",
-    "[column_type_inference][log_table][auto_detect]"
-)
+TEST_CASE("A column whose first values are too long for an enumeration is decided as String", "[column_type_inference]")
 {
     auto source = MemorySource("");
     FileLineSource &sourceRef = *source;
@@ -254,7 +248,7 @@ TEST_CASE(
     for (size_t row = 0; row < 8; ++row)
     {
         const std::string text = std::string(MAX_ENUM_CANDIDATE_LEN + 1, 'x') + std::to_string(row);
-        batch.lines.push_back(loglib_test::MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
+        batch.lines.push_back(MakeLine({{"message", LogValue{text}}}, keys, sourceRef));
     }
     AppendFixtureBatch(table, std::move(batch));
 
@@ -263,10 +257,7 @@ TEST_CASE(
     CHECK_FALSE(table.IsAwaitingDetection(0));
 }
 
-TEST_CASE(
-    "LogTable::IsAwaitingDetection follows what detection has settled",
-    "[column_type_inference][log_table][auto_detect]"
-)
+TEST_CASE("LogTable::IsAwaitingDetection follows what detection has settled", "[column_type_inference]")
 {
     auto source = std::make_unique<StreamLineSource>(std::filesystem::path("<test>"));
     StreamLineSource &sourceRef = *source;
@@ -295,10 +286,7 @@ TEST_CASE(
     CHECK(table.IsAwaitingDetection(0));
 }
 
-TEST_CASE(
-    "LogTable::IsAwaitingDetection is false after a promotion to an enumeration",
-    "[column_type_inference][log_table][auto_detect]"
-)
+TEST_CASE("LogTable::IsAwaitingDetection is false after a promotion to an enumeration", "[column_type_inference]")
 {
     auto source = MemorySource("");
     FileLineSource *sourcePtr = source.get();
@@ -307,11 +295,10 @@ TEST_CASE(
     std::vector<LogLine> lines;
     for (const char *value : {"alpha", "beta", "alpha", "beta"})
     {
-        lines.push_back(loglib_test::MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
+        lines.push_back(MakeLine({{"tier", std::string(value)}}, keys, *sourcePtr));
     }
-    const LogTable table = loglib_test::TableFromData(
-        LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier")
-    );
+    const LogTable table =
+        TableFromData(LogData(std::move(source), std::move(lines), std::move(keys)), MakeUnknownColumnManager("tier"));
 
     CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
     CHECK_FALSE(table.IsAwaitingDetection(0));

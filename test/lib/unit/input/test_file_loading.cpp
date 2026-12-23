@@ -22,6 +22,8 @@
 
 using namespace loglib;
 using namespace loglib_test;
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::MessageMatches;
 
 namespace
 {
@@ -118,7 +120,7 @@ TEST_CASE("LoadFile detects the format of a logfmt, a CSV and a syslog file", "[
     }
 }
 
-TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loading][compressed]")
+TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_compressed");
     const std::string content = JsonRows(50);
@@ -135,7 +137,7 @@ TEST_CASE("LoadFile gives the same table for a gzip and a zstd copy", "[file_loa
     CHECK(gzip.table.Data().Lines().front().Source()->Path().filename() == "copy.jsonl.gz");
 }
 
-TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed", "[file_loading][compressed]")
+TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_temp");
     const auto path = dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(10)));
@@ -157,7 +159,7 @@ TEST_CASE("OpenFileSource deletes the unpacked copy when the source is destroyed
     }
 }
 
-TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_loading][compressed]")
+TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_info");
     const std::string rows = JsonRows(10);
@@ -175,7 +177,7 @@ TEST_CASE("OpenFileSource reports the codec and the sizes of the file", "[file_l
     CHECK(plain.decompressedSize == 0);
 }
 
-TEST_CASE("The unpacked copy stays until the table that holds its rows is destroyed", "[file_loading][compressed]")
+TEST_CASE("The unpacked copy stays until the table that holds its rows is destroyed", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_table_temp");
     const auto path = dir.Write("copy.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(10)));
@@ -195,7 +197,7 @@ TEST_CASE("The unpacked copy stays until the table that holds its rows is destro
     CHECK_FALSE(std::filesystem::exists(unpacked));
 }
 
-TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[file_loading][errors]")
+TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_errors");
 
@@ -203,35 +205,34 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     {
         const auto path = dir.Path() / "missing.jsonl";
         CHECK_THROWS_AS(OpenFileSource(path), IoError);
-        CHECK_THROWS_AS(LoadFile(path), IoError);
-        CHECK_THROWS_WITH(LoadFile(path), Catch::Matchers::ContainsSubstring("does not exist"));
+        CHECK_THROWS_MATCHES(LoadFile(path), IoError, MessageMatches(ContainsSubstring("does not exist")));
     }
     SECTION("IoError for an empty file")
     {
         const auto path = dir.Write("empty.jsonl", "");
-        CHECK_THROWS_AS(LoadFile(path), IoError);
-        CHECK_THROWS_WITH(LoadFile(path), Catch::Matchers::ContainsSubstring("is empty"));
+        CHECK_THROWS_MATCHES(LoadFile(path), IoError, MessageMatches(ContainsSubstring("is empty")));
     }
     SECTION("FormatError for content no parser accepts")
     {
         const auto path = dir.Write("unknown.bin", "\x01\x02\x03 not a log \xff\xfe\n\x01\x02\n");
-        CHECK_THROWS_AS(LoadFile(path), FormatError);
-        CHECK_THROWS_WITH(LoadFile(path), Catch::Matchers::ContainsSubstring("could not be parsed"));
+        CHECK_THROWS_MATCHES(LoadFile(path), FormatError, MessageMatches(ContainsSubstring("could not be parsed")));
     }
     SECTION("FormatError for corrupt compressed data")
     {
         std::string gzip = test_common::Compress(test_common::Codec::Gzip, JsonRows(2000));
         gzip.resize(gzip.size() / 2);
         const auto path = dir.Write("truncated.jsonl.gz", gzip);
-        CHECK_THROWS_AS(OpenFileSource(path), FormatError);
-        CHECK_THROWS_AS(LoadFile(path), FormatError);
+        CHECK_THROWS_MATCHES(OpenFileSource(path), FormatError, MessageMatches(ContainsSubstring("Unexpected EOF")));
+        CHECK_THROWS_MATCHES(LoadFile(path), FormatError, MessageMatches(ContainsSubstring("Unexpected EOF")));
     }
     SECTION("LimitError for the decompression size cap")
     {
         const auto path = dir.Write("big.jsonl.gz", test_common::Compress(test_common::Codec::Gzip, JsonRows(500)));
         DecompressedFile::Options options;
         options.maxDecompressedBytes = 100;
-        CHECK_THROWS_AS(OpenFileSource(path, options), LimitError);
+        CHECK_THROWS_MATCHES(
+            OpenFileSource(path, options), LimitError, MessageMatches(ContainsSubstring("exceeded the 100-byte cap"))
+        );
     }
     SECTION("OperationCancelled when the stop token has fired")
     {
@@ -248,7 +249,7 @@ TEST_CASE("OpenFileSource and LoadFile throw only the documented exceptions", "[
     }
 }
 
-TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bundle]")
+TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_bundle_rule");
     const std::string content = JsonRows(20);
@@ -264,9 +265,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     {
         const LoadResult original = LoadFile(dir.Write("log.jsonl", content));
         const auto bundlePath = dir.Path() / "session.slvbundle";
-        WriteSessionBundle(
-            original.table, loglib::LogConfiguration{.columns = original.table.Layout().Columns()}, bundlePath
-        );
+        WriteSessionBundle(original.table, LogConfiguration{.columns = original.table.Layout().Columns()}, bundlePath);
 
         const LoadResult loaded = LoadFile(bundlePath);
         REQUIRE(loaded.bundle.has_value());
@@ -282,27 +281,37 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     SECTION("a zstd log with the bundle extension is a format error")
     {
         const auto path = dir.Write("renamed.slvbundle", test_common::Compress(test_common::Codec::Zstd, content));
-        CHECK_THROWS_AS(OpenFileSource(path), FormatError);
-        CHECK_THROWS_AS(LoadFile(path), FormatError);
+        CHECK_THROWS_MATCHES(
+            OpenFileSource(path), FormatError, MessageMatches(ContainsSubstring("Session bundle metadata is malformed"))
+        );
+        CHECK_THROWS_MATCHES(
+            LoadFile(path), FormatError, MessageMatches(ContainsSubstring("Session bundle metadata is malformed"))
+        );
     }
     SECTION("gzip content with the bundle extension is a format error")
     {
-        CHECK_THROWS_AS(
-            OpenFileSource(dir.Write("gzip.slvbundle", test_common::Compress(test_common::Codec::Gzip, content))),
-            FormatError
+        const auto path = dir.Write("gzip.slvbundle", test_common::Compress(test_common::Codec::Gzip, content));
+        CHECK_THROWS_MATCHES(
+            OpenFileSource(path), FormatError, MessageMatches(ContainsSubstring("is not a zstd file"))
         );
     }
     SECTION("a plain log with the bundle extension is a format error")
     {
-        CHECK_THROWS_AS(OpenFileSource(dir.Write("plain.slvbundle", content)), FormatError);
+        const auto path = dir.Write("plain.slvbundle", content);
+        CHECK_THROWS_MATCHES(
+            OpenFileSource(path), FormatError, MessageMatches(ContainsSubstring("is not a zstd file"))
+        );
     }
     SECTION("a bundle with an unsupported version is a format error")
     {
-        const std::string metadata = R"({"__slv_bundle__":{"formatVersion":2,"rowCount":0,"configuration":{}}})"
-                                     "\n";
-        CHECK_THROWS_AS(
-            OpenFileSource(dir.Write("future.slvbundle", test_common::Compress(test_common::Codec::Zstd, metadata))),
-            FormatError
+        const std::string metadata =
+            R"({"__slv_bundle__":{"formatVersion":2,"rowCount":0,"configuration":{"version":1,"columns":[]}}})"
+            "\n";
+        const auto path = dir.Write("future.slvbundle", test_common::Compress(test_common::Codec::Zstd, metadata));
+        CHECK_THROWS_MATCHES(
+            OpenFileSource(path),
+            FormatError,
+            MessageMatches(ContainsSubstring("Unsupported session bundle format version 2"))
         );
     }
     SECTION("a bundle without rows loads as an empty table")
@@ -311,7 +320,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
         const auto bundlePath = dir.Path() / "empty.slvbundle";
         WriteSessionBundle(
             original.table,
-            loglib::LogConfiguration{.columns = original.table.Layout().Columns()},
+            LogConfiguration{.columns = original.table.Layout().Columns()},
             std::span<const std::size_t>{},
             bundlePath
         );
@@ -322,7 +331,7 @@ TEST_CASE("Only the bundle extension makes a file a bundle", "[file_loading][bun
     }
 }
 
-TEST_CASE("LoadFile starts from the configuration it is given", "[file_loading][configuration]")
+TEST_CASE("LoadFile starts from the configuration it is given", "[file_loading]")
 {
     const test_common::TempDir dir("file_loading_config");
     const auto path = dir.Write("plain.jsonl", JsonRows(5));

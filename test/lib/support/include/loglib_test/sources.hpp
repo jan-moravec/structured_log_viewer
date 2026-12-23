@@ -119,4 +119,19 @@ private:
  */
 [[nodiscard]] std::vector<std::uint64_t> LineEndOffsets(std::string_view text);
 
+/** @brief Thirty logfmt records. Every fourth one continues over more lines, with a blank line among them. */
+[[nodiscard]] inline std::string LogfmtWithContinuations()
+{
+    std::string bytes;
+    for (int i = 0; i < 30; ++i)
+    {
+        bytes += "level=info n=" + std::to_string(i) + " msg=\"row " + std::to_string(i) + "\"\n";
+        if (i % 4 == 0)
+        {
+            bytes += "  continuation of " + std::to_string(i) + "\n\n  and more\n";
+        }
+    }
+    return bytes;
+}
+
 } // namespace loglib_test

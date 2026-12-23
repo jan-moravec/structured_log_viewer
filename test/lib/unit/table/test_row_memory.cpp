@@ -1,8 +1,8 @@
-// Limits the memory a loaded table holds for each row. The same measurement is reported by the memory benchmark.
+/** Limits the memory a loaded table holds for each row. The memory benchmark reports the same measurement. */
 
 #include <loglib_test/row_memory.hpp>
 
-#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_all.hpp>
 
 using namespace loglib_test;
 
@@ -11,12 +11,12 @@ namespace
 
 constexpr std::size_t ROW_COUNT = 100'000;
 
-// The most bytes per row a loaded table may hold: the 130.55 measured for these 100'000 rows, plus 2 %. A change in the
-// layout of a row must change this number on purpose, so that nobody makes rows larger by accident.
-//
-// The line offsets are counted by capacity, and the capacity of a vector depends on the standard library, so the total
-// differs a little between platforms. The value was measured with MSVC. If another platform exceeds it only because of
-// the vector capacity, give that platform its own limit measured there.
+/**
+ * The most bytes per row a loaded table may hold: the 130.55 measured for 100'000 rows plus 2 %. A change of the row
+ * layout has to change this number on purpose, so that rows do not grow by accident. The line offsets are counted by
+ * capacity, which differs between standard libraries. The value was measured with MSVC, so give another platform its
+ * own limit if only the capacity makes it exceed this one.
+ */
 constexpr double MAX_BYTES_PER_ROW = 133.17;
 
 } // namespace

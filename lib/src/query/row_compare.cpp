@@ -85,28 +85,6 @@ template <class T> int ThreeWay(T lhs, T rhs) noexcept
     return 0;
 }
 
-/**
- * Three-way compare of doubles. NaN sorts after every number, and two NaN are equal.
- */
-int ThreeWayDouble(double lhs, double rhs) noexcept
-{
-    const bool lhsNan = std::isnan(lhs);
-    const bool rhsNan = std::isnan(rhs);
-    if (lhsNan && rhsNan)
-    {
-        return 0;
-    }
-    if (lhsNan)
-    {
-        return 1;
-    }
-    if (rhsNan)
-    {
-        return -1;
-    }
-    return ThreeWay(lhs, rhs);
-}
-
 LogValue LoadValue(const LogTable &table, size_t row, size_t column)
 {
     return table.ValueAt(row, column);
@@ -213,8 +191,8 @@ uint64_t OrderedKey(int64_t value) noexcept
 }
 
 /**
- * Maps a double that is not NaN to an unsigned key with the same order. Zero and negative zero are equal for
- * ThreeWayDouble, so both map to one key.
+ * Maps a double that is not NaN to an unsigned key with the same order. Zero and negative zero compare equal, so both
+ * map to one key.
  */
 uint64_t OrderedKey(double value) noexcept
 {

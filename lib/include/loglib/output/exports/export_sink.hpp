@@ -48,12 +48,6 @@ public:
     /** @brief Adds bytes to the output. */
     virtual void Write(std::string_view bytes) = 0;
 
-    /** @brief Adds a single byte to the output. */
-    void WriteChar(char c)
-    {
-        Write(std::string_view(&c, 1));
-    }
-
     /**
      * @brief Completes the output. Call it once when everything has been written.
      *
@@ -99,12 +93,6 @@ public:
     [[nodiscard]] bool Finished() const noexcept
     {
         return mFinished;
-    }
-
-    /** @brief The destination path given to the constructor. */
-    [[nodiscard]] const std::filesystem::path &Destination() const noexcept
-    {
-        return mDestination;
     }
 
 private:

@@ -45,9 +45,6 @@ public:
      */
     void SetColumns(std::vector<Column> columns);
 
-    /** @brief Removes every column, as for a new session. */
-    void Reset();
-
     /** @brief Returns the messages about print formats replaced since the last call, and clears them. */
     [[nodiscard]] std::vector<std::string> TakeWarnings();
 

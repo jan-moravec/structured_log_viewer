@@ -93,11 +93,13 @@
 #include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScopedPointer>
@@ -553,6 +555,61 @@ private slots:
         QCOMPARE(custom.regex.pattern.toStdString(), withContinuation->regex.pattern);
         QCOMPARE(custom.regex.continuationMode, loglib::ContinuationMode::None);
         QVERIFY(custom.regex.headerAnchor.isEmpty());
+    }
+
+    // A server that requires client certificates cannot check them without a CA bundle, so the dialog refuses the
+    // choice and says which file is missing.
+    void TestNetworkDialogRefusesRequiredClientCertificateWithoutCa()
+    {
+#ifndef LOGLIB_HAS_TLS
+        QSKIP("This build has no TLS support.");
+#else
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto writeFile = [&dir](const QString &name) {
+            QFile file(dir.filePath(name));
+            return file.open(QIODevice::WriteOnly) ? file.fileName() : QString{};
+        };
+        const QString certPath = writeFile(QStringLiteral("cert.pem"));
+        const QString keyPath = writeFile(QStringLiteral("key.pem"));
+        QVERIFY(!certPath.isEmpty() && !keyPath.isEmpty());
+
+        NetworkStreamDialog dialog;
+        auto *tcp = dialog.findChild<QRadioButton *>(QStringLiteral("networkTcpRadio"));
+        auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
+        auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
+        auto *enable = dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsEnable"));
+        auto *cert = dialog.findChild<QLineEdit *>(QStringLiteral("networkTlsCertPath"));
+        auto *key = dialog.findChild<QLineEdit *>(QStringLiteral("networkTlsKeyPath"));
+        auto *ca = dialog.findChild<QLineEdit *>(QStringLiteral("networkTlsCaPath"));
+        auto *requireClient = dialog.findChild<QCheckBox *>(QStringLiteral("networkTlsRequireClientCert"));
+        auto *buttons = dialog.findChild<QDialogButtonBox *>();
+        QVERIFY(tcp != nullptr && format != nullptr && bind != nullptr && enable != nullptr && cert != nullptr);
+        QVERIFY(key != nullptr && ca != nullptr && requireClient != nullptr && buttons != nullptr);
+
+        tcp->setChecked(true);
+        format->setCurrentIndex(format->findData(static_cast<int>(NetworkStreamDialog::Format::Json)));
+        bind->setText(QStringLiteral("127.0.0.1"));
+        enable->setChecked(true);
+        cert->setText(certPath);
+        key->setText(keyPath);
+        ca->clear();
+        requireClient->setChecked(true);
+
+        // The warning blocks until it is closed, so the closing is queued before the click.
+        QString warning;
+        QTimer::singleShot(0, &dialog, [&warning] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            {
+                warning = box->text();
+                box->close();
+            }
+        });
+        buttons->button(QDialogButtonBox::Ok)->click();
+
+        QVERIFY2(warning.contains(QStringLiteral("CA bundle")), qPrintable(warning));
+        QVERIFY(dialog.result() != QDialog::Accepted);
+#endif
     }
 
     // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
