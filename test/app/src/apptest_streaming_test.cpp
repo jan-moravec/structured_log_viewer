@@ -1567,7 +1567,7 @@ private slots:
         QVERIFY(model != nullptr);
         QVERIFY(followAction != nullptr);
 
-        auto restore = qScopeGuard([this]() { mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Idle); });
+        auto restore = qScopeGuard([this] { mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Idle); });
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
         mWindow->show();
         QVERIFY(QTest::qWaitForWindowExposed(mWindow));
@@ -1575,7 +1575,7 @@ private slots:
         loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
         QtStreamingLogSink *sink = model->Sink();
         QVERIFY(sink != nullptr);
-        const loglib::KeyId valueKey = sink->Keys().GetOrInsert(std::string("value"));
+        const loglib::KeyId valueKey = sink->Keys().GetOrInsert("value");
         tableView->SetTailEdge(LogTableView::TailEdge::Bottom);
         followAction->setEnabled(true);
         followAction->setChecked(true);

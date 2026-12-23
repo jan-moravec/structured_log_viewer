@@ -4187,7 +4187,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(mWindow));
 
         const QPalette original = QApplication::palette();
-        const QScopeGuard restore([&original]() { QApplication::setPalette(original); });
+        const QScopeGuard restore([&original] { QApplication::setPalette(original); });
         for (const QColor &color : {QColor(255, 0, 0), QColor(0, 0, 255)})
         {
             QPalette palette = original;
@@ -4220,7 +4220,7 @@ private slots:
     {
         RegexTemplateRegistry registry;
         const QString name = QStringLiteral("apptest saved draft");
-        const QScopeGuard cleanup([&registry, &name]() {
+        const QScopeGuard cleanup([&registry, &name] {
             if (registry.IsUserTemplate(name))
             {
                 registry.DeleteUserTemplate(name);

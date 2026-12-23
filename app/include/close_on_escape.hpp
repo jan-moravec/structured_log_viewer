@@ -13,7 +13,7 @@ namespace logapp
 /// `closeEvent` still runs, so it can ask about unsaved edits.
 inline void CloseOnEscape(QWidget *window)
 {
-    auto *shortcut = new QShortcut(QKeySequence(Qt::Key_Escape), window);
+    const auto *shortcut = new QShortcut(QKeySequence(Qt::Key_Escape), window);
     QObject::connect(shortcut, &QShortcut::activated, window, &QWidget::close);
 }
 
