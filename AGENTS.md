@@ -154,6 +154,12 @@ The smoke tier runs a few benchmarks at a small size in seconds, to check that t
 ctest --preset release-benchmark-smoke
 ```
 
+For a change to loading, sorting, filtering or exporting, the 1 GB tier shows how it behaves with a large file. It takes about a minute and needs about 3 GB of memory and 4 GB of temporary disk space:
+
+```sh
+ctest --preset release-benchmark-1gb
+```
+
 A benchmark figure flagged in code the change does not touch is most likely code placement, scheduling on a hybrid CPU, or machine state. Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) §Noise before a search before bisecting or profiling it: alternate the binaries, compare LTO builds, pin parallel figures to the performance cores, and use a control build. Stop when the control build moves the figure as much as the change does.
 
 `CMakePresets.json` is the source of truth for preset names and behavior. Machine-specific overrides, usually a local Qt path, belong in the gitignored `CMakeUserPresets.json`; see `CONTRIBUTING.md` §Machine-specific overrides.

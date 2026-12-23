@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -93,6 +94,13 @@ public:
         const std::vector<test_common::LogRecord> &records,
         const test_common::LogFormat &format,
         const test_common::RecordSchema &schema = {}
+    );
+    /**
+     * @brief Has write make a file of the given name with the given number of records, for a shape that has a writer of
+     * its own.
+     */
+    GeneratedLogFile(
+        std::string_view fileName, std::size_t records, const std::function<void(const std::filesystem::path &)> &write
     );
 
     /** @brief The path of the file. */

@@ -1,0 +1,159 @@
+/**
+ * Load benchmark for the whole main window: how long until a file is loaded and the window is quiet again, and the
+ * longest time in which the window could not react.
+ *
+ * apptest_bench measures the models alone. A window also has the overview rail, the histogram, the column health and
+ * the docks, which work on the rows as they arrive or when the load ends, so only a whole window shows a slow scan
+ * there. The file is a service log of 500,000 lines. Set WINDOW_LOAD_BENCH_ROWS for another size; the 1 GB tier uses
+ * 2,500,000. There is no speed limit in this test. scripts/bench_compare.py compares the figures of two builds.
+ */
+
+#include "log_model.hpp"
+#include "log_session.hpp"
+#include "main_window.hpp"
+#include "qstring_path.hpp"
+
+#include <test_common/service_log.hpp>
+
+#include <QObject>
+#include <QSignalSpy>
+#include <QString>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QtTest/QtTest>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace
+{
+
+using Clock = std::chrono::steady_clock;
+using Milliseconds = std::chrono::duration<double, std::milli>;
+
+constexpr int DEFAULT_ROWS = 500'000;
+constexpr int RUNS = 5;
+
+/**
+ * Runs on every turn of the event loop and notes how long the turns take. A turn that takes long is a time in which the
+ * window did not react.
+ */
+class LoopWatch
+{
+public:
+    LoopWatch()
+        : mStart(Clock::now()), mLast(mStart), mLastBusy(mStart)
+    {
+        QObject::connect(&mTimer, &QTimer::timeout, &mTimer, [this] {
+            const auto now = Clock::now();
+            const auto gap = now - mLast;
+            mLongest = std::max(mLongest, gap);
+            if (gap > BUSY_TURN)
+            {
+                mLastBusy = now;
+            }
+            mLast = now;
+        });
+        mTimer.start(0);
+    }
+
+    /** True once no turn has been long for a while, so nothing is left to do. */
+    [[nodiscard]] bool Quiet() const
+    {
+        return mLast - mLastBusy > QUIET_TIME;
+    }
+
+    /** The time from the start to the end of the last long turn, or to the given time when that is later. */
+    [[nodiscard]] Milliseconds BusyUntil(Clock::time_point atLeast) const
+    {
+        return std::max(mLastBusy, atLeast) - mStart;
+    }
+
+    [[nodiscard]] Milliseconds LongestTurn() const
+    {
+        return mLongest;
+    }
+
+private:
+    static constexpr std::chrono::milliseconds BUSY_TURN{5};
+    static constexpr std::chrono::milliseconds QUIET_TIME{300};
+
+    QTimer mTimer;
+    Clock::time_point mStart;
+    Clock::time_point mLast;
+    Clock::time_point mLastBusy;
+    Clock::duration mLongest{};
+};
+
+[[nodiscard]] double Median(std::vector<double> values)
+{
+    std::ranges::sort(values);
+    return values[values.size() / 2];
+}
+
+} // namespace
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+class WindowLoadBench : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    static void initTestCase()
+    {
+        QVERIFY2(MainWindow::InitializeTimezoneDatabase(), "tzdata must be available next to the test binary");
+    }
+
+    static void BenchWindowLoad()
+    {
+        bool given = false;
+        const int fromEnvironment = qEnvironmentVariableIntValue("WINDOW_LOAD_BENCH_ROWS", &given);
+        const int rows = given && fromEnvironment > 0 ? fromEnvironment : DEFAULT_ROWS;
+
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("service.jsonl"));
+        const std::uint64_t bytes =
+            test_common::WriteServiceLog(logapp::QStringToFsPath(path), static_cast<std::size_t>(rows));
+
+        std::vector<double> totals;
+        std::vector<double> longestTurns;
+        // The first run warms up the file cache and is not counted.
+        for (int run = 0; run <= RUNS; ++run)
+        {
+            MainWindow window;
+            window.SetSuppressDialogsForTest(true);
+            window.resize(1600, 900);
+            window.show();
+            QTRY_VERIFY(window.isVisible());
+            LogModel *model = window.activeSession() != nullptr ? window.activeSession()->Model() : nullptr;
+            QVERIFY(model != nullptr);
+
+            Clock::time_point finished;
+            QObject::connect(model, &LogModel::streamingFinished, &window, [&finished] { finished = Clock::now(); });
+            const LoopWatch watch;
+            window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+            QTRY_VERIFY_WITH_TIMEOUT(finished != Clock::time_point{} && watch.Quiet(), 180'000);
+            QCOMPARE(model->rowCount(), rows);
+            if (run > 0)
+            {
+                totals.push_back(watch.BusyUntil(finished).count());
+                longestTurns.push_back(watch.LongestTurn().count());
+            }
+        }
+
+        qDebug().noquote() << QStringLiteral("Window load of %1 rows, %2 MB").arg(rows).arg(bytes / 1'000'000);
+        qDebug().noquote()
+            << QStringLiteral("Window load of %1 rows until quiet: %2 ms").arg(rows).arg(Median(totals), 0, 'f', 1);
+        qDebug().noquote() << QStringLiteral("Window load of %1 rows, longest time without reaction: %2 ms")
+                                  .arg(rows)
+                                  .arg(Median(longestTurns), 0, 'f', 1);
+    }
+};
+
+QTEST_MAIN(WindowLoadBench)
+#include "benchmark_window_load.moc"

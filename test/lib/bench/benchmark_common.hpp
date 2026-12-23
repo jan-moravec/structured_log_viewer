@@ -41,6 +41,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace bench
@@ -77,24 +78,35 @@ inline constexpr int MEDIUM_LARGE_ITERATIONS = 3;
 /**
  * @brief How big a benchmark is and how often it repeats. The full tier is the one whose figures are compared between
  * builds. The smoke tier registers the same benchmarks again at a smaller size and with fewer repetitions, to check
- * that they work and to give rough figures. Its names end in " (smoke)" so the two never mix in a comparison.
+ * that they work and to give rough figures. The gigabyte tier loads a file of about 1 GB and works with it, and runs
+ * only when asked for. The suffix is added to the names of a tier, so the tiers never mix in a comparison.
  */
 struct Tier
 {
     std::size_t rows = 0;
-    bool smoke = false;
+    std::string_view suffix;
     int largeRepetitions = LARGE_REPETITIONS;
     int smallRepetitions = SMALL_REPETITIONS;
     double smallMinTimeSeconds = SMALL_MIN_TIME_SECONDS;
 };
 
-inline constexpr Tier FULL_TIER{.rows = 1'000'000};
+inline constexpr Tier FULL_TIER{.rows = 1'000'000, .suffix = ""};
 inline constexpr Tier SMOKE_TIER{
     .rows = 50'000,
-    .smoke = true,
+    .suffix = " (smoke)",
     .largeRepetitions = 3,
     .smallRepetitions = 3,
     .smallMinTimeSeconds = 0.1,
+};
+
+/**
+ * @brief Its rows are service log lines of about 400 bytes.
+ */
+inline constexpr Tier GIGABYTE_TIER{
+    .rows = 2'500'000,
+    .suffix = " (1 GB)",
+    .largeRepetitions = 3,
+    .smallRepetitions = 3,
 };
 
 /**
@@ -108,8 +120,8 @@ inline constexpr std::array<Tier, 2> BOTH_TIERS{FULL_TIER, SMOKE_TIER};
 std::string CountText(std::size_t count);
 
 /**
- * @brief The name a benchmark gets in a tier: unchanged in the full tier, with " (smoke)" added in the smoke tier. The
- * Register functions apply it, so a caller passes the base name.
+ * @brief The name a benchmark gets in a tier, with the suffix of the tier. The Register functions apply it, so a caller
+ * passes the base name.
  */
 std::string TierName(const std::string &name, const Tier &tier);
 
@@ -296,6 +308,11 @@ enum class LogFileFormat : std::uint8_t
 SharedLogFile LargeLogFile(LogFileFormat format, std::size_t rows);
 
 /**
+ * @brief The service log of that many lines, which has the fields of a real log. Equal arguments give one file.
+ */
+SharedLogFile ServiceLogFile(std::size_t rows);
+
+/**
  * @brief Writes a file like LargeLogFile does, in any format, for a benchmark that has a file of its own.
  */
 std::unique_ptr<loglib_test::GeneratedLogFile> MakeLogFile(
@@ -359,7 +376,8 @@ StreamingRunResult RunStreamingFlow(
     const std::filesystem::path &logPath,
     const std::shared_ptr<const loglib::LogConfiguration> &configuration,
     const loglib::FormatSpec &format,
-    bool captureMemory = false
+    bool captureMemory = false,
+    unsigned int threads = 0
 );
 
 /**
@@ -386,6 +404,10 @@ struct StreamingOptions
      * @brief The parse errors the file must give.
      */
     std::size_t expectedErrors = 0;
+    /**
+     * @brief The worker threads of the parse. Zero means the default of the library.
+     */
+    unsigned int threads = 0;
 };
 
 /**

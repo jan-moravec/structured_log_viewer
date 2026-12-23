@@ -14,6 +14,7 @@ void RegisterCsvBenchmarks();
 void RegisterDecompressionBenchmarks();
 void RegisterExportBenchmarks();
 void RegisterFilterBenchmarks();
+void RegisterGigabyteBenchmarks();
 void RegisterJsonBenchmarks();
 void RegisterLatencyBenchmarks();
 void RegisterLiveSourceBenchmarks();

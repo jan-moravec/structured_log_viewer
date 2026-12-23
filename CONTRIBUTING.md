@@ -761,7 +761,7 @@ The `--roll-*` and `--append` options are rejected for network and stdout output
 
 This section is the canonical home for the regression gate. The library benchmarks are Google Benchmark benchmarks in [`test/lib/bench/`](test/lib/bench) (`benchmark_*.cpp`), built into their own `loglib_benchmarks` executable, apart from the unit tests in `tests`. Both link the `loglib_test_support` helper library. Quote the bullets in the [Acceptance bar](#acceptance-bar) below in commit messages and PR descriptions.
 
-The executable is two CTest tests. `loglib_benchmarks` runs the full benchmarks under the `benchmark` label, and `loglib_benchmarks_smoke` runs a small set of them at a smaller size under the `benchmark-smoke` label (see [Smoke tier](#smoke-tier)). The GUI benchmarks (`apptest_bench`, `apptest_session_tabs_bench`) stay QtTest binaries with the same label; they print their figures as `QDEBUG` lines in the CTest log.
+The executable is three CTest tests. `loglib_benchmarks` runs the full benchmarks under the `benchmark` label, `loglib_benchmarks_smoke` runs a small set of them at a smaller size under the `benchmark-smoke` label (see [Smoke tier](#smoke-tier)), and `loglib_benchmarks_1gb` works with a 1 GB file under the `benchmark-1gb` label (see [1 GB tier](#1-gb-tier)). The GUI benchmarks (`apptest_bench`, `apptest_window_load_bench`, `apptest_session_tabs_bench`) stay QtTest binaries with the same label; they print their figures as `QDEBUG` lines in the CTest log.
 
 **Debug builds skip benchmarks automatically.** Use the `release` preset for the canonical regression-gate number, or `relwithdebinfo` if you want to attach a profiler — both have IPO/LTO on and `NDEBUG` defined. In a Debug build `loglib_benchmarks` prints a message and exits with code 4, which CTest reports as skipped.
 
@@ -772,9 +772,9 @@ The helpers in [`test/lib/bench/benchmark_common.hpp`](test/lib/bench/benchmark_
 - **One benchmark per figure.** Name it with the text of the figure; the comparison script matches figures by name.
 - **Inputs are built once per process**, outside the timed part, on first use, so a filtered run builds only what it runs. A repetition never regenerates a fixture.
 - **Large operations** (about 50 ms or more per run, such as a parse of 1'000'000 lines) use `RegisterLarge(name, tier, LargeBenchmark<Input, Result>{...})`. `input` builds what the benchmark reads and frees it after the last benchmark that shares it. `run` does the operation once and returns a `Result`, and throws when it went wrong. `report` checks the result and sets the throughput and the counters outside the timed part. `seconds` gives the time of an iteration from the result, and `prepare` runs untimed before every run. The tier gives five repetitions in real time, and an untimed warm-up run comes first. An operation of about a second or more runs one iteration per repetition, one of a few hundred milliseconds three (`MEDIUM_LARGE_ITERATIONS`), and a faster one five (`FAST_LARGE_ITERATIONS`), so a repetition averages out the noise of a shared machine.
-- **Log files.** `LargeLogFile(format, rows)` gives the generated file that several benchmarks read. It has a pinned seed and pinned timestamps, is written on first use and is removed after its last user. `RegisterStreaming` (the end-to-end parse into a `LogTable`) and `RegisterLoadFile` take such a file.
+- **Log files.** `LargeLogFile(format, rows)` gives the generated file that several benchmarks read. It has a pinned seed and pinned timestamps, is written on first use and is removed after its last user. `RegisterStreaming` (the end-to-end parse into a `LogTable`) and `RegisterLoadFile` take such a file. `ServiceLogFile(rows)` gives a file shaped like the log of a real service: fifteen fields, five of them with few values, and a nested object. Use it when the result should say something about real logs, because the records of `LargeLogFile` have only four fields.
 - **Small operations** (under about 50 ms, such as `LogLine::Value` or a histogram bucket lookup) use `RegisterSmall(name, tier, fn)`: Google Benchmark scales the iterations so a repetition lasts at least 0.3 s, and runs five repetitions.
-- **Every `Register*` takes the name and the tier first.** The tier gives the repetitions, so no caller passes a count, and it adds " (smoke)" to the name, so a caller passes the base name. A benchmark in the smoke tier loops over `BOTH_TIERS`; one that runs only in the full tier passes `FULL_TIER`.
+- **Every `Register*` takes the name and the tier first.** The tier gives the repetitions, so no caller passes a count, and it adds " (smoke)" to the name, so a caller passes the base name. The suffix of the 1 GB tier is " (1 GB)". A benchmark in the smoke tier loops over `BOTH_TIERS`; one that runs only in the full tier passes `FULL_TIER`.
 - **Memory counters.** `RegisterStreaming` reports `row_memory_MiB`, `row_memory_B_per_row` and `row_memory_to_file_ratio` from `loglib_test::RowMemory`, so they count the same parts as `total_bytes` of the memory benchmark: the row objects, the field arenas, the line offsets, the arena, the key index and the enumeration dictionaries.
 - Only the aggregates are reported: mean, median, standard deviation and coefficient of variation. The median is the figure that is compared.
 - Throughput is set with `SetThroughput(state, itemsPerRun, bytesPerRun)`, which reports rows/s and, with bytes, MB/s. Other figures, such as memory, latency percentiles and counts, are user counters.
@@ -788,15 +788,16 @@ The code of each benchmark says what its fixture is and what it checks.
 
 | File                            | What it measures                                                                                                                                                                                                  |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `benchmark_json.cpp`            | Streaming JSON into a `LogTable`: plain, wide, nested and with broken lines.                                                                                                                                      |
+| `benchmark_json.cpp`            | Streaming JSON into a `LogTable`: plain, wide, nested and with broken lines. Loading a service log, also with 1, 8 and 16 threads.                                                                                |
 | `benchmark_logfmt.cpp`          | Streaming and loading logfmt.                                                                                                                                                                                     |
 | `benchmark_csv.cpp`             | Streaming CSV.                                                                                                                                                                                                    |
 | `benchmark_regex.cpp`           | Streaming and loading the regex-template formats, and format detection.                                                                                                                                           |
 | `benchmark_decompression.cpp`   | Decompressing and parsing a file per codec, next to the plain file.                                                                                                                                               |
 | `benchmark_session_bundle.cpp`  | Writing and reading session bundles.                                                                                                                                                                              |
-| `benchmark_export.cpp`          | Exporting every row in each export format.                                                                                                                                                                        |
+| `benchmark_export.cpp`          | Exporting every row in each export format, and to a real file until the bytes are on the disk.                                                                                                                    |
 | `benchmark_lookup.cpp`          | `LogLine::Value` by key name, by key id, on enum values and on stream rows.                                                                                                                                       |
 | `benchmark_filter.cpp`          | Row predicates and `FilterAcceptedRows`.                                                                                                                                                                          |
+| `benchmark_gigabyte.cpp`        | The [1 GB tier](#1-gb-tier).                                                                                                                                                                                      |
 | `benchmark_sort.cpp`            | Sorting by one column, and `CompareRows`.                                                                                                                                                                         |
 | `benchmark_table.cpp`           | Cell formatting, row retention in a stream and enum auto-detection.                                                                                                                                               |
 | `benchmark_memory.cpp`          | Bytes per row of a loaded table, and table teardown.                                                                                                                                                              |
@@ -805,6 +806,7 @@ The code of each benchmark says what its fixture is and what it checks.
 | `benchmark_time_conversion.cpp` | Loading a file whose time column is detected by its name.                                                                                                                                                         |
 | `benchmark_time_histogram.cpp`  | Building the time histogram and appending to it.                                                                                                                                                                  |
 | `benchmark_timestamp.cpp`       | Parsing and formatting timestamps.                                                                                                                                                                                |
+| `apptest_window_load_bench`     | Loading a service log of 500,000 lines into a whole main window: the time until the window is quiet again and the longest time without reaction. Median of 5 loads. `WINDOW_LOAD_BENCH_ROWS` sets another size.   |
 | `apptest_session_tabs_bench`    | Two 100,000-row JSONL tabs with 1,000 anchors each and visible shared docks. 10 warm-up + 50 measured activations. Hard-fails when p95 > 100 ms. Prints hardware class, row counts, dock visibility, and p50/p95. |
 
 ### Running
@@ -828,13 +830,23 @@ The figures are also written as JSON to `benchmark-results/loglib_benchmarks.jso
 
 ### Smoke tier
 
-The smoke tier is a quick run for checking that the benchmarks work and for rough figures. Do not use it for speed decisions. It registers twelve benchmarks a second time, with the same code at about 50'000 rows and three repetitions: the JSON, logfmt and CSV parse, a stream into a `LogTable` with retention, a regex filter, a sort, the JSON Lines export, the four memory benchmarks and the time conversion through the table sink. Their names end in "(smoke)", so they never mix with the full figures in a comparison. The full `loglib_benchmarks` test leaves them out.
+The smoke tier is a quick run for checking that the benchmarks work and for rough figures. Do not use it for speed decisions. It registers thirteen benchmarks a second time, with the same code at about 50'000 rows and three repetitions: the JSON, logfmt and CSV parse, the load of a service log, a stream into a `LogTable` with retention, a regex filter, a sort, the JSON Lines export, the four memory benchmarks and the time conversion through the table sink. Their names end in "(smoke)", so they never mix with the full figures in a comparison. The full `loglib_benchmarks` test leaves them out.
 
 ```sh
 ctest --preset release-benchmark-smoke
 ```
 
 It takes a few seconds and writes `benchmark-results/loglib_benchmarks_smoke.json` next to the full file. CI runs it after the unit tests on every pull request and does not compare its figures.
+
+### 1 GB tier
+
+The 1 GB tier loads a service log of 2'500'000 lines and works with it. It shows what the smaller fixtures hide: scans that grow with the file, memory, and the disk. Run it by hand for a change to loading, sorting, filtering or exporting. CI does not run it.
+
+```sh
+ctest --preset release-benchmark-1gb
+```
+
+It takes about a minute and needs about 3 GB of memory and 4 GB of space in the temporary folder. `loglib_benchmarks_1gb` measures the load with the default threads and with one, four sorts, a text filter, and the JSON Lines and snapshot export to a file. Its load reports `peak_memory_MiB`, which counts the mapped log file too. `apptest_window_load_bench_1gb` loads the same file into a main window. The figures are written to `benchmark-results/loglib_benchmarks_1gb.json`.
 
 ### Memory per row
 

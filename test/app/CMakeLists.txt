@@ -87,6 +87,32 @@ set_tests_properties(apptest_session_tabs_bench PROPERTIES LABELS "benchmark")
 # Console subsystem so CTest captures QtTest and WARN-line output on Windows.
 set_target_properties(apptest_session_tabs_bench PROPERTIES WIN32_EXECUTABLE FALSE)
 
+# Loads a file into a whole main window. It runs in the normal benchmark run, and with a file of about 1 GB under the
+# label of the gigabyte tier.
+qt_add_executable(apptest_window_load_bench src/benchmark_window_load.cpp)
+
+target_link_libraries(apptest_window_load_bench PRIVATE Qt6::Test logapp test_common)
+
+target_include_directories(apptest_window_load_bench PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+
+add_test(
+    NAME apptest_window_load_bench
+    COMMAND apptest_window_load_bench
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_window_load_bench>
+)
+set_tests_properties(apptest_window_load_bench PROPERTIES LABELS "benchmark")
+add_test(
+    NAME apptest_window_load_bench_1gb
+    COMMAND apptest_window_load_bench
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_window_load_bench>
+)
+set_tests_properties(
+    apptest_window_load_bench_1gb
+    PROPERTIES LABELS "benchmark-1gb" ENVIRONMENT "WINDOW_LOAD_BENCH_ROWS=2500000"
+)
+# Console subsystem so CTest captures the figures on Windows.
+set_target_properties(apptest_window_load_bench PROPERTIES WIN32_EXECUTABLE FALSE)
+
 # Unit tests for the BoundedBatchQueue primitive (pure C++; no Qt event
 # loop needed). Kept in its own executable so the back-pressure tests do
 # not pull in the GUI fixture loader.

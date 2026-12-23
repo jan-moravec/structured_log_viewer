@@ -32,11 +32,11 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // Without a filter the full tier runs. The smoke tier is selected by its own filter, and a filter given on the
-    // command line or in BENCHMARK_FILTER replaces this default.
+    // Without a filter the full tier runs. The smoke and the gigabyte tier are selected by their own filters, and a
+    // filter given on the command line or in BENCHMARK_FILTER replaces this default.
     if (benchmark::GetBenchmarkFilter().empty())
     {
-        benchmark::SetBenchmarkFilter("-.*[(]smoke[)]");
+        benchmark::SetBenchmarkFilter("-.*[(](smoke|1 GB)[)]");
     }
 
     try
@@ -46,6 +46,7 @@ int main(int argc, char **argv)
         bench::RegisterDecompressionBenchmarks();
         bench::RegisterExportBenchmarks();
         bench::RegisterFilterBenchmarks();
+        bench::RegisterGigabyteBenchmarks();
         bench::RegisterJsonBenchmarks();
         bench::RegisterLatencyBenchmarks();
         bench::RegisterLiveSourceBenchmarks();
