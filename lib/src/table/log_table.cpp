@@ -939,6 +939,11 @@ ColumnTypeHealth LogTable::ComputeColumnTypeHealth(size_t columnIndex) const
     return loglib::ComputeColumnTypeHealth(mData.Lines(), mData.Keys(), columns[columnIndex]);
 }
 
+std::vector<ColumnTypeHealth> LogTable::ComputeAllColumnTypeHealth() const
+{
+    return loglib::ComputeColumnTypeHealth(mData.Lines(), mData.Keys(), std::span<const Column>(mLayout.Columns()));
+}
+
 bool LogTable::IsAwaitingDetection(size_t columnIndex) const noexcept
 {
     const auto &columns = mLayout.Columns();

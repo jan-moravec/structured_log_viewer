@@ -1,5 +1,7 @@
 #include "log_filter_model.hpp"
 
+#include "row_order_proxy_model.hpp"
+
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/enum_dictionary.hpp>
 #include <loglib/query/row_filter.hpp>
@@ -307,29 +309,9 @@ void LogFilterModel::ApplySortPermutation()
         return;
     }
 
-    // Resolve every source row to its log row once. The old
-    // comparator-driven path walked the proxy chain twice per
-    // `lessThan` call (~40 M walks on a 1 M-row enum sort, dominating
-    // wall-clock). With pre-resolution the sort comparator stays
-    // inside `loglib` and never touches a `QModelIndex`.
-    std::vector<size_t> logRows;
-    logRows.reserve(mAcceptedSourceRows.size());
-    for (const int srcRow : mAcceptedSourceRows)
-    {
-        const int logRow = SourceRowToLogRow(srcRow);
-        // Every entry in `mAcceptedSourceRows` was pushed by a path
-        // that already resolved the log mapping. A stray `-1` here
-        // means the proxy chain emitted a structural change between
-        // the accept-list rebuild and this sort -- assert loudly. In
-        // release we collapse the offender onto log row 0; combined
-        // with the `loglib::CompareRows` tail-bucket invariant that
-        // still produces a defined position rather than corrupting
-        // the parallel arrays. Pinned by `TestApplySortPermutation*`.
-        Q_ASSERT_X(
-            logRow >= 0, "LogFilterModel::ApplySortPermutation", "source row failed to resolve to a log row mid-sort"
-        );
-        logRows.push_back(logRow >= 0 ? static_cast<size_t>(logRow) : size_t{0});
-    }
+    // Resolve every source row to its log row once, so the sort comparator stays inside `loglib` and never touches a
+    // `QModelIndex`.
+    const std::vector<size_t> logRows = LogRowsInDisplayOrder();
 
     const loglib::RowOrdering *ordering = CurrentOrdering();
     if (ordering == nullptr)
@@ -345,6 +327,45 @@ void LogFilterModel::ApplySortPermutation()
         sorted.push_back(mAcceptedSourceRows[idx]);
     }
     mAcceptedSourceRows = std::move(sorted);
+}
+
+std::vector<size_t> LogFilterModel::LogRowsInDisplayOrder() const
+{
+    std::vector<size_t> logRows;
+    if (mLogModel == nullptr)
+    {
+        return logRows;
+    }
+    logRows.reserve(mAcceptedSourceRows.size());
+    const std::optional<DirectRowMapping> mapping = FindDirectRowMapping();
+    for (const int sourceRow : mAcceptedSourceRows)
+    {
+        const int logRow = mapping.has_value() ? mapping->Map(sourceRow) : SourceRowToLogRow(sourceRow);
+        // Every accepted row was resolved when it was accepted, so a miss means that the proxies changed without a
+        // signal. A release build then uses log row 0, which keeps the result as long as the view.
+        Q_ASSERT_X(logRow >= 0, "LogFilterModel::LogRowsInDisplayOrder", "source row failed to resolve to a log row");
+        logRows.push_back(logRow >= 0 ? static_cast<size_t>(logRow) : size_t{0});
+    }
+    return logRows;
+}
+
+std::optional<LogFilterModel::DirectRowMapping> LogFilterModel::FindDirectRowMapping() const
+{
+    const QAbstractItemModel *source = sourceModel();
+    if (source == nullptr || mLogModel == nullptr)
+    {
+        return std::nullopt;
+    }
+    if (source == mLogModel)
+    {
+        return DirectRowMapping{.rowCount = mLogModel->rowCount(), .reversed = false};
+    }
+    const auto *rowOrder = qobject_cast<const RowOrderProxyModel *>(source);
+    if (rowOrder == nullptr || rowOrder->sourceModel() != mLogModel)
+    {
+        return std::nullopt;
+    }
+    return DirectRowMapping{.rowCount = mLogModel->rowCount(), .reversed = rowOrder->IsReversed()};
 }
 
 bool LogFilterModel::LessThanSourceRows(int leftSource, int rightSource) const
@@ -528,10 +549,11 @@ void LogFilterModel::RecomputeAcceptedRows()
     // no Qt/proxy awareness, so we map log rows back to source
     // coords here.
     const auto acceptedLogRows = loglib::FilterAcceptedRows(mLogModel->Table(), mCompiledExpression);
-    mAcceptedSourceRows.reserve(acceptedLogRows.size());
+    const std::optional<DirectRowMapping> mapping = FindDirectRowMapping();
     for (const size_t logRow : acceptedLogRows)
     {
-        const int srcRow = LogRowToSourceRow(static_cast<int>(logRow));
+        const int srcRow =
+            mapping.has_value() ? mapping->Map(static_cast<int>(logRow)) : LogRowToSourceRow(static_cast<int>(logRow));
         if (srcRow >= 0)
         {
             mAcceptedSourceRows.push_back(srcRow);

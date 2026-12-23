@@ -98,6 +98,7 @@ set(LOGLIB_UNIT_PARSE_TESTS
 
 set(LOGLIB_UNIT_QUERY_TESTS
     "unit/query/test_filter_compile.cpp"
+    "unit/query/test_level_counts.cpp"
     "unit/query/test_log_string_matcher.cpp"
     "unit/query/test_query_format.cpp"
     "unit/query/test_query_lexer.cpp"

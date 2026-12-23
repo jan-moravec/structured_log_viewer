@@ -1,6 +1,13 @@
 #include "loglib/table/column_type_health.hpp"
 
+#include <oneapi/tbb/blocked_range.h>
+#include <oneapi/tbb/enumerable_thread_specific.h>
+#include <oneapi/tbb/parallel_for.h>
+
+#include <cstddef>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace loglib
@@ -39,52 +46,105 @@ bool TagMatchesType(CompactTag tag, ColumnType declaredType) noexcept
     return false;
 }
 
-ColumnTypeHealth ComputeColumnTypeHealth(std::span<const LogLine> lines, const KeyIndex &keys, const Column &column)
+namespace
 {
-    ColumnTypeHealth health;
-    health.totalSlots = lines.size();
-    if (column.keys.empty())
-    {
-        return health;
-    }
 
-    std::vector<KeyId> aliasKeys;
-    aliasKeys.reserve(column.keys.size());
-    for (const std::string &key : column.keys)
-    {
-        const KeyId id = keys.Find(key);
-        if (id != INVALID_KEY_ID)
-        {
-            aliasKeys.push_back(id);
-        }
-    }
-    if (aliasKeys.empty())
-    {
-        return health;
-    }
+/** Rows below this count are not worth handing to another thread. */
+constexpr size_t MIN_ROWS_PER_TASK = 4096;
 
-    for (const LogLine &line : lines)
+/** What counting one column needs: the ids of its keys and its type, and the place of its result. */
+struct ColumnToCount
+{
+    std::vector<KeyId> keys;
+    ColumnType type = ColumnType::Any;
+    size_t resultIndex = 0;
+};
+
+/** The counts of one column over the rows that one worker thread has seen. */
+struct ColumnCounts
+{
+    size_t present = 0;
+    size_t matching = 0;
+};
+
+} // namespace
+
+std::vector<ColumnTypeHealth> ComputeColumnTypeHealth(
+    std::span<const LogLine> lines, const KeyIndex &keys, std::span<const Column> columns
+)
+{
+    std::vector<ColumnTypeHealth> health(columns.size());
+    std::vector<ColumnToCount> toCount;
+    toCount.reserve(columns.size());
+    for (size_t index = 0; index < columns.size(); ++index)
     {
-        const CompactLogValue *slot = nullptr;
-        for (const KeyId id : aliasKeys)
+        health[index].totalSlots = lines.size();
+        ColumnToCount column{.keys = {}, .type = columns[index].type, .resultIndex = index};
+        for (const std::string &key : columns[index].keys)
         {
-            slot = line.FindCompact(id);
-            if (slot != nullptr)
+            const KeyId id = keys.Find(key);
+            if (id != INVALID_KEY_ID)
             {
-                break;
+                column.keys.push_back(id);
             }
         }
-        if (slot == nullptr || slot->tag == CompactTag::Monostate)
+        if (!column.keys.empty())
         {
-            continue;
+            toCount.push_back(std::move(column));
         }
-        ++health.presentSlots;
-        if (TagMatchesType(slot->tag, column.type))
+    }
+    if (toCount.empty())
+    {
+        return health;
+    }
+
+    tbb::enumerable_thread_specific<std::vector<ColumnCounts>> workerCounts{[&] {
+        return std::vector<ColumnCounts>(toCount.size());
+    }};
+    tbb::parallel_for(
+        tbb::blocked_range<size_t>(0, lines.size(), MIN_ROWS_PER_TASK), [&](const tbb::blocked_range<size_t> &range) {
+            std::vector<ColumnCounts> &counts = workerCounts.local();
+            for (const LogLine &line : lines.subspan(range.begin(), range.size()))
+            {
+                for (size_t index = 0; index < toCount.size(); ++index)
+                {
+                    const CompactLogValue *slot = nullptr;
+                    for (const KeyId id : toCount[index].keys)
+                    {
+                        slot = line.FindCompact(id);
+                        if (slot != nullptr)
+                        {
+                            break;
+                        }
+                    }
+                    if (slot == nullptr || slot->tag == CompactTag::Monostate)
+                    {
+                        continue;
+                    }
+                    ++counts[index].present;
+                    if (TagMatchesType(slot->tag, toCount[index].type))
+                    {
+                        ++counts[index].matching;
+                    }
+                }
+            }
+        }
+    );
+
+    for (const std::vector<ColumnCounts> &counts : workerCounts)
+    {
+        for (size_t index = 0; index < toCount.size(); ++index)
         {
-            ++health.matchingSlots;
+            health[toCount[index].resultIndex].presentSlots += counts[index].present;
+            health[toCount[index].resultIndex].matchingSlots += counts[index].matching;
         }
     }
     return health;
+}
+
+ColumnTypeHealth ComputeColumnTypeHealth(std::span<const LogLine> lines, const KeyIndex &keys, const Column &column)
+{
+    return ComputeColumnTypeHealth(lines, keys, std::span<const Column>(&column, 1)).front();
 }
 
 } // namespace loglib

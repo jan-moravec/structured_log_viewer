@@ -1157,14 +1157,8 @@ void LogModel::RefreshHeaderIcons()
 
 void LogModel::RefreshColumnHealth()
 {
-    std::vector<loglib::ColumnTypeHealth> next;
-    const size_t cols = mLogTable.ColumnCount();
-    next.reserve(cols);
-    for (size_t i = 0; i < cols; ++i)
-    {
-        next.push_back(mLogTable.ComputeColumnTypeHealth(i));
-    }
-
+    std::vector<loglib::ColumnTypeHealth> next = mLogTable.ComputeAllColumnTypeHealth();
+    const size_t cols = next.size();
     if (next == mColumnHealth)
     {
         return;

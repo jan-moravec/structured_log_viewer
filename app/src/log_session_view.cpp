@@ -82,7 +82,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     // Bare test sessions may not have their model objects wired yet.
-    QAbstractItemModel *filterProxy = nullptr;
+    LogFilterModel *filterProxy = nullptr;
     LogModel *sourceModel = nullptr;
     AnchorManager *anchors = nullptr;
     if (mSession != nullptr)
