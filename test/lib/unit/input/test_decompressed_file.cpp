@@ -263,7 +263,7 @@ TEST_CASE("Truncated compressed input is an error", "[decompressed_file]")
             std::filesystem::path effectiveBefore;
             CHECK_THROWS_MATCHES(
                 [&]() {
-                    DecompressedFile file = DecompressedFile::Open(fixture, {});
+                    const DecompressedFile file = DecompressedFile::Open(fixture, {});
                     effectiveBefore = file.EffectivePath();
                 }(),
                 FormatError,

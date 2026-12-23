@@ -186,7 +186,16 @@ TEST_CASE("ParseDouble reads only what the query grammar calls a number", "[quer
 
     const std::string withZeroByte("1\0", 2);
     for (const std::string_view text : std::initializer_list<std::string_view>{
-             "", " 1", "0x10", "0X1", withZeroByte, "inf", "nan", "1e999", "1.5x", "x"
+             "",
+             " 1",
+             "0x10",
+             "0X1",
+             withZeroByte,
+             "inf",
+             "nan",
+             "1e999",
+             "1.5x",
+             "x",
          })
     {
         CAPTURE(text);

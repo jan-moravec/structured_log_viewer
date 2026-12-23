@@ -758,11 +758,22 @@ TEST_CASE("Session bundle metadata rejects a very deep filter tree", "[session_b
     REQUIRE(begin != std::string::npos);
     std::size_t end = begin;
     int open = 0;
-    do
+    while (end < json.size())
     {
-        open += json[end] == '{' ? 1 : (json[end] == '}' ? -1 : 0);
+        if (json[end] == '{')
+        {
+            ++open;
+        }
+        else if (json[end] == '}')
+        {
+            --open;
+        }
         ++end;
-    } while (open > 0 && end < json.size());
+        if (open == 0)
+        {
+            break;
+        }
+    }
     const std::string leaf = json.substr(begin, end - begin);
 
     constexpr int DEPTH = 100000;

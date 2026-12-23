@@ -176,17 +176,31 @@ TEST_CASE("A condition that tests nothing compiles to no predicate", "[filter_co
     Leaf keyless = MakeStringLeaf("v", TextMatch::Contains, "warn");
     keyless.columnKeys.clear();
     const std::vector<Nothing> cases{
-        {"a key no column has", ColumnType::String, MakeStringLeaf("missing", TextMatch::Contains, "warn")},
-        {"no keys at all", ColumnType::String, keyless},
-        {"only column keys", ColumnType::String, Leaf{.columnKeys = {"v"}, .test = {}}},
-        {"an empty substring", ColumnType::String, MakeStringLeaf("v", TextMatch::Contains, "")},
-        {"an empty wildcard", ColumnType::String, MakeStringLeaf("v", TextMatch::Wildcard, "")},
-        {"an empty regular expression", ColumnType::String, MakeStringLeaf("v", TextMatch::RegularExpression, "")},
-        {"a time range without bounds", ColumnType::Time, MakeTimeLeaf("v", std::nullopt, std::nullopt)},
-        {"a number range without bounds", ColumnType::Number, MakeNumberLeaf("v", std::nullopt, std::nullopt)},
-        {"a boolean with neither value", ColumnType::Boolean, MakeBooleanLeaf("v", false, false)},
-        {"an enumeration without values", ColumnType::Enumeration, MakeEnumLeaf("v", {})},
-        {"a level column that has no ranks yet", ColumnType::Level, MakeEnumLeaf("v", {"Info"})},
+        {.name = "a key no column has",
+         .type = ColumnType::String,
+         .rule = MakeStringLeaf("missing", TextMatch::Contains, "warn")},
+        {.name = "no keys at all", .type = ColumnType::String, .rule = keyless},
+        {.name = "only column keys", .type = ColumnType::String, .rule = Leaf{.columnKeys = {"v"}, .test = {}}},
+        {.name = "an empty substring",
+         .type = ColumnType::String,
+         .rule = MakeStringLeaf("v", TextMatch::Contains, "")},
+        {.name = "an empty wildcard", .type = ColumnType::String, .rule = MakeStringLeaf("v", TextMatch::Wildcard, "")},
+        {.name = "an empty regular expression",
+         .type = ColumnType::String,
+         .rule = MakeStringLeaf("v", TextMatch::RegularExpression, "")},
+        {.name = "a time range without bounds",
+         .type = ColumnType::Time,
+         .rule = MakeTimeLeaf("v", std::nullopt, std::nullopt)},
+        {.name = "a number range without bounds",
+         .type = ColumnType::Number,
+         .rule = MakeNumberLeaf("v", std::nullopt, std::nullopt)},
+        {.name = "a boolean with neither value",
+         .type = ColumnType::Boolean,
+         .rule = MakeBooleanLeaf("v", false, false)},
+        {.name = "an enumeration without values", .type = ColumnType::Enumeration, .rule = MakeEnumLeaf("v", {})},
+        {.name = "a level column that has no ranks yet",
+         .type = ColumnType::Level,
+         .rule = MakeEnumLeaf("v", {"Info"})},
     };
     for (const Nothing &nothing : cases)
     {
@@ -212,21 +226,27 @@ TEST_CASE("CompileCondition finds its column by the keys", "[filter_compile]")
 TEST_CASE("A time condition accepts the times within its bounds", "[filter_compile]")
 {
     CheckCases({
-        {"a lower bound",
-         ColumnType::Time,
-         MakeTimeLeaf("v", std::int64_t{100}, std::nullopt),
-         {At(100), At(101), At(5000)},
-         {At(0), At(99)}},
-        {"an upper bound",
-         ColumnType::Time,
-         MakeTimeLeaf("v", std::nullopt, std::int64_t{100}),
-         {At(0), At(99), At(100)},
-         {At(101), At(5000)}},
-        {"both bounds",
-         ColumnType::Time,
-         MakeTimeLeaf("v", std::int64_t{100}, std::int64_t{200}),
-         {At(100), At(150), At(200)},
-         {At(99), At(201)}},
+        {
+            .name = "a lower bound",
+            .type = ColumnType::Time,
+            .rule = MakeTimeLeaf("v", std::int64_t{100}, std::nullopt),
+            .accepted = {At(100), At(101), At(5000)},
+            .refused = {At(0), At(99)},
+        },
+        {
+            .name = "an upper bound",
+            .type = ColumnType::Time,
+            .rule = MakeTimeLeaf("v", std::nullopt, std::int64_t{100}),
+            .accepted = {At(0), At(99), At(100)},
+            .refused = {At(101), At(5000)},
+        },
+        {
+            .name = "both bounds",
+            .type = ColumnType::Time,
+            .rule = MakeTimeLeaf("v", std::int64_t{100}, std::int64_t{200}),
+            .accepted = {At(100), At(150), At(200)},
+            .refused = {At(99), At(201)},
+        },
     });
 }
 
@@ -252,77 +272,109 @@ TEST_CASE("An impossible time range rejects every row", "[filter_compile]")
 TEST_CASE("A number condition accepts the values within its bounds", "[filter_compile]")
 {
     CheckCases({
-        {"a lower bound",
-         ColumnType::Number,
-         MakeNumberLeaf("v", 100.0, std::nullopt),
-         {100.0, 100.5, std::int64_t{101}},
-         {99.5, std::int64_t{-100}}},
-        {"an upper bound",
-         ColumnType::Number,
-         MakeNumberLeaf("v", std::nullopt, 100.0),
-         {100.0, std::int64_t{-100}},
-         {100.5, std::int64_t{101}}},
-        {"both bounds",
-         ColumnType::Number,
-         MakeNumberLeaf("v", 10.0, 20.0),
-         {10.0, std::int64_t{15}, 20.0},
-         {9.5, 20.5}},
+        {
+            .name = "a lower bound",
+            .type = ColumnType::Number,
+            .rule = MakeNumberLeaf("v", 100.0, std::nullopt),
+            .accepted = {100.0, 100.5, std::int64_t{101}},
+            .refused = {99.5, std::int64_t{-100}},
+        },
+        {
+            .name = "an upper bound",
+            .type = ColumnType::Number,
+            .rule = MakeNumberLeaf("v", std::nullopt, 100.0),
+            .accepted = {100.0, std::int64_t{-100}},
+            .refused = {100.5, std::int64_t{101}},
+        },
+        {
+            .name = "both bounds",
+            .type = ColumnType::Number,
+            .rule = MakeNumberLeaf("v", 10.0, 20.0),
+            .accepted = {10.0, std::int64_t{15}, 20.0},
+            .refused = {9.5, 20.5},
+        },
     });
 }
 
 TEST_CASE("A boolean condition accepts the selected values", "[filter_compile]")
 {
     CheckCases({
-        {"true only", ColumnType::Boolean, MakeBooleanLeaf("v", true, false), {true}, {false}},
-        {"false only", ColumnType::Boolean, MakeBooleanLeaf("v", false, true), {false}, {true}},
-        {"both by default",
-         ColumnType::Boolean,
-         Leaf{.columnKeys = {"v"}, .test = BooleanCondition{}},
-         {true, false},
-         {}},
+        {.name = "true only",
+         .type = ColumnType::Boolean,
+         .rule = MakeBooleanLeaf("v", true, false),
+         .accepted = {true},
+         .refused = {false}},
+        {.name = "false only",
+         .type = ColumnType::Boolean,
+         .rule = MakeBooleanLeaf("v", false, true),
+         .accepted = {false},
+         .refused = {true}},
+        {
+            .name = "both by default",
+            .type = ColumnType::Boolean,
+            .rule = Leaf{.columnKeys = {"v"}, .test = BooleanCondition{}},
+            .accepted = {true, false},
+            .refused = {},
+        },
     });
 }
 
 TEST_CASE("An enumeration condition accepts the selected values", "[filter_compile]")
 {
     CheckCases({
-        {"two of three values",
-         ColumnType::Enumeration,
-         MakeEnumLeaf("v", {"Info", "Warn"}),
-         {Text("Info"), Text("Warn")},
-         {Text("Error")}},
-        {"a value that no row has", ColumnType::Enumeration, MakeEnumLeaf("v", {"Trace"}), {}, {Text("Info")}},
+        {
+            .name = "two of three values",
+            .type = ColumnType::Enumeration,
+            .rule = MakeEnumLeaf("v", {"Info", "Warn"}),
+            .accepted = {Text("Info"), Text("Warn")},
+            .refused = {Text("Error")},
+        },
+        {.name = "a value that no row has",
+         .type = ColumnType::Enumeration,
+         .rule = MakeEnumLeaf("v", {"Trace"}),
+         .accepted = {},
+         .refused = {Text("Info")}},
     });
 }
 
 TEST_CASE("A text condition accepts the texts that match", "[filter_compile]")
 {
     CheckCases({
-        {"a substring",
-         ColumnType::String,
-         MakeStringLeaf("v", TextMatch::Contains, "warn"),
-         {Text("warn"), Text("a warning")},
-         {Text("info"), Text("")}},
-        {"an exact text",
-         ColumnType::String,
-         MakeStringLeaf("v", TextMatch::Exactly, "warn"),
-         {Text("warn")},
-         {Text("warning")}},
-        {"an exact empty text",
-         ColumnType::String,
-         MakeStringLeaf("v", TextMatch::Exactly, ""),
-         {Text("")},
-         {Text("x")}},
-        {"a wildcard",
-         ColumnType::String,
-         MakeStringLeaf("v", TextMatch::Wildcard, "w?rn*"),
-         {Text("warn"), Text("warning")},
-         {Text("wrn")}},
-        {"a regular expression",
-         ColumnType::String,
-         MakeStringLeaf("v", TextMatch::RegularExpression, "^w.+n$"),
-         {Text("warn")},
-         {Text("a warn"), Text("wn")}},
+        {
+            .name = "a substring",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::Contains, "warn"),
+            .accepted = {Text("warn"), Text("a warning")},
+            .refused = {Text("info"), Text("")},
+        },
+        {
+            .name = "an exact text",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::Exactly, "warn"),
+            .accepted = {Text("warn")},
+            .refused = {Text("warning")},
+        },
+        {
+            .name = "an exact empty text",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::Exactly, ""),
+            .accepted = {Text("")},
+            .refused = {Text("x")},
+        },
+        {
+            .name = "a wildcard",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::Wildcard, "w?rn*"),
+            .accepted = {Text("warn"), Text("warning")},
+            .refused = {Text("wrn")},
+        },
+        {
+            .name = "a regular expression",
+            .type = ColumnType::String,
+            .rule = MakeStringLeaf("v", TextMatch::RegularExpression, "^w.+n$"),
+            .accepted = {Text("warn")},
+            .refused = {Text("a warn"), Text("wn")},
+        },
     });
 }
 

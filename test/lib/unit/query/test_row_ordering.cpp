@@ -196,7 +196,11 @@ TEST_CASE("RowOrdering Time compares microseconds-since-epoch", "[row_ordering]"
 TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ties", "[row_ordering]")
 {
     const std::vector<LogValue> rowValues = {
-        std::string("warn"), std::string("info"), std::string("error"), std::string("debug"), std::string("warn")
+        std::string("warn"),
+        std::string("info"),
+        std::string("error"),
+        std::string("debug"),
+        std::string("warn"),
     };
     const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
     const KeyIndex &keys = table.Keys();
@@ -230,7 +234,11 @@ TEST_CASE("RowOrdering Enumeration builds its own ranks and keeps input-index ti
 TEST_CASE("RowOrdering Level uses canonical severity, not byte order", "[row_ordering]")
 {
     const std::vector<LogValue> rowValues = {
-        std::string("WARN"), std::string("INFO"), std::string("ERROR"), std::string("FATAL"), std::string("qux")
+        std::string("WARN"),
+        std::string("INFO"),
+        std::string("ERROR"),
+        std::string("FATAL"),
+        std::string("qux"),
     };
     const LogTable table = SingleColumnTable("level", ColumnType::Level, rowValues);
 

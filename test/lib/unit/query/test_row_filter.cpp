@@ -553,7 +553,11 @@ TEST_CASE("EnumRowPredicate reused for Type::Level columns matches expanded dict
 {
     // The application shows canonical level names and selects the dictionary values that have those levels.
     const std::vector<LogValue> rowValues = {
-        std::string("info"), std::string("WARN"), std::string("error"), std::string("qux"), std::string("Warning")
+        std::string("info"),
+        std::string("WARN"),
+        std::string("error"),
+        std::string("qux"),
+        std::string("Warning"),
     };
     const LogTable table = SingleColumnTable("level", ColumnType::Level, rowValues);
 

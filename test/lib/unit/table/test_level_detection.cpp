@@ -277,14 +277,16 @@ TEST_CASE("A pinned Level column ranks its values and keeps their raw text", "[l
 {
     // A pinned Level column with its own mapping keeps the raw strings in the dictionary. The rank cache holds the
     // levels.
-    TableWithSource fixture({{
-        .header = "lvl",
-        .keys = {"lvl"},
-        .printFormat = "{}",
-        .type = ColumnType::Level,
-        .parseFormats = {},
-        .levelMapping = {{"PANIC", "Fatal"}, {"NOTICE", "Info"}},
-    }});
+    TableWithSource fixture({
+        {
+            .header = "lvl",
+            .keys = {"lvl"},
+            .printFormat = "{}",
+            .type = ColumnType::Level,
+            .parseFormats = {},
+            .levelMapping = {{"PANIC", "Fatal"}, {"NOTICE", "Info"}},
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();

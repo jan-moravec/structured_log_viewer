@@ -156,7 +156,8 @@ std::string DeepestShape(std::size_t groups)
     std::string query = "a = 1";
     for (std::size_t i = 0; i < groups; ++i)
     {
-        query = "(a = 1 OR b = 2 AND " + query + ")";
+        query.insert(0, "(a = 1 OR b = 2 AND ");
+        query += ')';
     }
     return "a = 1 OR b = 2 AND " + query;
 }
@@ -929,33 +930,41 @@ TEST_CASE("Saved settings differ when any member differs", "[log_configuration]"
 {
     CheckEveryChangeCounts<AnchorEntry>(
         {},
-        {[](AnchorEntry &a) { a.pathKey = "x"; },
-         [](AnchorEntry &a) { a.lineId = 1; },
-         [](AnchorEntry &a) { a.colorIndex = 1; },
-         [](AnchorEntry &a) { a.note = "x"; }}
+        {
+            [](AnchorEntry &a) { a.pathKey = "x"; },
+            [](AnchorEntry &a) { a.lineId = 1; },
+            [](AnchorEntry &a) { a.colorIndex = 1; },
+            [](AnchorEntry &a) { a.note = "x"; },
+        }
     );
     CheckEveryChangeCounts<RegexSettings>(
         {}, {[](RegexSettings &s) { s.pattern = "x"; }, [](RegexSettings &s) { s.headerAnchor = "x"; }}
     );
     CheckEveryChangeCounts<FormatSpec>(
         {},
-        {[](FormatSpec &s) { s.format = LogFormat::Csv; },
-         [](FormatSpec &s) { s.regex.pattern = "x"; },
-         [](FormatSpec &s) { s.continuation = ContinuationMode::UntilNextHeader; }}
+        {
+            [](FormatSpec &s) { s.format = LogFormat::Csv; },
+            [](FormatSpec &s) { s.regex.pattern = "x"; },
+            [](FormatSpec &s) { s.continuation = ContinuationMode::UntilNextHeader; },
+        }
     );
     CheckEveryChangeCounts<HighlightStyle>(
         {},
-        {[](HighlightStyle &s) { s.foregroundIndex = 1; },
-         [](HighlightStyle &s) { s.backgroundIndex = 1; },
-         [](HighlightStyle &s) { s.bold = true; },
-         [](HighlightStyle &s) { s.italic = true; }}
+        {
+            [](HighlightStyle &s) { s.foregroundIndex = 1; },
+            [](HighlightStyle &s) { s.backgroundIndex = 1; },
+            [](HighlightStyle &s) { s.bold = true; },
+            [](HighlightStyle &s) { s.italic = true; },
+        }
     );
     CheckEveryChangeCounts<HighlightRule>(
         {},
-        {[](HighlightRule &r) { r.name = "x"; },
-         [](HighlightRule &r) { r.enabled = false; },
-         [](HighlightRule &r) { r.condition.columnKeys = {"x"}; },
-         [](HighlightRule &r) { r.style.bold = true; }}
+        {
+            [](HighlightRule &r) { r.name = "x"; },
+            [](HighlightRule &r) { r.enabled = false; },
+            [](HighlightRule &r) { r.condition.columnKeys = {"x"}; },
+            [](HighlightRule &r) { r.style.bold = true; },
+        }
     );
     CheckEveryChangeCounts<SourceLocator>(
         {}, {[](SourceLocator &l) { l.path = "x"; }, [](SourceLocator &l) { l.key = "x"; }}

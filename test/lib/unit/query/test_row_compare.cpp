@@ -244,7 +244,11 @@ TEST_CASE("CompareRows on an Enumeration column uses the rank table", "[row_comp
 
     // The dictionary meets warn, info, error and debug in this order, and the ranks give debug, error, info and warn.
     const std::vector<LogValue> rowValues = {
-        std::string("warn"), std::string("info"), std::string("error"), std::string("debug"), std::string("warn")
+        std::string("warn"),
+        std::string("info"),
+        std::string("error"),
+        std::string("debug"),
+        std::string("warn"),
     };
     const LogTable table = SingleColumnTable("category", ColumnType::Enumeration, rowValues);
     const KeyIndex &keys = table.Keys();

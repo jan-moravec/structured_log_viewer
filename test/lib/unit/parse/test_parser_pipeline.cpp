@@ -515,7 +515,7 @@ TEST_CASE("Timestamps are converted by the shared step after decoding", "[parser
         for (const auto &line : b.lines)
         {
             ++totalLines;
-            LogValue v = ValueByName(line, sink.Keys(), "ts");
+            const LogValue v = ValueByName(line, sink.Keys(), "ts");
             if (std::holds_alternative<TimeStamp>(v))
             {
                 ++promoted;

@@ -133,13 +133,15 @@ TEST_CASE("Enumeration detection keeps long string values readable", "[enum_enco
 TEST_CASE("A configured enumeration column encodes rows as they arrive", "[enum_encoding]")
 {
     // The key is not a level key, so the column stays an enumeration.
-    TableWithSource fixture({{
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-    }});
+    TableWithSource fixture({
+        {
+            .header = "category",
+            .keys = {"category"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
 
@@ -311,13 +313,15 @@ TEST_CASE("A killed column with several keys stays killed when its first key arr
 TEST_CASE("LogTable::Reset wipes the enum dictionary and trackers", "[enum_encoding]")
 {
     // The key is not a level key, so that only the configured type is tested.
-    TableWithSource fixture({{
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-    }});
+    TableWithSource fixture({
+        {
+            .header = "category",
+            .keys = {"category"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
 
@@ -392,13 +396,15 @@ TEST_CASE("A column that overflowed stays a string column in later batches", "[e
 TEST_CASE("An enumeration column with several keys encodes one value for each row", "[enum_encoding]")
 {
     // The two keys share one dictionary, and a row with both holds one encoded value.
-    TableWithSource fixture({{
-        .header = "severity",
-        .keys = {"level", "severity"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-    }});
+    TableWithSource fixture({
+        {
+            .header = "severity",
+            .keys = {"level", "severity"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
 
@@ -470,13 +476,15 @@ TEST_CASE("Appended data keeps the configured enumeration columns", "[enum_encod
 
 TEST_CASE("LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enum_encoding]")
 {
-    TableWithSource fixture(
-        {{.header = "level",
-          .keys = {"level"},
-          .printFormat = "{}",
-          .type = ColumnType::Enumeration,
-          .parseFormats = {}}}
-    );
+    TableWithSource fixture({
+        {
+            .header = "level",
+            .keys = {"level"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
@@ -505,16 +513,18 @@ TEST_CASE("LogTable::EnumValueIdAt returns the dict id for DictRef slots", "[enu
 TEST_CASE("LogTable::EnumValueIdAt returns nullopt for OwnedString slots", "[enum_encoding]")
 {
     // Any without detection keeps the cells as text.
-    TableWithSource fixture({{
-        .header = "channel",
-        .keys = {"channel"},
-        .printFormat = "{}",
-        .type = ColumnType::Any,
-        .parseFormats = {},
-        .visible = true,
-        .levelMapping = {},
-        .autoDetect = false,
-    }});
+    TableWithSource fixture({
+        {
+            .header = "channel",
+            .keys = {"channel"},
+            .printFormat = "{}",
+            .type = ColumnType::Any,
+            .parseFormats = {},
+            .visible = true,
+            .levelMapping = {},
+            .autoDetect = false,
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
@@ -717,16 +727,18 @@ TEST_CASE("A sparse streamed column that starts late is still promoted", "[enum_
 TEST_CASE("A column saved without auto-detection is left as it is", "[enum_encoding]")
 {
     // Only a column of type Any with auto-detection takes part in it.
-    TableWithSource fixture({{
-        .header = "level",
-        .keys = {"level"},
-        .printFormat = "{}",
-        .type = ColumnType::Any,
-        .parseFormats = {},
-        .visible = true,
-        .levelMapping = {},
-        .autoDetect = false,
-    }});
+    TableWithSource fixture({
+        {
+            .header = "level",
+            .keys = {"level"},
+            .printFormat = "{}",
+            .type = ColumnType::Any,
+            .parseFormats = {},
+            .visible = true,
+            .levelMapping = {},
+            .autoDetect = false,
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
@@ -746,13 +758,15 @@ TEST_CASE("A column saved without auto-detection is left as it is", "[enum_encod
 TEST_CASE("A pinned enumeration column encodes later batches without detection", "[enum_encoding]")
 {
     // The key is not a level key, so the column stays an enumeration.
-    TableWithSource fixture({{
-        .header = "category",
-        .keys = {"category"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-    }});
+    TableWithSource fixture({
+        {
+            .header = "category",
+            .keys = {"category"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
     KeyIndex &keys = table.Keys();
@@ -1089,14 +1103,16 @@ TEST_CASE("The end of a load keeps a small enumeration column with short values"
 TEST_CASE("The end of a load does not demote a pinned enumeration column", "[enum_encoding]")
 {
     // The end of a load respects a pin. Only the dictionary limit and a batch with at least 50 rows override it.
-    TableWithSource fixture({{
-        .header = "tag",
-        .keys = {"tag"},
-        .printFormat = "{}",
-        .type = ColumnType::Enumeration,
-        .parseFormats = {},
-        .autoDetect = false,
-    }});
+    TableWithSource fixture({
+        {
+            .header = "tag",
+            .keys = {"tag"},
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+            .autoDetect = false,
+        },
+    });
     LogTable &table = fixture.table;
     FileLineSource *sourcePtr = fixture.source;
 

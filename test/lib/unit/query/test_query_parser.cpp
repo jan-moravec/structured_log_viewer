@@ -1139,7 +1139,7 @@ TEST_CASE("A broken token is an error wherever it stands", "[query_parser]")
     // One query for each form of the grammar.
     const std::vector<std::string> queries = {
         "a:x",
-        "\"my col\"=\"x\"",
+        R"("my col"="x")",
         "a~/x/",
         "a%\"x\"",
         "s=true",

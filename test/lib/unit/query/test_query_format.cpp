@@ -228,8 +228,8 @@ TEST_CASE("An AND with one child is not put in parentheses at the root", "[query
 
         const std::string formatted = FormatExpression(wrapped);
         CAPTURE(formatted);
-        CHECK_FALSE(formatted.starts_with("("));
-        CHECK_FALSE(formatted.ends_with(")"));
+        CHECK_FALSE(formatted.starts_with('('));
+        CHECK_FALSE(formatted.ends_with(')'));
         CHECK(formatted.contains(" OR "));
     }
     SECTION("Semantic round-trip preserved")
@@ -420,8 +420,8 @@ TEST_CASE("An OR inside an AND is put in parentheses", "[query_format]")
     const std::string formatted = FormatExpression(parsed);
     CAPTURE(formatted);
     // Without them the query would mean something else.
-    CHECK(formatted.contains("("));
-    CHECK(formatted.contains(")"));
+    CHECK(formatted.contains('('));
+    CHECK(formatted.contains(')'));
     const auto reparsed = ParseQuery(formatted);
     REQUIRE(reparsed.has_value());
     CHECK(*reparsed == parsed);
@@ -433,8 +433,8 @@ TEST_CASE("An AND under a NOT is put in parentheses", "[query_format]")
     const auto parsed = ParseOrFail("NOT (service:auth AND level:error)");
     const std::string formatted = FormatExpression(parsed);
     CAPTURE(formatted);
-    CHECK(formatted.contains("("));
-    CHECK(formatted.contains(")"));
+    CHECK(formatted.contains('('));
+    CHECK(formatted.contains(')'));
     const auto reparsed = ParseQuery(formatted);
     REQUIRE(reparsed.has_value());
     CHECK(*reparsed == parsed);
@@ -476,7 +476,8 @@ TEST_CASE("Quotes, backslashes and control characters survive formatting", "[que
         CAPTURE(special);
         const FilterExpression source = MakeLeaf(
             FilterCondition{
-                .columnKeys = {special}, .test = TextCondition{.match = TextMatch::Exactly, .pattern = special}
+                .columnKeys = {special},
+                .test = TextCondition{.match = TextMatch::Exactly, .pattern = special},
             }
         );
         const std::string formatted = FormatExpression(source);
