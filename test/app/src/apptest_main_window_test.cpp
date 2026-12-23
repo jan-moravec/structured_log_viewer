@@ -16,6 +16,7 @@
 #include "log_model.hpp"
 #include "log_table_view.hpp"
 #include "main_window.hpp"
+#include "overview_rail_model.hpp"
 #include "parse_errors_dock.hpp"
 #include "preferences_editor.hpp"
 #include "qstring_path.hpp"
@@ -5759,6 +5760,40 @@ private slots:
         QCOMPARE(dock.CurrentSourceRow(), -1);
         QVERIFY(!dock.Widget()->Content().valid);
         QCOMPARE(dock.Widget()->Content().placeholderText, DefaultRecordDetailPlaceholder());
+    }
+
+    // The base class of the window hides the docks, and by then the members of the window are gone. So no signal of a
+    // dock may still reach the window.
+    void TestDocksDoNotCallAWindowThatIsBeingDestroyed()
+    {
+        auto window = std::make_unique<MainWindow>();
+        window->show();
+        const auto docks = window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(!docks.isEmpty());
+        for (QDockWidget *dock : docks)
+        {
+            dock->show();
+        }
+        auto *findDock = window->findChild<FindDock *>();
+        QVERIFY(findDock != nullptr);
+        findDock->raise();
+        QCoreApplication::processEvents();
+        QVERIFY(findDock->isVisible());
+
+        // The window clears the matches in the rail when the find dock is hidden.
+        const auto *rail = window->findChild<OverviewRailModel *>();
+        QVERIFY(rail != nullptr);
+        int clearCount = 0;
+        QObject::connect(rail, &OverviewRailModel::matchesChanged, rail, [&clearCount] { ++clearCount; });
+        findDock->hide();
+        QVERIFY(clearCount > 0);
+        findDock->show();
+        QCoreApplication::processEvents();
+        QVERIFY(findDock->isVisible());
+
+        clearCount = 0;
+        window.reset();
+        QCOMPARE(clearCount, 0);
     }
 };
 
