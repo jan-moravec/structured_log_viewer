@@ -13,6 +13,7 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
+#include <loglib/core/log_value.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/table_loader.hpp>
 #include <loglib/parse/parse_sink.hpp>
@@ -482,6 +483,33 @@ TEST_CASE("A level column moves to the level slot only the first time it gets it
     CHECK(append(CleanRows(300)) == 0);
     CHECK(table.Layout().Columns()[2].type == ColumnType::Level);
     CHECK(table.ColumnHeader(2) == "level");
+}
+
+TEST_CASE("A level column that shares a key with an earlier column still counts its own rows", "[level_detection]")
+{
+    // Such a column is encoded apart from the others. Without the counts per value its one odd row would be too many.
+    const auto column = [](const std::string &name, std::vector<std::string> keys) {
+        return Column{
+            .header = name,
+            .keys = std::move(keys),
+            .printFormat = "{}",
+            .type = ColumnType::Enumeration,
+            .parseFormats = {},
+        };
+    };
+    TableWithSource fixture({column("first", {"a", "shared"}), column("level", {"level", "shared"})});
+    std::vector<std::vector<std::pair<std::string, LogValue>>> rows(
+        200, {{"a", std::string("p")}, {"level", std::string("info")}}
+    );
+    rows.push_back({{"level", std::string("wran")}});
+    rows.push_back({{"shared", std::string("x")}});
+    AppendFixtureBatch(fixture.table, BuildRowBatch(fixture.table.Keys(), *fixture.source, rows, 0, 1));
+
+    const auto &columns = fixture.table.Layout().Columns();
+    REQUIRE(columns.size() == 2);
+    const auto level = std::ranges::find(columns, std::string("level"), &Column::header);
+    REQUIRE(level != columns.end());
+    CHECK(level->type == ColumnType::Level);
 }
 
 TEST_CASE("A Level type the user chose stays whatever the values are", "[level_detection]")

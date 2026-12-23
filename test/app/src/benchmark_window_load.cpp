@@ -8,6 +8,7 @@
  * 2,500,000. There is no speed limit in this test. scripts/bench_compare.py compares the figures of two builds.
  */
 
+#include "apptest_support.hpp"
 #include "log_model.hpp"
 #include "log_session.hpp"
 #include "main_window.hpp"
@@ -97,7 +98,7 @@ private:
 
 } // namespace
 
-// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+// NOLINTNEXTLINE(misc-use-internal-linkage): a QtTest fixture with Q_OBJECT.
 class WindowLoadBench : public QObject
 {
     Q_OBJECT
@@ -105,6 +106,7 @@ class WindowLoadBench : public QObject
 private slots:
     static void initTestCase()
     {
+        apptest_support::UseTestProfile();
         QVERIFY2(MainWindow::InitializeTimezoneDatabase(), "tzdata must be available next to the test binary");
     }
 

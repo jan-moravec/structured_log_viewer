@@ -721,12 +721,23 @@ uint64_t PrefixKey(std::string_view text) noexcept
     return key;
 }
 
+/** The part of shared that text starts with too. */
+std::string_view SharedStart(std::string_view shared, std::string_view text) noexcept
+{
+    if (text.starts_with(shared))
+    {
+        return shared;
+    }
+    const auto differ = std::ranges::mismatch(shared, text);
+    return shared.substr(0, static_cast<size_t>(differ.in1 - shared.begin()));
+}
+
 /**
  * Sorts rows whose texts agree up to offset, and whose keys are the eight bytes of the text from there on.
  *
- * After a sort by key, each run of equal keys gets the next eight bytes as its new keys and is sorted again on its own.
- * So texts that share a long start, such as paths and messages, are still compared as integers most of the time. Short
- * runs, and texts that are still equal after roundsLeft rounds, are compared as whole texts.
+ * After a sort by key, each run of equal keys gets new keys from the first bytes in which its texts differ, and is
+ * sorted again on its own. So texts that share a long start, such as paths and messages, are still compared as integers
+ * most of the time. Short runs, and runs that are left after roundsLeft rounds, are compared as whole texts.
  */
 // NOLINTBEGIN(misc-no-recursion): roundsLeft limits the depth.
 template <bool Ascending>
@@ -755,8 +766,26 @@ void SortKeyedTexts(
     const auto wholeText = [&texts](size_t a, size_t b) { return texts[a].compare(texts[b]); };
     sort(rows, KeyedRowLess<Ascending>(wholeKey));
 
-    const size_t nextOffset = offset + sizeof(uint64_t);
     const auto sortRun = [&](std::span<KeyedRow> run) {
+        const std::string_view first = texts[run.front().position];
+        std::string_view shared = first;
+        bool allEqual = true;
+        for (const KeyedRow &row : run)
+        {
+            if (const std::string_view text = texts[row.position]; text != first)
+            {
+                shared = SharedStart(shared, text);
+                allEqual = false;
+            }
+        }
+        if (allEqual)
+        {
+            // Messages often repeat. The sort by key has put equal texts in row order already.
+            return;
+        }
+        // Texts with equal keys can differ within the key, if one of them ends there and another goes on with zero
+        // bytes. Bytes after the key, or the comparison of whole texts, settle that, so the offset always moves on.
+        const size_t nextOffset = std::max(offset + sizeof(uint64_t), shared.size());
         const bool haveMoreText =
             std::ranges::any_of(run, [&](const KeyedRow &row) { return texts[row.position].size() > nextOffset; });
         if (!haveMoreText || roundsLeft == 0 || run.size() < MIN_ROWS_FOR_NEW_KEYS)
@@ -855,35 +884,15 @@ std::vector<size_t> SortByStringKeys(
 
     // Bytes that every text starts with tell the rows apart not at all, so the keys start after them. Log paths and
     // messages often share a long start.
-    size_t shared = std::numeric_limits<size_t>::max();
-    std::string_view first;
-    bool haveFirst = false;
-    for (size_t i = 0; i < n && shared > 0; ++i)
+    std::optional<std::string_view> sharedStart;
+    for (size_t i = 0; i < n && (!sharedStart.has_value() || !sharedStart->empty()); ++i)
     {
-        if (classes[i] != KeyClass::Ordinary)
+        if (classes[i] == KeyClass::Ordinary)
         {
-            continue;
+            sharedStart = SharedStart(sharedStart.value_or(texts[i]), texts[i]);
         }
-        if (!haveFirst)
-        {
-            first = texts[i];
-            shared = first.size();
-            haveFirst = true;
-            continue;
-        }
-        const std::string_view text = texts[i];
-        const size_t limit = std::min(shared, text.size());
-        size_t same = 0;
-        while (same < limit && first[same] == text[same])
-        {
-            ++same;
-        }
-        shared = same;
     }
-    if (!haveFirst)
-    {
-        shared = 0;
-    }
+    const size_t shared = sharedStart.value_or(std::string_view{}).size();
     tbb::parallel_for(tbb::blocked_range<size_t>(0, n), [&](const tbb::blocked_range<size_t> &range) {
         for (size_t i = range.begin(); i != range.end(); ++i)
         {

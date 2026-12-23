@@ -628,6 +628,13 @@ private:
     /// noexcept on the paint path. Idempotent; O(unique sources).
     void PrewarmCanonicalLocatorCache();
 
+    /**
+     * @brief Like AnchorKeyForRow, but without copying the locator, for scans over many rows.
+     *
+     * The locator points into the cache, so use the key before the sources of the model change.
+     */
+    [[nodiscard]] std::optional<AnchorManager::KeyView> AnchorKeyViewForRow(int row) const noexcept;
+
     /// Per-`LineSource` cache of canonical locators. Keyed by raw
     /// pointer (stable for the source store's lifetime). Cleared on
     /// session swap to avoid dangling keys.

@@ -1276,3 +1276,30 @@ TEST_CASE("Several enumeration columns in large batches encode as they do in sma
     CHECK(large.table.FormattedValueAt(1'400, 3) == std::string(100, 'z'));
     CHECK(large.table.FormattedValueAt(ROWS - 1, 2) == "/p/" + std::to_string(ROWS - 1));
 }
+
+TEST_CASE("Columns that share a key encode its value one column after the other", "[enum_encoding]")
+{
+    // A shared cell belongs to the first column that lists its key. The second column must not encode it with its own
+    // dictionary first, because the cell would then hold an id that the first dictionary does not know.
+    const auto column = [](const std::string &name, std::vector<std::string> keys, ColumnType type) {
+        return Column{.header = name, .keys = std::move(keys), .printFormat = "{}", .type = type, .parseFormats = {}};
+    };
+    const auto firstType = GENERATE(ColumnType::Enumeration, ColumnType::Any);
+    TableWithSource fixture(
+        {column("first", {"a", "shared"}, firstType), column("second", {"b", "shared"}, ColumnType::Enumeration)}
+    );
+    const auto load = [&](const std::vector<std::vector<std::pair<std::string, LogValue>>> &rows, size_t firstLine) {
+        AppendFixtureBatch(fixture.table, BuildRowBatch(fixture.table.Keys(), *fixture.source, rows, 0, firstLine));
+    };
+    // Only the second column learns the value y here.
+    load({{{"a", std::string("p")}, {"b", std::string("x")}}, {{"b", std::string("y")}}}, 1);
+    load({{{"shared", std::string("y")}}, {{"shared", std::string("y")}}}, 3);
+
+    REQUIRE(fixture.table.RowCount() == 4);
+    for (size_t row = 2; row < 4; ++row)
+    {
+        INFO("row " << row);
+        CHECK(fixture.table.FormattedValueAt(row, 0) == "y");
+        CHECK(fixture.table.FormattedValueAt(row, 1) == "y");
+    }
+}

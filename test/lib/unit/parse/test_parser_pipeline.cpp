@@ -223,10 +223,6 @@ TEST_CASE("A file smaller than a batch is parsed without passing its end", "[par
     REQUIRE(sink.batches.front().lines.size() == 1);
 }
 
-/**
- * A sink gets at least one batch, which may be empty, before it is finished, also for an empty file and for a parse
- * that is stopped before it starts.
- */
 TEST_CASE("Only the parts of the default batches follow the file size", "[parser_pipeline]")
 {
     constexpr size_t KIB = 1024;
@@ -287,6 +283,10 @@ TEST_CASE("The sink gets the same batches when they are decoded in parts", "[par
     }
 }
 
+/**
+ * A sink gets at least one batch, which may be empty, before it is finished, also for an empty file and for a parse
+ * that is stopped before it starts.
+ */
 TEST_CASE("Empty and early stopped parses still deliver one batch", "[parser_pipeline]")
 {
     SECTION("Empty file")

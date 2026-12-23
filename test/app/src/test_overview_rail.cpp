@@ -220,10 +220,10 @@ private slots:
         }
     }
 
-    /// After streaming 40 rows the rail's row count matches the
-    /// proxy's, buckets sum to the total, and dominant levels
-    /// include at least one non-Unknown entry (catches a bug
-    /// where `LevelForSourceRow` always returns `Unknown`).
+    /**
+     * After streaming 40 rows the rail has as many rows as the proxy, and its buckets hold all of them. At least one
+     * bucket has a level, so a count that takes every row for Unknown is caught.
+     */
     static void TestBucketsPopulateFromStream()
     {
         LogModel model;
@@ -257,8 +257,6 @@ private slots:
         QVERIFY2(nonUnknownBuckets > 0, "every bucket resolved to Unknown -- level lookup is broken");
     }
 
-    /** A row mapped by arithmetic must be the row that the walk through the proxies gives, or the rail and sorts are
-     * wrong. */
     static void TestRailFollowsRowOrderFilterAndSort_data()
     {
         QTest::addColumn<bool>("extraProxy");
@@ -266,6 +264,10 @@ private slots:
         QTest::newRow("unknown proxy in between") << true;
     }
 
+    /**
+     * A row mapped by arithmetic must be the row that the walk through the proxies gives, or the rail and the sorts are
+     * wrong.
+     */
     static void TestRailFollowsRowOrderFilterAndSort()
     {
         QFETCH(const bool, extraProxy);

@@ -324,8 +324,8 @@ void LogFilterModel::ApplySortPermutation()
         return;
     }
 
-    // Resolve every source row to its log row once, so the sort comparator stays inside `loglib` and never touches a
-    // `QModelIndex`.
+    // Resolve every source row to its log row once, so the sort comparator stays inside loglib and never touches a
+    // QModelIndex.
     const std::vector<size_t> logRows = LogRowsInDisplayOrder();
 
     const loglib::RowOrdering *ordering = CurrentOrdering();
@@ -565,6 +565,7 @@ void LogFilterModel::RecomputeAcceptedRows()
     // coords here.
     const auto acceptedLogRows = loglib::FilterAcceptedRows(mLogModel->Table(), mCompiledExpression);
     const std::optional<DirectRowMapping> mapping = FindDirectRowMapping();
+    mAcceptedSourceRows.reserve(acceptedLogRows.size());
     for (const size_t logRow : acceptedLogRows)
     {
         const int srcRow =

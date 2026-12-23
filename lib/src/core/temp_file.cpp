@@ -285,7 +285,8 @@ void TempFile::Write(std::string_view bytes)
     mWritten += bytes.size();
     if (mWriteEarly && mWritten - mStarted >= WRITE_EARLY_BYTES)
     {
-        // The last bytes may still be in the buffer of the C library. They go to the disk with the next part.
+        // The last bytes may still be in the buffer of the C library. No part covers those, so they go to the disk with
+        // the sync at the end.
         StartWritingToDisk(mFile, mStarted, mWritten - mStarted);
         mStarted = mWritten;
     }

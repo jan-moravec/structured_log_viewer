@@ -17,23 +17,20 @@
 
 class LogModel;
 
-/// Qt adapter that forwards `loglib::ParseSink` callbacks from a worker
-/// thread to a `LogModel` on the GUI thread. Generation/stop-source live on
-/// the GUI thread; worker callbacks enqueue into a bounded SPSC queue and
-/// schedule a single GUI-thread drain lambda per drain epoch.
-///
-/// Back-pressure: `OnBatch` blocks the worker once `mPending` holds
-/// `PENDING_CAPACITY_DEFAULT` items. The block propagates back
-/// through `BatchCoalescer` -> TBB Stage C -> Stage A, so the parser
-/// runs at the GUI's pace instead of producing unboundedly. `RequestStop`
-/// pairs `mStopSource->RequestStop()` with `mPending.NotifyStop()` so a
-/// blocked worker wakes immediately.
-///
-/// Live-tail Pause/Resume: while paused the worker buffers parsed batches
-/// internally instead of enqueuing them; `Resume()` coalesces the buffer
-/// and posts it once. The paused buffer is bounded by the retention cap
-/// so an indefinitely-paused noisy producer cannot OOM. Pause path and
-/// bounded-queue path are disjoint.
+/**
+ * @brief Passes the callbacks of a parse from a worker thread to a LogModel on the GUI thread.
+ *
+ * The worker puts its batches into a bounded queue, and one lambda at a time drains the queue on the GUI thread. The
+ * generation and the stop source belong to the GUI thread.
+ *
+ * When PENDING_CAPACITY_DEFAULT batches are waiting, OnBatch blocks the worker. That blocks the stages of the parse
+ * behind it, so the parser runs at the pace of the GUI and the queue does not grow without limit. RequestStop stops the
+ * parse and wakes a blocked worker, so it returns at once.
+ *
+ * While a live tail is paused, the batches go to a separate buffer instead of the queue, and Resume
+ * hands them over as one. The buffer is bounded by the retention cap, so a source that keeps writing during a long
+ * pause does not use up the memory.
+ */
 class QtStreamingLogSink : public QObject, public loglib::ParseSink
 {
     Q_OBJECT

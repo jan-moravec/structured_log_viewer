@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -413,22 +414,29 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         }
     };
 
+    const auto passOf = [&](size_t columnIndex) {
+        ColumnPass pass;
+        pass.keys = resolvedKeys;
+        pass.countValueRows = HasLevelKey(columns[columnIndex]);
+        return pass;
+    };
+
     // The columns that are enumerations already are encoded together. What is left for the loop below is to add their
-    // new values and to look at the result, column by column.
+    // new values and to look at the result, column by column. A column that shares a key with an earlier one is encoded
+    // in the loop, because a shared cell belongs to the column that comes first.
     std::vector<ColumnPass> passes;
+    std::unordered_set<KeyId> earlierKeys;
     for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
     {
+        resolveKeys(columnIndex);
         const ColumnType type = columns[columnIndex].type;
-        if (type == ColumnType::Enumeration || type == ColumnType::Level)
+        const bool isEncoded = type == ColumnType::Enumeration || type == ColumnType::Level;
+        const auto isShared = [&earlierKeys](KeyId id) { return earlierKeys.contains(id); };
+        if (isEncoded && !resolvedKeys.empty() && std::ranges::none_of(resolvedKeys, isShared))
         {
-            resolveKeys(columnIndex);
-            if (!resolvedKeys.empty())
-            {
-                ColumnPass &pass = passes.emplace_back();
-                pass.keys = resolvedKeys;
-                pass.countValueRows = HasLevelKey(columns[columnIndex]);
-            }
+            passes.push_back(passOf(columnIndex));
         }
+        earlierKeys.insert(resolvedKeys.begin(), resolvedKeys.end());
     }
     EncodeKnownValues(data, passes, firstNewRow, totalRows);
     auto nextPass = passes.begin();
@@ -447,8 +455,14 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             {
                 continue;
             }
-            assert(nextPass != passes.end() && nextPass->keys == resolvedKeys);
-            ColumnPass &pass = *nextPass++;
+            ColumnPass ownPass;
+            const bool wasEncodedTogether = nextPass != passes.end() && nextPass->keys == resolvedKeys;
+            if (!wasEncodedTogether)
+            {
+                ownPass = passOf(columnIndex);
+                EncodeKnownValues(data, std::span(&ownPass, 1), firstNewRow, totalRows);
+            }
+            ColumnPass &pass = wasEncodedTogether ? *nextPass++ : ownPass;
             EnumColumnHealth &health = mColumnHealth[resolvedKeys.front()];
 
             const bool encodeOk = EncodeNewValues(data, pass);

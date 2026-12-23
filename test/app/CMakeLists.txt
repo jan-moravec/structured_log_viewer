@@ -74,9 +74,7 @@ set_tests_properties(apptest_bench PROPERTIES LABELS "benchmark")
 # `release` test preset skips it; `release-benchmark` runs it.
 qt_add_executable(apptest_session_tabs_bench src/benchmark_session_tabs.cpp)
 
-target_link_libraries(apptest_session_tabs_bench PRIVATE Qt6::Test logapp test_common)
-
-target_include_directories(apptest_session_tabs_bench PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+target_link_libraries(apptest_session_tabs_bench PRIVATE apptest_support)
 
 add_test(
     NAME apptest_session_tabs_bench
@@ -91,9 +89,7 @@ set_target_properties(apptest_session_tabs_bench PROPERTIES WIN32_EXECUTABLE FAL
 # label of the gigabyte tier.
 qt_add_executable(apptest_window_load_bench src/benchmark_window_load.cpp)
 
-target_link_libraries(apptest_window_load_bench PRIVATE Qt6::Test logapp test_common)
-
-target_include_directories(apptest_window_load_bench PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+target_link_libraries(apptest_window_load_bench PRIVATE apptest_support)
 
 add_test(
     NAME apptest_window_load_bench
