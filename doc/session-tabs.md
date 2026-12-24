@@ -59,6 +59,8 @@ Histogram rebuild is deferred while the dock is hidden (`HistogramModel::BindSou
 The anchors dock skips tree population while buried.
 
 Immediate-apply dialogs (Columns Manager, Diagnostics) close on tab switch.
+A filter editor stays open. It submits to the session it was opened for, and
+closes when that session's model is reset.
 Highlight Rules keeps a per-session draft: the shared editor captures the
 outgoing buffer and restores the incoming draft without committing rules.
 
@@ -78,6 +80,17 @@ on the origin for `ApplyPendingPresentation` when that tab is selected.
 `AutoSaveAllHostedSessions` walks hosted sessions in place. It does not activate
 tabs or rebind docks.
 
+## Session state and shell controls
+
+State that changes while a stream runs (line and error counts, source status,
+rotation, first batch, and the filter after a column arrives or moves) is
+recorded through each tab's persistent connections, so background tabs stay
+correct.
+
+Pause, Follow newest and the configuration actions exist once per window.
+`UpdateStreamToolbarVisibility` and `SyncConfigurationUi` derive them from the
+selected session. No code switches them on or off directly.
+
 ## Close ordering
 
 `PrepareSessionClose` is the single close-decision entry for Close Tab, Close
@@ -95,3 +108,11 @@ Window, quit, New Session, and destructive open:
    are destroyed. Sibling tabs keep their workers, views, and connections.
 1. Closing the last tab uses the same decision model and then resets the tab in
    place, as New Session does. The window stays open.
+
+## Windows and quit
+
+`WindowRegistry` owns every main window. A closed window reports its tabs and is
+then destroyed. The registry keeps the reported tabs only while no other window
+is open, so a quit that closes all windows restores all of them, and a window
+that was closed on its own does not come back. Files from another launch or from
+the operating system go to the active window, or else to any open one.

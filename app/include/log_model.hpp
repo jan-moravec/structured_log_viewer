@@ -373,6 +373,12 @@ public:
     /// override pops in/out without a full reset.
     void SetShowLevelIcons(bool show);
 
+    /** @brief The user preference alone. IsLevelIconModeActive tells whether the theme supports it as well. */
+    [[nodiscard]] bool ShowLevelIcons() const noexcept
+    {
+        return mShowLevelIcons;
+    }
+
     /// `mShowLevelIcons && mTheme && mTheme->HasLevelColumnOverride()`.
     /// Single source of truth for "is the level column in icon-pill
     /// mode?" -- consulted by `data()` and the delegate's self-gate.

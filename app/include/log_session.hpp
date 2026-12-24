@@ -467,6 +467,38 @@ public:
     void SetApplyingEnumRebuild(bool applying) noexcept;
 
     /**
+     * @brief Tests whether the filter was compiled while one of its columns did not exist.
+     *
+     * Such a condition matches differently once the column arrives, so the filter has to be compiled again then.
+     */
+    [[nodiscard]] bool FilterMissesColumns() const noexcept
+    {
+        return mFilterMissesColumns;
+    }
+
+    /** @brief Records whether the filter that was just compiled misses a column. */
+    void SetFilterMissesColumns(bool misses) noexcept
+    {
+        mFilterMissesColumns = misses;
+    }
+
+    /**
+     * @brief Tests whether the view of a live stream scrolls to new rows.
+     *
+     * Each session has its own value, so scrolling back in one tab does not stop another tab from following.
+     */
+    [[nodiscard]] bool FollowsNewest() const noexcept
+    {
+        return mFollowsNewest;
+    }
+
+    /** @brief Turns following new rows on or off. ResetStreamingProgress turns it on for a new stream. */
+    void SetFollowsNewest(bool follows) noexcept
+    {
+        mFollowsNewest = follows;
+    }
+
+    /**
      * @brief Tests whether a destructive session switch is active.
      *
      * @return The session-switch guard.
@@ -1651,7 +1683,7 @@ public:
     void ResetStreamingCountersAndFileName();
 
     /**
-     * @brief Resets per-file line, error, and first-batch progress.
+     * @brief Resets the progress of a new stream: line and error counts, the first batch, and following new rows.
      *
      * Emits one `presentationChanged()` signal when tracked state changes.
      */
@@ -1743,6 +1775,8 @@ private:
 
     // Prevents nested enum-dependent filter rebuilds.
     bool mApplyingEnumRebuild = false;
+    bool mFilterMissesColumns = false;
+    bool mFollowsNewest = true;
 
     // Current and most recently completed session modes.
     Mode mMode = Mode::Idle;

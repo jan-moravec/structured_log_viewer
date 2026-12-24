@@ -631,7 +631,7 @@ MainWindow::MainWindow(
 
     // The active session owns the model objects; the shell keeps non-owning aliases.
     mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLoggers);
-    mSession->Model()->SetTimeZone(mTimeZone);
+    PrepareSession(mSession);
     // Seed model aliases before constructing the view that supplies widget aliases.
     SetActiveSessionAliases(mSession, /*view=*/nullptr);
 
@@ -1052,7 +1052,7 @@ MainWindow::MainWindow(
     // un-suppressed.
     if (mTableView != nullptr)
     {
-        mTableView->SetPendingNewRowsSuppressed(ui->actionFollowTail->isChecked());
+        mTableView->SetPendingNewRowsSuppressed(mSession->FollowsNewest());
     }
 
     // Find bar lives in a dockable host so the user can float / dock
@@ -1270,21 +1270,24 @@ MainWindow::MainWindow(
     // Mode-aware slot reads the per-mode `StreamingControl` accessor;
     // off-mode toggles are no-ops.
     connect(mPreferencesEditor, &PreferencesEditor::streamingDisplayOrderChanged, this, [this](bool) {
-        ApplyDisplayOrder();
+        ApplyDisplayOrderToAllTabs();
     });
     connect(mPreferencesEditor, &PreferencesEditor::staticDisplayOrderChanged, this, [this](bool) {
-        ApplyDisplayOrder();
+        ApplyDisplayOrderToAllTabs();
     });
     // Level-icons toggle: `SetShowLevelIcons` already emits a
     // scoped `dataChanged`; `ApplyLevelCellDelegate` then
     // attaches/detaches the delegate on the right column.
     connect(mPreferencesEditor, &PreferencesEditor::showLevelIconsChanged, this, [this](bool on) {
-        if (mModel == nullptr)
+        for (const auto &tab : mTabs)
         {
-            return;
+            if (tab == nullptr || tab->session == nullptr || tab->view == nullptr)
+            {
+                continue;
+            }
+            tab->session->Model()->SetShowLevelIcons(on);
+            tab->view->ApplyLevelCellDelegate(mLevelCellDelegate);
         }
-        mModel->SetShowLevelIcons(on);
-        ApplyLevelCellDelegate();
     });
 
     // High-contrast toggle: `SetHighContrast` rebuilds the style
@@ -1488,17 +1491,6 @@ MainWindow::MainWindow(
     StreamingControl::LoadConfiguration();
     ApplyStreamingRetention();
     ApplyDisplayOrder();
-
-    // Seed "Show level icons" pref (default true). No explicit
-    // `ApplyLevelCellDelegate` follow-up needed: the model has no
-    // columns at ctor time, so the attach happens later via the
-    // `modelReset`/`columnsInserted` connections above.
-    if (mModel != nullptr)
-    {
-        const QSettings settings;
-        const bool showLevelIcons = settings.value(QStringLiteral("ui/showLevelIcons"), true).toBool();
-        mModel->SetShowLevelIcons(showLevelIcons);
-    }
 
     // Seed the overview rail from the persisted preference (default
     // on). Routing through `SetOverviewRailVisible` keeps the
@@ -1998,6 +1990,13 @@ LogSessionView *MainWindow::ViewAtTab(int index) const noexcept
     return mTabs[index]->view.data();
 }
 
+void MainWindow::PrepareSession(LogSession *session)
+{
+    LogModel *const model = session->Model();
+    model->SetTimeZone(mTimeZone);
+    model->SetShowLevelIcons(QSettings().value(QStringLiteral("ui/showLevelIcons"), true).toBool());
+}
+
 SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
 {
     if (mTabWidget == nullptr)
@@ -2011,7 +2010,7 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
     // is parented to nullptr because `QTabWidget::addTab` reparents
     // it onto the strip's internal stacked widget in one step.
     auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLoggers, id);
-    session->Model()->SetTimeZone(mTimeZone);
+    PrepareSession(session);
     auto *view = new LogSessionView(session, mTheme);
 
     // Shell-owned table chrome parity with the initial tab (H4 fix).
@@ -2074,6 +2073,7 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
         if (const LogSession *hosted = HostedSession(id); hosted != nullptr)
         {
             RefreshTabChrome(hosted);
+            SyncConfigurationUi(hosted);
         }
     });
     tab->persistentConnections +=
@@ -2091,6 +2091,41 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
                 OnEnumColumnsChangedApplyFilterRebuild(HostedSession(id), reason, columnIndex);
             }
         );
+        // A compiled filter holds column positions, so new and moved columns concern background tabs as well.
+        tab->persistentConnections += connect(model, &QAbstractItemModel::columnsInserted, this, [this, id] {
+            if (LogSession *hosted = HostedSession(id); hosted != nullptr && hosted->FilterMissesColumns())
+            {
+                UpdateFilters(hosted);
+            }
+        });
+        tab->persistentConnections +=
+            connect(model, &QAbstractItemModel::columnsMoved, this, [this, id] { UpdateFilters(HostedSession(id)); });
+        tab->persistentConnections += connect(model, &LogModel::lineCountChanged, this, [this, id](qsizetype count) {
+            OnLineCountChanged(HostedSession(id), count);
+        });
+        tab->persistentConnections += connect(model, &LogModel::errorCountChanged, this, [this, id](qsizetype count) {
+            if (LogSession *hosted = HostedSession(id); hosted != nullptr)
+            {
+                hosted->SetStreamingErrorCount(count);
+                UpdateStreamingStatus();
+            }
+        });
+        tab->persistentConnections += connect(model, &LogModel::rotationDetected, this, [this, id] {
+            // The status bar shows the flash through rotationFlashChanged of the active session.
+            if (LogSession *hosted = HostedSession(id); hosted != nullptr)
+            {
+                hosted->TriggerRotationFlash();
+            }
+        });
+        tab->persistentConnections +=
+            connect(model, &LogModel::sourceStatusChanged, this, [this, id](loglib::SourceStatus status) {
+                if (LogSession *hosted = HostedSession(id); hosted != nullptr)
+                {
+                    // Kept until the source is back, so the status keeps saying that it is unavailable.
+                    hosted->SetSourceWaiting(status == loglib::SourceStatus::Waiting);
+                    UpdateStreamingStatus();
+                }
+            });
     }
     if (const LogSessionView *view = tab->view.data(); view != nullptr)
     {
@@ -2487,13 +2522,9 @@ void MainWindow::OnActiveTabChanged(int newIndex)
     {
         newView->ApplyLevelCellDelegate(mLevelCellDelegate);
     }
-    // Reseed the follow-tail suppression flag from the toolbar
-    // action's current checked state so the new view's pill
-    // suppression matches the shell action's cache.
-    if (ui != nullptr && ui->actionFollowTail != nullptr && mTableView != nullptr)
-    {
-        mTableView->SetPendingNewRowsSuppressed(ui->actionFollowTail->isChecked());
-    }
+    SyncConfigurationUi(newSession);
+    // Rows that arrived while the tab was hidden did not scroll its table.
+    ScrollToNewestRowIfFollowing();
 
     // (4) Restore focus. Prefer the tab's last-known focus widget;
     // fall back to the table view so keyboard nav is immediate.
@@ -2766,8 +2797,11 @@ void MainWindow::InstallActiveSessionConnections()
     //   * `LogSession::filtersDirtyChanged -> UpdateWindowTitle`
     //     (H2): a background edit must still light the window's
     //     `[*]` marker via the aggregate.
-    //   * `LogModel::enumColumnsChanged -> filter rebuild`: a
-    //     background stream can change the type of a filtered column.
+    //   * `LogModel::enumColumnsChanged`, `columnsInserted` and
+    //     `columnsMoved -> filter rebuild`: a background stream can
+    //     add, move or change the type of a filtered column.
+    //   * line count, error count, rotation and source status: they
+    //     are state of the session, whether or not it is shown.
     //   * shared-dock `Bind` / `Unbind`: those live on the docks
     //     and are re-driven by `RebindSharedDocks` after this
     //     helper runs.
@@ -2793,17 +2827,9 @@ void MainWindow::InstallActiveSessionConnections()
     // --- Model-owned signals: columns/level delegate/highlight sync ----
     mSessionConnections +=
         connect(mModel, &QAbstractItemModel::columnsInserted, this, [this](const QModelIndex &, int, int) {
-            if (mHighlights == nullptr || mModel == nullptr)
-            {
-                return;
-            }
             if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == mSession)
             {
                 mHighlightRulesEditor->SetColumns(mModel->Layout().Columns());
-            }
-            if (FilterHasUnresolvedLeaves(mSession->View().expression, mModel->Layout().Columns()))
-            {
-                UpdateFilters();
             }
         });
     mSessionConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &MainWindow::ApplyColumnVisibility);
@@ -2875,15 +2901,6 @@ void MainWindow::InstallActiveSessionConnections()
     mSessionConnections +=
         connect(mTableView, &QWidget::customContextMenuRequested, this, &MainWindow::ShowRowContextMenu);
     mSessionConnections += connect(mModel, &QAbstractItemModel::columnsMoved, this, &MainWindow::OnSourceColumnsMoved);
-    mSessionConnections += connect(
-        mModel, &LogModel::enumColumnsChanged, this, [this](EnumColumnsChangeReason /*reason*/, int /*columnIndex*/) {
-            if (mHighlights == nullptr || mModel == nullptr)
-            {
-                return;
-            }
-            mHighlights->RebindColumns(mModel->Layout().Columns(), &mModel->Table());
-        }
-    );
 
     // --- Shell action -> view-owned table (Copy, follow-tail toggle,
     // anchor color hotkeys, clear-anchor, jump-to-tail pill,
@@ -2903,6 +2920,7 @@ void MainWindow::InstallActiveSessionConnections()
         }
     });
     mSessionConnections += connect(ui->actionFollowTail, &QAction::toggled, this, [this](bool checked) {
+        mSession->SetFollowsNewest(checked);
         if (mTableView != nullptr)
         {
             mTableView->SetPendingNewRowsSuppressed(checked);
@@ -3007,28 +3025,6 @@ void MainWindow::InstallActiveSessionConnections()
             connect(mActionClearRowAnchor, &QAction::triggered, mTableView, &LogTableView::ClearAnchorOnSelection);
     }
 
-    // --- Streaming lifecycle + line/error counts + rotation flash ------
-    mSessionConnections += connect(mModel, &LogModel::lineCountChanged, this, [this](qsizetype count) {
-        mSession->SetStreamingLineCount(count);
-        UpdateStreamingStatus();
-        if (IsLiveTailSession() && !mSession->FirstStreamingBatchSeen() && count > 0)
-        {
-            mSession->SetFirstStreamingBatchSeen(true);
-            UpdateUi();
-            UpdateWindowTitle();
-        }
-        if (IsLiveTailSession())
-        {
-            ScrollToNewestRowIfFollowing();
-        }
-    });
-    mSessionConnections += connect(mModel, &LogModel::errorCountChanged, this, [this](qsizetype count) {
-        mSession->SetStreamingErrorCount(count);
-        UpdateStreamingStatus();
-    });
-    // Completion uses only the persistent origin-bound connection to avoid duplicate handling.
-    mSessionConnections += connect(mModel, &LogModel::rotationDetected, this, &MainWindow::OnRotationDetected);
-    mSessionConnections += connect(mModel, &LogModel::sourceStatusChanged, this, &MainWindow::OnSourceStatusChanged);
     mSessionConnections += connect(mModel, &LogModel::columnHealthChanged, this, &MainWindow::UpdateDiagnosticsStatus);
 
     // --- Selection tracking for the Record Details dock (B2 fix) -------
@@ -3231,8 +3227,18 @@ void MainWindow::DropFilesForTest(const QStringList &files, Qt::KeyboardModifier
 
 void MainWindow::UpdateUi()
 {
-    const QHeaderView *header = mTableView->horizontalHeader();
-    const int columnCount = mTableView->model()->columnCount();
+    FitColumns(mSessionView);
+}
+
+void MainWindow::FitColumns(LogSessionView *view)
+{
+    if (view == nullptr)
+    {
+        return;
+    }
+    LogTableView *const table = view->TableView();
+    const QHeaderView *header = table->horizontalHeader();
+    const int columnCount = table->model()->columnCount();
     // Skip the trailing column (it stretches to fill) and hidden
     // columns -- `resizeColumnToContents` walks the model even for
     // zero-width sections.
@@ -3242,7 +3248,7 @@ void MainWindow::UpdateUi()
         {
             continue;
         }
-        mTableView->resizeColumnToContents(i);
+        table->resizeColumnToContents(i);
     }
 }
 
@@ -3396,6 +3402,7 @@ void MainWindow::NewWindow()
     auto *child =
         new MainWindow(mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mLoggers);
     child->setAttribute(Qt::WA_DeleteOnClose);
+    emit windowOpened(child);
     child->show();
     child->raise();
     child->activateWindow();
@@ -3875,7 +3882,6 @@ void MainWindow::NewSession()
     // AutoSave creates a fresh entry and a crash before then
     // doesn't re-restore the discarded session.
     DetachAutoSaveUuid();
-    SetConfigurationUiEnabled(true);
     UpdateStreamToolbarVisibility();
     UpdateStreamingStatus();
     UpdateWindowTitle();
@@ -4000,6 +4006,7 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         }
 
         RebuildFiltersFromConfiguration();
+        ApplyHighlightRulesOfView(mSession);
         return true;
     }
     catch (...)
@@ -4052,7 +4059,16 @@ void MainWindow::UndoRotationExpansion()
     else
     {
         // Restore the complete multi-file selection.
-        DispatchMixedOpenInput(originalInputs, OpenMode::Replace);
+        const MixedInputResult result = DispatchMixedOpenInput(originalInputs, OpenMode::Replace);
+        if (result.outcome == MixedInputDispatch::Cancelled)
+        {
+            // The expanded files are still open, so Undo has to stay possible.
+            mSession->SetLastRotationExpansion(originalInputs, wasLiveTail);
+            if (mActionUndoRotationExpansion != nullptr)
+            {
+                mActionUndoRotationExpansion->setEnabled(true);
+            }
+        }
     }
     mSession->SetDisableRotationHistoryOverride(priorOverride);
 }
@@ -4302,7 +4318,10 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
         // reset and before the first file starts: a small bundle can
         // finish inside watcher `setFuture`, and
         // `OnDecompressionFinished` reads the intent then.
-        StartStreamingOpenQueue(expandedLogPaths, logMode, bundlePath);
+        if (!StartStreamingOpenQueue(expandedLogPaths, logMode, bundlePath))
+        {
+            return MixedInputResult{.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = QString()};
+        }
         if (addedSiblings > 0)
         {
             // Set after queue setup, whose replacement path clears Undo
@@ -4321,6 +4340,19 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
         // Lone-config: route through `TryLoadAsConfiguration` so
         // existing rows survive a config refresh. A TOCTOU failure
         // here surfaces as `QueuedLogsOnly` (nothing opened).
+        if (mSession->IsSessionActive())
+        {
+            statusBar()->showMessage(
+                tr("'%1' was not applied, because this tab is still reading its log. Stop the stream or wait for the "
+                   "file to load first.")
+                    .arg(QFileInfo(configPath).fileName()),
+                STATUS_BAR_MESSAGE_TIMEOUT_MS
+            );
+            return MixedInputResult{
+                .outcome = MixedInputDispatch::RejectedConfigWhileStreaming,
+                .appliedConfigPath = QString(),
+            };
+        }
         if (TryLoadAsConfiguration(configPath))
         {
             UpdateUi();
@@ -4350,7 +4382,10 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
     const QStringList expandedLogPaths = ExpandLogPathsWithRotationSiblings(
         logPaths, addedSiblings, RotationSourceGating::HonourOptOutOnly, &expandedPrimary
     );
-    StartStreamingOpenQueue(expandedLogPaths, OpenMode::Append);
+    if (!StartStreamingOpenQueue(expandedLogPaths, OpenMode::Append))
+    {
+        return MixedInputResult{.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = configPath};
+    }
     if (addedSiblings > 0)
     {
         // Queue setup may tear down a live tail, so set Undo afterward.
@@ -4361,7 +4396,7 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
     return MixedInputResult{.outcome = MixedInputDispatch::AppliedConfigThenLogs, .appliedConfigPath = configPath};
 }
 
-void MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const QString &applyEmbeddedBundlePath)
+bool MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const QString &applyEmbeddedBundlePath)
 {
     // Live-tail / network sessions are single-source: a new
     // static-files open implicitly tears them down regardless of
@@ -4370,7 +4405,7 @@ void MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const
     const bool destructive = (mode == OpenMode::Replace) || (mSession->SessionMode() == SessionMode::LiveTail);
     if (destructive && !PrepareSessionClose(mSession))
     {
-        return;
+        return false;
     }
 
     // Cancel export for every `mode`. The destructive branch also
@@ -4431,7 +4466,7 @@ void MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const
         {
             mSession->SetApplyEmbeddedBundleConfigForPath(applyEmbeddedBundlePath);
         }
-        return;
+        return true;
     }
     else if (mSession->SessionMode() == SessionMode::Idle && mModel->rowCount() > 0)
     {
@@ -4456,6 +4491,7 @@ void MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const
     }
 
     StreamNextPendingFile(mSession);
+    return true;
 }
 
 void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
@@ -4594,26 +4630,10 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
     // Shell-global chrome belongs to the selected tab. Origin state
     // (mode, source, parse errors) is updated above regardless.
     const bool originIsActive = origin == mSession;
+    FitColumns(LogSessionViewForSession(origin));
     if (originIsActive)
     {
-        // Stop the 1 Hz refresh; the elapsed value is kept so the final
-        // status line still names the session length.
-        StopLiveTailTicker();
-
-        // Reset Pause / Follow-tail to defaults for the next session.
-        if (ui->actionPauseStream->isChecked())
-        {
-            const QSignalBlocker blocker(ui->actionPauseStream);
-            ui->actionPauseStream->setChecked(false);
-        }
-        if (!ui->actionFollowTail->isChecked())
-        {
-            const QSignalBlocker blocker(ui->actionFollowTail);
-            ui->actionFollowTail->setChecked(true);
-        }
-        SetConfigurationUiEnabled(true);
         UpdateStreamToolbarVisibility();
-        UpdateUi();
         UpdateStreamingStatus();
         // Rebuild the title's "(<n> lines)" suffix now that streaming is over
         // and the tick timer that was driving it has stopped.
@@ -4752,7 +4772,7 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
             .locators = {{.path = displayPath, .key = pathKey}},
         };
         // Seed the source from the global preference and CLI override.
-        currentSource->followRotationSiblings = ShouldAutoDetectRotationHistory();
+        currentSource->followRotationSiblings = origin->ShouldAutoDetectRotationHistory();
         if (originIsActive)
         {
             SyncRotationHistoryActionCheckedState();
@@ -4770,12 +4790,8 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
     {
         origin->SetMode(SessionMode::Static);
         origin->ResetStreamingProgress();
-        // Gate shell-global writes so a background-tab completion
-        // does not disable the visible tab's menus / toolbar.
-        // `ApplyDisplayOrder` targets the origin's proxy and view.
         if (originIsActive)
         {
-            SetConfigurationUiEnabled(false);
             UpdateStreamToolbarVisibility();
         }
         ApplyDisplayOrder(origin, LogSessionViewForSession(origin));
@@ -4947,9 +4963,18 @@ void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
     watcher->setFuture(future);
 }
 
+bool MainWindow::AreDialogsSuppressed() const noexcept
+{
+#ifdef LOGAPP_BUILD_TESTING
+    return mSuppressDialogsForTest;
+#else
+    return false;
+#endif
+}
+
 void MainWindow::ShowDecompressionProgress()
 {
-    if (!mSuppressDialogsForTest)
+    if (!AreDialogsSuppressed())
     {
         if (!mDecompressionProgressDialog)
         {
@@ -5031,7 +5056,7 @@ void MainWindow::UpdateDecompressionProgressUi()
         return;
     }
 
-    if (mSuppressDialogsForTest || !mDecompressionProgressDialog)
+    if (AreDialogsSuppressed() || !mDecompressionProgressDialog)
     {
         return;
     }
@@ -5302,30 +5327,7 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
         }
         RebuildFiltersFromConfiguration(origin);
 
-        // Rebuild the runtime highlight cache from embedded rules.
-        if (highlights != nullptr)
-        {
-            const auto &appliedColumns = model->Layout().Columns();
-            const auto &appliedRules = origin->View().highlightRules;
-            highlights->SetRules(appliedRules, appliedColumns, &model->Table());
-            const std::size_t inactive = highlights->InactiveCount();
-            if (inactive > 0)
-            {
-                PostStatusMessage(
-                    origin,
-                    tr("%1 highlight rule(s) inactive against the loaded columns.")
-                        .arg(static_cast<qulonglong>(inactive)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
-                );
-            }
-            // Only sync the editor when it is bound to the origin session.
-            if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == origin)
-            {
-                mHighlightRulesEditor->SetColumns(appliedColumns);
-                mHighlightRulesEditor->SetRules(appliedRules);
-            }
-            origin->ClearHighlightEditorDraft();
-        }
+        ApplyHighlightRulesOfView(origin);
     }
     // This bundle has consumed its intent even if the session was busy.
     if (isBundle && armedForThisFile)
@@ -5743,6 +5745,7 @@ void MainWindow::ExportSessionBundle()
     BeginAsyncBundleExport(logapp::QStringToFsPath(config.destination), config.compressionLevel, config.totalWorkers);
 }
 
+#ifdef LOGAPP_BUILD_TESTING
 void MainWindow::StartNetworkStreamForTest(const NetworkStreamDialog::Config &cfg, std::size_t maxQueueBytes)
 {
     StartNetworkStream(cfg, maxQueueBytes);
@@ -5778,6 +5781,7 @@ void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
         logapp::QStringToFsPath(destination), DEFAULT_TEST_COMPRESSION_LEVEL, DEFAULT_TEST_TOTAL_WORKERS
     );
 }
+#endif
 
 void MainWindow::BeginAsyncBundleExport(std::filesystem::path destination, int compressionLevel, int totalWorkers)
 {
@@ -5849,7 +5853,7 @@ void MainWindow::BeginAsyncBundleExport(std::filesystem::path destination, int c
 
 void MainWindow::ShowExportProgress()
 {
-    if (!mSuppressDialogsForTest)
+    if (!AreDialogsSuppressed())
     {
         if (!mExportProgressDialog)
         {
@@ -5927,7 +5931,7 @@ void MainWindow::UpdateExportProgressUi()
         return;
     }
 
-    if (mSuppressDialogsForTest || !mExportProgressDialog)
+    if (AreDialogsSuppressed() || !mExportProgressDialog)
     {
         return;
     }
@@ -6232,11 +6236,10 @@ void MainWindow::FinalizeAfterDecompressionIfChainTerminal(LogSession *origin)
     // for `AutoSaveSessionSnapshot` before flipping to Idle.
     const SessionMode justFinishedMode = origin->SessionMode();
     origin->SetMode(SessionMode::Idle);
+    FitColumns(LogSessionViewForSession(origin));
     if (origin == mSession)
     {
-        SetConfigurationUiEnabled(true);
         UpdateStreamToolbarVisibility();
-        UpdateUi();
         UpdateStreamingStatus();
         UpdateWindowTitle();
     }
@@ -6420,6 +6423,13 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
             tr("Error Opening Log Stream"),
             {std::string("Failed to open '") + tailPath.toStdString() + "' for streaming: " + e.what()}
         );
+        // The rows are gone already, so what described them must not stay behind.
+        mSession->ResetCurrentSource();
+        mSession->ResetMode();
+        mSession->ResetStreamingCountersAndFileName();
+        UpdateStreamToolbarVisibility();
+        UpdateStreamingStatus();
+        UpdateWindowTitle();
         return;
     }
 
@@ -6442,8 +6452,7 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     SyncRotationHistoryActionCheckedState();
     mSession->SetMode(SessionMode::LiveTail);
     mSession->ResetStreamingProgress();
-    SetConfigurationUiEnabled(false);
-    StartLiveTailTicker();
+    mSession->StartLiveTailElapsedTimer();
     UpdateStreamingStatus();
     UpdateStreamToolbarVisibility();
     UpdateWindowTitle();
@@ -6487,12 +6496,6 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
         return;
     }
     const bool originIsActive = origin == mSession;
-
-    // The all-prefix-files-failed rescue has not disabled this UI yet.
-    if (originIsActive)
-    {
-        SetConfigurationUiEnabled(false);
-    }
     const auto [primary, retention] = origin->TakePendingLiveTailPromotion();
 
     // Construct only after the prefix drains, before callbacks can be missed.
@@ -6513,18 +6516,8 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
             {std::string("Failed to open '") + primary.toStdString() + "' for streaming: " + e.what()},
             origin
         );
-        // Keep the loaded prefix, but stop advertising a failed live tail.
-        origin->SetMode((model->rowCount() > 0) ? SessionMode::Static : SessionMode::Idle);
-        origin->ClearStreamingFileName();
-        origin->SetFirstStreamingBatchSeen(false);
-        if (originIsActive)
-        {
-            StopLiveTailTicker();
-            SetConfigurationUiEnabled(true);
-            UpdateStreamToolbarVisibility();
-            UpdateStreamingStatus();
-            UpdateWindowTitle();
-        }
+        // The files loaded before the tail stay, as a finished session.
+        FinalizeAfterDecompressionIfChainTerminal(origin);
         return;
     }
 
@@ -6553,7 +6546,7 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
         };
         // `ShouldAutoDetectRotationHistory` already folds the CLI
         // override; no double-AND with `mDisableRotationHistoryOverride`.
-        currentSource->followRotationSiblings = ShouldAutoDetectRotationHistory();
+        currentSource->followRotationSiblings = origin->ShouldAutoDetectRotationHistory();
     }
     if (originIsActive)
     {
@@ -6578,9 +6571,9 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
     }
     origin->SetMode(SessionMode::LiveTail);
     origin->SetStreamingFileName(QFileInfo(primary).fileName());
+    origin->StartLiveTailElapsedTimer();
     if (originIsActive)
     {
-        StartLiveTailTicker();
         UpdateStreamingStatus();
         UpdateStreamToolbarVisibility();
         UpdateWindowTitle();
@@ -6608,10 +6601,12 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
     }
 }
 
+#ifdef LOGAPP_BUILD_TESTING
 void MainWindow::OpenLogStreamForTest(const QString &filePath)
 {
     OpenLogStreamFromPath(filePath);
 }
+#endif
 
 void MainWindow::OpenStdinStream()
 {
@@ -6741,8 +6736,7 @@ void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProduc
     };
     mSession->SetMode(SessionMode::LiveTail);
     mSession->ResetStreamingProgress();
-    SetConfigurationUiEnabled(false);
-    StartLiveTailTicker();
+    mSession->StartLiveTailElapsedTimer();
     UpdateStreamingStatus();
     UpdateStreamToolbarVisibility();
     UpdateWindowTitle();
@@ -6936,8 +6930,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     };
     mSession->SetMode(SessionMode::LiveTail);
     mSession->ResetStreamingProgress();
-    SetConfigurationUiEnabled(false);
-    StartLiveTailTicker();
+    mSession->StartLiveTailElapsedTimer();
     UpdateStreamingStatus();
     UpdateStreamToolbarVisibility();
     UpdateWindowTitle();
@@ -7018,34 +7011,50 @@ void MainWindow::StopStream()
     }
 }
 
-void MainWindow::OnRotationDetected()
+void MainWindow::OnLineCountChanged(LogSession *session, qsizetype count)
 {
-    // Rotation flash lives on `LogSession` so a multi-tab window
-    // never projects one tab's flash onto another. The shell's
-    // subscription to `rotationFlashChanged` (in the ctor, into
-    // `mSessionConnections`) drives `UpdateStreamingStatus` on
-    // each edge; the label reads the currently-bound session's
-    // `IsRotationFlashActive()` value inside the same slot.
-    if (mSession != nullptr)
+    if (session == nullptr)
     {
-        mSession->TriggerRotationFlash();
+        return;
+    }
+    session->SetStreamingLineCount(count);
+    const bool isActive = session == mSession;
+    if (isActive)
+    {
+        UpdateStreamingStatus();
+    }
+    if (session->SessionMode() != SessionMode::LiveTail)
+    {
+        return;
+    }
+    if (!session->FirstStreamingBatchSeen() && count > 0)
+    {
+        session->SetFirstStreamingBatchSeen(true);
+        FitColumns(LogSessionViewForSession(session));
+        UpdateWindowTitle();
+    }
+    if (isActive)
+    {
+        ScrollToNewestRowIfFollowing();
     }
 }
 
-void MainWindow::OnSourceStatusChanged(loglib::SourceStatus status)
+void MainWindow::SyncConfigurationUi(const LogSession *session)
 {
-    // Latch `Waiting` so the label keeps showing "Source unavailable".
-    mSession->SetSourceWaiting(status == loglib::SourceStatus::Waiting);
-    UpdateStreamingStatus();
-}
-
-void MainWindow::SetConfigurationUiEnabled(bool enabled)
-{
-    // Parser snapshot is immutable; gate config edits while streaming.
-    ui->actionLoadConfiguration->setEnabled(enabled);
-    ui->actionSaveConfiguration->setEnabled(enabled);
-    ui->actionSaveSession->setEnabled(enabled);
-    ui->actionPreferences->setEnabled(enabled);
+    // The parser reads a copy of the columns, so they and what is saved about them are locked while a session runs.
+    const bool enabled = !session->IsSessionActive();
+    if (session == mSession)
+    {
+        ui->actionLoadConfiguration->setEnabled(enabled);
+        ui->actionSaveConfiguration->setEnabled(enabled);
+        ui->actionSaveSession->setEnabled(enabled);
+        ui->actionPreferences->setEnabled(enabled);
+    }
+    const LogSessionView *view = LogSessionViewForSession(session);
+    if (view == nullptr)
+    {
+        return;
+    }
     // Header reorder + right-click are gated mid-stream because
     // `LogModel::MoveColumn` would race with `AppendKeys` mutating
     // `columns`. The View menu stays reachable (only flips `visible`).
@@ -7053,11 +7062,9 @@ void MainWindow::SetConfigurationUiEnabled(bool enabled)
     // The row right-click menu is NOT gated: its only effect is
     // `AddLogFilter`, which doesn't race with the streaming pipeline,
     // and "narrow to newer logs" is a useful live-tail workflow.
-    if (QHeaderView *header = mTableView->horizontalHeader(); header != nullptr)
-    {
-        header->setSectionsMovable(enabled);
-        header->setContextMenuPolicy(enabled ? Qt::CustomContextMenu : Qt::NoContextMenu);
-    }
+    QHeaderView *header = view->TableView()->horizontalHeader();
+    header->setSectionsMovable(enabled);
+    header->setContextMenuPolicy(enabled ? Qt::CustomContextMenu : Qt::NoContextMenu);
 }
 
 void MainWindow::ShowShortcutsDialog()
@@ -7571,26 +7578,6 @@ void MainWindow::UpdateRowsShownStatus()
     // visible button becomes a no-op on click.
     const bool isMatchAll = (mModel != nullptr) && loglib::AcceptsEverything(mSession->View().expression);
     mClearFiltersStatusButton->setVisible(!isMatchAll);
-}
-
-void MainWindow::StartLiveTailTicker()
-{
-    mSession->StartLiveTailElapsedTimer();
-    if (mLiveTailTickTimer != nullptr)
-    {
-        mLiveTailTickTimer->start();
-    }
-}
-
-void MainWindow::StopLiveTailTicker()
-{
-    if (mLiveTailTickTimer != nullptr)
-    {
-        mLiveTailTickTimer->stop();
-    }
-    // Leave the session's live-tail elapsed timer armed so the final
-    // status line can still report the session length. It's restarted
-    // on the next live-tail open via `StartLiveTailElapsedTimer()`.
 }
 
 void MainWindow::BuildMainToolbar()
@@ -8413,6 +8400,32 @@ void MainWindow::UpdateStreamToolbarVisibility()
     ui->actionPauseStream->setEnabled(visible);
     ui->actionFollowTail->setEnabled(visible);
     ui->actionStopStream->setEnabled(visible);
+
+    // One set of buttons serves all tabs, so they take the state of the session that is shown.
+    {
+        const QtStreamingLogSink *sink = mModel->Sink();
+        const QSignalBlocker blocker(ui->actionPauseStream);
+        ui->actionPauseStream->setChecked(visible && sink != nullptr && sink->IsPaused());
+    }
+    const bool follows = mSession->FollowsNewest();
+    {
+        const QSignalBlocker blocker(ui->actionFollowTail);
+        ui->actionFollowTail->setChecked(follows);
+    }
+    mTableView->SetPendingNewRowsSuppressed(follows);
+
+    // The ticker keeps the elapsed time in the status bar and the title current.
+    if (mLiveTailTickTimer != nullptr)
+    {
+        if (!visible)
+        {
+            mLiveTailTickTimer->stop();
+        }
+        else if (!mLiveTailTickTimer->isActive())
+        {
+            mLiveTailTickTimer->start();
+        }
+    }
 }
 
 void MainWindow::ScrollToNewestRowIfFollowing()
@@ -8446,7 +8459,10 @@ void MainWindow::JumpToNewestRow()
 
 void MainWindow::ApplyStreamingRetention()
 {
-    mModel->SetRetentionCap(StreamingControl::RetentionLines());
+    for (const LogSession *session : hostedSessions())
+    {
+        session->Model()->SetRetentionCap(StreamingControl::RetentionLines());
+    }
 }
 
 #ifdef LOGAPP_BUILD_TESTING
@@ -8485,18 +8501,12 @@ bool MainWindow::TryLoadAsConfigurationForTest(const QString &file)
     return TryLoadAsConfiguration(file);
 }
 
-void MainWindow::SetConfigurationUiEnabledForTest(bool enabled)
-{
-    SetConfigurationUiEnabled(enabled);
-}
-
 void MainWindow::TriggerRescueLiveTailForTest(const QString &primary, size_t retention)
 {
     // Recreate the all-prefix-files-failed state before promotion.
     mSession->SetPendingLiveTailPromotion(primary, retention);
     mSession->SetMode(SessionMode::Idle);
     mSession->MutableCurrentSource().reset();
-    SetConfigurationUiEnabled(true);
     ContinueLiveTailAfterPrefix();
 }
 
@@ -8551,6 +8561,17 @@ MainWindow::MixedInputDispatch MainWindow::OpenMixedFilesForTest(const QStringLi
 void MainWindow::ApplyDisplayOrder()
 {
     ApplyDisplayOrder(mSession, mSessionView.data());
+}
+
+void MainWindow::ApplyDisplayOrderToAllTabs()
+{
+    for (const auto &tab : mTabs)
+    {
+        if (tab != nullptr)
+        {
+            ApplyDisplayOrder(tab->session.data(), tab->view.data());
+        }
+    }
 }
 
 void MainWindow::ApplyDisplayOrder(LogSession *session, LogSessionView *view)
@@ -8932,15 +8953,6 @@ logapp::persistence::WorkspaceWindow MainWindow::CaptureWorkspaceWindow() const
         snapshot.activeTabIndex = 0;
     }
     return snapshot;
-}
-
-logapp::persistence::WorkspaceWindow MainWindow::WorkspaceSnapshotForQuit() const
-{
-    if (mQuitWorkspaceSnapshot.has_value())
-    {
-        return *mQuitWorkspaceSnapshot;
-    }
-    return CaptureWorkspaceWindow();
 }
 
 void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, std::uint64_t generation)
@@ -9358,9 +9370,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // Flush restorable static sessions into Recent Sessions, then
     // detach. Live-tail and non-file sources stay out of recents;
     // quit persistence uses `CanPersistRestorableSnapshot()` instead.
-    // Capture the workspace *before* detaching identity: this window
-    // stays in `topLevelWidgets()` after hide, and aboutToQuit must
-    // still see tab UUIDs and source modes.
+    // Capture the workspace *before* detaching identity, because a
+    // quit restores the tabs by their UUIDs.
     //
     // Do not publish closing tabs into the open-window index.
     for (LogSession *session : hostedSessions())
@@ -9370,10 +9381,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
             AutoSaveSessionSnapshot(session, /*publishOpenWindow=*/false);
         }
     }
-    if (!mQuitWorkspaceSnapshot.has_value())
-    {
-        mQuitWorkspaceSnapshot = CaptureWorkspaceWindow();
-    }
+    const logapp::persistence::WorkspaceWindow snapshot = CaptureWorkspaceWindow();
     for (LogSession *session : hostedSessions())
     {
         if (session == nullptr)
@@ -9384,6 +9392,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         session->MutableCurrentSource().reset();
         session->ResetMode();
     }
+    emit windowClosed(snapshot);
 }
 
 void MainWindow::SaveConfiguration()
@@ -10163,12 +10172,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         // new configuration -- mirrors `NewSession`. Without this,
         // queued-but-not-yet-drained files leak into the new
         // session and the toolbar / streaming counters keep
-        // displaying the old session's state. The
-        // `mSessionMode = Idle` + `SetConfigurationUiEnabled(true)`
-        // pair also re-enables toolbar controls a live-tail
-        // session might have greyed out. If the caller is about
-        // to start streaming from the loaded config, its dispatch
-        // path re-flips these.
+        // displaying the old session's state.
         mSession->ClearPendingOpenQueues();
         // Pending promotion and Undo state belong to the replaced session.
         ClearPendingLiveTailPromotion();
@@ -10188,7 +10192,6 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         {
             mSessionView->ClearGotoStickyInputs();
         }
-        SetConfigurationUiEnabled(true);
         UpdateStreamToolbarVisibility();
         UpdateStreamingStatus();
         mSession->MutableView() = std::move(parsed.view);
@@ -10250,36 +10253,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
 
         RebuildFiltersFromConfiguration();
 
-        // Install loaded highlight rules against the current
-        // columns. The table is empty (reset above wiped rows), so
-        // the row-match cache seeds empty; the wired `rowsInserted`
-        // hook fills it as streams populate.
-        if (mHighlights != nullptr)
-        {
-            const auto &columns = mModel->Layout().Columns();
-            const auto &highlightRules = mSession->View().highlightRules;
-            mHighlights->SetRules(highlightRules, columns, &mModel->Table());
-            const std::size_t inactive = mHighlights->InactiveCount();
-            if (inactive > 0)
-            {
-                statusBar()->showMessage(
-                    tr("%1 highlight rule(s) inactive against the loaded columns.")
-                        .arg(static_cast<qulonglong>(inactive)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
-                );
-            }
-            // Refresh any open editor so it shows the loaded rules,
-            // not the pre-load buffer.
-            if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == mSession)
-            {
-                mHighlightRulesEditor->SetColumns(columns);
-                mHighlightRulesEditor->SetRules(highlightRules);
-            }
-            if (mSession != nullptr)
-            {
-                mSession->ClearHighlightEditorDraft();
-            }
-        }
+        ApplyHighlightRulesOfView(mSession);
         return true;
     }
     catch (std::exception &e)
@@ -10291,6 +10265,30 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         QMessageBox::warning(this, "Error Parsing Configuration", e.what());
         return false;
     }
+}
+
+void MainWindow::ApplyHighlightRulesOfView(LogSession *session)
+{
+    const LogModel *const model = session->Model();
+    HighlightRuleSet *const highlights = session->Highlights();
+    const std::vector<loglib::Column> &columns = model->Layout().Columns();
+    const std::vector<loglib::HighlightRule> &rules = session->View().highlightRules;
+    highlights->SetRules(rules, columns, &model->Table());
+    if (const std::size_t inactive = highlights->InactiveCount(); inactive > 0)
+    {
+        PostStatusMessage(
+            session,
+            tr("%1 highlight rule(s) inactive against the loaded columns.").arg(static_cast<qulonglong>(inactive)),
+            STATUS_BAR_MESSAGE_TIMEOUT_MS
+        );
+    }
+    // An open editor must not write the rules from before the load back.
+    if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == session)
+    {
+        mHighlightRulesEditor->SetColumns(columns);
+        mHighlightRulesEditor->SetRules(rules);
+    }
+    session->ClearHighlightEditorDraft();
 }
 
 void MainWindow::RebuildFiltersFromConfiguration()
@@ -10775,11 +10773,12 @@ void MainWindow::AddFilter(
     filterEditor->setAttribute(Qt::WA_DeleteOnClose);
     connect(filterEditor, &QDialog::accepted, filterEditor, &QObject::deleteLater);
     connect(filterEditor, &QDialog::rejected, filterEditor, &QObject::deleteLater);
-    connect(filterEditor, &FilterEditor::FilterSubmitted, this, &MainWindow::FilterSubmitted);
-    connect(filterEditor, &FilterEditor::FilterTimeStampSubmitted, this, &MainWindow::FilterTimeStampSubmitted);
-    connect(filterEditor, &FilterEditor::FilterEnumSubmitted, this, &MainWindow::FilterEnumSubmitted);
-    connect(filterEditor, &FilterEditor::FilterNumericRangeSubmitted, this, &MainWindow::FilterNumericRangeSubmitted);
-    connect(filterEditor, &FilterEditor::FilterBooleanSubmitted, this, &MainWindow::FilterBooleanSubmitted);
+    ConnectFilterEditor(filterEditor, mSession->InstanceId());
+    // The editor stays open when another tab is shown, so it says which tab its filter goes to.
+    if (const QString label = mSession->PresentationSnapshot().shortLabel; !label.isEmpty())
+    {
+        filterEditor->setWindowTitle(tr("Filter Editor — %1").arg(label));
+    }
     // Preselect the clicked column for the header "Add filter on
     // ..." entry. The `Load(...)` calls below also set the row, so
     // only meaningful when no payload is being restored.
@@ -11057,22 +11056,76 @@ void MainWindow::ResetFiltersForNewSource()
     mSession->ClearFiltersDirty();
 }
 
+void MainWindow::ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id)
+{
+    connect(
+        editor,
+        &FilterEditor::FilterSubmitted,
+        this,
+        [this, id](const QString &filterId, int row, const QString &filterString, int matchType) {
+            FilterSubmitted(HostedSession(id), filterId, row, filterString, matchType);
+        }
+    );
+    connect(
+        editor,
+        &FilterEditor::FilterTimeStampSubmitted,
+        this,
+        [this, id](const QString &filterId, int row, std::optional<qint64> begin, std::optional<qint64> end) {
+            FilterTimeStampSubmitted(HostedSession(id), filterId, row, begin, end);
+        }
+    );
+    connect(
+        editor,
+        &FilterEditor::FilterEnumSubmitted,
+        this,
+        [this, id](const QString &filterId, int row, const QStringList &selectedValues) {
+            FilterEnumSubmitted(HostedSession(id), filterId, row, selectedValues);
+        }
+    );
+    connect(
+        editor,
+        &FilterEditor::FilterNumericRangeSubmitted,
+        this,
+        [this, id](const QString &filterId, int row, std::optional<double> minValue, std::optional<double> maxValue) {
+            FilterNumericRangeSubmitted(HostedSession(id), filterId, row, minValue, maxValue);
+        }
+    );
+    connect(
+        editor,
+        &FilterEditor::FilterBooleanSubmitted,
+        this,
+        [this, id](const QString &filterId, int row, bool includeTrue, bool includeFalse) {
+            FilterBooleanSubmitted(HostedSession(id), filterId, row, includeTrue, includeFalse);
+        }
+    );
+}
+
 void MainWindow::ClearFilter(const QString &filterID, bool deferSync)
 {
+    ClearFilter(mSession, filterID, deferSync);
+}
+
+void MainWindow::ClearFilter(LogSession *session, const QString &filterID, bool deferSync)
+{
     const std::string idKey = filterID.toStdString();
-    mSession->MutableSimpleLeaves().erase(idKey);
-    auto &order = mSession->MutableSimpleLeafOrder();
+    session->MutableSimpleLeaves().erase(idKey);
+    auto &order = session->MutableSimpleLeafOrder();
     if (const auto it = std::ranges::find(order, idKey); it != order.end())
     {
         order.erase(it);
     }
     if (!deferSync)
     {
-        SyncSessionView();
-        UpdateFilters();
+        SyncSessionView(session);
+        UpdateFilters(session);
     }
-    MarkFiltersDirty();
+    session->MarkFiltersDirty();
 
+    // The menu and the header marks show the active session. A tab builds them again when it is shown.
+    if (session != mSession)
+    {
+        return;
+    }
     if (ui != nullptr && ui->menuFilters != nullptr)
     {
         for (QAction *action : ui->menuFilters->actions())
@@ -11097,6 +11150,17 @@ void MainWindow::ClearFilter(const QString &filterID, bool deferSync)
 
 void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString &filterString, int matchType)
 {
+    FilterSubmitted(mSession, filterID, row, filterString, matchType);
+}
+
+void MainWindow::FilterSubmitted(
+    LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
+)
+{
+    if (session == nullptr)
+    {
+        return;
+    }
     const auto match = static_cast<loglib::TextMatch>(matchType);
 
     // Reject an invalid regex up front; the downstream
@@ -11110,7 +11174,7 @@ void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString
             statusBar()->showMessage(
                 QString("Invalid regular expression: %1").arg(probe.errorString()), STATUS_BAR_MESSAGE_TIMEOUT_MS
             );
-            ClearFilter(filterID);
+            ClearFilter(session, filterID, /*deferSync=*/false);
             return;
         }
     }
@@ -11118,20 +11182,35 @@ void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString
     // Defer mirror + rule-rebuild; the upcoming `AddLogFilter` does
     // both in one pass instead of running them twice per submit
     // (pathological on large logs).
-    ClearFilter(filterID, /*deferSync=*/true);
+    ClearFilter(session, filterID, /*deferSync=*/true);
 
     const loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::TextCondition{.match = match, .pattern = filterString.toStdString()},
     };
 
-    AddLogFilter(filterID, filter);
+    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
 }
 
 void MainWindow::FilterTimeStampSubmitted(
     const QString &filterID, int row, std::optional<qint64> beginTimeStamp, std::optional<qint64> endTimeStamp
 )
 {
+    FilterTimeStampSubmitted(mSession, filterID, row, beginTimeStamp, endTimeStamp);
+}
+
+void MainWindow::FilterTimeStampSubmitted(
+    LogSession *session,
+    const QString &filterID,
+    int row,
+    std::optional<qint64> beginTimeStamp,
+    std::optional<qint64> endTimeStamp
+)
+{
+    if (session == nullptr)
+    {
+        return;
+    }
     // `nullopt` means "unbounded" on that side. Both-nullopt would
     // match every row and is rejected up front; the predicate
     // substitutes INT64 sentinels for the open side at construction.
@@ -11141,7 +11220,7 @@ void MainWindow::FilterTimeStampSubmitted(
             QString("Time-range filter rejected: at least one bound (begin or end) must be set"),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(filterID);
+        ClearFilter(session, filterID, /*deferSync=*/false);
         return;
     }
     // Inversion only matters when both sides are bounded.
@@ -11151,7 +11230,7 @@ void MainWindow::FilterTimeStampSubmitted(
             QString("Time-range filter rejected: begin (%1) is after end (%2)").arg(*beginTimeStamp).arg(*endTimeStamp),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(filterID);
+        ClearFilter(session, filterID, /*deferSync=*/false);
         return;
     }
 
@@ -11161,23 +11240,34 @@ void MainWindow::FilterTimeStampSubmitted(
             QString("Time-range filter rejected: end (%1) is before the epoch").arg(*endTimeStamp),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(filterID);
+        ClearFilter(session, filterID, /*deferSync=*/false);
         return;
     }
 
-    ClearFilter(filterID, /*deferSync=*/true);
+    ClearFilter(session, filterID, /*deferSync=*/true);
 
     const loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::TimeCondition{.begin = beginTimeStamp, .end = endTimeStamp},
     };
 
-    AddLogFilter(filterID, filter);
+    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
 }
 
 void MainWindow::FilterEnumSubmitted(const QString &filterID, int row, const QStringList &selectedValues)
 {
-    ClearFilter(filterID, /*deferSync=*/true);
+    FilterEnumSubmitted(mSession, filterID, row, selectedValues);
+}
+
+void MainWindow::FilterEnumSubmitted(
+    LogSession *session, const QString &filterID, int row, const QStringList &selectedValues
+)
+{
+    if (session == nullptr)
+    {
+        return;
+    }
+    ClearFilter(session, filterID, /*deferSync=*/true);
 
     loglib::EnumerationCondition selection;
     selection.values.reserve(static_cast<size_t>(selectedValues.size()));
@@ -11187,20 +11277,34 @@ void MainWindow::FilterEnumSubmitted(const QString &filterID, int row, const QSt
     }
     // The value list of an enumeration offers each spelling of a level on
     // its own, so what is ticked there must not stand for the level.
-    const auto &columns = mModel->Layout().Columns();
+    const auto &columns = session->Model()->Layout().Columns();
     selection.exactValues = row >= 0 && std::cmp_less(row, columns.size()) &&
                             columns[static_cast<size_t>(row)].type == loglib::ColumnType::Enumeration &&
                             loglib::MayHoldLevels(columns[static_cast<size_t>(row)]);
 
-    AddLogFilter(
-        filterID, {.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()), .test = std::move(selection)}
-    );
+    const loglib::FilterCondition filter{.columnKeys = ColumnKeysForRow(row, columns), .test = std::move(selection)};
+    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
 }
 
 void MainWindow::FilterNumericRangeSubmitted(
     const QString &filterID, int row, std::optional<double> minValue, std::optional<double> maxValue
 )
 {
+    FilterNumericRangeSubmitted(mSession, filterID, row, minValue, maxValue);
+}
+
+void MainWindow::FilterNumericRangeSubmitted(
+    LogSession *session,
+    const QString &filterID,
+    int row,
+    std::optional<double> minValue,
+    std::optional<double> maxValue
+)
+{
+    if (session == nullptr)
+    {
+        return;
+    }
     // Reject inverted ranges up front; otherwise the predicate would
     // silently hide every row. Mirrors the time-range / regex probes.
     if (minValue.has_value() && maxValue.has_value() && *minValue > *maxValue)
@@ -11216,7 +11320,7 @@ void MainWindow::FilterNumericRangeSubmitted(
             QString("Numeric-range filter rejected: min (%1) is greater than max (%2)").arg(minStr, maxStr),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(filterID);
+        ClearFilter(session, filterID, /*deferSync=*/false);
         return;
     }
     if (!minValue.has_value() && !maxValue.has_value())
@@ -11224,40 +11328,51 @@ void MainWindow::FilterNumericRangeSubmitted(
         statusBar()->showMessage(
             QString("Numeric-range filter rejected: both bounds are unbounded"), STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(filterID);
+        ClearFilter(session, filterID, /*deferSync=*/false);
         return;
     }
 
-    ClearFilter(filterID, /*deferSync=*/true);
+    ClearFilter(session, filterID, /*deferSync=*/true);
 
     const loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::NumberCondition{.min = minValue, .max = maxValue},
     };
 
-    AddLogFilter(filterID, filter);
+    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
 }
 
 void MainWindow::FilterBooleanSubmitted(const QString &filterID, int row, bool includeTrue, bool includeFalse)
 {
+    FilterBooleanSubmitted(mSession, filterID, row, includeTrue, includeFalse);
+}
+
+void MainWindow::FilterBooleanSubmitted(
+    LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
+)
+{
+    if (session == nullptr)
+    {
+        return;
+    }
     if (!includeTrue && !includeFalse)
     {
         // Empty selection would hide every row.
         statusBar()->showMessage(
             QString("Boolean filter rejected: neither true nor false selected"), STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(filterID);
+        ClearFilter(session, filterID, /*deferSync=*/false);
         return;
     }
 
-    ClearFilter(filterID, /*deferSync=*/true);
+    ClearFilter(session, filterID, /*deferSync=*/true);
 
     const loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()),
+        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse},
     };
 
-    AddLogFilter(filterID, filter);
+    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
 }
 
 QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) const
@@ -11711,6 +11826,7 @@ void MainWindow::UpdateFilters(LogSession *session)
     // predicate construction, level-column expansion, and
     // cost-based ordering).
     loglib::CompiledFilterExpression compiled = loglib::CompileFilter(session->View().expression, model->Table());
+    session->SetFilterMissesColumns(FilterHasUnresolvedLeaves(session->View().expression, model->Layout().Columns()));
     filter->SetFilterExpression(std::move(compiled));
     UpdateFilterProblemStatus();
 }
@@ -11837,21 +11953,6 @@ void MainWindow::OnSourceColumnsMoved(
     {
         return;
     }
-    // Filters and highlight rules both bind by column keys, so the
-    // stored payload survives the move unchanged. The compiled
-    // expression, however, caches resolved column indices, so it
-    // must be rebuilt against the freshly rotated column vector.
-    (void)src;
-    (void)finalDest;
-    UpdateFilters();
-    // Highlight rules bind by keys, but the compiled predicates
-    // cache resolved column *indices*. `MoveColumn` rotates the
-    // column vector, so refresh both caches or highlights would
-    // start tinting rows against the wrong field.
-    if (mHighlights != nullptr && mModel != nullptr)
-    {
-        mHighlights->RebindColumns(mModel->Layout().Columns(), &mModel->Table());
-    }
     // Re-apply hidden flags after the move. Qt usually carries them
     // through `columnsMoved`, but `initializeSections()` clears them
     // when the source has zero rows. Pinned by
@@ -11863,8 +11964,7 @@ void MainWindow::OnSourceColumnsMoved(
     // while hidden flags are still mid-flight.
     ApplyColumnVisibility();
 
-    // Reapply *after* the filter remap above so the delegate
-    // reapply sees a consistent filter store. Cheap when nothing
+    // Cheap when nothing
     // changed -- early-out on `mInstalledLevelDelegateColumn ==
     // newColumn`.
     ApplyLevelCellDelegate();

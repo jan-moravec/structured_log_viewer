@@ -94,6 +94,8 @@ set(PROJECT_SOURCES
     include/session_history_manager.hpp
     src/workspace_persistence.cpp
     include/workspace_persistence.hpp
+    src/window_registry.cpp
+    include/window_registry.hpp
     src/single_instance_guard.cpp
     include/single_instance_guard.hpp
     src/shortcut_catalog.cpp
