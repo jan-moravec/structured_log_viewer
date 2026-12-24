@@ -16,7 +16,6 @@
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <filesystem>
 #include <limits>
@@ -136,21 +135,6 @@ TEST_CASE("Detect identifies Apache CLF samples", "[regex_templates]")
 
 TEST_CASE("Detect identifies every built-in template's sample lines", "[regex_templates]")
 {
-    // Detection over every built-in sample. KNOWN_SHADOWS lists the cases where a template that is tried earlier takes
-    // the sample on purpose.
-    struct Shadow
-    {
-        std::string_view sampleTemplate;
-        std::string_view expectedName;
-    };
-    constexpr std::array<Shadow, 2> KNOWN_SHADOWS{{
-        // Two Java sample lines write the time as Zap does, and Zap is tried first.
-        {.sampleTemplate = "Java / log4j / SLF4J Logback", .expectedName = "Uber Zap (console)"},
-        // A spdlog line fits the general form of the Apache error log, with the logger taken for the level, and that
-        // template is tried first.
-        {.sampleTemplate = "spdlog", .expectedName = "Apache error log"},
-    }};
-
     const auto builtins = RegexTemplateCatalog::Builtin().Builtins();
     REQUIRE_FALSE(builtins.empty());
 
@@ -169,32 +153,63 @@ TEST_CASE("Detect identifies every built-in template's sample lines", "[regex_te
         const auto detected = DetectTemplateIn(sniff);
         REQUIRE(detected.has_value());
 
-        std::string_view expectedName = t.name;
-        // The iterator of std::array is a pointer in one standard library and a class in another, so plain auto is what
-        // compiles on both.
-        const auto shadow = // NOLINT(readability-qualified-auto)
-            std::ranges::find_if(KNOWN_SHADOWS, [&](const Shadow &s) {
-                return s.sampleTemplate == std::string_view(t.name);
-            });
-        const bool isShadowed = shadow != KNOWN_SHADOWS.end();
-        if (isShadowed)
-        {
-            expectedName = shadow->expectedName;
-        }
-        CHECK(detected->name == expectedName);
+        CHECK(detected->name == t.name);
 
-        // Non-shadowed templates must parse every sample line.
-        if (!isShadowed)
-        {
-            const ParseResult result = ParseLinesWith(
-                detected->regex.pattern,
-                std::span<const std::string>(t.sampleLines),
-                "regex_templates_sweep_" + SlugifyName(t.name) + ".log"
-            );
-            CHECK(result.errors.empty());
-            CHECK(result.data.Lines().size() == t.sampleLines.size());
-        }
+        const ParseResult result = ParseLinesWith(
+            detected->regex.pattern,
+            std::span<const std::string>(t.sampleLines),
+            "regex_templates_sweep_" + SlugifyName(t.name) + ".log"
+        );
+        CHECK(result.errors.empty());
+        CHECK(result.data.Lines().size() == t.sampleLines.size());
     }
+}
+
+TEST_CASE("Java lines with ISO timestamps are not taken for Zap lines", "[regex_templates]")
+{
+    const auto dashed = DetectTemplateIn(
+        "2024-04-28T04:02:03.123Z INFO  [main] com.example.App - Application starting\n"
+        "2024-04-28T04:02:04.456Z WARN [http-nio-8080-exec-1] App - Slow request\n"
+    );
+    REQUIRE(dashed.has_value());
+    CHECK(dashed->name == "Java / log4j / SLF4J Logback");
+
+    const auto withColon = DetectTemplateIn(
+        "2024-04-28T04:02:03.123Z INFO [main] com.example.App: Application starting\n"
+        "2024-04-28T04:02:04.456Z ERROR [main] com.example.Worker$Inner: Task failed\n"
+    );
+    REQUIRE(withColon.has_value());
+    CHECK(withColon->name == "Java / log4j / SLF4J Logback");
+}
+
+TEST_CASE("Zap messages may start with a bracketed word", "[regex_templates]")
+{
+    const auto detected = DetectTemplateIn(
+        "2024-04-28T04:02:03.123Z INFO [core] Channel created\n"
+        "2024-04-28T04:02:04.456Z ERROR [transport] error: connection reset\n"
+        "2024-04-28T04:02:05.456Z WARN main.go:42 [main] com.example.App - quoted text\n"
+    );
+    REQUIRE(detected.has_value());
+    CHECK(detected->name == "Uber Zap (console)");
+
+    const std::vector<std::string> lines{
+        "2024-04-28T04:02:04.456Z ERROR [transport] error: connection reset",
+        "2024-04-28T04:02:05.456Z WARN main.go:42 [main] com.example.App - quoted text",
+    };
+    const ParseResult result =
+        ParseLinesWith(detected->regex.pattern, std::span<const std::string>(lines), "zap_bracketed_message.log");
+    CHECK(result.errors.empty());
+    CHECK(result.data.Lines().size() == lines.size());
+}
+
+TEST_CASE("A spdlog line with a logger name is detected as spdlog", "[regex_templates]")
+{
+    const auto detected = DetectTemplateIn(
+        "[2024-04-28 04:02:03.123] [trader] [info] Order accepted\n"
+        "[2024-04-28 04:02:04.456] [trader] [error] Order rejected\n"
+    );
+    REQUIRE(detected.has_value());
+    CHECK(detected->name == "spdlog");
 }
 
 TEST_CASE("FindByPattern round-trips every built-in entry", "[regex_templates]")
