@@ -612,6 +612,36 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 1, 10000);
     }
 
+    // A blank file opens as an empty session, also with a byte order mark, and is not reported as an unknown format.
+    void TestDropOfBlankFileIsNotAnUnknownFormat()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto *dock = mWindow->findChild<ParseErrorsDock *>();
+        QVERIFY(dock != nullptr);
+        auto *list = dock->findChild<QListWidget *>();
+        QVERIFY(list != nullptr);
+
+        const QList<QByteArray> contents{
+            QByteArray(), QByteArrayLiteral("\n \t\r\n"), QByteArrayLiteral("\xEF\xBB\xBF\n  ")
+        };
+        for (qsizetype i = 0; i < contents.size(); ++i)
+        {
+            const QString path = dir.filePath(QStringLiteral("blank%1.log").arg(i));
+            WriteBinaryForTest(path, contents[i]);
+            const QSignalSpy finishedSpy(mWindow->Model(), &LogModel::streamingFinished);
+            mWindow->DropFilesForTest({path}, Qt::ShiftModifier);
+            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 10000);
+            QCOMPARE(mWindow->Model()->rowCount(), 0);
+            // The JSON parser may still report a line that holds only spaces or the byte order mark.
+            for (int row = 0; row < list->count(); ++row)
+            {
+                const QString text = list->item(row)->text();
+                QVERIFY2(!text.contains(QStringLiteral("was not recognized")), qPrintable(text));
+            }
+        }
+    }
+
     // The sibling toast names the expanded family, not the last input.
     void TestSiblingToastAnchorsOnExpandedFamilyPrimary()
     {
