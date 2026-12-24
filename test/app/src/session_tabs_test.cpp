@@ -4243,6 +4243,9 @@ private slots:
         QVERIFY(dir.isValid());
         const QString first = WriteJsonlFixture(dir.filePath(QStringLiteral("first.jsonl")), 1200);
         const QString second = WriteJsonlFixture(dir.filePath(QStringLiteral("second.jsonl")), 5);
+        // Without an organization name, Windows does not store settings.
+        const QString savedOrganization = QCoreApplication::organizationName();
+        QCoreApplication::setOrganizationName(QStringLiteral("structured-log-viewer-tests"));
         const size_t savedRetention = StreamingControl::RetentionLines();
         const bool savedNewestFirst = StreamingControl::IsNewestFirst();
         const bool savedStaticNewestFirst = StreamingControl::IsStaticNewestFirst();
@@ -4251,6 +4254,7 @@ private slots:
             StreamingControl::SetStaticNewestFirst(savedStaticNewestFirst);
             StreamingControl::SetNewestFirst(savedNewestFirst);
             QSettings().remove(QStringLiteral("ui/showLevelIcons"));
+            QCoreApplication::setOrganizationName(savedOrganization);
         });
 
         MainWindow window;
