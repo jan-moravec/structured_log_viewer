@@ -10,6 +10,7 @@
 #include "text_util.hpp"
 
 #include <loglib/config/column.hpp>
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -453,7 +454,8 @@ public:
         }
         if (mNextRow < mTable->RowCount())
         {
-            mTable->ApplyColumnMoves(mTable->FinishTypeDetection().columnMoves);
+            loglib::LogTable::FinishTypeDetectionResult result = mTable->FinishTypeDetection();
+            mTable->ApplyColumnMoves(result.columnMoves);
             Process(true);
         }
     }

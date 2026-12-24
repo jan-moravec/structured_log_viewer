@@ -69,12 +69,22 @@ struct NumberCondition
 };
 
 /**
- * @brief Keeps the rows that hold one of the selected values of an Enumeration or Level column. The values are turned
- * into a bit set when the condition is compiled. With no values the condition does nothing.
+ * @brief Keeps the rows that hold one of the selected values of an Enumeration or Level column. With no values the
+ * condition does nothing.
+ *
+ * In a column that can hold levels, as MayHoldLevels tells, a value that names a level stands for the level. It selects
+ * every spelling of it, whatever type the column has at the moment, so a filter on Error keeps its meaning while a live
+ * stream changes the type of the column. Any other value stands for itself.
  */
 struct EnumerationCondition
 {
     std::vector<std::string> values;
+
+    /**
+     * @brief True if the values were picked from the raw values of an Enumeration column, where info and INFO are two
+     * choices. A value that names a level then stands for the level only while the column is a Level column.
+     */
+    bool exactValues = false;
 
     friend bool operator==(const EnumerationCondition &, const EnumerationCondition &) = default;
 };

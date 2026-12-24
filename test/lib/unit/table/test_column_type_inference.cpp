@@ -104,7 +104,7 @@ TEST_CASE("ColumnEvidence::Observe accrues long values until the health budget k
 
 TEST_CASE("EnumColumnHealth::ShouldDemote waits for minSamples then applies the ratio", "[column_type_inference]")
 {
-    EnumColumnHealth health{.totalSlots = 10, .longValueSlots = 1, .wrongTypeSlots = 0};
+    EnumColumnHealth health{.totalSlots = 10, .longValueSlots = 1, .wrongTypeSlots = 0, .valueRows = {}};
     CHECK_FALSE(health.ShouldDemote(0.01, 50));
     health.totalSlots = 100;
     health.longValueSlots = 2;

@@ -21,8 +21,10 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 using namespace loglib;
 
@@ -168,6 +170,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     connect(mOkButton, &QPushButton::clicked, this, &FilterEditor::OnOkClicked);
     connect(mCancelButton, &QPushButton::clicked, this, &FilterEditor::reject);
     connect(mRowComboBox, &QComboBox::currentIndexChanged, this, &FilterEditor::UpdateSelectedColumn);
+    connect(&mModel, &LogModel::enumColumnsChanged, this, &FilterEditor::OnEnumColumnsChanged);
 
     // Keep the end at or after the begin.
     connect(mBeginDateEdit, &QDateEdit::dateChanged, this, &FilterEditor::SyncTimeLimits);
@@ -268,34 +271,35 @@ void FilterEditor::Load(int row, std::optional<qint64> begin, std::optional<qint
     SetBeginEnd(begin, end);
 }
 
-void FilterEditor::Load(int row, const QStringList &selectedValues)
+void FilterEditor::Load(int row, const QStringList &selectedValues, bool exactValues)
 {
     mRowComboBox->setCurrentIndex(row);
     const auto &columns = mModel.Layout().Columns();
-    const bool isLevel = row >= 0 && static_cast<size_t>(row) < columns.size() &&
-                         columns[static_cast<size_t>(row)].type == ColumnType::Level;
-    if (isLevel)
-    {
-        PopulateLevelValues(row);
+    const Column *const column =
+        row >= 0 && static_cast<size_t>(row) < columns.size() ? &columns[static_cast<size_t>(row)] : nullptr;
+    const bool isLevel = column != nullptr && column->type == ColumnType::Level;
 
-        // The picker holds canonical names ("Info", "Warn", ...) while
-        // `selectedValues` may carry raw dictionary entries from a
-        // prior Enumeration session ("INFO", "WARNING", custom
-        // `levelMapping` aliases, ...). Resolve each saved value
-        // through the alias table and key the selection by `LogLevel`
-        // so a case-mismatch doesn't silently drop the tick.
-        const auto &column = columns[static_cast<size_t>(row)];
-        std::unordered_set<LogLevel> selectedLevels;
+    // Level names and raw values of a level column ("Info", "INFO",
+    // custom `levelMapping` aliases, ...) stand for the same level, so
+    // tick by `LogLevel` and not by text.
+    std::unordered_set<LogLevel> selectedLevels;
+    if (isLevel || (column != nullptr && !exactValues && MayHoldLevels(*column)))
+    {
         selectedLevels.reserve(static_cast<size_t>(selectedValues.size()));
         for (const QString &value : selectedValues)
         {
             const QByteArray utf8 = value.toUtf8();
             const std::string_view bytes(utf8.constData(), static_cast<size_t>(utf8.size()));
-            if (auto level = ResolveLevel(bytes, column.levelMapping); level.has_value())
+            if (auto level = ResolveLevel(bytes, column->levelMapping); level.has_value())
             {
                 selectedLevels.insert(*level);
             }
         }
+    }
+
+    if (isLevel)
+    {
+        PopulateLevelValues(row);
         for (int i = 0; i < mEnumValuesModel->rowCount(); ++i)
         {
             QStandardItem *item = mEnumValuesModel->item(i);
@@ -321,7 +325,15 @@ void FilterEditor::Load(int row, const QStringList &selectedValues)
             {
                 continue;
             }
-            item->setCheckState(selectionSet.contains(item->text()) ? Qt::Checked : Qt::Unchecked);
+            bool checked = selectionSet.contains(item->text());
+            if (!checked && column != nullptr && !selectedLevels.empty())
+            {
+                const QByteArray itemUtf8 = item->text().toUtf8();
+                const std::string_view itemBytes(itemUtf8.constData(), static_cast<size_t>(itemUtf8.size()));
+                const auto itemLevel = ResolveLevel(itemBytes, column->levelMapping);
+                checked = itemLevel.has_value() && selectedLevels.contains(*itemLevel);
+            }
+            item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         }
     }
     UpdateEnumSelectionCount();
@@ -711,8 +723,8 @@ void FilterEditor::OnOkClicked()
             mEnumValuesView->setStyleSheet(WarningListBorderStyle(mEnumValuesView));
             return;
         }
-        // Level columns submit canonical level names; the predicate
-        // build expands them to raw dictionary entries via the rank cache.
+        // Level columns submit canonical level names, which select every
+        // spelling of the level.
         emit FilterEnumSubmitted(mFilterID, index, selected);
     }
     else if (
@@ -800,6 +812,22 @@ void FilterEditor::OnOkClicked()
     }
 
     accept();
+}
+
+void FilterEditor::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex)
+{
+    if (reason == EnumColumnsChangeReason::Grew || columnIndex != mRowComboBox->currentIndex() ||
+        mStackedWidget->currentIndex() != PAGE_ENUM)
+    {
+        return;
+    }
+    // The new list offers other names for the same levels.
+    const QStringList selected = GetSelectedEnumValues();
+    UpdateSelectedColumn(columnIndex);
+    if (mStackedWidget->currentIndex() == PAGE_ENUM)
+    {
+        Load(columnIndex, selected);
+    }
 }
 
 void FilterEditor::UpdateSelectedColumn(int index)

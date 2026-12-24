@@ -74,7 +74,7 @@ void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector
  */
 bool ValuesRepeatOrAreLevels(const ColumnEvidence &evidence, const Column &column)
 {
-    return evidence.seen.size() * 2U <= evidence.presenceCount || std::ranges::any_of(column.keys, IsLevelKeyName);
+    return evidence.seen.size() * 2U <= evidence.presenceCount || HasLevelKey(column);
 }
 
 } // namespace
@@ -90,6 +90,23 @@ KeyId CanonicalKeyOf(const KeyIndex &keys, const Column &column)
         }
     }
     return INVALID_KEY_ID;
+}
+
+bool HasLevelKey(const Column &column) noexcept
+{
+    return std::ranges::any_of(column.keys, IsLevelKeyName);
+}
+
+void EnumColumnHealth::Add(const EnumColumnHealth &rows)
+{
+    totalSlots += rows.totalSlots;
+    longValueSlots += rows.longValueSlots;
+    wrongTypeSlots += rows.wrongTypeSlots;
+    valueRows.resize(std::max(valueRows.size(), rows.valueRows.size()));
+    for (size_t valueId = 0; valueId < rows.valueRows.size(); ++valueId)
+    {
+        valueRows[valueId] += rows.valueRows[valueId];
+    }
 }
 
 bool EnumColumnHealth::ShouldDemote(double tolerance, size_t minSamples) const noexcept
@@ -186,6 +203,7 @@ void ColumnTypeInference::Reset()
     mDecidedKeys.clear();
     mColumnHealth.clear();
     mLevelRankCache.clear();
+    mReportedLevelColumns.clear();
     mChanges = {};
     mPendingErrors.clear();
 }
@@ -332,6 +350,7 @@ void ColumnTypeInference::DropDictionary(LogData &data, ColumnLayout &layout, si
     }
     mColumnHealth.erase(canonical);
     mLevelRankCache.erase(canonical);
+    mReportedLevelColumns.erase(canonical);
 }
 
 void ColumnTypeInference::RefreshDictionaries(LogData &data, const ColumnLayout &layout)
@@ -395,6 +414,13 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         }
     };
 
+    const auto passOf = [&](size_t columnIndex) {
+        ColumnPass pass;
+        pass.keys = resolvedKeys;
+        pass.countValueRows = HasLevelKey(columns[columnIndex]);
+        return pass;
+    };
+
     // The columns that are enumerations already are encoded together. What is left for the loop below is to add their
     // new values and to look at the result, column by column. A column that shares a key with an earlier one is encoded
     // in the loop, because a shared cell belongs to the column that comes first.
@@ -408,7 +434,7 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         const auto isShared = [&earlierKeys](KeyId id) { return earlierKeys.contains(id); };
         if (isEncoded && !resolvedKeys.empty() && std::ranges::none_of(resolvedKeys, isShared))
         {
-            passes.emplace_back().keys = resolvedKeys;
+            passes.push_back(passOf(columnIndex));
         }
         earlierKeys.insert(resolvedKeys.begin(), resolvedKeys.end());
     }
@@ -433,14 +459,11 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             const bool wasEncodedTogether = nextPass != passes.end() && nextPass->keys == resolvedKeys;
             if (!wasEncodedTogether)
             {
-                ownPass.keys = resolvedKeys;
+                ownPass = passOf(columnIndex);
                 EncodeKnownValues(data, std::span(&ownPass, 1), firstNewRow, totalRows);
             }
             ColumnPass &pass = wasEncodedTogether ? *nextPass++ : ownPass;
             EnumColumnHealth &health = mColumnHealth[resolvedKeys.front()];
-
-            const EnumDictionary *dictBefore = data.EnumDictionaries().Find(resolvedKeys.front());
-            const size_t oldDictSize = (dictBefore != nullptr) ? dictBefore->Size() : 0;
 
             const bool encodeOk = EncodeNewValues(data, pass);
             health.Add(pass.counts);
@@ -459,17 +482,11 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
                 RecordRewrite(columnIndex);
                 continue;
             }
-            if (column.type == ColumnType::Enumeration && column.autoDetect)
+            if (column.autoDetect && pass.countValueRows)
             {
-                const EnumDictionary *dictAfter = data.EnumDictionaries().Find(resolvedKeys.front());
-                const size_t newDictSize = (dictAfter != nullptr) ? dictAfter->Size() : 0;
-                if (newDictSize > oldDictSize && std::ranges::any_of(column.keys, IsLevelKeyName))
-                {
-                    MaybePromoteToLevel(data, layout, columnIndex);
-                }
+                SettleLevelType(data, layout, columnIndex);
             }
-            const auto &columnAfterMaybe = columns[columnIndex];
-            if (columnAfterMaybe.type == ColumnType::Level)
+            else if (column.type == ColumnType::Level)
             {
                 RefreshLevelRankCache(data, layout, columnIndex);
             }

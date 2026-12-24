@@ -1,6 +1,7 @@
 #include "loglib/query/row_filter.hpp"
 
 #include "loglib/core/compact_log_value.hpp"
+#include "loglib/core/log_level.hpp"
 #include "loglib/core/log_value.hpp"
 #include "loglib/query/internal/row_filter_cost.hpp"
 #include "loglib/table/log_table.hpp"
@@ -31,11 +32,14 @@ namespace loglib
 {
 
 EnumRowPredicate::EnumRowPredicate(
-    size_t columnIndex, std::span<const std::string_view> selectedValues, const EnumDictionary *dictionary
+    size_t columnIndex,
+    std::span<const std::string_view> selectedValues,
+    const EnumDictionary *dictionary,
+    LevelSelection levels
 )
-    : mColumnIndex(columnIndex)
+    : mColumnIndex(columnIndex), mLevels(std::move(levels))
 {
-    if (selectedValues.empty())
+    if (selectedValues.empty() && mLevels.levels.empty())
     {
         mEmptySelection = true;
         return;
@@ -80,7 +84,30 @@ EnumRowPredicate::EnumRowPredicate(
         mFastPathArmed = true;
         ++resolvedCount;
     }
-    mAllResolved = resolvedCount == distinct.size();
+    mAllResolved = resolvedCount == distinct.size() && mLevels.levels.empty();
+
+    if (!mLevels.levels.empty())
+    {
+        mFastPathArmed = true;
+        for (size_t idx = 0; idx < mSelectedIds.size(); ++idx)
+        {
+            mSelectedIds[idx] = mSelectedIds[idx] || MatchesText(dictionary->Resolve(static_cast<EnumValueId>(idx)));
+        }
+    }
+}
+
+bool EnumRowPredicate::MatchesText(std::string_view text) const
+{
+    if (mSelectedStrings.contains(text))
+    {
+        return true;
+    }
+    if (mLevels.levels.empty())
+    {
+        return false;
+    }
+    const std::optional<LogLevel> level = ResolveLevel(text, mLevels.levelMapping);
+    return level.has_value() && std::ranges::contains(mLevels.levels, *level);
 }
 
 bool EnumRowPredicate::MatchesRow(const LogTable &table, size_t row) const
@@ -105,13 +132,13 @@ bool EnumRowPredicate::MatchesRow(const LogTable &table, size_t row) const
                 // resolved then, so the new value is not selected.
                 return false;
             }
-            // Some selected values were unresolved at construction, so this new id may be one of them. The string
-            // set decides.
+            // This new id may be a selected value that was unresolved at construction, or a new spelling of a selected
+            // level. The text decides.
         }
-        // The cell is not a dictionary reference, so the string set decides.
+        // The cell is not a dictionary reference, so the text decides.
     }
 
-    if (mSelectedStrings.empty())
+    if (mSelectedStrings.empty() && mLevels.levels.empty())
     {
         return false;
     }
@@ -119,11 +146,11 @@ bool EnumRowPredicate::MatchesRow(const LogTable &table, size_t row) const
     const LogValue value = table.ValueAt(row, mColumnIndex);
     if (const auto *sv = std::get_if<std::string_view>(&value); sv != nullptr)
     {
-        return mSelectedStrings.contains(*sv);
+        return MatchesText(*sv);
     }
     if (const auto *s = std::get_if<std::string>(&value); s != nullptr)
     {
-        return mSelectedStrings.contains(*s);
+        return MatchesText(*s);
     }
     return false;
 }

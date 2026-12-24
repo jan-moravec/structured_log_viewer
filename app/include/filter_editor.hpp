@@ -45,8 +45,10 @@ public:
     /// that side unbounded (checkbox checked, date/time edits disabled).
     void Load(int row, std::optional<qint64> begin, std::optional<qint64> end);
     /// Preselect @p selectedValues; values absent from the current
-    /// dictionary are skipped.
-    void Load(int row, const QStringList &selectedValues);
+    /// dictionary are skipped. In a column that can hold levels a level
+    /// name ticks every spelling of the level, unless @p exactValues is
+    /// set, as in `EnumerationCondition::exactValues`.
+    void Load(int row, const QStringList &selectedValues, bool exactValues = false);
     /// Restore a numeric-range filter. `std::nullopt` on either bound
     /// leaves that side unbounded.
     void Load(int row, std::optional<double> minValue, std::optional<double> maxValue);
@@ -172,4 +174,8 @@ private:
 private slots:
     void OnOkClicked();
     void UpdateSelectedColumn(int index);
+
+    /// Fills the value list again when the column on show changes between
+    /// `Type::Level` and `Type::Enumeration`, and keeps the ticks.
+    void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
 };

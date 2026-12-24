@@ -2767,12 +2767,7 @@ private slots:
         };
         QObject context;
         connect(model, &LogModel::enumColumnsChanged, &context, [&](EnumColumnsChangeReason reason, int column) {
-            QString line = QStringLiteral("enum %1 %2").arg(reasonName(reason)).arg(column);
-            if (reason == EnumColumnsChangeReason::Demoted && model->LastBatchLevelDemoteMappingFor(column) != nullptr)
-            {
-                line += QStringLiteral(" with level mapping");
-            }
-            recorded.append(line);
+            recorded.append(QStringLiteral("enum %1 %2").arg(reasonName(reason)).arg(column));
         });
         connect(
             model,
@@ -2876,7 +2871,7 @@ private slots:
             QStringLiteral("enum Promoted 3"),
             QStringLiteral("moved 3-3 to 1"),
             QStringLiteral("--- batch 4"),
-            QStringLiteral("enum Demoted 1 with level mapping"),
+            QStringLiteral("enum Demoted 1"),
             QStringLiteral("data r0-10 c1-1 roles=3"),
             QStringLiteral("--- batch 5"),
             QStringLiteral("data r0-12 c4-5 roles=3"),

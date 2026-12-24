@@ -438,8 +438,14 @@ template <>
 struct glz::meta<loglib::internal::ConditionDocument<loglib::EnumerationCondition>> : loglib::internal::AllKeysOptional
 {
     using T = loglib::internal::ConditionDocument<loglib::EnumerationCondition>;
-    static constexpr auto value =
-        object("columnKeys", &T::columnKeys, "values", [](auto &&self) -> auto & { return self.test.values; });
+    static constexpr auto value = object(
+        "columnKeys",
+        &T::columnKeys,
+        "values",
+        [](auto &&self) -> auto & { return self.test.values; },
+        "exactValues",
+        [](auto &&self) -> auto & { return self.test.exactValues; }
+    );
 };
 
 template <>

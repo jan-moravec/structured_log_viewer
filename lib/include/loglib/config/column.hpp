@@ -166,4 +166,12 @@ inline constexpr const char *DEFAULT_PRINT_FORMAT = "{}";
  */
 [[nodiscard]] bool IsLevelKeyName(std::string_view key) noexcept;
 
+/**
+ * @brief True if the column is a Level column, or if type detection may make it one because a key names a level.
+ *
+ * Type detection can change such a column between Level, Enumeration and String as rows arrive. A column whose other
+ * type was set by the user stays as it is, so the answer for it is false.
+ */
+[[nodiscard]] bool MayHoldLevels(const Column &column) noexcept;
+
 } // namespace loglib

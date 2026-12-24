@@ -179,6 +179,21 @@ void LogFilterModel::InvalidateOrdering()
     mOrdering.reset();
 }
 
+void LogFilterModel::ResortIfSortedBy(int column)
+{
+    if (column >= 0 && mSortColumn == column)
+    {
+        RebuildAcceptedRows();
+    }
+}
+
+bool LogFilterModel::FiltersByColumn(int column) const
+{
+    return std::ranges::any_of(mCompiledExpression.referencedColumns, [column](size_t referenced) {
+        return std::cmp_equal(referenced, column);
+    });
+}
+
 QModelIndex LogFilterModel::index(int row, int column, const QModelIndex &parent) const
 {
     if (parent.isValid())

@@ -18,7 +18,6 @@
 #include <optional>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -26,44 +25,67 @@
 namespace loglib::internal
 {
 
-void ColumnTypeInference::MaybePromoteToLevel(LogData &data, ColumnLayout &layout, size_t columnIndex)
+bool HoldsLevels(const EnumColumnHealth &health, std::span<const LogLevel> ranks) noexcept
 {
-    // The callers pass an enumeration column that takes part in detection, has a level key and has its values in
-    // a dictionary.
-    const Column &column = layout.Columns()[columnIndex];
-    assert(column.type == ColumnType::Enumeration && column.autoDetect);
-    const KeyId canonical = CanonicalKeyOf(data.Keys(), column);
-    const EnumDictionary *dict = data.EnumDictionaries().Find(canonical);
-    assert(dict != nullptr);
-
-    size_t canonicalEntries = 0;
-    size_t unrecognizedEntries = 0;
-    for (size_t valueId = 0; valueId < dict->Size(); ++valueId)
+    size_t levelValues = 0;
+    size_t levelRows = 0;
+    for (size_t valueId = 0; valueId < ranks.size(); ++valueId)
     {
-        const std::string_view bytes = dict->Resolve(static_cast<EnumValueId>(valueId));
-        if (ResolveLevel(bytes, column.levelMapping).has_value())
+        if (ranks[valueId] == LogLevel::Unknown)
         {
-            ++canonicalEntries;
+            continue;
         }
-        else
-        {
-            ++unrecognizedEntries;
-        }
+        ++levelValues;
+        levelRows += valueId < health.valueRows.size() ? health.valueRows[valueId] : 0;
     }
-    if (canonicalEntries == 0 || unrecognizedEntries * LEVEL_DICT_TOLERANCE_RATIO > canonicalEntries)
+    if (levelValues == 0)
+    {
+        return false;
+    }
+    // Rows whose value is too long or of the wrong type have no level either.
+    const size_t otherRows = health.totalSlots - levelRows;
+    if (otherRows <= 1 ||
+        static_cast<double>(otherRows) <= ENUM_HEALTH_TOLERANCE_RATIO * static_cast<double>(health.totalSlots))
+    {
+        return true;
+    }
+    return (ranks.size() - levelValues) * LEVEL_DICT_TOLERANCE_RATIO <= levelValues;
+}
+
+void ColumnTypeInference::SettleLevelType(const LogData &data, ColumnLayout &layout, size_t columnIndex)
+{
+    const Column &column = layout.Columns()[columnIndex];
+    assert(column.autoDetect && HasLevelKey(column));
+    RefreshLevelRankCache(data, layout, columnIndex);
+    const KeyId canonical = CanonicalKeyOf(data.Keys(), column);
+    const EnumColumnHealth &health = mColumnHealth[canonical];
+    // A column that starts out as a Level column gets here with fewer rows than detection needs.
+    if (health.totalSlots < ENUM_PROMOTION_MIN_ROWS)
     {
         return;
     }
-
-    layout.SetColumnType(columnIndex, ColumnType::Level);
-    RefreshLevelRankCache(data, layout, columnIndex);
-    mChanges.newLevelColumns.push_back(canonical);
+    const bool wasLevel = column.type == ColumnType::Level;
+    const bool isLevel = HoldsLevels(health, mLevelRankCache[canonical]);
+    if (isLevel == wasLevel)
+    {
+        return;
+    }
+    if (isLevel)
+    {
+        layout.SetColumnType(columnIndex, ColumnType::Level);
+        if (mReportedLevelColumns.insert(canonical).second)
+        {
+            mChanges.newLevelColumns.push_back(canonical);
+        }
+        return;
+    }
+    layout.SetColumnType(columnIndex, ColumnType::Enumeration);
 }
 
 void ColumnTypeInference::RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex)
 {
     const Column &column = layout.Columns()[columnIndex];
-    assert(column.type == ColumnType::Level);
+    assert(column.type == ColumnType::Enumeration || column.type == ColumnType::Level);
 
     const KeyId canonical = CanonicalKeyOf(data.Keys(), column);
     if (canonical == INVALID_KEY_ID)
