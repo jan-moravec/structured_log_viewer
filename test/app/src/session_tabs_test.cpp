@@ -73,6 +73,7 @@
 #include <zlib.h>
 
 #include <exception>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -3713,6 +3714,31 @@ private slots:
         QVERIFY(windows.WindowForFiles() == nullptr);
     }
 
+    static void TestRegistryServesAndDestroysOpenWindows()
+    {
+        QPointer<MainWindow> first;
+        QPointer<MainWindow> second;
+        {
+            WindowRegistry windows;
+            first = new MainWindow();
+            windows.Add(first);
+            first->show();
+            second = new MainWindow();
+            windows.Add(second);
+            second->show();
+            second->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(second));
+            QCOMPARE(windows.WindowForFiles(), second.data());
+
+            // A quit from the operating system saves the windows while they are open.
+            const std::vector<logapp::persistence::WorkspaceWindow> restored = windows.WindowsToRestore();
+            QCOMPARE(restored.size(), std::size_t{2});
+            QCOMPARE(restored[0].windowUuid, first->WorkspaceWindowUuid());
+            QCOMPARE(restored[1].windowUuid, second->WorkspaceWindowUuid());
+        }
+        QVERIFY2(first.isNull() && second.isNull(), "no window may outlive the services that it uses");
+    }
+
     static void TestQuitForgetsAWindowThatWasClosedBefore()
     {
         WindowRegistry windows;
@@ -3965,6 +3991,59 @@ private slots:
         QCOMPARE(FilterMenuTitles(window).size(), 1);
     }
 
+    static void TestFilterEditorSendsEveryKindOfFilterToItsTab()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("first.jsonl"));
+        for (int i = 0; i < 10; ++i)
+        {
+            const QByteArray flag = i < 3 ? "true" : "false";
+            const QByteArray kind = i < 4 ? "red" : "blue";
+            QVERIFY(AppendText(
+                path, "{\"n\":" + QByteArray::number(i) + ",\"flag\":" + flag + ",\"kind\":\"" + kind + "\"}\n"
+            ));
+        }
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, path);
+        const LogSession *session = window.activeSession();
+        const auto column = [session](const std::string &key) {
+            return static_cast<int>(loglib::FindColumnByKeys({key}, session->Model()->Layout().Columns()).value());
+        };
+        const QString id = QStringLiteral("filter-id");
+        QVERIFY(QMetaObject::invokeMethod(&window, "AddFilter", Q_ARG(QString, id)));
+        auto *editor = window.findChild<FilterEditor *>();
+        QVERIFY(editor != nullptr);
+        window.AddNewTabForTest(/*makeActive=*/true);
+
+        emit editor->FilterEnumSubmitted(id, column("kind"), {QStringLiteral("red")});
+        QCOMPARE(session->FilterProxy()->rowCount(), 4);
+        const auto filterByFlag = [&] { emit editor->FilterBooleanSubmitted(id, column("flag"), true, false); };
+        filterByFlag();
+        QCOMPARE(session->FilterProxy()->rowCount(), 3);
+
+        // Input that matches nothing or everything is refused, and removes the filter that it replaces.
+        const int number = column("n");
+        const std::vector<std::function<void()>> refused{
+            [&] { emit editor->FilterBooleanSubmitted(id, column("flag"), false, false); },
+            [&] { emit editor->FilterNumericRangeSubmitted(id, number, 9.0, 5.0); },
+            [&] { emit editor->FilterNumericRangeSubmitted(id, number, std::nullopt, std::nullopt); },
+            [&] { emit editor->FilterTimeStampSubmitted(id, number, std::nullopt, std::nullopt); },
+            [&] { emit editor->FilterTimeStampSubmitted(id, number, 9, 5); },
+            [&] { emit editor->FilterTimeStampSubmitted(id, number, std::nullopt, -1); },
+        };
+        for (const std::function<void()> &submit : refused)
+        {
+            filterByFlag();
+            QCOMPARE(session->FilterProxy()->rowCount(), 3);
+            submit();
+            QCOMPARE(session->FilterProxy()->rowCount(), 10);
+        }
+        QVERIFY(window.activeSession()->SimpleLeaves().empty());
+    }
+
     static void TestFilterEditorClosesWithItsTab()
     {
         const QTemporaryDir dir;
@@ -4166,8 +4245,10 @@ private slots:
         const QString second = WriteJsonlFixture(dir.filePath(QStringLiteral("second.jsonl")), 5);
         const size_t savedRetention = StreamingControl::RetentionLines();
         const bool savedNewestFirst = StreamingControl::IsNewestFirst();
+        const bool savedStaticNewestFirst = StreamingControl::IsStaticNewestFirst();
         const auto restore = qScopeGuard([&] {
             StreamingControl::SetRetentionLines(savedRetention);
+            StreamingControl::SetStaticNewestFirst(savedStaticNewestFirst);
             StreamingControl::SetNewestFirst(savedNewestFirst);
             QSettings().remove(QStringLiteral("ui/showLevelIcons"));
         });
@@ -4196,6 +4277,11 @@ private slots:
         QVERIFY(!tail->Model()->ShowLevelIcons());
         window.AddNewTabForTest(/*makeActive=*/true);
         QVERIFY2(!window.activeSession()->Model()->ShowLevelIcons(), "a new tab must start with the saved setting");
+
+        const LogSession *file = window.SessionAtTab(1);
+        StreamingControl::SetStaticNewestFirst(!savedStaticNewestFirst);
+        emit preferences->staticDisplayOrderChanged(!savedStaticNewestFirst);
+        QCOMPARE(file->RowOrderProxy()->IsReversed(), !savedStaticNewestFirst);
     }
 
     static void TestCancelledReplaceKeepsTheTail()
@@ -4235,6 +4321,40 @@ private slots:
         QCOMPARE(session->LastRotationExpansionOriginalInputs(), QStringList{log});
     }
 
+    static void TestConfigurationWithLogsAsksBeforeItReplacesATail()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString tail = WriteJsonlFixture(dir.filePath(QStringLiteral("tail.jsonl")), 5);
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 7);
+        const QString configuration = dir.filePath(QStringLiteral("view.json"));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.OpenLogStreamForTest(tail);
+        const LogSession *session = window.activeSession();
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+        window.SaveConfigurationToPathForTest(configuration);
+        AddContainsFilter(window, QStringLiteral("1"));
+        QCOMPARE(session->CloseDecision(), SessionCloseDecision::Prompt);
+
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Cancel);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({configuration, log}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::Cancelled
+        );
+        QVERIFY(session->Model()->IsStreamingActive());
+        QCOMPARE(session->Model()->rowCount(), 5);
+        QCOMPARE(session->SimpleLeaves().size(), std::size_t{1});
+
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({configuration, log}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::AppliedConfigThenLogs
+        );
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 7, 60000);
+    }
+
     static void TestDroppedConfigurationAppliesItsHighlights()
     {
         const QTemporaryDir dir;
@@ -4248,18 +4368,28 @@ private slots:
         LogSession *session = window.activeSession();
         loglib::HighlightRule rule = MakeDraftHighlightRule();
         rule.condition.test = loglib::NumberCondition{.min = 3.0, .max = 3.0};
-        session->MutableView().highlightRules = {rule};
+        loglib::HighlightRule inactive = rule;
+        inactive.condition.columnKeys = {"missing"};
+        session->MutableView().highlightRules = {rule, inactive};
         window.SaveConfigurationToPathForTest(configuration);
         session->MutableView().highlightRules.clear();
         QVERIFY(session->Highlights()->Rules().empty());
+        window.OpenHighlightRulesEditorForTest();
+        HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();
+        QVERIFY(editor != nullptr);
+        QVERIFY(editor->CaptureDraft().localRules.empty());
 
         QCOMPARE(
             window.OpenMixedFilesForTest({configuration}, MainWindow::OpenMode::Append),
             MainWindow::MixedInputDispatch::AppliedConfigOnly
         );
-        QCOMPARE(session->Highlights()->Rules().size(), std::size_t{1});
+        QCOMPARE(session->Highlights()->Rules().size(), std::size_t{2});
+        QCOMPARE(session->Highlights()->InactiveCount(), std::size_t{1});
         QVERIFY(session->Highlights()->LastMatchFor(3).has_value());
         QVERIFY(!session->Highlights()->LastMatchFor(4).has_value());
+        QVERIFY2(
+            editor->CaptureDraft().localRules.size() == 2, "saving the open editor must not remove the loaded rules"
+        );
     }
 
     /** The parser of a running stream was set up for the current columns, so they cannot be replaced under it. */

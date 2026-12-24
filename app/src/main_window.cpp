@@ -4361,6 +4361,11 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
         return MixedInputResult{.outcome = MixedInputDispatch::QueuedLogsOnly, .appliedConfigPath = QString()};
     }
 
+    // Ask before the reset, because there is nothing left to keep after it.
+    if (!PrepareSessionClose(mSession))
+    {
+        return MixedInputResult{.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = QString()};
+    }
     // Mixed: apply config with a full reset, then append the logs
     // so the loaded columns / filters / sort apply to the rows.
     // Defer the sort until streaming finishes (see
@@ -4382,10 +4387,8 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
     const QStringList expandedLogPaths = ExpandLogPathsWithRotationSiblings(
         logPaths, addedSiblings, RotationSourceGating::HonourOptOutOnly, &expandedPrimary
     );
-    if (!StartStreamingOpenQueue(expandedLogPaths, OpenMode::Append))
-    {
-        return MixedInputResult{.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = configPath};
-    }
+    // Loading the configuration left an idle session, so this does not ask again.
+    StartStreamingOpenQueue(expandedLogPaths, OpenMode::Append);
     if (addedSiblings > 0)
     {
         // Queue setup may tear down a live tail, so set Undo afterward.
