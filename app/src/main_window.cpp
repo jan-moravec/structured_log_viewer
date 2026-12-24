@@ -2596,10 +2596,6 @@ void MainWindow::RefreshTabChrome(const LogSession *session)
 
 void MainWindow::UpdateTabStripVisibility()
 {
-    if (mTabWidget == nullptr)
-    {
-        return;
-    }
     mTabWidget->tabBar()->setVisible(mTabRenameEditor != nullptr || !OnlyTabIsBlank());
 }
 

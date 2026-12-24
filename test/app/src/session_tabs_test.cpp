@@ -22,6 +22,7 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
+#include <loglib/query/query_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <QAbstractItemModel>
@@ -650,6 +651,44 @@ private slots:
         window.RenameTabForTest(0, QStringLiteral("Incident 42"));
         QVERIFY(bar->isVisible());
         window.RenameTabForTest(0, QString{});
+        QVERIFY(!bar->isVisible());
+    }
+
+    static void TestFilterThatHidesEveryRowDoesNotShowStartCard()
+    {
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, path);
+        const LogTableView *table = window.ViewAtTab(0)->TableView();
+
+        auto expression = loglib::ParseQuery("n in [100..200]", loglib::TimeZoneContext{});
+        QVERIFY(expression.has_value());
+        window.CommitAdvancedFilterForTest(std::move(*expression));
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 3);
+        QVERIFY(!table->ShowsStartCard());
+    }
+
+    /** A network tab is restored without its stream, so it has a name but nothing to show. */
+    static void TestRestoredNetworkTabShowsStripAndStartCard()
+    {
+        logapp::persistence::WorkspaceWindow snapshot;
+        snapshot.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        snapshot.tabs.resize(1);
+        snapshot.tabs[0].label = QStringLiteral("tcp://127.0.0.1:9000");
+        snapshot.tabs[0].sourceMode = logapp::persistence::SourceMode::Network;
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.ApplyWorkspaceWindow(snapshot, /*generation=*/0);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(bar->isVisible());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+
+        window.CloseTabForTest(0);
         QVERIFY(!bar->isVisible());
     }
 
