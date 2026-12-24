@@ -9,10 +9,12 @@
  */
 #pragma once
 
+#include "loglib/config/column.hpp"
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/filter_expression.hpp"
 #include "loglib/query/row_filter.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,8 +32,9 @@ class LogTable;
  * condition is incomplete, or an enumeration or level condition refers to a column that has no dictionary yet.
  * CompileFilter treats such a condition as match-all inside an And and drops it from an Or.
  *
- * For a Level column the condition is expanded to all raw values that map to the level, taken from LevelRankCache. A
- * condition saved as Warn therefore also matches rows that say WARN, warning or a user-defined alias.
+ * In a column that can hold levels, a value that names a level selects every raw value that maps to the level. A
+ * condition saved as Warn therefore also matches rows that say WARN, warning or a user-defined alias. This does not
+ * depend on the current type of the column, unless the condition asks for exact values.
  *
  * The predicate holds the index of its column and the dictionary of the table, because that is what makes it fast to
  * run. Compile again after the table's columns move or change type, and after an enumeration dictionary is replaced.

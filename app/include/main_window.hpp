@@ -42,9 +42,6 @@ namespace date
 class time_zone;
 } // namespace date
 
-// `loglib::EnumDictionary` is referenced via `ResolveEnumDictionary` below;
-// the full type comes in transitively through `log_filter_model.hpp`.
-
 namespace loglib
 {
 class BytesProducer;
@@ -1772,11 +1769,12 @@ private slots:
     void OnFindCacheInvalidated();
 
     /**
-     * @brief Updates filter state after an enum column changes.
+     * @brief Updates filter state and sort order after an enum column changes.
+     * @param session The session the column belongs to, which may be in a background tab.
      * @param reason The kind of enum-column transition.
      * @param columnIndex The affected logical column index.
      */
-    void OnEnumColumnsChangedApplyFilterRebuild(EnumColumnsChangeReason reason, int columnIndex);
+    void OnEnumColumnsChangedApplyFilterRebuild(LogSession *session, EnumColumnsChangeReason reason, int columnIndex);
 
     /**
      * @brief Applies shared table policies, delegates, and overview-rail
@@ -2632,21 +2630,14 @@ private:
     void OnThemeChanged();
 
     /**
-     * @brief Canonical `EnumDictionary` for @p columnIndex; nullptr when the
-     * column is not promoted or has no keys.
-     * @param columnIndex The logical column index.
-     * @return The result described above.
-     */
-    [[nodiscard]] const loglib::EnumDictionary *ResolveEnumDictionary(int columnIndex) const;
-
-    /**
      * @brief True iff every selected string in @p filter resolves to an id
      * in the canonical dictionary. Gates whether an
      * `enumColumnsChanged` tick triggers a filter-rule rebuild.
+     * @param model The model whose columns the filter names.
      * @param filter The `filter` value.
      * @return The result described above.
      */
-    [[nodiscard]] bool EnumFilterFullyResolved(const loglib::FilterCondition &filter) const;
+    [[nodiscard]] static bool EnumFilterFullyResolved(const LogModel &model, const loglib::FilterCondition &filter);
 
     /**
      * @brief Applies and clears a deferred configuration sort when still valid.

@@ -8,9 +8,11 @@
 #include <cstdint>
 #include <expected>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -411,6 +413,22 @@ TEST_CASE("An enumeration leaf is formatted as an IN list", "[query_format]")
     const auto reparsed = ParseQuery(formatted);
     REQUIRE(reparsed.has_value());
     CHECK(*reparsed == parsed);
+}
+
+TEST_CASE("Exact values are formatted as exact text tests", "[query_format]")
+{
+    // An IN list would select every spelling of the level.
+    const auto formatted = [](std::vector<std::string> values) {
+        const FilterCondition rule{
+            .columnKeys = {"level"},
+            .test = EnumerationCondition{.values = std::move(values), .exactValues = true},
+        };
+        FilterExpression::Not negated;
+        negated.child = std::make_unique<FilterExpression>(FilterExpression{FilterExpression::Leaf{rule}});
+        return FormatExpression(FilterExpression{std::move(negated)});
+    };
+    CHECK(formatted({"info"}) == FormatExpression(ParseOrFail("NOT level=\"info\"")));
+    CHECK(formatted({"info", "http"}) == FormatExpression(ParseOrFail("NOT (level=\"info\" OR level=\"http\")")));
 }
 
 TEST_CASE("An OR inside an AND is put in parentheses", "[query_format]")

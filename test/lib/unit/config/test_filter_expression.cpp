@@ -94,7 +94,11 @@ TEST_CASE("Filter conditions differ when any member differs", "[filter_expressio
     CheckEveryChangeCounts<NumberCondition>(
         {}, {[](NumberCondition &c) { c.min = 1.0; }, [](NumberCondition &c) { c.max = 1.0; }}
     );
-    CheckEveryChangeCounts<EnumerationCondition>({}, {[](EnumerationCondition &c) { c.values = {"x"}; }});
+    const EnumerationCondition noValues;
+    CheckEveryChangeCounts<EnumerationCondition>(
+        noValues,
+        {[](EnumerationCondition &c) { c.values = {"x"}; }, [](EnumerationCondition &c) { c.exactValues = true; }}
+    );
     CheckEveryChangeCounts<BooleanCondition>(
         {}, {[](BooleanCondition &c) { c.includeTrue = false; }, [](BooleanCondition &c) { c.includeFalse = false; }}
     );

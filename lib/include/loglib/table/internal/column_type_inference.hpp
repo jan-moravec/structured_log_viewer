@@ -41,22 +41,25 @@ class LogData;
 namespace loglib::internal
 {
 
-/** @brief For each level, the raw dictionary values that mapped to it. */
-using LevelValueMap = std::unordered_map<LogLevel, std::vector<std::string>>;
-
 /**
  * @brief Values an undecided column needs before it can become an enumeration. Files and streams alike promote early,
  * so a viewer gets the enumeration filter while rows still arrive, and the value and length caps demote a bad guess.
  */
 inline constexpr size_t ENUM_PROMOTION_MIN_ROWS = 2;
 
-/** @brief Share of values that may be too long or of the wrong type before an enumeration column is demoted. */
+/**
+ * @brief Share of the rows that may be wrong before a column loses its type: values that are too long or of the wrong
+ * type in an enumeration column, and values that name no level in a Level column.
+ */
 inline constexpr double ENUM_HEALTH_TOLERANCE_RATIO = 0.01;
 
 /** @brief Number of values to see before the tolerance ratio is applied. */
 inline constexpr size_t ENUM_HEALTH_MIN_SAMPLES = 50;
 
-/** @brief For Level detection, how many times larger than the recognized level values the dictionary may be. */
+/**
+ * @brief How many distinct values that name a level there must be for each one that does not, for a column to be a
+ * Level column however often the others occur.
+ */
 inline constexpr size_t LEVEL_DICT_TOLERANCE_RATIO = 4;
 
 /**
@@ -111,18 +114,32 @@ struct EnumColumnHealth
     size_t totalSlots = 0;
     size_t longValueSlots = 0;
     size_t wrongTypeSlots = 0;
+    /**
+     * @brief How many rows hold each value, by value id. Counted for columns with a level key and empty for others.
+     *
+     * It holds counts for the values rather than for the levels, so that it stays right when a new level mapping
+     * changes what the values mean.
+     */
+    std::vector<size_t> valueRows;
     // NOLINTEND(misc-non-private-member-variables-in-classes)
 
     [[nodiscard]] bool ShouldDemote(double tolerance, size_t minSamples) const noexcept;
 
     /** @brief Adds the counts of more rows. */
-    void Add(const EnumColumnHealth &rows) noexcept
-    {
-        totalSlots += rows.totalSlots;
-        longValueSlots += rows.longValueSlots;
-        wrongTypeSlots += rows.wrongTypeSlots;
-    }
+    void Add(const EnumColumnHealth &rows);
 };
+
+/**
+ * @brief True if a column with a level key holds levels, judged by all its rows so far.
+ *
+ * ranks holds the level of each dictionary value. At least one value must name a level. The column then passes if few
+ * rows are without a level, which is one row or ENUM_HEALTH_TOLERANCE_RATIO of the rows, whichever is more. It also
+ * passes if few distinct values are, by LEVEL_DICT_TOLERANCE_RATIO, because a logger can use a word of its own as often
+ * as the common levels.
+ *
+ * Only totals count, so the order of the rows and their split into batches do not matter.
+ */
+[[nodiscard]] bool HoldsLevels(const EnumColumnHealth &health, std::span<const LogLevel> ranks) noexcept;
 
 /**
  * @brief Chooses the type of a column that has no strings short enough for an enumeration, from how many numbers,
@@ -149,6 +166,9 @@ struct EnumColumnHealth
  * columns, and for Any only with auto-detect on.
  */
 [[nodiscard]] bool TakesPartInDetection(const Column &column) noexcept;
+
+/** @brief True if one of the keys of the column names a level, as IsLevelKeyName tells. */
+[[nodiscard]] bool HasLevelKey(const Column &column) noexcept;
 
 /**
  * @brief The key under which a column's dictionary, health count and level cache are stored: the first of its keys that
@@ -180,15 +200,9 @@ public:
         std::vector<KeyId> demoted;
 
         /**
-         * @brief For each demoted Level column, by canonical key, the raw dictionary values of each level.
-         *
-         * This is recorded just before the dictionary is erased, which is the last moment it can be built. Levels
-         * without a recognized value are left out, and a column with no recognized value has no entry. A key appears
-         * once. It is a vector because every batch builds a Changes, and an empty vector allocates nothing.
+         * @brief The canonical keys of the new Level columns, which are waiting to move to the level slot. A column
+         * that gets the type back is not listed again, so it stays where the user may have put it.
          */
-        std::vector<std::pair<KeyId, LevelValueMap>> levelValuesBeforeDemotion;
-
-        /** @brief The canonical keys of the new Level columns, which are waiting to move to the level slot. */
         std::vector<KeyId> newLevelColumns;
 
         /** @brief Inclusive range of the columns whose existing rows were encoded or decoded again. */
@@ -307,14 +321,14 @@ private:
     void DemoteColumnFromEnum(LogData &data, ColumnLayout &layout, size_t columnIndex);
 
     /**
-     * @brief Turns an enumeration column into a Level column if its key names a level and its values look like levels.
+     * @brief Makes an encoded column with a level key a Level column or an enumeration, whichever HoldsLevels says.
      *
-     * The dictionary must not be larger than LEVEL_DICT_TOLERANCE_RATIO times its recognized values. The column is
-     * reported as a new Level column and is not moved here.
+     * Call it after every batch that was encoded, because the answer can change either way. A new Level column is
+     * reported and not moved here.
      */
-    void MaybePromoteToLevel(LogData &data, ColumnLayout &layout, size_t columnIndex);
+    void SettleLevelType(const LogData &data, ColumnLayout &layout, size_t columnIndex);
 
-    /** @brief Builds or extends the level cache of a Level column. Other columns are ignored. */
+    /** @brief Builds or extends the level cache of an encoded column. */
     void RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex);
 
     /** @brief An enumeration column whose new rows are being encoded, and what the pass over them has found so far. */
@@ -322,6 +336,8 @@ private:
     {
         /** @brief The key ids of the column. The first one is the key of its dictionary. */
         std::vector<KeyId> keys;
+        /** @brief Whether to count the rows of each value. */
+        bool countValueRows = false;
         /** @brief The counts of the rows encoded so far, to be added to the health of the column. */
         EnumColumnHealth counts;
         /** @brief The rows whose value the dictionary does not know, in row order. */
@@ -348,13 +364,8 @@ private:
     /**
      * @brief Encodes the values of a column in the given row range as DictRef cells, in both steps.
      *
-     * Returns false if the dictionary overflowed. Values that are too long or of the wrong type are counted in health.
+     * Returns false if the dictionary overflowed. The rows are counted in health.
      */
-    bool EncodeColumnRange(
-        LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
-    ) const;
-
-    /** @brief Like EncodeColumnRange, but looks up the key ids from the column's key names. */
     bool EncodeColumnRangeAsEnum(
         LogData &data, const Column &column, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
     ) const;
@@ -365,7 +376,10 @@ private:
      */
     std::unordered_set<KeyId> mDecidedKeys;
     std::unordered_map<KeyId, EnumColumnHealth> mColumnHealth;
+    /** @brief The level of each dictionary value, for Level columns and for enumerations that may become one. */
     std::unordered_map<KeyId, std::vector<LogLevel>> mLevelRankCache;
+    /** @brief The canonical keys of the columns that have been reported as new Level columns. */
+    std::unordered_set<KeyId> mReportedLevelColumns;
     /** @brief What the running call has changed so far. Its errors stay empty until TakeChanges. */
     Changes mChanges;
     /** @brief Problems not reported yet. Unlike mChanges, they wait for the next call that returns Changes. */

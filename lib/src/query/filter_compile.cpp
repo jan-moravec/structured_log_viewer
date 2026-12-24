@@ -15,7 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_set>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -82,52 +82,42 @@ std::optional<loglib::RowPredicate> CompileTest(const loglib::EnumerationConditi
         return std::nullopt;
     }
     const loglib::EnumDictionary *dictionary = column.table->ResolveEnumColumn(column.index).dictionary;
-    // Level columns store canonical names ("Info", ...); expand via LevelRankCache so a rule saved as Info matches
-    // INFO, warning, or any levelMapping alias. EnumRowPredicate deep-copies the views before these scaffolding
-    // vectors go out of scope.
-    std::vector<std::string> expandedStorage;
-    std::vector<std::string_view> selectedViews;
-    const bool isLevelColumn =
-        column.index < column.columns->size() && (*column.columns)[column.index].type == loglib::ColumnType::Level;
-    if (isLevelColumn)
+    const loglib::Column &target = (*column.columns)[column.index];
+    const bool isLevelColumn = target.type == loglib::ColumnType::Level;
+    if (isLevelColumn && dictionary == nullptr)
     {
-        const std::vector<loglib::LogLevel> *ranks = column.table->LevelRankCache(column.index);
-        if (ranks == nullptr || dictionary == nullptr)
-        {
-            // Column not promoted yet; rebuild on next Grew.
-            return std::nullopt;
-        }
-        std::unordered_set<loglib::LogLevel> selectedLevels;
-        selectedLevels.reserve(test.values.size());
-        for (const std::string &name : test.values)
-        {
-            if (auto level = loglib::ResolveLevel(name, (*column.columns)[column.index].levelMapping);
-                level.has_value())
-            {
-                selectedLevels.insert(*level);
-            }
-        }
-        expandedStorage.reserve(ranks->size());
-        for (std::size_t valueId = 0; valueId < ranks->size(); ++valueId)
-        {
-            if (selectedLevels.contains((*ranks)[valueId]))
-            {
-                expandedStorage.emplace_back(dictionary->Resolve(static_cast<loglib::EnumValueId>(valueId)));
-            }
-        }
-        // With no matching dictionary entry (a rule for Trace when the data has only Info/Warn) the selection is
-        // empty, which rejects every row until a later rebuild sees that level.
-        selectedViews.assign(expandedStorage.begin(), expandedStorage.end());
+        // Column not promoted yet; rebuild on next Grew.
+        return std::nullopt;
     }
-    else
+    // The type of a column that can hold levels may change with later rows, so a level name selects the level in every
+    // type. A name that is no level stands for itself.
+    const bool namesLevels = isLevelColumn || (!test.exactValues && loglib::MayHoldLevels(target));
+    loglib::LevelSelection levels;
+    std::vector<std::string_view> selectedViews;
+    selectedViews.reserve(test.values.size());
+    for (const std::string &name : test.values)
     {
-        selectedViews.assign(test.values.begin(), test.values.end());
+        const std::optional<loglib::LogLevel> level =
+            namesLevels ? loglib::ResolveLevel(name, target.levelMapping) : std::nullopt;
+        if (level.has_value())
+        {
+            levels.levels.push_back(*level);
+        }
+        else
+        {
+            selectedViews.push_back(name);
+        }
+    }
+    if (!levels.levels.empty())
+    {
+        levels.levelMapping = target.levelMapping;
     }
     return loglib::RowPredicate{
         std::in_place_type<loglib::EnumRowPredicate>,
         column.index,
         std::span<const std::string_view>(selectedViews),
-        dictionary
+        dictionary,
+        std::move(levels)
     };
 }
 

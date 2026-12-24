@@ -69,7 +69,8 @@ enum class StreamingResult : int
 ///   - `Demoted` -- an enum column lost its dictionary (registry
 ///     erase). The cached `EnumDictionary*` is now dangling, so the
 ///     ordering must be dropped and rules rebuilt onto the
-///     string-set fallback.
+///     string-set fallback. Also reported when a `Type::Level` column
+///     becomes `Type::Enumeration`, which keeps the dictionary.
 enum class EnumColumnsChangeReason : int
 {
     Promoted = 0,
@@ -341,18 +342,6 @@ public:
     /// index is a silent no-op.
     void ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, bool newAutoDetect);
 
-    /// Canonical-level -> raw-dictionary-bytes mapping captured just
-    /// before a `Type::Level` column lost its dictionary in the most
-    /// recent `AppendBatch`. Lets the `enumColumnsChanged(Demoted)`
-    /// receiver translate canonical-name filters (`"Info"`) into the
-    /// raw entries (`"info"`, `"INF"`, ...) the column actually
-    /// contained. Returns `nullptr` when no level demote happened for
-    /// @p columnIndex in the last batch. Cleared at the start of every
-    /// subsequent `AppendBatch`.
-    [[nodiscard]] const std::unordered_map<loglib::LogLevel, std::vector<std::string>> *LastBatchLevelDemoteMappingFor(
-        int columnIndex
-    ) const noexcept;
-
     /// Emit `dataChanged` for the theme-derived style roles
     /// (Background, Foreground, Font) across the whole table.
     /// `MainWindow::OnThemeChanged` calls this on Light <-> Dark
@@ -516,21 +505,12 @@ private:
     /// batch's last ts" invariant survives dropping older rows.
     std::optional<int64_t> mLastAppendedTimestampMicros;
 
-    /// Per-batch capture: column -> (canonical level -> raw dictionary
-    /// bytes), recorded when a `Type::Level` column demotes during the
-    /// current `AppendBatch`. Consumed by
-    /// `MainWindow::enumColumnsChanged(Demoted)`; cleared at the top
-    /// of every `AppendBatch`.
-    std::unordered_map<int, std::unordered_map<loglib::LogLevel, std::vector<std::string>>>
-        mLastBatchLevelDemoteMapping;
-
     /// Moves @p errors onto the streaming error list.
     void AppendStreamingErrors(std::vector<loglib::ParseError> &errors);
 
     /// Announces each library event in order: `dataChanged` for rewritten
-    /// rows, `enumColumnsChanged` for an enumeration column. A demoted Level
-    /// column stores its mapping in `mLastBatchLevelDemoteMapping` first.
-    void EmitColumnEvents(std::vector<loglib::ColumnEvent> &events);
+    /// rows, `enumColumnsChanged` for an enumeration column.
+    void EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events);
 
     /// Applies the library's column moves in order through `MoveColumn`.
     void ApplyColumnMoves(const std::vector<loglib::ColumnMove> &moves);

@@ -6,7 +6,9 @@
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/core/log_level.hpp>
 #include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_format.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
@@ -566,6 +568,79 @@ TEST_CASE("A level selection with no matching rows matches nothing", "[filter_co
     CHECK(rowsFor("level IN [Trace]") == 0);
     CHECK(rowsFor("level IN [Warn]") == 1);
     CHECK(rowsFor("NOT level IN [Trace]") == 3);
+}
+
+TEST_CASE("A selected value that names no level matches itself in a level column", "[filter_compile]")
+{
+    ParseResult result = ParseText(
+        JsonSpec(), "{\"level\":\"info\"}\n{\"level\":\"INFO\"}\n{\"level\":\"http\"}\n{\"level\":\"warn\"}\n"
+    );
+    const LogTable table = TableOf(std::move(result.data));
+    REQUIRE(table.Layout().Columns().at(0).type == ColumnType::Level);
+
+    const auto rowsFor = [&](const char *query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FilterAcceptedRows(table, CompileFilter(*expression, table)).size();
+    };
+    CHECK(rowsFor("level IN [http]") == 1);
+    CHECK(rowsFor("level IN [Info, http]") == 3);
+    CHECK(rowsFor("level IN [smtp]") == 0);
+}
+
+TEST_CASE("A level name selects every spelling of the level whatever type the column has", "[filter_compile]")
+{
+    const auto rowsFor = [](Column column, const char *key, Leaf condition) {
+        const ColumnType type = column.type;
+        std::string text;
+        for (const char *level : {"access", "audit", "error", "ERROR", "NOTICE", "info", "boot", "boot"})
+        {
+            text += std::string("{\"") + key + "\":\"" + level + "\"}\n";
+        }
+        column.keys = {key};
+        condition.columnKeys = {key};
+        ParseResult parsed = ParseText(JsonSpec(), text);
+        const LogTable table = TableFromData(std::move(parsed.data), ColumnLayout({std::move(column)}));
+        REQUIRE(table.Layout().Columns().at(0).type == type);
+        const auto predicate = CompileCondition(condition, table);
+        REQUIRE(predicate.has_value());
+        std::vector<std::size_t> accepted;
+        for (std::size_t row = 0; row < table.RowCount(); ++row)
+        {
+            if (MatchesRow(*predicate, table, row))
+            {
+                accepted.push_back(row);
+            }
+        }
+        return accepted;
+    };
+    using Rows = std::vector<std::size_t>;
+
+    for (const ColumnType type : {ColumnType::Enumeration, ColumnType::Level, ColumnType::String})
+    {
+        INFO("type " << static_cast<int>(type));
+        Column column = MakeColumn("level", "level", type);
+        column.levelMapping = {{"audit", "Fatal"}};
+        // Detection would not keep a Level column with these rows.
+        column.autoDetect = type != ColumnType::Level;
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Error"})) == Rows{2, 3});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"error", "access"})) == Rows{0, 2, 3});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Info"})) == Rows{4, 5});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Fatal"})) == Rows{1});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Trace"})).empty());
+    }
+
+    // Only a Level column has levels if the values were picked one by one, if the user set the type, or if the key
+    // names no level.
+    Leaf exact = MakeEnumLeaf("", {"error"});
+    std::get<EnumerationCondition>(exact.test).exactValues = true;
+    Column column = MakeColumn("level", "level", ColumnType::Enumeration);
+    CHECK(rowsFor(column, "level", exact) == Rows{2});
+    CHECK(rowsFor(column, "kind", MakeEnumLeaf("", {"error"})) == Rows{2});
+    column.autoDetect = false;
+    CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"error"})) == Rows{2});
+    column.type = ColumnType::Level;
+    CHECK(rowsFor(column, "level", exact) == Rows{2, 3});
 }
 
 TEST_CASE("FindFilterProblems reports unknown columns and invalid patterns", "[filter_compile]")

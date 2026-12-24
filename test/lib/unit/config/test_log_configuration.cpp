@@ -725,7 +725,7 @@ TEST_CASE("A filter of every kind round-trips", "[log_configuration]")
     };
     const FilterCondition enumeration{
         .columnKeys = {"level"},
-        .test = EnumerationCondition{.values = {"Warn", "Error"}},
+        .test = EnumerationCondition{.values = {"Warn", "Error"}, .exactValues = true},
     };
 
     FilterExpression::Not negated;
@@ -773,6 +773,10 @@ TEST_CASE("A condition of each kind is read from its documented form", "[log_con
     CHECK(
         read(R"({"columnKeys":["level"],"kind":"enumeration","values":["error","warn"]})") ==
         FilterCondition{.columnKeys = {"level"}, .test = EnumerationCondition{.values = {"error", "warn"}}}
+    );
+    CHECK(
+        read(R"({"columnKeys":["level"],"kind":"enumeration","values":["error"],"exactValues":true})") ==
+        FilterCondition{.columnKeys = {"level"}, .test = EnumerationCondition{.values = {"error"}, .exactValues = true}}
     );
     CHECK(
         read(R"({"columnKeys":["ok"],"kind":"boolean","includeTrue":true,"includeFalse":false})") ==

@@ -1478,12 +1478,10 @@ MainWindow::MainWindow(
 
     // Streaming lifecycle bag connects (lineCountChanged,
     // errorCountChanged, streamingFinished, rotationDetected,
-    // rotationFlashChanged, sourceStatusChanged) and the enum-
-    // column change -> filter rebuild pipeline moved into
-    // `InstallActiveSessionConnections()`. The filter rebuild body
-    // itself lives in `OnEnumColumnsChangedApplyFilterRebuild()`
-    // so both the ctor install and the tab-switch reinstall share
-    // one source of truth.
+    // rotationFlashChanged, sourceStatusChanged) moved into
+    // `InstallActiveSessionConnections()`. The enum-column change ->
+    // filter rebuild pipeline is per tab, see
+    // `InstallPerTabPersistentConnections()`.
 
     // Pull persisted streaming preferences on startup.
     StreamingControl::LoadConfiguration();
@@ -2085,6 +2083,13 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
             connect(model, &LogModel::streamingFinished, this, [this, id](StreamingResult result) {
                 HandleStreamingFinishedFor(HostedSession(id), result);
             });
+        // A live stream in a background tab can change the type of a
+        // filtered column too, and its filter must follow.
+        tab->persistentConnections += connect(
+            model, &LogModel::enumColumnsChanged, this, [this, id](EnumColumnsChangeReason reason, int columnIndex) {
+                OnEnumColumnsChangedApplyFilterRebuild(HostedSession(id), reason, columnIndex);
+            }
+        );
     }
     if (const LogSessionView *view = tab->view.data(); view != nullptr)
     {
@@ -2721,11 +2726,7 @@ void MainWindow::InstallActiveSessionConnections()
     //     set atomically on tab switch;
     //   * slots that read shell aliases (`mModel`, `mTableView`,
     //     ...) are safe because `SetActiveSessionAliases` has
-    //     already re-pointed them before we reinstall;
-    //   * connects whose LAMBDA captures a session pointer
-    //     directly (rare -- see the enum-column pipeline) use
-    //     the member function `OnEnumColumnsChangedApplyFilterRebuild`
-    //     so there is only one place the body lives.
+    //     already re-pointed them before we reinstall.
     //
     // NOT installed here (kept as persistent per-tab connects in
     // the ctor and `AddNewTab`):
@@ -2735,6 +2736,8 @@ void MainWindow::InstallActiveSessionConnections()
     //   * `LogSession::filtersDirtyChanged -> UpdateWindowTitle`
     //     (H2): a background edit must still light the window's
     //     `[*]` marker via the aggregate.
+    //   * `LogModel::enumColumnsChanged -> filter rebuild`: a
+    //     background stream can change the type of a filtered column.
     //   * shared-dock `Bind` / `Unbind`: those live on the docks
     //     and are re-driven by `RebindSharedDocks` after this
     //     helper runs.
@@ -2789,6 +2792,9 @@ void MainWindow::InstallActiveSessionConnections()
                     return;
                 }
                 ApplyLevelCellDelegate();
+                // The row colours follow the level column. The rows
+                // themselves did not change, so nothing else repaints.
+                mTableView->viewport()->update();
             }
         );
     }
@@ -2848,12 +2854,6 @@ void MainWindow::InstallActiveSessionConnections()
             mHighlights->RebindColumns(mModel->Layout().Columns(), &mModel->Table());
         }
     );
-    // Enum-column change -> filter rebuild pipeline (Demoted /
-    // Promoted / Grew branches). Extracted to a member function so
-    // the 140-line body has one source of truth for both the ctor
-    // install and the tab-switch reinstall (B1 fix).
-    mSessionConnections +=
-        connect(mModel, &LogModel::enumColumnsChanged, this, &MainWindow::OnEnumColumnsChangedApplyFilterRebuild);
 
     // --- Shell action -> view-owned table (Copy, follow-tail toggle,
     // anchor color hotkeys, clear-anchor, jump-to-tail pill,
@@ -9992,153 +9992,79 @@ void MainWindow::OnFindCacheInvalidated()
     }
 }
 
-void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(EnumColumnsChangeReason reason, int columnIndex)
+void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(
+    LogSession *session, EnumColumnsChangeReason reason, int columnIndex
+)
 {
     // Keep enum filter bitsets and sort ranks in sync with the live
     // dictionary; scope the work to the reason that fired:
-    //   - `Demoted`: the cached `EnumDictionary*` is now dangling.
-    //     Flush the rank cache and rebuild predicates onto the
-    //     string-set fallback.
+    //   - `Demoted`: the cached `EnumDictionary*` may be dangling, or
+    //     the column went from Level to Enumeration. Flush the rank
+    //     cache and rebuild predicates, onto the string-set fallback
+    //     if there is no dictionary.
     //   - `Promoted`: a column just gained a dictionary. Any
     //     `EnumRowPredicate` built earlier for that column was
     //     constructed with `dictionary = nullptr` and otherwise sits
     //     on the slow string-set fallback forever; rebuild so it
-    //     picks up the bitset hot path. The signal doesn't say which
-    //     column promoted, so any active enum filter triggers a
-    //     rebuild. `LogFilterModel::CurrentOrdering` self-heals on the next sort, so no
-    //     cache flush is needed.
+    //     picks up the bitset hot path. An Enumeration column that
+    //     became Level needs the rebuild too, because values picked
+    //     from the enumeration now stand for levels.
     //   - `Grew`: existing predicates still work (bitset for resolved
     //     ids, string-set fallback for unresolved). Rebuild only when
     //     a filter has unresolved values that may have just been
     //     interned -- the only case where rebuilding upgrades anything.
-    if (mModel == nullptr || mSortFilterProxyModel == nullptr || mSession == nullptr)
+    if (session == nullptr || session->Model() == nullptr || session->FilterProxy() == nullptr)
     {
         return;
     }
-    if (reason == EnumColumnsChangeReason::Demoted)
+    // Re-entrancy guard: an inner `UpdateFilters` that re-emits
+    // `enumColumnsChanged` must not rebuild on a half-updated
+    // state. Queued signals that arrive after the outer call
+    // returns rebuild normally.
+    if (session->IsApplyingEnumRebuild())
     {
-        // The ordering holds ranks of a dictionary that is gone, so
-        // drop it.
-        mSortFilterProxyModel->InvalidateOrdering();
-
-        // A `Type::Level -> Type::String` demote orphans any saved
-        // canonical-name filter (`"Info"`, ...) because those
-        // strings never appear in the column's raw data. Translate
-        // them to the raw entries `LogModel::AppendBatch` captured
-        // pre-demote so the filter keeps matching the same rows.
-        // Plain enum demotes need no translation;
-        // `LastBatchLevelDemoteMappingFor` returns nullptr there.
-        if (columnIndex >= 0)
-        {
-            if (const auto *levelMapping = mModel->LastBatchLevelDemoteMappingFor(columnIndex); levelMapping != nullptr)
-            {
-                // Re-entrancy guard: the rewrite + downstream sync
-                // calls walk `mSimpleLeaves`, so a transitive re-emit
-                // of `enumColumnsChanged` for the same column would
-                // see half-rewritten state.
-                if (mSession->IsApplyingEnumRebuild())
-                {
-                    return;
-                }
-                mSession->SetApplyingEnumRebuild(true);
-                const auto demoteGuard = qScopeGuard([this]() { mSession->SetApplyingEnumRebuild(false); });
-                const auto &columnsCfg = mModel->Layout().Columns();
-                const loglib::Column *demotedColumn = std::cmp_less(columnIndex, columnsCfg.size())
-                                                          ? &columnsCfg[static_cast<size_t>(columnIndex)]
-                                                          : nullptr;
-                for (auto &kv : mSession->MutableSimpleLeaves())
-                {
-                    loglib::FilterCondition &filter = kv.second;
-                    const std::optional<size_t> resolvedRow = loglib::FindColumnByKeys(filter.columnKeys, columnsCfg);
-                    if (!resolvedRow.has_value() || std::cmp_not_equal(*resolvedRow, columnIndex))
-                    {
-                        continue;
-                    }
-                    auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
-                    if (selection == nullptr)
-                    {
-                        continue;
-                    }
-                    std::vector<std::string> expanded;
-                    for (const std::string &name : selection->values)
-                    {
-                        std::optional<loglib::LogLevel> level;
-                        if (demotedColumn != nullptr)
-                        {
-                            level = loglib::ResolveLevel(name, demotedColumn->levelMapping);
-                        }
-                        else
-                        {
-                            level = loglib::ParseLevelName(name);
-                        }
-                        if (!level.has_value())
-                        {
-                            continue;
-                        }
-                        const auto it = levelMapping->find(*level);
-                        if (it == levelMapping->end())
-                        {
-                            continue;
-                        }
-                        for (const std::string &raw : it->second)
-                        {
-                            expanded.push_back(raw);
-                        }
-                    }
-                    std::ranges::sort(expanded);
-                    const auto dupTail = std::ranges::unique(expanded);
-                    expanded.erase(dupTail.begin(), dupTail.end());
-                    selection->values = std::move(expanded);
-                }
-                SyncSessionView();
-                SyncColumnFilterIndicators();
-            }
-        }
+        return;
     }
+    session->SetApplyingEnumRebuild(true);
+    const auto guard = qScopeGuard([session] { session->SetApplyingEnumRebuild(false); });
+
+    const LogModel &model = *session->Model();
+    const auto &columns = model.Layout().Columns();
     // `columnIndex == -1` means "scope unknown" -- treat as
     // matches-anything to keep the safe broad behaviour.
-    const auto &columnsForResolve = mModel->Layout().Columns();
-    const auto matchesAffectedColumn = [columnIndex, &columnsForResolve](const auto &kv) {
+    const auto isAffected = [columnIndex, &columns](const loglib::FilterCondition &filter) {
+        if (!std::holds_alternative<loglib::EnumerationCondition>(filter.test))
+        {
+            return false;
+        }
         if (columnIndex < 0)
         {
             return true;
         }
-        const std::optional<size_t> resolved = loglib::FindColumnByKeys(kv.second.columnKeys, columnsForResolve);
+        const std::optional<size_t> resolved = loglib::FindColumnByKeys(filter.columnKeys, columns);
         return resolved.has_value() && std::cmp_equal(*resolved, columnIndex);
     };
-    bool rebuild = false;
-    switch (reason)
+
+    if (reason == EnumColumnsChangeReason::Demoted)
     {
-    case EnumColumnsChangeReason::Demoted:
-        rebuild = std::ranges::any_of(Filters(), [&matchesAffectedColumn](const auto &kv) {
-            return std::holds_alternative<loglib::EnumerationCondition>(kv.second.test) && matchesAffectedColumn(kv);
-        });
-        break;
-    case EnumColumnsChangeReason::Promoted:
-        rebuild = std::ranges::any_of(Filters(), [&matchesAffectedColumn](const auto &kv) {
-            return std::holds_alternative<loglib::EnumerationCondition>(kv.second.test) && matchesAffectedColumn(kv);
-        });
-        break;
-    case EnumColumnsChangeReason::Grew:
-        rebuild = std::ranges::any_of(Filters(), [this, &matchesAffectedColumn](const auto &kv) {
-            return std::holds_alternative<loglib::EnumerationCondition>(kv.second.test) && matchesAffectedColumn(kv) &&
-                   !EnumFilterFullyResolved(kv.second);
-        });
-        break;
+        // The ordering holds ranks of a dictionary that may be gone,
+        // so drop it.
+        session->FilterProxy()->InvalidateOrdering();
     }
-    if (rebuild)
+
+    const bool rebuild = std::ranges::any_of(session->SimpleLeaves(), [&](const auto &kv) {
+        return isAffected(kv.second) &&
+               (reason != EnumColumnsChangeReason::Grew || !EnumFilterFullyResolved(model, kv.second));
+    });
+    // An advanced expression has no simple leaves, so ask the installed
+    // filter whether it tests the column.
+    if (rebuild || (reason != EnumColumnsChangeReason::Grew && session->FilterProxy()->FiltersByColumn(columnIndex)))
     {
-        // Re-entrancy guard: an inner `UpdateFilters` that re-emits
-        // `enumColumnsChanged` must not rebuild on a half-updated
-        // state. Queued signals that arrive after the outer call
-        // returns rebuild normally.
-        if (mSession->IsApplyingEnumRebuild())
-        {
-            return;
-        }
-        mSession->SetApplyingEnumRebuild(true);
-        const auto guard = qScopeGuard([this]() { mSession->SetApplyingEnumRebuild(false); });
-        UpdateFilters();
+        UpdateFilters(session);
+    }
+    else if (reason != EnumColumnsChangeReason::Grew)
+    {
+        session->FilterProxy()->ResortIfSortedBy(columnIndex);
     }
 }
 
@@ -10866,7 +10792,7 @@ void MainWindow::AddFilter(
             {
                 values.append(QString::fromStdString(v));
             }
-            filterEditor->Load(editorRow, values);
+            filterEditor->Load(editorRow, values, selection->exactValues);
         }
         else if (const auto *number = std::get_if<loglib::NumberCondition>(&resolvedFilter->test))
         {
@@ -11228,6 +11154,12 @@ void MainWindow::FilterEnumSubmitted(const QString &filterID, int row, const QSt
     {
         selection.values.push_back(v.toStdString());
     }
+    // The value list of an enumeration offers each spelling of a level on
+    // its own, so what is ticked there must not stand for the level.
+    const auto &columns = mModel->Layout().Columns();
+    selection.exactValues = row >= 0 && std::cmp_less(row, columns.size()) &&
+                            columns[static_cast<size_t>(row)].type == loglib::ColumnType::Enumeration &&
+                            loglib::MayHoldLevels(columns[static_cast<size_t>(row)]);
 
     AddLogFilter(
         filterID, {.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()), .test = std::move(selection)}
@@ -11650,15 +11582,6 @@ void MainWindow::ApplyTableStyleSheet()
     }
 }
 
-const loglib::EnumDictionary *MainWindow::ResolveEnumDictionary(int columnIndex) const
-{
-    if (columnIndex < 0)
-    {
-        return nullptr;
-    }
-    return mModel->Table().ResolveEnumColumn(static_cast<size_t>(columnIndex)).dictionary;
-}
-
 void MainWindow::ApplyDeferredSortFromConfig()
 {
     ApplyDeferredSortFromConfig(mSession, mSessionView.data());
@@ -11702,14 +11625,14 @@ void MainWindow::ApplyDeferredSortFromConfig(LogSession *session, LogSessionView
     );
 }
 
-bool MainWindow::EnumFilterFullyResolved(const loglib::FilterCondition &filter) const
+bool MainWindow::EnumFilterFullyResolved(const LogModel &model, const loglib::FilterCondition &filter)
 {
     const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
     if (selection == nullptr)
     {
         return true;
     }
-    const auto &columnsCfg = mModel->Layout().Columns();
+    const auto &columnsCfg = model.Layout().Columns();
     const std::optional<size_t> resolvedColumn = loglib::FindColumnByKeys(filter.columnKeys, columnsCfg);
     if (!resolvedColumn.has_value())
     {
@@ -11717,18 +11640,16 @@ bool MainWindow::EnumFilterFullyResolved(const loglib::FilterCondition &filter) 
         // need rebuilding either.
         return true;
     }
-    const int resolvedRow = static_cast<int>(*resolvedColumn);
-    const loglib::EnumDictionary *dictionary = ResolveEnumDictionary(resolvedRow);
+    const loglib::EnumDictionary *dictionary = model.Table().ResolveEnumColumn(*resolvedColumn).dictionary;
     if (dictionary == nullptr)
     {
         // Column not yet promoted: defer resolution until first growth.
         return false;
     }
-    // Level columns hold canonical names in the selection and
-    // expand them to raw entries at predicate-build time. Dictionary
-    // growth can surface entries matching a selected level, so treat
-    // these as never fully resolved and rebuild on every `Grew`.
-    if (columnsCfg[static_cast<size_t>(resolvedRow)].type == loglib::ColumnType::Level)
+    // A level name selects every spelling of the level. The installed
+    // predicate accepts a spelling it has not seen by comparing text,
+    // so rebuild on every `Grew` to move new ones into the bitset.
+    if (columnsCfg[*resolvedColumn].type == loglib::ColumnType::Level)
     {
         return false;
     }
