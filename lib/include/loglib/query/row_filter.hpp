@@ -11,6 +11,7 @@
 
 #include "loglib/config/filter_expression.hpp"
 #include "loglib/core/enum_dictionary.hpp"
+#include "loglib/core/log_level.hpp"
 #include "loglib/core/transparent_string_hash.hpp"
 
 #include <cstddef>
@@ -22,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -29,6 +31,15 @@ namespace loglib
 {
 
 class LogTable;
+
+/** @brief The levels that an EnumRowPredicate accepts besides its selected values. */
+struct LevelSelection
+{
+    std::vector<LogLevel> levels;
+
+    /** @brief The levelMapping of the column, which ResolveLevel checks before the built-in names. */
+    std::vector<std::pair<std::string, std::string>> levelMapping;
+};
 
 /**
  * @brief Accepts rows whose value in an enumeration column is one of several selected values.
@@ -38,6 +49,9 @@ class LogTable;
  * the dictionary taken at construction, so build a new predicate when the dictionary changes. An old predicate still
  * gives correct answers: an id beyond the snapshot is rejected if every selected value was resolved, and otherwise is
  * compared as text.
+ *
+ * The predicate can also accept every value that names one of several levels. The bit set covers these values too, and
+ * a value that is compared as text is resolved to its level.
  *
  * MatchesRow changes nothing after construction, so parallel threads may call it, even while a writer adds values to
  * the dictionary.
@@ -50,7 +64,10 @@ public:
      * not an enumeration yet.
      */
     EnumRowPredicate(
-        size_t columnIndex, std::span<const std::string_view> selectedValues, const EnumDictionary *dictionary
+        size_t columnIndex,
+        std::span<const std::string_view> selectedValues,
+        const EnumDictionary *dictionary,
+        LevelSelection levels = {}
     );
 
     EnumRowPredicate(const EnumRowPredicate &) = delete;
@@ -67,14 +84,21 @@ public:
         return mColumnIndex;
     }
 
-    /** @brief True if at least one selected value was found in the dictionary, so the bit set test is used. */
+    /**
+     * @brief True if the bit set test is used: at least one selected value was found in the dictionary, or levels are
+     * selected and there is a dictionary.
+     */
     [[nodiscard]] bool IsFastPathArmed() const noexcept
     {
         return mFastPathArmed;
     }
 
 private:
+    [[nodiscard]] bool MatchesText(std::string_view text) const;
+
     size_t mColumnIndex = 0;
+
+    LevelSelection mLevels;
 
     /** @brief One bit per enumeration id, set for selected values. Empty when there was no dictionary. */
     std::vector<bool> mSelectedIds;
@@ -86,10 +110,13 @@ private:
     std::unordered_set<std::string, loglib::TransparentStringHash, loglib::TransparentStringEqual> mSelectedStrings;
     bool mFastPathArmed = false;
 
-    /** @brief True if every selected value was found in the dictionary at construction. */
+    /**
+     * @brief True if every selected value was found in the dictionary at construction. Never true with levels, because
+     * a later value can be a new spelling of one.
+     */
     bool mAllResolved = false;
 
-    /** @brief True if no value was selected, so every row is rejected. */
+    /** @brief True if no value and no level was selected, so every row is rejected. */
     bool mEmptySelection = false;
 };
 

@@ -10,12 +10,15 @@
 #include "find_dock.hpp"
 #include "find_record_widget.hpp"
 #include "highlight_rule_set.hpp"
+#include "histogram_model.hpp"
 #include "jump_to_tail_pill.hpp"
 #include "level_cell_delegate.hpp"
 #include "log_filter_model.hpp"
 #include "log_model.hpp"
+#include "log_session.hpp"
 #include "log_table_view.hpp"
 #include "main_window.hpp"
+#include "overview_rail_model.hpp"
 #include "parse_errors_dock.hpp"
 #include "preferences_editor.hpp"
 #include "qstring_path.hpp"
@@ -104,6 +107,7 @@
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QStandardPaths>
@@ -149,6 +153,92 @@
 #include <vector>
 
 using namespace apptest_support;
+
+namespace
+{
+
+/// Feeds rows with a `msg` and a `level` value to a model, one batch per
+/// call, as a live stream does.
+class LevelStream
+{
+public:
+    explicit LevelStream(LogModel &model)
+        : mModel(model), mSource(BeginSyntheticStreamSession(model))
+    {
+    }
+
+    void Append(const std::vector<std::string> &levels)
+    {
+        loglib::KeyIndex &keys = mModel.Table().Keys();
+        loglib::RowBatch batch;
+        batch.firstLineNumber = mNextLine;
+        if (mNextLine == 1)
+        {
+            batch.newKeys = {"msg", "level"};
+        }
+        for (const std::string &level : levels)
+        {
+            const size_t lineId = mSource.AppendLine(level, std::string{});
+            std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
+            values.emplace_back(keys.GetOrInsert("msg"), loglib::LogValue("text " + std::to_string(lineId)));
+            values.emplace_back(keys.GetOrInsert("level"), loglib::LogValue(level));
+            batch.lines.emplace_back(std::move(values), mSource, lineId);
+            ++mNextLine;
+        }
+        mModel.AppendBatch(std::move(batch));
+        QCoreApplication::processEvents();
+    }
+
+    [[nodiscard]] int Column() const
+    {
+        return ColumnByHeader(mModel, QStringLiteral("level"));
+    }
+
+    [[nodiscard]] loglib::ColumnType Type() const
+    {
+        return mModel.Layout().Columns()[static_cast<size_t>(Column())].type;
+    }
+
+private:
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
+    LogModel &mModel;
+    loglib::StreamLineSource &mSource;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
+    size_t mNextLine = 1;
+};
+
+/// The `level` texts of the rows that @p rows lets through, in view order.
+QStringList ShownLevels(const LogFilterModel &rows, int column)
+{
+    QStringList levels;
+    for (int row = 0; row < rows.rowCount(); ++row)
+    {
+        levels.append(rows.index(row, column).data(Qt::DisplayRole).toString());
+    }
+    return levels;
+}
+
+/// Submits an enumeration filter the way `FilterEditor` does.
+bool SubmitEnumFilter(
+    MainWindow *window,
+    int column,
+    const QStringList &values,
+    const QString &filterId = QStringLiteral("level-stream-filter")
+)
+{
+    const bool invoked = QMetaObject::invokeMethod(
+        window,
+        "FilterEnumSubmitted",
+        Qt::DirectConnection,
+        Q_ARG(QString, filterId),
+        Q_ARG(int, column),
+        Q_ARG(QStringList, values)
+    );
+    QCoreApplication::processEvents();
+    return invoked;
+}
+
+} // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture; moc expects this declaration shape.
 class ColumnsTest : public apptest_support::AppTestBase
@@ -1630,13 +1720,10 @@ private slots:
     // falls back to its string-set path. A cached
     // "fully-resolved" snapshot would let a stale armed predicate
     // hide every row (post-demote `EnumValueIdAt` returns nullopt).
-    // Regression: a `Type::Level -> String` mid-session demote must
-    // keep matching the same rows. Filter values are canonical names
-    // (`"Info"`, ...), but the demoted column carries raw bytes --
-    // `LogModel::AppendBatch` snapshots the level -> raw-bytes
-    // mapping pre-demote and `MainWindow`'s `Demoted` handler
-    // rewrites the selection to the raw bytes.
-    void TestLevelFilterTranslatesOnDemoteToString()
+    // A `Type::Level -> String` demote in the middle of a session must
+    // keep a level filter working. The filter holds the level name and
+    // the column holds plain text, in any spelling of the level.
+    void TestLevelFilterWorksAfterDemoteToString()
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
@@ -1695,8 +1782,7 @@ private slots:
         QCOMPARE(filterModel->rowCount(), 2);
 
         // Batch 2: three new values overflow the cap, column demotes
-        // to String. The Demoted handler expands `["Info"]` to the
-        // raw entries pre-demote (`["info"]`).
+        // to String.
         {
             loglib::RowBatch batch;
             batch.firstLineNumber = 4;
@@ -1709,16 +1795,413 @@ private slots:
 
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::String);
 
-        // Translation succeeded iff the two `info` rows still match
-        // post-demote. Without it, `["Info"]` would byte-compare
-        // against `info` and reject every row.
-        QCOMPARE(filterModel->rowCount(), 2);
-        for (int i = 0; i < filterModel->rowCount(); ++i)
+        QCOMPARE(ShownLevels(*filterModel, levelCol), (QStringList{QStringLiteral("info"), QStringLiteral("info")}));
+
+        // A spelling that first arrives as plain text matches too.
         {
-            QCOMPARE(filterModel->index(i, levelCol).data(Qt::DisplayRole).toString(), QStringLiteral("info"));
+            loglib::RowBatch batch;
+            batch.firstLineNumber = 7;
+            batch.lines.push_back(makeLine("INFO"));
+            batch.lines.push_back(makeLine("warn"));
+            model->AppendBatch(std::move(batch));
         }
+        QCoreApplication::processEvents();
+        QCOMPARE(filterModel->rowCount(), 3);
 
         model->EndStreaming(false);
+    }
+
+    // A live stream can take the Level type away from a column and give it
+    // back. A level filter must keep matching the same rows.
+    void TestLevelFilterFollowsTypeToEnumerationAndBack()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "INFO", "warn"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 2);
+
+        stream.Append({"access", "audit", "info", "warn"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(
+            ShownLevels(*rows, stream.Column()),
+            (QStringList{QStringLiteral("info"), QStringLiteral("INFO"), QStringLiteral("info")})
+        );
+
+        // The filter still stands for the level, so a new spelling matches.
+        stream.Append({"INF", "warn"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(rows->rowCount(), 4);
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(rows->rowCount(), 304);
+        stream.Append({"inf", "warn"});
+        QCOMPARE(rows->rowCount(), 305);
+        model->EndStreaming(false);
+    }
+
+    // A filter on a level that no row had yet must not start to show every
+    // row when the column becomes an enumeration.
+    void TestFilterOnUnseenLevelStaysEmptyAfterTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "warn", "info"});
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Fatal")}));
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 0);
+
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(rows->rowCount(), 0);
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        stream.Append({"fatal"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(rows->rowCount(), 1);
+        model->EndStreaming(false);
+    }
+
+    // A filter on another column can hold a level name as plain text. It must
+    // keep that text when the level column changes its type.
+    void TestFilterOnOtherColumnKeepsItsValuesOnTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "INFO", "warn"});
+        const int msgColumn = ColumnByHeader(*model, QStringLiteral("msg"));
+        QVERIFY(msgColumn >= 0);
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
+        QVERIFY(SubmitEnumFilter(mWindow, msgColumn, {QStringLiteral("Info")}, QStringLiteral("msg-filter")));
+
+        const auto valuesOf = [this](const std::string &filterId) {
+            return std::get<loglib::EnumerationCondition>(mWindow->Filters().at(filterId).test).values;
+        };
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(valuesOf("level-stream-filter"), std::vector<std::string>{"Info"});
+        QCOMPARE(valuesOf("msg-filter"), std::vector<std::string>{"Info"});
+        model->EndStreaming(false);
+    }
+
+    // The conditions inside an advanced expression name levels too.
+    void TestAdvancedLevelFilterFollowsTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "error", "warn"});
+        const auto parsed = loglib::ParseQuery("level IN [Error] OR level IN [Fatal]", loglib::TimeZoneContext{});
+        QVERIFY(parsed.has_value());
+        mWindow->CommitAdvancedFilterForTest(*parsed);
+        QCoreApplication::processEvents();
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 1);
+
+        stream.Append({"access", "audit", "error"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("error"), QStringLiteral("error")}));
+
+        std::vector<std::string> clean(300, "info");
+        clean.insert(clean.end(), {"ERROR", "fatal"});
+        stream.Append(clean);
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(rows->rowCount(), 4);
+        model->EndStreaming(false);
+    }
+
+    // A stream can start with words that are no levels. An advanced level
+    // filter must find the levels that come later, in any spelling.
+    void TestAdvancedLevelFilterWorksBeforeColumnIsLevel()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        const auto parsed = loglib::ParseQuery("level IN [Error]", loglib::TimeZoneContext{});
+        QVERIFY(parsed.has_value());
+        mWindow->CommitAdvancedFilterForTest(*parsed);
+        QCoreApplication::processEvents();
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 0);
+
+        stream.Append({"error"});
+        stream.Append({"ERROR"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("error"), QStringLiteral("ERROR")}));
+        model->EndStreaming(false);
+    }
+
+    // The value list of an enumeration offers each spelling on its own, so a
+    // ticked spelling must not bring in the others.
+    void TestTickedEnumerationValueMatchesOnlyItsSpelling()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"access", "audit", "info"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("info")}));
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 1);
+
+        stream.Append({"INFO", "info"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("info"), QStringLiteral("info")}));
+
+        const auto &saved = std::get<loglib::EnumerationCondition>(mWindow->Filters().at("level-stream-filter").test);
+        QVERIFY(saved.exactValues);
+        FilterEditor editor(*model, QStringLiteral("exact-editor"));
+        editor.Load(stream.Column(), QStringList{QStringLiteral("info")}, saved.exactValues);
+        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("info")});
+        model->EndStreaming(false);
+    }
+
+    // A filter on a value that is no level must survive the change to Level.
+    void TestFilterOnOtherValueSurvivesChangeToLevel()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"access", "audit", "info"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("access")}));
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 1);
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(ShownLevels(*rows, stream.Column()), QStringList{QStringLiteral("access")});
+        model->EndStreaming(false);
+    }
+
+    // Levels sort by severity and enumerations by text, so a sorted view must
+    // follow the type of the column.
+    void TestSortedLevelColumnFollowsTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"warn", "error", "info"});
+        LogFilterModel *rows = mWindow->FilterModel();
+        rows->sort(stream.Column(), Qt::AscendingOrder);
+        QCOMPARE(
+            ShownLevels(*rows, stream.Column()),
+            (QStringList{QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error")})
+        );
+
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(
+            ShownLevels(*rows, stream.Column()),
+            (QStringList{
+                QStringLiteral("access"),
+                QStringLiteral("audit"),
+                QStringLiteral("error"),
+                QStringLiteral("info"),
+                QStringLiteral("warn")
+            })
+        );
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QStringList levels = ShownLevels(*rows, stream.Column());
+        QCOMPARE(levels.size(), 305);
+        levels.removeIf([](const QString &level) { return level.startsWith(QLatin1Char('a')); });
+        QCOMPARE(levels.first(), QStringLiteral("info"));
+        QCOMPARE(levels.at(levels.size() - 2), QStringLiteral("warn"));
+        QCOMPARE(levels.last(), QStringLiteral("error"));
+        model->EndStreaming(false);
+    }
+
+    // Row colors come from the level, so they go with the type and return
+    // with it.
+    void TestLevelRowColorsFollowTypeChange()
+    {
+        QVERIFY(mTheme != nullptr);
+        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"error", "info", "warn"});
+        const auto background = [&] { return model->index(0, 0).data(Qt::BackgroundRole); };
+        QVERIFY(background().isValid());
+
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QVERIFY(!background().isValid());
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QVERIFY(background().isValid());
+        model->EndStreaming(false);
+    }
+
+    // The overview rail and the histogram count rows per level, so both must
+    // drop the counts with the type and count again when it returns.
+    void TestRailAndHistogramFollowLevelTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "warn", "error"});
+        OverviewRailModel rail(mWindow->FilterModel(), model, /*anchors=*/nullptr);
+        rail.SetBucketCount(1);
+        const HistogramModel histogram(model, /*anchors=*/nullptr);
+        const auto rowsWithoutLevel = [&rail] {
+            rail.RebuildNow();
+            return rail.Buckets().front().levels.counts[static_cast<size_t>(loglib::LogLevel::Unknown)];
+        };
+        QCOMPARE(rowsWithoutLevel(), 0U);
+        QCOMPARE(histogram.LevelColumnIndex(), stream.Column());
+
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(rowsWithoutLevel(), 5U);
+        QCOMPARE(histogram.LevelColumnIndex(), -1);
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(rowsWithoutLevel(), 2U);
+        QCOMPARE(histogram.LevelColumnIndex(), stream.Column());
+        model->EndStreaming(false);
+    }
+
+    // An open filter editor must offer the values of the current type, with
+    // the same rows ticked.
+    void TestOpenFilterEditorFollowsLevelTypeChange()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"info", "INFO", "warn"});
+        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        editor.Load(stream.Column(), QStringList{QStringLiteral("Info")});
+        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
+
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QStringList selected = editor.GetSelectedEnumValues();
+        selected.sort();
+        QCOMPARE(selected, (QStringList{QStringLiteral("INFO"), QStringLiteral("info")}));
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
+        model->EndStreaming(false);
+    }
+
+    // A level column with too many values becomes plain text, which has no
+    // list of values to choose from.
+    void TestOpenFilterEditorFollowsLevelColumnToText()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        model->Table().SetEnumValueCap(4);
+        stream.Append({"info", "INFO", "warn"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        FilterEditor editor(*model, QStringLiteral("open-editor"));
+        editor.Load(stream.Column(), QStringList{QStringLiteral("Info")});
+        const auto *pages = editor.findChild<QStackedWidget *>();
+        QVERIFY(pages != nullptr);
+        const int listPage = pages->currentIndex();
+
+        stream.Append({"error", "fatal"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::String);
+        QVERIFY(pages->currentIndex() != listPage);
+        model->EndStreaming(false);
+    }
+
+    // A stream keeps running in a background tab, so its filter must follow
+    // the type there too.
+    void TestLevelFilterFollowsTypeInBackgroundTab()
+    {
+        LogSession *session = mWindow->SessionAtTab(0);
+        QVERIFY(session != nullptr);
+        LevelStream stream(*session->Model());
+        stream.Append({"info", "warn", "info"});
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
+        const LogFilterModel *rows = session->FilterProxy();
+        QCOMPARE(rows->rowCount(), 2);
+
+        mWindow->AddNewTabForTest(/*makeActive=*/true);
+        QVERIFY(mWindow->FilterModel() != rows);
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(rows->rowCount(), 2);
+
+        stream.Append(std::vector<std::string>(300, "info"));
+        QCOMPARE(stream.Type(), loglib::ColumnType::Level);
+        QCOMPARE(rows->rowCount(), 302);
+        session->Model()->EndStreaming(false);
+    }
+
+    // The same changes in a real live tail, where the parser thread decides
+    // which rows arrive together.
+    void TestTailedFileChangesLevelTypeAndBack()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("app.log"));
+        int second = 0;
+        const auto append = [&](const std::string &level, int count) {
+            std::ofstream file(path.toStdString(), std::ios::binary | std::ios::app);
+            for (int i = 0; i < count; ++i, ++second)
+            {
+                file << std::format(
+                            R"({{"msg":"m{0}","time":"2026-01-01T{1:02}:{2:02}:{3:02}Z","level":"{4}"}})",
+                            second,
+                            second / 3600,
+                            second / 60 % 60,
+                            second % 60,
+                            level
+                        )
+                     << '\n';
+            }
+        };
+        append("info", 3);
+        append("error", 1);
+
+        mWindow->OpenLogStreamForTest(path);
+        LogModel *model = mWindow->Model();
+        const LogFilterModel *rows = mWindow->FilterModel();
+        const auto levelType = [&] {
+            const int column = ColumnByHeader(*model, QStringLiteral("level"));
+            return column < 0 ? loglib::ColumnType::Any : model->Layout().Columns()[static_cast<size_t>(column)].type;
+        };
+        QVERIFY(WaitUntilProcessingEvents([&]() { return model->rowCount() == 4; }));
+        QCOMPARE(levelType(), loglib::ColumnType::Level);
+        const int levelColumn = ColumnByHeader(*model, QStringLiteral("level"));
+        QCOMPARE(levelColumn, 1);
+        QVERIFY(SubmitEnumFilter(mWindow, levelColumn, {QStringLiteral("Error")}));
+        QCOMPARE(rows->rowCount(), 1);
+
+        append("access", 20);
+        append("audit", 20);
+        append("error", 1);
+        QVERIFY(WaitUntilProcessingEvents([&]() { return model->rowCount() == 45; }));
+        QCOMPARE(levelType(), loglib::ColumnType::Enumeration);
+        QCOMPARE(ColumnByHeader(*model, QStringLiteral("level")), levelColumn);
+        QCOMPARE(ShownLevels(*rows, levelColumn), (QStringList{QStringLiteral("error"), QStringLiteral("error")}));
+
+        append("info", 5000);
+        append("ERROR", 1);
+        QVERIFY(WaitUntilProcessingEvents([&]() { return model->rowCount() == 5046; }));
+        QCOMPARE(levelType(), loglib::ColumnType::Level);
+        QCOMPARE(ColumnByHeader(*model, QStringLiteral("level")), levelColumn);
+        QCOMPARE(rows->rowCount(), 3);
+
+        // A live tail never finishes by itself; leave no worker for the next slot.
+        model->StopAndKeepRows();
+        QCoreApplication::processEvents();
     }
 
     void TestEnumFilterRebuiltAfterDemote()
@@ -3120,11 +3603,9 @@ private slots:
         );
     }
 
-    // After a mid-batch `Level -> String` demote, the "Filters:"
-    // section must list the rewritten raw bytes (`info`) rather
-    // than the canonical name (`Info`) the user originally
-    // submitted. Pins the resync inside the demote handler.
-    void TestHeaderFilterTooltipReflectsRawValuesAfterLevelDemote()
+    // After a `Level -> String` demote the filter still stands for the
+    // level, so the "Filters:" section must keep the name the user chose.
+    void TestHeaderFilterTooltipKeepsLevelNameAfterDemote()
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
@@ -3183,8 +3664,6 @@ private slots:
         );
 
         // Batch 2 overflows the cap and demotes `level` to String.
-        // The `Demoted` handler rewrites `["Info"] -> ["info"]`
-        // and resyncs the tooltip cache.
         {
             loglib::RowBatch batch;
             batch.firstLineNumber = 4;
@@ -3202,14 +3681,7 @@ private slots:
             tooltipAfter.contains(QStringLiteral("Filters:")), "tooltip post-demote must keep its Filters section"
         );
         QVERIFY2(
-            tooltipAfter.contains(QStringLiteral("info")), "tooltip post-demote must list the rewritten raw value"
-        );
-        // The canonical-name bullet `&bull; Info` must be gone.
-        // We can't just `!contains("Info")` because raw `info`
-        // is a substring of `Info`, so we look for the bullet.
-        QVERIFY2(
-            !tooltipAfter.contains(QStringLiteral("&bull; Info")),
-            "tooltip post-demote must not still list the pre-demote canonical name"
+            tooltipAfter.contains(QStringLiteral("&bull; Info")), "tooltip post-demote must keep the chosen level name"
         );
 
         model->EndStreaming(false);

@@ -620,6 +620,22 @@ TEST_CASE("EnumRowPredicate reused for Type::Level columns matches expanded dict
     }
 }
 
+TEST_CASE("EnumRowPredicate accepts a new spelling of a selected level without a rebuild", "[row_filter]")
+{
+    const std::vector<LogValue> rowValues = {std::string("info"), std::string("error"), std::string("ERROR")};
+    const LogTable table = SingleColumnTable("level", ColumnType::Level, rowValues);
+
+    // This dictionary ends before ERROR, as if the predicate had been built before that row arrived.
+    EnumDictionary earlier;
+    (void)earlier.Insert("info");
+    (void)earlier.Insert("error");
+    const EnumRowPredicate predicate(0, {}, &earlier, LevelSelection{.levels = {LogLevel::Error}, .levelMapping = {}});
+    CHECK(predicate.IsFastPathArmed());
+    CHECK_FALSE(predicate.MatchesRow(table, 0));
+    CHECK(predicate.MatchesRow(table, 1));
+    CHECK(predicate.MatchesRow(table, 2));
+}
+
 /** The meaning of compiled expressions: the evaluation of one row and the parallel walk over all rows. */
 
 namespace

@@ -58,4 +58,9 @@ bool IsLevelKeyName(std::string_view key) noexcept
     return std::ranges::any_of(LEVEL_KEYS, [key](std::string_view value) { return EqualsIgnoreCaseAscii(key, value); });
 }
 
+bool MayHoldLevels(const Column &column) noexcept
+{
+    return column.type == ColumnType::Level || (column.autoDetect && std::ranges::any_of(column.keys, IsLevelKeyName));
+}
+
 } // namespace loglib
