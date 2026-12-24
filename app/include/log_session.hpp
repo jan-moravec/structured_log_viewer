@@ -124,8 +124,8 @@ public:
     /**
      * @brief Returns whether nothing is open in this session.
      *
-     * A log without a single valid row still counts as open, because it has a source and parse errors. A tab restored
-     * without its stream does not, even though it keeps its name.
+     * A log without a single valid row still counts as open. A tab restored without its stream does not, and neither
+     * does a source that a loaded configuration names but that was not opened, even though both give the tab a name.
      */
     [[nodiscard]] bool IsBlank() const;
 

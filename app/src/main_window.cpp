@@ -2295,10 +2295,7 @@ void MainWindow::CloseTabAtIndex(int index)
     // The window always keeps one tab, so the final one is reset. NewSession asks about unsaved changes.
     if (mTabWidget->count() <= 1)
     {
-        if (!OnlyTabIsBlank())
-        {
-            NewSession();
-        }
+        NewSession();
         return;
     }
 
@@ -2660,6 +2657,7 @@ void MainWindow::StartTabRename(int index)
     editor->installEventFilter(this);
     mTabRenameEditor = editor;
     mTabRenameIndex = index;
+    mTabRenameSeed = seed;
     connect(editor, &QLineEdit::editingFinished, this, [this]() { FinishTabRename(true); });
     editor->show();
     editor->setFocus(Qt::OtherFocusReason);
@@ -2680,7 +2678,8 @@ void MainWindow::FinishTabRename(bool commit)
     const QString text = editor->text();
     editor->hide();
     editor->deleteLater();
-    if (commit)
+    // Losing focus also commits, so an untouched name must not turn "Untitled" into a custom title.
+    if (commit && text != mTabRenameSeed)
     {
         ApplyCustomTabLabel(index, text);
     }
@@ -3807,7 +3806,8 @@ void MainWindow::NewSession()
         mParseErrorsDock->ResetSessionState();
     }
 
-    mSession->MutableCurrentSource().reset();
+    // A source that was never opened has no mode or counters, so only its own reset refreshes the tab.
+    mSession->ResetCurrentSource();
     mSession->SetFallbackTabLabel({});
     mSession->SetCustomTabLabel({});
     mSession->ResetMode();

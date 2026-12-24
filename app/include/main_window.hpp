@@ -496,8 +496,8 @@ public:
      * @brief Closes a tab through the production close path.
      * @param index The tab index; invalid indices are ignored.
      *
-     * Closing the final tab closes the window. Cancellation in the close-decision
-     * prompt leaves the tab unchanged.
+     * Closing the final tab resets it to a blank one. Cancellation in the
+     * close-decision prompt leaves the tab unchanged.
      */
     void CloseTabForTest(int index);
 
@@ -3061,6 +3061,10 @@ private:
      * @brief Tab index owned by `mTabRenameEditor`, or `-1` when idle.
      */
     int mTabRenameIndex = -1;
+    /**
+     * @brief Text the rename editor started with. Leaving it unchanged keeps automatic naming.
+     */
+    QString mTabRenameSeed;
 
     /**
      * @brief One record per tab in `mTabWidget`, in tab-index order.
