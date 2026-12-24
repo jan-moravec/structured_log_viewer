@@ -113,9 +113,9 @@ void LogSessionView::Initialise(ThemeControl *theme)
     }
     if (mSession != nullptr)
     {
-        mTableView->SetStartCardCondition([session = mSession]() { return session != nullptr && session->IsBlank(); });
+        mTableView->SetStartCardCondition([session = mSession] { return session != nullptr && session->IsBlank(); });
         // Opening a log without valid rows changes no rows, so nothing else would repaint the table.
-        connect(mSession, &LogSession::presentationChanged, mTableView, [table = mTableView]() {
+        connect(mSession, &LogSession::presentationChanged, mTableView, [table = mTableView] {
             if (table->model() == nullptr || table->model()->rowCount() == 0)
             {
                 table->viewport()->update();
