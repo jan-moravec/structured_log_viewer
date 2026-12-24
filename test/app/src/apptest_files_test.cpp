@@ -561,7 +561,7 @@ private slots:
         QCOMPARE(QString::fromStdString(locators[2].path), logapp::CanonicalDisplayPath(primaryPath));
     }
 
-    // A dropped file of an unknown format gives one clear error instead of one JSON error per line.
+    /** A dropped file of an unknown format gives one clear error instead of one JSON error per line. */
     void TestDropOfUnrecognizedFormatReportsOneError()
     {
         const QTemporaryDir dir;
@@ -593,7 +593,7 @@ private slots:
         QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
     }
 
-    // Content that detection does not match but the JSON parser can read still opens.
+    /** Content that detection does not match but the JSON parser can read still opens. */
     void TestDropKeepsJsonThatDetectionDoesNotMatch()
     {
         const QTemporaryDir dir;
@@ -612,7 +612,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 1, 10000);
     }
 
-    // A blank file opens as an empty session, also with a byte order mark, and is not reported as an unknown format.
+    /** A blank file, also one with a byte order mark, opens as an empty session without an unknown format error. */
     void TestDropOfBlankFileIsNotAnUnknownFormat()
     {
         const QTemporaryDir dir;

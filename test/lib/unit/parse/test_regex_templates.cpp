@@ -202,6 +202,45 @@ TEST_CASE("Zap messages may start with a bracketed word", "[regex_templates]")
     CHECK(result.data.Lines().size() == lines.size());
 }
 
+TEST_CASE("A line in the Java style keeps its own row in a file read as Zap", "[regex_templates]")
+{
+    // Such a line does not count when Zap is detected. It must still start a record, because the Zap template joins
+    // every line that is not a header to the row before it.
+    const std::vector<std::string> samples{
+        // The gRPC library logs through Zap with a component and a dotted prefix.
+        "2024-04-28T04:02:03.123Z INFO main.go:42 server started\n"
+        "2024-04-28T04:02:04.123Z INFO [core] Channel created\n"
+        "2024-04-28T04:02:05.123Z ERROR [balancer] base.baseBalancer: got new state\n",
+        // A Java log whose first lines name no thread looks the same as Zap.
+        "2024-04-28T04:02:03.123Z INFO Starting up\n"
+        "2024-04-28T04:02:04.123Z INFO Reading configuration\n"
+        "2024-04-28T04:02:05.123Z ERROR [main] com.example.Worker - Task failed\n",
+    };
+    const std::vector<std::string> lastMessages{
+        "[balancer] base.baseBalancer: got new state",
+        "[main] com.example.Worker - Task failed",
+    };
+
+    for (std::size_t i = 0; i < samples.size(); ++i)
+    {
+        INFO("sample: " << samples[i]);
+        const auto detected = DetectTemplateIn(samples[i]);
+        REQUIRE(detected.has_value());
+        CHECK(detected->name == "Uber Zap (console)");
+
+        const FormatSpec format = RegexSpec(detected->regex, detected->continuation);
+        const ParseResult result = ParseSource(format, MemorySource(samples[i], "zap_java_style.log"));
+        CHECK(result.errors.empty());
+        REQUIRE(result.data.Lines().size() == 3);
+        const auto level = ValueByName(result.data.Lines()[2], result.data.Keys(), "level");
+        const auto message = ValueByName(result.data.Lines()[2], result.data.Keys(), "message");
+        REQUIRE(std::holds_alternative<std::string_view>(level));
+        CHECK(std::get<std::string_view>(level) == "ERROR");
+        REQUIRE(std::holds_alternative<std::string_view>(message));
+        CHECK(std::get<std::string_view>(message) == lastMessages[i]);
+    }
+}
+
 TEST_CASE("A spdlog line with a logger name is detected as spdlog", "[regex_templates]")
 {
     const auto detected = DetectTemplateIn(
