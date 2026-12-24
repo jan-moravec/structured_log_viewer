@@ -1,5 +1,12 @@
 include(FetchContent)
 
+# Keeps the plain variables set in this file when a dependency has a `set(<name> ... CACHE ...)` of the same name. For a
+# dependency that asks for a CMake older than 3.21, that call otherwise deletes our variable when it creates the cache
+# entry, so the first configure of a build tree uses the default of the dependency and only the next one our value.
+# `PCRE2_SUPPORT_JIT` and, in date, `CMAKE_CXX_STANDARD` depend on this. `CMAKE_POLICY_VERSION_MINIMUM` below has the
+# same effect, but only CMake 4.0 and later read it. Unset at the end of this file.
+set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+
 # Option to use system libraries
 option(USE_SYSTEM_DATE "Use system HowardHinnant date library" OFF)
 option(USE_SYSTEM_FMT "Use system fmtlib fmt library" OFF)
@@ -371,11 +378,17 @@ else()
     # whether the system package exposes it under that name or as
     # a non-namespaced `pcre2-8` / `PCRE2::8BIT`.
     if(NOT TARGET PCRE2::pcre2-8)
-        if(TARGET PCRE2::8BIT)
-            add_library(PCRE2::pcre2-8 ALIAS PCRE2::8BIT)
-        elseif(TARGET pcre2-8)
-            add_library(PCRE2::pcre2-8 ALIAS pcre2-8)
-        endif()
+        foreach(_pcre2_target PCRE2::8BIT pcre2-8)
+            if(TARGET ${_pcre2_target})
+                # Since 10.47 the package of PCRE2 defines `PCRE2::8BIT` as an alias, and CMake cannot alias an alias.
+                get_target_property(_pcre2_aliased_target ${_pcre2_target} ALIASED_TARGET)
+                if(_pcre2_aliased_target)
+                    set(_pcre2_target ${_pcre2_aliased_target})
+                endif()
+                add_library(PCRE2::pcre2-8 ALIAS ${_pcre2_target})
+                break()
+            endif()
+        endforeach()
     endif()
 endif()
 
@@ -695,3 +708,5 @@ if(LOGLIB_NETWORK_TLS)
 else()
     message(STATUS "TLS support disabled (LOGLIB_NETWORK_TLS=OFF) -- TcpServerProducer will be plaintext-only")
 endif()
+
+unset(CMAKE_POLICY_DEFAULT_CMP0126)

@@ -7,6 +7,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <cstdint>
 #include <string>
 
 using namespace loglib;
@@ -55,6 +56,26 @@ TEST_CASE("CompileRegexPattern gives a ready pattern with its groups in pattern 
     REQUIRE(compiled->Schema().groupNames.size() == 2);
     CHECK(compiled->Schema().groupNames[0] == "level");
     CHECK(compiled->Schema().groupNames[1] == "message");
+}
+
+/**
+ * Without the JIT everything still works, only slower, so no other test notices when a build loses it.
+ */
+TEST_CASE("PCRE2 has the JIT and a compiled pattern uses it", "[regex_setup]")
+{
+    uint32_t hasJit = 0;
+    REQUIRE(pcre2_config(PCRE2_CONFIG_JIT, &hasJit) == 0);
+#ifdef LOGLIB_TEST_SYSTEM_PCRE2
+    if (hasJit == 0)
+    {
+        SKIP("the system PCRE2 is built without the JIT");
+    }
+#endif
+    CHECK(hasJit == 1);
+
+    const auto compiled = CompileRegexPattern(GOOD_PATTERN);
+    REQUIRE(compiled.has_value());
+    CHECK(compiled->JitCompiled());
 }
 
 TEST_CASE("CompileHeaderAnchor accepts an empty anchor and gives no pattern", "[regex_setup]")
