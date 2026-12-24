@@ -17,9 +17,8 @@
 #include <span>
 #include <vector>
 
+class LogFilterModel;
 class LogModel;
-class QAbstractItemModel;
-class QAbstractProxyModel;
 class QTimer;
 
 /// Data source for the overview rail. Owns a densely-bucketed
@@ -62,13 +61,15 @@ public:
         // NOLINTEND(misc-non-private-member-variables-in-classes)
     };
 
-    /// @p proxyModel is the outermost proxy (`LogFilterModel` in
-    /// production); may be null in constructor-time test fixtures.
-    /// @p sourceModel is the underlying `LogModel`; borrowed and
-    /// must outlive this object. @p anchors is optional; pass
-    /// nullptr to disable anchor tick tracking.
+    /**
+     * @brief Creates a rail over the rows that proxyModel shows.
+     *
+     * The rail borrows all three objects. Each may be null, which gives a rail without rows or without anchor ticks.
+     *
+     * @param sourceModel The LogModel that proxyModel is bound to.
+     */
     OverviewRailModel(
-        QAbstractItemModel *proxyModel, LogModel *sourceModel, AnchorManager *anchors, QObject *parent = nullptr
+        LogFilterModel *proxyModel, LogModel *sourceModel, AnchorManager *anchors, QObject *parent = nullptr
     );
 
     /// Set the number of rail pixel rows. Triggers a synchronous
@@ -204,6 +205,9 @@ private:
     /// so `SetBucketCount` can run it synchronously.
     void RebuildInternal();
 
+    /** @brief Sets the anchor bits of every bucket from the LogTable rows in display order. */
+    void MarkAnchors(std::span<const std::size_t> logRows);
+
     /// Zero + refill `matchCount` on every bucket from
     /// `mMatchProxyRows`. `O(nBuckets + nMatchRows)`, cheap enough
     /// to run on every find keystroke without coalescing.
@@ -230,22 +234,6 @@ private:
     /// range / empty bucket vector.
     [[nodiscard]] int BucketForProxyRow(int proxyRow) const noexcept;
 
-    /// Walk the proxy chain down to a source `LogModel` row.
-    /// Returns `-1` when the chain doesn't terminate at
-    /// `mSourceModel`. Uses the cached `mProxyChain` so the hot
-    /// path skips a `qobject_cast` per row.
-    [[nodiscard]] int ProxyToSourceRow(int proxyRow) const noexcept;
-
-    /// (Re)populate `mProxyChain` / `mProxyChainTerminatesAtSource`.
-    /// Called from the constructor and on `modelReset` so the
-    /// rebuild hot path can skip repeated `qobject_cast`s.
-    void RebuildProxyChainCache();
-
-    /// Level lookup for source row @p sourceRow. Returns
-    /// `LogLevel::Unknown` when no level column is configured
-    /// or the slot is unmapped.
-    [[nodiscard]] loglib::LogLevel LevelForSourceRow(int sourceRow) const noexcept;
-
     /// Linear scan for the first `Type::Level` column in the
     /// current configuration; `-1` when none.
     [[nodiscard]] int ComputeLevelColumnIndex() const noexcept;
@@ -254,26 +242,9 @@ private:
     /// changed. Called after every full rebuild.
     void EmitAnchorChangeIfDifferent(std::size_t previousBitsSet);
 
-    QPointer<QAbstractItemModel> mProxyModel;
+    QPointer<LogFilterModel> mProxyModel;
     QPointer<LogModel> mSourceModel;
     QPointer<AnchorManager> mAnchors;
-
-    /// Cached proxy layers between `mProxyModel` and `mSourceModel`,
-    /// populated once from `RebuildProxyChainCache`. Empty when the
-    /// outermost proxy IS the source model. `QPointer` so an inner
-    /// proxy destroyed without a `modelReset` zeroes the slot;
-    /// `ProxyToSourceRow` short-circuits to `-1` rather than crash.
-    std::vector<QPointer<QAbstractProxyModel>> mProxyChain;
-
-    /// True iff `mProxyChain` terminates at `mSourceModel`.
-    /// `ProxyToSourceRow` short-circuits to `-1` when false.
-    bool mProxyChainTerminatesAtSource = false;
-
-    /// One-shot flag preventing per-row `qWarning` spam when the
-    /// chain drifts off the cached source model. Reset on every
-    /// `RebuildProxyChainCache`. `mutable` because
-    /// `ProxyToSourceRow` is `const`.
-    mutable bool mProxyChainDriftWarned = false;
 
     std::vector<Bucket> mBuckets;
     std::vector<int> mMatchProxyRows;

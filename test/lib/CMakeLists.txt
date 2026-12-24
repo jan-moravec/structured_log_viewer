@@ -98,6 +98,7 @@ set(LOGLIB_UNIT_PARSE_TESTS
 
 set(LOGLIB_UNIT_QUERY_TESTS
     "unit/query/test_filter_compile.cpp"
+    "unit/query/test_level_counts.cpp"
     "unit/query/test_log_string_matcher.cpp"
     "unit/query/test_query_format.cpp"
     "unit/query/test_query_lexer.cpp"
@@ -200,6 +201,7 @@ add_executable(
     "bench/benchmark_decompression.cpp"
     "bench/benchmark_export.cpp"
     "bench/benchmark_filter.cpp"
+    "bench/benchmark_gigabyte.cpp"
     "bench/benchmark_json.cpp"
     "bench/benchmark_latency.cpp"
     "bench/benchmark_live_sources.cpp"
@@ -224,6 +226,11 @@ target_link_libraries(
     PRIVATE loglib_test_support test_compression benchmark::benchmark project_warnings LibLZMA::LibLZMA zstd::libzstd
 )
 
+# The peak memory of the process comes from the process status API.
+if(WIN32)
+    target_link_libraries(loglib_benchmarks PRIVATE psapi)
+endif()
+
 # On Windows the TBB runtime DLL must sit next to each executable for both
 # `catch_discover_tests` (which runs `<exe> --list-test-names-only` at build
 # time) and `ctest` itself to find it.
@@ -243,12 +250,15 @@ endif()
 # are labels too. Select with `ctest -L <tag>`, exclude with `-LE <tag>`.
 catch_discover_tests(tests ADD_TAGS_AS_LABELS)
 
-# The library benchmarks are two CTest tests. loglib_benchmarks runs the full benchmarks: with no filter, the benchmark
-# main leaves out the smoke tier with a negative filter. The smoke tier is the same benchmarks at a smaller size,
-# registered a second time with names that end in " (smoke)", for checking that they work and for rough figures.
+# The library benchmarks are three CTest tests. loglib_benchmarks runs the full benchmarks: with no filter, the
+# benchmark main leaves out the other two tiers. The smoke tier is the same benchmarks at a smaller size, registered a
+# second time with names that end in " (smoke)", for checking that they work and for rough figures. The gigabyte tier,
+# with names that end in " (1 GB)", loads a file of that size and works with it. It has a label of its own because it
+# takes about a minute and several gigabytes of memory and disk space.
 # Google Benchmark writes the figures as JSON to the build tree, one file for each test; the console output still goes
 # to the CTest log. Set BENCHMARK_FILTER (a regex) in the environment to run only some of the benchmarks by hand. It
-# replaces the filter that leaves out the smoke tier, so it selects smoke benchmarks too when their names match.
+# replaces the filter that leaves out the smoke tier, so it selects smoke benchmarks too when their names match. It
+# selects the gigabyte tier only when it contains "1 GB".
 # SKIP_RETURN_CODE 4 is the exit code of a Debug build, which refuses to run benchmarks.
 set(LOGLIB_BENCHMARK_RESULTS_DIR "${CMAKE_BINARY_DIR}/benchmark-results")
 file(MAKE_DIRECTORY "${LOGLIB_BENCHMARK_RESULTS_DIR}")
@@ -267,6 +277,14 @@ add_test(
         "--benchmark_out=${LOGLIB_BENCHMARK_RESULTS_DIR}/loglib_benchmarks_smoke.json" --benchmark_out_format=json
 )
 set_tests_properties(loglib_benchmarks_smoke PROPERTIES LABELS "benchmark-smoke" SKIP_RETURN_CODE 4)
+
+add_test(
+    NAME loglib_benchmarks_1gb
+    COMMAND
+        loglib_benchmarks "--benchmark_filter=.*[(]1 GB[)]"
+        "--benchmark_out=${LOGLIB_BENCHMARK_RESULTS_DIR}/loglib_benchmarks_1gb.json" --benchmark_out_format=json
+)
+set_tests_properties(loglib_benchmarks_1gb PROPERTIES LABELS "benchmark-1gb" SKIP_RETURN_CODE 4)
 
 # Installs the loglib component and compiles a consumer that includes every installed header. Skipped for sanitizer
 # and coverage builds, because the consumer is built without their flags.

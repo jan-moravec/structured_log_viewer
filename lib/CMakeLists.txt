@@ -86,6 +86,7 @@ add_library(
     src/table/timestamp_backfill.cpp
     # query
     src/query/filter_compile.cpp
+    src/query/level_counts.cpp
     src/query/log_string_matcher.cpp
     src/query/query_format.cpp
     src/query/query_lexer.cpp
@@ -171,6 +172,7 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/table/log_table.hpp
     # query
     include/loglib/query/filter_compile.hpp
+    include/loglib/query/level_counts.hpp
     include/loglib/query/query_format.hpp
     include/loglib/query/query_parser.hpp
     include/loglib/query/row_filter.hpp

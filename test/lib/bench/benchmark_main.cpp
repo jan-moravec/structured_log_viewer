@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <exception>
 #include <iostream>
+#include <string>
 
 namespace
 {
@@ -34,10 +35,14 @@ int main(int argc, char **argv)
 
     // Without a filter the full tier runs. The smoke tier is selected by its own filter, and a filter given on the
     // command line or in BENCHMARK_FILTER replaces this default.
-    if (benchmark::GetBenchmarkFilter().empty())
+    const std::string filter = benchmark::GetBenchmarkFilter();
+    if (filter.empty())
     {
         benchmark::SetBenchmarkFilter("-.*[(]smoke[)]");
     }
+    // The gigabyte tier takes gigabytes of memory and disk space, so a filter such as "JSON" must not select it by
+    // chance. It exists only for a filter that names it.
+    const bool wantsGigabyteTier = filter.contains("1 GB");
 
     try
     {
@@ -46,6 +51,10 @@ int main(int argc, char **argv)
         bench::RegisterDecompressionBenchmarks();
         bench::RegisterExportBenchmarks();
         bench::RegisterFilterBenchmarks();
+        if (wantsGigabyteTier)
+        {
+            bench::RegisterGigabyteBenchmarks();
+        }
         bench::RegisterJsonBenchmarks();
         bench::RegisterLatencyBenchmarks();
         bench::RegisterLiveSourceBenchmarks();

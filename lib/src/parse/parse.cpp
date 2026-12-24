@@ -233,7 +233,7 @@ void ParseFile(FileLineSource &source, const FormatSpec &format, ParseSink &sink
         {field::FORMAT,
          format.format,
          field::THREADS,
-         internal::ResolvePipelineSettings(options).effectiveThreads,
+         internal::ResolvePipelineSettings(options, source.StableBytes().size()).effectiveThreads,
          field::BYTES,
          source.StableBytes().size()},
         "file parse started"

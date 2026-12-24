@@ -10,6 +10,7 @@
 
 #include "anchor_manager.hpp"
 #include "anchors_dock.hpp"
+#include "apptest_support.hpp"
 #include "find_dock.hpp"
 #include "histogram_dock.hpp"
 #include "histogram_model.hpp"
@@ -144,7 +145,7 @@ void WarnLine(const QString &line)
 
 } // namespace
 
-// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+// NOLINTNEXTLINE(misc-use-internal-linkage): a QtTest fixture with Q_OBJECT.
 class SessionTabsBench : public QObject
 {
     Q_OBJECT
@@ -152,6 +153,7 @@ class SessionTabsBench : public QObject
 private slots:
     static void initTestCase()
     {
+        apptest_support::UseTestProfile();
         QVERIFY2(MainWindow::InitializeTimezoneDatabase(), "tzdata must be available next to the test binary");
     }
 

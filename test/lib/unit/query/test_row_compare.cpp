@@ -908,6 +908,64 @@ TEST_CASE("SortPermutationByColumn gives the order of a stable comparison sort f
     }
 }
 
+TEST_CASE("SortPermutationByColumn orders texts that share long starts", "[row_compare]")
+{
+    // The sort looks at eight bytes at a time and starts over on the rows that are still equal. The texts here differ
+    // early, late, only in their length, only in zero bytes, or not at all, and some are equal for longer than the sort
+    // goes on that way. There are enough rows for the parallel paths.
+    constexpr size_t ROWS = 12'000;
+    const std::string longStart(300, 'p');
+    // NOLINTNEXTLINE(cert-msc32-c, cert-msc51-cpp, bugprone-random-generator-seed)
+    std::mt19937 rng{0x7E47U};
+    std::vector<LogValue> cells;
+    cells.reserve(ROWS);
+    for (size_t i = 0; i < ROWS; ++i)
+    {
+        const std::string number = std::to_string(rng() % 400);
+        switch (rng() % 8)
+        {
+        case 0:
+            cells.emplace_back("/api/v1/orders/" + number);
+            break;
+        case 1:
+            cells.emplace_back("/api/v1/orders/" + number + "/items/" + std::to_string(rng() % 50));
+            break;
+        case 2:
+            cells.emplace_back(longStart + number);
+            break;
+        case 3:
+            cells.emplace_back(longStart);
+            break;
+        case 4:
+            cells.emplace_back(std::string("/api/v1/") + std::string(rng() % 20, '\0'));
+            break;
+        case 5:
+            cells.emplace_back(std::string("/api/v1/") + std::string(rng() % 12, '\0') + "\xC3\xA9" + number);
+            break;
+        case 6:
+            cells.emplace_back(std::string("/api/v1/orders/").substr(0, rng() % 15));
+            break;
+        default:
+            cells.emplace_back(std::monostate{});
+            break;
+        }
+    }
+    const LogTable table = SingleColumnTable("v", ColumnType::String, cells);
+    REQUIRE(table.RowCount() == ROWS);
+    std::vector<size_t> rows(ROWS);
+    std::iota(rows.begin(), rows.end(), size_t{0});
+    std::ranges::shuffle(rows, rng);
+
+    for (const bool ascending : {true, false})
+    {
+        CAPTURE(ascending);
+        CHECK(
+            SortPermutationByColumn(table, std::span<const size_t>{rows}, 0, ascending) ==
+            ReferencePermutation(table, rows, 0, ColumnType::String, ascending)
+        );
+    }
+}
+
 TEST_CASE("SortPermutationByColumn handles keys that are already in order or exactly reversed", "[row_compare]")
 {
     constexpr size_t ROWS = 2'000;

@@ -316,6 +316,45 @@ private slots:
         model.EndStreaming(false);
     }
 
+    // A later batch can list more converted time keys than the first one, when a time field starts later in the file.
+    // The merged batch must list them too. Otherwise the table converts the column again, over all rows, which shows
+    // here because the text of the row is one that the parser is said to have left as it is.
+    static void TestMergedBatchesListTheTimeKeysOfLaterBatches()
+    {
+        LogModel model;
+        model.SetTimeZone(TestTimeZone());
+        loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(model);
+        QtStreamingLogSink *sink = model.Sink();
+        QVERIFY(sink != nullptr);
+        const loglib::KeyId valueKey = sink->Keys().GetOrInsert("value");
+        const loglib::KeyId timeKey = sink->Keys().GetOrInsert("timestamp");
+
+        sink->Pause();
+        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 1, true));
+
+        loglib::RowBatch withTime;
+        withTime.firstLineNumber = 2;
+        withTime.newKeys.emplace_back("timestamp");
+        withTime.convertedTimeKeys = {timeKey};
+        const size_t lineId = streamSource.AppendLine("synthetic line 2", std::string{});
+        std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
+        values.emplace_back(timeKey, loglib::LogValue(std::string("2026-01-01T10:00:00Z")));
+        withTime.lines.emplace_back(std::move(values), streamSource, lineId);
+        sink->OnBatch(std::move(withTime));
+        sink->Resume();
+        QCoreApplication::processEvents();
+
+        QCOMPARE(model.rowCount(), 2);
+        const auto &columns = model.Table().Layout().Columns();
+        const auto column = std::ranges::find(columns, std::string("timestamp"), &loglib::Column::header);
+        QVERIFY(column != columns.end());
+        QVERIFY(column->type == loglib::ColumnType::Time);
+        const auto columnIndex = static_cast<size_t>(std::distance(columns.begin(), column));
+        QVERIFY(!std::holds_alternative<loglib::TimeStamp>(model.Table().ValueAt(1, columnIndex)));
+
+        model.EndStreaming(false);
+    }
+
     // Regression: pausing a *static-streaming* session (the **Stream** menu
     // is reachable from both paths because `TogglePauseStream` only gates
     // on `IsStreamingActive()`) must not silently drop the buffered rows

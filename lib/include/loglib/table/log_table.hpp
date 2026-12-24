@@ -429,6 +429,9 @@ public:
     /** @brief Checks whether the data of a column fits its configured type. See ComputeColumnTypeHealth. */
     [[nodiscard]] ColumnTypeHealth ComputeColumnTypeHealth(size_t columnIndex) const;
 
+    /** @brief Checks every column, in the order of the layout. It walks the rows only once. */
+    [[nodiscard]] std::vector<ColumnTypeHealth> ComputeAllColumnTypeHealth() const;
+
     /** @brief Replaces the time settings. Rows that were already converted keep their values. */
     void SetTimeSettings(TableTimeSettings settings);
 

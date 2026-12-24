@@ -60,6 +60,13 @@ namespace apptest_support
 /// they build, as the application does.
 [[nodiscard]] const loglib::TimeZoneContext &TestTimeZone();
 
+/**
+ * @brief Keeps the settings and files of this executable apart from those of the user and of other test executables.
+ *
+ * Also clears what an earlier run saved. Call it before the first window or theme is created.
+ */
+void UseTestProfile();
+
 /// Saves the columns of @p model as a configuration file.
 void SaveLayoutForTest(const LogModel &model, const std::string &path);
 
@@ -295,8 +302,8 @@ StreamingRun RunStreaming(const QString &fixturePath, ThemeControl *theme = null
 // match the JSON counterparts line-for-line).
 StreamingRun RunStreamingLogfmt(const QString &fixturePath, ThemeControl *theme = nullptr);
 
-// Loads a file into a LogModel the way the GUI does for a static file, on the calling thread with the default
-// number of parser threads. Returns the model, which owns the table.
+// Loads a file into a LogModel the way the GUI does for a static file, on a worker thread and with the default number
+// of parser threads, and waits for it to finish. Returns the model, which owns the table.
 std::unique_ptr<LogModel> RunStaticLoadInModel(const QString &fixturePath, const loglib::FormatSpec &format);
 
 // A fixture larger than one parse batch, so the comparison also covers keys and columns that arrive in later batches.

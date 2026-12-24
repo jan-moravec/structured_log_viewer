@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -394,6 +395,26 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
         }
     };
 
+    // The columns that are enumerations already are encoded together. What is left for the loop below is to add their
+    // new values and to look at the result, column by column. A column that shares a key with an earlier one is encoded
+    // in the loop, because a shared cell belongs to the column that comes first.
+    std::vector<ColumnPass> passes;
+    std::unordered_set<KeyId> earlierKeys;
+    for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
+    {
+        resolveKeys(columnIndex);
+        const ColumnType type = columns[columnIndex].type;
+        const bool isEncoded = type == ColumnType::Enumeration || type == ColumnType::Level;
+        const auto isShared = [&earlierKeys](KeyId id) { return earlierKeys.contains(id); };
+        if (isEncoded && !resolvedKeys.empty() && std::ranges::none_of(resolvedKeys, isShared))
+        {
+            passes.emplace_back().keys = resolvedKeys;
+        }
+        earlierKeys.insert(resolvedKeys.begin(), resolvedKeys.end());
+    }
+    EncodeKnownValues(data, passes, firstNewRow, totalRows);
+    auto nextPass = passes.begin();
+
     for (size_t columnIndex = 0; columnIndex < columns.size(); ++columnIndex)
     {
         const auto &column = columns[columnIndex];
@@ -408,12 +429,21 @@ ColumnTypeInference::Changes ColumnTypeInference::ObserveNewRows(
             {
                 continue;
             }
+            ColumnPass ownPass;
+            const bool wasEncodedTogether = nextPass != passes.end() && nextPass->keys == resolvedKeys;
+            if (!wasEncodedTogether)
+            {
+                ownPass.keys = resolvedKeys;
+                EncodeKnownValues(data, std::span(&ownPass, 1), firstNewRow, totalRows);
+            }
+            ColumnPass &pass = wasEncodedTogether ? *nextPass++ : ownPass;
             EnumColumnHealth &health = mColumnHealth[resolvedKeys.front()];
 
             const EnumDictionary *dictBefore = data.EnumDictionaries().Find(resolvedKeys.front());
             const size_t oldDictSize = (dictBefore != nullptr) ? dictBefore->Size() : 0;
 
-            const bool encodeOk = EncodeColumnRange(data, resolvedKeys, firstNewRow, totalRows, health);
+            const bool encodeOk = EncodeNewValues(data, pass);
+            health.Add(pass.counts);
             if (!encodeOk)
             {
                 if (column.autoDetect)

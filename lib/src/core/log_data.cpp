@@ -6,11 +6,42 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <limits>
+#include <span>
 #include <utility>
 #include <vector>
 
 namespace loglib
 {
+
+namespace
+{
+
+/**
+ * The capacity to give the rows when a batch of a file does not fit, so that they rarely move again while the file
+ * loads.
+ *
+ * It assumes that the rest of the file has as many rows per byte as the batch. One batch can be a bad sample, so the
+ * capacity grows at most by MAX_GROWTH, and always enough for the cost of moving rows to stay linear.
+ */
+size_t RowCapacityFor(size_t capacity, size_t rowsNeeded, size_t batchRows, uint64_t batchBytes, uint64_t bytesLeft)
+{
+    constexpr double SPARE_ROOM = 1.05;
+    constexpr size_t MIN_GROWTH = 2;
+    constexpr size_t MAX_GROWTH = 8;
+    const double rowsLeft = batchBytes == 0 ? 0.0
+                                            : static_cast<double>(batchRows) * static_cast<double>(bytesLeft) /
+                                                  static_cast<double>(batchBytes);
+    const double expected = (static_cast<double>(rowsNeeded) + rowsLeft) * SPARE_ROOM;
+    const size_t most = MAX_GROWTH * rowsNeeded;
+    const size_t estimate = expected < static_cast<double>(most) ? static_cast<size_t>(expected) : most;
+    return std::max({estimate, rowsNeeded, MIN_GROWTH * capacity});
+}
+
+} // namespace
 
 LogData::LogData()
     : mEnumDictionaries(std::make_unique<EnumDictionaryRegistry>())
@@ -84,15 +115,17 @@ void LogData::AppendBatch(
     std::span<const MultiLineRecordSpan> multiLineSpans
 )
 {
-    // There is no reserve per batch, because geometric growth of push_back is enough. Some standard libraries treat
-    // reserve(size + n) as an exact request, which is quadratic.
-    if (!lines.empty())
+    const size_t rowsNeeded = mLines.size() + lines.size();
+    if (rowsNeeded > mLines.capacity() && mFileBeingFilled != nullptr && !lineOffsets.empty())
     {
-        for (auto &line : lines)
-        {
-            mLines.push_back(std::move(line));
-        }
+        const uint64_t batchBegin = mFileBeingFilled->EndOfLastLine();
+        const uint64_t batchEnd = std::max(batchBegin, lineOffsets.back());
+        const uint64_t fileEnd = std::max<uint64_t>(batchEnd, mFileBeingFilled->StableBytes().size());
+        mLines.reserve(
+            RowCapacityFor(mLines.capacity(), rowsNeeded, lines.size(), batchEnd - batchBegin, fileEnd - batchEnd)
+        );
     }
+    mLines.insert(mLines.end(), std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
 
     if (!lineOffsets.empty() || !multiLineSpans.empty())
     {

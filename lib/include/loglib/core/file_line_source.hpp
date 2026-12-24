@@ -120,6 +120,9 @@ public:
     /** @brief The number of physical lines whose offsets are stored. */
     [[nodiscard]] size_t LineCount() const;
 
+    /** @brief The position in the file right after the last line whose offset is stored, or 0 before the first one. */
+    [[nodiscard]] uint64_t EndOfLastLine() const noexcept;
+
     /** @brief Reserves room for count line offsets, to avoid regrowing while a parse appends them. */
     void ReserveLineOffsets(size_t count);
 

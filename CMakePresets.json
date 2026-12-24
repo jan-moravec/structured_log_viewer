@@ -180,6 +180,15 @@
             "filter":      { "include": { "label": "^benchmark-smoke$" } }
         },
         {
+            "name": "release-benchmark-1gb",
+            "displayName": "Release benchmarks on a 1 GB log",
+            "description": "Runs CTest label `benchmark-1gb`: loading a 1 GB log in the library and in the main window, and sorting, filtering and exporting it. Needs about 3 GB of memory and 4 GB of temporary disk space. See CONTRIBUTING.md `## Benchmarking`.",
+            "configurePreset": "release",
+            "inherits": "_test_base",
+            "output":      { "outputOnFailure": true, "verbosity": "verbose" },
+            "filter":      { "include": { "label": "^benchmark-1gb$" } }
+        },
+        {
             "name": "relwithdebinfo-benchmark",
             "displayName": "RelWithDebInfo benchmarks only (verbose)",
             "description": "Same as `release-benchmark` but against the `relwithdebinfo` build (release optimisations + debug info, useful when attaching a profiler to the benchmark fixtures).",

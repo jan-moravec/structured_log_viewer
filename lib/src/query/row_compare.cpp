@@ -10,6 +10,7 @@
 #include <oneapi/tbb/enumerable_thread_specific.h>
 #include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/parallel_sort.h>
+#include <oneapi/tbb/task_group.h>
 
 #include <algorithm>
 #include <bit>
@@ -720,6 +721,123 @@ uint64_t PrefixKey(std::string_view text) noexcept
     return key;
 }
 
+/** The part of shared that text starts with too. */
+std::string_view SharedStart(std::string_view shared, std::string_view text) noexcept
+{
+    if (text.starts_with(shared))
+    {
+        return shared;
+    }
+    const auto differ = std::ranges::mismatch(shared, text);
+    return shared.substr(0, static_cast<size_t>(differ.in1 - shared.begin()));
+}
+
+/**
+ * Sorts rows whose texts agree up to offset, and whose keys are the eight bytes of the text from there on.
+ *
+ * After a sort by key, each run of equal keys gets new keys from the first bytes in which its texts differ, and is
+ * sorted again on its own. So texts that share a long start, such as paths and messages, are still compared as integers
+ * most of the time. Short runs, and runs that are left after roundsLeft rounds, are compared as whole texts.
+ */
+// NOLINTBEGIN(misc-no-recursion): roundsLeft limits the depth.
+template <bool Ascending>
+void SortKeyedTexts(
+    std::span<KeyedRow> rows, const std::vector<std::string_view> &texts, size_t offset, unsigned int roundsLeft
+)
+{
+    // Below this a run is compared as whole texts, because new keys would cost more than they save.
+    constexpr size_t MIN_ROWS_FOR_NEW_KEYS = 32;
+    // The runs are divided into tasks of at least this many rows.
+    constexpr size_t MIN_ROWS_PER_TASK = 2048;
+    // The size from which one sort uses several threads.
+    constexpr size_t MIN_ROWS_FOR_PARALLEL_SORT = 4096;
+
+    const auto sort = [](std::span<KeyedRow> range, const auto &less) {
+        if (range.size() < MIN_ROWS_FOR_PARALLEL_SORT)
+        {
+            std::sort(range.begin(), range.end(), less);
+        }
+        else
+        {
+            tbb::parallel_sort(range.begin(), range.end(), less);
+        }
+    };
+    const auto wholeKey = [](size_t, size_t) { return 0; };
+    const auto wholeText = [&texts](size_t a, size_t b) { return texts[a].compare(texts[b]); };
+    sort(rows, KeyedRowLess<Ascending>(wholeKey));
+
+    const auto sortRun = [&](std::span<KeyedRow> run) {
+        const std::string_view first = texts[run.front().position];
+        std::string_view shared = first;
+        bool allEqual = true;
+        for (const KeyedRow &row : run)
+        {
+            if (const std::string_view text = texts[row.position]; text != first)
+            {
+                shared = SharedStart(shared, text);
+                allEqual = false;
+            }
+        }
+        if (allEqual)
+        {
+            // Messages often repeat. The sort by key has put equal texts in row order already.
+            return;
+        }
+        // Texts with equal keys can differ within the key, if one of them ends there and another goes on with zero
+        // bytes. Bytes after the key, or the comparison of whole texts, settle that, so the offset always moves on.
+        const size_t nextOffset = std::max(offset + sizeof(uint64_t), shared.size());
+        const bool haveMoreText =
+            std::ranges::any_of(run, [&](const KeyedRow &row) { return texts[row.position].size() > nextOffset; });
+        if (!haveMoreText || roundsLeft == 0 || run.size() < MIN_ROWS_FOR_NEW_KEYS)
+        {
+            sort(run, KeyedRowLess<Ascending>(wholeText));
+            return;
+        }
+        for (KeyedRow &row : run)
+        {
+            const std::string_view text = texts[row.position];
+            row.key = text.size() > nextOffset ? PrefixKey(text.substr(nextOffset)) : 0;
+        }
+        SortKeyedTexts<Ascending>(run, texts, nextOffset, roundsLeft - 1);
+    };
+
+    // Sorts every run of equal keys in a part that ends where a run ends.
+    const auto sortRuns = [&sortRun](std::span<KeyedRow> part) {
+        for (size_t begin = 0; begin < part.size();)
+        {
+            size_t end = begin + 1;
+            while (end < part.size() && part[end].key == part[begin].key)
+            {
+                ++end;
+            }
+            if (end - begin > 1)
+            {
+                sortRun(part.subspan(begin, end - begin));
+            }
+            begin = end;
+        }
+    };
+    if (rows.size() <= MIN_ROWS_PER_TASK)
+    {
+        sortRuns(rows);
+        return;
+    }
+    tbb::task_group tasks;
+    for (size_t begin = 0; begin < rows.size();)
+    {
+        size_t end = std::min(begin + MIN_ROWS_PER_TASK, rows.size());
+        while (end < rows.size() && rows[end].key == rows[end - 1].key)
+        {
+            ++end;
+        }
+        const std::span<KeyedRow> part = rows.subspan(begin, end - begin);
+        tasks.run([&sortRuns, part] { sortRuns(part); });
+        begin = end;
+    }
+    tasks.wait();
+}
+// NOLINTEND(misc-no-recursion)
+
 /**
  * Sorts by a string column. One parallel pass resolves each cell to text, and a second computes an eight-byte key from
  * the text after the start that all texts share. The sort compares the keys as integers and reads the rest of the text
@@ -766,35 +884,15 @@ std::vector<size_t> SortByStringKeys(
 
     // Bytes that every text starts with tell the rows apart not at all, so the keys start after them. Log paths and
     // messages often share a long start.
-    size_t shared = std::numeric_limits<size_t>::max();
-    std::string_view first;
-    bool haveFirst = false;
-    for (size_t i = 0; i < n && shared > 0; ++i)
+    std::optional<std::string_view> sharedStart;
+    for (size_t i = 0; i < n && (!sharedStart.has_value() || !sharedStart->empty()); ++i)
     {
-        if (classes[i] != KeyClass::Ordinary)
+        if (classes[i] == KeyClass::Ordinary)
         {
-            continue;
+            sharedStart = SharedStart(sharedStart.value_or(texts[i]), texts[i]);
         }
-        if (!haveFirst)
-        {
-            first = texts[i];
-            shared = first.size();
-            haveFirst = true;
-            continue;
-        }
-        const std::string_view text = texts[i];
-        const size_t limit = std::min(shared, text.size());
-        size_t same = 0;
-        while (same < limit && first[same] == text[same])
-        {
-            ++same;
-        }
-        shared = same;
     }
-    if (!haveFirst)
-    {
-        shared = 0;
-    }
+    const size_t shared = sharedStart.value_or(std::string_view{}).size();
     tbb::parallel_for(tbb::blocked_range<size_t>(0, n), [&](const tbb::blocked_range<size_t> &range) {
         for (size_t i = range.begin(); i != range.end(); ++i)
         {
@@ -806,6 +904,20 @@ std::vector<size_t> SortByStringKeys(
     });
     KeyedRows split = SplitByClass(classes, keys);
     const PermutationWindow ordinary = OrdinaryWindow(split, ascending, window);
+    if (ordinary.begin == 0 && ordinary.end == split.ordinary.size())
+    {
+        // Enough rounds for most paths and messages. The limit bounds the recursion for longer texts that are equal.
+        constexpr unsigned int MAX_ROUNDS = 16;
+        if (ascending)
+        {
+            SortKeyedTexts<true>(split.ordinary, texts, shared, MAX_ROUNDS);
+        }
+        else
+        {
+            SortKeyedTexts<false>(split.ordinary, texts, shared, MAX_ROUNDS);
+        }
+        return AssemblePermutation(split, ascending, window);
+    }
     OrderKeyedRows(
         split.ordinary,
         ascending,

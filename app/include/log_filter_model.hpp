@@ -128,6 +128,14 @@ public:
         return mSortOrder;
     }
 
+    /**
+     * @brief The LogTable row behind each proxy row, from top to bottom.
+     *
+     * It lets a scan over the whole view, such as a sort or the overview rail, read the table without creating a
+     * QModelIndex per row. Empty when no LogModel is bound.
+     */
+    [[nodiscard]] std::vector<size_t> LogRowsInDisplayOrder() const;
+
     /// Deprecated no-op. The proxy reads slot types directly via
     /// `loglib::RowOrdering`, so the sort role is ignored. Kept so
     /// existing tests / benchmarks compile.
@@ -153,6 +161,34 @@ public:
     void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
 
 private:
+    /**
+     * @brief Converts between source rows and LogTable rows by arithmetic.
+     *
+     * The source shows either every log row in order or every log row in reverse, so the same formula works in both
+     * directions.
+     */
+    struct DirectRowMapping
+    {
+        int rowCount = 0;
+        bool reversed = false;
+
+        /** @brief The matching row on the other side, or -1 if the row does not exist. */
+        [[nodiscard]] int Map(int row) const noexcept
+        {
+            if (row < 0 || row >= rowCount)
+            {
+                return -1;
+            }
+            return reversed ? rowCount - 1 - row : row;
+        }
+    };
+
+    /**
+     * @brief The mapping between the source and the bound LogModel, or nullopt if a proxy other than
+     * RowOrderProxyModel sits between them. Then only the walk through the proxies is right.
+     */
+    [[nodiscard]] std::optional<DirectRowMapping> FindDirectRowMapping() const;
+
     /// Walk the proxy chain from a `sourceModel()`-coords index down to
     /// the underlying `LogTable` row. `-1` if no `LogModel` is bound
     /// or the chain doesn't terminate at it.

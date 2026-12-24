@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace loglib::internal
@@ -33,6 +34,9 @@ namespace loglib::internal
 struct DecodedBatch
 {
     uint64_t batchIndex = 0;
+    /** @brief False for a part of a batch that more parts follow. The delivery stage sends rows on after whole batches.
+     */
+    bool endsBatch = true;
     /**
      * @brief The key ids of the time keys that the worker converts by name, as far as it has met them, sorted. The
      * delivery stage lists them as converted from this batch on.
@@ -58,6 +62,11 @@ struct DecodedBatch
      * shifts the offsets of the lines in one pass.
      */
     std::string ownedStringsArena;
+    /**
+     * @brief The indices in lines of the rows that may hold offsets into ownedStringsArena. Most rows hold none, so
+     * the delivery stage shifts the offsets of these alone.
+     */
+    std::vector<size_t> rowsWithOwnedStrings;
     /**
      * @brief The number of source lines used by the batch: parsed lines, errors and skipped blank lines. It moves
      * the delivery stage's line counter on.
@@ -110,48 +119,58 @@ struct DecodedBatch
     std::vector<MultiLineRecordSpan> completedMultiLineSpans;
 };
 
-/** @brief One line-aligned slice of the mapped file handed from the pipeline to a worker. */
+/** @brief One line-aligned slice of the mapped file handed from the pipeline to a worker: a batch or a part of one. */
 struct ByteRange
 {
     uint64_t batchIndex = 0;
     const char *bytesBegin = nullptr;
     const char *bytesEnd = nullptr;
     const char *fileEnd = nullptr;
+    /** @brief True when the batch ends where the slice ends. */
+    bool endsBatch = true;
 };
 
 /**
- * @brief Returns the function that cuts a mapped file into line-aligned batches.
+ * @brief Returns the function that cuts a mapped file into line-aligned batches, and the batches into parts.
  *
- * Each call emits the next slice of about batchSize bytes, extended to the end of its last line, until fileEnd. A null
- * range yields no slices.
+ * A batch has about batchSize bytes, extended to the end of its last line. Each call emits the next part of about
+ * partSize bytes, extended the same way, but never past the end of its batch. The batches do not depend on partSize. A
+ * null range yields no slices.
  */
-inline auto MakeLineAlignedBatcher(const char *fileBegin, const char *fileEnd, size_t batchSize)
+inline auto MakeLineAlignedBatcher(const char *fileBegin, const char *fileEnd, size_t batchSize, size_t partSize)
 {
-    return [cursor = fileBegin, fileEnd, batchSize, batchIndex = uint64_t{0}](ByteRange &out) mutable -> bool {
+    // The end of the line that holds the byte size bytes after from, but at most limit.
+    const auto lineEndAfter = [](const char *from, size_t size, const char *limit) -> const char * {
+        // Compared as sizes, because a pointer past the end of the file is undefined.
+        if (std::cmp_greater_equal(size, limit - from))
+        {
+            return limit;
+        }
+        const char *target = from + size;
+        const char *newline = static_cast<const char *>(memchr(target, '\n', static_cast<size_t>(limit - target)));
+        return newline != nullptr ? newline + 1 : limit;
+    };
+    return [cursor = fileBegin,
+            batchEnd = fileBegin,
+            fileEnd,
+            batchSize,
+            partSize,
+            lineEndAfter,
+            batchIndex = uint64_t{0}](ByteRange &out) mutable -> bool {
         if (cursor == nullptr || cursor >= fileEnd)
         {
             return false;
         }
-        const char *batchBegin = cursor;
-        const auto remaining = static_cast<size_t>(fileEnd - cursor);
-        // Bounded advance: cursor + batchSize past one-past-end is undefined.
-        const size_t advance = std::min(batchSize, remaining);
-        const char *target = cursor + advance;
-        if (advance < remaining)
+        if (cursor == batchEnd)
         {
-            const char *newline =
-                static_cast<const char *>(memchr(target, '\n', static_cast<size_t>(fileEnd - target)));
-            cursor = (newline != nullptr) ? newline + 1 : fileEnd;
+            batchEnd = lineEndAfter(cursor, batchSize, fileEnd);
         }
-        else
-        {
-            cursor = fileEnd;
-        }
-
         out.batchIndex = batchIndex++;
-        out.bytesBegin = batchBegin;
+        out.bytesBegin = cursor;
+        cursor = lineEndAfter(cursor, partSize, batchEnd);
         out.bytesEnd = cursor;
         out.fileEnd = fileEnd;
+        out.endsBatch = cursor == batchEnd;
         return true;
     };
 }

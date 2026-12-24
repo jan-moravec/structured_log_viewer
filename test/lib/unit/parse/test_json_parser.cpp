@@ -31,6 +31,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <date/date.h>
+#include <fmt/format.h>
 #include <glaze/glaze.hpp>
 
 #include <algorithm>
@@ -44,6 +45,7 @@
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 using namespace loglib;
 using namespace loglib_test;
@@ -63,7 +65,7 @@ TEST_CASE("ParserOptions{} selects the default thread cap and batch size", "[jso
 
     CHECK(defaults.threads == 0u);
     CHECK(defaults.batchSizeBytes == 0u);
-    CHECK(DEFAULT_MAX_PARSE_THREADS == 8u);
+    CHECK(DEFAULT_MAX_PARSE_THREADS == 16u);
     CHECK(DEFAULT_PARSE_BATCH_BYTES == 1024u * 1024u);
 }
 
@@ -937,6 +939,77 @@ TEST_CASE("Padded-tail slow path parses lines within SIMDJSON_PADDING bytes of E
         INFO("i=" << i << " expected value=" << expectedValues[i]);
         const LogValue value = result.data.Lines()[i].Value(keyId);
         CHECK(AsStringView(value) == std::string_view{expectedValues[i]});
+    }
+}
+
+TEST_CASE("Fields keep their keys when the order of the fields changes between lines", "[json_parser]")
+{
+    // The decoder guesses each key from the field at the same position of the line before. These lines make the guess
+    // wrong in every way: a swap, a missing field, an extra one, a nested object and a key that only starts the same.
+    const ParseResult result = ParseSource(
+        JsonSpec(),
+        MemorySource(
+            R"({"a":1,"b":2,"c":3})"
+            "\n"
+            R"({"b":20,"a":10,"c":30})"
+            "\n"
+            R"({"c":300})"
+            "\n"
+            R"({"a":1000,"x":{"b":7,"c":8},"b":2000,"c":3000})"
+            "\n"
+            R"({"a":1,"x":{"b":70},"bb":5,"b":2})"
+            "\n"
+            R"({"a":1,"x.b":71,"b":3})"
+            "\n"
+        )
+    );
+    REQUIRE(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == 6);
+
+    const std::vector<std::vector<std::pair<std::string, int64_t>>> expected = {
+        {{"a", 1}, {"b", 2}, {"c", 3}},
+        {{"a", 10}, {"b", 20}, {"c", 30}},
+        {{"c", 300}},
+        {{"a", 1000}, {"b", 2000}, {"c", 3000}, {"x.b", 7}, {"x.c", 8}},
+        {{"a", 1}, {"b", 2}, {"bb", 5}, {"x.b", 70}},
+        {{"a", 1}, {"b", 3}, {"x.b", 71}},
+    };
+    for (size_t row = 0; row < expected.size(); ++row)
+    {
+        CAPTURE(row);
+        const LogLine &line = result.data.Lines()[row];
+        CHECK(line.ValueCount() == expected[row].size());
+        for (const auto &[key, value] : expected[row])
+        {
+            CAPTURE(key);
+            CHECK(ValueByName(line, result.data.Keys(), key) == LogValue{value});
+        }
+    }
+}
+
+TEST_CASE("Strings with escapes keep their text when only some rows have them", "[json_parser]")
+{
+    // An escaped string is decoded into memory of its batch, which moves when the batch is delivered. Small batches
+    // make many moves, and the rows without escapes must stay as they are.
+    std::string text;
+    constexpr size_t ROWS = 500;
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        text += row % 3 == 0 ? fmt::format(R"({{"m":"tab\t{}","n":"plain"}})", row)
+                             : fmt::format(R"({{"m":"slice {}","n":"plain"}})", row);
+        text += '\n';
+    }
+    ParserOptions options;
+    options.batchSizeBytes = 256;
+    const ParseResult result = ParseSource(JsonSpec(), MemorySource(text), options);
+    REQUIRE(result.errors.empty());
+    REQUIRE(result.data.Lines().size() == ROWS);
+    for (size_t row = 0; row < ROWS; ++row)
+    {
+        CAPTURE(row);
+        const std::string expected = fmt::format("{}{}", row % 3 == 0 ? "tab\t" : "slice ", row);
+        CHECK(AsStringView(ValueByName(result.data.Lines()[row], result.data.Keys(), "m")) == expected);
+        CHECK(AsStringView(ValueByName(result.data.Lines()[row], result.data.Keys(), "n")) == "plain");
     }
 }
 

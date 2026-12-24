@@ -102,9 +102,10 @@ using reports::ValidateReport;
     }
 
     const auto &columns = loaded.table.Layout().Columns();
+    const std::vector<loglib::ColumnTypeHealth> columnHealth = loaded.table.ComputeAllColumnTypeHealth();
     for (std::size_t index = 0; index < columns.size(); ++index)
     {
-        const auto health = loaded.table.ComputeColumnTypeHealth(index);
+        const loglib::ColumnTypeHealth &health = columnHealth[index];
         report.columnHealth.push_back(
             ColumnHealth{
                 .header = columns[index].header,

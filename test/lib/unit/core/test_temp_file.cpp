@@ -88,6 +88,25 @@ TEST_CASE("ReplaceDestination replaces an existing destination and leaves no sib
     CHECK_FALSE(test_common::HasTempSiblings(destination));
 }
 
+TEST_CASE("A large temporary file arrives complete", "[temp_file]")
+{
+    // The disk is asked to start on a part of the file while the rest is still being written.
+    const test_common::TempDir dir("temp_file_large");
+    const std::filesystem::path destination = dir.Path() / "target.bin";
+    std::string expected;
+    {
+        loglib::internal::TempFile file(destination);
+        for (int part = 0; part < 200; ++part)
+        {
+            const std::string bytes(100'003, static_cast<char>('a' + (part % 26)));
+            file.Write(bytes);
+            expected += bytes;
+        }
+        file.ReplaceDestination(destination);
+    }
+    CHECK((test_common::ReadFile(destination) == expected));
+}
+
 #ifdef _WIN32
 TEST_CASE("An open temporary file cannot be opened by another program", "[temp_file]")
 {
