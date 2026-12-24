@@ -531,6 +531,44 @@ FormatSpec DetectFileFormat(const std::filesystem::path &file, const loglib::Reg
 }
 
 /**
+ * Whether a static open can parse the file. Content that no format matches still opens as JSON when it is blank, or
+ * when a line starts with a brace. That covers a banner above the records and a first record longer than the probe.
+ */
+bool CanOpenFileFormat(const std::filesystem::path &file, const loglib::RegexTemplateCatalog &catalog)
+{
+    const std::string head = loglib::ReadProbeHead(file);
+    if (loglib::DetectFormat(head, catalog).has_value())
+    {
+        return true;
+    }
+
+    constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
+    constexpr std::string_view BLANKS = " \t\r";
+    std::string_view rest = head;
+    if (rest.starts_with(UTF8_BOM))
+    {
+        rest.remove_prefix(UTF8_BOM.size());
+    }
+    bool isBlank = true;
+    while (!rest.empty())
+    {
+        const std::size_t lineEnd = rest.find('\n');
+        const std::string_view line = rest.substr(0, lineEnd);
+        const std::size_t first = line.find_first_not_of(BLANKS);
+        if (first != std::string_view::npos)
+        {
+            if (line[first] == '{')
+            {
+                return true;
+            }
+            isBlank = false;
+        }
+        rest = lineEnd == std::string_view::npos ? std::string_view{} : rest.substr(lineEnd + 1);
+    }
+    return isBlank;
+}
+
+/**
  * @brief Parser options for a column layout: its columns, so the workers convert the time columns and the keys named
  * like times, and the application's display zone as the zone in which timestamps without an offset were written. The
  * table is given the same zone by LogModel, so both agree.
@@ -5165,6 +5203,15 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
     if (!cancelled && errorEntry.isEmpty() && (opened == nullptr || opened->source == nullptr))
     {
         errorEntry = tr("Failed to open '%1'").arg(origin->DecompressionOriginalPath());
+    }
+    // Refuse unknown content here, before an embedded configuration is applied and before a parser reports every line.
+    if (!cancelled && errorEntry.isEmpty() &&
+        !CanOpenFileFormat(opened->effectivePath, CatalogOf(mRegexTemplateRegistry)))
+    {
+        errorEntry = tr("The format of '%1' was not recognized. It is not JSON Lines, logfmt or CSV, and no regex "
+                        "template matches at least two of its first lines. To open it, add a template under "
+                        "Settings \u2192 Regex templates\u2026")
+                         .arg(origin->DecompressionOriginalPath());
     }
 
     // Detach the future so a follow-up open re-arms cleanly.

@@ -48,6 +48,7 @@
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
+#include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
@@ -558,6 +559,89 @@ private slots:
         QCOMPARE(QString::fromStdString(locators[0].path), logapp::CanonicalDisplayPath(olderPath));
         QCOMPARE(QString::fromStdString(locators[1].path), logapp::CanonicalDisplayPath(oldPath));
         QCOMPARE(QString::fromStdString(locators[2].path), logapp::CanonicalDisplayPath(primaryPath));
+    }
+
+    /** A dropped file of an unknown format gives one clear error instead of one JSON error per line. */
+    void TestDropOfUnrecognizedFormatReportsOneError()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString unknown = dir.filePath(QStringLiteral("dump.txt"));
+        WriteBinaryForTest(unknown, QByteArrayLiteral("# rows\nrow 0: n=int:0 ok=bool:true\nrow 1: n=int:1\n"));
+        const QString known = dir.filePath(QStringLiteral("known.jsonl"));
+        WriteBinaryForTest(known, QByteArrayLiteral("{\"n\":1}\n{\"n\":2}\n"));
+
+        auto *dock = mWindow->findChild<ParseErrorsDock *>();
+        QVERIFY(dock != nullptr);
+        auto *list = dock->findChild<QListWidget *>();
+        QVERIFY(list != nullptr);
+
+        // The rest of the drop still loads.
+        mWindow->DropFilesForTest({unknown, known});
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 2, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(list->count() > 0, 10000);
+
+        int mentions = 0;
+        for (int i = 0; i < list->count(); ++i)
+        {
+            mentions += list->item(i)->text().contains(QStringLiteral("was not recognized")) ? 1 : 0;
+        }
+        QCOMPARE(mentions, 1);
+        QVERIFY(mWindow->Model()->StreamingErrors().empty());
+        const auto &source = mWindow->CurrentSourceForTest();
+        QVERIFY(source.has_value());
+        QCOMPARE(source->locators.size(), static_cast<std::size_t>(1));
+    }
+
+    /** Content that detection does not match but the JSON parser can read still opens. */
+    void TestDropKeepsJsonThatDetectionDoesNotMatch()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString banner = dir.filePath(QStringLiteral("banner.log"));
+        WriteBinaryForTest(banner, QByteArrayLiteral("Starting server\n{\"n\":1}\n{\"n\":2}\n"));
+        mWindow->DropFilesForTest({banner}, Qt::ShiftModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 2, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->Model()->IsStreamingActive(), 10000);
+
+        // The first record is longer than the part of the file that detection reads.
+        const QString longRecord = dir.filePath(QStringLiteral("long.log"));
+        const QByteArray padding(static_cast<qsizetype>(loglib::PROBE_BYTES_BUDGET) * 2, 'x');
+        WriteBinaryForTest(longRecord, "{\"text\":\"" + padding + "\"}\n");
+        mWindow->DropFilesForTest({longRecord}, Qt::ShiftModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 1, 10000);
+    }
+
+    /** A blank file, also one with a byte order mark, opens as an empty session without an unknown format error. */
+    void TestDropOfBlankFileIsNotAnUnknownFormat()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto *dock = mWindow->findChild<ParseErrorsDock *>();
+        QVERIFY(dock != nullptr);
+        auto *list = dock->findChild<QListWidget *>();
+        QVERIFY(list != nullptr);
+
+        const QList<QByteArray> contents{
+            QByteArray(),
+            QByteArrayLiteral("\n \t\r\n"),
+            QByteArrayLiteral("\xEF\xBB\xBF\n  "),
+        };
+        for (qsizetype i = 0; i < contents.size(); ++i)
+        {
+            const QString path = dir.filePath(QStringLiteral("blank%1.log").arg(i));
+            WriteBinaryForTest(path, contents[i]);
+            const QSignalSpy finishedSpy(mWindow->Model(), &LogModel::streamingFinished);
+            mWindow->DropFilesForTest({path}, Qt::ShiftModifier);
+            QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 10000);
+            QCOMPARE(mWindow->Model()->rowCount(), 0);
+            // The JSON parser may still report a line that holds only spaces or the byte order mark.
+            for (int row = 0; row < list->count(); ++row)
+            {
+                const QString text = list->item(row)->text();
+                QVERIFY2(!text.contains(QStringLiteral("was not recognized")), qPrintable(text));
+            }
+        }
     }
 
     // The sibling toast names the expanded family, not the last input.
