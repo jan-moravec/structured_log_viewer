@@ -54,6 +54,7 @@ void AppendCodeRows(TableWithSource &fixture, const std::vector<LogValue> &value
     for (size_t first = 0; first < values.size(); first += batchRows)
     {
         std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+        rows.reserve(batchRows);
         for (size_t row = first; row < std::min(first + batchRows, values.size()); ++row)
         {
             rows.push_back({{"code", values[row]}});
@@ -759,6 +760,7 @@ TEST_CASE("An optional column with many nulls is detected as an enumeration", "[
     CAPTURE(batchRows);
     const std::vector<std::string> words = {"timeout", "refused", "reset"};
     std::vector<LogValue> values;
+    values.reserve(2'000);
     for (size_t row = 0; row < 2'000; ++row)
     {
         const bool isPresent = row % 10 == 3;
@@ -815,6 +817,7 @@ TEST_CASE("Nulls do not hide values that do not fit an enumeration", "[enum_enco
     // One row in two is null. Of the 500 values, 10 do not fit, which is 2 % of the values but only 1 % of the rows.
     const LogValue misfit = GENERATE(LogValue{std::string(200, 'x')}, LogValue{int64_t{42}}, LogValue{true});
     std::vector<LogValue> values;
+    values.reserve(1'000);
     for (size_t row = 0; row < 1'000; ++row)
     {
         const LogValue value = row % 100 == 51 ? misfit : LogValue{std::string(row % 4 == 1 ? "timeout" : "refused")};

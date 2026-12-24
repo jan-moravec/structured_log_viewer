@@ -425,6 +425,7 @@ TEST_CASE("A level column stays a level column when some rows have no level", "[
     CAPTURE(rowCount, step);
     const Values levels = CleanRows(rowCount);
     std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+    rows.reserve(rowCount);
     for (size_t row = 0; row < rowCount; ++row)
     {
         rows.push_back({{"level", row % step == 0 ? LogValue{std::monostate{}} : LogValue{levels[row]}}});
