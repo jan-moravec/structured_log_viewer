@@ -623,7 +623,9 @@ private slots:
         QVERIFY(list != nullptr);
 
         const QList<QByteArray> contents{
-            QByteArray(), QByteArrayLiteral("\n \t\r\n"), QByteArrayLiteral("\xEF\xBB\xBF\n  ")
+            QByteArray(),
+            QByteArrayLiteral("\n \t\r\n"),
+            QByteArrayLiteral("\xEF\xBB\xBF\n  "),
         };
         for (qsizetype i = 0; i < contents.size(); ++i)
         {
