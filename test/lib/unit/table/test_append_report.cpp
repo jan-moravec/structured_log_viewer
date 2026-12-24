@@ -324,7 +324,6 @@ TEST_CASE("The append report of a column that is promoted and demoted in one bat
 
     CHECK(batch == Described{"Demoted 0", "rows 0-0"});
     CHECK(finalize.empty());
-    CHECK(stream.Events().front().levelValuesBeforeDemotion.empty());
     CHECK(stream.Table().Layout().Columns()[0].type == ColumnType::String);
 }
 
@@ -363,15 +362,6 @@ TEST_CASE("The append report carries the level values of a demoted Level column"
         {},
     };
     CHECK(steps == expected);
-
-    const auto demoted = std::ranges::find_if(stream.Events(), [](const ColumnEvent &event) {
-        return event.kind == ColumnEvent::Kind::EnumDemoted;
-    });
-    REQUIRE(demoted != stream.Events().end());
-    REQUIRE(demoted->levelValuesBeforeDemotion.size() == 3);
-    CHECK(demoted->levelValuesBeforeDemotion.at(LogLevel::Info) == std::vector<std::string>{"info"});
-    CHECK(demoted->levelValuesBeforeDemotion.at(LogLevel::Warn) == std::vector<std::string>{"warn"});
-    CHECK(demoted->levelValuesBeforeDemotion.at(LogLevel::Error) == std::vector<std::string>{"error"});
 }
 
 TEST_CASE("The append report keeps the first of two Level-like columns in the canonical slot", "[append_report]")
@@ -468,12 +458,6 @@ TEST_CASE("The append report of promotions and demotions at the end of a stream"
 
         const std::vector<Described> expected{{"rows 0-1", "Promoted 0", "Promoted 1"}, {}, {"Demoted 1"}};
         CHECK(steps == expected);
-
-        const auto demoted = std::ranges::find_if(stream.Events(), [](const ColumnEvent &event) {
-            return event.kind == ColumnEvent::Kind::EnumDemoted;
-        });
-        REQUIRE(demoted != stream.Events().end());
-        CHECK(demoted->levelValuesBeforeDemotion.size() == 3);
     }
 }
 

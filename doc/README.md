@@ -317,10 +317,12 @@ The first time you open a file (in either mode), Structured Log Viewer builds th
 
 - An enumeration column whose key matches a known log-level field name becomes a **log-level column** when its values are log levels (`Trace`, `Debug`, `Info`, `Warn`, `Error`, `Fatal`, or a recognised alias). At least one value must be a level, and one of these must hold:
 
-  - At most 1 % of the rows that have a value hold something else. A single such row is always accepted, also in a short log.
+  - At most 1 % of the rows hold another word. A single row with another word is always accepted, also in a short log.
   - At most one distinct value in five is something else. For example, `info`, `warn`, `error`, and `debug` next to `http` is still a log-level column, however many rows say `http`.
 
   Otherwise the column stays an enumeration column. The check counts all rows loaded so far, so the result does not depend on how the file was read. In a live stream the column can change between the two types as rows arrive, most likely among the first rows. A type you set yourself in the column editor stays.
+
+  A `null`, a number, or text longer than 64 characters is not another word. The 1 % tolerance for enumeration columns above applies to it first, and that tolerance has no exception for a single row. In a file with fewer than 100 rows, one such value turns the whole column into a text column. In a live stream the same can happen during the first 100 rows, and the column then stays a text column.
 
   Level columns sort by canonical severity rather than alphabetic order, and the filter dialog shows the six canonical levels. The raw bytes stay in the dictionary for display; only sort, filter, and styling use the canonical mapping. Per-column `levelMapping` overrides (see below) let you alias project-specific tags onto canonical levels.
 
@@ -712,7 +714,9 @@ When the **Row to filter** dropdown points at an [enumeration column](#automatic
 
 If a column is demoted back to text mid-session, saved enum filters fall back to comparing the row's text value against the saved selection. A saved text filter on a column that later auto-promotes to enum continues to match by text; re-edit it to switch to the value picker.
 
-Saved filters on a **log-level column** that turns into an enumeration or text column are translated automatically: each canonical name you ticked (`Info`, `Warn`, …) is expanded to every raw dictionary entry that resolved to it pre-demote (e.g. `Info` becomes `info` plus any `levelMapping` aliases like `NOTICE` or `30`). The rewritten filter then matches as a regular enum filter would. A canonical name that no row had yet stays in the filter as it is. Values that arrive *after* the demote are not added retroactively — re-edit the filter once the column stabilises if a new alias should join the selection. If the column becomes a log-level column again, the filter matches by level again, so every spelling of the selected levels passes.
+A filter that names levels (`Info`, `Warn`, …) on a **log-level column** keeps matching by level when more rows turn the column into an enumeration or text column. Every spelling of the level passes, including `levelMapping` aliases such as `NOTICE` and spellings that arrive later. The same holds for `level IN [Error]` in an advanced filter, even if the column was never a log-level column, as long as its key is one of the recognised key names and you did not set its type yourself.
+
+The value list of an enumeration column shows each spelling on its own. If you tick `info` there, `INFO` does not pass while the column is an enumeration. If the column becomes a log-level column, the ticked values stand for their levels.
 
 ### Editing or Removing a Filter
 

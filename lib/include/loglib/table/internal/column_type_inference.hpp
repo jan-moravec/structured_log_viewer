@@ -41,9 +41,6 @@ class LogData;
 namespace loglib::internal
 {
 
-/** @brief For each level, the raw dictionary values that mapped to it. */
-using LevelValueMap = std::unordered_map<LogLevel, std::vector<std::string>>;
-
 /**
  * @brief Values an undecided column needs before it can become an enumeration. Files and streams alike promote early,
  * so a viewer gets the enumeration filter while rows still arrive, and the value and length caps demote a bad guess.
@@ -203,18 +200,6 @@ public:
         std::vector<KeyId> demoted;
 
         /**
-         * @brief For each demoted Level column, by canonical key, the raw dictionary values of each level.
-         *
-         * This is recorded just before the dictionary is erased, which is the last moment it can be built. Levels
-         * without a recognized value are left out, and a column with no recognized value has no entry. A key appears
-         * once. It is a vector because every batch builds a Changes, and an empty vector allocates nothing.
-         *
-         * A Level column that became an enumeration has an entry too, although it keeps its dictionary and is not in
-         * demoted.
-         */
-        std::vector<std::pair<KeyId, LevelValueMap>> levelValuesBeforeDemotion;
-
-        /**
          * @brief The canonical keys of the new Level columns, which are waiting to move to the level slot. A column
          * that gets the type back is not listed again, so it stays where the user may have put it.
          */
@@ -339,13 +324,9 @@ private:
      * @brief Makes an encoded column with a level key a Level column or an enumeration, whichever HoldsLevels says.
      *
      * Call it after every batch that was encoded, because the answer can change either way. A new Level column is
-     * reported and not moved here. For a column that stops being one, the values of its levels are recorded.
+     * reported and not moved here.
      */
     void SettleLevelType(const LogData &data, ColumnLayout &layout, size_t columnIndex);
-
-    /** @brief Records the raw dictionary values of each level of a Level column, for a caller that is about to end it.
-     */
-    void RecordLevelValues(KeyId canonical, const EnumDictionary &dictionary);
 
     /** @brief Builds or extends the level cache of an encoded column. */
     void RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex);

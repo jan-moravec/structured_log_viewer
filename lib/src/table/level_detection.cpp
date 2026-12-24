@@ -18,7 +18,6 @@
 #include <optional>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -80,43 +79,7 @@ void ColumnTypeInference::SettleLevelType(const LogData &data, ColumnLayout &lay
         }
         return;
     }
-    const EnumDictionary *dictionary = data.EnumDictionaries().Find(canonical);
-    assert(dictionary != nullptr);
-    RecordLevelValues(canonical, *dictionary);
     layout.SetColumnType(columnIndex, ColumnType::Enumeration);
-}
-
-void ColumnTypeInference::RecordLevelValues(KeyId canonical, const EnumDictionary &dictionary)
-{
-    const auto ranksIt = mLevelRankCache.find(canonical);
-    if (ranksIt == mLevelRankCache.end())
-    {
-        return;
-    }
-    LevelValueMap values;
-    const std::vector<LogLevel> &ranks = ranksIt->second;
-    const size_t known = std::min<size_t>(ranks.size(), dictionary.Size());
-    for (size_t valueId = 0; valueId < known; ++valueId)
-    {
-        if (ranks[valueId] != LogLevel::Unknown)
-        {
-            values[ranks[valueId]].emplace_back(dictionary.Resolve(static_cast<EnumValueId>(valueId)));
-        }
-    }
-    if (values.empty())
-    {
-        return;
-    }
-    auto &recorded = mChanges.levelValuesBeforeDemotion;
-    const auto entry = std::ranges::find(recorded, canonical, &std::pair<KeyId, LevelValueMap>::first);
-    if (entry == recorded.end())
-    {
-        recorded.emplace_back(canonical, std::move(values));
-    }
-    else
-    {
-        entry->second = std::move(values);
-    }
 }
 
 void ColumnTypeInference::RefreshLevelRankCache(const LogData &data, const ColumnLayout &layout, size_t columnIndex)

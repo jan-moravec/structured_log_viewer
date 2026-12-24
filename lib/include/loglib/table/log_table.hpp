@@ -30,7 +30,6 @@
 #include <span>
 #include <string>
 #include <type_traits>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -81,12 +80,6 @@ struct ColumnEvent
 
     /** @brief Equal to firstColumn, except for RowsRewritten, where it is the last column of the range. */
     size_t lastColumn = 0;
-
-    /**
-     * @brief For an EnumDemoted Level column: the raw dictionary values each level had before the column was demoted,
-     * so saved level filters can be turned into value filters. Empty for every other event.
-     */
-    std::unordered_map<LogLevel, std::vector<std::string>> levelValuesBeforeDemotion;
 };
 
 /** @brief A column move from one index to another, as MoveColumn takes it. */

@@ -12,13 +12,11 @@
 #include "loglib/config/column.hpp"
 #include "loglib/config/column_layout.hpp"
 #include "loglib/config/filter_expression.hpp"
-#include "loglib/core/log_level.hpp"
 #include "loglib/query/row_filter.hpp"
 
 #include <cstddef>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace loglib
@@ -34,8 +32,9 @@ class LogTable;
  * condition is incomplete, or an enumeration or level condition refers to a column that has no dictionary yet.
  * CompileFilter treats such a condition as match-all inside an And and drops it from an Or.
  *
- * For a Level column the condition is expanded to all raw values that map to the level, taken from LevelRankCache. A
- * condition saved as Warn therefore also matches rows that say WARN, warning or a user-defined alias.
+ * In a column that can hold levels, a value that names a level selects every raw value that maps to the level. A
+ * condition saved as Warn therefore also matches rows that say WARN, warning or a user-defined alias. This does not
+ * depend on the current type of the column, unless the condition asks for exact values.
  *
  * The predicate holds the index of its column and the dictionary of the table, because that is what makes it fast to
  * run. Compile again after the table's columns move or change type, and after an enumeration dictionary is replaced.
@@ -66,29 +65,5 @@ class LogTable;
  * changed.
  */
 [[nodiscard]] CompiledFilterExpression CompileFilter(const FilterExpression &expression, const LogTable &table);
-
-/**
- * @brief Translates the level names selected for a column into the raw values of these levels.
- *
- * A filter on a Level column names levels, such as Info. When the column stops being a Level column its rows are
- * compared by their text, and Info does not match info. rawValues holds the raw values of each level, as the
- * EnumDemoted event of the column reports them.
- *
- * A name without raw values stays as it is. The selection therefore never becomes empty, which would accept every row,
- * and the name counts again if the column becomes a Level column later. The result is sorted and has no duplicates.
- */
-[[nodiscard]] std::vector<std::string> RawValuesOfLevels(
-    const std::vector<std::string> &names,
-    const Column &column,
-    const std::unordered_map<LogLevel, std::vector<std::string>> &rawValues
-);
-
-/** @brief Applies RawValuesOfLevels to every enumeration condition on one column of the layout. */
-void ReplaceLevelNames(
-    FilterExpression &expression,
-    const ColumnLayout &layout,
-    std::size_t column,
-    const std::unordered_map<LogLevel, std::vector<std::string>> &rawValues
-);
 
 } // namespace loglib

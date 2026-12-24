@@ -315,6 +315,55 @@ TEST_CASE("slp tail keeps a level filter while the level column changes its type
     CHECK(Contains(out, "lima"));
 }
 
+TEST_CASE("slp tail finds a new spelling of a level after the column became an enumeration", "[cli][tail][e2e]")
+{
+    const auto path = ScratchRoot() / "level_new_spelling.jsonl";
+    const auto append = [&path](const std::string &rows) {
+        std::ofstream output(path, std::ios::binary | std::ios::app);
+        output << rows;
+    };
+    std::filesystem::remove(path);
+    append(Row("info", "alpha") + Row("error", "bravo"));
+
+    SlpChild child(TailArgs({"--filter", "level IN [error]", "--max-rows", "4", "--for", "20s", path.string()}));
+    REQUIRE(child.WaitForOut("bravo", LONG_WAIT));
+    append(Row("access", "charlie") + Row("audit", "delta") + Row("error", "echo"));
+    REQUIRE(child.WaitForOut("echo", LONG_WAIT));
+    append(Row("ERROR", "foxtrot") + Row("error", "golf"));
+
+    const auto exitCode = child.Wait(LONG_WAIT);
+    REQUIRE(exitCode.has_value());
+    INFO(child.Err());
+    CHECK(*exitCode == 0);
+    CHECK(Contains(child.Out(), "foxtrot"));
+    CHECK(CountLines(child.Out()) == 4);
+}
+
+TEST_CASE("slp tail finds a level in a stream that starts with other words", "[cli][tail][e2e]")
+{
+    const auto path = ScratchRoot() / "level_odd_start.jsonl";
+    const auto append = [&path](const std::string &rows) {
+        std::ofstream output(path, std::ios::binary | std::ios::app);
+        output << rows;
+    };
+    std::filesystem::remove(path);
+    append(Row("access", "alpha") + Row("audit", "bravo"));
+
+    SlpChild child(
+        TailArgs({"--filter", "level IN [Error, access]", "--max-rows", "3", "--for", "20s", path.string()})
+    );
+    REQUIRE(child.WaitForOut("alpha", LONG_WAIT));
+    append(Row("error", "charlie") + Row("ERROR", "delta"));
+
+    const auto exitCode = child.Wait(LONG_WAIT);
+    REQUIRE(exitCode.has_value());
+    INFO(child.Err());
+    CHECK(*exitCode == 0);
+    CHECK(Contains(child.Out(), "charlie"));
+    CHECK(Contains(child.Out(), "delta"));
+    CHECK(CountLines(child.Out()) == 3);
+}
+
 TEST_CASE("slp tail reports unusable sources", "[cli][tail][e2e]")
 {
     const auto missing = RunSlp(TailArgs({(ScratchRoot() / "no_such_file.log").string()}));

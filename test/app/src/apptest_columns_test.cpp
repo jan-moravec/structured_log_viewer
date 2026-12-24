@@ -1720,13 +1720,10 @@ private slots:
     // falls back to its string-set path. A cached
     // "fully-resolved" snapshot would let a stale armed predicate
     // hide every row (post-demote `EnumValueIdAt` returns nullopt).
-    // Regression: a `Type::Level -> String` mid-session demote must
-    // keep matching the same rows. Filter values are canonical names
-    // (`"Info"`, ...), but the demoted column carries raw bytes --
-    // `LogModel::AppendBatch` snapshots the level -> raw-bytes
-    // mapping pre-demote and `MainWindow`'s `Demoted` handler
-    // rewrites the selection to the raw bytes.
-    void TestLevelFilterTranslatesOnDemoteToString()
+    // A `Type::Level -> String` demote in the middle of a session must
+    // keep a level filter working. The filter holds the level name and
+    // the column holds plain text, in any spelling of the level.
+    void TestLevelFilterWorksAfterDemoteToString()
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
@@ -1785,8 +1782,7 @@ private slots:
         QCOMPARE(filterModel->rowCount(), 2);
 
         // Batch 2: three new values overflow the cap, column demotes
-        // to String. The Demoted handler expands `["Info"]` to the
-        // raw entries pre-demote (`["info"]`).
+        // to String.
         {
             loglib::RowBatch batch;
             batch.firstLineNumber = 4;
@@ -1799,14 +1795,18 @@ private slots:
 
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::String);
 
-        // Translation succeeded iff the two `info` rows still match
-        // post-demote. Without it, `["Info"]` would byte-compare
-        // against `info` and reject every row.
-        QCOMPARE(filterModel->rowCount(), 2);
-        for (int i = 0; i < filterModel->rowCount(); ++i)
+        QCOMPARE(ShownLevels(*filterModel, levelCol), (QStringList{QStringLiteral("info"), QStringLiteral("info")}));
+
+        // A spelling that first arrives as plain text matches too.
         {
-            QCOMPARE(filterModel->index(i, levelCol).data(Qt::DisplayRole).toString(), QStringLiteral("info"));
+            loglib::RowBatch batch;
+            batch.firstLineNumber = 7;
+            batch.lines.push_back(makeLine("INFO"));
+            batch.lines.push_back(makeLine("warn"));
+            model->AppendBatch(std::move(batch));
         }
+        QCoreApplication::processEvents();
+        QCOMPARE(filterModel->rowCount(), 3);
 
         model->EndStreaming(false);
     }
@@ -1831,13 +1831,16 @@ private slots:
             (QStringList{QStringLiteral("info"), QStringLiteral("INFO"), QStringLiteral("info")})
         );
 
+        // The filter still stands for the level, so a new spelling matches.
+        stream.Append({"INF", "warn"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(rows->rowCount(), 4);
+
         stream.Append(std::vector<std::string>(300, "info"));
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
-        QCOMPARE(rows->rowCount(), 303);
-
-        // The filter stands for the level again, so a new spelling matches.
-        stream.Append({"inf", "warn"});
         QCOMPARE(rows->rowCount(), 304);
+        stream.Append({"inf", "warn"});
+        QCOMPARE(rows->rowCount(), 305);
         model->EndStreaming(false);
     }
 
@@ -1882,7 +1885,7 @@ private slots:
         };
         stream.Append({"access", "audit"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
-        QCOMPARE(valuesOf("level-stream-filter"), (std::vector<std::string>{"INFO", "info"}));
+        QCOMPARE(valuesOf("level-stream-filter"), std::vector<std::string>{"Info"});
         QCOMPARE(valuesOf("msg-filter"), std::vector<std::string>{"Info"});
         model->EndStreaming(false);
     }
@@ -1910,6 +1913,54 @@ private slots:
         stream.Append(clean);
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
         QCOMPARE(rows->rowCount(), 4);
+        model->EndStreaming(false);
+    }
+
+    // A stream can start with words that are no levels. An advanced level
+    // filter must find the levels that come later, in any spelling.
+    void TestAdvancedLevelFilterWorksBeforeColumnIsLevel()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"access", "audit"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        const auto parsed = loglib::ParseQuery("level IN [Error]", loglib::TimeZoneContext{});
+        QVERIFY(parsed.has_value());
+        mWindow->CommitAdvancedFilterForTest(*parsed);
+        QCoreApplication::processEvents();
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 0);
+
+        stream.Append({"error"});
+        stream.Append({"ERROR"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("error"), QStringLiteral("ERROR")}));
+        model->EndStreaming(false);
+    }
+
+    // The value list of an enumeration offers each spelling on its own, so a
+    // ticked spelling must not bring in the others.
+    void TestTickedEnumerationValueMatchesOnlyItsSpelling()
+    {
+        auto *model = mWindow->findChild<LogModel *>();
+        QVERIFY(model != nullptr);
+        LevelStream stream(*model);
+        stream.Append({"access", "audit", "info"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("info")}));
+        const LogFilterModel *rows = mWindow->FilterModel();
+        QCOMPARE(rows->rowCount(), 1);
+
+        stream.Append({"INFO", "info"});
+        QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
+        QCOMPARE(ShownLevels(*rows, stream.Column()), (QStringList{QStringLiteral("info"), QStringLiteral("info")}));
+
+        const auto &saved = std::get<loglib::EnumerationCondition>(mWindow->Filters().at("level-stream-filter").test);
+        QVERIFY(saved.exactValues);
+        FilterEditor editor(*model, QStringLiteral("exact-editor"));
+        editor.Load(stream.Column(), QStringList{QStringLiteral("info")}, saved.exactValues);
+        QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("info")});
         model->EndStreaming(false);
     }
 
@@ -3552,11 +3603,9 @@ private slots:
         );
     }
 
-    // After a mid-batch `Level -> String` demote, the "Filters:"
-    // section must list the rewritten raw bytes (`info`) rather
-    // than the canonical name (`Info`) the user originally
-    // submitted. Pins the resync inside the demote handler.
-    void TestHeaderFilterTooltipReflectsRawValuesAfterLevelDemote()
+    // After a `Level -> String` demote the filter still stands for the
+    // level, so the "Filters:" section must keep the name the user chose.
+    void TestHeaderFilterTooltipKeepsLevelNameAfterDemote()
     {
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
@@ -3615,8 +3664,6 @@ private slots:
         );
 
         // Batch 2 overflows the cap and demotes `level` to String.
-        // The `Demoted` handler rewrites `["Info"] -> ["info"]`
-        // and resyncs the tooltip cache.
         {
             loglib::RowBatch batch;
             batch.firstLineNumber = 4;
@@ -3634,14 +3681,7 @@ private slots:
             tooltipAfter.contains(QStringLiteral("Filters:")), "tooltip post-demote must keep its Filters section"
         );
         QVERIFY2(
-            tooltipAfter.contains(QStringLiteral("info")), "tooltip post-demote must list the rewritten raw value"
-        );
-        // The canonical-name bullet `&bull; Info` must be gone.
-        // We can't just `!contains("Info")` because raw `info`
-        // is a substring of `Info`, so we look for the bullet.
-        QVERIFY2(
-            !tooltipAfter.contains(QStringLiteral("&bull; Info")),
-            "tooltip post-demote must not still list the pre-demote canonical name"
+            tooltipAfter.contains(QStringLiteral("&bull; Info")), "tooltip post-demote must keep the chosen level name"
         );
 
         model->EndStreaming(false);

@@ -52,7 +52,6 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -427,7 +426,6 @@ public:
             return;
         }
         loglib::LogTable::AppendBatchResult result = mTable->AppendBatch(std::move(batch));
-        RememberLevelValues(result.events);
         mTable->ApplyColumnMoves(result.columnMoves);
         // A long tail of bad lines must not grow memory, so keep the first errors and count the rest.
         mErrorCount += result.errors.size();
@@ -457,7 +455,6 @@ public:
         if (mNextRow < mTable->RowCount())
         {
             loglib::LogTable::FinishTypeDetectionResult result = mTable->FinishTypeDetection();
-            RememberLevelValues(result.events);
             mTable->ApplyColumnMoves(result.columnMoves);
             Process(true);
         }
@@ -486,50 +483,6 @@ public:
     }
 
 private:
-    /** @brief The raw values each level had in a column when it stopped being a Level column. */
-    struct FormerLevelColumn
-    {
-        std::vector<std::string> keys;
-        std::unordered_map<loglib::LogLevel, std::vector<std::string>> rawValues;
-    };
-
-    /** @brief Keeps the level values of columns that lost the Level type. Call it before the columns move. */
-    void RememberLevelValues(std::vector<loglib::ColumnEvent> &events)
-    {
-        for (loglib::ColumnEvent &event : events)
-        {
-            if (event.levelValuesBeforeDemotion.empty())
-            {
-                continue;
-            }
-            const std::vector<std::string> &keys = mTable->Layout().Columns()[event.firstColumn].keys;
-            std::erase_if(mFormerLevelColumns, [&keys](const FormerLevelColumn &former) {
-                return former.keys == keys;
-            });
-            mFormerLevelColumns.push_back({.keys = keys, .rawValues = std::move(event.levelValuesBeforeDemotion)});
-        }
-    }
-
-    /**
-     * @brief The filter for the current column types.
-     *
-     * A filter that names levels must keep its rows when more rows turn the Level column into an Enumeration. The
-     * session keeps the names, so they count again if the column gets its Level type back.
-     */
-    [[nodiscard]] loglib::FilterExpression FilterForColumnTypes(loglib::FilterExpression expression) const
-    {
-        const loglib::ColumnLayout &layout = mTable->Layout();
-        for (const FormerLevelColumn &former : mFormerLevelColumns)
-        {
-            const std::optional<std::size_t> column = loglib::FindColumnByKeys(former.keys, layout.Columns());
-            if (column && layout.Columns()[*column].type != loglib::ColumnType::Level)
-            {
-                loglib::ReplaceLevelNames(expression, layout, *column, former.rawValues);
-            }
-        }
-        return expression;
-    }
-
     /** @brief Resolves the session when the column set changed. Returns it, or null when it cannot be resolved yet. */
     [[nodiscard]] const EffectiveSession *EnsureSession()
     {
@@ -599,7 +552,7 @@ private:
             return;
         }
 
-        const auto compiled = loglib::CompileFilter(FilterForColumnTypes(session->expression), *mTable);
+        const auto compiled = loglib::CompileFilter(session->expression, *mTable);
         std::vector<std::size_t> accepted;
         std::string buffer;
         for (std::size_t row = mNextRow; row < total; ++row)
@@ -717,7 +670,6 @@ private:
 
     std::optional<EffectiveSession> mSession;
     std::vector<std::string> mHeaders;
-    std::vector<FormerLevelColumn> mFormerLevelColumns;
     TextLayout mLayout;
     slp::Failure mSessionError;
     std::optional<slp::Failure> mFailure;

@@ -441,9 +441,6 @@ TEST_CASE("A level column can lose its type and get it back", "[level_detection]
     CHECK(table.FormattedValueAt(1, 0) == "INFO");
     REQUIRE(lost.events.size() == 1);
     CHECK(lost.events[0].kind == ColumnEvent::Kind::EnumDemoted);
-    REQUIRE(lost.events[0].levelValuesBeforeDemotion.size() == 2);
-    CHECK(lost.events[0].levelValuesBeforeDemotion.at(LogLevel::Info) == Values{"info", "INFO"});
-    CHECK(lost.events[0].levelValuesBeforeDemotion.at(LogLevel::Warn) == Values{"warn"});
 
     const LogTable::AppendBatchResult regained = append(CleanRows(300));
     CHECK(table.Layout().Columns()[0].type == ColumnType::Level);

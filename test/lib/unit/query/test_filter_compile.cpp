@@ -21,7 +21,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -589,34 +588,59 @@ TEST_CASE("A selected value that names no level matches itself in a level column
     CHECK(rowsFor("level IN [smtp]") == 0);
 }
 
-TEST_CASE("The level names in a filter can be replaced by the raw values of the levels", "[filter_compile]")
+TEST_CASE("A level name selects every spelling of the level whatever type the column has", "[filter_compile]")
 {
-    Column level = MakeColumn("level", "level", ColumnType::Enumeration);
-    level.levelMapping = {{"NOTICE", "Info"}};
-    const ColumnLayout layout({MakeColumn("msg", "msg", ColumnType::Enumeration), level});
-    const std::unordered_map<LogLevel, std::vector<std::string>> rawValues = {
-        {LogLevel::Info, {"info", "NOTICE"}},
-        {LogLevel::Error, {"error"}},
+    const auto rowsFor = [](Column column, const char *key, Leaf condition) {
+        const ColumnType type = column.type;
+        std::string text;
+        for (const char *level : {"access", "audit", "error", "ERROR", "NOTICE", "info", "boot", "boot"})
+        {
+            text += std::string("{\"") + key + "\":\"" + level + "\"}\n";
+        }
+        column.keys = {key};
+        condition.columnKeys = {key};
+        ParseResult parsed = ParseText(JsonSpec(), text);
+        const LogTable table = TableFromData(std::move(parsed.data), ColumnLayout({std::move(column)}));
+        REQUIRE(table.Layout().Columns().at(0).type == type);
+        const auto predicate = CompileCondition(condition, table);
+        REQUIRE(predicate.has_value());
+        std::vector<std::size_t> accepted;
+        for (std::size_t row = 0; row < table.RowCount(); ++row)
+        {
+            if (MatchesRow(*predicate, table, row))
+            {
+                accepted.push_back(row);
+            }
+        }
+        return accepted;
     };
-    const auto replaced = [&](const char *query) {
-        auto expression = ParseQuery(query, TimeZoneContext{});
-        REQUIRE(expression.has_value());
-        ReplaceLevelNames(*expression, layout, 1, rawValues);
-        return FormatExpression(*expression);
-    };
-    const auto formatted = [](const char *query) {
-        const auto expression = ParseQuery(query, TimeZoneContext{});
-        REQUIRE(expression.has_value());
-        return FormatExpression(*expression);
-    };
+    using Rows = std::vector<std::size_t>;
 
-    CHECK(replaced("level IN [Info]") == formatted("level IN [NOTICE, info]"));
-    CHECK(replaced("level IN [Error, http]") == formatted("level IN [error, http]"));
-    // Fatal has no raw values, so its name stays. An empty selection would accept every row.
-    CHECK(replaced("level IN [Fatal]") == formatted("level IN [Fatal]"));
-    CHECK(replaced("NOT level IN [Error] OR msg:x") == formatted("NOT level IN [error] OR msg:x"));
-    CHECK(replaced("msg IN [Error]") == formatted("msg IN [Error]"));
-    CHECK(replaced("level IN [error]") == formatted("level IN [error]"));
+    for (const ColumnType type : {ColumnType::Enumeration, ColumnType::Level, ColumnType::String})
+    {
+        INFO("type " << static_cast<int>(type));
+        Column column = MakeColumn("level", "level", type);
+        column.levelMapping = {{"audit", "Fatal"}};
+        // Detection would not keep a Level column with these rows.
+        column.autoDetect = type != ColumnType::Level;
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Error"})) == Rows{2, 3});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"error", "access"})) == Rows{0, 2, 3});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Info"})) == Rows{4, 5});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Fatal"})) == Rows{1});
+        CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"Trace"})).empty());
+    }
+
+    // Only a Level column has levels if the values were picked one by one, if the user set the type, or if the key
+    // names no level.
+    Leaf exact = MakeEnumLeaf("", {"error"});
+    std::get<EnumerationCondition>(exact.test).exactValues = true;
+    Column column = MakeColumn("level", "level", ColumnType::Enumeration);
+    CHECK(rowsFor(column, "level", exact) == Rows{2});
+    CHECK(rowsFor(column, "kind", MakeEnumLeaf("", {"error"})) == Rows{2});
+    column.autoDetect = false;
+    CHECK(rowsFor(column, "level", MakeEnumLeaf("", {"error"})) == Rows{2});
+    column.type = ColumnType::Level;
+    CHECK(rowsFor(column, "level", exact) == Rows{2, 3});
 }
 
 TEST_CASE("FindFilterProblems reports unknown columns and invalid patterns", "[filter_compile]")

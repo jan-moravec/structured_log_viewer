@@ -9960,8 +9960,8 @@ void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(
     //     constructed with `dictionary = nullptr` and otherwise sits
     //     on the slow string-set fallback forever; rebuild so it
     //     picks up the bitset hot path. An Enumeration column that
-    //     became Level needs the rebuild too, because its filter
-    //     values now stand for levels.
+    //     became Level needs the rebuild too, because values picked
+    //     from the enumeration now stand for levels.
     //   - `Grew`: existing predicates still work (bitset for resolved
     //     ids, string-set fallback for unresolved). Rebuild only when
     //     a filter has unresolved values that may have just been
@@ -10003,32 +10003,6 @@ void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(
         // The ordering holds ranks of a dictionary that may be gone,
         // so drop it.
         session->FilterProxy()->InvalidateOrdering();
-
-        // A column that stops being `Type::Level` orphans any saved
-        // canonical-name filter (`"Info"`, ...) because those
-        // strings never appear in the column's raw data. Translate
-        // them to the raw entries `LogModel::AppendBatch` captured
-        // pre-demote so the filter keeps matching the same rows.
-        // Plain enum demotes have no mapping and need no translation.
-        if (const auto *rawValues = model.LastBatchLevelDemoteMappingFor(columnIndex); rawValues != nullptr)
-        {
-            loglib::ReplaceLevelNames(
-                session->MutableView().expression, model.Layout(), static_cast<size_t>(columnIndex), *rawValues
-            );
-            for (auto &[id, filter] : session->MutableSimpleLeaves())
-            {
-                if (isAffected(filter))
-                {
-                    auto &selection = std::get<loglib::EnumerationCondition>(filter.test);
-                    selection.values = model.RawValuesOfDemotedLevels(columnIndex, selection.values);
-                }
-            }
-            SyncSessionView(session);
-            if (session == mSession)
-            {
-                SyncColumnFilterIndicators();
-            }
-        }
     }
 
     const bool rebuild = std::ranges::any_of(session->SimpleLeaves(), [&](const auto &kv) {
@@ -10771,7 +10745,7 @@ void MainWindow::AddFilter(
             {
                 values.append(QString::fromStdString(v));
             }
-            filterEditor->Load(editorRow, values);
+            filterEditor->Load(editorRow, values, selection->exactValues);
         }
         else if (const auto *number = std::get_if<loglib::NumberCondition>(&resolvedFilter->test))
         {
@@ -11133,6 +11107,12 @@ void MainWindow::FilterEnumSubmitted(const QString &filterID, int row, const QSt
     {
         selection.values.push_back(v.toStdString());
     }
+    // The value list of an enumeration offers each spelling of a level on
+    // its own, so what is ticked there must not stand for the level.
+    const auto &columns = mModel->Layout().Columns();
+    selection.exactValues = row >= 0 && std::cmp_less(row, columns.size()) &&
+                            columns[static_cast<size_t>(row)].type == loglib::ColumnType::Enumeration &&
+                            loglib::MayHoldLevels(columns[static_cast<size_t>(row)]);
 
     AddLogFilter(
         filterID, {.columnKeys = ColumnKeysForRow(row, mModel->Layout().Columns()), .test = std::move(selection)}
@@ -11619,10 +11599,9 @@ bool MainWindow::EnumFilterFullyResolved(const LogModel &model, const loglib::Fi
         // Column not yet promoted: defer resolution until first growth.
         return false;
     }
-    // Level columns hold canonical names in the selection and
-    // expand them to raw entries at predicate-build time. Dictionary
-    // growth can surface entries matching a selected level, so treat
-    // these as never fully resolved and rebuild on every `Grew`.
+    // A level name selects every spelling of the level. The installed
+    // predicate accepts a spelling it has not seen by comparing text,
+    // so rebuild on every `Grew` to move new ones into the bitset.
     if (columnsCfg[*resolvedColumn].type == loglib::ColumnType::Level)
     {
         return false;

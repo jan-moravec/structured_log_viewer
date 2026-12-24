@@ -201,9 +201,6 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
         // session does not inherit a prior "non-monotonic" verdict.
         mTimestampsMonotonic = true;
         mLastAppendedTimestampMicros.reset();
-        // Drop the per-batch capture alongside the table's rank cache
-        // so the next session doesn't see stale demote mappings.
-        mLastBatchLevelDemoteMapping.clear();
         // The cache is keyed on `LineSource*`; drop entries now so
         // recycled addresses can't masquerade as old sources.
         mCanonicalLocatorCache.clear();
@@ -636,11 +633,6 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
     const int firstLevelColumnBefore = ComputeFirstLevelColumnIndex();
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
 
-    // Discard the previous batch's capture so a batch without a
-    // Demoted signal can't leak stale data through
-    // `LastBatchLevelDemoteMappingFor`.
-    mLastBatchLevelDemoteMapping.clear();
-
     loglib::LogTable::AppendBatchResult appendResult = mLogTable.AppendBatch(std::move(batch));
     const auto capturedErrorCount = static_cast<qsizetype>(appendResult.errors.size());
     AppendStreamingErrors(appendResult.errors);
@@ -699,9 +691,6 @@ void LogModel::EndStreaming(bool cancelled)
     // `streamingFinished` so the UI has a stable dictionary.
     if (!cancelled)
     {
-        // Drop per-batch demote translations; the events below repopulate.
-        mLastBatchLevelDemoteMapping.clear();
-
         loglib::LogTable::FinishTypeDetectionResult finalized = mLogTable.FinishTypeDetection();
         EmitColumnEvents(finalized.events);
         ApplyColumnMoves(finalized.columnMoves);
@@ -729,9 +718,9 @@ void LogModel::AppendStreamingErrors(std::vector<loglib::ParseError> &errors)
     errors.clear();
 }
 
-void LogModel::EmitColumnEvents(std::vector<loglib::ColumnEvent> &events)
+void LogModel::EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events)
 {
-    for (loglib::ColumnEvent &event : events)
+    for (const loglib::ColumnEvent &event : events)
     {
         const int column = static_cast<int>(event.firstColumn);
         EnumColumnsChangeReason reason = EnumColumnsChangeReason::Grew;
@@ -758,12 +747,6 @@ void LogModel::EmitColumnEvents(std::vector<loglib::ColumnEvent> &events)
             break;
         case loglib::ColumnEvent::Kind::EnumDemoted:
             reason = EnumColumnsChangeReason::Demoted;
-            // The receiver rewrites canonical-name Level filters into raw
-            // dictionary entries from this mapping.
-            if (!event.levelValuesBeforeDemotion.empty())
-            {
-                mLastBatchLevelDemoteMapping[column] = std::move(event.levelValuesBeforeDemotion);
-            }
             break;
         }
         emit enumColumnsChanged(reason, column);
@@ -2098,30 +2081,6 @@ void LogModel::ReplaceLayout(loglib::ColumnLayout layout)
     mLogTable.SetLayout(std::move(layout));
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
     endResetModel();
-}
-
-const std::unordered_map<loglib::LogLevel, std::vector<std::string>> *LogModel::LastBatchLevelDemoteMappingFor(
-    int columnIndex
-) const noexcept
-{
-    const auto it = mLastBatchLevelDemoteMapping.find(columnIndex);
-    if (it == mLastBatchLevelDemoteMapping.end())
-    {
-        return nullptr;
-    }
-    return &it->second;
-}
-
-std::vector<std::string> LogModel::RawValuesOfDemotedLevels(
-    int columnIndex, const std::vector<std::string> &names
-) const
-{
-    const auto *rawValues = LastBatchLevelDemoteMappingFor(columnIndex);
-    if (rawValues == nullptr || columnIndex >= columnCount())
-    {
-        return names;
-    }
-    return loglib::RawValuesOfLevels(names, Layout().Columns()[static_cast<size_t>(columnIndex)], *rawValues);
 }
 
 bool LogModel::MoveColumn(int srcIndex, int destIndex)

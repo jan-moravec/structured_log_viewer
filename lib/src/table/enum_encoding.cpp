@@ -326,10 +326,6 @@ void ColumnTypeInference::DemoteColumnFromEnum(LogData &data, ColumnLayout &layo
     if (!keyIds.empty())
     {
         const EnumDictionary *dict = data.EnumDictionaries().Find(keyIds.front());
-        if (column.type == ColumnType::Level && dict != nullptr)
-        {
-            RecordLevelValues(keyIds.front(), *dict);
-        }
         for (auto &line : lines)
         {
             LineSource *source = line.Source();

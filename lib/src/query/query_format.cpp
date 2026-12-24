@@ -372,6 +372,26 @@ void AppendLeaf(const FilterCondition &rule, std::string &out)
     std::visit([&out](const auto &test) { AppendTest(test, out); }, rule.test);
 }
 
+/** The same condition as exact text tests, because the grammar has no value list that never stands for levels. */
+FilterExpression ExactValuesAsTextTests(const FilterCondition &rule, const EnumerationCondition &selection)
+{
+    FilterExpression::Or either;
+    either.children.reserve(selection.values.size());
+    for (const std::string &value : selection.values)
+    {
+        FilterCondition exact{
+            .columnKeys = rule.columnKeys,
+            .test = TextCondition{.match = TextMatch::Exactly, .pattern = value},
+        };
+        either.children.push_back(FilterExpression{FilterExpression::Leaf{std::move(exact)}});
+    }
+    if (either.children.size() == 1)
+    {
+        return std::move(either.children.front());
+    }
+    return FilterExpression{std::move(either)};
+}
+
 /** The Append functions walk the expression tree recursively. */
 // NOLINTNEXTLINE(misc-no-recursion)
 void AppendAnd(const FilterExpression::And &node, Precedence parent, std::string &out)
@@ -453,6 +473,12 @@ void AppendExpression(const FilterExpression &expr, Precedence parent, std::stri
             using T = std::decay_t<decltype(node)>;
             if constexpr (std::is_same_v<T, FilterExpression::Leaf>)
             {
+                const auto *selection = std::get_if<EnumerationCondition>(&node.condition.test);
+                if (selection != nullptr && selection->exactValues && !selection->values.empty())
+                {
+                    AppendExpression(ExactValuesAsTextTests(node.condition, *selection), parent, out);
+                    return;
+                }
                 AppendLeaf(node.condition, out);
             }
             else if constexpr (std::is_same_v<T, FilterExpression::And>)
