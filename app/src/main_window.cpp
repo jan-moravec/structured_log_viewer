@@ -2700,7 +2700,7 @@ void MainWindow::StartTabRename(int index)
     editor->installEventFilter(this);
     mTabRenameEditor = editor;
     mTabRenameIndex = index;
-    mTabRenameSeed = seed;
+    mTabRenameSeed = std::move(seed);
     connect(editor, &QLineEdit::editingFinished, this, [this]() { FinishTabRename(true); });
     editor->show();
     editor->setFocus(Qt::OtherFocusReason);
