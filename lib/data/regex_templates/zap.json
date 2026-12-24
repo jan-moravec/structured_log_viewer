@@ -1,6 +1,6 @@
 {
     "name": "Uber Zap (console)",
-    "pattern": "^(?<timestamp>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+\\-]\\d{2}:?\\d{2}))\\s+(?<level>DEBUG|INFO|WARN|ERROR|DPANIC|PANIC|FATAL)\\s+(?:(?<caller>[^\\s\"]+:\\d+)\\s+)?(?<message>.*)$",
+    "pattern": "^(?<timestamp>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+\\-]\\d{2}:?\\d{2}))\\s+(?<level>DEBUG|INFO|WARN|ERROR|DPANIC|PANIC|FATAL)(?=\\s+(?:(?<caller>[^\\s\"]+:\\d+)\\s+)?(?<message>.*)$)(?:(?!\\s+\\[[^\\]]+\\]\\s+(?:[\\w$]+\\.[\\w$.]+\\s*[-:]|[\\w$]+\\s+-)\\s)\\s.*)?",
     "sampleLines": [
         "2024-04-28T04:02:03.123Z INFO main.go:42 server started {\"port\": 8080}",
         "2024-04-28T04:02:04.456-04:00 WARN service/foo.go:99 retrying request {\"attempt\": 3}",
@@ -9,6 +9,6 @@
     ],
     "autoDetect": true,
     "priority": 10,
-    "description": "Adapted from lnav src/formats/zap_console_log.json (BSD-2-Clause). Matches the default console encoder's timestamp, level, optional caller, message, and structured fields. Mixed-indentation `zap.AddStacktrace` output folds into the message.",
+    "description": "Adapted from lnav src/formats/zap_console_log.json (BSD-2-Clause). Matches the default console encoder's timestamp, level, optional caller, message, and structured fields. Mixed-indentation `zap.AddStacktrace` output folds into the message. Java logs can have the same timestamps, so a line with '[thread] logger - ' or '[thread] package.Logger: ' after the level does not count for auto-detection: the lookahead captures the fields, and the part after it reaches the end of the line only for other lines. Such a line still parses into its own row.",
     "continuationMode": "untilNextHeader"
 }
