@@ -122,6 +122,14 @@ public:
     [[nodiscard]] SessionPresentationSnapshot PresentationSnapshot() const;
 
     /**
+     * @brief Returns whether nothing is open in this session.
+     *
+     * A log without a single valid row still counts as open, because it has a source and parse errors. A tab restored
+     * without its stream does not, even though it keeps its name.
+     */
+    [[nodiscard]] bool IsBlank() const;
+
+    /**
      * @brief Returns the non-owning theme service.
      *
      * @return The service, or null.

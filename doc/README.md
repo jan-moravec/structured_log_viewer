@@ -751,11 +751,13 @@ Only static-file sessions are auto-saved to Recent Sessions. Stream, stdin, and 
 
 Every window hosts a tab strip for independent investigations. Each tab keeps its own rows, filters, sort, anchors, highlight rules, scroll position, and active work.
 
+The strip is hidden while the window has a single blank tab, as after a fresh start. It appears when you open a source, add a second tab, rename the tab, or make a change that is not saved yet.
+
 ### Opening and closing tabs
 
 - **File → New Tab** (`Ctrl+T`) opens an empty tab.
 - **File → Rename Tab** (or right-click the tab; `F2` while the tab strip is focused) assigns a custom title. Clear the name to restore automatic naming. Custom titles persist with the workspace.
-- **File → Close Tab** (`Ctrl+W`) closes the current tab. Closing the last tab uses the same close decision as any other tab and then closes the window.
+- **File → Close Tab** (`Ctrl+W`) closes the current tab. Closing the last tab uses the same close decision as any other tab and then leaves a blank window. Use **File → Exit** or the close button of the window to close it.
 - **File → Open in New Tab…** loads selected files into a new foreground tab.
 - A **Recent Sessions** entry opens in a foreground tab, reusing the active tab when it is empty. Files forwarded from the OS or another app instance follow the same empty-tab behavior in the most-recently-focused window.
 - Drag tabs to reorder them. Files dropped anywhere on the window target the active tab: the default appends, while holding `Shift` replaces.

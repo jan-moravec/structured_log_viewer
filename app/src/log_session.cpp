@@ -410,6 +410,13 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     return snapshot;
 }
 
+bool LogSession::IsBlank() const
+{
+    const SessionPresentationSnapshot snapshot = PresentationSnapshot();
+    return !mCurrentSource.has_value() && snapshot.operations == 0 && snapshot.rowCount == 0 &&
+           snapshot.errorCount == 0;
+}
+
 ThemeControl *LogSession::Theme() const noexcept
 {
     return mTheme;

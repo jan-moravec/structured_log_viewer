@@ -598,6 +598,61 @@ private slots:
         QCOMPARE(window.ViewAtTab(0), window.activeSessionView());
     }
 
+    static void TestTabStripIsHiddenWhileTheOnlyTabIsBlank()
+    {
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(!bar->isVisible());
+        // The page takes over the space of the hidden strip.
+        QTRY_COMPARE(window.ViewAtTab(0)->mapTo(window.TabWidgetForTest(), QPoint(0, 0)).y(), 0);
+
+        window.AddNewTabForTest(/*makeActive=*/true);
+        QVERIFY(bar->isVisible());
+        window.CloseTabForTest(1);
+        QCOMPARE(window.TabCount(), 1);
+        QVERIFY(!bar->isVisible());
+
+        window.activeSession()->MarkFiltersDirty();
+        QVERIFY(bar->isVisible());
+        window.activeSession()->ClearFiltersDirty();
+        QVERIFY(!bar->isVisible());
+
+        LoadFileIntoActiveTab(window, path);
+        QVERIFY(bar->isVisible());
+        window.NewSessionForTest();
+        QTRY_VERIFY(!bar->isVisible());
+    }
+
+    static void TestRenamingABlankTabShowsTheTabStrip()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(!bar->isVisible());
+
+        window.StartTabRenameForTest(0);
+        QVERIFY(bar->isVisible());
+        QPointer<QLineEdit> editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
+        QVERIFY(editor != nullptr);
+        QVERIFY(editor->isVisible());
+        QCOMPARE(editor->geometry(), bar->tabRect(0));
+        QVERIFY(bar->rect().contains(editor->geometry()));
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(editor, &escape);
+        QVERIFY(!bar->isVisible());
+        QTRY_VERIFY(editor.isNull());
+
+        window.RenameTabForTest(0, QStringLiteral("Incident 42"));
+        QVERIFY(bar->isVisible());
+        window.RenameTabForTest(0, QString{});
+        QVERIFY(!bar->isVisible());
+    }
+
     static void TestAddNewTabAppendsAndActivatesByDefault()
     {
         MainWindow window;
@@ -729,22 +784,65 @@ private slots:
         QCOMPARE(window.activeSession(), first);
     }
 
-    static void TestClosingLastTabInvokesWindowClose()
+    static void TestClosingLastTabKeepsWindowOpenAndBlank()
     {
-        // A visible top-level window closed via `close()` runs its
-        // `closeEvent`; we cannot easily observe the deletion here
-        // without WA_DeleteOnClose, so pin the intermediate observable
-        // behaviour: `close()` accepts and hides the window.
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
         MainWindow window;
+        window.SetSuppressDialogsForTest(true);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        QVERIFY(table->ShowsStartCard());
 
-        QVERIFY(window.isVisible());
+        LoadFileIntoActiveTab(window, path);
+        QVERIFY(!table->ShowsStartCard());
         window.CloseTabForTest(0);
-        // `close()` fires `closeEvent` which routes to `hide()` by
-        // default; the window is no longer visible.
-        QVERIFY(!window.isVisible());
+        QVERIFY(window.isVisible());
         QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
+        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+
+        // Closing a blank tab changes nothing.
+        window.CloseTabForTest(0);
+        QVERIFY(window.isVisible());
+        QCOMPARE(window.TabCount(), 1);
+
+        window.activeSession()->MarkFiltersDirty();
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
+        window.CloseTabForTest(0);
+        QVERIFY(window.isVisible());
+        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+    }
+
+    static void TestLogWithoutValidRowsHidesStartCard()
+    {
+        const QTemporaryDir temp;
+        const QString path = temp.filePath(QStringLiteral("broken.jsonl"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{\"level\": \n{\"level\" \"info\"\n{broken\n");
+        }
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        LogModel *model = window.activeSession()->Model();
+        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        const QSignalSpy finished(model, &LogModel::streamingFinished);
+        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(!table->ShowsStartCard());
+        QVERIFY(window.TabWidgetForTest()->tabBar()->isVisible());
+
+        window.CloseTabForTest(0);
+        QVERIFY(window.isVisible());
+        QVERIFY(table->ShowsStartCard());
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
     }
 
     static void TestClosePromptDoesNotMentionSessionBundleExport()
@@ -852,7 +950,7 @@ private slots:
         QCOMPARE(window.TabCount(), 1);
     }
 
-    static void TestFailedAutoSaveVetoesLastTabWindowClose()
+    static void TestFailedAutoSaveVetoesLastTabClose()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -924,7 +1022,7 @@ private slots:
         QCOMPARE(window.TabCount(), 1);
     }
 
-    static void TestCancelLastTabCloseLeavesWindowOpen()
+    static void TestCancelLastTabCloseKeepsSession()
     {
         MainWindow window;
         window.show();

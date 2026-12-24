@@ -2031,8 +2031,9 @@ private:
      * Persistent connections are disconnected and the tab is unhosted before
      * workers are drained so queued completions cannot start the next file or
      * mix another session's model aliases with a surviving view. Sibling tabs
-     * are left running. The final tab closes the window. A cancelled
-     * dirty-session prompt leaves the tab and its workers unchanged.
+     * are left running. The final tab is reset to a blank one instead, so the
+     * window stays open. A cancelled dirty-session prompt leaves the tab and
+     * its workers unchanged.
      */
     void CloseTabAtIndex(int index);
 
@@ -2049,6 +2050,19 @@ private:
      * @param session The hosted session; missing sessions are ignored.
      */
     void RefreshTabChrome(const LogSession *session);
+
+    /**
+     * @brief Hides the tab strip while the only tab is blank, and shows it otherwise.
+     *
+     * The label of a blank tab would tell the user nothing.
+     * The strip stays visible while a tab is being renamed, because the editor sits on top of it.
+     */
+    void UpdateTabStripVisibility();
+
+    /**
+     * @brief Returns whether the window holds a single tab with nothing open, no name and no unsaved changes.
+     */
+    [[nodiscard]] bool OnlyTabIsBlank() const;
 
     /**
      * @brief Starts inline editing of a tab title.
