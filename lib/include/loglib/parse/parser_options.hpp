@@ -24,7 +24,7 @@ namespace loglib
 {
 
 /** @brief Thread cap used when ParserOptions::threads is 0, applied on top of the hardware concurrency. */
-inline constexpr unsigned int DEFAULT_MAX_PARSE_THREADS = 8;
+inline constexpr unsigned int DEFAULT_MAX_PARSE_THREADS = 16;
 
 /** @brief Batch size of the file pipeline used when ParserOptions::batchSizeBytes is 0. */
 inline constexpr std::size_t DEFAULT_PARSE_BATCH_BYTES = std::size_t{1024} * 1024;
@@ -71,6 +71,9 @@ struct ParserOptions
     /**
      * @brief The size of the byte ranges the static-file pipeline hands to its workers. Zero means
      * DEFAULT_PARSE_BATCH_BYTES. Ranges are extended so that no line is split.
+     *
+     * With the default, the workers share the ranges of a small file in smaller parts, so that there is work for every
+     * thread. The sink still gets the rows of whole ranges.
      */
     std::size_t batchSizeBytes = 0;
 

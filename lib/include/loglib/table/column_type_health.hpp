@@ -1,8 +1,8 @@
 /**
  * @brief Checks whether a column's data matches its configured type.
  *
- * ComputeColumnTypeHealth walks one column and counts the values that do not fit the declared type. The diagnostics
- * view calls it on demand. It keeps no state and does not slow down parsing.
+ * ComputeColumnTypeHealth walks the rows and counts the values that do not fit the declared type of their column. The
+ * diagnostics view calls it on demand. It keeps no state and does not slow down parsing.
  *
  * This is part of the table module.
  */
@@ -14,6 +14,7 @@
 #include "loglib/core/log_line.hpp"
 
 #include <span>
+#include <vector>
 
 namespace loglib
 {
@@ -49,13 +50,19 @@ struct ColumnTypeHealth
 [[nodiscard]] bool TagMatchesType(CompactTag tag, ColumnType declaredType) noexcept;
 
 /**
- * @brief Counts the present and the type-matching values of a column by walking the rows once.
+ * @brief Counts the present and the type-matching values of each column, and returns one result per column.
  *
  * A column none of whose keys is interned gives zero for both counts, with totalSlots set to the number of rows.
- * The rows are not kept.
+ * The rows are not kept. It walks the rows once for all columns, on the worker threads, so one call for several columns
+ * is faster than one call each.
  *
- * @param keys The index used to look up the column's keys.
+ * @param keys The index used to look up the keys of the columns.
  */
+[[nodiscard]] std::vector<ColumnTypeHealth> ComputeColumnTypeHealth(
+    std::span<const LogLine> lines, const KeyIndex &keys, std::span<const Column> columns
+);
+
+/** @brief Counts the present and the type-matching values of a single column. */
 [[nodiscard]] ColumnTypeHealth ComputeColumnTypeHealth(
     std::span<const LogLine> lines, const KeyIndex &keys, const Column &column
 );

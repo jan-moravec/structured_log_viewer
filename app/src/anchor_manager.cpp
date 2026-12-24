@@ -255,7 +255,7 @@ bool AnchorManager::ClearAll()
 std::size_t AnchorManager::Replace(const std::vector<loglib::AnchorEntry> &entries)
 {
     // Snapshot previous state so an identical reload stays silent.
-    std::unordered_map<Key, Value, KeyHash> previous;
+    decltype(mAnchors) previous;
     previous.swap(mAnchors);
 
     // Track clamp status per key so the returned count matches the
@@ -291,7 +291,7 @@ std::size_t AnchorManager::Replace(const std::vector<loglib::AnchorEntry> &entri
     return clampedCount;
 }
 
-std::optional<uint8_t> AnchorManager::ColorFor(const Key &key) const noexcept
+std::optional<uint8_t> AnchorManager::ColorFor(const KeyView &key) const noexcept
 {
     const auto it = mAnchors.find(key);
     if (it == mAnchors.end())
@@ -301,7 +301,7 @@ std::optional<uint8_t> AnchorManager::ColorFor(const Key &key) const noexcept
     return it->second.colorIndex;
 }
 
-std::optional<std::string> AnchorManager::NoteFor(const Key &key) const
+std::optional<std::string> AnchorManager::NoteFor(const KeyView &key) const
 {
     const auto it = mAnchors.find(key);
     if (it == mAnchors.end())

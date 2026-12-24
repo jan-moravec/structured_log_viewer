@@ -16,6 +16,7 @@
 #include "log_model.hpp"
 #include "log_table_view.hpp"
 #include "main_window.hpp"
+#include "overview_rail_model.hpp"
 #include "parse_errors_dock.hpp"
 #include "preferences_editor.hpp"
 #include "qstring_path.hpp"
@@ -1175,6 +1176,23 @@ private slots:
         std::vector<loglib::AnchorEntry> clean;
         clean.push_back(loglib::AnchorEntry{.pathKey = "c:/x.json", .lineId = 3, .colorIndex = 1});
         QCOMPARE(manager.Replace(clean), std::size_t{0});
+    }
+
+    /** The line id alone does not name a row, because every file of a session counts its lines from the start. */
+    void TestAnchorsOnTheSameLineOfTwoFilesStayApart()
+    {
+        AnchorManager manager;
+        QVERIFY(manager.SetAnchor({.locator = "/logs/a.json", .lineId = 7}, 1));
+        QVERIFY(manager.SetAnchor({.locator = "/logs/b.json", .lineId = 7}, 2));
+        QCOMPARE(manager.Count(), std::size_t{2});
+        QCOMPARE(manager.ColorFor({.locator = "/logs/a.json", .lineId = 7}).value_or(255U), uint8_t{1});
+        QCOMPARE(manager.ColorFor({.locator = "/logs/b.json", .lineId = 7}).value_or(255U), uint8_t{2});
+        QVERIFY(!manager.ColorFor({.locator = "/logs/c.json", .lineId = 7}).has_value());
+        QVERIFY(!manager.ColorFor({.locator = "/logs/a.json", .lineId = 8}).has_value());
+
+        QVERIFY(manager.RemoveAnchor({.locator = "/logs/a.json", .lineId = 7}));
+        QVERIFY(!manager.ColorFor({.locator = "/logs/a.json", .lineId = 7}).has_value());
+        QCOMPARE(manager.ColorFor({.locator = "/logs/b.json", .lineId = 7}).value_or(255U), uint8_t{2});
     }
 
     // `Entries()` (the save snapshot) drops empty-locator anchors:
@@ -5759,6 +5777,40 @@ private slots:
         QCOMPARE(dock.CurrentSourceRow(), -1);
         QVERIFY(!dock.Widget()->Content().valid);
         QCOMPARE(dock.Widget()->Content().placeholderText, DefaultRecordDetailPlaceholder());
+    }
+
+    // The base class of the window hides the docks, and by then the members of the window are gone. So no signal of a
+    // dock may still reach the window.
+    void TestDocksDoNotCallAWindowThatIsBeingDestroyed()
+    {
+        auto window = std::make_unique<MainWindow>();
+        window->show();
+        const auto docks = window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(!docks.isEmpty());
+        for (QDockWidget *dock : docks)
+        {
+            dock->show();
+        }
+        auto *findDock = window->findChild<FindDock *>();
+        QVERIFY(findDock != nullptr);
+        findDock->raise();
+        QCoreApplication::processEvents();
+        QVERIFY(findDock->isVisible());
+
+        // The window clears the matches in the rail when the find dock is hidden.
+        const auto *rail = window->findChild<OverviewRailModel *>();
+        QVERIFY(rail != nullptr);
+        int clearCount = 0;
+        QObject::connect(rail, &OverviewRailModel::matchesChanged, rail, [&clearCount] { ++clearCount; });
+        findDock->hide();
+        QVERIFY(clearCount > 0);
+        findDock->show();
+        QCoreApplication::processEvents();
+        QVERIFY(findDock->isVisible());
+
+        clearCount = 0;
+        window.reset();
+        QCOMPARE(clearCount, 0);
     }
 };
 

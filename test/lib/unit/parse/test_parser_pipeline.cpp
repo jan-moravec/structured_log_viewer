@@ -10,6 +10,7 @@
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_line.hpp>
+#include <loglib/core/row_batch.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/parse/internal/record_assembler.hpp>
@@ -220,6 +221,66 @@ TEST_CASE("A file smaller than a batch is parsed without passing its end", "[par
     REQUIRE_FALSE(sink.cancelled);
     REQUIRE(sink.batches.size() == 1);
     REQUIRE(sink.batches.front().lines.size() == 1);
+}
+
+TEST_CASE("Only the parts of the default batches follow the file size", "[parser_pipeline]")
+{
+    constexpr size_t KIB = 1024;
+    constexpr size_t MIB = 1024 * KIB;
+    ParserOptions options;
+    options.threads = 8;
+    const auto settingsFor = [&options](size_t fileBytes) {
+        return loglib::internal::ResolvePipelineSettings(options, fileBytes);
+    };
+
+    CHECK(settingsFor(0).partBytes == 128 * KIB);
+    CHECK(settingsFor(1 * MIB).partBytes == 128 * KIB);
+    CHECK(settingsFor(16 * MIB).partBytes == 512 * KIB);
+    CHECK(settingsFor(1024 * MIB).partBytes == DEFAULT_PARSE_BATCH_BYTES);
+    CHECK(settingsFor(1 * MIB).batchBytes == DEFAULT_PARSE_BATCH_BYTES);
+    CHECK(settingsFor(1024 * MIB).batchBytes == DEFAULT_PARSE_BATCH_BYTES);
+
+    options.threads = 16;
+    CHECK(settingsFor(16 * MIB).partBytes == 256 * KIB);
+
+    options.batchSizeBytes = 100;
+    CHECK(settingsFor(1024 * MIB).batchBytes == 100);
+    CHECK(settingsFor(1024 * MIB).partBytes == 100);
+}
+
+/**
+ * The table detects column types batch by batch, so batches that follow the thread count would let the types follow it
+ * too. An explicit batch size is never cut into parts, which makes it the reference. Every batch has more lines than
+ * the flush limit, so the flush timer plays no role.
+ */
+TEST_CASE("The sink gets the same batches when they are decoded in parts", "[parser_pipeline]")
+{
+    const TextFixture fixture(GenerateRecords(120'000));
+    const auto linesOfBatches = [&fixture](const ParserOptions &options) {
+        CollectingSink sink;
+        FileLineSource source(fixture.Path());
+        ParseKeyValueLines(source, sink, options);
+        std::vector<std::pair<size_t, size_t>> lines;
+        lines.reserve(sink.batches.size());
+        for (const RowBatch &batch : sink.batches)
+        {
+            lines.emplace_back(batch.firstLineNumber, batch.lines.size());
+        }
+        return lines;
+    };
+
+    ParserOptions whole;
+    whole.batchSizeBytes = DEFAULT_PARSE_BATCH_BYTES;
+    const auto expected = linesOfBatches(whole);
+    REQUIRE(expected.size() > 3);
+
+    for (const unsigned int threads : {1U, 4U, 16U})
+    {
+        INFO("threads " << threads);
+        ParserOptions options;
+        options.threads = threads;
+        CHECK(linesOfBatches(options) == expected);
+    }
 }
 
 /**

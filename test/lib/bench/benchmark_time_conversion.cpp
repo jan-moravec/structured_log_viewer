@@ -147,7 +147,7 @@ struct Variant
     /** One thread is slow enough to time once. The others take about 150 ms, so a few iterations average out noise. */
     [[nodiscard]] int Iterations() const
     {
-        return tier.smoke || threads == 1 ? 1 : MEDIUM_LARGE_ITERATIONS;
+        return !tier.suffix.empty() || threads == 1 ? 1 : MEDIUM_LARGE_ITERATIONS;
     }
 };
 

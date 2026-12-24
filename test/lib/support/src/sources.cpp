@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -155,6 +156,14 @@ GeneratedLogFile::GeneratedLogFile(
     {
         throw std::runtime_error("Failed to write the generated log file: " + mPath.string());
     }
+}
+
+GeneratedLogFile::GeneratedLogFile(
+    std::string_view fileName, std::size_t records, const std::function<void(const std::filesystem::path &)> &write
+)
+    : mDirectory("generated"), mPath(mDirectory.Path() / fileName), mRecordCount(records)
+{
+    write(mPath);
 }
 
 } // namespace loglib_test

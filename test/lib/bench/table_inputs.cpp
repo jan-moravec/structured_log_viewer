@@ -19,6 +19,7 @@
 #include <loglib/core/stream_line_source.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -352,6 +353,29 @@ std::unique_ptr<TableInput> MakeStringInput()
     return input;
 }
 
+std::unique_ptr<TableInput> MakeRepeatedTextInput()
+{
+    // About 120 bytes each. The number near the end tells apart messages that start alike.
+    constexpr std::size_t MESSAGES = 1'000;
+    const std::array<std::string, 4> starts = {
+        "the request to the payment service took longer than the limit and is sent again to another instance",
+        "the request to the payment service was refused because the account has no credit left for this month",
+        "connection to the database replica was lost while a transaction was open, so the transaction is rolled back",
+        "the message was read from the queue twice, and the second copy is dropped because its id is already known",
+    };
+    std::vector<std::string> messages;
+    messages.reserve(MESSAGES);
+    for (std::size_t i = 0; i < MESSAGES; ++i)
+    {
+        messages.push_back(starts[i % starts.size()] + ", instance " + std::to_string(i));
+    }
+    auto input = std::make_unique<TableInput>();
+    input->table = std::make_unique<LogTable>(
+        BuildPickTable("benchmark_sort_repeated_text.json", ROW_COUNT, "msg", ColumnType::String, messages, 0xABCDEF02U)
+    );
+    return input;
+}
+
 /** The input of that name, shared by all the callers that ask for it while one of them still holds it. */
 template <typename Input>
 std::shared_ptr<LazyInput<Input>> SharedInput(const std::string &name, std::function<std::unique_ptr<Input>()> make)
@@ -403,6 +427,11 @@ SharedTable SharedLevelTable()
 SharedTable SharedStringTable()
 {
     return SharedInput<TableInput>("string", MakeStringInput);
+}
+
+SharedTable SharedRepeatedTextTable()
+{
+    return SharedInput<TableInput>("repeated text", MakeRepeatedTextInput);
 }
 
 } // namespace bench

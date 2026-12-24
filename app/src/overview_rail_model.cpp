@@ -1,14 +1,15 @@
 #include "overview_rail_model.hpp"
 
+#include "log_filter_model.hpp"
 #include "log_model.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/log_level.hpp>
+#include <loglib/query/level_counts.hpp>
+#include <loglib/query/time_histogram.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <QAbstractItemModel>
-#include <QAbstractProxyModel>
-#include <QDebug>
 #include <QModelIndex>
 #include <QPointer>
 #include <QTimer>
@@ -17,6 +18,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -42,7 +47,7 @@ constexpr std::array<int, loglib::CANONICAL_LEVEL_COUNT + 1> LEVEL_SEVERITY_RANK
 } // namespace
 
 OverviewRailModel::OverviewRailModel(
-    QAbstractItemModel *proxyModel, LogModel *sourceModel, AnchorManager *anchors, QObject *parent
+    LogFilterModel *proxyModel, LogModel *sourceModel, AnchorManager *anchors, QObject *parent
 )
     : QObject(parent), mProxyModel(proxyModel), mSourceModel(sourceModel), mAnchors(anchors)
 {
@@ -90,7 +95,6 @@ OverviewRailModel::OverviewRailModel(
 
     // Prime the cached column index and bucket vector.
     mLevelColumnIndex = ComputeLevelColumnIndex();
-    RebuildProxyChainCache();
 }
 
 void OverviewRailModel::SetBucketCount(std::size_t nBuckets)
@@ -274,9 +278,6 @@ void OverviewRailModel::OnRowsRemoved(const QModelIndex & /*parent*/, int /*firs
 void OverviewRailModel::OnModelReset()
 {
     mLevelColumnIndex = ComputeLevelColumnIndex();
-    // A reset may swap the terminal source or drop / add a proxy
-    // layer under us; refresh the chain cache before rebuilding.
-    RebuildProxyChainCache();
     Rebuild();
 }
 
@@ -351,45 +352,17 @@ void OverviewRailModel::RebuildInternal()
         return;
     }
 
-    const bool trackAnchors = mAnchors != nullptr && !mAnchors->Empty();
-    const std::size_t nBuckets = mBuckets.size();
-
-    // Single linear walk over the proxy: one source-row mapping
-    // per row for the level (and optional anchor) lookup. Cost is
-    // dominated by the source mapping, not the bucket increment.
-    const LogModel *const sourceModel = mSourceModel;
-    for (int proxyRow = 0; proxyRow < mProxyRowCount; ++proxyRow)
+    const std::vector<std::size_t> logRows = mProxyModel->LogRowsInDisplayOrder();
+    // Without a level column the index is -1, which is no column of the table, so every row counts as Unknown.
+    std::vector<loglib::LevelBucket> levels(mBuckets.size());
+    loglib::CountLevelsByPosition(mSourceModel->Table(), static_cast<std::size_t>(mLevelColumnIndex), logRows, levels);
+    for (std::size_t i = 0; i < mBuckets.size(); ++i)
     {
-        const std::size_t bucketIdx =
-            (static_cast<std::size_t>(proxyRow) * nBuckets) / static_cast<std::size_t>(mProxyRowCount);
-        const std::size_t bounded = std::min(bucketIdx, nBuckets - 1);
-        auto &bucket = mBuckets[bounded];
-
-        const int sourceRow = ProxyToSourceRow(proxyRow);
-        if (sourceRow < 0)
-        {
-            // Outer proxy exposes a row an inner proxy hides —
-            // breaks the visibility invariant. In production
-            // (`LogFilterModel` outermost) this is dead code.
-            Q_ASSERT_X(false, "OverviewRailModel::RebuildInternal", "proxy row has no reachable source row");
-            continue;
-        }
-        const loglib::LogLevel level = LevelForSourceRow(sourceRow);
-        ++bucket.levels.counts[static_cast<std::size_t>(level)];
-
-        if (trackAnchors)
-        {
-            const auto slot = sourceModel->AnchorSlotForRow(sourceRow);
-            if (slot.has_value())
-            {
-                auto &mask = bucket.anchorSlots;
-                if (!mask.test(*slot))
-                {
-                    mask.set(*slot);
-                    ++mAnchorBucketBitsSet;
-                }
-            }
-        }
+        mBuckets[i].levels = levels[i];
+    }
+    if (mAnchors != nullptr && !mAnchors->Empty())
+    {
+        MarkAnchors(logRows);
     }
 
     // Fold current match rows in as part of the same walk. When
@@ -403,6 +376,29 @@ void OverviewRailModel::RebuildInternal()
     }
 
     EmitAnchorChangeIfDifferent(previousBitsSet);
+}
+
+void OverviewRailModel::MarkAnchors(std::span<const std::size_t> logRows)
+{
+    for (std::size_t proxyRow = 0; proxyRow < logRows.size(); ++proxyRow)
+    {
+        const std::optional<uint8_t> slot = mSourceModel->AnchorSlotForRow(static_cast<int>(logRows[proxyRow]));
+        if (!slot.has_value())
+        {
+            continue;
+        }
+        const int bucket = BucketForProxyRow(static_cast<int>(proxyRow));
+        if (bucket < 0)
+        {
+            continue;
+        }
+        auto &mask = mBuckets[static_cast<std::size_t>(bucket)].anchorSlots;
+        if (!mask.test(*slot))
+        {
+            mask.set(*slot);
+            ++mAnchorBucketBitsSet;
+        }
+    }
 }
 
 void OverviewRailModel::RefreshMatchTicks()
@@ -484,105 +480,6 @@ int OverviewRailModel::BucketForProxyRow(int proxyRow) const noexcept
     const std::size_t bucketIdx =
         (static_cast<std::size_t>(proxyRow) * mBuckets.size()) / static_cast<std::size_t>(mProxyRowCount);
     return static_cast<int>(std::min(bucketIdx, mBuckets.size() - 1));
-}
-
-int OverviewRailModel::ProxyToSourceRow(int proxyRow) const noexcept
-{
-    if (mProxyModel == nullptr || mSourceModel == nullptr)
-    {
-        return -1;
-    }
-    if (!mProxyChainTerminatesAtSource)
-    {
-        return -1;
-    }
-    QModelIndex idx = mProxyModel->index(proxyRow, 0);
-    for (const QPointer<QAbstractProxyModel> &proxy : mProxyChain)
-    {
-        // A `QPointer` slot may zero if the referenced proxy was
-        // destroyed without a `modelReset`; return `-1` rather
-        // than crash.
-        if (proxy.isNull())
-        {
-            return -1;
-        }
-        idx = proxy->mapToSource(idx);
-    }
-    if (!idx.isValid())
-    {
-        return -1;
-    }
-    // Chain drift: a mid-chain proxy silently swapped its source
-    // and we'd fold rows from the wrong table. Assert in debug,
-    // one-shot warn in release, and refuse the row.
-    Q_ASSERT_X(
-        idx.model() == mSourceModel,
-        "OverviewRailModel::ProxyToSourceRow",
-        "proxy chain no longer terminates at the cached source model"
-    );
-    if (idx.model() != mSourceModel)
-    {
-        // Flag prevents log spam at scan cadence (~1 M rows).
-        if (!mProxyChainDriftWarned)
-        {
-            mProxyChainDriftWarned = true;
-            qWarning() << "OverviewRailModel::ProxyToSourceRow: proxy chain no longer terminates at the "
-                          "cached source model. Bucket counts may misattribute rows until the next "
-                          "modelReset refreshes the chain cache.";
-        }
-        return -1;
-    }
-    return idx.row();
-}
-
-void OverviewRailModel::RebuildProxyChainCache()
-{
-    mProxyChain.clear();
-    mProxyChainTerminatesAtSource = false;
-    // Fresh cache re-arms the one-shot drift warning so a
-    // subsequent drift after e.g. a dictionary rebuild still logs.
-    mProxyChainDriftWarned = false;
-    if (mProxyModel == nullptr || mSourceModel == nullptr)
-    {
-        return;
-    }
-    // Trivial case: the "proxy" already IS the source model.
-    if (mProxyModel == mSourceModel)
-    {
-        mProxyChainTerminatesAtSource = true;
-        return;
-    }
-    QAbstractItemModel *current = mProxyModel;
-    while (auto *proxy = qobject_cast<QAbstractProxyModel *>(current))
-    {
-        mProxyChain.emplace_back(proxy);
-        current = proxy->sourceModel();
-        if (current == nullptr)
-        {
-            mProxyChain.clear();
-            return;
-        }
-    }
-    mProxyChainTerminatesAtSource = (current == mSourceModel);
-    if (!mProxyChainTerminatesAtSource)
-    {
-        mProxyChain.clear();
-    }
-}
-
-loglib::LogLevel OverviewRailModel::LevelForSourceRow(int sourceRow) const noexcept
-{
-    if (mSourceModel == nullptr || mLevelColumnIndex < 0)
-    {
-        return loglib::LogLevel::Unknown;
-    }
-    // Read `LogTable::LevelAt` directly instead of going
-    // through `LogModel::LevelForRow`; our own cached index
-    // sidesteps the `AppendBatch` cache race the histogram
-    // model documents.
-    const auto level =
-        mSourceModel->Table().LevelAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(mLevelColumnIndex));
-    return level.value_or(loglib::LogLevel::Unknown);
 }
 
 int OverviewRailModel::ComputeLevelColumnIndex() const noexcept

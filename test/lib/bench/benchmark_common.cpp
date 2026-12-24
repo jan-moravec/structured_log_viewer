@@ -14,6 +14,7 @@
 #include <loglib_test/time_zones.hpp>
 
 #include <test_common/log_generator.hpp>
+#include <test_common/service_log.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -117,7 +118,7 @@ std::string CountText(std::size_t count)
 
 std::string TierName(const std::string &name, const Tier &tier)
 {
-    return tier.smoke ? name + " (smoke)" : name;
+    return std::string(name).append(tier.suffix);
 }
 
 void Fail(benchmark::State &state, const std::string &message)
@@ -190,6 +191,26 @@ SharedLogFile LargeLogFile(LogFileFormat format, std::size_t rows)
     return file;
 }
 
+SharedLogFile ServiceLogFile(std::size_t rows)
+{
+    // Weak for the same reason as in LargeLogFile.
+    static std::map<std::size_t, std::weak_ptr<LazyInput<loglib_test::GeneratedLogFile>>> files;
+    auto &entry = files[rows];
+    SharedLogFile file = entry.lock();
+    if (!file)
+    {
+        file = MakeLazy<loglib_test::GeneratedLogFile>([rows] {
+            return std::make_unique<loglib_test::GeneratedLogFile>(
+                "service.jsonl", rows, [rows](const std::filesystem::path &path) {
+                    test_common::WriteServiceLog(path, rows);
+                }
+            );
+        });
+        entry = file;
+    }
+    return file;
+}
+
 loglib::KeyIndex &StreamSink::Keys()
 {
     return table->Keys();
@@ -229,7 +250,8 @@ StreamingRunResult RunStreamingFlow(
     const std::filesystem::path &logPath,
     const std::shared_ptr<const loglib::LogConfiguration> &configuration,
     const loglib::FormatSpec &format,
-    bool captureMemory
+    bool captureMemory,
+    unsigned int threads
 )
 {
     StreamingRunResult result;
@@ -256,6 +278,7 @@ StreamingRunResult RunStreamingFlow(
 
         loglib::ParserOptions opts;
         opts.columns = configuration->columns;
+        opts.threads = threads;
         opts.sourceTime.zone = table.TimeSettings().sourceTime.zone;
 
         loglib::ParseFile(*parseSource, format, sink, opts);
@@ -292,22 +315,26 @@ void RegisterStreaming(
 )
 {
     LargeBenchmark<StreamingInput, StreamingRunResult> spec{
-        .input = MakeLazy<StreamingInput>(
-            [file = std::move(file), format, declaredConfiguration = options.declaredConfiguration] {
-                auto input = std::make_unique<StreamingInput>();
-                input->file = file;
-                const loglib_test::GeneratedLogFile &logFile = file->Get();
-                input->path = logFile.Path();
-                input->bytes = std::filesystem::file_size(input->path);
-                input->rows = logFile.RecordCount();
-                loglib_test::InitializeTimezoneData();
-                input->configuration =
-                    declaredConfiguration ? DetectedConfiguration(input->path) : MakeTimestampConfiguration();
-                input->probe = RunStreamingFlow(input->path, input->configuration, format, /*captureMemory=*/true);
-                return input;
-            }
-        ),
-        .run = [format](StreamingInput &input) { return RunStreamingFlow(input.path, input.configuration, format); },
+        .input = MakeLazy<StreamingInput>([file = std::move(file),
+                                           format,
+                                           declaredConfiguration = options.declaredConfiguration,
+                                           threads = options.threads] {
+            auto input = std::make_unique<StreamingInput>();
+            input->file = file;
+            const loglib_test::GeneratedLogFile &logFile = file->Get();
+            input->path = logFile.Path();
+            input->bytes = std::filesystem::file_size(input->path);
+            input->rows = logFile.RecordCount();
+            loglib_test::InitializeTimezoneData();
+            input->configuration =
+                declaredConfiguration ? DetectedConfiguration(input->path) : MakeTimestampConfiguration();
+            input->probe = RunStreamingFlow(input->path, input->configuration, format, /*captureMemory=*/true, threads);
+            return input;
+        }),
+        .run =
+            [format, threads = options.threads](StreamingInput &input) {
+                return RunStreamingFlow(input.path, input.configuration, format, /*captureMemory=*/false, threads);
+            },
         .report =
             [expectedErrors = options.expectedErrors](
                 benchmark::State &state, StreamingInput &input, const StreamingRunResult &run

@@ -43,14 +43,23 @@ namespace loglib::internal
 inline constexpr size_t STATIC_BATCH_FLUSH_LINES = 1000;
 inline constexpr auto STATIC_BATCH_FLUSH_INTERVAL = std::chrono::milliseconds(50);
 
-/** @brief The number of threads and of batches in flight after applying defaults. Both are at least 1. */
+/** @brief The number of threads and of parts in flight, and the size of a batch and of its parts, after defaults. */
 struct ResolvedPipelineSettings
 {
     unsigned int effectiveThreads = 1;
     size_t ntokens = 0;
+    size_t batchBytes = 0;
+    size_t partBytes = 0;
 };
 
-ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options);
+/**
+ * @brief Applies the defaults to the options for a file of the given size.
+ *
+ * A file of a few megabytes has fewer batches than there are threads, so with the default batch size its batches are
+ * decoded in several parts. The batches stay the same, because the table detects column types batch by batch. Otherwise
+ * the types could depend on the number of threads.
+ */
+ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options, size_t fileBytes);
 
 /**
  * @brief The delivery stage of the static pipeline: puts decoded batches back in file order and hands them to the
@@ -157,7 +166,7 @@ void RunStaticParserPipelineBody(
         return;
     }
 
-    const ResolvedPipelineSettings settings = ResolvePipelineSettings(options);
+    const ResolvedPipelineSettings settings = ResolvePipelineSettings(options, source.StableBytes().size());
     // Guess of the average line length in bytes, used only to size the offsets table up front.
     constexpr size_t ASSUMED_BYTES_PER_LINE = 100;
     source.ReserveLineOffsets(source.StableBytes().size() / ASSUMED_BYTES_PER_LINE);
@@ -180,13 +189,16 @@ void RunStaticParserPipelineBody(
 
     // Cuts the file into line-aligned batches, in order. It stops cutting when the stop token fires.
     const std::span<const char> fileBytes = source.StableBytes();
-    const size_t batchSize = options.batchSizeBytes != 0 ? options.batchSizeBytes : DEFAULT_PARSE_BATCH_BYTES;
     const char *fileBegin = fileBytes.data();
-    auto nextBatch =
-        MakeLineAlignedBatcher(fileBegin, fileBegin != nullptr ? fileBegin + fileBytes.size() : nullptr, batchSize);
+    auto nextPart = MakeLineAlignedBatcher(
+        fileBegin,
+        fileBegin != nullptr ? fileBegin + fileBytes.size() : nullptr,
+        settings.batchBytes,
+        settings.partBytes
+    );
     auto cutBatches = [&](oneapi::tbb::flow_control &fc) -> ByteRange {
         ByteRange range{};
-        if (stopToken.StopRequested() || !nextBatch(range))
+        if (stopToken.StopRequested() || !nextPart(range))
         {
             fc.stop();
             return ByteRange{};

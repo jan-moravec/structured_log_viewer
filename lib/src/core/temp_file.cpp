@@ -37,6 +37,9 @@ namespace
 
 constexpr int MAX_CREATE_ATTEMPTS = 8;
 
+/** The amount of new bytes after which the system is asked to start writing them to the disk. */
+constexpr std::uint64_t WRITE_EARLY_BYTES = std::uint64_t{8} * 1024 * 1024;
+
 /** The scratch files of decompression start with this, so that a leftover is easy to recognize. */
 constexpr const char *SCRATCH_PREFIX = "slv-decompressed-";
 
@@ -149,6 +152,22 @@ struct OpenResult
 #endif
 }
 
+/**
+ * Asks the system to start writing a part of an open file to the disk, without waiting for it. It only saves time in a
+ * later SyncToDisk, so a failure does not matter. Does nothing where the system has no such call.
+ */
+void StartWritingToDisk(
+    [[maybe_unused]] std::FILE *file, [[maybe_unused]] std::uint64_t offset, [[maybe_unused]] std::uint64_t size
+) noexcept
+{
+#ifdef __linux__
+    if (const int fd = ::fileno(file); fd != -1)
+    {
+        (void)::sync_file_range(fd, static_cast<off_t>(offset), static_cast<off_t>(size), SYNC_FILE_RANGE_WRITE);
+    }
+#endif
+}
+
 /** Says why replacing destination failed, naming the usual Windows causes. */
 [[nodiscard]] std::string ReplaceFailureMessage(
     const std::filesystem::path &destination, [[maybe_unused]] const std::error_code &error
@@ -204,6 +223,7 @@ TempFile::TempFile()
 TempFile::TempFile(const std::filesystem::path &destination)
     : TempFile(destination.parent_path(), destination.filename() += ".", false)
 {
+    mWriteEarly = true;
 }
 
 TempFile::TempFile(const std::filesystem::path &directory, const std::filesystem::path &prefix, bool ownerOnly)
@@ -261,6 +281,14 @@ void TempFile::Write(std::string_view bytes)
         throw IoError(
             fmt::format("Short write to temp file '{}' ({} of {} bytes)", PathToUtf8(mPath), wrote, bytes.size()), code
         );
+    }
+    mWritten += bytes.size();
+    if (mWriteEarly && mWritten - mStarted >= WRITE_EARLY_BYTES)
+    {
+        // The last bytes may still be in the buffer of the C library. No part covers those, so they go to the disk with
+        // the sync at the end.
+        StartWritingToDisk(mFile, mStarted, mWritten - mStarted);
+        mStarted = mWritten;
     }
 }
 

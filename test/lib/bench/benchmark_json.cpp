@@ -107,6 +107,28 @@ void RegisterJsonBenchmarks()
         );
     }
 
+    // The log of a web service (500'000 lines, ~200 MB): fifteen fields, five of which have few values and become
+    // enumerations, and a nested object. LoadFile gets no configuration, so it detects the time column. The thread
+    // counts show how the load scales; AppendBatch_ms is the part that only one thread can do.
+    constexpr Tier SERVICE_TIER{.rows = 500'000, .suffix = ""};
+    for (const Tier &tier : {SERVICE_TIER, SMOKE_TIER})
+    {
+        RegisterLoadFile(
+            "LoadFile on " + CountText(tier.rows) + " service log entries", tier, ServiceLogFile(tier.rows)
+        );
+    }
+    for (const unsigned int threads : {1U, 8U, 16U})
+    {
+        RegisterStreaming(
+            "Stream " + CountText(SERVICE_TIER.rows) + " service log entries to LogTable, " + std::to_string(threads) +
+                (threads == 1 ? " thread" : " threads"),
+            SERVICE_TIER,
+            ServiceLogFile(SERVICE_TIER.rows),
+            JsonSpec(),
+            StreamingOptions{.iterations = threads == 1 ? 1 : FAST_LARGE_ITERATIONS, .threads = threads}
+        );
+    }
+
     // Wide-row streaming benchmark (200'000 lines, ~30 fields per line). Stresses the per-line field-iteration cost
     // (InsertSorted, ExtractFieldKey, ParseLine, IsKeyInAnyColumn). The line count is lower than the large
     // one so total field operations stay comparable.

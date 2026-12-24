@@ -28,200 +28,192 @@ namespace loglib::internal
 namespace
 {
 
-/** Ranges shorter than this are encoded on the calling thread, where a parallel loop would cost more than it saves. */
-constexpr size_t ENCODE_PARALLEL_MIN_ROWS = 4096;
+/**
+ * Ranges shorter than this are encoded on the calling thread, where a parallel loop would cost more than it saves. It
+ * is below the number of rows in a batch of a file, a few thousand, so that loading a file encodes in parallel.
+ */
+constexpr size_t ENCODE_PARALLEL_MIN_ROWS = 512;
 
 /** Rows each task of the parallel lookup handles. */
-constexpr size_t ENCODE_CHUNK_ROWS = 1024;
+constexpr size_t ENCODE_CHUNK_ROWS = 256;
 
-/** What one chunk of the parallel lookup found: the health counts, and the rows that need a new dictionary value. */
-struct EncodeChunk
+/**
+ * Encodes the value of one row in a column. findId turns the text into a value id. Returns false, with the row and the
+ * counts untouched, when findId has no id for the text.
+ */
+template <typename FindId>
+bool EncodeRow(LogLine &line, std::span<const KeyId> aliasKeys, EnumColumnHealth &counts, FindId findId)
 {
-    size_t totalSlots = 0;
-    size_t longValueSlots = 0;
-    size_t wrongTypeSlots = 0;
-    std::vector<size_t> pendingRows;
+    bool sawLong = false;
+    bool sawWrongType = false;
+    for (const KeyId id : aliasKeys)
+    {
+        CompactLogValue *slot = line.FindCompactMutable(id);
+        if (slot == nullptr)
+        {
+            continue;
+        }
+        if (slot->tag == CompactTag::DictRef)
+        {
+            return true;
+        }
+        const auto bytes = line.PeekStringView(*slot);
+        if (!bytes.has_value())
+        {
+            sawWrongType = true;
+            continue;
+        }
+        if (bytes->size() > MAX_ENUM_CANDIDATE_LEN)
+        {
+            sawLong = true;
+            continue;
+        }
+        const EnumValueId valueId = findId(*bytes);
+        if (valueId == INVALID_ENUM_VALUE_ID)
+        {
+            return false;
+        }
+        *slot = CompactLogValue::MakeDictRef(valueId).WithKey(id);
+        ++counts.totalSlots;
+        return true;
+    }
+    if (sawLong)
+    {
+        ++counts.totalSlots;
+        ++counts.longValueSlots;
+    }
+    else if (sawWrongType)
+    {
+        ++counts.totalSlots;
+        ++counts.wrongTypeSlots;
+    }
+    return true;
+}
+
+/** What one task of the lookup found in one column. */
+struct ChunkResult
+{
+    EnumColumnHealth counts;
+    std::vector<size_t> newValueRows;
+};
+
+/** The dictionary of a column during the lookup, with the last answer. Runs of equal values are common. */
+struct KnownValues
+{
+    const EnumDictionary *dictionary = nullptr;
+    std::string_view lastBytes;
+    EnumValueId lastId = INVALID_ENUM_VALUE_ID;
+
+    EnumValueId Find(std::string_view bytes)
+    {
+        if (lastId == INVALID_ENUM_VALUE_ID || bytes != lastBytes)
+        {
+            lastId = dictionary->Find(bytes);
+            lastBytes = bytes;
+        }
+        return lastId;
+    }
 };
 
 } // namespace
+
+void ColumnTypeInference::EncodeKnownValues(
+    LogData &data, std::span<ColumnPass> columns, size_t rowBegin, size_t rowEnd
+) const
+{
+    std::vector<KnownValues> knownValues;
+    knownValues.reserve(columns.size());
+    for (const ColumnPass &column : columns)
+    {
+        assert(!column.keys.empty());
+        knownValues.push_back({.dictionary = &data.EnumDictionaries().GetOrInsert(column.keys.front(), mValueCap)});
+    }
+
+    const auto lines = data.Lines();
+    rowEnd = std::min(rowEnd, lines.size());
+    if (columns.empty() || rowBegin >= rowEnd)
+    {
+        return;
+    }
+
+    // Reading the dictionaries from several threads is safe while nobody writes them. The rows with new values are
+    // encoded afterwards in row order, so the value ids are the same as when every row is encoded in order.
+    const size_t rowCount = rowEnd - rowBegin;
+    const size_t chunkRows = rowCount < ENCODE_PARALLEL_MIN_ROWS ? rowCount : ENCODE_CHUNK_ROWS;
+    const size_t chunkCount = (rowCount + chunkRows - 1) / chunkRows;
+    std::vector<ChunkResult> results(chunkCount * columns.size());
+    const auto encodeChunk = [&](size_t chunk) {
+        std::vector<KnownValues> known = knownValues;
+        const std::span<ChunkResult> found = std::span(results).subspan(chunk * columns.size(), columns.size());
+        const size_t chunkBegin = rowBegin + (chunk * chunkRows);
+        const size_t chunkEnd = std::min(chunkBegin + chunkRows, rowEnd);
+        for (size_t row = chunkBegin; row < chunkEnd; ++row)
+        {
+            for (size_t i = 0; i < columns.size(); ++i)
+            {
+                if (!EncodeRow(lines[row], columns[i].keys, found[i].counts, [&](std::string_view bytes) {
+                        return known[i].Find(bytes);
+                    }))
+                {
+                    found[i].newValueRows.push_back(row);
+                }
+            }
+        }
+    };
+    if (chunkCount == 1)
+    {
+        encodeChunk(0);
+    }
+    else
+    {
+        oneapi::tbb::parallel_for(size_t{0}, chunkCount, encodeChunk);
+    }
+
+    for (size_t chunk = 0; chunk < chunkCount; ++chunk)
+    {
+        for (size_t i = 0; i < columns.size(); ++i)
+        {
+            const ChunkResult &found = results[(chunk * columns.size()) + i];
+            columns[i].counts.Add(found.counts);
+            columns[i].newValueRows.insert(
+                columns[i].newValueRows.end(), found.newValueRows.begin(), found.newValueRows.end()
+            );
+        }
+    }
+}
+
+bool ColumnTypeInference::EncodeNewValues(LogData &data, ColumnPass &column) const
+{
+    if (column.newValueRows.empty())
+    {
+        return true;
+    }
+    EnumDictionary &dictionary = data.EnumDictionaries().GetOrInsert(column.keys.front(), mValueCap);
+    const auto lines = data.Lines();
+    bool overflowed = false;
+    for (const size_t row : column.newValueRows)
+    {
+        // After an overflow, later rows may still hold values the dictionary knows.
+        if (!EncodeRow(lines[row], column.keys, column.counts, [&](std::string_view bytes) {
+                return dictionary.Insert(bytes);
+            }))
+        {
+            overflowed = true;
+        }
+    }
+    return !overflowed;
+}
 
 bool ColumnTypeInference::EncodeColumnRange(
     LogData &data, std::span<const KeyId> aliasKeys, size_t rowBegin, size_t rowEnd, EnumColumnHealth &health
 ) const
 {
-    assert(!aliasKeys.empty());
-    EnumDictionary *dict = nullptr;
-    {
-        EnumDictionary &ref = data.EnumDictionaries().GetOrInsert(aliasKeys.front(), mValueCap);
-        dict = &ref;
-    }
-    const auto lines = data.Lines();
-    rowEnd = std::min(rowEnd, lines.size());
-    bool overflowed = false;
-
-    // Encodes one row, adding its value to the dictionary when it is new.
-    const auto encodeRow = [&](size_t row) {
-        LogLine &line = lines[row];
-        bool encoded = false;
-        bool sawLong = false;
-        bool sawWrongType = false;
-        bool alreadyEncoded = false;
-        for (const KeyId id : aliasKeys)
-        {
-            CompactLogValue *slot = line.FindCompactMutable(id);
-            if (slot == nullptr)
-            {
-                continue;
-            }
-            if (slot->tag == CompactTag::DictRef)
-            {
-                alreadyEncoded = true;
-                break;
-            }
-            const auto bytes = line.PeekStringView(*slot);
-            if (!bytes.has_value())
-            {
-                sawWrongType = true;
-                continue;
-            }
-            if (bytes->size() > MAX_ENUM_CANDIDATE_LEN)
-            {
-                sawLong = true;
-                continue;
-            }
-            const EnumValueId vid = dict->Insert(*bytes);
-            if (vid == INVALID_ENUM_VALUE_ID)
-            {
-                // A new value does not fit. Later rows may still hold values the dictionary knows.
-                overflowed = true;
-                break;
-            }
-            *slot = CompactLogValue::MakeDictRef(vid).WithKey(id);
-            encoded = true;
-            break;
-        }
-        if (alreadyEncoded)
-        {
-            return;
-        }
-        if (encoded)
-        {
-            ++health.totalSlots;
-        }
-        else if (sawLong)
-        {
-            ++health.totalSlots;
-            ++health.longValueSlots;
-        }
-        else if (sawWrongType)
-        {
-            ++health.totalSlots;
-            ++health.wrongTypeSlots;
-        }
-    };
-
-    if (rowEnd <= rowBegin || rowEnd - rowBegin < ENCODE_PARALLEL_MIN_ROWS)
-    {
-        for (size_t row = rowBegin; row < rowEnd; ++row)
-        {
-            encodeRow(row);
-        }
-        return !overflowed;
-    }
-
-    // Rows whose value the dictionary knows are encoded in parallel, since reading the dictionary is safe while nobody
-    // writes it. A row that brings a new value is left untouched and encoded afterwards in row order, so the value ids
-    // are the same as when every row is encoded in order.
-    const EnumDictionary &knownValues = *dict;
-    const size_t chunkCount = (rowEnd - rowBegin + ENCODE_CHUNK_ROWS - 1) / ENCODE_CHUNK_ROWS;
-    std::vector<EncodeChunk> chunks(chunkCount);
-    oneapi::tbb::parallel_for(size_t{0}, chunkCount, [&](size_t chunkIndex) {
-        EncodeChunk &chunk = chunks[chunkIndex];
-        const size_t chunkBegin = rowBegin + (chunkIndex * ENCODE_CHUNK_ROWS);
-        const size_t chunkEnd = std::min(chunkBegin + ENCODE_CHUNK_ROWS, rowEnd);
-        // Runs of equal values are common, so the last answer is tried before the dictionary.
-        std::string_view lastBytes;
-        EnumValueId lastId = INVALID_ENUM_VALUE_ID;
-
-        // Returns false when the row needs a new dictionary value and was left untouched.
-        const auto encodeKnown = [&](LogLine &line) {
-            bool encoded = false;
-            bool sawLong = false;
-            bool sawWrongType = false;
-            for (const KeyId id : aliasKeys)
-            {
-                CompactLogValue *slot = line.FindCompactMutable(id);
-                if (slot == nullptr)
-                {
-                    continue;
-                }
-                if (slot->tag == CompactTag::DictRef)
-                {
-                    return true;
-                }
-                const auto bytes = line.PeekStringView(*slot);
-                if (!bytes.has_value())
-                {
-                    sawWrongType = true;
-                    continue;
-                }
-                if (bytes->size() > MAX_ENUM_CANDIDATE_LEN)
-                {
-                    sawLong = true;
-                    continue;
-                }
-                EnumValueId valueId = lastId;
-                if (valueId == INVALID_ENUM_VALUE_ID || *bytes != lastBytes)
-                {
-                    valueId = knownValues.Find(*bytes);
-                    if (valueId == INVALID_ENUM_VALUE_ID)
-                    {
-                        return false;
-                    }
-                    lastBytes = *bytes;
-                    lastId = valueId;
-                }
-                *slot = CompactLogValue::MakeDictRef(valueId).WithKey(id);
-                encoded = true;
-                break;
-            }
-            if (encoded)
-            {
-                ++chunk.totalSlots;
-            }
-            else if (sawLong)
-            {
-                ++chunk.totalSlots;
-                ++chunk.longValueSlots;
-            }
-            else if (sawWrongType)
-            {
-                ++chunk.totalSlots;
-                ++chunk.wrongTypeSlots;
-            }
-            return true;
-        };
-
-        for (size_t row = chunkBegin; row < chunkEnd; ++row)
-        {
-            if (!encodeKnown(lines[row]))
-            {
-                chunk.pendingRows.push_back(row);
-            }
-        }
-    });
-
-    for (const EncodeChunk &chunk : chunks)
-    {
-        health.totalSlots += chunk.totalSlots;
-        health.longValueSlots += chunk.longValueSlots;
-        health.wrongTypeSlots += chunk.wrongTypeSlots;
-        for (const size_t row : chunk.pendingRows)
-        {
-            encodeRow(row);
-        }
-    }
-    return !overflowed;
+    ColumnPass column;
+    column.keys.assign(aliasKeys.begin(), aliasKeys.end());
+    EncodeKnownValues(data, std::span(&column, 1), rowBegin, rowEnd);
+    const bool complete = EncodeNewValues(data, column);
+    health.Add(column.counts);
+    return complete;
 }
 
 bool ColumnTypeInference::EncodeColumnRangeAsEnum(

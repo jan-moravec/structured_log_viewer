@@ -11,6 +11,7 @@ add_library(
     src/log_format.cpp
     src/log_generator.cpp
     src/network_log_client.cpp
+    src/service_log.cpp
 )
 
 target_include_directories(test_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

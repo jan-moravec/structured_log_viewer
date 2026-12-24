@@ -28,12 +28,14 @@
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/parse/parser_options.hpp>
 #include <loglib/query/row_filter.hpp>
+#include <loglib/query/time_histogram.hpp>
 #include <loglib/support/theme.hpp>
 
 #include <QAbstractItemModel>
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QIdentityProxyModel>
 #include <QImage>
 #include <QItemSelectionModel>
 #include <QMetaObject>
@@ -218,10 +220,10 @@ private slots:
         }
     }
 
-    /// After streaming 40 rows the rail's row count matches the
-    /// proxy's, buckets sum to the total, and dominant levels
-    /// include at least one non-Unknown entry (catches a bug
-    /// where `LevelForSourceRow` always returns `Unknown`).
+    /**
+     * After streaming 40 rows the rail has as many rows as the proxy, and its buckets hold all of them. At least one
+     * bucket has a level, so a count that takes every row for Unknown is caught.
+     */
     static void TestBucketsPopulateFromStream()
     {
         LogModel model;
@@ -253,6 +255,82 @@ private slots:
         }
         QCOMPARE(total, static_cast<std::uint32_t>(ROWS));
         QVERIFY2(nonUnknownBuckets > 0, "every bucket resolved to Unknown -- level lookup is broken");
+    }
+
+    static void TestRailFollowsRowOrderFilterAndSort_data()
+    {
+        QTest::addColumn<bool>("extraProxy");
+        QTest::newRow("production proxies") << false;
+        QTest::newRow("unknown proxy in between") << true;
+    }
+
+    /**
+     * A row mapped by arithmetic must be the row that the walk through the proxies gives, or the rail and the sorts are
+     * wrong.
+     */
+    static void TestRailFollowsRowOrderFilterAndSort()
+    {
+        QFETCH(const bool, extraProxy);
+        LogModel model;
+        RowOrderProxyModel rowOrder;
+        rowOrder.setSourceModel(&model);
+        QIdentityProxyModel identity;
+        identity.setSourceModel(&rowOrder);
+        LogFilterModel filter;
+        filter.setSourceModel(extraProxy ? static_cast<QAbstractItemModel *>(&identity) : &rowOrder);
+        filter.SetLogModel(&model);
+        OverviewRailModel rail(&filter, &model, /*anchors=*/nullptr);
+        constexpr std::size_t BUCKET_COUNT = 7;
+        rail.SetBucketCount(BUCKET_COUNT);
+        const RailFixture fixture(50);
+        StreamJsonPathInto(model, fixture.Path());
+
+        rail.RebuildNow();
+        const int levelColumn = rail.LevelColumnIndexForTest();
+        QVERIFY(levelColumn >= 0);
+
+        const auto checkAgainstProxyWalk = [&](int expectedRows) {
+            QCOMPARE(filter.rowCount(), expectedRows);
+            const std::vector<std::size_t> logRows = filter.LogRowsInDisplayOrder();
+            QCOMPARE(logRows.size(), static_cast<std::size_t>(expectedRows));
+            std::vector<loglib::LevelBucket> expected(BUCKET_COUNT);
+            for (int row = 0; row < expectedRows; ++row)
+            {
+                QModelIndex index = filter.mapToSource(filter.index(row, 0));
+                index = rowOrder.mapToSource(extraProxy ? identity.mapToSource(index) : index);
+                QCOMPARE(static_cast<int>(logRows[static_cast<std::size_t>(row)]), index.row());
+                const auto level =
+                    model.Table()
+                        .LevelAt(static_cast<std::size_t>(index.row()), static_cast<std::size_t>(levelColumn))
+                        .value_or(loglib::LogLevel::Unknown);
+                const std::size_t bucket = static_cast<std::size_t>(row) * BUCKET_COUNT / logRows.size();
+                ++expected[bucket].counts[static_cast<std::size_t>(level)];
+            }
+            rail.RebuildNow();
+            for (std::size_t bucket = 0; bucket < BUCKET_COUNT; ++bucket)
+            {
+                QVERIFY(rail.Buckets()[bucket].levels.counts == expected[bucket].counts);
+            }
+        };
+
+        checkAgainstProxyWalk(50);
+        rowOrder.SetReversed(true);
+        checkAgainstProxyWalk(50);
+        QCOMPARE(filter.LogRowsInDisplayOrder().front(), std::size_t{49});
+
+        // Two of the four levels stay: info and error, which are every second row.
+        std::vector<loglib::RowPredicate> rules;
+        rules.emplace_back(
+            std::in_place_type<loglib::TextRowPredicate>,
+            static_cast<std::size_t>(levelColumn),
+            [](std::string_view text) { return text == "info" || text == "error"; }
+        );
+        filter.SetFilterRules(std::move(rules));
+        checkAgainstProxyWalk(25);
+        filter.sort(levelColumn, Qt::DescendingOrder);
+        checkAgainstProxyWalk(25);
+        rowOrder.SetReversed(false);
+        checkAgainstProxyWalk(25);
     }
 
     /// `SetMatchProxyRows` folds match ticks into the bucket

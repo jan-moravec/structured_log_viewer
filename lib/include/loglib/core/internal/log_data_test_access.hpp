@@ -31,6 +31,12 @@ struct LogDataTestAccess
         data.mFileBeingFilled = nullptr;
         return std::exchange(data.mSources, {});
     }
+
+    /** @brief The number of rows that fit before the rows have to move. */
+    [[nodiscard]] static size_t RowCapacity(const LogData &data) noexcept
+    {
+        return data.mLines.capacity();
+    }
 };
 
 } // namespace loglib::internal

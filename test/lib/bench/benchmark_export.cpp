@@ -1,6 +1,7 @@
 // Export benchmarks: JSON Lines, CSV, Markdown and snapshot export of every row, and JSON Lines export of rows in a
-// shuffled order. The exports go to a sink that only counts, so the figures measure the serialization and not the disk.
-// All of them report bytes per second of the output. See CONTRIBUTING.md ## Benchmarking.
+// shuffled order. These exports go to a sink that only counts, so the figures measure the serialization and not the
+// disk. Two more write to a real file and wait for the disk, as an export of the application does. All of them report
+// bytes per second of the output. See CONTRIBUTING.md ## Benchmarking.
 
 #include "benchmark_common.hpp"
 #include "benchmark_registry.hpp"
@@ -12,11 +13,14 @@
 #include <loglib/output/exports/row_exporter.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <test_common/temp_dir.hpp>
+
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -159,19 +163,57 @@ void RegisterExport(
     );
 }
 
+/** One export of every row to a file in the temporary folder, until the bytes are on the disk. */
+void RegisterFileExport(const Tier &tier, const SharedExportTable &table, const char *label, ExportFormat format)
+{
+    const auto directory = std::make_shared<test_common::TempDir>("bench_export");
+    RegisterLarge(
+        std::string(label) + " export of " + CountText(tier.rows) + " rows to a file",
+        tier,
+        LargeBenchmark<ExportTable, std::uintmax_t>{
+            .input = table,
+            .run =
+                [format, directory](ExportTable &fixture) {
+                    fixture.ordered.format = format;
+                    const std::filesystem::path path = directory->Path() / "export.out";
+                    FileSink sink(path);
+                    ExportRows(fixture.ordered, sink);
+                    sink.Finish();
+                    return std::filesystem::file_size(path);
+                },
+            .report =
+                [format, rows = tier.rows](benchmark::State &state, ExportTable &fixture, const std::uintmax_t &bytes) {
+                    CountingSink expected;
+                    fixture.ordered.format = format;
+                    ExportRows(fixture.ordered, expected);
+                    if (bytes != expected.Bytes())
+                    {
+                        Fail(state, "the file has " + std::to_string(bytes) + " bytes");
+                        return;
+                    }
+                    SetThroughput(state, rows, expected.Bytes());
+                },
+            .iterations = FAST_LARGE_ITERATIONS,
+        }
+    );
+}
+
 } // namespace
 
 void RegisterExportBenchmarks()
 {
     // An export takes about 5 microseconds a row, so the full tier uses a quarter of the rows of the other tables to
     // stay within the time of one benchmark. The smoke tier has the JSON Lines export.
-    constexpr Tier EXPORT_TIER{.rows = 250'000};
+    constexpr Tier EXPORT_TIER{.rows = 250'000, .suffix = ""};
     const SharedExportTable full = MakeSharedExportTable(EXPORT_TIER);
     RegisterExport(EXPORT_TIER, full, "JSON Lines", ExportFormat::JsonLines);
     RegisterExport(EXPORT_TIER, full, "CSV", ExportFormat::Csv);
     RegisterExport(EXPORT_TIER, full, "Markdown", ExportFormat::Markdown);
     RegisterExport(EXPORT_TIER, full, "Snapshot", ExportFormat::RawLines);
     RegisterExport(EXPORT_TIER, full, "JSON Lines (shuffled rows)", ExportFormat::JsonLines, true);
+
+    RegisterFileExport(EXPORT_TIER, full, "JSON Lines", ExportFormat::JsonLines);
+    RegisterFileExport(EXPORT_TIER, full, "Snapshot", ExportFormat::RawLines);
 
     const SharedExportTable smoke = MakeSharedExportTable(SMOKE_TIER);
     RegisterExport(SMOKE_TIER, smoke, "JSON Lines", ExportFormat::JsonLines);

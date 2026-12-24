@@ -101,4 +101,9 @@ SharedTable SharedLevelTable();
  */
 SharedTable SharedStringTable();
 
+/**
+ * @brief ROW_COUNT rows of a String column with 1,000 long messages that repeat, too many for an enumeration column.
+ */
+SharedTable SharedRepeatedTextTable();
+
 } // namespace bench

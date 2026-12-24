@@ -1578,6 +1578,14 @@ MainWindow::~MainWindow()
         disconnect(entry.destroyedConnection);
     }
     mRecordDetailWindows.clear();
+
+    // The destructor of QWidget hides the docks and then deletes them. Their signals, such as visibilityChanged, would
+    // run callbacks that use members and actions of a window that is already gone.
+    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    for (const QDockWidget *dock : docks)
+    {
+        disconnect(dock, nullptr, this, nullptr);
+    }
     delete ui;
 }
 

@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -35,12 +36,30 @@ class AnchorManager : public QObject
     Q_OBJECT
 
 public:
+    /**
+     * @brief A Key that does not own its locator.
+     *
+     * A scan over all rows looks up every row, and copying the path for each of them would take longer than the rest of
+     * the scan. A Key converts to it, so the lookups take either.
+     */
+    struct KeyView
+    {
+        std::string_view locator;
+        uint64_t lineId = 0;
+    };
+
     /// Composite key. `locator` is owned by value because the
     /// originating `LineSource` may be torn down first (FIFO eviction).
     struct Key
     {
         std::string locator;
         uint64_t lineId = 0;
+
+        // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a Key passes as a view.
+        operator KeyView() const noexcept
+        {
+            return {.locator = locator, .lineId = lineId};
+        }
 
         friend bool operator==(const Key &, const Key &) = default;
     };
@@ -132,12 +151,16 @@ public:
     /// status bar so a downgrade is visible.
     [[nodiscard]] std::size_t Replace(const std::vector<loglib::AnchorEntry> &entries);
 
-    /// Anchor colour for @p key, or nullopt if not anchored.
-    [[nodiscard]] std::optional<uint8_t> ColorFor(const Key &key) const noexcept;
+    /**
+     * @brief The palette slot of the anchor on a row, or nullopt if the row has none.
+     */
+    [[nodiscard]] std::optional<uint8_t> ColorFor(const KeyView &key) const noexcept;
 
-    /// Anchor note for @p key, or nullopt if not anchored. Returns
-    /// an empty string when the anchor exists but has no note.
-    [[nodiscard]] std::optional<std::string> NoteFor(const Key &key) const;
+    /**
+     * @brief The note of the anchor on a row, or nullopt if the row has none. An anchor without a note gives an empty
+     * string.
+     */
+    [[nodiscard]] std::optional<std::string> NoteFor(const KeyView &key) const;
 
     /// Snapshot for `LogConfiguration::anchors`, sorted by
     /// `(locator, lineId)` so saved JSON is byte-stable. Each entry
@@ -175,18 +198,31 @@ signals:
     void anchorsReset();
 
 private:
+    /**
+     * @brief Hashes the line id alone.
+     *
+     * Anchors in different files rarely sit on the same line, and hashing the path too would make the lookup of every
+     * row of a log several times slower.
+     */
     struct KeyHash
     {
-        std::size_t operator()(const Key &key) const noexcept
+        // NOLINTNEXTLINE(readability-identifier-naming): the standard library looks for this name.
+        using is_transparent = void;
+
+        std::size_t operator()(const KeyView &key) const noexcept
         {
-            const std::size_t locatorHash = std::hash<std::string>{}(key.locator);
-            const std::size_t lineIdHash = std::hash<uint64_t>{}(key.lineId);
-            // boost::hash_combine mix.
-            constexpr std::size_t GOLDEN_RATIO_HASH = 0x9E3779B9U;
-            constexpr std::size_t LEFT_SHIFT = 6U;
-            constexpr std::size_t RIGHT_SHIFT = 2U;
-            return locatorHash ^
-                   (lineIdHash + GOLDEN_RATIO_HASH + (locatorHash << LEFT_SHIFT) + (locatorHash >> RIGHT_SHIFT));
+            return std::hash<uint64_t>{}(key.lineId);
+        }
+    };
+
+    struct KeyEqual
+    {
+        // NOLINTNEXTLINE(readability-identifier-naming): the standard library looks for this name.
+        using is_transparent = void;
+
+        bool operator()(const KeyView &lhs, const KeyView &rhs) const noexcept
+        {
+            return lhs.lineId == rhs.lineId && lhs.locator == rhs.locator;
         }
     };
 
@@ -196,7 +232,7 @@ private:
     /// on-disk JSON stays byte-stable regardless of hash-map order.
     [[nodiscard]] std::vector<loglib::AnchorEntry> BuildSortedEntries(bool dropRuntimeOnly) const;
 
-    std::unordered_map<Key, Value, KeyHash> mAnchors;
+    std::unordered_map<Key, Value, KeyHash, KeyEqual> mAnchors;
 };
 
 // Registered so `Qt::QueuedConnection` on the anchor signals can

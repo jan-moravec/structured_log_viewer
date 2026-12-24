@@ -233,6 +233,11 @@ size_t FileLineSource::LineCount() const
     return mLineOffsets.size() - 1;
 }
 
+uint64_t FileLineSource::EndOfLastLine() const noexcept
+{
+    return mLineOffsets.back();
+}
+
 void FileLineSource::ReserveLineOffsets(size_t count)
 {
     mLineOffsets.reserve(count);
