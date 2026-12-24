@@ -40,7 +40,7 @@ constexpr size_t ENCODE_CHUNK_ROWS = 256;
 
 /**
  * Encodes the value of one row in a column. findId turns the text into a value id. Returns false, with the row and the
- * counts untouched, when findId has no id for the text.
+ * counts untouched, when findId has no id for the text. A row without a value, or with a null, is not counted.
  */
 template <typename FindId>
 bool EncodeRow(LogLine &line, std::span<const KeyId> aliasKeys, EnumColumnHealth &counts, FindId findId)
@@ -50,7 +50,7 @@ bool EncodeRow(LogLine &line, std::span<const KeyId> aliasKeys, EnumColumnHealth
     for (const KeyId id : aliasKeys)
     {
         CompactLogValue *slot = line.FindCompactMutable(id);
-        if (slot == nullptr)
+        if (slot == nullptr || slot->tag == CompactTag::Monostate)
         {
             continue;
         }

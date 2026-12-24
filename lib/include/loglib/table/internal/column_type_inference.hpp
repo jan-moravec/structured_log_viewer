@@ -68,7 +68,8 @@ inline constexpr size_t LEVEL_DICT_TOLERANCE_RATIO = 4;
  * It remembers up to cap distinct values, and is killed when a new value would exceed the cap. Values that are too
  * long are only counted. The numeric and boolean counters let a column with no strings end up as a number or boolean
  * type. A sparse column is not given up on before it has been seen at least once, which is why presenceCount and
- * rowsObserved are kept apart. ColumnTypeInference keeps one for each column it has not decided yet.
+ * rowsObserved are kept apart. A null counts as a missing value and not as a present one. ColumnTypeInference keeps one
+ * for each column it has not decided yet.
  */
 struct ColumnEvidence
 {
@@ -106,7 +107,8 @@ struct ColumnEvidence
 
 /**
  * @brief Running count of how well an enumeration column keeps fitting. Values that are too long and values of the
- * wrong type share one budget.
+ * wrong type share one budget. Rows without a value, or with a null, are not counted at all, so a column may be
+ * optional.
  */
 struct EnumColumnHealth
 {
