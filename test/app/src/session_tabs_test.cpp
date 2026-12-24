@@ -22,6 +22,7 @@
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/output/session_bundle.hpp>
+#include <loglib/query/query_parser.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <QAbstractItemModel>
@@ -598,6 +599,99 @@ private slots:
         QCOMPARE(window.ViewAtTab(0), window.activeSessionView());
     }
 
+    static void TestTabStripIsHiddenWhileTheOnlyTabIsBlank()
+    {
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(!bar->isVisible());
+        // The page takes over the space of the hidden strip.
+        QTRY_COMPARE(window.ViewAtTab(0)->mapTo(window.TabWidgetForTest(), QPoint(0, 0)).y(), 0);
+
+        window.AddNewTabForTest(/*makeActive=*/true);
+        QVERIFY(bar->isVisible());
+        window.CloseTabForTest(1);
+        QCOMPARE(window.TabCount(), 1);
+        QVERIFY(!bar->isVisible());
+
+        window.activeSession()->MarkFiltersDirty();
+        QVERIFY(bar->isVisible());
+        window.activeSession()->ClearFiltersDirty();
+        QVERIFY(!bar->isVisible());
+
+        LoadFileIntoActiveTab(window, path);
+        QVERIFY(bar->isVisible());
+        window.NewSessionForTest();
+        QTRY_VERIFY(!bar->isVisible());
+    }
+
+    static void TestRenamingABlankTabShowsTheTabStrip()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(!bar->isVisible());
+
+        window.StartTabRenameForTest(0);
+        QVERIFY(bar->isVisible());
+        QPointer<QLineEdit> editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
+        QVERIFY(editor != nullptr);
+        QVERIFY(editor->isVisible());
+        QCOMPARE(editor->geometry(), bar->tabRect(0));
+        QVERIFY(bar->rect().contains(editor->geometry()));
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(editor, &escape);
+        QVERIFY(!bar->isVisible());
+        QTRY_VERIFY(editor.isNull());
+
+        window.RenameTabForTest(0, QStringLiteral("Incident 42"));
+        QVERIFY(bar->isVisible());
+        window.RenameTabForTest(0, QString{});
+        QVERIFY(!bar->isVisible());
+    }
+
+    static void TestFilterThatHidesEveryRowDoesNotShowStartCard()
+    {
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, path);
+        const LogTableView *table = window.ViewAtTab(0)->TableView();
+
+        auto expression = loglib::ParseQuery("n in [100..200]", loglib::TimeZoneContext{});
+        QVERIFY(expression.has_value());
+        window.CommitAdvancedFilterForTest(std::move(*expression));
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 3);
+        QVERIFY(!table->ShowsStartCard());
+    }
+
+    /** A network tab is restored without its stream, so it has a name but nothing to show. */
+    static void TestRestoredNetworkTabShowsStripAndStartCard()
+    {
+        logapp::persistence::WorkspaceWindow snapshot;
+        snapshot.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        snapshot.tabs.resize(1);
+        snapshot.tabs[0].label = QStringLiteral("tcp://127.0.0.1:9000");
+        snapshot.tabs[0].sourceMode = logapp::persistence::SourceMode::Network;
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.ApplyWorkspaceWindow(snapshot, /*generation=*/0);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        QVERIFY(bar->isVisible());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+
+        window.CloseTabForTest(0);
+        QVERIFY(!bar->isVisible());
+    }
+
     static void TestAddNewTabAppendsAndActivatesByDefault()
     {
         MainWindow window;
@@ -729,22 +823,141 @@ private slots:
         QCOMPARE(window.activeSession(), first);
     }
 
-    static void TestClosingLastTabInvokesWindowClose()
+    static void TestClosingLastTabKeepsWindowOpenAndBlank()
     {
-        // A visible top-level window closed via `close()` runs its
-        // `closeEvent`; we cannot easily observe the deletion here
-        // without WA_DeleteOnClose, so pin the intermediate observable
-        // behaviour: `close()` accepts and hides the window.
+        const QTemporaryDir temp;
+        const QString path = WriteJsonlFixture(temp.filePath(QStringLiteral("rows.jsonl")), 3);
         MainWindow window;
+        window.SetSuppressDialogsForTest(true);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        QVERIFY(table->ShowsStartCard());
 
-        QVERIFY(window.isVisible());
+        LoadFileIntoActiveTab(window, path);
+        QVERIFY(!table->ShowsStartCard());
         window.CloseTabForTest(0);
-        // `close()` fires `closeEvent` which routes to `hide()` by
-        // default; the window is no longer visible.
-        QVERIFY(!window.isVisible());
+        QVERIFY(window.isVisible());
         QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
+        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+
+        // Closing a blank tab changes nothing.
+        window.CloseTabForTest(0);
+        QVERIFY(window.isVisible());
+        QCOMPARE(window.TabCount(), 1);
+
+        window.activeSession()->MarkFiltersDirty();
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
+        window.CloseTabForTest(0);
+        QVERIFY(window.isVisible());
+        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+    }
+
+    static void TestLogWithoutValidRowsHidesStartCard()
+    {
+        const QTemporaryDir temp;
+        const QString path = temp.filePath(QStringLiteral("broken.jsonl"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("{\"level\": \n{\"level\" \"info\"\n{broken\n");
+        }
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        LogModel *model = window.activeSession()->Model();
+        const LogTableView *table = window.ViewAtTab(0)->TableView();
+        const QSignalSpy finished(model, &LogModel::streamingFinished);
+        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(!table->ShowsStartCard());
+        QVERIFY(window.TabWidgetForTest()->tabBar()->isVisible());
+
+        window.CloseTabForTest(0);
+        QVERIFY(window.isVisible());
+        QVERIFY(table->ShowsStartCard());
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+    }
+
+    /** Loading a saved session names its source without opening it, so no log is open yet. */
+    static void TestConfigurationWithUnopenedSourceShowsStartCard()
+    {
+        const QTemporaryDir temp;
+        const QString path = temp.filePath(QStringLiteral("network_session.json"));
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "Message", .keys = {"message"}});
+        configuration.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+            .locators = {{.path = "tcp://127.0.0.1:9000", .key = "tcp://127.0.0.1:9000"}},
+        };
+        loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Full);
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        QVERIFY(window.TryLoadAsConfigurationForTest(path));
+        QVERIFY(window.activeSession()->CurrentSource().has_value());
+        QVERIFY(window.TabWidgetForTest()->tabBar()->isVisible());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+
+        window.CloseTabForTest(0);
+        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+        QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Untitled"));
+        QVERIFY(!window.TabWidgetForTest()->tabBar()->isVisible());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+    }
+
+    static void TestClosingLastTabClearsLoadedConfiguration()
+    {
+        const QTemporaryDir temp;
+        const QString path = temp.filePath(QStringLiteral("columns.json"));
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "Message", .keys = {"message"}});
+        loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Full);
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        QVERIFY(window.TryLoadAsConfigurationForTest(path));
+        QCOMPARE(window.activeSession()->Model()->columnCount(), 1);
+
+        window.CloseTabForTest(0);
+        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
+    }
+
+    static void TestMissingFileLeavesWindowBlank()
+    {
+        const QTemporaryDir temp;
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        const QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        window.OpenFilesForTest({temp.filePath(QStringLiteral("missing.jsonl"))}, MainWindow::OpenMode::Replace);
+        QTRY_VERIFY_WITH_TIMEOUT(!window.activeSession()->IsDecompressionInFlight(), 60000);
+        QCoreApplication::processEvents();
+        QVERIFY(window.activeSession()->IsBlank());
+        QVERIFY(!bar->isVisible());
+        QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
+    }
+
+    static void TestAcceptingUnchangedTabNameKeepsAutomaticName()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.show();
+        QTabBar *bar = window.TabWidgetForTest()->tabBar();
+        window.StartTabRenameForTest(0);
+        auto *editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
+        QVERIFY(editor != nullptr);
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(editor, &enter);
+        QVERIFY(window.activeSession()->CustomTabLabel().isEmpty());
+        QVERIFY(!bar->isVisible());
     }
 
     static void TestClosePromptDoesNotMentionSessionBundleExport()
@@ -852,7 +1065,7 @@ private slots:
         QCOMPARE(window.TabCount(), 1);
     }
 
-    static void TestFailedAutoSaveVetoesLastTabWindowClose()
+    static void TestFailedAutoSaveVetoesLastTabClose()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
@@ -924,7 +1137,7 @@ private slots:
         QCOMPARE(window.TabCount(), 1);
     }
 
-    static void TestCancelLastTabCloseLeavesWindowOpen()
+    static void TestCancelLastTabCloseKeepsSession()
     {
         MainWindow window;
         window.show();

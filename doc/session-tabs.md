@@ -20,6 +20,10 @@ Sessions are parented to the window. Views are parented to the tab widget.
 `mAnchors`, and so on) always name the **selected** tab. They are display
 aliases, not operation ownership.
 
+A window always has at least one record, so the aliases stay valid.
+`UpdateTabStripVisibility` hides the tab bar while the only tab is blank; the
+session and view behind it exist as usual.
+
 `HostedSession(id)` is the hosted-tab registry. A completion that cannot resolve
 its origin there performs only the minimum worker cleanup required for
 destruction.
@@ -89,4 +93,5 @@ Window, quit, New Session, and destructive open:
 1. Save or Discard then cancels and drains that session's workers.
 1. Persistent connections disconnect and the tab leaves `mTabs` before models
    are destroyed. Sibling tabs keep their workers, views, and connections.
-1. Closing the last tab uses the same decision model and then closes the window.
+1. Closing the last tab uses the same decision model and then resets the tab in
+   place, as New Session does. The window stays open.

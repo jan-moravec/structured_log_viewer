@@ -13,6 +13,7 @@
 #include <QStyleOptionHeader>
 #include <QTableView>
 
+#include <functional>
 #include <vector>
 
 /// Horizontal header that centres the icon in icon-only sections
@@ -65,6 +66,19 @@ public:
     void SetTailEdge(TailEdge edge);
 
     [[nodiscard]] TailEdge GetTailEdge() const noexcept;
+
+    /**
+     * @brief Sets the check that decides whether the start card may be shown.
+     *
+     * The table sees only rows, so it cannot tell a blank session from a log without valid rows or a filter that hides
+     * every row. Without a check the card is shown whenever there are no rows.
+     */
+    void SetStartCardCondition(std::function<bool()> condition);
+
+    /**
+     * @brief Returns whether the start card is drawn in place of rows.
+     */
+    [[nodiscard]] bool ShowsStartCard() const;
 
     /// Non-owning. Required for the anchor slots and helpers to do
     /// anything; without it they're inert (keeps legacy two-arg test
@@ -188,7 +202,9 @@ signals:
     void jumpToTailRequested();
 
 protected:
-    /// Draws the empty-state shortcuts card when the model has no rows.
+    /**
+     * @brief Draws the start card with the shortcuts while nothing is open.
+     */
     void paintEvent(QPaintEvent *event) override;
 
     /// Mark the next `valueChanged` as user-initiated.
@@ -298,6 +314,11 @@ private:
     /// Non-owning. Wired by `MainWindow`; null on standalone test
     /// fixtures. Anchor slots null-check before dereferencing.
     AnchorManager *mAnchors = nullptr;
+
+    /**
+     * @brief Decides whether the start card may be shown; empty when only the row count matters.
+     */
+    std::function<bool()> mStartCardCondition;
 
     /// Floating "N new lines" pill parented to the viewport.
     /// `QPointer` so a viewport teardown zeroes the pointer before

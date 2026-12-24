@@ -674,7 +674,7 @@ MainWindow::MainWindow(
     // Wire the tab strip signals. `currentChanged` drives the full
     // rebind sequence (`OnActiveTabChanged`); `tabCloseRequested`
     // routes the built-in close button through `CloseTabAtIndex`
-    // so the last-tab-closes-window semantics stay centralised.
+    // so the handling of the last tab stays in one place.
     // `tabMoved` on the underlying `QTabBar` keeps `mTabs` in
     // lockstep with the strip's index order.
     connect(mTabWidget, &QTabWidget::currentChanged, this, &MainWindow::OnActiveTabChanged);
@@ -721,6 +721,7 @@ MainWindow::MainWindow(
 
     // Background tabs still need dirty, chrome, and origin-bound completion updates.
     InstallPerTabPersistentConnections(mSession);
+    UpdateTabStripVisibility();
 
     // LogSessionView owns intrinsic table setup; the shell adds only shared UI wiring.
 
@@ -858,7 +859,7 @@ MainWindow::MainWindow(
     mActionCloseTab = new QAction(tr("&Close Tab"), this);
     mActionCloseTab->setShortcut(QKeySequence(QStringLiteral("Ctrl+W")));
     mActionCloseTab->setShortcutContext(Qt::WindowShortcut);
-    mActionCloseTab->setToolTip(tr("Close the current tab. Closing the last tab closes the window."));
+    mActionCloseTab->setToolTip(tr("Close the current tab. Closing the last tab keeps the window open."));
     connect(mActionCloseTab, &QAction::triggered, this, [this]() {
         if (mTabWidget != nullptr)
         {
@@ -2334,10 +2335,10 @@ void MainWindow::CloseTabAtIndex(int index)
         FinishTabRename(false);
     }
 
-    // Route the final tab through window close so normal save and drain logic runs.
+    // The window always keeps one tab, so the final one is reset. NewSession asks about unsaved changes.
     if (mTabWidget->count() <= 1)
     {
-        close();
+        NewSession();
         return;
     }
 
@@ -2389,6 +2390,7 @@ void MainWindow::CloseTabAtIndex(int index)
 
     mTabs.erase(mTabs.begin() + index);
     mTabWidget->removeTab(index);
+    UpdateTabStripVisibility();
 
     if (session != nullptr)
     {
@@ -2628,6 +2630,24 @@ void MainWindow::RefreshTabChrome(const LogSession *session)
     mTabWidget->setTabToolTip(index, tooltip);
 
     // QTabBar exposes visible tab text to accessibility; Qt has no per-tab name setter.
+
+    UpdateTabStripVisibility();
+}
+
+void MainWindow::UpdateTabStripVisibility()
+{
+    mTabWidget->tabBar()->setVisible(mTabRenameEditor != nullptr || !OnlyTabIsBlank());
+}
+
+bool MainWindow::OnlyTabIsBlank() const
+{
+    if (mTabs.size() != 1)
+    {
+        return false;
+    }
+    const LogSession *session = SessionAtTab(0);
+    return session != nullptr && session->IsBlank() && !session->HasUnsavedChanges() &&
+           session->PresentationSnapshot().shortLabel.isEmpty();
 }
 
 void MainWindow::StartTabRename(int index)
@@ -2663,6 +2683,13 @@ void MainWindow::StartTabRename(int index)
         seed = tr("Untitled");
     }
 
+    if (bar->isHidden())
+    {
+        // Lay the strip out now, because the editor takes its geometry from the tab.
+        bar->show();
+        QCoreApplication::sendPostedEvents(mTabWidget, QEvent::LayoutRequest);
+    }
+
     auto *editor = new QLineEdit(bar);
     editor->setObjectName(QStringLiteral("tabRenameEditor"));
     editor->setMaxLength(LogSession::MAX_TAB_LABEL_LENGTH);
@@ -2673,6 +2700,7 @@ void MainWindow::StartTabRename(int index)
     editor->installEventFilter(this);
     mTabRenameEditor = editor;
     mTabRenameIndex = index;
+    mTabRenameSeed = std::move(seed);
     connect(editor, &QLineEdit::editingFinished, this, [this]() { FinishTabRename(true); });
     editor->show();
     editor->setFocus(Qt::OtherFocusReason);
@@ -2693,10 +2721,12 @@ void MainWindow::FinishTabRename(bool commit)
     const QString text = editor->text();
     editor->hide();
     editor->deleteLater();
-    if (commit)
+    // Losing focus also commits, so an untouched name must not turn "Untitled" into a custom title.
+    if (commit && text != mTabRenameSeed)
     {
         ApplyCustomTabLabel(index, text);
     }
+    UpdateTabStripVisibility();
 }
 
 // Mutates the hosted session; `const` would hide that from the window API.
@@ -3814,7 +3844,8 @@ void MainWindow::NewSession()
         mParseErrorsDock->ResetSessionState();
     }
 
-    mSession->MutableCurrentSource().reset();
+    // A source that was never opened has no mode or counters, so only its own reset refreshes the tab.
+    mSession->ResetCurrentSource();
     mSession->SetFallbackTabLabel({});
     mSession->SetCustomTabLabel({});
     mSession->ResetMode();

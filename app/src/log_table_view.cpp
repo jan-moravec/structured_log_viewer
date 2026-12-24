@@ -233,12 +233,26 @@ constexpr qreal CARD_BODY_OPACITY = 0.65;
 
 } // namespace
 
+void LogTableView::SetStartCardCondition(std::function<bool()> condition)
+{
+    mStartCardCondition = std::move(condition);
+    viewport()->update();
+}
+
+bool LogTableView::ShowsStartCard() const
+{
+    if (model() != nullptr && model()->rowCount() > 0)
+    {
+        return false;
+    }
+    return !mStartCardCondition || mStartCardCondition();
+}
+
 void LogTableView::paintEvent(QPaintEvent *event)
 {
     QTableView::paintEvent(event);
 
-    // Only draw on an empty grid; a populated session paints rows over us.
-    if (model() != nullptr && model()->rowCount() > 0)
+    if (!ShowsStartCard())
     {
         return;
     }

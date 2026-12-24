@@ -111,6 +111,17 @@ void LogSessionView::Initialise(ThemeControl *theme)
     {
         mTableView->SetAnchorManager(anchors);
     }
+    if (mSession != nullptr)
+    {
+        mTableView->SetStartCardCondition([session = mSession] { return session != nullptr && session->IsBlank(); });
+        // Opening a log without valid rows changes no rows, so nothing else would repaint the table.
+        connect(mSession, &LogSession::presentationChanged, mTableView, [table = mTableView] {
+            if (table->model() == nullptr || table->model()->rowCount() == 0)
+            {
+                table->viewport()->update();
+            }
+        });
+    }
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
     // ExtendedSelection: plain click replaces, Ctrl toggles, Shift
     // extends a range, drag is contiguous (Explorer/Excel idiom).

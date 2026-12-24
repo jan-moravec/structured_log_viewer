@@ -410,6 +410,17 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     return snapshot;
 }
 
+bool LogSession::IsBlank() const
+{
+    // A loaded configuration sets the source without opening it. Only an opened source leaves a mode behind.
+    if (mCurrentSource.has_value() && (mMode != Mode::Idle || mLastTerminalMode != Mode::Idle))
+    {
+        return false;
+    }
+    const SessionPresentationSnapshot snapshot = PresentationSnapshot();
+    return snapshot.operations == 0 && snapshot.rowCount == 0 && snapshot.errorCount == 0;
+}
+
 ThemeControl *LogSession::Theme() const noexcept
 {
     return mTheme;
