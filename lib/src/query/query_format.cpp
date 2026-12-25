@@ -51,8 +51,12 @@ constexpr int ISO_YEAR_MAX = 9999;
  */
 constexpr std::int64_t CIVIL_DAYS_EPOCH_OFFSET = 719468;
 
-/** Scratch buffer for std::to_chars(double): 64 bytes fits every shortest-form output with slack. */
+/** Scratch buffer for std::to_chars(double): 64 bytes fits every output of FormatNumber with slack. */
 constexpr std::size_t NUMBER_TO_CHARS_BUFFER_SIZE = 64;
+
+/** Numbers from the first limit up to the second are written without an exponent. */
+constexpr double PLAIN_NUMBER_MIN = 1e-6;
+constexpr double PLAIN_NUMBER_LIMIT = 1e15;
 
 /**
  * True iff text needs quoting to survive the round-trip (starts with a non-ident char, contains operator chars, or
@@ -120,16 +124,22 @@ constexpr std::size_t NUMBER_TO_CHARS_BUFFER_SIZE = 64;
     return NeedsQuoting(text) ? QuoteString(text) : std::string(text);
 }
 
-/** Emit a numeric bound with round-trip precision (via std::to_chars, locale-free). */
-[[nodiscard]] std::string FormatNumber(double value)
+/**
+ * Describes an inclusive bound, given the closest number on its other side. The parser stores an exclusive bound as
+ * the number right after the one in the query, so the shorter of the two is the one that was written. Both name
+ * exactly the same range.
+ */
+[[nodiscard]] NumberBound DescribeBound(double bound, double neighbor)
 {
-    std::array<char, NUMBER_TO_CHARS_BUFFER_SIZE> buffer{};
-    const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    if (result.ec != std::errc{})
+    std::string inclusive = FormatNumber(bound);
+    // Adding zero turns a negative zero into a plain one.
+    std::string exclusive = FormatNumber(neighbor + 0.0);
+    // An infinite bound comes from an exclusive bound at the largest number, and it has no spelling of its own.
+    if ((std::isinf(bound) && std::isfinite(neighbor)) || exclusive.size() < inclusive.size())
     {
-        return std::to_string(value);
+        return {.text = std::move(exclusive), .exclusive = true};
     }
-    return {buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data())};
+    return {.text = std::move(inclusive), .exclusive = false};
 }
 
 /** Calendar fields for a day count relative to the UNIX epoch. */
@@ -269,7 +279,7 @@ void AppendTest(const TextCondition &test, std::string &out)
 
 void AppendTest(const NumberCondition &test, std::string &out)
 {
-    // Single value -> =N; one-sided -> >=N / <=N; both sides -> IN [min..max].
+    // Single value -> =N; one-sided -> >=N / >N / <=N / <N; both sides -> IN [min..max].
     if (test.min && test.max && *test.min == *test.max)
     {
         out.push_back('=');
@@ -285,13 +295,15 @@ void AppendTest(const NumberCondition &test, std::string &out)
     }
     else if (test.min)
     {
-        out.append(">=");
-        out.append(FormatNumber(*test.min));
+        const NumberBound bound = DescribeMinimum(*test.min);
+        out.append(bound.exclusive ? ">" : ">=");
+        out.append(bound.text);
     }
     else if (test.max)
     {
-        out.append("<=");
-        out.append(FormatNumber(*test.max));
+        const NumberBound bound = DescribeMaximum(*test.max);
+        out.append(bound.exclusive ? "<" : "<=");
+        out.append(bound.text);
     }
     else
     {
@@ -499,6 +511,32 @@ void AppendExpression(const FilterExpression &expr, Precedence parent, std::stri
 }
 
 } // namespace
+
+std::string FormatNumber(double value)
+{
+    std::array<char, NUMBER_TO_CHARS_BUFFER_SIZE> buffer{};
+    const double magnitude = std::abs(value);
+    const bool plain = value == 0.0 || (magnitude >= PLAIN_NUMBER_MIN && magnitude < PLAIN_NUMBER_LIMIT);
+    char *const first = buffer.data();
+    char *const last = first + buffer.size();
+    const auto result =
+        plain ? std::to_chars(first, last, value, std::chars_format::fixed) : std::to_chars(first, last, value);
+    if (result.ec != std::errc{})
+    {
+        return std::to_string(value);
+    }
+    return {first, static_cast<std::size_t>(result.ptr - first)};
+}
+
+NumberBound DescribeMinimum(double minimum)
+{
+    return DescribeBound(minimum, std::nextafter(minimum, -std::numeric_limits<double>::infinity()));
+}
+
+NumberBound DescribeMaximum(double maximum)
+{
+    return DescribeBound(maximum, std::nextafter(maximum, std::numeric_limits<double>::infinity()));
+}
 
 std::string FormatExpression(const FilterExpression &expression)
 {

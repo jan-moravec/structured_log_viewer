@@ -130,6 +130,16 @@ public:
     /// matching source-row index, or -1 if no live row matches.
     [[nodiscard]] int SourceRowForAnchorKey(const AnchorManager::Key &key) const noexcept;
 
+    /// The number of the anchored line as people count it, from one.
+    /// Works for a line that is not loaded, or not loaded yet, and
+    /// then takes it for a line of a file.
+    [[nodiscard]] uint64_t LineNumberForAnchor(std::string_view locator, uint64_t lineId) const noexcept;
+
+    /// True if the rows of @p locator come from a stream, such as a
+    /// live tail. Its line ids count from where the stream started,
+    /// so they mean nothing once the stream is closed.
+    [[nodiscard]] bool IsStreamLocator(std::string_view locator) const noexcept;
+
     /// Anchor palette slot for @p row, or nullopt when the row has
     /// no anchor / isn't valid / the manager isn't wired. Folds the
     /// `AnchorKeyForRow` + `AnchorManager::ColorFor` chain into one

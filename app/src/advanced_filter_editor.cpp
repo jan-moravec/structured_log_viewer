@@ -48,15 +48,6 @@ constexpr int DIALOG_MINIMUM_HEIGHT_PX = 300;
     return QString::fromStdString(loglib::FormatExpression(expression));
 }
 
-/// Palette-aware error tint, legible on light and dark themes.
-/// Matches `filter_editor.cpp`'s local `WarningColorHex`.
-[[nodiscard]] QString ErrorColorHex(const QWidget *widget)
-{
-    const QPalette palette = (widget != nullptr) ? widget->palette() : QPalette{};
-    const bool dark = ThemeControl::IsDarkColor(palette.color(QPalette::Base));
-    return dark ? QStringLiteral("#FF8A80") : QStringLiteral("#D32F2F");
-}
-
 /// The first invalid regex found in an expression tree: pattern
 /// text (for the status message) and Qt's error text.
 struct RegexIssue
@@ -248,7 +239,9 @@ void AdvancedFilterEditor::ReparseAndUpdate()
             mStatusLabel->setText(
                 tr("Invalid regular expression /%1/: %2").arg(regexIssue->pattern, regexIssue->errorText)
             );
-            mStatusLabel->setStyleSheet(QStringLiteral("color: %1;").arg(ErrorColorHex(this)));
+            mStatusLabel->setStyleSheet(
+                QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Base)))
+            );
             // Query parsed, so any stale syntax-error underline
             // would point at the wrong spot -- clear it.
             ClearErrorHighlight();
@@ -292,7 +285,9 @@ void AdvancedFilterEditor::ReparseAndUpdate()
         mStatusLabel->setText(
             tr("Parse error at position %1: %2").arg(displayOffset).arg(QString::fromStdString(err.message))
         );
-        mStatusLabel->setStyleSheet(QStringLiteral("color: %1;").arg(ErrorColorHex(this)));
+        mStatusLabel->setStyleSheet(
+            QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Base)))
+        );
         HighlightErrorAt(queryText, err.offset.value_or(0));
         mOkButton->setEnabled(false);
     }
@@ -341,7 +336,7 @@ void AdvancedFilterEditor::HighlightErrorAt(const QString &queryText, std::size_
     }
     QTextCharFormat fmt;
     fmt.setUnderlineStyle(QTextCharFormat::WaveUnderline);
-    fmt.setUnderlineColor(QColor(ErrorColorHex(this)));
+    fmt.setUnderlineColor(QColor(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Base))));
     selection.cursor = cursor;
     selection.format = fmt;
     mQueryEdit->setExtraSelections({selection});

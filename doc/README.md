@@ -118,9 +118,9 @@ You can open a finished log file in two ways:
 1. **File → Open…** (`Ctrl+O`) — opens a file picker that auto-detects whether the selected file is a log or a [configuration](#configurations) file, *and* whether a log file is JSON Lines, logfmt, CSV, or one of the built-in [regex templates](#supported-input-formats).
 1. **Drag & drop** one or more files onto the main window.
 
-The file dialog defaults to a filter that lists `*.json`, `*.jsonl`, `*.ndjson`, `*.logfmt`, `*.csv`, `*.log`, and `*.txt`, plus their `.gz` / `.bz2` / `.xz` / `.zst` variants (see [Compressed inputs](#compressed-inputs)); switch it to **All Files (\*.\*)** to pick anything else, including unsuffixed files and `.slvbundle` [session bundles](#exporting-a-session-bundle). Regular log formats are detected by content, so their extensions only affect the picker. Bundle recognition requires both the `.slvbundle` extension and zstd content.
+The file dialog defaults to a filter that lists `*.json`, `*.jsonl`, `*.ndjson`, `*.logfmt`, `*.csv`, `*.log`, and `*.txt`, plus their `.gz` / `.bz2` / `.xz` / `.zst` variants (see [Compressed inputs](#compressed-inputs)); switch it to **All Files (\*.\*)** to pick anything else, such as unsuffixed files. It also lists `.slvbundle` [session bundles](#exporting-a-session-bundle). Regular log formats are detected by content, so their extensions only affect the picker. Bundle recognition requires both the `.slvbundle` extension and zstd content.
 
-Opening multiple files at once **merges** their records into a single table; the files are queued and parsed sequentially while sharing one column layout. Mixing formats across the queue is supported — each file is sniffed individually, and any file whose bytes start with a supported codec's magic number is transparently decompressed in a worker thread with a cancellable progress dialog before it enters the format-detection step (see [Compressed inputs](#compressed-inputs)). If parsing errors occur, the first 20 are shown in a dialog when the queue drains; the rest are summarized as "… and N more error(s)". Decompression failures surface under a separate `Error Decompressing File` batch so they stay visually distinct from open failures. The status bar shows `Parsing <file> — N lines, M errors` while the queue is in flight, using the *original* filename even when the file was decompressed.
+Opening multiple files at once **merges** their records into a single table; the files are queued and parsed sequentially while sharing one column layout. Mixing formats across the queue is supported — each file is sniffed individually, and any file whose bytes start with a supported codec's magic number is transparently decompressed in a worker thread with a cancellable progress dialog before it enters the format-detection step (see [Compressed inputs](#compressed-inputs)). If parsing errors occur, the first 20 are shown in a dialog when the queue drains; the rest are summarized as "… and N more error(s)". Decompression failures surface under a separate `Error Decompressing File` batch so they stay visually distinct from open failures. The status bar shows `Parsing <file> — N lines, M errors` while the queue is in flight, using the *original* filename even when the file was decompressed. A file without any log lines gets a short message there too.
 
 For a file that is **still being written**, use [Stream Mode](#stream-mode-live-tail) instead — static mode parses the bytes that exist when you opened the file and stops there.
 
@@ -246,7 +246,7 @@ StructuredLogViewer --stdin < file.jsonl
 
 **Positional files.** The CLI accepts files together with `-` / `--stdin`, but opening stdin clears in-flight and queued file opens. Use a separate window if you need both.
 
-**Session persistence.** Stdin sessions never appear in Recent Sessions or auto-reopen. After EOF or **Stop**, use **Save Configuration…** to save the columns, or **Save Session…** to save the columns, filters, sort, anchors and highlight rules; the `<stdin>` source is omitted.
+**Session persistence.** Stdin sessions never appear in Recent Sessions or auto-reopen. After EOF or **Stop**, **Save Configuration…** and **Save Session…** both save the columns only. To keep the rows with their filters, sort, anchors and highlight rules, use **Export Session Bundle…**.
 
 **Shutdown.** Producer exit, a finite redirected source, **Stop**, or closing the viewer ends the pipe cleanly. Retained rows remain available after EOF or **Stop**.
 
@@ -511,7 +511,7 @@ Each anchor carries an optional one-line note — a place to jot down *"first er
 
 ### Anchors panel
 
-- **View → Anchors** (`Ctrl+K`) toggles a dock listing every anchored row with its colour swatch, line id, source filename, and inline-editable [note](#anchor-notes) column.
+- **View → Anchors** (`Ctrl+K`) toggles a dock listing every anchored row with its colour swatch, line number (counted from 1), source filename, and inline-editable [note](#anchor-notes) column.
 - Double-click an entry's **Anchor** column (or press `Enter`) to jump to it. Double-click or press `F2` on the **Note** column to start inline editing; **Enter** commits, **Escape** cancels.
 - Right-click for **Jump to anchor** / **Edit note** / **Remove anchor**.
 - The header **Clear all** button drops every anchor at once. It is disabled while no anchors exist.
@@ -525,7 +525,9 @@ The eight slots index into the active theme's `anchorPalette`. A theme that omit
 
 The anchor list — colours *and* notes — is persisted as part of the [configuration](#configurations), so re-opening the same session restores both. Anchors are keyed by `(canonical file path, lineId)`; switching to a different log source loses their resolution even when the configuration is loaded. Anchors saved by earlier builds (pre-note) load cleanly with an empty note, so no schema migration is needed to open an old session.
 
-> Anchored rows that are FIFO-evicted from a [streaming session](#retention-cap) are dropped from the anchor list automatically — they would otherwise linger in the panel and in the saved configuration with no resolvable row to point at.
+> Anchors on streamed rows (Stream Mode, network and stdin) last until the stream is closed and are not saved in a session file: line numbers there count from where the stream started, so they would mark other lines after reopening. A [session bundle](#exporting-a-session-bundle) keeps them.
+>
+> Anchored rows that are FIFO-evicted from a [streaming session](#retention-cap) are dropped from the anchor list automatically — they would otherwise linger in the panel with no resolvable row to point at.
 
 ## Highlight rules
 
@@ -590,9 +592,9 @@ Manual zoom pins the rung until you reset it, so appending new rows in a live st
 ### Click to jump, drag to filter
 
 - **Click a bar** — selects the first source-model row whose timestamp falls in the clicked bar and scrolls the table to it. When the strip is narrower than the raw bucket count several buckets fold into one visual column; a click resolves to the first non-empty bucket inside that column so you don't jump into a gap between visible bars. Sort and hidden columns are honoured. When the strip cannot find a row for the bucket (e.g. because retention has already evicted it, or a filter hides every row in that time range) the status bar surfaces `No visible row in the selected bucket.` instead of silently no-oping.
-- **Left-drag across bars** — brushes a time range. On mouse release the app installs (or replaces) a `Type::Time` filter on the timestamp column covering the selected span; the filter appears in the **Filters** menu labelled `histogram-time-range` and can be edited or removed like any other filter.
+- **Left-drag across bars** — brushes a time range. On mouse release the app installs (or replaces) a `Type::Time` filter on the timestamp column covering the selected span; the filter appears in the **Filters** menu under its time range and can be edited or removed like any other filter.
 - **`Esc`** during a drag — cancels the brush without installing a filter.
-- **Filter removal** — deleting the `histogram-time-range` entry in the **Filters** menu (or **Filters → Clear All**) removes the range and the strip returns to the unfiltered view.
+- **Filter removal** — deleting the time range in the **Filters** menu (or **Filters → Clear All**) removes it and the strip returns to the unfiltered view.
 
 ### Streaming behaviour
 
@@ -644,12 +646,12 @@ Structured Log Viewer supports two ways to filter rows: a **simple mode** (any n
 ### Adding a Filter
 
 1. Choose **Filters → Add** to open the **Filter Editor** dialog.
-1. Pick the column to filter in the **Row to filter** dropdown.
+1. Pick the column in the **Column to filter** dropdown.
 1. Depending on the column type:
    - **Text columns** — enter a filter string and pick a match mode: *Exactly*, *Contains*, *Regular Expression*, or *Wildcards*.
    - **Timestamp columns** — pick a **Begin** and **End** date/time. The dialog constrains the two so Begin ≤ End, and pre-fills them with the range of values present in the table.
    - **Enumeration columns** — see [Filtering an enumeration column](#filtering-an-enumeration-column).
-1. Click **Ok**. The active filter is added as an entry in the **Filters** menu, titled with its value (or timestamp range, or comma-separated list of enum values).
+1. Click **Ok**. The active filter is added as an entry in the **Filters** menu, titled with its value (or range, or comma-separated list of enum values). In a number range, a round bracket marks a bound that does not match itself: `latency > 100` is titled `(100, +inf]`, and `latency >= 100` is titled `[100, +inf]`.
 
 Multiple simple-mode filters combine with **AND** — a row shows only if every filter matches. To introduce **OR** or **NOT**, switch to the [advanced filter query](#advanced-filter-query-syntax).
 
@@ -705,12 +707,12 @@ Both paths run in parallel across rows via TBB. On a 1 M-row fixture, a four-lea
 
 ### Filtering an enumeration column
 
-When the **Row to filter** dropdown points at an [enumeration column](#automatic-column-detection), the dialog shows a **Selected values** list instead of a text field:
+When the **Column to filter** dropdown points at an [enumeration column](#automatic-column-detection), the dialog shows a **Values to include** list instead of a text field:
 
 - The list shows every distinct value seen so far, sorted alphabetically.
 - Tick the values to keep — rows whose value is ticked pass the filter.
-- A `Selected: X / Y` header plus **Select all** / **Clear all** buttons make bulk selection easy.
-- Saving the filter with zero values selected is rejected with a warning.
+- A count such as `2 of 5 selected` plus **Select All** / **Clear All** buttons make bulk selection easy.
+- **Ok** stays disabled until at least one value is ticked.
 
 If a column is demoted back to text mid-session, saved enum filters fall back to comparing the row's text value against the saved selection. A saved text filter on a column that later auto-promotes to enum continues to match by text; re-edit it to switch to the value picker.
 
@@ -737,18 +739,20 @@ Filters are live: the table updates immediately when a filter is added, edited, 
 A *configuration* captures the current column layout — headers, keys, print format, timestamp parse formats, column type, per-column log-level alias overrides (`levelMapping`), **column order**, **per-column visibility**. A column type is saved only when you chose it in the column editor; a type that the detector found is found again when you open the logs. Configurations are saved as JSON files with a `version` and can be loaded into future sessions to enforce a consistent layout across teammates. A file with an unknown key or another version is rejected, and the message names the file and the key. A *session* adds the **active filter set**, the sort, the current [anchors](#anchors), the highlight rules and the source.
 
 - **File → Save Configuration…** (`Ctrl+S`) — writes the current column layout to a `.json` file.
-- **File → Load Configuration or Session…** — loads a configuration (or [session](#sessions-and-recent-sessions)) file and clears any open logs. Open logs again afterwards to apply the layout.
+- **File → Load Configuration or Session…** — loads a configuration (or [session](#sessions-and-recent-sessions)) file into the current tab and clears the log that is open there. After loading a configuration, open the log again to apply the layout.
 
-Because `Open…` auto-detects configurations, double-clicking a saved configuration file also works (it loads the layout without opening any logs).
+`Open…`, drag and drop, and the command line recognise configurations too. They apply the layout to the log that is open in the current tab and keep its rows.
 
 > Saved filters are validated against the loaded column set on every Load. Filters that no longer match a column (e.g. the key was renamed, or the column type changed in an incompatible way) are dropped and reported in a summary dialog so you can re-create them; the rest are restored as live entries in the **Filters** menu.
 
 ## Sessions and Recent Sessions
 
-A *session* stores the configuration, sort, and source when that source can be represented. Static files reopen automatically. A file saved from Stream Mode reopens as a static snapshot; a saved network listener restores the view but must be opened again manually. Stdin sessions save columns and filters only because a pipe cannot be reopened.
+A *session* stores the configuration, sort, and source when that source can be represented. Static files reopen automatically. A file saved from Stream Mode reopens as a static snapshot; a saved network listener restores the view but must be opened again manually. Stdin sessions save the columns only because a pipe cannot be reopened.
 
 - **File → Save Session…** (`Ctrl+Shift+S`) writes the current view state and any reusable source to a `.json` file.
-- **File → Load Configuration or Session…** auto-detects the file type. Static sessions reopen their files; configurations and non-reopenable sources leave the table empty.
+- **File → Load Configuration or Session…** auto-detects the file type and replaces the current tab, after asking about unsaved changes. Static sessions reopen their files; configurations and non-reopenable sources leave the table empty.
+- **File → Open…**, drag and drop, and the command line also reopen the files of a saved session. They keep the log of the current tab and use a new tab for the session. If the tab shows the same files already, the saved view is applied to it.
+- A session file that names files on another computer (`\\server\share\…`) asks before it opens them.
 - **File → Recent Sessions** lists the most recently auto-saved sessions. Click an entry to re-open it. The list is bounded by **Settings → Preferences… → Session History → Maximum Recent Sessions entries** (default 20); **Clear Recent Sessions** at the bottom of the submenu drops every entry.
 
 Only static-file sessions are auto-saved to Recent Sessions. Stream, stdin, and network sessions are excluded because their live producer cannot be restored.
@@ -892,6 +896,8 @@ Click **Ok** to persist (stored via `QSettings` under the organization `jan-mora
 | Toggle Follow newest           | `Ctrl+Shift+T`                 |
 | Stop stream                    | `Ctrl+Shift+X`                 |
 | Show keyboard shortcuts        | `Ctrl+/`                       |
+
+On Windows and Linux, the menus and their entries can also be opened with `Alt` and the underlined letters, for example `Alt+F`, `O` for **File → Open…**.
 
 ## Troubleshooting
 

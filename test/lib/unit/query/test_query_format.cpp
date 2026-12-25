@@ -84,7 +84,7 @@ TEST_CASE("Formatted composite trees parse back to the same filter", "[query_for
 
 TEST_CASE("Exclusive bounds next to zero survive formatting", "[query_format]")
 {
-    // An exclusive bound is written as the next double, which for zero is the smallest subnormal number.
+    // An exclusive bound is stored as the next double, which for zero is the smallest subnormal number.
     for (const std::string query : {"latency>0", "latency<0", "latency<2.5", "latency>-1"})
     {
         CAPTURE(query);
@@ -96,6 +96,39 @@ TEST_CASE("Exclusive bounds next to zero survive formatting", "[query_format]")
         REQUIRE(reparsed.has_value());
         CHECK(*parsed == *reparsed);
     }
+}
+
+TEST_CASE("A number bound is formatted the way it was written", "[query_format]")
+{
+    for (const std::string query : {
+             "latency>100",
+             "latency<100",
+             "latency>=100",
+             "latency<=100",
+             "latency>0",
+             "latency<0",
+             "latency>0.1",
+             "latency<=0.1",
+             "latency<-2.5",
+             "latency>100000",
+             "latency>=1500000",
+             "latency>1.7976931348623157e+308",
+         })
+    {
+        const auto parsed = ParseQuery(query);
+        REQUIRE(parsed.has_value());
+        CHECK(FormatExpression(*parsed) == query);
+    }
+}
+
+TEST_CASE("Numbers get an exponent only when they are very large or very small", "[query_format]")
+{
+    CHECK(FormatNumber(0.0) == "0");
+    CHECK(FormatNumber(100000.0) == "100000");
+    CHECK(FormatNumber(-12345.6789) == "-12345.6789");
+    CHECK(FormatNumber(0.00025) == "0.00025");
+    CHECK(FormatNumber(1e20) == "1e+20");
+    CHECK(FormatNumber(1e-9) == "1e-09");
 }
 
 TEST_CASE("A group inside a group of the same kind keeps its parentheses", "[query_format]")

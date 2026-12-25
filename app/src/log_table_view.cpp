@@ -2,6 +2,7 @@
 
 #include "anchor_manager.hpp"
 #include "jump_to_tail_pill.hpp"
+#include "log_cell_delegate.hpp"
 #include "shortcut_catalog.hpp"
 
 #include <log_model.hpp>
@@ -13,6 +14,7 @@
 #include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFontMetricsF>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
@@ -30,8 +32,10 @@
 #include <QStyleOptionHeader>
 #include <QWheelEvent>
 #include <QWidget>
+#include <QtMath>
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 namespace
@@ -76,6 +80,7 @@ LogTableView::LogTableView(QWidget *parent)
     // Custom header so icon-only sections centre their glyph;
     // Qt takes ownership and deletes the previous default header.
     setHorizontalHeader(new LogHeaderView(Qt::Horizontal, this));
+    setItemDelegate(new LogCellDelegate(this));
 
     const QScrollBar *vbar = verticalScrollBar();
 
@@ -226,6 +231,7 @@ constexpr int CARD_TITLE_GAP_PX = 16;
 constexpr int CARD_GROUP_GAP_PX = 14;
 constexpr int CARD_ROW_GAP_PX = 4;
 constexpr int CARD_GUTTER_PX = 32;
+constexpr int CARD_COLUMN_GAP_PX = 56;
 constexpr int CARD_TITLE_POINT_BUMP = 4;
 constexpr int CARD_GROUP_POINT_BUMP = 1;
 constexpr qreal CARD_HEADING_OPACITY = 0.85;
@@ -295,89 +301,107 @@ void LogTableView::paintEvent(QPaintEvent *event)
 
     const QString title = tr("Drop a log file here, or use a shortcut below");
 
-    // Measure widest label and shortcut so the two columns align across groups.
+    // Measure widest label and shortcut so the two columns align across groups. Text widths are fractional on a
+    // scaled screen, so round up: a label that is a fraction wider than its column would be elided.
+    const QFontMetricsF bodyFmF(bodyFont);
+    const QFontMetricsF shortcutFmF(shortcutFont);
     int maxLabelWidth = 0;
     int maxShortcutWidth = 0;
     for (const auto &group : groups)
     {
         for (const auto &entry : group.entries)
         {
-            maxLabelWidth = std::max(maxLabelWidth, bodyFm.horizontalAdvance(entry.text));
-            maxShortcutWidth = std::max(maxShortcutWidth, shortcutFm.horizontalAdvance(entry.shortcut));
+            maxLabelWidth = std::max(maxLabelWidth, qCeil(bodyFmF.horizontalAdvance(entry.text)) + 1);
+            maxShortcutWidth = std::max(maxShortcutWidth, qCeil(shortcutFmF.horizontalAdvance(entry.shortcut)) + 1);
         }
     }
 
     const int rowHeight = std::max(bodyFm.height(), shortcutFm.height()) + CARD_ROW_GAP_PX;
-    const int contentWidth = maxLabelWidth + CARD_GUTTER_PX + maxShortcutWidth;
+    const int columnWidth = maxLabelWidth + CARD_GUTTER_PX + maxShortcutWidth;
 
-    int contentHeight = titleFm.height() + CARD_TITLE_GAP_PX;
-    for (qsizetype i = 0; i < groups.size(); ++i)
+    QList<int> groupHeights;
+    groupHeights.reserve(groups.size());
+    for (const auto &group : groups)
     {
-        if (i > 0)
-        {
-            contentHeight += CARD_GROUP_GAP_PX;
-        }
-        contentHeight += groupFm.height() + CARD_ROW_GAP_PX;
-        contentHeight += rowHeight * static_cast<int>(groups[i].entries.size());
+        groupHeights.append(groupFm.height() + CARD_ROW_GAP_PX + (rowHeight * static_cast<int>(group.entries.size())));
     }
 
     const QRect viewportRect = viewport()->rect();
-    const int cardWidth = std::min(viewportRect.width() - (2 * CARD_PADDING_PX), contentWidth);
-    if (cardWidth <= 0)
+    const int availableWidth = viewportRect.width() - (2 * CARD_PADDING_PX);
+    if (availableWidth <= 0)
     {
         return;
     }
+    const int titleHeight = titleFm.height() + CARD_TITLE_GAP_PX;
+    const QList<qsizetype> columns = shortcut_catalog::SplitIntoColumns(
+        groupHeights,
+        CARD_GROUP_GAP_PX,
+        viewportRect.height() - (2 * CARD_PADDING_PX) - titleHeight,
+        (availableWidth + CARD_COLUMN_GAP_PX) / (columnWidth + CARD_COLUMN_GAP_PX)
+    );
 
-    const int cardX = viewportRect.left() + ((viewportRect.width() - cardWidth) / 2);
+    int contentHeight = 0;
+    qsizetype firstGroup = 0;
+    for (const qsizetype count : columns)
+    {
+        const auto begin = groupHeights.cbegin() + firstGroup;
+        const int columnHeight = std::accumulate(begin, begin + count, CARD_GROUP_GAP_PX * static_cast<int>(count - 1));
+        contentHeight = std::max(contentHeight, titleHeight + columnHeight);
+        firstGroup += count;
+    }
+
+    const int contentWidth =
+        (static_cast<int>(columns.size()) * (columnWidth + CARD_COLUMN_GAP_PX)) - CARD_COLUMN_GAP_PX;
+    const int cardWidth = std::min(availableWidth, contentWidth);
+    int columnX = viewportRect.left() + ((viewportRect.width() - cardWidth) / 2);
     int y = viewportRect.top() + std::max(CARD_PADDING_PX, (viewportRect.height() - contentHeight) / 2);
 
     // The title can be wider than the shortcut columns, so it gets the whole viewport width.
-    const int titleWidth = viewportRect.width() - (2 * CARD_PADDING_PX);
     painter.setOpacity(CARD_HEADING_OPACITY);
     painter.setPen(QPen(headingColor));
     painter.setFont(titleFont);
     painter.drawText(
-        QRect(viewportRect.left() + CARD_PADDING_PX, y, titleWidth, titleFm.height()),
+        QRect(viewportRect.left() + CARD_PADDING_PX, y, availableWidth, titleFm.height()),
         Qt::AlignHCenter | Qt::AlignTop,
-        titleFm.elidedText(title, Qt::ElideRight, titleWidth)
+        titleFm.elidedText(title, Qt::ElideRight, availableWidth)
     );
-    y += titleFm.height() + CARD_TITLE_GAP_PX;
+    y += titleHeight;
 
-    const int labelColumnRight = cardX + maxLabelWidth;
-    const int shortcutColumnLeft = labelColumnRight + CARD_GUTTER_PX;
-
-    for (qsizetype i = 0; i < groups.size(); ++i)
+    const int columnsTop = y;
+    firstGroup = 0;
+    for (const qsizetype count : columns)
     {
-        if (i > 0)
+        y = columnsTop;
+        for (const auto &group : groups.sliced(firstGroup, count))
         {
+            painter.setOpacity(CARD_HEADING_OPACITY);
+            painter.setPen(QPen(headingColor));
+            painter.setFont(groupFont);
+            painter.drawText(
+                QRect(columnX, y, columnWidth, groupFm.height()), Qt::AlignLeft | Qt::AlignTop, group.title
+            );
+            y += groupFm.height() + CARD_ROW_GAP_PX;
+
+            painter.setOpacity(CARD_BODY_OPACITY);
+            painter.setPen(QPen(bodyColor));
+            for (const auto &entry : group.entries)
+            {
+                painter.setFont(bodyFont);
+                painter.drawText(
+                    QRect(columnX, y, maxLabelWidth, rowHeight), Qt::AlignLeft | Qt::AlignVCenter, entry.text
+                );
+                painter.setFont(shortcutFont);
+                painter.drawText(
+                    QRect(columnX + maxLabelWidth + CARD_GUTTER_PX, y, maxShortcutWidth, rowHeight),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    entry.shortcut
+                );
+                y += rowHeight;
+            }
             y += CARD_GROUP_GAP_PX;
         }
-        const auto &group = groups[i];
-
-        painter.setOpacity(CARD_HEADING_OPACITY);
-        painter.setPen(QPen(headingColor));
-        painter.setFont(groupFont);
-        painter.drawText(QRect(cardX, y, cardWidth, groupFm.height()), Qt::AlignLeft | Qt::AlignTop, group.title);
-        y += groupFm.height() + CARD_ROW_GAP_PX;
-
-        painter.setOpacity(CARD_BODY_OPACITY);
-        painter.setPen(QPen(bodyColor));
-        for (const auto &entry : group.entries)
-        {
-            painter.setFont(bodyFont);
-            painter.drawText(
-                QRect(cardX, y, maxLabelWidth, rowHeight),
-                Qt::AlignLeft | Qt::AlignVCenter,
-                bodyFm.elidedText(entry.text, Qt::ElideRight, maxLabelWidth)
-            );
-            painter.setFont(shortcutFont);
-            painter.drawText(
-                QRect(shortcutColumnLeft, y, maxShortcutWidth, rowHeight),
-                Qt::AlignLeft | Qt::AlignVCenter,
-                entry.shortcut
-            );
-            y += rowHeight;
-        }
+        firstGroup += count;
+        columnX += columnWidth + CARD_COLUMN_GAP_PX;
     }
 }
 

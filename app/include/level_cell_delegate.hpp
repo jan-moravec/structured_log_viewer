@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QStyledItemDelegate>
+#include "log_cell_delegate.hpp"
 
 class QAbstractItemModel;
 class ThemeControl;
@@ -14,7 +14,7 @@ class ThemeControl;
 /// `LogModel::IsLevelIconModeActive()` and falls through to the
 /// base class when icon mode is off or the model/theme are
 /// missing. `ThemeControl*` may be null (no-theme test fixtures).
-class LevelCellDelegate : public QStyledItemDelegate
+class LevelCellDelegate : public LogCellDelegate
 {
     Q_OBJECT
 

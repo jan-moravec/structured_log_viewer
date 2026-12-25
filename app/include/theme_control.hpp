@@ -195,6 +195,11 @@ public:
     /// Single source of truth for "is this surface dark?".
     [[nodiscard]] static bool IsDarkColor(const QColor &color) noexcept;
 
+    /// The color for error text on @p surface, as `#RRGGBB` for a style
+    /// sheet or rich text. It is readable on light and dark themes, so
+    /// use it instead of a fixed red.
+    [[nodiscard]] static QString ErrorTextColorHex(const QColor &surface);
+
     /// Validate @p name as a safe filename basename. Rejects path
     /// separators, `..`, control characters, leading/trailing
     /// whitespace, trailing dot or space, and reserved Win32

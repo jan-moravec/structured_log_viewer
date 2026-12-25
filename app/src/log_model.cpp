@@ -36,6 +36,7 @@
 #include <QStringList>
 #include <QStyle>
 #include <QThread>
+#include <QToolTip>
 #include <QVariant>
 #include <QtConcurrent/QtConcurrent>
 
@@ -868,12 +869,13 @@ QString BuildHeaderTooltip(
         if (mismatched > 0)
         {
             tooltip += QStringLiteral(
-                           "<br/><span style=\"color:#b04040;\"><b>"
+                           "<br/><span style=\"color:%3;\"><b>"
                            "%1 of %2 values do not match the configured type.</b></span>"
                            "<br/>Open Configuration Diagnostics to inspect or change the type."
             )
                            .arg(static_cast<qulonglong>(mismatched))
-                           .arg(static_cast<qulonglong>(health->presentSlots));
+                           .arg(static_cast<qulonglong>(health->presentSlots))
+                           .arg(ThemeControl::ErrorTextColorHex(QToolTip::palette().color(QPalette::ToolTipBase)));
         }
     }
     return tooltip;
@@ -1225,6 +1227,20 @@ int LogModel::SourceRowForAnchorKey(const AnchorManager::Key &key) const noexcep
         }
     }
     return -1;
+}
+
+uint64_t LogModel::LineNumberForAnchor(std::string_view locator, uint64_t lineId) const noexcept
+{
+    // The line ids of a file start at zero, those of a stream at one.
+    return IsStreamLocator(locator) ? lineId : lineId + 1;
+}
+
+bool LogModel::IsStreamLocator(std::string_view locator) const noexcept
+{
+    return std::ranges::any_of(mLogTable.Data().StreamSources(), [&](const loglib::LineSource *source) {
+        const auto it = mCanonicalLocatorCache.find(source);
+        return (it != mCanonicalLocatorCache.end() ? std::string_view(it->second) : std::string_view{}) == locator;
+    });
 }
 
 std::optional<uint8_t> LogModel::AnchorSlotForRow(int row) const noexcept

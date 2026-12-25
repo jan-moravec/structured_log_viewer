@@ -635,6 +635,9 @@ void LogSession::MirrorAnchorsToConfiguration()
 {
     // Both objects are owned by the session and remain valid here.
     mView.anchors = mAnchors->Entries();
+    std::erase_if(mView.anchors, [this](const loglib::AnchorEntry &entry) {
+        return mModel->IsStreamLocator(entry.pathKey);
+    });
 }
 
 void LogSession::SetMode(Mode mode)

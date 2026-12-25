@@ -165,17 +165,14 @@ private slots:
         QVERIFY(anchors != nullptr);
         auto *model = mWindow->Model();
 
-        // Three real rows so the model has real (locator, lineId)
-        // keys to anchor on.
-        loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
-        QtStreamingLogSink *sink = model->Sink();
-        QVERIFY(sink != nullptr);
-        loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
-        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 3, true));
-        QCoreApplication::processEvents();
+        // A file, because the anchors of a stream are not saved.
+        const TempJsonFile fixture(
+            {QStringLiteral(R"({"value": 1})"), QStringLiteral(R"({"value": 2})"), QStringLiteral(R"({"value": 3})")}
+        );
+        const QSignalSpy finished(model, &LogModel::streamingFinished);
+        mWindow->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(model->rowCount(), 3);
-        model->EndStreaming(false);
 
         const auto key0 = model->AnchorKeyForRow(0);
         const auto key2 = model->AnchorKeyForRow(2);

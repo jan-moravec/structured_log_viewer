@@ -178,6 +178,9 @@ private:
     /// Transient status message with auto-clear timer.
     void ShowStatus(const QString &message, bool isError = false);
 
+    /** @brief Sets the text and color of the status line. It stays until the next message. */
+    void SetStatusText(const QString &message, bool isError);
+
     /// Swatch pixel size (`PM_SmallIconSize` with a fallback).
     [[nodiscard]] int SwatchIconSizePx() const;
 
@@ -260,5 +263,7 @@ private:
     QPushButton *mCloseButton = nullptr;
 
     QLabel *mStatusLabel = nullptr;
+    /** @brief True while the status line shows an error, which goes away as soon as every rule is valid. */
+    bool mStatusIsError = false;
     QTimer *mStatusClearTimer = nullptr;
 };

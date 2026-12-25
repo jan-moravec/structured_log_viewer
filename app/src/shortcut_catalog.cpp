@@ -7,6 +7,8 @@
 #include <QMenuBar>
 #include <QSet>
 
+#include <algorithm>
+
 namespace shortcut_catalog
 {
 namespace
@@ -47,6 +49,27 @@ void AppendEntry(Group &group, const QAction *action)
     entry.text = CleanAccelerators(action->text());
     entry.shortcut = action->shortcut().toString(QKeySequence::NativeText);
     group.entries.append(std::move(entry));
+}
+
+/** Fills columns from the first group on and starts a new one when the next group does not fit. */
+QList<qsizetype> FillColumns(const QList<int> &heights, int gap, int columnHeight)
+{
+    QList<qsizetype> counts;
+    int used = 0;
+    for (const int height : heights)
+    {
+        if (!counts.isEmpty() && used + gap + height <= columnHeight)
+        {
+            ++counts.last();
+            used += gap + height;
+        }
+        else
+        {
+            counts.append(1);
+            used = height;
+        }
+    }
+    return counts;
 }
 } // namespace
 
@@ -107,5 +130,38 @@ QList<Group> Build(const QMainWindow *root)
     }
 
     return result;
+}
+
+QList<qsizetype> SplitIntoColumns(const QList<int> &heights, int gap, int availableHeight, qsizetype maxColumns)
+{
+    if (heights.isEmpty())
+    {
+        return {};
+    }
+    const qsizetype allowed = std::max<qsizetype>(maxColumns, 1);
+    int totalHeight = gap * static_cast<int>(heights.size() - 1);
+    for (const int height : heights)
+    {
+        totalHeight += height;
+    }
+
+    // Fewer columns for a larger height, so a search between the two limits finds the smallest height that needs no
+    // more columns than the available height does.
+    const qsizetype columns = std::min(FillColumns(heights, gap, availableHeight).size(), allowed);
+    int low = 1;
+    int high = totalHeight;
+    while (low < high)
+    {
+        const int middle = low + ((high - low) / 2);
+        if (FillColumns(heights, gap, middle).size() <= columns)
+        {
+            high = middle;
+        }
+        else
+        {
+            low = middle + 1;
+        }
+    }
+    return FillColumns(heights, gap, high);
 }
 } // namespace shortcut_catalog
