@@ -86,17 +86,18 @@ TEST_CASE("slp stats names the time span only when the rows have times", "[cli][
         const char *rows;
         const char *span;
     };
-    for (const Case &example :
-         {Case{
-              .rows = "{\"level\":\"info\",\"msg\":\"a\"}\n{\"level\":\"error\",\"msg\":\"b\"}\n",
-              .span = "span: none (2 row(s))",
-          },
-          Case{
-              .rows = "{\"timestamp\":\"2024-01-01T00:00:05Z\",\"level\":\"info\",\"msg\":\"a\"}\n"
-                      "{\"level\":\"info\",\"msg\":\"b\"}\n"
-                      "{\"timestamp\":\"2024-01-01T00:00:01Z\",\"level\":\"error\",\"msg\":\"c\"}\n",
-              .span = "span: 2024-01-01 00:00:01.000 .. 2024-01-01 00:00:05.000 (3 row(s))",
-          }})
+    for (const Case &example : {
+             Case{
+                 .rows = "{\"level\":\"info\",\"msg\":\"a\"}\n{\"level\":\"error\",\"msg\":\"b\"}\n",
+                 .span = "span: none (2 row(s))",
+             },
+             Case{
+                 .rows = "{\"timestamp\":\"2024-01-01T00:00:05Z\",\"level\":\"info\",\"msg\":\"a\"}\n"
+                         "{\"level\":\"info\",\"msg\":\"b\"}\n"
+                         "{\"timestamp\":\"2024-01-01T00:00:01Z\",\"level\":\"error\",\"msg\":\"c\"}\n",
+                 .span = "span: 2024-01-01 00:00:01.000 .. 2024-01-01 00:00:05.000 (3 row(s))",
+             },
+         })
     {
         const auto byLevel =
             RunSlpWithStdin({"stats", "--tz", "UTC", "--template-dir", EmptyTemplates(), "-"}, example.rows);
