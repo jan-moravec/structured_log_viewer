@@ -1961,11 +1961,6 @@ bool LogModel::TimestampsAreMonotonic() const noexcept
     return mTimestampsMonotonic;
 }
 
-void LogModel::SetTimestampsMonotonicForTest(bool monotonic) noexcept
-{
-    mTimestampsMonotonic = monotonic;
-}
-
 void LogModel::UpdateTimestampMonotonicity(int firstNewRow, int endNewRow)
 {
     // Cheapest guards first so the common "already flipped" / "no

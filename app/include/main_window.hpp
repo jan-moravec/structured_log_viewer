@@ -719,13 +719,6 @@ public:
      */
     [[nodiscard]] LogSession *LogSessionForDecompressionWatcher(const QObject *watcherSender) const;
 
-    /**
-     * @brief Finds the hosted session that owns an export watcher.
-     * @param watcherSender The watcher object reported by the completion signal.
-     * @return The owning session, or `nullptr` when it is not currently hosted.
-     */
-    [[nodiscard]] LogSession *LogSessionForExportWatcher(const QObject *watcherSender) const;
-
 private:
     /**
      * @brief Finds the hosted view associated with a session.
@@ -940,15 +933,6 @@ public:
     }
 
     /**
-     * @brief Select the next (forward=true) or previous anchored row in
-     * visible (proxy) order, honouring sort + filter + newest-first
-     * orientation. Wraps at the visible bounds. Surfaces a status-bar
-     * note when no anchored row is visible. Wired to F2 / Shift+F2.
-     * @param forward The `forward` value.
-     */
-    void JumpToAnchor(bool forward);
-
-    /**
      * @brief Open a one-line note editor for the anchor at @p key. No-op
      * (with a status-bar hint) when the anchor is gone -- e.g. a
      * queued eviction or `Ctrl+0` between menu build and click.
@@ -978,129 +962,11 @@ public:
     void EditAnchorNoteOnCurrentRow();
 
     /**
-     * @brief Scroll to source row @p sourceRow and make it the sole
-     * selection. No-op on a negative row, unready model, or a row
-     * that is currently filtered out (the latter shows a status bar
-     * note). Used by the Anchors dock for jump targets.
-     * @param sourceRow The source-model row index.
-     */
-    void SelectSourceRow(int sourceRow);
-
-    /**
-     * @brief Pop the "Go to Line..." modal (`Ctrl+G`). Line numbers are
-     * 1-based over the source model as it currently is; line 1 is
-     * always the earliest retained row (streaming FIFO eviction
-     * may have dropped older rows, so numbers need not match the
-     * source file's numbering). Newest-first display reversal only
-     * affects rendering, not the number the user types. Rejects
-     * and status-bar-hints on any error; a valid row hands off to
-     * `SelectSourceRow`. Post-dialog work lives in
-     * `ExecuteGotoLine` so tests can drive it without a modal.
-     */
-    void GotoLine();
-
-    /**
-     * @brief Pop the "Go to Timestamp..." modal (`Ctrl+Shift+G`). Accepts
-     * the current time column's `parseFormats`, two ISO fallbacks
-     * (`%FT%T`, `%F %T`), and the relative shortcuts `-Nh` /
-     * `-Nm`. Naive inputs (no `%z` / `%Z` in the winning format)
-     * are shifted from the table's display time zone to UTC before
-     * the search. Lands on the first matching row via
-     * `FindFirstRowAtOrAfter` + `SelectSourceRow`, or
-     * status-bar-hints if none qualifies.
-     */
-    void GotoTimestamp();
-
-    /**
-     * @brief Result of `ParseGotoTimestampInput`. `micros` is epoch
-     * microseconds; `isNaive` is true when the winning format had
-     * no zone specifier (`%z` / `%Ez` / `%Z`) and the caller must
-     * therefore shift `micros` through the display TZ before
-     * comparing against stored (UTC-normalised) timestamps. The
-     * relative-shortcut path always returns `isNaive == false`
-     * since it derives from `system_clock::now()` (already UTC).
-     */
-    struct GotoTimestampParse
-    {
-        int64_t micros = 0;
-        bool isNaive = false;
-    };
-
-    /**
-     * @brief Pure parser for `GotoTimestamp`. Tries, in order: the
-     * relative shortcut `^[+-]?\s*(\d+)\s*([hm])\s*$` (case-
-     * insensitive; `+` / no-sign also mean "N units ago", matching
-     * lnav / less); each entry of @p columnParseFormats via
-     * `loglib::TryParseTimestamp`; the ISO fallbacks `%FT%T` and
-     * `%F %T`. Returns `std::nullopt` on no match or on relative-
-     * shortcut overflow (silent wrap would jump the user forward,
-     * which is worse than a hint). Static so unit tests can drive
-     * it without a `MainWindow` instance.
-     * @param input The input value.
-     * @param columnParseFormats The `columnParseFormats` value.
-     * @param now The `now` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] static std::optional<GotoTimestampParse> ParseGotoTimestampInput(
-        const QString &input,
-        const std::vector<std::string> &columnParseFormats,
-        std::chrono::system_clock::time_point now
-    );
-
-    /**
-     * @brief First row whose timestamp on @p timeCol is `>= targetMicros`
-     * AND is currently visible through the outer proxy (respects
-     * the active row filter). Returns the source-model row index
-     * or `-1` when nothing qualifies.
-     *
-     * Three branches, picked from (user-sort, monotonicity):
-     *
-     * * **Fast path** -- no user sort, `TimestampsAreMonotonic()`
-     *   true. Binary-search source rows (O(log N)); on a filter
-     *   miss, walk the outer proxy for the smallest visible row
-     *   with a valid ts `>= lo` (O(N_visible) worst case, not
-     *   O(N_source)). Missing timestamps are skipped, not
-     *   `-inf`-treated.
-     * * **Non-monotonic path** -- no user sort, monotonicity
-     *   false (multi-file `Append`, rotation, clock skew). Walk
-     *   the outer proxy and pick the visible row with the
-     *   smallest ts satisfying `>= target` (chronologically
-     *   earliest match).
-     * * **User-sort path** -- header sort active. Linear scan in
-     *   display order and return the first proxy row whose source
-     *   ts qualifies, so "first" honours the user's sort.
-     *
-     * Public so tests can drive all three branches directly.
-     * @param timeCol The `timeCol` value.
-     * @param targetMicros The `targetMicros` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] int FindFirstRowAtOrAfter(int timeCol, int64_t targetMicros) const;
-
-    /**
      * @brief Jump the table to the first row in histogram bucket
      * @p bucketIndex. Wired to `HistogramDock::bucketClicked`.
      * @param bucketIndex The `bucketIndex` value.
      */
     void JumpToFirstRowInBucket(std::size_t bucketIndex);
-
-    /**
-     * @brief Scroll the table so proxy row @p proxyRow is centred.
-     * Wired to `OverviewRailWidget::proxyRowClicked`; no-op when
-     * the row is out of range.
-     *
-     * @p replaceSelection: `true` on a fresh rail click (clears
-     * the existing selection and selects just @p proxyRow);
-     * `false` during a drag scrub (leaves selection alone so a
-     * multi-row selection survives a rail scroll).
-     *
-     * Always disengages Follow newest: rail navigation is
-     * intentional browsing, and `scrollTo` alone wouldn't fire
-     * `userScrolledAwayFromTail`.
-     * @param proxyRow The proxy-model row index.
-     * @param replaceSelection The `replaceSelection` value.
-     */
-    void ScrollToProxyRow(int proxyRow, bool replaceSelection = true);
 
     /**
      * @brief Attach or detach every hosted tab's overview rail,
@@ -1405,16 +1271,6 @@ public:
     }
 
     /**
-     * @brief Test seam for the `JumpToNewestRow` private helper; lets
-     * the filtered-newest-row fallback be exercised without
-     * synthesising a real pill click.
-     */
-    void JumpToNewestRowForTest()
-    {
-        JumpToNewestRow();
-    }
-
-    /**
      * @brief Test-only accessor for the in-flight decompression flag. Lets
      * timing-sensitive tests confirm a worker is armed without
      * racing on wall-clock sleeps.
@@ -1493,40 +1349,6 @@ public:
      * @return The result described above.
      */
     bool SubmitAnchorNoteForRowForTest(int sourceRow, const QString &note);
-
-    /**
-     * @brief Test seam replaying the post-`exec` body of `GotoLine`
-     * without a modal dialog. Lets tests drive the range check
-     * (shrink-while-modal-open simulation: pass a line larger
-     * than the current row count) and the filter-visibility hint.
-     * @param input The input value.
-     */
-    void ExecuteGotoLineForTest(const QString &input);
-
-    /**
-     * @brief Test seam replaying the post-`exec` body of `GotoTimestamp`
-     * without a modal dialog. @p now pins the clock so relative
-     * shortcuts (`-1h`) are deterministic. Covers the sticky-
-     * input update, error hints, and `FindFirstRowAtOrAfter`
-     * handoff -- none reachable through `ParseGotoTimestampInput`.
-     * @param input The input value.
-     * @param now The `now` value.
-     */
-    void ExecuteGotoTimestampForTest(const QString &input, std::chrono::system_clock::time_point now);
-
-    /**
-     * @brief Test-only accessor for the sticky Goto Timestamp input so
-     * tests can pin the session-boundary clear.
-     * @return The result described above.
-     */
-    [[nodiscard]] QString LastGotoTimestampInputForTest() const;
-
-    /**
-     * @brief Test seam: force `LogModel::TimestampsAreMonotonic()` false
-     * so `FindFirstRowAtOrAfter` takes its non-monotonic branch
-     * without a real inversion. Irreversible.
-     */
-    void ForceTimestampsNonMonotonicForTest();
 
     /**
      * @brief Test seam replaying `OpenAdvancedFilter`'s post-`exec` body
@@ -2185,27 +2007,6 @@ private:
      * @param sourceRow The source-model row index.
      */
     void AppendAnchorActionsToRowMenu(QMenu *menu, int sourceRow);
-
-    /**
-     * @brief Shared post-`exec` body of `GotoLine`. Re-checks the live
-     * row count (catches a shrink while the modal was open),
-     * probes filter visibility, then hands off to
-     * `SelectSourceRow`. Emits a status hint on every rejection.
-     * @param input The input value.
-     */
-    void ExecuteGotoLine(const QString &input);
-
-    /**
-     * @brief Shared post-`exec` body of `GotoTimestamp`. Updates the
-     * sticky-input mirror, parses via `ParseGotoTimestampInput`,
-     * shifts naive results through
-     * `TimeZoneContext::LocalToUtc`, then hands off to
-     * `FindFirstRowAtOrAfter` + `SelectSourceRow`. @p now is
-     * pinned in tests, `system_clock::now()` in production.
-     * @param input The input value.
-     * @param now The `now` value.
-     */
-    void ExecuteGotoTimestamp(const QString &input, std::chrono::system_clock::time_point now);
 
     /**
      * @brief Logical index of the column whose `keys` match @p keys, or
@@ -2992,29 +2793,9 @@ private:
     void UpdateStreamToolbarVisibility();
 
     /**
-     * @brief Scroll to the newest row when Follow newest is on. Thin
-     * gate that forwards to `JumpToNewestRow`, which is what
-     * actually handles the proxy chain and the filtered fallback.
+     * @brief Scrolls the active tab to the newest row if it shows a live tail and Follow newest is on.
      */
     void ScrollToNewestRowIfFollowing();
-
-    /**
-     * @brief Scroll to the newest row through the proxy chain, ignoring
-     * session mode / `actionFollowTail`. Used by the pill click
-     * ("catch me up") rather than the streaming-policy state
-     * machine. Safe to call with no rows.
-     *
-     * Target resolution:
-     *   1. Map the source-newest row through the proxy chain.
-     *      Correct under custom column sorts.
-     *   2. If filtered out, walk source rows backwards up to
-     *      `JUMP_FALLBACK_WALK_LIMIT` and take the first that
-     *      survives the proxy.
-     *   3. If nothing visible, snap to the proxy's visual tail
-     *      (`LogTableView::GetTailEdge()`) so the click always
-     *      moves the viewport.
-     */
-    void JumpToNewestRow();
 
     /**
      * @brief Re-apply the persisted retention cap to every tab, except to files that are still loading.

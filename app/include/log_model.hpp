@@ -274,18 +274,20 @@ public:
     /// every appended batch boundary. Reset on session start; flips
     /// irreversibly to false on the first inversion seen by
     /// `AppendBatch` (multi-file `Append`, rotation, clock skew).
-    /// Gates the `MainWindow::FindFirstRowAtOrAfter` binary-search
+    /// Gates the `LogSession::FindFirstRowAtOrAfterTimestamp` binary-search
     /// fast path; a false answer degrades that caller to an
     /// O(N_visible) proxy walk (still correct, just slower).
     /// Intra-batch inversions and rows without a timestamp are not
     /// checked here -- only the batch boundary.
     [[nodiscard]] bool TimestampsAreMonotonic() const noexcept;
 
-    /// Test seam: force `TimestampsAreMonotonic()` to return false
-    /// so `MainWindow::FindFirstRowAtOrAfter` exercises its non-
-    /// monotonic branch without a real inversion. Irreversible,
-    /// matching production semantics.
-    void SetTimestampsMonotonicForTest(bool monotonic) noexcept;
+#ifdef LOGAPP_BUILD_TESTING
+    /** @brief Makes the timestamps count as out of order, so a test needs no log that really is. */
+    void ForceNonMonotonicTimestampsForTest() noexcept
+    {
+        mTimestampsMonotonic = false;
+    }
+#endif
 
     /// UTF-8 bytes -> single-line, simplified `QString` (the
     /// `Qt::DisplayRole` representation).

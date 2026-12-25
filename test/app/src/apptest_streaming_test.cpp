@@ -1777,7 +1777,7 @@ private slots:
         const int valueBefore = vbar->value();
         QCOMPARE(valueBefore, 0);
 
-        mWindow->JumpToNewestRowForTest();
+        mWindow->activeSessionView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
         // Pre-fix: stays at 0 (source-newest mapping was
@@ -2142,7 +2142,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 0);
 
-        mWindow->JumpToNewestRowForTest();
+        mWindow->activeSessionView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
         QCOMPARE(tableView->PendingNewRowsForTest(), 0);
@@ -2228,21 +2228,21 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
-        mWindow->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
         // Wrap to row 0.
-        mWindow->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
         // Step back to row 2.
-        mWindow->JumpToAnchor(/*forward=*/false);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/false);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
@@ -2277,19 +2277,19 @@ private slots:
         const auto *table = &model->Table();
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
-        QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros), 1);
+        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
 
         // And `SelectSourceRow` must land the view on the reversed
         // proxy position (source row 1 in a 3-row reversed view
         // is proxy row `3 - 1 - 1 == 1`; middle stays middle).
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
-        mWindow->SelectSourceRow(1);
+        mWindow->activeSessionView()->SelectSourceRow(1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 1);
 
         // Source row 0 (earliest) -> reversed proxy row 2 (bottom).
-        mWindow->SelectSourceRow(0);
+        mWindow->activeSessionView()->SelectSourceRow(0);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 

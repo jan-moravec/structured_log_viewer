@@ -135,24 +135,6 @@ LogSession::~LogSession()
     mAnchors = nullptr;
 }
 
-std::uint32_t LogSession::PreCheckClose() const
-{
-    std::uint32_t mask = 0;
-    if (HasUnsavedChanges())
-    {
-        mask |= SessionClosePreconditions::FiltersDirty;
-    }
-    if (mDecompressionInFlight)
-    {
-        mask |= SessionClosePreconditions::DecompressionInFlight;
-    }
-    if (mExportInFlight)
-    {
-        mask |= SessionClosePreconditions::ExportInFlight;
-    }
-    return mask;
-}
-
 SessionCloseDecision LogSession::CloseDecision() const noexcept
 {
     if (!HasUnsavedChanges())

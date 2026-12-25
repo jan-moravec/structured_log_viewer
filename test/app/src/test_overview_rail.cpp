@@ -2106,12 +2106,12 @@ private slots:
         QCOMPARE(selection->selectedRows().size(), 3);
 
         // Drag scrub to row 20 -- selection should survive.
-        window.ScrollToProxyRow(20, /*replaceSelection=*/false);
+        window.activeSessionView()->ScrollToProxyRow(20, /*replaceSelection=*/false);
         QCOMPARE(selection->selectedRows().size(), 3);
 
         // Fresh click at row 25 -- selection is replaced with
         // just that row (matches `SelectSourceRow` semantics).
-        window.ScrollToProxyRow(25, /*replaceSelection=*/true);
+        window.activeSessionView()->ScrollToProxyRow(25, /*replaceSelection=*/true);
         QCOMPARE(selection->selectedRows().size(), 1);
         QCOMPARE(selection->selectedRows().front().row(), 25);
     }
@@ -3209,14 +3209,14 @@ private slots:
 
         // Scrub path (replaceSelection == false) must also
         // disengage — exploring via drag is still browsing.
-        window.ScrollToProxyRow(5, /*replaceSelection=*/false);
+        window.activeSessionView()->ScrollToProxyRow(5, /*replaceSelection=*/false);
         QVERIFY2(
             !followAction->isChecked(),
             "rail scrub must disengage Follow newest so live-tail cannot yank the viewport back"
         );
 
         followAction->setChecked(true);
-        window.ScrollToProxyRow(10, /*replaceSelection=*/true);
+        window.activeSessionView()->ScrollToProxyRow(10, /*replaceSelection=*/true);
         QVERIFY2(
             !followAction->isChecked(),
             "rail click must disengage Follow newest so live-tail cannot yank the viewport back"

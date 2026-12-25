@@ -822,7 +822,9 @@ MainWindow::MainWindow(
     mAnchorsDock = new AnchorsDock(mAnchors, mModel, mTheme, this);
     addDockWidget(Qt::RightDockWidgetArea, mAnchorsDock);
     mAnchorsDock->hide();
-    connect(mAnchorsDock, &AnchorsDock::jumpToAnchorRequested, this, &MainWindow::SelectSourceRow);
+    connect(mAnchorsDock, &AnchorsDock::jumpToAnchorRequested, this, [this](int sourceRow) {
+        mSessionView->SelectSourceRow(sourceRow);
+    });
 
     mActionToggleAnchors = new QAction(tr("&Anchors"), this);
     mActionToggleAnchors->setObjectName(QStringLiteral("actionToggleAnchors"));
@@ -838,10 +840,10 @@ MainWindow::MainWindow(
     addDockWidget(Qt::BottomDockWidgetArea, mHistogramDock);
     mHistogramDock->hide();
     connect(mHistogramDock, &HistogramDock::bucketClicked, this, &MainWindow::JumpToFirstRowInBucket);
-    // Tick-strip clicks jump to the anchored row itself via
-    // `SelectSourceRow`, not the bucket's first row (which may sit
-    // next to the anchor but isn't the anchor).
-    connect(mHistogramDock, &HistogramDock::anchorClicked, this, &MainWindow::SelectSourceRow);
+    // A click on an anchor tick selects the anchored row, which need not be the first row of its bucket.
+    connect(mHistogramDock, &HistogramDock::anchorClicked, this, [this](int sourceRow) {
+        mSessionView->SelectSourceRow(sourceRow);
+    });
     connect(mHistogramDock, &HistogramDock::timeRangeSelected, this, &MainWindow::AddTimeRangeFilterFromHistogram);
 
     mActionToggleHistogram = new QAction(tr("&Histogram"), this);
@@ -866,12 +868,6 @@ MainWindow::MainWindow(
     ApplyTableStyleSheet();
 
     // Session and view construction guarantees a complete proxy and selection-model chain.
-    //
-    // `LogFilterModel::setSortRole` is intentionally never called:
-    // it sorts via `loglib::RowOrdering` straight against `LogTable`
-    // (no `data(role)` round-trip), so the sort role no longer
-    // drives behaviour. The deprecated no-op stays on the class for
-    // one release for test and benchmark compatibility.
 
     // Overview rail wiring, view -> shell status/message routing,
     // progress strip cancel, and rail buckets-changed re-push: all
@@ -1069,8 +1065,8 @@ MainWindow::MainWindow(
 
     // Goto Line / Goto Timestamp actions (Edit menu; `Ctrl+G`
     // and `Ctrl+Shift+G`).
-    connect(ui->actionGotoLine, &QAction::triggered, this, &MainWindow::GotoLine);
-    connect(ui->actionGotoTimestamp, &QAction::triggered, this, &MainWindow::GotoTimestamp);
+    connect(ui->actionGotoLine, &QAction::triggered, this, [this] { mSessionView->PromptGotoLine(); });
+    connect(ui->actionGotoTimestamp, &QAction::triggered, this, [this] { mSessionView->PromptGotoTimestamp(); });
 
     connect(ui->actionAddFilter, &QAction::triggered, this, [this]() { AddFilter(QUuid::createUuid().toString()); });
     connect(ui->actionAdvancedFilter, &QAction::triggered, this, &MainWindow::OpenAdvancedFilter);
@@ -1418,12 +1414,12 @@ MainWindow::MainWindow(
     mActionJumpNextAnchor = new QAction(tr("Jump to next anchor"), this);
     mActionJumpNextAnchor->setShortcut(QKeySequence(Qt::Key_F2));
     addAction(mActionJumpNextAnchor);
-    connect(mActionJumpNextAnchor, &QAction::triggered, this, [this]() { JumpToAnchor(true); });
+    connect(mActionJumpNextAnchor, &QAction::triggered, this, [this] { mSessionView->JumpToAnchor(true); });
 
     mActionJumpPrevAnchor = new QAction(tr("Jump to previous anchor"), this);
     mActionJumpPrevAnchor->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F2));
     addAction(mActionJumpPrevAnchor);
-    connect(mActionJumpPrevAnchor, &QAction::triggered, this, [this]() { JumpToAnchor(false); });
+    connect(mActionJumpPrevAnchor, &QAction::triggered, this, [this] { mSessionView->JumpToAnchor(false); });
 
     mActionEditRowAnchorNote = new QAction(tr("Edit anchor note on current row"), this);
     mActionEditRowAnchorNote->setObjectName(QStringLiteral("actionEditRowAnchorNote"));
@@ -1696,8 +1692,7 @@ MainWindow::~MainWindow()
 std::vector<LogSession *> MainWindow::hostedSessions() const
 {
     // Walk `mTabs` so callers that need every hosted session
-    // (window-modified aggregation, global-preference broadcast,
-    // closeEvent PreCheckClose) see all tabs, not just the active
+    // (window-modified aggregation, global-preference broadcast) see all tabs, not just the active
     // Fall back to the active alias during construction and narrow test setup.
     std::vector<LogSession *> sessions;
     if (!mTabs.empty())
@@ -1773,31 +1768,6 @@ LogSession *MainWindow::LogSessionForDecompressionWatcher(const QObject *watcher
             continue;
         }
         if (session->DecompressionWatcherPtr() == watcherSender)
-        {
-            return session;
-        }
-    }
-    return nullptr;
-}
-
-LogSession *MainWindow::LogSessionForExportWatcher(const QObject *watcherSender) const
-{
-    // Symmetric with `LogSessionForDecompressionWatcher`. Currently
-    // unused by `OnExportFinished` (which reads `sender()->parent()`
-    // because export watchers are `new ExportWatcher(sessionOwner)`);
-    // provided for tests and callers that need the same
-    // hosted-sessions walk without relying on the parent link.
-    if (watcherSender == nullptr)
-    {
-        return nullptr;
-    }
-    for (LogSession *session : hostedSessions())
-    {
-        if (session == nullptr)
-        {
-            continue;
-        }
-        if (session->ExportWatcherPtr() == watcherSender)
         {
             return session;
         }
@@ -2931,8 +2901,9 @@ void MainWindow::InstallActiveSessionConnections()
     }
 
     // --- View / rail / progress ----------------------------------------
-    mSessionConnections +=
-        connect(mOverviewRailWidget, &OverviewRailWidget::proxyRowClicked, this, &MainWindow::ScrollToProxyRow);
+    mSessionConnections += connect(
+        mOverviewRailWidget, &OverviewRailWidget::proxyRowClicked, mSessionView, &LogSessionView::ScrollToProxyRow
+    );
     mSessionConnections += connect(mSessionView, &LogSessionView::rowNotVisible, this, [this]() {
         statusBar()->showMessage(tr("Row is not currently visible."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
     });
@@ -3006,7 +2977,7 @@ void MainWindow::InstallActiveSessionConnections()
         {
             mTableView->AcknowledgePendingNewRows();
         }
-        JumpToNewestRow();
+        mSessionView->JumpToNewestRow();
         if (IsLiveTailSession() && !ui->actionFollowTail->isChecked())
         {
             ui->actionFollowTail->setChecked(true);
@@ -8547,31 +8518,11 @@ void MainWindow::UpdateStreamToolbarVisibility()
 
 void MainWindow::ScrollToNewestRowIfFollowing()
 {
-    // Auto-follow is live-tail only; defensive against stale
-    // `actionFollowTail` value (the action's checked state is
-    // independent of its enabled flag).
-    if (!IsLiveTailSession())
+    // Rows can still arrive while the last tab closes, and then there is no view.
+    if (mSessionView != nullptr && IsLiveTailSession() && ui->actionFollowTail->isChecked())
     {
-        return;
+        mSessionView->JumpToNewestRow();
     }
-    if (!ui->actionFollowTail->isChecked())
-    {
-        return;
-    }
-    JumpToNewestRow();
-}
-
-void MainWindow::JumpToNewestRow()
-{
-    // Delegate view-local row navigation to `LogSessionView`.
-    // Shell forwarder kept so the "Jump to newest" pill click and
-    // the auto-follow heuristic (`OnStreamingLineCountChanged`)
-    // continue to route through the same entry point.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->JumpToNewestRow();
 }
 
 void MainWindow::ApplyStreamingRetention()
@@ -9440,26 +9391,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
         event->ignore();
         return;
-    }
-
-    // Sample every session before cancellation; dirty confirmation has already completed.
-    // Session destructors perform the blocking worker drain before their atomics are destroyed.
-    for (const LogSession *session : hostedSessions())
-    {
-        if (session == nullptr)
-        {
-            continue;
-        }
-        // Read only; hand-rolled `static_cast<std::uint32_t>` is
-        // avoided by the overloaded `operator&(std::uint32_t,
-        // SessionClosePreconditions)` declared alongside the enum
-        // in `log_session_presentation.hpp:187`.
-        const std::uint32_t preconditions = session->PreCheckClose();
-        const bool decompressionInFlight = (preconditions & SessionClosePreconditions::DecompressionInFlight) != 0U;
-        const bool exportInFlight = (preconditions & SessionClosePreconditions::ExportInFlight) != 0U;
-        // The destructive cancellation path below handles both in-flight states.
-        (void)decompressionInFlight;
-        (void)exportInFlight;
     }
 
     // Persist geometry/dock layout before tear-down. Best-effort: a
@@ -10596,89 +10527,6 @@ void MainWindow::Find()
     mFindDock->RevealAndFocus();
 }
 
-void MainWindow::SelectSourceRow(int sourceRow)
-{
-    // Delegate view-local selection to `LogSessionView`.
-    // Shell forwarder kept so existing signal connections (anchors
-    // dock, histogram dock) route into the view without a rewire.
-    // Status-bar message stays on the shell via the view's
-    // `rowNotVisible()` signal wired in the ctor.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->SelectSourceRow(sourceRow);
-}
-
-void MainWindow::GotoLine()
-{
-    // Delegate the view-local dialog to `LogSessionView`.
-    // Shell forwarder kept so `actionGoToLine` from `main_window.ui`
-    // continues to trigger the migrated dialog. Status messages
-    // now flow via `LogSessionView::statusMessageRequested`, wired
-    // in the ctor.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->PromptGotoLine();
-}
-
-void MainWindow::ExecuteGotoLine(const QString &input)
-{
-    // Delegate view-local line navigation to `LogSessionView`.
-    // Shell forwarder kept so `ExecuteGotoLineForTest` continues
-    // to drive the range check + filter-visibility hint.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->ExecuteGotoLine(input);
-}
-
-std::optional<MainWindow::GotoTimestampParse> MainWindow::ParseGotoTimestampInput(
-    const QString &input, const std::vector<std::string> &columnParseFormats, std::chrono::system_clock::time_point now
-)
-{
-    // Delegate timestamp parsing to `LogSessionView`.
-    // Static forwarder kept so external callers (unit tests, other
-    // shell paths) continue to compile against the historical
-    // `MainWindow::ParseGotoTimestampInput` symbol. The view's
-    // `GotoTimestampParse` value type is layout-compatible with
-    // the shell's (identical fields).
-    const auto viewParsed = LogSessionView::ParseGotoTimestampInput(input, columnParseFormats, now);
-    if (!viewParsed.has_value())
-    {
-        return std::nullopt;
-    }
-    return GotoTimestampParse{.micros = viewParsed->micros, .isNaive = viewParsed->isNaive};
-}
-
-void MainWindow::GotoTimestamp()
-{
-    // Delegate the view-local dialog to `LogSessionView`.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->PromptGotoTimestamp();
-}
-
-void MainWindow::ExecuteGotoTimestamp(const QString &input, std::chrono::system_clock::time_point now)
-{
-    // Delegate view-local timestamp navigation to `LogSessionView`.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->ExecuteGotoTimestamp(input, now);
-}
-
-int MainWindow::FindFirstRowAtOrAfter(int timeCol, int64_t targetMicros) const
-{
-    return mSession->FindFirstRowAtOrAfterTimestamp(timeCol, targetMicros);
-}
-
 void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
 {
     if (mHistogramDock == nullptr)
@@ -10698,21 +10546,7 @@ void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
         statusBar()->showMessage(tr("No visible row in the selected bucket."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
         return;
     }
-    SelectSourceRow(sourceRow);
-}
-
-void MainWindow::ScrollToProxyRow(int proxyRow, bool replaceSelection)
-{
-    // Delegate view-local scrolling to `LogSessionView`.
-    // The shell's `actionFollowTail` uncheck is now driven by the
-    // view's `followTailDisengageRequested()` signal wired in the
-    // ctor. Shell forwarder kept so overview-rail-widget's
-    // `proxyRowClicked` connection continues to work unchanged.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->ScrollToProxyRow(proxyRow, replaceSelection);
+    mSessionView->SelectSourceRow(sourceRow);
 }
 
 void MainWindow::SetOverviewRailVisible(bool visible)
@@ -10779,20 +10613,6 @@ void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 
     // histogram range rather than stacking a duplicate filter.
     static const QString HISTOGRAM_FILTER_ID = QStringLiteral("histogram-time-range");
     FilterTimeStampSubmitted(HISTOGRAM_FILTER_ID, column, fromEpochMicros, toEpochMicros);
-}
-
-void MainWindow::JumpToAnchor(bool forward)
-{
-    // Delegate view-local anchor navigation to `LogSessionView`.
-    // Shell forwarder kept so `mActionJumpNextAnchor` /
-    // `mActionJumpPrevAnchor` continue to trigger the migrated
-    // navigation. Status feedback flows via the view's
-    // `statusMessageRequested` signal.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->JumpToAnchor(forward);
 }
 
 void MainWindow::FindRecords(const QString &text, bool next, bool wildcards, bool regularExpressions)
@@ -12722,35 +12542,6 @@ bool MainWindow::SubmitAnchorNoteForRowForTest(int sourceRow, const QString &not
     return true;
 }
 
-void MainWindow::ExecuteGotoLineForTest(const QString &input)
-{
-    // Thin forwarder so a regression in the modal-owning slot
-    // cannot mask a regression in the validation branches.
-    ExecuteGotoLine(input);
-}
-
-void MainWindow::ExecuteGotoTimestampForTest(const QString &input, std::chrono::system_clock::time_point now)
-{
-    ExecuteGotoTimestamp(input, now);
-}
-
-QString MainWindow::LastGotoTimestampInputForTest() const
-{
-    // Sticky input state belongs to the view.
-    if (mSessionView == nullptr)
-    {
-        return {};
-    }
-    return mSessionView->LastGotoTimestampInput();
-}
-
-void MainWindow::ForceTimestampsNonMonotonicForTest()
-{
-    if (mModel != nullptr)
-    {
-        mModel->SetTimestampsMonotonicForTest(false);
-    }
-}
 #endif
 
 void MainWindow::EditAnchorNoteOnCurrentRow()

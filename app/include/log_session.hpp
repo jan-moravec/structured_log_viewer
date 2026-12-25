@@ -90,13 +90,6 @@ public:
     LogSession &operator=(LogSession &&) = delete;
 
     /**
-     * @brief Reports conditions requiring shell-owned close handling.
-     *
-     * @return A bitwise combination of `SessionClosePreconditions`.
-     */
-    [[nodiscard]] std::uint32_t PreCheckClose() const;
-
-    /**
      * @brief Classifies how the shell should close or replace this session.
      *
      * Clean sessions are `Silent`. A dirty highlight-editor draft is

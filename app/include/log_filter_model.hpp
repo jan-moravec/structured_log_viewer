@@ -145,13 +145,6 @@ public:
      */
     [[nodiscard]] std::vector<size_t> LogRowsInDisplayOrder() const;
 
-    /// Deprecated no-op. The proxy reads slot types directly via
-    /// `loglib::RowOrdering`, so the sort role is ignored. Kept so
-    /// existing tests / benchmarks compile.
-    [[deprecated("LogFilterModel sorts via loglib::RowOrdering; sort role is ignored")]] void setSortRole(int /*role*/)
-    {
-    }
-
 #ifdef LOGAPP_BUILD_TESTING
     /// True while a `loglib::RowOrdering` is cached. Used by cache-lifecycle tests.
     [[nodiscard]] bool HasOrderingForTest() const

@@ -1656,14 +1656,14 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->SelectSourceRow(/*sourceRow=*/3);
+        mWindow->activeSessionView()->SelectSourceRow(/*sourceRow=*/3);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
         QCOMPARE(view->selectionModel()->selectedRows().count(), 1);
         QCOMPARE(view->selectionModel()->selectedRows().first().row(), 3);
 
         // Negative rows no-op.
-        mWindow->SelectSourceRow(/*sourceRow=*/-1);
+        mWindow->activeSessionView()->SelectSourceRow(/*sourceRow=*/-1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
 
@@ -1679,7 +1679,8 @@ private slots:
         const std::chrono::system_clock::time_point kNow =
             std::chrono::system_clock::time_point{std::chrono::microseconds{1'700'000'000'000'000LL}};
 
-        const auto naiveParse = MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00"), {}, kNow);
+        const auto naiveParse =
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00"), {}, kNow);
         QVERIFY(naiveParse.has_value());
         QVERIFY(naiveParse->isNaive);
 
@@ -1697,7 +1698,7 @@ private slots:
         // Zoned input must NOT shift (double-shift regression pin).
         const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
         const auto zonedParse =
-            MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00+00:00"), zonedFormats, kNow);
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00+00:00"), zonedFormats, kNow);
         QVERIFY(zonedParse.has_value());
         QVERIFY(!zonedParse->isNaive);
     }

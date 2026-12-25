@@ -5158,15 +5158,15 @@ private slots:
         window.SetSuppressDialogsForTest(true);
         LoadFileIntoActiveTab(window, log);
 
-        window.ExecuteGotoLineForTest(QStringLiteral("99"));
+        window.activeSessionView()->ExecuteGotoLine(QStringLiteral("99"));
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
-        window.ExecuteGotoLineForTest(QStringLiteral("2"));
+        window.activeSessionView()->ExecuteGotoLine(QStringLiteral("2"));
         QCOMPARE(window.statusBar()->currentMessage(), QString());
 
         const auto now = std::chrono::system_clock::now();
-        window.ExecuteGotoTimestampForTest(QStringLiteral("nonsense"), now);
+        window.activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("nonsense"), now);
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
-        window.ExecuteGotoTimestampForTest(QStringLiteral("2026-01-02T03:04:05Z"), now);
+        window.activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("2026-01-02T03:04:05Z"), now);
         QCOMPARE(window.statusBar()->currentMessage(), QString());
     }
 

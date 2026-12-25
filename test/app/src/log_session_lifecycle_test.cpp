@@ -32,10 +32,9 @@ private slots:
         QCOMPARE(snapshot.statusSummary, QStringLiteral("Idle"));
     }
 
-    static void TestPreCheckCloseIsClearOnAFreshSession()
+    static void TestFreshSessionClosesSilently()
     {
         const LogSession session;
-        QCOMPARE(session.PreCheckClose(), std::uint32_t{0});
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
     }
 };

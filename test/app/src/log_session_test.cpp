@@ -785,57 +785,6 @@ private slots:
         QVERIFY(!session.HasPendingLiveTailPromotion());
     }
 
-    static void TestPreCheckCloseReportsFollowUpsAsBitmask()
-    {
-        // The shell needs a side-effect-free probe that distinguishes
-        // worker-drain requirements from unsaved-edit
-        // prompts. `PreCheckClose` returns a bitmask so the shell can
-        // aggregate multi-tab decisions ("N tabs have workers, M tabs
-        // have unsaved filters, pick one prompt") without inspecting
-        // three separate getters.
-        //
-        //   * Clean session               -> `None`.
-        //   * Filters dirty               -> `FiltersDirty`.
-        //   * Decompression in flight     -> `DecompressionInFlight`.
-        //   * Export in flight            -> `ExportInFlight`.
-        //   * Multiple gates simultaneous -> combined bitmask.
-        //
-        // The probe MUST NOT mutate session state -- multiple
-        // consecutive calls on a clean session all return `None`.
-        LogSession session;
-        QCOMPARE(session.PreCheckClose(), std::uint32_t{0});
-        QCOMPARE(session.PreCheckClose(), std::uint32_t{0});
-
-        session.MarkFiltersDirty();
-        QCOMPARE(session.PreCheckClose(), static_cast<std::uint32_t>(SessionClosePreconditions::FiltersDirty));
-        QCOMPARE(session.PreCheckClose(), static_cast<std::uint32_t>(SessionClosePreconditions::FiltersDirty));
-
-        // Layered gates: dirty + decompression should yield both bits.
-        session.SetDecompressionInFlight(true);
-        QCOMPARE(
-            session.PreCheckClose(),
-            static_cast<std::uint32_t>(SessionClosePreconditions::FiltersDirty) |
-                static_cast<std::uint32_t>(SessionClosePreconditions::DecompressionInFlight)
-        );
-        session.SetDecompressionInFlight(false);
-
-        // Isolated worker gates on separate sessions so each bit is
-        // pinned independently.
-        LogSession decompSession;
-        decompSession.SetDecompressionInFlight(true);
-        QCOMPARE(
-            decompSession.PreCheckClose(), static_cast<std::uint32_t>(SessionClosePreconditions::DecompressionInFlight)
-        );
-        decompSession.SetDecompressionInFlight(false);
-        QCOMPARE(decompSession.PreCheckClose(), std::uint32_t{0});
-
-        LogSession exportSession;
-        exportSession.SetExportInFlight(true);
-        QCOMPARE(exportSession.PreCheckClose(), static_cast<std::uint32_t>(SessionClosePreconditions::ExportInFlight));
-        exportSession.SetExportInFlight(false);
-        QCOMPARE(exportSession.PreCheckClose(), std::uint32_t{0});
-    }
-
     static void TestLiveTailElapsedTimerArmsOnStart()
     {
         // Before `StartLiveTailElapsedTimer()` runs,
@@ -1312,7 +1261,6 @@ private slots:
         QVERIFY(session.HasDirtyHighlightEditorDraft());
         QVERIFY(session.HasUnsavedChanges());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Prompt);
-        QCOMPARE(session.PreCheckClose(), static_cast<std::uint32_t>(SessionClosePreconditions::FiltersDirty));
 
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());

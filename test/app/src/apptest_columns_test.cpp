@@ -442,18 +442,18 @@ private slots:
         // "%Y-%m-%d %H:%M:%S".
         const std::vector<std::string> columnFormats{"%Y/%m/%d %H:%M:%S"};
         const auto parsed =
-            MainWindow::ParseGotoTimestampInput(QStringLiteral("2024/04/28 12:34:56"), columnFormats, kNow);
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024/04/28 12:34:56"), columnFormats, kNow);
         QVERIFY(parsed.has_value());
         QVERIFY(parsed->micros > 0);
         QVERIFY2(parsed->isNaive, "column format has no %z, result must be flagged naive");
 
         // ISO fallback works even with no column formats.
-        const auto isoT = MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56"), {}, kNow);
+        const auto isoT = LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56"), {}, kNow);
         QVERIFY(isoT.has_value());
         QVERIFY(isoT->micros > 0);
         QVERIFY2(isoT->isNaive, "ISO fallback lacks %z, result must be flagged naive");
 
-        const auto isoSpace = MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28 12:34:56"), {}, kNow);
+        const auto isoSpace = LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28 12:34:56"), {}, kNow);
         QVERIFY(isoSpace.has_value());
         QCOMPARE(isoT->micros, isoSpace->micros);
 
@@ -461,7 +461,7 @@ private slots:
         // slot must not double-shift.
         const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
         const auto zoned =
-            MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56+02:00"), zonedFormats, kNow);
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56+02:00"), zonedFormats, kNow);
         QVERIFY(zoned.has_value());
         QVERIFY2(!zoned->isNaive, "format contains %Ez, result must NOT be flagged naive");
     }
@@ -484,7 +484,7 @@ private slots:
         QVERIFY(!loglib::FirstTimeColumnIndex(model->Layout()).has_value());
 
         mWindow->statusBar()->clearMessage();
-        mWindow->ExecuteGotoTimestampForTest(
+        mWindow->activeSessionView()->ExecuteGotoTimestamp(
             QStringLiteral("2024-04-28T10:00:02+00:00"), std::chrono::system_clock::now()
         );
         QCoreApplication::processEvents();
