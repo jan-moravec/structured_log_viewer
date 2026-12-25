@@ -16,6 +16,7 @@ add_library(
     STATIC
     # core
     src/core/bytes_producer.cpp
+    src/core/c_locale_strtod.cpp
     src/core/compact_log_value.cpp
     src/core/enum_dictionary.cpp
     src/core/file_line_source.cpp
