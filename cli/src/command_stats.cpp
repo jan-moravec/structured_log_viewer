@@ -269,6 +269,53 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
     return loglib::TimeStamp{std::chrono::microseconds{*epochMicros}};
 }
 
+/** The first and the last time of the rows. Empty when no row has a time. */
+struct TimeSpan
+{
+    std::optional<loglib::TimeStamp> first;
+    std::optional<loglib::TimeStamp> last;
+
+    void Add(loglib::TimeStamp time)
+    {
+        first = std::min(first.value_or(time), time);
+        last = std::max(last.value_or(time), time);
+    }
+};
+
+/** The time span of the rows in the first time column, for the reports that do not group by time. */
+[[nodiscard]] TimeSpan SpanOfRows(const loglib::LogTable &table, const std::vector<std::size_t> &rows)
+{
+    TimeSpan span;
+    const int timeColumn = FirstColumnOfType(table.Layout().Columns(), loglib::ColumnType::Time);
+    if (timeColumn < 0)
+    {
+        return span;
+    }
+    for (const std::size_t row : rows)
+    {
+        if (const auto time = TimeStampForRow(table, row, static_cast<std::size_t>(timeColumn)))
+        {
+            span.Add(*time);
+        }
+    }
+    return span;
+}
+
+/** The line of a text report that names the time span and the number of rows. */
+[[nodiscard]] std::string SpanLine(const TimeSpan &span, const RuntimeContext &runtime, std::uint64_t rowCount)
+{
+    if (!span.first || !span.last)
+    {
+        return std::format("span: none ({} row(s))", rowCount);
+    }
+    return std::format(
+        "span: {} .. {} ({} row(s))",
+        runtime.timeZone.Format(*span.first, loglib::DEFAULT_TIME_PRINT_FORMAT),
+        runtime.timeZone.Format(*span.last, loglib::DEFAULT_TIME_PRINT_FORMAT),
+        rowCount
+    );
+}
+
 [[nodiscard]] loglib::LogLevel LevelForRow(const loglib::LogTable &table, std::size_t row, int levelColumn)
 {
     if (levelColumn < 0)
@@ -303,7 +350,9 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
     return report;
 }
 
-[[nodiscard]] std::string RenderLevelText(const Console &console, const LevelReport &report, const InputOptions &input)
+[[nodiscard]] std::string RenderLevelText(
+    const Console &console, const LevelReport &report, const std::string &spanLine, const InputOptions &input
+)
 {
     const bool color = console.ColorFor(console.Out());
     TextTable table({"level", "count", "percent", "bar"});
@@ -322,8 +371,7 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
         table.SetCell(row, 3, Bar(report.levels[row].count, maximum, barWidth));
     }
 
-    std::string out =
-        std::format("source: {}\nspan: {} row(s)\ntotal: {}", SourceLine(input), report.rowCount, report.total);
+    std::string out = std::format("source: {}\n{}\ntotal: {}", SourceLine(input), spanLine, report.total);
     if (report.unresolvableLevelCount > 0)
     {
         out += std::format("  unresolvable: {}", report.unresolvableLevelCount);
@@ -348,8 +396,7 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
 struct TimeHistogram
 {
     loglib::TimeHistogram index{loglib::HistogramBucketSize::OneMinute};
-    std::optional<loglib::TimeStamp> minTs;
-    std::optional<loglib::TimeStamp> maxTs;
+    TimeSpan span;
 };
 
 [[nodiscard]] TimeHistogram BuildTimeHistogram(
@@ -369,14 +416,7 @@ struct TimeHistogram
         {
             continue;
         }
-        if (!result.minTs.has_value() || *ts < *result.minTs)
-        {
-            result.minTs = *ts;
-        }
-        if (!result.maxTs.has_value() || *ts > *result.maxTs)
-        {
-            result.maxTs = *ts;
-        }
+        result.span.Add(*ts);
         result.index.AddRow(*ts, LevelForRow(table, row, levelColumn));
     }
     return result;
@@ -390,7 +430,7 @@ struct TimeHistogram
     {
         return *options.bucket;
     }
-    if (!histogram.minTs.has_value() || !histogram.maxTs.has_value())
+    if (!histogram.span.first || !histogram.span.last)
     {
         return loglib::HistogramBucketSize::OneMinute;
     }
@@ -399,7 +439,7 @@ struct TimeHistogram
     {
         budget = static_cast<int>(std::min<std::uint64_t>(*options.maxBuckets, std::numeric_limits<int>::max()));
     }
-    return loglib::TimeHistogram::AutoBucketSize(*histogram.minTs, *histogram.maxTs, budget);
+    return loglib::TimeHistogram::AutoBucketSize(*histogram.span.first, *histogram.span.last, budget);
 }
 
 [[nodiscard]] TimeReport SummarizeTime(
@@ -476,20 +516,10 @@ struct TimeHistogram
         table.SetCell(row, 2, std::move(bar));
     }
 
-    std::string span = std::format("span: {} row(s)", report.rowCount);
-    if (histogram.minTs.has_value() && histogram.maxTs.has_value())
-    {
-        span = std::format(
-            "span: {} .. {} ({} row(s))",
-            runtime.timeZone.Format(*histogram.minTs, loglib::DEFAULT_TIME_PRINT_FORMAT),
-            runtime.timeZone.Format(*histogram.maxTs, loglib::DEFAULT_TIME_PRINT_FORMAT),
-            report.rowCount
-        );
-    }
     return std::format(
                "source: {}\n{}\nbucket: {} ({} us)\n",
                SourceLine(input),
-               span,
+               SpanLine(histogram.span, runtime, report.rowCount),
                report.bucketSize,
                report.bucketWidthMicros
            ) +
@@ -559,7 +589,9 @@ struct TimeHistogram
     return report;
 }
 
-[[nodiscard]] std::string RenderColumnText(const ColumnReport &report, const InputOptions &input)
+[[nodiscard]] std::string RenderColumnText(
+    const ColumnReport &report, const std::string &spanLine, const InputOptions &input
+)
 {
     TextTable table({"value", "count", "percent"});
     for (const ValueCount &value : report.top)
@@ -567,9 +599,9 @@ struct TimeHistogram
         table.AddRow({value.value, std::to_string(value.count), FormatPercent(value.percent)});
     }
     return std::format(
-               "source: {}\nspan: {} row(s)\ncolumn: {}\ncardinality: {}\n",
+               "source: {}\n{}\ncolumn: {}\ncardinality: {}\n",
                SourceLine(input),
-               report.rowCount,
+               spanLine,
                EscapeControls(report.column),
                report.cardinality
            ) +
@@ -679,7 +711,9 @@ ExitCode RunStats(
         case ReportFormat::Csv:
             return console.Print(RenderLevelCsv(report));
         case ReportFormat::Text:
-            return console.Print(RenderLevelText(console, report, options.input));
+            return console.Print(RenderLevelText(
+                console, report, SpanLine(SpanOfRows(table, rows), runtime, report.rowCount), options.input
+            ));
         }
         return ExitCode::Success;
     }
@@ -741,7 +775,9 @@ ExitCode RunStats(
         case ReportFormat::Csv:
             return console.Print(RenderColumnCsv(report));
         case ReportFormat::Text:
-            return console.Print(RenderColumnText(report, options.input));
+            return console.Print(
+                RenderColumnText(report, SpanLine(SpanOfRows(table, rows), runtime, report.rowCount), options.input)
+            );
         }
         return ExitCode::Success;
     }

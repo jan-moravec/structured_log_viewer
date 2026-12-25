@@ -44,6 +44,7 @@ TEST_CASE("slp stats text by level lists canonical counts", "[cli][e2e][stats]")
     REQUIRE(result.out.contains("Info"));
     REQUIRE(result.out.contains("Error"));
     REQUIRE(result.out.contains("total: 2"));
+    CHECK(result.out.contains("span: 2024-01-01"));
 }
 
 TEST_CASE("slp stats by time reports buckets", "[cli][e2e][stats]")
@@ -75,6 +76,7 @@ TEST_CASE("slp stats by column reports top values", "[cli][e2e][stats]")
     REQUIRE(result.exitCode == 0);
     REQUIRE(result.out.contains("cardinality: 1"));
     REQUIRE(result.out.contains("auth"));
+    CHECK(result.out.contains("span: 2024-01-01"));
 }
 
 TEST_CASE("slp stats exits 1 when --filter matches nothing", "[cli][e2e][stats]")

@@ -182,6 +182,34 @@ TEST_CASE("Java lines with ISO timestamps are not taken for Zap lines", "[regex_
     CHECK(withColon->name == "Java / log4j / SLF4J Logback");
 }
 
+TEST_CASE("Java lines with ISO timestamps and no thread are detected by their logger", "[regex_templates]")
+{
+    const auto dashed = DetectTemplateIn(
+        "2024-04-28T04:02:03.123Z INFO com.example.App - Application starting\n"
+        "2024-04-28T04:02:04.456Z WARN com.example.App - Slow request\n"
+    );
+    REQUIRE(dashed.has_value());
+    CHECK(dashed->name == "Java / log4j / SLF4J Logback");
+
+    // The syslog template would read the level as the host name.
+    const auto withColon = DetectTemplateIn(
+        "2024-04-28T04:02:03.123Z INFO com.example.App: Application starting\n"
+        "2024-04-28T04:02:04.456Z ERROR com.example.Worker$Inner: Task failed\n"
+    );
+    REQUIRE(withColon.has_value());
+    CHECK(withColon->name == "Java / log4j / SLF4J Logback");
+}
+
+TEST_CASE("Zap messages may start with a dotted Go name", "[regex_templates]")
+{
+    const auto detected = DetectTemplateIn(
+        "2024-04-28T04:02:03.123Z ERROR net.Dial: connection refused\n"
+        "2024-04-28T04:02:04.456Z ERROR http.Server: closed\n"
+    );
+    REQUIRE(detected.has_value());
+    CHECK(detected->name == "Uber Zap (console)");
+}
+
 TEST_CASE("Zap messages may start with a bracketed word", "[regex_templates]")
 {
     const auto detected = DetectTemplateIn(
