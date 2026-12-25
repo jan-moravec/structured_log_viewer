@@ -25,6 +25,7 @@
 #include "session_history_manager.hpp"
 #include "shortcut_catalog.hpp"
 #include "streaming_control.hpp"
+#include "theme_control.hpp"
 #include "window_registry.hpp"
 #include "workspace_persistence.hpp"
 
@@ -37,6 +38,7 @@
 #include <loglib/table/log_table.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
+#include <QAbstractButton>
 #include <QAbstractItemModel>
 #include <QAction>
 #include <QApplication>
@@ -53,9 +55,11 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QObject>
 #include <QPalette>
@@ -79,6 +83,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextStream>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -381,6 +386,43 @@ void AddContainsFilter(MainWindow &window, const QString &token)
         visible.push_back(column.visible);
     }
     return visible;
+}
+
+/** What a message box showed before the test answered it. The title stays empty when no box opened. */
+struct AnsweredBox
+{
+    QString title;
+    QString informativeText;
+    QString detailedText;
+    bool cancelIsDefault = false;
+};
+
+/** Presses the button with the given role in the next message box. The box blocks its caller, so call this first. */
+[[nodiscard]] std::shared_ptr<AnsweredBox> AnswerNextMessageBox(QMessageBox::ButtonRole role)
+{
+    auto answered = std::make_shared<AnsweredBox>();
+    QTimer::singleShot(0, qApp, [answered, role] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (box == nullptr)
+        {
+            return;
+        }
+        answered->title = box->windowTitle();
+        answered->informativeText = box->informativeText();
+        answered->detailedText = box->detailedText();
+        answered->cancelIsDefault =
+            box->defaultButton() != nullptr && box->defaultButton() == box->button(QMessageBox::Cancel);
+        for (QAbstractButton *button : box->buttons())
+        {
+            if (box->buttonRole(button) == role)
+            {
+                button->click();
+                return;
+            }
+        }
+        box->reject();
+    });
+    return answered;
 }
 
 /** Measures a bold cell wider than a regular one. The fonts of the offscreen platform have one width for both. */
@@ -4682,6 +4724,75 @@ private slots:
         QVERIFY(!window.activeSession()->CurrentSource().has_value());
     }
 
+    /** The path only looks like one on another computer, so the test needs no network. */
+    static void TestNetworkFilesOpenAfterTheQuestionIsAnswered()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+#ifdef Q_OS_WIN
+        const QString path = QStringLiteral("//./") + log;
+#else
+        const QString path = QStringLiteral("/") + log;
+#endif
+        QVERIFY(QFile::exists(path));
+        const QString one = dir.filePath(QStringLiteral("one.json"));
+        const QString two = dir.filePath(QStringLiteral("two.json"));
+        const loglib::SourceLocator locator{.path = path.toStdString(), .key = path.toStdString()};
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "n", .keys = {"n"}});
+        configuration.source =
+            loglib::SourceDescriptor{.kind = loglib::SourceDescriptor::Kind::File, .locators = {locator}};
+        loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(one), loglib::SaveScope::Full);
+        configuration.source->locators.push_back(
+            {.path = "//server.invalid/share/log.jsonl", .key = "//server.invalid/share/log.jsonl"}
+        );
+        loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(two), loglib::SaveScope::Full);
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(false);
+        const auto refused = AnswerNextMessageBox(QMessageBox::RejectRole);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({two}, MainWindow::OpenMode::Append), MainWindow::MixedInputDispatch::Cancelled
+        );
+        QCOMPARE(refused->title, QStringLiteral("Open Session"));
+        QVERIFY(refused->cancelIsDefault);
+        QCOMPARE(refused->informativeText, path);
+        QVERIFY(refused->detailedText.contains(QStringLiteral("//server.invalid/share/log.jsonl")));
+        QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
+
+        const auto accepted = AnswerNextMessageBox(QMessageBox::AcceptRole);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({one}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::OpenedSession
+        );
+        QCOMPARE(accepted->informativeText, path);
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
+        window.SetSuppressDialogsForTest(true);
+    }
+
+    static void TestDamagedSessionKeepsTheTab()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+        const QString path = dir.filePath(QStringLiteral("session.json"));
+        QVERIFY(AppendText(path, "{\"version\": 1, \"columns\": ["));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+        LogSession *session = window.activeSession();
+        session->MarkFiltersDirty();
+
+        const auto warning = AnswerNextMessageBox(QMessageBox::AcceptRole);
+        window.LoadConfigurationOrSessionForTest(path);
+        QCOMPARE(warning->title, QStringLiteral("Error Parsing Configuration"));
+        QCOMPARE(window.activeSession(), session);
+        QCOMPARE(session->Model()->rowCount(), 5);
+        QVERIFY(session->IsFiltersDirty());
+    }
+
     static void TestColumnsAppliedToAnOpenLogKeepItsSource()
     {
         const QTemporaryDir dir;
@@ -4911,6 +5022,93 @@ private slots:
         QTest::keyClick(&numbers, Qt::Key_Return);
         QVERIFY(numbers.isVisible());
         QVERIFY(qobject_cast<QLineEdit *>(numbers.focusWidget()) != nullptr);
+    }
+
+    /** Ok marks what is wrong and puts the focus there, so that the user can correct it right away. */
+    static void TestFilterEditorPointsAtTheInvalidField()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.filePath(QStringLiteral("log.jsonl"));
+        QVERIFY(AppendText(
+            log,
+            "{\"timestamp\":\"2026-03-01T00:00:00\",\"level\":\"info\",\"flag\":true,\"n\":1}\n"
+            "{\"timestamp\":\"2026-03-01T00:00:01\",\"level\":\"error\",\"flag\":false,\"n\":2}\n"
+        ));
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+        const LogSession *session = window.activeSession();
+        const int time = session->FindColumnIndexByKeys({"timestamp"});
+        const int level = session->FindColumnIndexByKeys({"level"});
+        const int flag = session->FindColumnIndexByKeys({"flag"});
+        const int number = session->FindColumnIndexByKeys({"n"});
+        QCOMPARE(session->Model()->Layout().Columns()[static_cast<std::size_t>(level)].type, loglib::ColumnType::Level);
+
+        FilterEditor editor(*session->Model(), QStringLiteral("filter"));
+        auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(okButton != nullptr);
+        const auto markedFieldAfterOk = [&editor, okButton] -> QWidget * {
+            editor.show();
+            okButton->setFocus();
+            okButton->click();
+            QWidget *focused = editor.focusWidget();
+            const bool isMarked = focused != nullptr && focused != okButton && !focused->styleSheet().isEmpty();
+            return editor.isVisible() && isMarked ? focused : nullptr;
+        };
+
+        editor.Load(time, std::optional<qint64>{}, std::optional<qint64>{});
+        QWidget *field = markedFieldAfterOk();
+        QVERIFY(field != nullptr);
+        QCOMPARE(field->objectName(), QStringLiteral("beginUnboundedCheckBox"));
+
+        editor.Load(level, QStringList{});
+        QVERIFY2(!okButton->isEnabled(), "a list without a ticked value cannot be submitted at all");
+
+        editor.Load(flag, false, false);
+        QVERIFY(qobject_cast<QAbstractButton *>(markedFieldAfterOk()) != nullptr);
+
+        // The minimum is above the maximum.
+        editor.Load(number, std::optional<double>{5.0}, std::optional<double>{1.0});
+        auto *minimum = qobject_cast<QLineEdit *>(markedFieldAfterOk());
+        QVERIFY(minimum != nullptr);
+        QCOMPARE(minimum->text(), QStringLiteral("5"));
+
+        const QList<QLineEdit *> bounds = minimum->parentWidget()->findChildren<QLineEdit *>();
+        QCOMPARE(bounds.size(), 2);
+        for (QLineEdit *bound : bounds)
+        {
+            editor.Load(number, std::optional<double>{1.0}, std::optional<double>{5.0});
+            bound->setText(QStringLiteral("nan"));
+            QCOMPARE(markedFieldAfterOk(), bound);
+        }
+    }
+
+    static void TestHighlightRuleErrorGoesAwayWithTheFix()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.OpenHighlightRulesEditorForTest();
+        HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();
+        QVERIFY(editor != nullptr);
+
+        HighlightRulesEditorDraft draft = MakeDirtyHighlightDraft({});
+        const loglib::HighlightRule valid = draft.localRules.front();
+        draft.localRules.front().condition.test =
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = ""};
+        editor->RestoreDraft(draft);
+        const QList<QLabel *> labels = editor->findChildren<QLabel *>();
+        const auto status = std::ranges::find_if(labels, [](const QLabel *label) {
+            return label->text().startsWith(QStringLiteral("Rule 1:"));
+        });
+        QVERIFY(status != labels.end());
+        const QString color = ThemeControl::ErrorTextColorHex(editor->palette().color(QPalette::Window));
+        QVERIFY2((*status)->styleSheet().contains(color), qPrintable((*status)->styleSheet()));
+
+        draft.localRules.front() = valid;
+        editor->RestoreDraft(draft);
+        QCOMPARE((*status)->text(), QString());
+        QCOMPARE((*status)->styleSheet(), QString());
     }
 
     static void TestFilterEditorLinesUpTheTimeFields()
