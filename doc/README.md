@@ -167,7 +167,7 @@ A toolbar appears above the table while a stream is running, mirroring the **Str
 | Follow newest  | `Ctrl+Shift+T` | Auto-scroll to the newest line. Auto-disengages when you scroll away to read history; re-engages on scroll-to-end. |
 | Stop           | `Ctrl+Shift+X` | Ends the session and leaves the rows visible as a static snapshot you can keep filtering, sorting, and copying.    |
 
-**Pause** and **Follow newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session.
+**Pause** and **Follow newest** are independent toggles, and both reset to their defaults (un-paused, follow on) on every new session. Each tab keeps its own Pause and Follow newest state.
 
 ### Status bar
 
@@ -185,7 +185,7 @@ The permanent status-bar label reflects the current state of the live tail:
 
 Stream Mode keeps at most `N` lines in memory; older lines are evicted in FIFO order so the resident set stays bounded across long-running tails. The default cap is **10 000 lines**. To change it, open **Settings → Preferences…** → **Streaming** → **Stream retention (lines)** (range 1 000 .. 1 000 000).
 
-The setting is persisted via `QSettings` and applies to future sessions and to the *current* session: lowering the cap on a running stream FIFO-trims existing rows immediately; lowering it while paused trims the paused buffer first (visible rows are preserved, per the pause-suspends-eviction rule). Raising the cap takes effect from the next batch onward — already-evicted lines are not pulled back.
+The setting is persisted via `QSettings` and applies to future sessions and to the open tabs of the window: lowering the cap on a running stream FIFO-trims existing rows immediately; lowering it while paused trims the paused buffer first (visible rows are preserved, per the pause-suspends-eviction rule). Raising the cap takes effect from the next batch onward — already-evicted lines are not pulled back.
 
 ### Newest lines first
 
@@ -313,16 +313,16 @@ The first time you open a file (in either mode), Structured Log Viewer builds th
 
   > **Note:** the heuristic is **destructive** for streaming opens. If a key matching the heuristic appears mid-parse, the corresponding column is flipped from `any` to `time` in-place and every row already in the table is back-filled with the parsed `TimeStamp`. The original raw string variant is replaced by the parsed value, so disabling the column's `time` type later (via a saved configuration) does not bring the original textual value back without re-opening the file.
 
-- Columns drawn from a small, stable set of strings (e.g. `service`, `host`, `module`) are auto-promoted to **enumeration columns** as soon as 2 values have been seen, as long as the column holds at most 64 distinct values. Files and streams behave the same, and an end-of-parse sweep catches columns that appear only once. Enum columns are stored compactly as dictionary references and unlock the value-picker filter UI (see [Filtering an enumeration column](#filtering-an-enumeration-column)). A 1 % tolerance for over-long or wrong-type values (evaluated after 50 observations) governs both promotion and demotion; a column that breaches the budget or outgrows 64 distinct values is demoted to text and stays demoted for the session.
+- Columns drawn from a small, stable set of strings (e.g. `service`, `host`, `module`) are auto-promoted to **enumeration columns** as soon as 2 values have been seen, as long as the column holds at most 64 distinct values. Files and streams behave the same, and an end-of-parse sweep catches columns that appear only once. Enum columns are stored compactly as dictionary references and unlock the value-picker filter UI (see [Filtering an enumeration column](#filtering-an-enumeration-column)). A column may be optional: rows without the key, with a `null` or with an empty logfmt value do not count, however many there are. A 1 % tolerance for values that do not fit (numbers, booleans, and text longer than 64 bytes; evaluated after 50 values) governs both promotion and demotion; a column that breaches the budget or outgrows 64 distinct values is demoted to text and stays demoted for the session.
 
 - An enumeration column whose key matches a known log-level field name becomes a **log-level column** when its values are log levels (`Trace`, `Debug`, `Info`, `Warn`, `Error`, `Fatal`, or a recognised alias). At least one value must be a level, and one of these must hold:
 
-  - At most 1 % of the rows hold another word. A single row with another word is always accepted, also in a short log.
+  - At most 1 % of the rows with a value hold another word. A single row with another word is always accepted, also in a short log.
   - At most one distinct value in five is something else. For example, `info`, `warn`, `error`, and `debug` next to `http` is still a log-level column, however many rows say `http`.
 
   Otherwise the column stays an enumeration column. The check counts all rows loaded so far, so the result does not depend on how the file was read. In a live stream the column can change between the two types as rows arrive, most likely among the first rows. A type you set yourself in the column editor stays.
 
-  A `null`, a number, or text longer than 64 characters is not another word. The 1 % tolerance for enumeration columns above applies to it first, and that tolerance has no exception for a single row. In a file with fewer than 100 rows, one such value turns the whole column into a text column. In a live stream the same can happen during the first 100 rows, and the column then stays a text column.
+  A `null` or an empty logfmt value is a missing level and does not count. A number, a boolean, or text longer than 64 bytes is not another word. The 1 % tolerance for enumeration columns above applies to it first, and that tolerance has no exception for a single row. In a file with fewer than 100 rows, one such value turns the whole column into a text column. In a live stream the same can happen during the first 100 rows, and the column then stays a text column.
 
   Level columns sort by canonical severity rather than alphabetic order, and the filter dialog shows the six canonical levels. The raw bytes stay in the dictionary for display; only sort, filter, and styling use the canonical mapping. Per-column `levelMapping` overrides (see below) let you alias project-specific tags onto canonical levels.
 
@@ -778,7 +778,7 @@ The strip is hidden while the window has a single blank tab, as after a fresh st
 - `Ctrl+Tab` and `Ctrl+Shift+Tab` cycle forward / backward through tabs. `Ctrl+PgDown` / `Ctrl+PgUp` mirror the same actions on keyboards where the Ctrl+Tab combo is easier to reach.
 - Every source type is available in every tab: static files, multi-file merges, compressed archives, session bundles, live-tail files, standard input, and TCP / UDP network streams can all run concurrently. Live-tail and network tabs keep ingesting in the background; you can leave a tail streaming while you triage a static file next to it.
 - The window title, status bar, docks, and menus follow the selected tab. Unselected tabs keep their own progress and cancellation controls.
-- Unsaved Highlight Rules edits stay with their tab as a draft. Switching tabs does not prompt and does not apply the draft. Columns Manager and Diagnostics close on a tab switch instead of following the new tab.
+- Unsaved Highlight Rules edits stay with their tab as a draft. Switching tabs does not prompt and does not apply the draft. Columns Manager and Diagnostics close on a tab switch instead of following the new tab. An open filter editor stays, and its filter goes to the tab it was opened from, which its title names. It closes when that tab closes or gets new content.
 
 ### Tab labels and indicators
 

@@ -167,6 +167,7 @@ public:
 
     /// Append a follow-up file to an already-active static-file session.
     /// Reuses the existing `KeyIndex` so columns line up across files.
+    /// Clears the retention cap, so no row of a file is evicted.
     loglib::StopToken AppendStreaming(
         std::unique_ptr<loglib::FileLineSource> source, std::function<void(loglib::StopToken)> parseCallable
     );
@@ -372,6 +373,12 @@ public:
     /// + per-cell `dataChanged` on the level column so any header
     /// override pops in/out without a full reset.
     void SetShowLevelIcons(bool show);
+
+    /** @brief The user preference alone. IsLevelIconModeActive tells whether the theme supports it as well. */
+    [[nodiscard]] bool ShowLevelIcons() const noexcept
+    {
+        return mShowLevelIcons;
+    }
 
     /// `mShowLevelIcons && mTheme && mTheme->HasLevelColumnOverride()`.
     /// Single source of truth for "is the level column in icon-pill

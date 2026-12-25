@@ -155,10 +155,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     mOkButton->setObjectName(QStringLiteral("okButton"));
     mCancelButton = new QPushButton("Cancel", this);
 
-    for (const auto &column : mModel.Layout().Columns())
-    {
-        mRowComboBox->addItem(QString::fromStdString(column.header));
-    }
+    RefreshColumns();
 
     mMatchTypeComboBox->addItem("Exactly", static_cast<int>(loglib::TextMatch::Exactly));
     mMatchTypeComboBox->addItem("Contains", static_cast<int>(loglib::TextMatch::Contains));
@@ -171,6 +168,10 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     connect(mCancelButton, &QPushButton::clicked, this, &FilterEditor::reject);
     connect(mRowComboBox, &QComboBox::currentIndexChanged, this, &FilterEditor::UpdateSelectedColumn);
     connect(&mModel, &LogModel::enumColumnsChanged, this, &FilterEditor::OnEnumColumnsChanged);
+    connect(&mModel, &LogModel::columnsInserted, this, &FilterEditor::RefreshColumns);
+    connect(&mModel, &LogModel::columnsMoved, this, &FilterEditor::RefreshColumns);
+    // The columns belong to other content now, and the tab may be about to close.
+    connect(&mModel, &LogModel::modelReset, this, &FilterEditor::reject);
 
     // Keep the end at or after the begin.
     connect(mBeginDateEdit, &QDateEdit::dateChanged, this, &FilterEditor::SyncTimeLimits);
@@ -812,6 +813,28 @@ void FilterEditor::OnOkClicked()
     }
 
     accept();
+}
+
+void FilterEditor::RefreshColumns()
+{
+    const std::vector<Column> &columns = mModel.Layout().Columns();
+    const int index = mRowComboBox->currentIndex();
+    const std::vector<std::string> selected =
+        index >= 0 ? mColumnKeys[static_cast<size_t>(index)] : std::vector<std::string>{};
+
+    // The page shows the values of the selected column, which stays the same.
+    const QSignalBlocker blocker(mRowComboBox);
+    mRowComboBox->clear();
+    mColumnKeys.clear();
+    for (const Column &column : columns)
+    {
+        mRowComboBox->addItem(QString::fromStdString(column.header));
+        mColumnKeys.push_back(column.keys);
+    }
+    if (const std::optional<size_t> position = FindColumnByKeys(selected, columns); position.has_value())
+    {
+        mRowComboBox->setCurrentIndex(static_cast<int>(*position));
+    }
 }
 
 void FilterEditor::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex)

@@ -7,9 +7,12 @@
 #include <fmt/format.h>
 #include <mio/mmap.hpp>
 
+#include <algorithm>
 #include <cassert>
+#include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -32,33 +35,48 @@ struct FileLineSource::Backing
 {
     mio::mmap_source mmap;
     std::string bytes;
+#ifdef _WIN32
+    /** Runs LoadAhead. It comes after mmap, so it is stopped and joined before the file is unmapped. */
+    std::jthread loader;
+#endif
 };
 
 namespace
 {
 
+#ifdef _WIN32
+/**
+ * Loads the bytes of a mapping into memory from start to end, in steps, until it is done or told to stop.
+ *
+ * Windows takes no hint that a mapping is read in order. Without this, a parser waits for the disk again and again when
+ * the file is not in memory yet. One call for the whole file would hold up the opening of the file until the disk is
+ * done, so this runs on its own thread and stays ahead of the parser.
+ */
+void LoadAhead(const std::stop_token &stop, std::span<const char> bytes)
+{
+    constexpr size_t STEP_BYTES = size_t{8} * 1024 * 1024;
+    while (!bytes.empty() && !stop.stop_requested())
+    {
+        WIN32_MEMORY_RANGE_ENTRY range;
+        // Win32 PrefetchVirtualMemory takes a non-const pointer, and the mapping is read-only.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+        range.VirtualAddress = const_cast<char *>(bytes.data());
+        range.NumberOfBytes = std::min(STEP_BYTES, bytes.size());
+        if (::PrefetchVirtualMemory(::GetCurrentProcess(), 1, &range, 0) == 0)
+        {
+            return; // Best effort. The parser loads what it touches.
+        }
+        bytes = bytes.subspan(range.NumberOfBytes);
+    }
+}
+#elif defined(__unix__) || defined(__APPLE__)
 /** Hints sequential read access to the OS. It is best effort, and failures are ignored. */
 void HintSequential(const mio::mmap_source &mmap)
 {
-    if (mmap.empty())
-    {
-        return;
-    }
-
-#ifdef _WIN32
-    WIN32_MEMORY_RANGE_ENTRY range;
-    // Win32 PrefetchVirtualMemory takes a non-const pointer, and the mapping is read-only.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    range.VirtualAddress = const_cast<char *>(mmap.data());
-    range.NumberOfBytes = mmap.size();
-    (void)::PrefetchVirtualMemory(::GetCurrentProcess(), 1, &range, 0);
-#elif defined(__unix__) || defined(__APPLE__)
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): POSIX API takes non-const void*; mapping is read-only.
     (void)::posix_madvise(const_cast<char *>(mmap.data()), mmap.size(), POSIX_MADV_SEQUENTIAL);
-#else
-    (void)mmap;
-#endif
 }
+#endif
 
 } // namespace
 
@@ -99,9 +117,13 @@ FileLineSource::FileLineSource(std::filesystem::path storagePath, std::filesyste
         {
             throw IoError(fmt::format("Failed to memory-map file '{}'", internal::PathToUtf8(mStoragePath)), ec);
         }
-        HintSequential(mBacking->mmap);
         mData = mBacking->mmap.data();
         mSize = mBacking->mmap.size();
+#ifdef _WIN32
+        mBacking->loader = std::jthread(LoadAhead, std::span(mData, mSize));
+#elif defined(__unix__) || defined(__APPLE__)
+        HintSequential(mBacking->mmap);
+#endif
     }
 
     InitializeOffsets();

@@ -28,15 +28,16 @@ namespace loglib::internal
 namespace
 {
 
-/** Feeds the value a row holds under the first present key in keys into evidence. */
+/** Feeds the value a row holds under the first key in keys that has one into evidence. A null is no value. */
 void ObserveRow(ColumnEvidence &evidence, const LogLine &line, const std::vector<KeyId> &keys)
 {
     const CompactLogValue *slot = nullptr;
     for (const KeyId id : keys)
     {
-        slot = line.FindCompact(id);
-        if (slot != nullptr)
+        const CompactLogValue *cell = line.FindCompact(id);
+        if (cell != nullptr && cell->tag != CompactTag::Monostate)
         {
+            slot = cell;
             break;
         }
     }

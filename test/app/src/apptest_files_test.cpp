@@ -1278,8 +1278,6 @@ private slots:
                       "\n";
         }
 
-        // Model the rescue path where no sibling disabled the UI.
-        mWindow->SetConfigurationUiEnabledForTest(true);
         QVERIFY2(header->sectionsMovable(), "precondition: header drag must be armed before the rescue");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
