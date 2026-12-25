@@ -6550,6 +6550,8 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
         // `ShouldAutoDetectRotationHistory` already folds the CLI
         // override; no double-AND with `mDisableRotationHistoryOverride`.
         currentSource->followRotationSiblings = origin->ShouldAutoDetectRotationHistory();
+        // No sibling started the progress of this session either.
+        origin->ResetStreamingProgress();
     }
     if (originIsActive)
     {
@@ -8462,9 +8464,18 @@ void MainWindow::JumpToNewestRow()
 
 void MainWindow::ApplyStreamingRetention()
 {
-    for (const LogSession *session : hostedSessions())
+    const size_t cap = StreamingControl::RetentionLines();
+    for (LogSession *session : hostedSessions())
     {
-        session->Model()->SetRetentionCap(StreamingControl::RetentionLines());
+        if (!session->PendingLiveTailPrimary().isEmpty())
+        {
+            session->SetPendingLiveTailPromotion(session->PendingLiveTailPrimary(), cap);
+        }
+        // The cap is for live streams. A file that is still loading would lose its first rows.
+        if (session->SessionMode() != SessionMode::Static)
+        {
+            session->Model()->SetRetentionCap(cap);
+        }
     }
 }
 
@@ -11967,9 +11978,8 @@ void MainWindow::OnSourceColumnsMoved(
     // while hidden flags are still mid-flight.
     ApplyColumnVisibility();
 
-    // Cheap when nothing
-    // changed -- early-out on `mInstalledLevelDelegateColumn ==
-    // newColumn`.
+    // Cheap when nothing changed -- early-out on
+    // `mInstalledLevelDelegateColumn == newColumn`.
     ApplyLevelCellDelegate();
 }
 

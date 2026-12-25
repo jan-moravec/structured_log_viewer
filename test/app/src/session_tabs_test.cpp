@@ -4288,6 +4288,62 @@ private slots:
         QCOMPARE(file->RowOrderProxy()->IsReversed(), !savedStaticNewestFirst);
     }
 
+    static void TestRetentionDoesNotTrimFiles()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        constexpr int ROWS = 1200;
+        const QString first = WriteJsonlFixture(dir.filePath(QStringLiteral("first.jsonl")), ROWS);
+        const QString second = WriteJsonlFixture(dir.filePath(QStringLiteral("second.jsonl")), ROWS);
+        // Without an organization name, Windows does not store settings.
+        const QString savedOrganization = QCoreApplication::organizationName();
+        QCoreApplication::setOrganizationName(QStringLiteral("structured-log-viewer-tests"));
+        const size_t savedRetention = StreamingControl::RetentionLines();
+        const auto restore = qScopeGuard([&] {
+            StreamingControl::SetRetentionLines(savedRetention);
+            QCoreApplication::setOrganizationName(savedOrganization);
+        });
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        auto *preferences = window.findChild<PreferencesEditor *>();
+        QVERIFY(preferences != nullptr);
+        const LogSession *session = window.activeSession();
+        LogModel *model = session->Model();
+        StreamingControl::SetRetentionLines(loglib::MIN_RETENTION_LINES);
+
+        // The model is reset right before the rows of the file arrive.
+        bool changedWhileLoading = false;
+        const QMetaObject::Connection onReset = connect(model, &LogModel::modelReset, &window, [&] {
+            changedWhileLoading = session->SessionMode() == LogSession::Mode::Static;
+            emit preferences->streamingRetentionChanged(loglib::MIN_RETENTION_LINES);
+        });
+        LoadFileIntoActiveTab(window, first);
+        disconnect(onReset);
+        QVERIFY(changedWhileLoading);
+        QCOMPARE(model->rowCount(), ROWS);
+
+        // The change also reaches the finished tab, and a file added to it later must stay complete.
+        emit preferences->streamingRetentionChanged(loglib::MIN_RETENTION_LINES);
+        window.OpenFilesForTest({second}, MainWindow::OpenMode::Append);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive() && model->rowCount() != ROWS, 60000);
+        QCOMPARE(model->rowCount(), 2 * ROWS);
+    }
+
+    static void TestRetentionReachesATailThatStillLoadsItsHistory()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        auto *preferences = window.findChild<PreferencesEditor *>();
+        QVERIFY(preferences != nullptr);
+        const size_t cap = StreamingControl::RetentionLines();
+        window.SeedPendingLiveTailForTest(QStringLiteral("app.log"), cap + 1);
+
+        emit preferences->streamingRetentionChanged(cap);
+        QCOMPARE(window.activeSession()->PendingLiveTailPrimary(), QStringLiteral("app.log"));
+        QCOMPARE(window.activeSession()->PendingLiveTailRetention(), cap);
+    }
+
     static void TestCancelledReplaceKeepsTheTail()
     {
         const QTemporaryDir dir;

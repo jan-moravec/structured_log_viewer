@@ -167,6 +167,7 @@ public:
 
     /// Append a follow-up file to an already-active static-file session.
     /// Reuses the existing `KeyIndex` so columns line up across files.
+    /// Clears the retention cap, so no row of a file is evicted.
     loglib::StopToken AppendStreaming(
         std::unique_ptr<loglib::FileLineSource> source, std::function<void(loglib::StopToken)> parseCallable
     );

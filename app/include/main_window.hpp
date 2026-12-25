@@ -2991,7 +2991,7 @@ private:
     void JumpToNewestRow();
 
     /**
-     * @brief Re-apply the persisted retention cap to every model.
+     * @brief Re-apply the persisted retention cap to every tab, except to files that are still loading.
      */
     void ApplyStreamingRetention();
 
