@@ -1,3 +1,9 @@
+/**
+ * @brief Converts paths between Qt and the standard library.
+ *
+ * Loglib takes std::filesystem::path and Qt gives QString. On Windows, going through a narrow string would lose
+ * characters that the active code page does not have, so use these two functions for every path.
+ */
 #pragma once
 
 #include <QString>
@@ -7,8 +13,7 @@
 namespace logapp
 {
 
-/// Convert a `QString` to a filesystem path without narrowing it
-/// through the Windows active code page.
+/** @brief Returns the path that the text names. */
 [[nodiscard]] inline std::filesystem::path QStringToFsPath(const QString &path)
 {
 #ifdef Q_OS_WIN
@@ -18,8 +23,7 @@ namespace logapp
 #endif
 }
 
-/// Convert a filesystem path to `QString` without losing non-ASCII
-/// characters on Windows.
+/** @brief Returns the path as text. */
 [[nodiscard]] inline QString FsPathToQString(const std::filesystem::path &path)
 {
 #ifdef Q_OS_WIN

@@ -1,3 +1,9 @@
+/**
+ * @brief The numbers behind the overview rail next to the scroll bar.
+ *
+ * The rail is a small picture of the whole table, with the levels, the find matches and the anchors. OverviewRailWidget
+ * draws what this class counts.
+ */
 #pragma once
 
 #include "models/anchor_manager.hpp"
@@ -21,42 +27,28 @@ class LogFilterModel;
 class LogModel;
 class QTimer;
 
-/// Data source for the overview rail. Owns a densely-bucketed
-/// view of the *proxy* row space so the rail stays 1-to-1 aligned
-/// with the scrollbar's usable Y range (a pixel in the rail maps
-/// to a bucket of adjacent proxy rows).
-///
-/// Not a `QAbstractItemModel`: the rail widget reads `Buckets()`
-/// directly and interprets pixel Y positions through
-/// `ProxyRowForYPixel` / `FirstProxyRowInBucket`.
-///
-/// Keyed on the *outermost* proxy so newest-first orientation
-/// (via `RowOrderProxyModel` in the chain) flips the rail for
-/// free — proxy row 0 is visually the topmost row in the table
-/// under both orientations.
+/**
+ * @brief Counts the shown rows in one bucket for each pixel of the rail.
+ *
+ * It counts the rows of the last proxy, after filtering and in display order. A place on the rail therefore matches the
+ * same place on the scroll bar, also when the newest row comes first.
+ */
 class OverviewRailModel : public QObject
 {
     Q_OBJECT
 
 public:
-    /// One entry per rail pixel row. Aggregate on purpose: the
-    /// widget reads counts / tick flags / anchor slots directly on
-    /// the paint path. Reuses `loglib::LevelBucket` so the rail and
-    /// the histogram share the per-level counts layout — ROADMAP
-    /// item 13 calls this "the histogram's bucket data structure
-    /// tilted 90°".
+    /** @brief What one pixel of the rail shows. */
     struct Bucket
     {
         // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
-        /// Per-level row counts. Slot 0 is `Unknown`, so
-        /// unresolved-level rows still contribute a colour.
+        /** @brief The number of rows of each level. Rows without a known level count as Unknown. */
         loglib::LevelBucket levels{};
 
-        /// Number of find-match rows folded into this bucket.
+        /** @brief The number of find matches. */
         uint32_t matchCount = 0;
 
-        /// Bit `s` set means at least one row in this bucket
-        /// carries an anchor coloured with palette slot `s`.
+        /** @brief The colors of the anchors in the bucket, one bit for each palette slot. */
         std::bitset<loglib::ANCHOR_PALETTE_SIZE> anchorSlots;
         // NOLINTEND(misc-non-private-member-variables-in-classes)
     };
@@ -65,55 +57,40 @@ public:
      * @brief Creates a rail over the rows that proxyModel shows.
      *
      * The rail borrows all three objects. Each may be null, which gives a rail without rows or without anchor ticks.
-     *
-     * @param sourceModel The LogModel that proxyModel is bound to.
+     * The sourceModel is the LogModel at the bottom of proxyModel.
      */
     OverviewRailModel(
         LogFilterModel *proxyModel, LogModel *sourceModel, AnchorManager *anchors, QObject *parent = nullptr
     );
 
-    /// Set the number of rail pixel rows. Triggers a synchronous
-    /// rebuild on a size change so the caller sees fresh data on
-    /// return. Zero is legal (widget hidden) and produces an empty
-    /// bucket vector; incoming proxy signals then short-circuit
-    /// inside `RebuildInternal`, which is what lets
-    /// `MainWindow::SetOverviewRailVisible(false)` skip rebuild
-    /// cost while hidden.
+    /**
+     * @brief Sets the height of the rail in pixels and counts again at once.
+     *
+     * Zero is for a hidden rail. It then ignores every change, which costs nothing.
+     */
     void SetBucketCount(std::size_t nBuckets);
 
-    /// Push the current find-match proxy rows. Only touches
-    /// `matchCount`; the level counts and anchor bits are left
-    /// alone. Out-of-range rows are dropped and the list is
-    /// de-duplicated internally. Emits `matchesChanged` immediately
-    /// — find updates are already debounced upstream.
-    ///
-    /// Refreshes the cached proxy row count from the live proxy
-    /// before folding so tail-row hits scanned against a newer
-    /// row count than the last coalesced rebuild are attributed to
-    /// the right bucket.
+    /**
+     * @brief Sets the rows that the find bar matched.
+     *
+     * Rows that do not exist and duplicates are ignored. Emits matchesChanged at once, because the find bar already
+     * waits for a pause in typing.
+     */
     void SetMatchProxyRows(std::vector<int> proxyRows);
 
-    /// Push per-bucket match counts directly, skipping the row-list
-    /// path. Preferred when the caller already has per-bucket totals
-    /// — avoids the O(matches) allocation for broad needles.
-    ///
-    /// @p perBucketCounts must have `BucketCount()` entries; a
-    /// size mismatch (resize race) drops the update silently.
-    /// @p totalMatches is the exact pre-cap total.
-    ///
-    /// Clears `mMatchProxyRows` and stores the counts as durable
-    /// state so `RebuildInternal` (anchor edits, same-H resize,
-    /// hide→show) can re-apply the ticks without the caller
-    /// re-pushing. Emits `matchesChanged` only.
+    /**
+     * @brief Sets the number of matches in each bucket.
+     *
+     * Use it instead of SetMatchProxyRows when there may be very many matches. The counts are kept and used again after
+     * a rebuild. They are ignored if they are not exactly one for each bucket, which happens when the rail was resized
+     * during the search.
+     */
     void SetMatchBucketCounts(std::vector<uint32_t> perBucketCounts, uint32_t totalMatches);
 
-    /// Request a coalesced rebuild (~50 ms). A burst of proxy
-    /// signals collapses to a single O(rowCount) walk + one
-    /// repaint per quiet window.
+    /** @brief Counts again after a short wait, so that many changes cause one pass. */
     void Rebuild();
 
-    /// Rebuild synchronously. Used by callers that need fresh
-    /// buckets on return (widget resize, initial attach).
+    /** @brief Counts again at once. */
     void RebuildNow();
 
     [[nodiscard]] std::span<const Bucket> Buckets() const noexcept
@@ -126,19 +103,17 @@ public:
         return mBuckets.size();
     }
 
-    /// Number of proxy rows the rail was last built against;
-    /// `0` when the proxy is empty or unbound.
+    /** @brief The number of rows at the last count. */
     [[nodiscard]] int ProxyRowCount() const noexcept
     {
         return mProxyRowCount;
     }
 
-    /// Majority-count `LogLevel` in @p bucket, tie-broken by
-    /// severity (Fatal > Error > … > Unknown). Returns `Unknown`
-    /// for an empty / out-of-range bucket. The rail widget paints
-    /// stacked severity segments instead of a single colour;
-    /// retained for callers that want one representative colour
-    /// (anchor tick legend, tests).
+    /**
+     * @brief The most common level in a bucket, or the more severe one of two equally common levels.
+     *
+     * Gives Unknown for a bucket that is empty or does not exist.
+     */
     [[nodiscard]] loglib::LogLevel DominantLevel(std::size_t bucket) const noexcept;
 
     /** @brief Index of the first Level column, or -1 if there is none. */
@@ -147,49 +122,36 @@ public:
         return mLevelColumnIndex;
     }
 
-    /// True iff any bucket carries at least one anchor tick.
-    /// Same fast-path idea as `HistogramModel::HasAnchorTicks`.
+    /** @brief Whether any bucket contains an anchor. */
     [[nodiscard]] bool HasAnchorTicks() const noexcept
     {
         return mAnchorBucketBitsSet > 0;
     }
 
-    /// True iff any bucket carries at least one match tick.
-    /// Tracks the *bucketed* total (not the raw row-list size) so
-    /// a stale match list whose rows all fall outside the current
-    /// proxy range correctly reports "no ticks".
+    /** @brief Whether any bucket contains a find match. Matches on rows that are no longer shown do not count. */
     [[nodiscard]] bool HasMatchTicks() const noexcept
     {
         return mBucketedMatchCount > 0;
     }
 
-    /// First proxy row in @p bucket, or `-1` for empty / out of
-    /// range. O(1) via `row = ceil(bucket * M / N)`.
+    /** @brief The first row of a bucket, or -1 if it does not exist. */
     [[nodiscard]] int FirstProxyRowInBucket(std::size_t bucket) const noexcept;
 
-    /// Rail pixel Y (top-anchored, `0..railHeight-1`) → proxy row.
-    /// Clamped into `[0, proxyRowCount)`; returns `-1` when the
-    /// proxy is empty.
+    /** @brief The row at a height of the rail, where zero is the top. Gives -1 if no rows are shown. */
     [[nodiscard]] int ProxyRowForYPixel(int y, int railHeight) const noexcept;
 
 signals:
-    /// Buckets have repaint-worthy new content. Coalesced via the
-    /// ~50 ms rebuild timer; forced paths (`SetBucketCount`,
-    /// `RebuildNow`) emit synchronously.
+    /** @brief The buckets changed. After Rebuild it comes with a short delay, and otherwise at once. */
     void bucketsChanged();
 
-    /// Match rows changed. Not coalesced — find updates are
-    /// already debounced upstream.
+    /** @brief The find matches changed. */
     void matchesChanged();
 
-    /// Anchor mask on at least one bucket changed. Not coalesced;
-    /// anchor edits are user-driven and rare.
+    /** @brief The anchor colors of a bucket changed. */
     void anchorBucketsChanged();
 
 private:
-    // Signal handlers. All hand off to `Rebuild()` today; kept
-    // as separate slots so a future incremental-append can be
-    // inlined without changing the wiring.
+    // Handlers of the proxy's signals. All of them ask for a rebuild.
     void OnRowsInserted(const QModelIndex &parent, int first, int last);
     void OnRowsRemoved(const QModelIndex &parent, int first, int last);
     void OnModelReset();
@@ -199,46 +161,36 @@ private:
     void OnAnchorChanged(const AnchorManager::Key &key);
     void OnAnchorsReset();
 
-    /// Full rebuild — walks the proxy, refreshes level counts +
-    /// anchor bits, then re-folds the current match rows. Factored
-    /// so `SetBucketCount` can run it synchronously.
+    /** @brief Counts everything again, without a signal. */
     void RebuildInternal();
 
     /** @brief Sets the anchor bits of every bucket from the LogTable rows in display order. */
     void MarkAnchors(std::span<const std::size_t> logRows);
 
-    /// Zero + refill `matchCount` on every bucket from
-    /// `mMatchProxyRows`. `O(nBuckets + nMatchRows)`, cheap enough
-    /// to run on every find keystroke without coalescing.
+    /** @brief Counts the matches again from mMatchProxyRows. */
     void RefreshMatchTicks();
 
-    /// Fold `mMatchProxyRows` into `matchCount`. Caller zeroes the
-    /// counters first. Keeps `mBucketedMatchCount` in lockstep.
+    /** @brief Adds the rows of mMatchProxyRows to the buckets, whose match counts must be zero. */
     void FoldMatchTicksIntoBuckets();
 
-    /// Re-apply `mMatchBucketCounts` when sizes still agree (same
-    /// H since the last `SetMatchBucketCounts`). No-op otherwise;
-    /// caller must rescan. Lets the bucket-counts path survive
-    /// coalesced rebuilds.
+    /**
+     * @brief Puts the counts of SetMatchBucketCounts back after a rebuild, if the number of buckets is still the same.
+     */
     void ApplyStoredMatchBucketCounts();
 
-    /// (Re)start the coalesce timer. Timeout runs `RebuildInternal`
-    /// and emits `bucketsChanged`.
+    /** @brief Starts the short wait before a rebuild. */
     void ScheduleRebuild();
 
-    /// Timer slot: run `RebuildInternal` and emit `bucketsChanged`.
+    /** @brief Counts again when the wait is over and emits bucketsChanged. */
     void OnRebuildTimeout();
 
-    /// Bucket index for proxy row @p proxyRow, or `-1` for out of
-    /// range / empty bucket vector.
+    /** @brief The bucket of a row, or -1 if there is none. */
     [[nodiscard]] int BucketForProxyRow(int proxyRow) const noexcept;
 
-    /// Linear scan for the first `Type::Level` column in the
-    /// current configuration; `-1` when none.
+    /** @brief Looks for the first Level column. Gives -1 if there is none. */
     [[nodiscard]] int ComputeLevelColumnIndex() const noexcept;
 
-    /// Emit `anchorBucketsChanged` when the aggregate bit-count
-    /// changed. Called after every full rebuild.
+    /** @brief Emits anchorBucketsChanged if the number of anchor colors is not the previous one. */
     void EmitAnchorChangeIfDifferent(std::size_t previousBitsSet);
 
     QPointer<LogFilterModel> mProxyModel;
@@ -248,33 +200,24 @@ private:
     std::vector<Bucket> mBuckets;
     std::vector<int> mMatchProxyRows;
 
-    /// Durable per-bucket match totals from the last successful
-    /// `SetMatchBucketCounts`. Mutually exclusive with a non-empty
-    /// `mMatchProxyRows`: whichever API is active clears the other
-    /// so a rebuild never double-folds.
+    /** @brief The counts from SetMatchBucketCounts. Either this or mMatchProxyRows is in use, never both. */
     std::vector<uint32_t> mMatchBucketCounts;
 
-    /// Exact total paired with `mMatchBucketCounts` (may exceed
-    /// the sum of a capped scan's row list upstream).
+    /** @brief The exact number of matches that belongs to mMatchBucketCounts. */
     uint32_t mMatchBucketTotal = 0;
 
-    /// Cached row count from the last rebuild. Used by
-    /// `ProxyRowForYPixel` so scroll paths skip a proxy query.
+    /** @brief The number of rows at the last count. */
     int mProxyRowCount = 0;
 
-    /// Cached first `Type::Level` column index in source-model
-    /// coords, `-1` when none.
+    /** @brief The first Level column, or -1 if there is none. */
     int mLevelColumnIndex = -1;
 
-    /// Running popcount of `mBuckets[*].anchorSlots` so
-    /// `HasAnchorTicks` stays O(1).
+    /** @brief The number of anchor colors in all buckets, which makes HasAnchorTicks quick. */
     std::size_t mAnchorBucketBitsSet = 0;
 
-    /// Running sum of `mBuckets[*].matchCount` — the source of
-    /// truth for `HasMatchTicks`.
+    /** @brief The number of matches in all buckets, which makes HasMatchTicks quick. */
     uint32_t mBucketedMatchCount = 0;
 
-    /// Coalesce timer for `Rebuild()`. Timeout runs
-    /// `OnRebuildTimeout` once and emits `bucketsChanged`.
+    /** @brief Runs OnRebuildTimeout after the short wait. */
     QTimer *mRebuildTimer = nullptr;
 };

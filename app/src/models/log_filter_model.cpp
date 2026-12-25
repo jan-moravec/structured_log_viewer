@@ -46,9 +46,7 @@ void LogFilterModel::setSourceModel(QAbstractItemModel *sourceModel)
 {
     beginResetModel();
 
-    // Wipe filter state before rewiring: predicates baked against the
-    // old table's dictionary must not leak into the new chain. Caller
-    // re-binds via `SetLogModel` before installing rules.
+    // Drop the filter first. It refers to dictionaries of the old table. The caller sets a new one after SetLogModel.
     mCompiledExpression = loglib::CompiledFilterExpression{};
     mLogModel = nullptr;
     mOrdering.reset();
@@ -146,8 +144,7 @@ void LogFilterModel::SetFilterExpression(loglib::CompiledFilterExpression expres
 
 void LogFilterModel::SetFilterRules(std::vector<loglib::RowPredicate> rules)
 {
-    // Wrap the flat rule list in a top-level `And`. Empty list
-    // installs match-all via the fast path in `SetFilterExpression`.
+    // Join the rules with And. No rules means that every row passes.
     if (rules.empty())
     {
         loglib::CompiledFilterExpression matchAll;
@@ -279,8 +276,7 @@ void LogFilterModel::sort(int column, Qt::SortOrder order)
         mSortOrder = order;
         return;
     }
-    // `column == -1` clears the user sort and reverts to ascending
-    // source-row order, matching `QSortFilterProxyModel::sort(-1)`.
+    // Like in QSortFilterProxyModel, -1 means the order of the source.
     if (column < 0)
     {
         if (mSortColumn < 0)
@@ -429,8 +425,7 @@ int LogFilterModel::SourceIndexToLogRow(QModelIndex sourceIdx) const
     {
         return -1;
     }
-    // Walk the proxy chain. Same shape as the prior
-    // `MapModelIndexToLogModelRow`, but entered at a source-coords index.
+    // Go down through the proxies to the LogModel.
     while (const auto *proxy = qobject_cast<const QAbstractProxyModel *>(sourceIdx.model()))
     {
         const QModelIndex mapped = proxy->mapToSource(sourceIdx);
@@ -453,8 +448,7 @@ int LogFilterModel::LogRowToSourceRow(int logRow) const
     {
         return -1;
     }
-    // Empty chain (`sourceModel() == mLogModel`): the log row is
-    // already the source row -- no proxy hop required.
+    // Without a proxy in between, the table row is the source row.
     if (mProxyChainAbove.empty())
     {
         return logRow;
@@ -478,9 +472,7 @@ int LogFilterModel::LogRowToSourceRow(int logRow) const
 void LogFilterModel::RebuildProxyChainCache()
 {
     mProxyChainAbove.clear();
-    // Walk downward through `sourceModel()` until we hit a non-proxy
-    // (the `LogModel`). Reverse so the cache reads bottom-up
-    // (LogModel -> sourceModel), the order `mapFromSource` walks need.
+    // Go down to the LogModel, then reverse the list, because mapFromSource has to go up.
     QAbstractItemModel *cursor = sourceModel();
     while (auto *proxy = qobject_cast<QAbstractProxyModel *>(cursor))
     {
@@ -498,8 +490,7 @@ bool LogFilterModel::MatchesRulesAtSourceRow(int sourceRow) const
     }
     if (mLogModel == nullptr)
     {
-        // Rules were installed without `SetLogModel`. Assert in debug;
-        // in release reject every row (loud failure beats silent accept).
+        // There is a filter but no table to read. Show nothing, so that the mistake is noticed.
         Q_ASSERT_X(
             mLogModel != nullptr,
             "LogFilterModel::MatchesRulesAtSourceRow",
@@ -534,7 +525,7 @@ void LogFilterModel::RecomputeAcceptedRows()
     mAcceptedSourceRows.reserve(static_cast<size_t>(n));
     if (loglib::AcceptsEverything(mCompiledExpression))
     {
-        // Match-all: every row passes, even without a `LogModel`.
+        // Every row passes, even without a LogModel.
         for (int i = 0; i < n; ++i)
         {
             mAcceptedSourceRows.push_back(i);
@@ -543,10 +534,7 @@ void LogFilterModel::RecomputeAcceptedRows()
     }
     if (mLogModel == nullptr)
     {
-        // Expression without a `LogModel`: predicates can't evaluate.
-        // Assert in debug, reject every row in release (loud failure
-        // beats silent accept). Pinned by
-        // `TestFilterAcceptsRowRejectsAllWithoutLogModel`.
+        // There is a filter but no table to read. Show nothing, so that the mistake is noticed.
         Q_ASSERT_X(
             false,
             "LogFilterModel::RecomputeAcceptedRows",
@@ -559,10 +547,7 @@ void LogFilterModel::RecomputeAcceptedRows()
         return;
     }
 
-    // Hot path: `loglib::FilterAcceptedRows` picks between the visit
-    // and bitset paths and parallelises over `LogTable` rows. It has
-    // no Qt/proxy awareness, so we map log rows back to source
-    // coords here.
+    // Loglib filters the table on several threads. It knows table rows only, so convert them to source rows.
     const auto acceptedLogRows = loglib::FilterAcceptedRows(mLogModel->Table(), mCompiledExpression);
     const std::optional<DirectRowMapping> mapping = FindDirectRowMapping();
     mAcceptedSourceRows.reserve(acceptedLogRows.size());
@@ -575,11 +560,8 @@ void LogFilterModel::RecomputeAcceptedRows()
             mAcceptedSourceRows.push_back(srcRow);
         }
     }
-    // The lib returns log rows in ascending order, but the proxy chain
-    // may permute them (e.g. `RowOrderProxyModel` reverses). Restore
-    // ascending source-row order so the reverse index and later
-    // streaming inserts can rely on it. Order-preserving chains pay
-    // an already-sorted pass.
+    // Loglib returns table rows in ascending order, but a proxy in between can reverse them. The reverse index and
+    // later inserts need ascending source rows. If they are in order already, this costs one pass.
     std::ranges::sort(mAcceptedSourceRows);
 }
 
@@ -619,14 +601,8 @@ void LogFilterModel::SnapshotPersistentIndices()
         if (src != nullptr && idx.isValid() && static_cast<size_t>(idx.row()) < mAcceptedSourceRows.size())
         {
             const int srcRow = mAcceptedSourceRows[static_cast<size_t>(idx.row())];
-            // Anchor on a source-side persistent index (not a bare row
-            // number). When the source reshuffles its own rows
-            // (e.g. `RowOrderProxyModel::SetReversed`) it remaps every
-            // persistent index via `changePersistentIndexList`, so
-            // this anchor keeps pointing at the same entity. For sort
-            // / filter rebuilds the source layout doesn't move, so
-            // the anchor's row is unchanged and the behaviour collapses
-            // to the previous "stored source row number" path.
+            // Keep a persistent index of the source and not just a row number. If the source changes its order, as
+            // RowOrderProxyModel does, the index follows the row.
             mPersistentSourceIndexSnapshot.append(QPersistentModelIndex{src->index(srcRow, idx.column())});
         }
         else
@@ -667,12 +643,8 @@ void LogFilterModel::RemapPersistentIndicesForRebuild()
             replacements.append(QModelIndex{});
             continue;
         }
-        // Read the post-rebuild row / column out of the source anchor.
-        // After a sort / filter rebuild the source layout didn't move
-        // and this matches the original snapshot; after a source-side
-        // layout change the anchor was updated by the source's own
-        // `changePersistentIndexList` pass and now points where the
-        // entity moved to.
+        // Read the place of the row now. It is the old one after a sort or a filter, and the new one if the source
+        // changed its order.
         const int srcRow = srcAnchor.row();
         const int col = srcAnchor.column();
         if (srcRow < 0 || col < 0 || static_cast<size_t>(srcRow) >= mSourceRowToProxyRow.size())
@@ -711,12 +683,7 @@ void LogFilterModel::OnSourceRowsInserted(const QModelIndex &parent, int first, 
         return;
     }
 
-    // Shift accepted entries whose source row was >= first up by
-    // `insertedCount`. Under no sort, `mAcceptedSourceRows` is
-    // ascending so this is an in-place tail shift. Under a sort, the
-    // comparator reads `SourceRowToLogRow(srcRow)`; the source's
-    // row->log mapping shifts in lockstep with the entity, so each
-    // shifted entry still describes the same entity in the same order.
+    // Move the rows behind the insertion back. This keeps the list sorted, because each entry still means the same row.
     for (int &row : mAcceptedSourceRows)
     {
         if (row >= first)
@@ -725,8 +692,7 @@ void LogFilterModel::OnSourceRowsInserted(const QModelIndex &parent, int first, 
         }
     }
 
-    // Probe the new source rows. In streaming mode `first` is the old
-    // row count, so most predicate work happens here.
+    // Check the new rows against the filter.
     std::vector<int> newlyAccepted;
     newlyAccepted.reserve(static_cast<size_t>(insertedCount));
     for (int r = first; r <= last; ++r)
@@ -739,18 +705,8 @@ void LogFilterModel::OnSourceRowsInserted(const QModelIndex &parent, int first, 
 
     if (mSortColumn < 0)
     {
-        // No sort: `mAcceptedSourceRows` stays ascending. The shift
-        // above left a contiguous "gap" at `[first, first+insertedCount-1]`,
-        // so every newly accepted row lands between the entries `<first`
-        // and the shifted entries `>= first+insertedCount`. One
-        // `beginInsertRows`/`endInsertRows` bracket covers the whole
-        // group.
-        //
-        // Matters during streaming: a 50 k-row batch with no filter
-        // and no sort used to emit 50 k bracketed signal pairs and
-        // 50 k `vector::insert` shifts. The bulk path is O(1) brackets
-        // and one tail append. Pinned by
-        // `TestStreamingAppendsEmitSingleBracketedInsert`.
+        // Without a sort the list is ascending, and moving the later rows has left one gap for all new ones. One pair
+        // of signals covers them. A batch can have tens of thousands of rows, so a signal for each would be slow.
         if (!newlyAccepted.empty())
         {
             const auto insertIt = std::ranges::lower_bound(mAcceptedSourceRows, first);
@@ -758,29 +714,21 @@ void LogFilterModel::OnSourceRowsInserted(const QModelIndex &parent, int first, 
             const int proxyLast = proxyFirst + static_cast<int>(newlyAccepted.size()) - 1;
             beginInsertRows(QModelIndex{}, proxyFirst, proxyLast);
             mAcceptedSourceRows.insert(insertIt, newlyAccepted.begin(), newlyAccepted.end());
-            // Refresh the reverse index inside the bracket so observers
-            // calling `mapFromSource` from a `rowsInserted` slot see a
-            // consistent model. (The per-row branch below rebuilds
-            // outside the bracket -- intermediate states would be
-            // momentarily stale either way.)
+            // Update the reverse index before the end of the insertion, so that a listener of rowsInserted can already
+            // use it.
             RebuildReverseIndex();
             endInsertRows();
             return;
         }
-        // Source grew without contributing an accepted row: still
-        // resize the reverse index so out-of-range `mapFromSource`
-        // queries don't read past the old size.
+        // No new row passed, but the reverse index must cover the new source rows.
         RebuildReverseIndex();
         return;
     }
 
     if (!newlyAccepted.empty())
     {
-        // Active sort: `lower_bound` on the comparator picks each
-        // insertion point. We emit per-row inserts so views keep their
-        // selection / scroll position. Coalescing the inserts is not
-        // worth the complexity for "streaming-while-sorted" (users
-        // typically sort after streaming completes).
+        // With a sort, find the place of each new row and insert the rows one by one, so that views keep their
+        // selection and position. That is slower, but most users sort after the log has loaded.
         for (const int r : newlyAccepted)
         {
             const auto it = std::ranges::lower_bound(mAcceptedSourceRows, r, [this](int lhs, int rhs) {
@@ -801,11 +749,8 @@ void LogFilterModel::OnSourceRowsAboutToBeRemoved(
     const QModelIndex & /*parent*/, int /*first*/, int /*last*/
 )
 {
-    // Removal is handled in the post-event `OnSourceRowsRemoved` so
-    // we can run begin/endRemoveRows synchronously per contiguous
-    // proxy-row strike. Keep this slot connected so the signal pair
-    // stays symmetric and so future work can snapshot persistent
-    // indices here without rewiring.
+    // Nothing to do yet. OnSourceRowsRemoved does the removal, because it needs a pair of signals for each range of
+    // rows.
 }
 
 void LogFilterModel::OnSourceRowsRemoved(const QModelIndex &parent, int first, int last)
@@ -820,9 +765,7 @@ void LogFilterModel::OnSourceRowsRemoved(const QModelIndex &parent, int first, i
         return;
     }
 
-    // Two-pass: emit `beginRemoveRows` for each contiguous proxy range
-    // that maps into [first, last], then shift surviving entries down
-    // by the source eviction.
+    // First remove the rows that are gone, one range at a time, then move the later ones up.
     std::vector<int> proxyRowsToDrop;
     proxyRowsToDrop.reserve(static_cast<size_t>(removedCount));
     for (size_t i = 0; i < mAcceptedSourceRows.size(); ++i)
@@ -834,9 +777,8 @@ void LogFilterModel::OnSourceRowsRemoved(const QModelIndex &parent, int first, i
         }
     }
 
-    // Coalesce into contiguous proxy-row ranges and emit removes in
-    // descending order, so each `beginRemoveRows` argument is valid
-    // against the row count that exists when it fires.
+    // Join neighbors into ranges and remove them from the bottom up, so that the numbers of the other ranges stay
+    // right.
     auto coalesceRanges = [&proxyRowsToDrop]() {
         std::vector<std::pair<int, int>> ranges;
         if (proxyRowsToDrop.empty())
@@ -873,8 +815,7 @@ void LogFilterModel::OnSourceRowsRemoved(const QModelIndex &parent, int first, i
         endRemoveRows();
     }
 
-    // Shift surviving entries whose source row was past `last` down
-    // by `removedCount`.
+    // Move the rows behind the removal up.
     for (int &sr : mAcceptedSourceRows)
     {
         if (sr > last)
@@ -898,10 +839,7 @@ void LogFilterModel::OnSourceDataChanged(
         return;
     }
 
-    // Forward as a proxy `dataChanged` over the proxy rows in the
-    // affected source range. Conservative: if any active leaf
-    // targets a column in the changed range, rebuild the row map so
-    // newly accepted / rejected rows take effect.
+    // If the filter tests one of the changed columns, other rows may pass now, so apply it again.
     const int srcColFirst = topLeft.column();
     const int srcColLast = bottomRight.column();
     bool filterTargetsChangedColumn = false;
@@ -920,8 +858,7 @@ void LogFilterModel::OnSourceDataChanged(
         return;
     }
 
-    // Emit a proxy `dataChanged` covering only the currently visible
-    // proxy rows that fall in the affected source range.
+    // Announce the change only for the rows that are shown.
     const int srcFirst = topLeft.row();
     const int srcLast = bottomRight.row();
     int proxyFirst = -1;
@@ -973,18 +910,16 @@ void LogFilterModel::OnSourceModelReset()
 
 void LogFilterModel::OnSourceLayoutAboutToBeChanged()
 {
-    // Snapshot persistent indices so the matching `layoutChanged`
-    // slot can remap them. `RowOrderProxyModel::SetReversed` is the
-    // common production trigger.
+    // Note where the persistent indexes point, for the end of the layout change. This mostly happens when
+    // RowOrderProxyModel reverses the rows.
     emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
     SnapshotPersistentIndices();
 }
 
 void LogFilterModel::OnSourceLayoutChanged()
 {
-    // The source may have reshuffled rows (e.g. `RowOrderProxyModel`
-    // reversal). Rebuild without re-emitting `layoutAboutToBeChanged`;
-    // `OnSourceLayoutAboutToBeChanged` already paired one.
+    // The source may have changed its order. Its start of the layout change was already passed on, so do not emit that
+    // signal again.
     const QAbstractItemModel *src = sourceModel();
     if (src == nullptr)
     {
@@ -993,9 +928,7 @@ void LogFilterModel::OnSourceLayoutChanged()
         emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
         return;
     }
-    // Reuse the parallel-filter path. A sequential per-row walk here
-    // gave a perf regression any time an upstream proxy emitted
-    // `layoutChanged` (e.g. the newest-first toggle on large logs).
+    // Filter on several threads. Checking row by row here would make reversing a large log slow.
     RecomputeAcceptedRows();
     if (mSortColumn >= 0)
     {
@@ -1042,14 +975,8 @@ void LogFilterModel::OnSourceColumnsAboutToBeMoved(
     const QModelIndex &parent, int from, int toLast, const QModelIndex &dest, int destColumn
 )
 {
-    // Forward the begin/end column-move pair so downstream views
-    // (header, persistent indices, delegates) see a properly
-    // bracketed structural change.
-    //
-    // Hierarchical moves and Qt-refused begins leave
-    // `mInSourceColumnMove == false`; the post-move slot then skips
-    // both `endMoveColumns` and the `mSortColumn` adjustment so we
-    // never speak about a move that didn't happen at our level.
+    // Pass the column move on. Ignore moves below the top level. Qt can also refuse a move, and then neither the end of
+    // the move nor the sort column may follow it.
     if (parent.isValid() || dest.isValid())
     {
         mInSourceColumnMove = false;
@@ -1062,14 +989,8 @@ void LogFilterModel::OnSourceColumnsMoved(
     const QModelIndex & /*parent*/, int from, int toLast, const QModelIndex & /*dest*/, int destColumn
 )
 {
-    // Track the sort column through the move. We don't re-permute
-    // `mAcceptedSourceRows` -- the row map is row-indexed; only the
-    // sort column index needs adjusting.
-    //
-    // Gate on `mInSourceColumnMove`: hierarchical moves at the source
-    // layer carry their own from/toLast/destColumn coords that aren't
-    // meaningful to our top-level column list, and adjusting against
-    // them would silently corrupt the sort index.
+    // The sort column may have moved. The rows stay as they are. Skip this for a move that was not passed on, because
+    // its numbers do not refer to these columns.
     if (mInSourceColumnMove)
     {
         const int span = toLast - from + 1;
@@ -1137,14 +1058,11 @@ void LogFilterModel::ForEachMatchingRow(
     const int startRow = start.row();
     const int startColumn = start.column();
 
-    // Fast path for `DisplayRole`: format from `LogTable` directly and
-    // skip the `data().toString()` round-trip. Other roles fall through
-    // to the QVariant path (defensive; no production caller hits it today).
+    // Read the shown text from the table directly, which saves a QVariant for each cell. Other roles go through data.
     const bool useFastPath = role == Qt::DisplayRole && mLogModel != nullptr;
     const QString needle = useFastPath ? value.toString() : QString{};
 
-    // `logRowCached` is resolved once per row and reused across the
-    // column scan (the proxy mapping is row-constant).
+    // The table row is the same for all columns, so the caller looks it up once.
     auto probeCell = [&](const QModelIndex &proxyIndex, int logRowCached) -> bool {
         if (useFastPath && logRowCached >= 0)
         {
@@ -1167,10 +1085,7 @@ void LogFilterModel::ForEachMatchingRow(
         }
     };
 
-    // Skip hidden columns: a hit on an invisible cell scrolls the
-    // row into view but leaves the user with no idea what matched
-    // (zero-width section). Source of truth is `Column::visible`.
-    // No-op when `mLogModel` is null (tests without a config).
+    // Skip hidden columns. The user could not see what matched. Without a LogModel no column counts as hidden.
     const auto *columnsForVisibility = mLogModel != nullptr ? &mLogModel->Layout().Columns() : nullptr;
     auto isColumnHidden = [columnsForVisibility](int column) {
         if (columnsForVisibility == nullptr)
@@ -1181,7 +1096,7 @@ void LogFilterModel::ForEachMatchingRow(
         return idx < columnsForVisibility->size() && !(*columnsForVisibility)[idx].visible;
     };
 
-    // Returns true iff `onMatch` returned false (stop requested).
+    // Returns true if onMatch asked to stop.
     auto scanRow = [&](int actualRow) -> bool {
         int logRowCached = LOG_ROW_UNRESOLVED;
         for (int col = 0; col < columnCount; ++col)
@@ -1256,8 +1171,7 @@ QList<QModelIndex> LogFilterModel::MatchRow(
 ) const
 {
     QList<QModelIndex> result;
-    // `hits == 0` would silently stop after the first match under
-    // the `size < hits` ceiling; require a real value.
+    // Zero would stop after the first match instead of before it.
     Q_ASSERT(hits == UNLIMITED_HITS || hits >= 1);
     const bool unlimited = (hits == UNLIMITED_HITS);
     if (!unlimited && hits > 0)
@@ -1291,14 +1205,10 @@ Qt::MatchFlags LogFilterModel::ComposeFindFlags(bool wildcards, bool regularExpr
 
 bool LogFilterModel::Matches(const QVariant &data, const QVariant &value, Qt::MatchFlags flags)
 {
-    // Mask the match-type field (see QString overload below for the
-    // disjoint-bit rationale). Short-circuit MatchExactly on the
-    // QVariant compare -- cheaper than stringifying and preserves
-    // typed comparisons.
+    // Take the kind of match out of the flags. An exact match compares the variants, which keeps numbers as numbers and
+    // saves the conversion to text.
     //
-    // `MatchExactly == 0`, so flags with no match-type bit silently
-    // route here. The assert catches mis-composed flags in debug;
-    // release defaults to MatchExactly per Qt's documented semantics.
+    // Its value is zero, so flags without a kind mean an exact match too, as in Qt.
     constexpr int MATCH_TYPE_MASK = 0x000F;
     const int matchType = static_cast<int>(flags) & MATCH_TYPE_MASK;
     Q_ASSERT_X(
@@ -1317,12 +1227,8 @@ bool LogFilterModel::Matches(const QVariant &data, const QVariant &value, Qt::Ma
 
 bool LogFilterModel::Matches(const QString &text, const QString &needle, Qt::MatchFlags flags)
 {
-    // `Qt::MatchFlag`'s match-type values are NOT disjoint bits:
-    // `MatchWildcard = 5` overlaps `MatchContains = 1` and
-    // `MatchRegularExpression = 4`; `MatchEndsWith = 3` overlaps
-    // `MatchContains | MatchStartsWith`. A `testFlag` ladder would
-    // silently pick the least specific match. Mask and compare for
-    // equality so the semantics match Qt's own item-view searches.
+    // The kinds of match are numbers and not bits. MatchWildcard is 5, which contains the bits of MatchContains and
+    // MatchRegularExpression, so testFlag would pick the wrong one. Compare the whole value.
     constexpr int MATCH_TYPE_MASK = 0x000F;
     const int matchType = static_cast<int>(flags) & MATCH_TYPE_MASK;
     switch (matchType)
@@ -1346,9 +1252,7 @@ bool LogFilterModel::Matches(const QString &text, const QString &needle, Qt::Mat
         return regex.match(text).hasMatch();
     }
     default:
-        // `Qt::MatchFixedString` (8) is deliberately not implemented;
-        // no in-tree caller needs it. Fail closed rather than silently
-        // behaving like contains.
+        // MatchFixedString is not supported, and nothing uses it. Match nothing instead of something else.
         return false;
     }
 }

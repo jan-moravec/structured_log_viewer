@@ -10,7 +10,7 @@
 AnchorManager::AnchorManager(QObject *parent)
     : QObject(parent)
 {
-    // Required so `Qt::QueuedConnection` can copy Key across threads.
+    // Lets queued connections copy the key.
     qRegisterMetaType<AnchorManager::Key>("AnchorManager::Key");
 }
 
@@ -25,7 +25,7 @@ bool AnchorManager::SetAnchor(const Key &key, uint8_t colorIndex)
         {
             return false;
         }
-        // Preserve any existing note; only the colour flips.
+        // Preserve any existing note; only the color flips.
         it->second.colorIndex = clamped;
     }
     emit anchorChanged(key);
@@ -54,7 +54,7 @@ bool AnchorManager::SetAnchors(std::span<const Key> keys, uint8_t colorIndex)
         }
         if (it->second.colorIndex != clamped)
         {
-            // Preserve the note; only the colour flips.
+            // Preserve the note; only the color flips.
             it->second.colorIndex = clamped;
             ++changeCount;
             lastChangedKey = &it->first;
@@ -81,38 +81,27 @@ bool AnchorManager::SetAnchorNote(const Key &key, std::string note)
     const auto it = mAnchors.find(key);
     if (it == mAnchors.end())
     {
-        // Notes only exist alongside an anchor colour; anchor the
+        // Notes only exist alongside an anchor color; anchor the
         // row first if you want to attach a note.
         return false;
     }
-    // Sanitise at the manager boundary so a direct
-    // `SetAnchorNote("a\nb")` can't smuggle newlines past us.
+    // Every way to set a note comes through here, so clean it here.
     std::string sanitised = SanitiseNote(std::move(note));
     if (it->second.note == sanitised)
     {
         return false;
     }
     it->second.note = std::move(sanitised);
-    // Distinct from `anchorChanged` so colour-only listeners
-    // (histogram, overview rail) skip note keystrokes.
+    // A signal of its own, so that views of the colors alone can ignore it.
     emit anchorNoteChanged(key);
     return true;
 }
 
 std::string AnchorManager::SanitiseNote(std::string note)
 {
-    // Single-pass rewrite that:
-    //   - collapses `\r\n` and every C0 control byte (0x00..0x1F,
-    //     plus DEL 0x7F) to one space -- covers `\n`, `\t`, `\0`,
-    //     BEL, ESC, ... none of which belong in a one-line note;
-    //   - folds U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH
-    //     SEPARATOR) UTF-8 sequences to a space so `QLabel` with
-    //     `Qt::PlainText` + `wordWrap` doesn't break on them;
-    //   - trims leading and trailing spaces.
-    //
-    // Interior runs of spaces are preserved so `"foo  bar"` still
-    // works. Purely `std::string` so `Replace` can call this on
-    // config load without a Qt round-trip.
+    // One pass over the bytes. Control characters, including CRLF as one, and the Unicode line and paragraph separators
+    // become a space, because a QLabel would break the line there. Spaces at the ends are dropped, and those between
+    // words stay.
     constexpr unsigned char C0_UPPER_BOUND = 0x1F;
     constexpr unsigned char ASCII_DEL = 0x7F;
     std::string out;
@@ -131,9 +120,8 @@ std::string AnchorManager::SanitiseNote(std::string note)
             out.push_back(' ');
             continue;
         }
-        // U+2028 / U+2029: 3-byte sequences `E2 80 A8` / `E2 80 A9`.
-        // A truncated tail sequence falls through to `push_back` and
-        // is cleaned up by the UTF-8 walkback in the length cap.
+        // The two Unicode separators, U+2028 and U+2029, are three bytes that differ only in the last one. A sequence
+        // cut off at the end of the text is copied as it is, and the length limit below cleans it up.
         constexpr unsigned char UTF8_2028_LEAD = 0xE2;
         constexpr unsigned char UTF8_2028_CONT1 = 0x80;
         constexpr unsigned char UTF8_2028_CONT2 = 0xA8;
@@ -154,15 +142,8 @@ std::string AnchorManager::SanitiseNote(std::string note)
     const auto lastNonSpace = std::ranges::find_if_not(out.rbegin(), out.rend(), isSpace);
     out.erase(lastNonSpace.base(), out.end());
 
-    // Length cap. Truncation walks back to a UTF-8 boundary so a
-    // multi-byte code point (`é`, `→`, `🌱`) can't be sliced and no
-    // lone lead byte is left at the tail:
-    //   1. if the byte at `out[MAX_NOTE_BYTES]` is a continuation
-    //      byte (top bits `10`), walk `truncateAt` back to the lead
-    //      of that sequence;
-    //   2. if the last kept byte is itself a lead (top bits `11`),
-    //      its sequence extends past the cap -- drop the lead too.
-    // Bounded to at most 3 walkback steps (max 4-byte sequence).
+    // Cut between two characters. Step back over continuation bytes to the first byte of the character that was cut,
+    // and drop that byte too. A character has at most four bytes, so this takes at most three steps.
     if (out.size() > MAX_NOTE_BYTES)
     {
         constexpr unsigned char UTF8_TOP_TWO_MASK = 0xC0;
@@ -197,8 +178,7 @@ bool AnchorManager::RemoveAnchor(const Key &key)
     {
         return false;
     }
-    // Copy before erase so the signal argument survives `it`
-    // being invalidated.
+    // Copy the key, because erasing makes the iterator invalid.
     const Key removed = it->first;
     mAnchors.erase(it);
     emit anchorChanged(removed);
@@ -212,10 +192,8 @@ bool AnchorManager::RemoveAnchors(std::span<const Key> keys)
         return false;
     }
     int removedCount = 0;
-    // Own a copy so the single-change signal outlives the caller's
-    // span. Only read when `removedCount == 1`, so
-    // default-constructed is fine (and avoids clang-tidy's
-    // unchecked-optional-access lint on a `std::optional` variant).
+    // Copy the key for the signal, because the caller's span may refer to what the listeners change. It is used only if
+    // exactly one anchor was removed.
     Key lastRemovedKey;
     for (const Key &key : keys)
     {
@@ -229,7 +207,7 @@ bool AnchorManager::RemoveAnchors(std::span<const Key> keys)
     {
         return false;
     }
-    // Same routing as `SetAnchors`.
+    // One change is announced by its key, and several as a reset.
     if (removedCount == 1)
     {
         emit anchorChanged(lastRemovedKey);
@@ -266,9 +244,7 @@ std::size_t AnchorManager::Replace(const std::vector<loglib::AnchorEntry> &entri
     clampedByKey.reserve(entries.size());
     for (const loglib::AnchorEntry &entry : entries)
     {
-        // Clamp unknown palette slots instead of dropping the
-        // anchor: the bookmark + note are what the user cares
-        // about; colour is trivially reassignable via `Ctrl+1..8`.
+        // Keep an anchor whose color this version does not know. The mark and the note matter more than the color.
         auto colorIndex = entry.colorIndex;
         const bool clamped = colorIndex >= loglib::ANCHOR_PALETTE_SIZE;
         if (clamped)

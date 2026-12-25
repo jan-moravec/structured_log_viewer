@@ -24,10 +24,8 @@ loglib::StopToken QtStreamingLogSink::Arm()
         const std::scoped_lock lock(mPausedMutex);
         mPausedBatches.clear();
     }
-    // Re-arm the bounded queue: clear leftover items and the stopped
-    // flag. Safe here because `DropPendingBatches` (which precedes
-    // every fresh Arm in the teardown protocol) has already joined the
-    // worker, so no producer can be racing this clear.
+    // The previous worker has ended by now, because DropPendingBatches comes before every Arm. Nothing else uses the
+    // queue.
     mPending.Reset();
     mDrainScheduled.store(false, std::memory_order_release);
     mOnFinishedCalled.store(false, std::memory_order_release);
@@ -39,17 +37,14 @@ loglib::StopToken QtStreamingLogSink::Arm()
 
 void QtStreamingLogSink::RequestStop()
 {
-    // Cooperative only. Bumping the generation here would let drain-phase
-    // OnBatch/OnFinished pass the mismatch check; do that in
-    // `DropPendingBatches` after the worker has joined.
+    // Only ask the parser to stop. The worker may still deliver its last batches, and they count only while the
+    // generation stays the same. DropPendingBatches changes it.
     if (mStopSource.has_value())
     {
         mStopSource->RequestStop();
     }
-    // Wake any worker parked inside `mPending.WaitEnqueue`. Without
-    // this the worker could remain blocked indefinitely waiting for a
-    // GUI drain that the teardown caller is itself waiting to issue --
-    // a deadlock against `mStreamingWatcher->waitForFinished()`.
+    // Wake a worker that waits for room in the queue. The caller is about to wait for the worker on the thread that
+    // would make room, so both would wait forever.
     mPending.NotifyStop();
 }
 
@@ -62,9 +57,7 @@ void QtStreamingLogSink::DropPendingBatches()
         const std::scoped_lock lock(mPausedMutex);
         mPausedBatches.clear();
     }
-    // Drain-and-discard anything the worker enqueued before exiting.
-    // The matching generation bump above is what makes any still-queued
-    // `Drain` lambda short-circuit when it finally runs.
+    // Throw away what the worker left. The new generation above makes a queued drain do nothing.
     (void)mPending.DrainAll();
     mPending.Reset();
     mDrainScheduled.store(false, std::memory_order_release);
@@ -86,11 +79,8 @@ void QtStreamingLogSink::Resume()
 {
     Q_ASSERT(QThread::currentThread() == thread());
 
-    // Swap the buffer and clear `mPaused` under one lock so a
-    // concurrent `OnBatch` either lands in the buffer we just took
-    // ownership of, or sees the cleared flag and posts via
-    // QueuedConnection — which lands after the synchronous AppendBatch
-    // below, preserving FIFO order.
+    // Take the buffer and end the pause under one lock. A batch that arrives now is then either in the buffer or goes
+    // to the queue, which is drained after the append below. The rows keep their order.
     std::vector<loglib::RowBatch> drained;
     {
         const std::scoped_lock lock(mPausedMutex);
@@ -139,10 +129,8 @@ void QtStreamingLogSink::TrimPausedBufferTo(size_t maxBufferedLines)
         return;
     }
     size_t toDrop = total - maxBufferedLines;
-    // Drop whole batches, then trim the prefix of the first survivor.
-    // Static-path batches (with `localLineOffsets`) are dropped whole
-    // because their offsets may exceed `lines.size()`; partial trimming
-    // would break `LogTable::AppendBatch`'s invariant.
+    // Drop whole batches first, and then the start of the next one. A batch of a file is always dropped whole, because
+    // its line offsets would no longer fit the lines.
     auto it = mPausedBatches.begin();
     while (it != mPausedBatches.end() && toDrop > 0)
     {
@@ -201,18 +189,15 @@ void QtStreamingLogSink::OnBatch(loglib::RowBatch batch)
         if (mPaused.load(std::memory_order_acquire))
         {
             mPausedBatches.push_back(std::move(batch));
-            // Bound the paused buffer alone to `cap`. The combined
-            // visible+buffered budget is enforced on Resume by
-            // `LogModel::AppendBatch`'s FIFO eviction.
+            // Limit the buffer alone. When the pause ends, LogModel::AppendBatch makes room for these rows among the
+            // shown ones.
             if (cap != 0)
             {
                 const size_t total = PausedLineCountLocked();
                 if (total > cap)
                 {
                     size_t toDrop = total - cap;
-                    // Count actual evicted lines, not `toDrop`: a
-                    // static-content batch is evicted whole and may
-                    // overshoot.
+                    // Count the lines that really went. A batch of a file goes whole, which can be more than needed.
                     size_t linesDropped = 0;
                     auto it = mPausedBatches.begin();
                     while (it != mPausedBatches.end() && toDrop > 0)
@@ -244,17 +229,13 @@ void QtStreamingLogSink::OnBatch(loglib::RowBatch batch)
         }
     }
 
-    // Park the worker once the bounded queue is full. The drain on the
-    // GUI thread will wake us; if `RequestStop()` fires while we are
-    // parked, `WaitEnqueue` returns false and we drop this batch.
+    // Wait here while the queue is full. Draining it on the GUI thread wakes the worker. If the parse is stopped
+    // meanwhile, the batch is lost.
     if (!mPending.WaitEnqueue(std::move(batch)))
     {
         return;
     }
-    // Lazily post one drain lambda per drain epoch. Subsequent
-    // enqueues until the lambda runs see `mDrainScheduled == true`
-    // and skip the post -- the lambda will pick up everything via
-    // `DrainAll()`.
+    // Queue one drain for all batches that arrive until it runs. It takes everything there is.
     if (!mDrainScheduled.exchange(true, std::memory_order_acq_rel))
     {
         const uint64_t gen = mGeneration.load(std::memory_order_acquire);
@@ -283,11 +264,8 @@ void QtStreamingLogSink::OnFinished(bool cancelled)
 void QtStreamingLogSink::DrainGeneration(uint64_t gen)
 {
     Q_ASSERT(QThread::currentThread() == thread());
-    // Allow a fresh `OnBatch` to re-arm the lambda before we touch the
-    // queue: even if the new batch arrives between `exchange(false)`
-    // and `DrainAll()` it will be picked up by *this* drain, and the
-    // worker's `exchange(true)` will post a follow-up lambda that
-    // finds the queue empty and returns. Either order is correct.
+    // Clear the flag before taking the batches. A batch that arrives in between is either taken now or queues another
+    // drain, so none is left behind. That drain may find nothing, which does no harm.
     mDrainScheduled.store(false, std::memory_order_release);
     auto batches = mPending.DrainAll();
     if (batches.empty())
@@ -296,8 +274,7 @@ void QtStreamingLogSink::DrainGeneration(uint64_t gen)
     }
     if (mGeneration.load(std::memory_order_acquire) != gen)
     {
-        // A `DropPendingBatches()` ran between the post and now; the
-        // batches we just drained belong to a stale generation.
+        // The parse was dropped after this drain was queued, so its batches no longer count.
         return;
     }
     mReceiver.AppendBatch(CoalesceLocked(std::move(batches)));
@@ -330,7 +307,7 @@ loglib::RowBatch QtStreamingLogSink::CoalesceLocked(std::vector<loglib::RowBatch
     {
         return out;
     }
-    // Pre-size so a long paused tail does not thrash on `push_back`.
+    // Reserve the memory for all rows. A long pause can leave many batches.
     size_t lineRows = 0;
     size_t lineOffsetCount = 0;
     size_t errorCount = 0;

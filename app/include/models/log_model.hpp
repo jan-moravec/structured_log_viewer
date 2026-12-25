@@ -1,3 +1,9 @@
+/**
+ * @brief The rows of a log as a Qt table model.
+ *
+ * LogModel is where loglib meets Qt. It owns the LogTable, runs the parse on a worker thread and announces new rows to
+ * the views. Each session has one. RowOrderProxyModel and LogFilterModel sit between it and the table view.
+ */
 #pragma once
 
 #include "models/anchor_manager.hpp"
@@ -41,15 +47,17 @@ enum LogModelItemDataRole
     UserRole = Qt::UserRole,
     SortRole,
     CopyLine,
-    /// Source-model row index, used as a stable sort tie-break.
+    /** @brief The row in the model, which decides between rows that sort as equal. */
     InsertionOrderRole,
-    /// `loglib::EnumValueId` as `qint32` for `DictRef` slots; invalid
-    /// otherwise. Kept for external readers; the filter proxy bypasses
-    /// it and queries `LogTable` directly.
+    /**
+     * @brief The enumeration value id of a cell as a qint32, or an invalid variant if it has none.
+     *
+     * The filters do not use it. They read the LogTable.
+     */
     EnumValueRole,
 };
 
-/// Outcome reported by `LogModel::streamingFinished`.
+/** @brief How a parse ended. Reported by LogModel::streamingFinished. */
 enum class StreamingResult : int
 {
     Success = 0,
@@ -57,21 +65,18 @@ enum class StreamingResult : int
     Failed = 2,
 };
 
-/// Shape change reported by `LogModel::enumColumnsChanged`, so receivers
-/// can scope their reaction:
-///   - `Promoted` -- a column flipped into `Type::Enumeration`. The
-///     proxy's `RowOrdering` has no ranks for it yet, so no
-///     invalidation is needed; filter rules built before the promotion
-///     want a rebuild onto the bitset fast path.
-///   - `Grew` -- an existing enum column's dictionary gained at least
-///     one id. `LogFilterModel::CurrentOrdering` self-heals via
-///     `RowOrdering::IsOutdated`, so the ordering stays valid; filter rules only need a rebuild
-///     if a previously-unresolved selected value just got interned.
-///   - `Demoted` -- an enum column lost its dictionary (registry
-///     erase). The cached `EnumDictionary*` is now dangling, so the
-///     ordering must be dropped and rules rebuilt onto the
-///     string-set fallback. Also reported when a `Type::Level` column
-///     becomes `Type::Enumeration`, which keeps the dictionary.
+/**
+ * @brief What happened to an enumeration column. Reported by LogModel::enumColumnsChanged.
+ *
+ * Promoted means that a column became an enumeration. Filters on it can now compare value ids and should be compiled
+ * again.
+ *
+ * Grew means that the dictionary has new values. A filter needs to be compiled again only if it selects a value that
+ * was not in the dictionary before.
+ *
+ * Demoted means that the column lost its dictionary, so cached orderings must be dropped and filters compiled again. A
+ * Level column that becomes an enumeration is reported this way too, although it keeps its dictionary.
+ */
 enum class EnumColumnsChangeReason : int
 {
     Promoted = 0,
@@ -84,25 +89,20 @@ class LogModel : public QAbstractTableModel, public RowBatchReceiver
     Q_OBJECT
 
 public:
-    /// @p theme drives per-`LogLevel` styling in `data()`; `nullptr`
-    /// disables it (colour / font roles return `{}`).
-    ///
-    /// @p anchors, when non-null, paints anchored rows with the
-    /// anchor brush regardless of level style. The model is a
-    /// non-owning observer of `anchorChanged` (row style refresh),
-    /// `anchorNoteChanged` (tooltip-only refresh), and
-    /// `anchorsReset` (all rows) to scope its `dataChanged` emits.
-    ///
-    /// @p highlights, when non-null, paints rule-matched rows on
-    /// top of the level brush; anchors still win. Non-owning.
+    /**
+     * @brief Creates an empty model.
+     *
+     * The model borrows the other three, and each may be null. The theme colors rows by level, the highlights color the
+     * rows that a rule matches, and the anchors color marked rows. An anchor wins over a highlight, and a highlight
+     * over the level. The model repaints when the anchors or the highlights change.
+     */
     explicit LogModel(
         QObject *parent = nullptr,
         ThemeControl *theme = nullptr,
         AnchorManager *anchors = nullptr,
         HighlightRuleSet *highlights = nullptr
     );
-    /// Test-only overload with a custom bounded-queue capacity for the
-    /// embedded `QtStreamingLogSink`.
+    /** @brief Creates a model whose sink holds only pendingCapacity batches. For tests. */
     LogModel(
         QObject *parent,
         std::size_t pendingCapacity,
@@ -112,88 +112,96 @@ public:
     );
     ~LogModel() override;
 
-    /// Sets the zone in which the model shows times and reads times that carry no offset. A model starts in UTC.
-    /// The owner of the model passes the application's zone. Call it before rows arrive.
+    /**
+     * @brief Sets the zone in which the model shows times and reads times that carry no offset.
+     *
+     * A model starts in UTC. The owner of the model passes the application's zone. Call it before rows arrive.
+     */
     void SetTimeZone(loglib::TimeZoneContext timeZone);
 
-    /// The zone the model shows times in.
+    /** @brief The zone the model shows times in. */
     [[nodiscard]] const loglib::TimeZoneContext &TimeZone() const noexcept;
 
-    /// `(canonical locator, lineId)` for @p row, or nullopt if @p row
-    /// is out of range or its `LogLine` has no source.
-    ///
-    /// `noexcept` because the canonical-locator cache is pre-warmed
-    /// on every source change; a stray cache miss returns an empty
-    /// locator rather than allocating in the paint stack.
+    /**
+     * @brief The key of a row for AnchorManager, or nullopt if the row does not exist or has no source.
+     *
+     * Painting calls it, so it does not throw. The locators are worked out when a source is added.
+     */
     [[nodiscard]] std::optional<AnchorManager::Key> AnchorKeyForRow(int row) const noexcept;
 
-    /// Linear scan for @p key over visible rows. Returns the first
-    /// matching source-row index, or -1 if no live row matches.
+    /** @brief The first row with this key, or -1 if it is not loaded. It looks at every row. */
     [[nodiscard]] int SourceRowForAnchorKey(const AnchorManager::Key &key) const noexcept;
 
-    /// The number of the anchored line as people count it, from one.
-    /// Works for a line that is not loaded, or not loaded yet, and
-    /// then takes it for a line of a file.
+    /**
+     * @brief The number of the anchored line as people count it, from one.
+     *
+     * It works for a line that is not loaded, or not loaded yet, and then takes it for a line of a file.
+     */
     [[nodiscard]] uint64_t LineNumberForAnchor(std::string_view locator, uint64_t lineId) const noexcept;
 
-    /// True if the rows of @p locator come from a stream, such as a
-    /// live tail. Its line ids count from where the stream started,
-    /// so they mean nothing once the stream is closed.
+    /**
+     * @brief Whether the rows of this locator come from a stream, such as a live tail.
+     *
+     * The line ids of a stream count from where it started, so they mean nothing once the stream is closed.
+     */
     [[nodiscard]] bool IsStreamLocator(std::string_view locator) const noexcept;
 
-    /// Anchor palette slot for @p row, or nullopt when the row has
-    /// no anchor / isn't valid / the manager isn't wired. Folds the
-    /// `AnchorKeyForRow` + `AnchorManager::ColorFor` chain into one
-    /// call for overlay callers. Fast-paths through `Empty()` so
-    /// anchor-free sessions pay ~nothing.
+    /**
+     * @brief The palette slot of the anchor on a row, or nullopt if the row has none. It costs almost nothing while
+     * there are no anchors.
+     */
     [[nodiscard]] std::optional<uint8_t> AnchorSlotForRow(int row) const noexcept;
 
-    /// Anchor note for @p row, or nullopt when the row has no
-    /// anchor. Returns an empty `QString` (present optional) when
-    /// the anchor exists with no note -- distinct from "no anchor"
-    /// so the record-detail dock can render "Anchored" vs. no
-    /// subline. Same anchor-free fast-path as `AnchorSlotForRow`.
-    /// `noexcept` because the tooltip path calls this from Qt's
-    /// paint stack; allocation failures return `nullopt` instead
-    /// of propagating.
+    /**
+     * @brief The note of the anchor on a row, or nullopt if the row has no anchor.
+     *
+     * An anchor without a note gives an empty string. Painting calls this for tooltips, so it does not throw. It gives
+     * nullopt if memory runs out.
+     */
     [[nodiscard]] std::optional<QString> AnchorNoteForRow(int row) const noexcept;
 
-    /// Full teardown followed by a model reset. Emits `lineCountChanged(0)`,
-    /// `errorCountChanged(0)`, and a compensating `streamingFinished` if
-    /// a session was still active.
+    /**
+     * @brief Stops the parse and empties the model.
+     *
+     * Emits lineCountChanged and errorCountChanged with zero, and streamingFinished if a parse was still running.
+     */
     void Reset();
 
-    /// Same teardown as `Reset()` but keeps visible rows for post-stop
-    /// sort/filter/copy.
+    /** @brief Stops the parse and keeps the rows, so they can still be sorted, filtered and copied. */
     void StopAndKeepRows();
 
-    /// Static-file streaming entry point. Runs @p parseCallable on a
-    /// `QtConcurrent::run` worker; the future is parked on the model so
-    /// teardown can join before the borrowed `FileLineSource*` is unmapped.
-    /// Exceptions escaping the callable surface as a synthetic terminal
-    /// `OnBatch` + `OnFinished(false)`.
+    /**
+     * @brief Starts to load a file into an empty model.
+     *
+     * It runs parseCallable on a worker thread. The model keeps the source and waits for the worker before it lets the
+     * source go. An exception from the callable is reported as a parse error, and the parse still ends.
+     *
+     * @return The token that stops the parse.
+     */
     loglib::StopToken BeginStreaming(
         std::unique_ptr<loglib::FileLineSource> source, std::function<void(loglib::StopToken)> parseCallable
     );
 
-    /// Append a follow-up file to an already-active static-file session.
-    /// Reuses the existing `KeyIndex` so columns line up across files.
-    /// Clears the retention cap, so no row of a file is evicted.
+    /**
+     * @brief Loads another file behind the rows that are there.
+     *
+     * It keeps the keys, so the columns of all files line up. Rows of files are never dropped, so the retention cap is
+     * cleared.
+     */
     loglib::StopToken AppendStreaming(
         std::unique_ptr<loglib::FileLineSource> source, std::function<void(loglib::StopToken)> parseCallable
     );
 
-    /// Live-tail entry point. Takes ownership of @p source, keeps
-    /// @p producer for the session, arms the sink, and spawns a parse
-    /// worker that reads @p producer in @p format, starting with
-    /// @p readAhead (bytes format detection already took from it). An
-    /// empty @p format detects the format from the first bytes with
-    /// @p detection and emits `streamFormatDetected` once it is known.
-    /// Teardown order: producer Stop → parser stop token → worker join
-    /// → sink drain. Both stop signals are required — the parser token
-    /// alone cannot unblock a worker parked on I/O. `options.stopToken`
-    /// is overwritten with the sink's token before the worker captures
-    /// it.
+    /**
+     * @brief Starts a live tail in an empty model.
+     *
+     * The worker reads from producer in the given format. The bytes in readAhead come first, because format detection
+     * has already taken them from the producer. If format is empty, the worker finds the format from the first bytes
+     * and streamFormatDetected reports it.
+     *
+     * To stop, the model stops the producer first and then the parser. The parser token alone would not wake a worker
+     * that waits for input. The model sets the stop token in options itself.
+     */
     loglib::StopToken BeginStreaming(
         std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
@@ -203,10 +211,11 @@ public:
         loglib::StreamDetection detection = {}
     );
 
-    /// Append a live-tail source without resetting existing rows or
-    /// keys. Wires producer callbacks like `BeginStreaming` but
-    /// leaves the retention cap unchanged. Applying a cap afterward
-    /// may evict rows from an unbounded historical prefix.
+    /**
+     * @brief Starts a live tail behind the rows that are there.
+     *
+     * Rows, keys and the retention cap stay as they are. A cap set later can drop rows that were there before the tail.
+     */
     loglib::StopToken AppendStreaming(
         std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
@@ -216,25 +225,33 @@ public:
         loglib::StreamDetection detection = {}
     );
 
-    /// Bytes the live producer dropped so far, kept after the stream
-    /// stops until `Reset()`. Zero for files and producers that never
-    /// drop.
+    /**
+     * @brief The bytes that the live source dropped so far.
+     *
+     * It stays readable after the stream stops, until Reset. It is zero for files and for sources that never drop
+     * anything.
+     */
     [[nodiscard]] std::size_t DroppedByteCount() const noexcept;
 
     /** @brief Sets the logger that records a parse worker that ends on an exception. The default writes nothing. */
     void SetLogger(jspdlog::json_logger logger);
 
-    /// Test-only: install @p source and arm the sink without spawning a
-    /// worker. Pair with `EndStreaming(...)` or `Reset()`.
+    /**
+     * @brief Prepares a parse without starting a worker, so a test can deliver the batches itself.
+     *
+     * End it with EndStreaming or Reset.
+     */
     loglib::StopToken BeginStreamingForSyncTest(std::unique_ptr<loglib::LineSource> source);
 
-    /// Append one streamed batch and emit Qt model signals. When a
-    /// `RetentionCap()` is set, FIFO-evict the visible prefix before
-    /// insertion; over-cap batches are head-trimmed so per-batch
-    /// eviction stays O(cap).
+    /**
+     * @brief Appends the rows of a batch and announces them.
+     *
+     * With a retention cap it first drops the oldest rows to make room. If the batch alone is larger than the cap, the
+     * start of the batch is dropped too.
+     */
     void AppendBatch(loglib::RowBatch batch) override;
 
-    /// Finalise the streaming parse and emit `streamingFinished`.
+    /** @brief Ends the parse and emits streamingFinished. */
     void EndStreaming(bool cancelled) override;
 
     [[nodiscard]] loglib::KeyIndex &StreamKeys() override;
@@ -250,38 +267,38 @@ public:
     const loglib::LogData &Data() const;
     const loglib::ColumnLayout &Layout() const;
 
-    /// GUI-side bridging sink owned by the model.
+    /** @brief The sink that the parse delivers to. The model owns it. */
     QtStreamingLogSink *Sink();
 
-    /// Per-line errors collected since the last `Reset`/`BeginStreaming`.
-    /// Also appends a synthetic message for any newly-dropped batches
-    /// reported by the sink (back-pressure shutdown).
+    /**
+     * @brief The parse errors since the last Reset or BeginStreaming.
+     *
+     * If batches were lost when a parse was stopped, the list also has an error that says so.
+     */
     const std::vector<loglib::ParseError> &StreamingErrors() const;
 
-    /// Whether a streaming session is currently armed.
+    /** @brief Whether a parse is running. */
     [[nodiscard]] bool IsStreamingActive() const noexcept;
 
-    /// Update the in-memory line cap.
-    ///   - Running: FIFO-trim visible rows to the new cap; raising the
-    ///     cap has no immediate effect.
-    ///   - Paused: trim the paused buffer so visible+buffered <= cap.
-    ///   - Idle: record for the next session.
-    /// `cap == 0` means unbounded; live-tail substitutes
-    /// `loglib::DEFAULT_RETENTION_LINES` if still 0.
+    /**
+     * @brief Limits how many rows a live tail keeps. Zero means no limit.
+     *
+     * A running stream drops its oldest rows at once if there are too many. A paused stream trims its buffer, so that
+     * the shown and the buffered rows together fit. Without a stream the value is kept for the next one. A live tail
+     * that starts with zero uses the limit from the preferences.
+     */
     void SetRetentionCap(size_t cap);
 
-    /// Current retention cap (`0` means unbounded). GUI thread only.
+    /** @brief The most rows that a live tail keeps, or zero for no limit. GUI thread. */
     [[nodiscard]] size_t RetentionCap() const noexcept;
 
-    /// True while source-row order matches wall-clock order across
-    /// every appended batch boundary. Reset on session start; flips
-    /// irreversibly to false on the first inversion seen by
-    /// `AppendBatch` (multi-file `Append`, rotation, clock skew).
-    /// Gates the `LogSession::FindFirstRowAtOrAfterTimestamp` binary-search
-    /// fast path; a false answer degrades that caller to an
-    /// O(N_visible) proxy walk (still correct, just slower).
-    /// Intra-batch inversions and rows without a timestamp are not
-    /// checked here -- only the batch boundary.
+    /**
+     * @brief Whether the batches so far arrived in the order of their timestamps.
+     *
+     * LogSession::FindFirstRowAtOrAfterTimestamp can then search by halves instead of looking at every row. It turns
+     * false at the first step back in time, for example when a second file starts earlier, and stays false until the
+     * next session. Rows without a timestamp are ignored.
+     */
     [[nodiscard]] bool TimestampsAreMonotonic() const noexcept;
 
 #ifdef LOGAPP_BUILD_TESTING
@@ -292,22 +309,25 @@ public:
     }
 #endif
 
-    /// UTF-8 bytes -> single-line, simplified `QString` (the
-    /// `Qt::DisplayRole` representation).
+    /** @brief Returns UTF-8 text the way a cell shows it, on one line and without repeated spaces. */
     static QString ConvertToSingleLineCompactQString(std::string_view bytes);
 
-    /// True iff @p bytes is already byte-equal to
-    /// `ConvertToSingleLineCompactQString(bytes).toUtf8()`: pure 7-bit
-    /// ASCII, no leading/trailing space, no double-space, no
-    /// `\n`/`\r`/`\t`/`\v`/`\f`/control byte. Early-exits on the
-    /// first violating byte so the common ASCII log line costs a
-    /// single linear scan.
+    /**
+     * @brief Whether a cell would show exactly these bytes.
+     *
+     * That is so for plain ASCII without control characters, repeated spaces, or spaces at the ends. Most log lines are
+     * like that, so callers can skip the conversion.
+     */
     [[nodiscard]] static bool IsSingleLineAsciiTrim(std::string_view bytes) noexcept;
 
-    /// Move column @p srcIndex to @p destIndex (absolute final
-    /// position, not Qt's "insert before"). Emits `columnsMoved`
-    /// column. Filters bind by `columnKeys`, so no explicit remap
-    /// is needed. Returns `true` on success.
+    /**
+     * @brief Moves a column to a new place.
+     *
+     * The index destIndex is where the column ends up, which differs from the way Qt counts. Filters name their column
+     * by keys, so they need no change.
+     *
+     * @return False if an index does not exist or the column is already there.
+     */
     bool MoveColumn(int srcIndex, int destIndex);
 
     /**
@@ -317,76 +337,67 @@ public:
      */
     void ReplaceLayout(loglib::ColumnLayout layout);
 
-    /// Most recent `ColumnTypeHealth` snapshot for @p section, or
-    /// `nullopt` if out of range or no snapshot exists yet. Drives
-    /// the header tooltip / warning icon and the status-bar summary.
+    /**
+     * @brief How well the values of a column fit its type, or nullopt if RefreshColumnHealth has not run yet.
+     *
+     * The header tooltip, its warning icon and the status bar use it.
+     */
     [[nodiscard]] std::optional<loglib::ColumnTypeHealth> ColumnHealth(int section) const;
 
-    /// Replace the per-column active-filter titles cache used by
-    /// the funnel decoration and tooltip in `headerData`. Each
-    /// entry holds the titles of one column's active filters
-    /// (caller pre-sorts them); empty entry = no filter.
-    /// `perColumnTitles` is resized to `columnCount()`. Idempotent:
-    /// emits `headerDataChanged` only for the changed range.
+    /**
+     * @brief Sets the titles of the active filters of each column, for the filter icon and the tooltip in the header.
+     *
+     * A column without filters has an empty list. Only the headers that changed are announced.
+     */
     void SetColumnFilterDetails(std::vector<QStringList> perColumnTitles);
 
-    /// True if @p section has any cached filter title. Out-of-range
-    /// returns `false`.
+    /** @brief Whether the column has an active filter. */
     [[nodiscard]] bool HasFilterForColumn(int section) const noexcept;
 
-    /// Drop the cached funnel icon and re-emit `headerDataChanged`
-    /// for filtered columns so the header re-renders against the
-    /// new palette. Called from `MainWindow::OnThemeChanged`.
+    /** @brief Draws the filter icons again. Call it after the theme changed. */
     void RefreshHeaderIcons();
 
-    /// Recompute every column's `ColumnTypeHealth` snapshot. Emits
-    /// `headerDataChanged` and `columnHealthChanged` when something
-    /// moved. Walks the whole table; meant for end-of-stream and
-    /// post-`Load`, not per-batch.
+    /**
+     * @brief Works out again how well the values of every column fit its type.
+     *
+     * It reads the whole table, so call it after loading and not for every batch. Emits columnHealthChanged if
+     * something changed.
+     */
     void RefreshColumnHealth();
 
-    /// Emit `headerDataChanged` + a column-wide `dataChanged` after
-    /// an out-of-band column edit (header / type / visibility).
-    /// No-op for an out-of-range index.
+    /** @brief Announces that the header, type or visibility of a column was changed in the table directly. */
     void NotifyColumnEdited(int columnIndex);
 
-    /// Apply a `(type, autoDetect)` edit at @p columnIndex as one
-    /// transaction: write the pair through the manager, reconcile
-    /// loaded rows (back-fill, drop dictionaries / time formats as
-    /// needed), emit `enumColumnsChanged` when the edit crosses the
-    /// enum/level boundary, and refresh `ColumnHealth`. Out-of-range
-    /// index is a silent no-op.
+    /**
+     * @brief Changes the type of a column and converts the loaded rows to it.
+     *
+     * Emits enumColumnsChanged if the column became an enumeration or stopped being one, and refreshes the column
+     * health.
+     */
     void ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, bool newAutoDetect);
 
-    /// Emit `dataChanged` for the theme-derived style roles
-    /// (Background, Foreground, Font) across the whole table.
-    /// `MainWindow::OnThemeChanged` calls this on Light <-> Dark
-    /// flips; `viewport()->update()` alone doesn't reliably
-    /// invalidate the view's per-item style cache.
+    /**
+     * @brief Announces that the colors and fonts of all cells changed.
+     *
+     * The window calls it after a theme change. Only repainting the view would leave colors that the view has cached.
+     */
     void RefreshAllRowStyles();
 
-    /// True iff @p roles is non-empty AND every entry is purely
-    /// decorative (Background / Foreground / Font / Decoration /
-    /// ToolTip). Value-only listeners (find cache, record-detail)
-    /// use this to skip theme-refresh and icon-mode emits.
-    ///
-    /// Empty `roles` is Qt's "I don't know what changed" sentinel;
-    /// this helper reports `false` so callers conservatively refresh.
-    ///
-    /// Emitter contract: any `dataChanged` listing only these roles
-    /// MUST NOT mutate value-bearing roles for the emitted range.
+    /**
+     * @brief Whether the roles of a dataChanged signal concern only the look of the cells.
+     *
+     * Listeners that care only about values, such as the find results, skip such a signal. An empty list means in Qt
+     * that anything may have changed, so it gives false. A change that names only these roles must not change values.
+     */
     [[nodiscard]] static bool IsStyleOnlyRoleChange(const QList<int> &roles) noexcept;
 
-    /// Cached first-`Type::Level` column index (`-1` when none).
-    /// Public so `MainWindow::ApplyLevelCellDelegate` and the
-    /// `data()`/`headerData()` icon-mode branches share one scan.
+    /** @brief The first Level column, or -1 if there is none. */
     [[nodiscard]] int FirstLevelColumnIndex() const noexcept;
 
-    /// Toggle the "Show level icons" user preference. When on (and
-    /// the theme supplies a `levelColumnOverride`), the level
-    /// column renders as an icon pill. Emits scoped `headerDataChanged`
-    /// + per-cell `dataChanged` on the level column so any header
-    /// override pops in/out without a full reset.
+    /**
+     * @brief Sets whether the level column shows icons instead of text. It has an effect only if the theme has such
+     * icons.
+     */
     void SetShowLevelIcons(bool show);
 
     /** @brief The user preference alone. IsLevelIconModeActive tells whether the theme supports it as well. */
@@ -395,77 +406,65 @@ public:
         return mShowLevelIcons;
     }
 
-    /// `mShowLevelIcons && mTheme && mTheme->HasLevelColumnOverride()`.
-    /// Single source of truth for "is the level column in icon-pill
-    /// mode?" -- consulted by `data()` and the delegate's self-gate.
+    /**
+     * @brief Whether the level column is shown as icons now, which takes both the preference and a theme with icons.
+     */
     [[nodiscard]] bool IsLevelIconModeActive() const noexcept;
 
 signals:
-    /// Cumulative error count, emitted when a batch carries errors.
+    /** @brief A batch brought parse errors. The count is that of all errors so far. */
     void errorCountChanged(qsizetype count);
 
-    /// Emitted after every `AppendBatch`.
+    /** @brief The number of rows changed. */
     void lineCountChanged(qsizetype count);
 
-    /// Emitted from `EndStreaming` (and as a compensating signal from
-    /// `Reset()` when the queued `OnFinished` was generation-stamped).
+    /** @brief The parse ended. Reset emits it too if it stops a parse. */
     void streamingFinished(StreamingResult result);
 
-    /// Rotation reported by the active producer; re-emitted on the GUI.
+    /** @brief The file of the live tail was rotated. */
     void rotationDetected();
 
-    /// The format detection chose for a stream started without one.
-    /// Re-emitted on the GUI thread so the session can save it.
+    /** @brief The format was found for a stream that started without one. The session saves it. */
     void streamFormatDetected(const loglib::FormatSpec &format);
 
-    /// Producer status transition; re-emitted on the GUI.
+    /** @brief The live source started or stopped waiting for its input. */
     void sourceStatusChanged(loglib::SourceStatus status);
 
-    /// Emitted when a `Type::Enumeration` column or its dictionary
-    /// changes shape (promotion, dict growth, end-of-stream finalise).
-    /// One signal per affected column so receivers can scope by
-    /// @p columnIndex (source-table coords). `columnIndex == -1` is
-    /// "unscoped" (registry-wide sweep) -- treat as "any enum filter
-    /// may need attention". See `EnumColumnsChangeReason`.
+    /**
+     * @brief An enumeration column or its dictionary changed.
+     *
+     * It is emitted for each column. An index of -1 means that any column may have changed.
+     */
     void enumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
 
-    /// Emitted from `RefreshColumnHealth` when at least one column's
-    /// snapshot changed. Drives the status-bar mismatch summary and
-    /// the Configuration Diagnostics dialog.
+    /** @brief The health of at least one column changed. The status bar and the diagnostics dialog follow it. */
     void columnHealthChanged();
 
 private:
-    /// Shared `BeginStreaming` setup: install @p source, reset the
-    /// model, and arm the sink. Reserves per-line offsets for
-    /// `FileLineSource` inputs.
+    /**
+     * @brief What every way to start in an empty model has in common. It empties the model, takes the source and arms
+     * the sink.
+     */
     void BeginStreamingShared(std::unique_ptr<loglib::LineSource> source);
 
-    /// Shared implementation of `Reset()` / `StopAndKeepRows()`.
+    /** @brief Stops the parse, and empties the table if resetTable is set. */
     void TeardownStreamingSessionInternal(bool resetTable);
 
-    /// Scan the freshly appended rows `[firstNewRow, endNewRow)`
-    /// and update `mTimestampsMonotonic` /
-    /// `mLastAppendedTimestampMicros`. No-op once the flag has
-    /// flipped false or when the configuration has no `Type::Time`
-    /// column. Missing-timestamp rows are skipped, not treated as
-    /// `-inf`. Piggybacks on the O(N_batch) work `AppendBatch`
-    /// already does.
+    /**
+     * @brief Checks whether the rows from firstNewRow to before endNewRow continue in the order of their timestamps.
+     */
     void UpdateTimestampMonotonicity(int firstNewRow, int endNewRow);
 
-    /// Canonical level for @p row via the first `Type::Level`
-    /// column. Returns nullopt when there's no level column or the
-    /// row has no resolvable level. Drives the Background /
-    /// Foreground / Font role branches in `data()`.
+    /** @brief The level of a row, or nullopt if there is no Level column or the value is not a known level. */
     [[nodiscard]] std::optional<loglib::LogLevel> LevelForRow(int row) const noexcept;
 
-    /// Like `LevelForRow` but returns `LogLevel::Unknown` for
-    /// unmapped values so the icon-mode paint paths can render the
-    /// generic "unknown" glyph. `nullopt` still means "no value at
-    /// all", which keeps blank cells blank.
+    /**
+     * @brief Like LevelForRow, but a value that is not a known level gives Unknown, so that it gets an icon. A missing
+     * value still gives nullopt.
+     */
     [[nodiscard]] std::optional<loglib::LogLevel> DisplayLevelForRow(int row) const noexcept;
 
-    /// Linear scan for the first `Type::Level` column. Returns
-    /// `LEVEL_COLUMN_NONE` when none match.
+    /** @brief Looks for the first Level column. Gives LEVEL_COLUMN_NONE if there is none. */
     [[nodiscard]] int ComputeFirstLevelColumnIndex() const noexcept;
 
     static constexpr int LEVEL_COLUMN_UNCACHED = -2;
@@ -474,22 +473,26 @@ private:
     loglib::LogTable mLogTable;
     QtStreamingLogSink *mSink = nullptr;
 
-    /// Future for the active parse worker.
+    /** @brief Watches the parse worker. */
     QFutureWatcher<void> *mStreamingWatcher = nullptr;
 
-    /// Producer of the live session. The worker reads through it while
-    /// the GUI thread may stop it, so both hold a reference. Kept after
-    /// a stop so its counters stay readable; dropped by `Reset()`.
+    /**
+     * @brief The producer of the live tail.
+     *
+     * The worker reads from it while the GUI thread may stop it, so both hold a reference. It is kept after a stop so
+     * that its counters stay readable, until Reset.
+     */
     std::shared_ptr<loglib::BytesProducer> mProducer;
 
     /** @brief The program's diagnostics logger for this model's session. */
     jspdlog::json_logger mLog;
 
-    /// Wires the callbacks of `mProducer` to the model's signals and runs
-    /// the parse of @p source on a worker: `ParseStream` with @p format,
-    /// or `DetectAndParseStream` with @p detection when @p format is
-    /// empty, which then emits `streamFormatDetected`. The sink must be
-    /// armed and `options.stopToken` set before the call.
+    /**
+     * @brief Starts the worker of a live tail and passes on what the producer reports.
+     *
+     * Arm the sink and set the stop token in options before the call. If format is empty, the worker detects it with
+     * detection.
+     */
     void StartLiveWorker(
         loglib::StreamLineSource &source,
         loglib::ParserOptions options,
@@ -498,127 +501,103 @@ private:
         loglib::StreamDetection detection
     );
 
-    /// Producer of the active session, or nullptr.
+    /** @brief The producer of the live tail, or null. */
     [[nodiscard]] loglib::BytesProducer *ActiveProducer() noexcept;
 
     qsizetype mErrorCount = 0;
 
-    /// Race-free "still streaming" flag; the watcher's `isRunning()`
-    /// flips off before the queued `OnFinished` reaches the GUI.
+    /**
+     * @brief Whether a parse is running, as the GUI thread sees it.
+     *
+     * The watcher reports the end of the worker before the last batches have reached the GUI thread, so it cannot
+     * answer this.
+     */
     bool mStreamingActive = false;
 
     mutable std::vector<loglib::ParseError> mStreamingErrors;
 
-    /// High-water mark of sink-dropped batches we've already surfaced.
+    /** @brief How many of the batches lost at a stop are already in the error list. */
     mutable std::size_t mLastReportedShutdownDropCount = 0;
 
-    /// Retention cap; `0` means unbounded.
+    /** @brief The most rows to keep, or zero for no limit. */
     size_t mRetentionCap = 0;
 
-    /// Backing store for `TimestampsAreMonotonic()`. True at
-    /// session start, only ever flips false (no cheap heal path).
+    /** @brief The answer of TimestampsAreMonotonic. It only goes from true to false. */
     bool mTimestampsMonotonic = true;
 
-    /// Last valid timestamp (epoch micros) seen in an appended
-    /// batch, or nullopt before the first valid timestamp lands.
-    /// Compared against the FIRST valid timestamp of each new
-    /// batch to detect boundary inversions. Prefix eviction leaves
-    /// this untouched -- the "next batch's first ts >= previous
-    /// batch's last ts" invariant survives dropping older rows.
+    /**
+     * @brief The last timestamp appended so far, in microseconds since 1970.
+     *
+     * The first timestamp of the next batch is compared with it. Dropping old rows does not change it.
+     */
     std::optional<int64_t> mLastAppendedTimestampMicros;
 
-    /// Moves @p errors onto the streaming error list.
+    /** @brief Moves the errors to the end of the error list. */
     void AppendStreamingErrors(std::vector<loglib::ParseError> &errors);
 
-    /// Announces each library event in order: `dataChanged` for rewritten
-    /// rows, `enumColumnsChanged` for an enumeration column.
+    /** @brief Announces what an append or a type change did to the columns, in order. */
     void EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events);
 
-    /// Applies the library's column moves in order through `MoveColumn`.
+    /** @brief Moves columns the way the library asks for. */
     void ApplyColumnMoves(const std::vector<loglib::ColumnMove> &moves);
 
-    /// Per-column health cache, parallel to `Layout().Columns()`.
-    /// Written only by `RefreshColumnHealth`; empty until first refresh.
+    /** @brief The health of each column. Empty until RefreshColumnHealth runs. */
     std::vector<loglib::ColumnTypeHealth> mColumnHealth;
 
-    /// Per-column active-filter titles, parallel to
-    /// `Layout().Columns()`. Written only by
-    /// `SetColumnFilterDetails`; empty entry = no filter.
+    /** @brief The titles of the active filters of each column. */
     std::vector<QStringList> mColumnFilterDetails;
 
-    /// Themed funnel glyph for the "column has a filter" header
-    /// decoration, rendered lazily on first decoration query and
-    /// cleared by `RefreshHeaderIcons` on palette changes.
-    /// `mutable` so `headerData` (const) can populate the cache.
-    /// `mFunnelIconAttempted` guards against re-rendering on every
-    /// repaint if the resource ever fails to load.
+    /** @brief The filter icon, drawn when it is first needed. */
     mutable QIcon mFunnelIconCache;
 
-    /// Latched after the first `mFunnelIconCache` load attempt;
-    /// reset by `RefreshHeaderIcons` to force a re-render.
+    /** @brief Whether drawing the filter icon was tried, so a missing resource is not looked up for every paint. */
     mutable bool mFunnelIconAttempted = false;
 
-    /// Cached first-`Type::Level` column index. Sentinel
-    /// `LEVEL_COLUMN_UNCACHED` before first scan, `LEVEL_COLUMN_NONE`
-    /// when no level column exists. Invalidated by every structural
-    /// mutator.
+    /**
+     * @brief The first Level column, or LEVEL_COLUMN_UNCACHED if it has to be looked up. Every change of the columns
+     * sets it back.
+     */
     mutable int mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
 
-    /// "Show level icons" pref (persisted by `MainWindow` as
-    /// `ui/showLevelIcons`). Defaults true so fresh installs see
-    /// the icon-mode visual on themes that ship the override.
+    /** @brief The preference to show level icons. */
     bool mShowLevelIcons = true;
 
-    /// Non-owning theme controller pointer. May be null when the
-    /// model is constructed via the legacy default ctor (test
-    /// fixtures that don't exercise theming); `data()` gates its
-    /// theme-derived branches on a null check.
+    /** @brief The colors and icons, or null for a model without them. */
     ThemeControl *mTheme = nullptr;
 
-    /// Non-owning anchor manager; null for legacy test fixtures.
-    /// The `data()` anchor branch and signal wiring null-check first.
+    /** @brief The marked rows, or null for a model without them. */
     AnchorManager *mAnchors = nullptr;
 
-    /// Non-owning highlight rule set; null for legacy fixtures.
-    /// The `data()` render cascade slots highlights between anchors
-    /// and level brushes. Constructor wires `matchesChanged` so
-    /// the model repaints when the cache mutates.
+    /** @brief The highlight rules, or null for a model without them. */
     HighlightRuleSet *mHighlights = nullptr;
 
-    /// Emit `dataChanged` (Background + Foreground + Font) across
-    /// the whole visible table on `matchesChanged`.
+    /** @brief Announces new colors and fonts for all rows, after the highlights changed. */
     void RefreshAllHighlightRows();
 
-    /// Emit `dataChanged` (Background + Foreground + ToolTip) on
-    /// every row matching @p key. Usually one row; multi-file
-    /// sessions may have id collisions across sources. Wired to
-    /// `AnchorManager::anchorChanged` (add / recolour / remove).
+    /** @brief Announces new colors and a new tooltip for the rows with this key. */
     void RefreshRowsForAnchor(const AnchorManager::Key &key);
 
-    /// Emit `dataChanged` (ToolTipRole only) on rows matching
-    /// @p key. Wired to `AnchorManager::anchorNoteChanged` --
-    /// colour / background stayed the same, so a note edit skips
-    /// the style-role emit.
+    /** @brief Announces a new tooltip for the rows with this key, after a note changed. */
     void RefreshTooltipRowsForAnchor(const AnchorManager::Key &key);
 
-    /// Shared body: emit @p roles on every visible row matching @p key.
+    /** @brief Announces the given roles for the rows with this key. */
     void EmitRolesForAnchorKey(const AnchorManager::Key &key, const QList<int> &roles);
 
-    /// Collect the anchor keys pinned to rows `[0, dropCount)`
-    /// while those rows still exist. Callers apply the returned
-    /// keys to `AnchorManager::RemoveAnchors` *after* the rows are
-    /// evicted -- emitting `anchorsReset` before `endRemoveRows`
-    /// would drive listeners (record-detail dock, overview rail)
-    /// to read data from about-to-disappear rows.
+    /**
+     * @brief The anchors on the first dropCount rows.
+     *
+     * Collect them before the rows are removed, but remove the anchors afterwards. Their signal makes listeners read
+     * the model, which must not still have the rows then.
+     */
     [[nodiscard]] std::vector<AnchorManager::Key> CollectAnchorKeysInPrefix(int dropCount) const;
 
-    /// Emit `dataChanged` (Background + Foreground) across the whole
-    /// visible table. Used on `anchorsReset`.
+    /** @brief Announces new colors for all rows, after many anchors changed. */
     void RefreshAllAnchorRows();
 
-    /// Cache the canonical locator for every live `LineSource`.
-    /// Called after each source mutation so `AnchorKeyForRow` stays
-    /// noexcept on the paint path. Idempotent; O(unique sources).
+    /**
+     * @brief Works out the locator of every source that is new. Call it after a source was added, so that painting does
+     * not have to.
+     */
     void PrewarmCanonicalLocatorCache();
 
     /**
@@ -628,9 +607,10 @@ private:
      */
     [[nodiscard]] std::optional<AnchorManager::KeyView> AnchorKeyViewForRow(int row) const noexcept;
 
-    /// Per-`LineSource` cache of canonical locators. Keyed by raw
-    /// pointer (stable for the source store's lifetime). Cleared on
-    /// session swap to avoid dangling keys.
+    /**
+     * @brief The locator of each source. It is emptied when the table is, because a new source could get the address of
+     * an old one.
+     */
     mutable std::unordered_map<const loglib::LineSource *, std::string> mCanonicalLocatorCache;
 };
 

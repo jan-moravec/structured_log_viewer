@@ -1,8 +1,8 @@
-"""Check loglib comments against the rules in AGENTS.md.
+"""Check comments against the rules in AGENTS.md.
 
-In lib/include, lib/src and the test folders (TEST_ROOTS) the check fails on:
+In lib/include, lib/src, the test folders (TEST_ROOTS) and the app folders (APP_ROOTS) the check fails on:
 
-- a header under lib/include or TEST_ROOTS that does not start with a /** */ file comment
+- a header under lib/include, TEST_ROOTS or APP_ROOTS that does not start with a /** */ file comment
   with an @brief, placed above #pragma once. Source files need no file comment;
 - a backtick in a comment;
 - a triple-slash comment;
@@ -35,6 +35,9 @@ TEST_ROOTS = [
     ROOT / "test" / "lib" / "unit",
     ROOT / "test" / "fuzz",
 ]
+# Folders of the app whose comments follow the rules.
+APP_FOLDERS = ["models", "support"]
+APP_ROOTS = [ROOT / "app" / kind / folder for folder in APP_FOLDERS for kind in ("include", "src")]
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 DOC_RE = re.compile(r"/\*\*(?!/).*?\*/", re.S)
 
@@ -54,7 +57,7 @@ def check_doc_comment(body: str, is_header: bool) -> list[str]:
 def check(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     problems = []
-    if path.suffix == ".hpp" and any(path.is_relative_to(root) for root in [HEADER_ROOT, *TEST_ROOTS]):
+    if path.suffix == ".hpp" and any(path.is_relative_to(root) for root in [HEADER_ROOT, *TEST_ROOTS, *APP_ROOTS]):
         head = text.lstrip()
         pragma = head.find("#pragma once")
         if not head.startswith("/**") or "@brief" not in head[: max(pragma, 0)]:
@@ -86,7 +89,7 @@ def main() -> int:
     files = args.files or [
         *sorted(HEADER_ROOT.rglob("*.hpp")),
         *sorted(p for p in SOURCE_ROOT.rglob("*") if p.suffix in (".cpp", ".hpp")),
-        *sorted(p for root in TEST_ROOTS for p in root.rglob("*") if p.suffix in (".cpp", ".hpp")),
+        *sorted(p for root in [*TEST_ROOTS, *APP_ROOTS] for p in root.rglob("*") if p.suffix in (".cpp", ".hpp")),
     ]
     total = 0
     for path in files:

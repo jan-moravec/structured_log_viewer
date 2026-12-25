@@ -19,8 +19,10 @@
 namespace
 {
 
-/// Coalesce cadence for `bucketsChanged`. Matches the table's
-/// live-tail batch cadence so a row burst yields one repaint.
+/**
+ * The wait before bucketsChanged in milliseconds. A live tail delivers its batches at about this pace, so each one
+ * causes at most one repaint.
+ */
 constexpr int EMIT_COALESCE_MS = 50;
 
 } // namespace
@@ -31,9 +33,7 @@ HistogramModel::HistogramModel(LogModel *logModel, AnchorManager *anchors, QObje
     mEmitTimer = new QTimer(this);
     mEmitTimer->setSingleShot(true);
     mEmitTimer->setInterval(EMIT_COALESCE_MS);
-    // Deliberately NOT stored in `mSourceConnections`: the emit
-    // timer lives with this model, not with the current source
-    // pair, so a `BindSources` swap must not tear it down.
+    // The timer belongs to this model and not to its source, so keep the connection out of mSourceConnections.
     connect(mEmitTimer, &QTimer::timeout, this, &HistogramModel::bucketsChanged);
 
     InstallSourceSubscriptions();
@@ -51,17 +51,14 @@ void HistogramModel::InstallSourceSubscriptions()
         mSourceConnections +=
             connect(mLogModel, &QAbstractItemModel::rowsRemoved, this, &HistogramModel::OnRowsRemoved);
         mSourceConnections += connect(mLogModel, &QAbstractItemModel::modelReset, this, &HistogramModel::OnModelReset);
-        // Column reorderings after `AppendBatch` (time bubbled to slot 0,
-        // level to canonical slot) don't emit `rowsInserted`, so hook
-        // `columnsMoved` explicitly. Lambda strips the unused args.
+        // A batch can move the time or the level column to its usual place, and rowsInserted does not tell.
         mSourceConnections += connect(
             mLogModel,
             &QAbstractItemModel::columnsMoved,
             this,
             [this](const QModelIndex &, int, int, const QModelIndex &, int) { OnColumnsMoved(); }
         );
-        // Enum promotion / grow / demote can shift or introduce the
-        // level column. Let `OnEnumColumnsChanged` do the diff itself.
+        // A column can become the level column or stop being it. OnEnumColumnsChanged compares.
         mSourceConnections +=
             connect(mLogModel, &LogModel::enumColumnsChanged, this, [this](EnumColumnsChangeReason, int) {
                 OnEnumColumnsChanged();
@@ -96,10 +93,8 @@ void HistogramModel::BindSources(LogModel *logModel, AnchorManager *anchors, boo
     // Callers reapply any saved explicit pin after this swap.
     mBucketSizePinned = false;
 
-    // Column-index recompute + availability signal always fires.
-    // `HasTimeColumn()` and enum-availability consumers must
-    // observe the freshly-bound source's shape even when the
-    // dock defers its paint.
+    // Always update the columns and announce the time column. The dock needs to know them even if it does not show the
+    // buckets yet.
     const int newTimeColumn = ComputeTimeColumnIndex();
     const bool availabilityChanged = (newTimeColumn >= 0) != (mTimeColumnIndex >= 0);
     mTimeColumnIndex = newTimeColumn;
@@ -202,9 +197,7 @@ void HistogramModel::Rebuild()
     {
         AppendRange(0, rowCount - 1);
     }
-    // `AppendRange` seeded anchors for the fresh rows, but the pre-Reset
-    // bucket->slot mapping is gone; re-walk the manager to resettle
-    // anchors against the new geometry.
+    // AppendRange only added the anchors of the new rows. The buckets are new, so assign all anchors again.
     RebuildAnchorBuckets();
     ScheduleEmit();
 }
@@ -264,9 +257,7 @@ int HistogramModel::FirstRowInBucket(std::size_t bucketIndex) const
     // clicks are O(1). The cache is invalidated on every mutation.
     if (!mFirstRowPerBucketCache.has_value())
     {
-        // Linear write (return-by-value + assign) rather than a
-        // side-effecting inner call; keeps
-        // `bugprone-unchecked-optional-access` happy on the read below.
+        // Assign the result here instead of in the function, so that clang-tidy can see that the optional has a value.
         mFirstRowPerBucketCache = BuildFirstRowCache();
     }
     const auto &cache = *mFirstRowPerBucketCache;
@@ -283,10 +274,8 @@ std::optional<HistogramModel::TimeRange> HistogramModel::ObservedRange() const
     {
         return std::nullopt;
     }
-    // Fast path: the index tracks precise min/max in O(1) per AddRow,
-    // so we don't need a second full-model walk and don't have to
-    // snap to bucket boundaries (which would inflate the range by up
-    // to one bucket width and mislead `AutoBucketSize`).
+    // The index knows the exact first and last timestamp. The ends of the buckets would make the range too long and
+    // mislead the choice of a bucket size.
     const auto minTs = mIndex.MinTimestamp();
     const auto maxTs = mIndex.MaxTimestamp();
     if (minTs.has_value() && maxTs.has_value())
@@ -330,11 +319,8 @@ void HistogramModel::OnRowsInserted(const QModelIndex &parent, int first, int la
 {
     (void)parent; // Table model: parent is always root.
 
-    // Parsers can promote a column to `Type::Time` (or `Type::Level`)
-    // mid-stream and retroactively rewrite earlier rows' slots. When
-    // that happens we must rebuild from row 0 rather than just append.
-    // We check both columns here (not only in `OnEnumColumnsChanged`)
-    // to avoid a wasted append+rebuild when both flip in one batch.
+    // A parser can find the type of a column late and then converts the rows before it. Count all rows again in that
+    // case. Check both columns here, so that a batch that changes both causes one pass.
     const int freshTimeColumn = ComputeTimeColumnIndex();
     const int freshLevelColumn = ComputeLevelColumnIndex();
     if (freshTimeColumn != mTimeColumnIndex || freshLevelColumn != mLevelColumnIndex)
@@ -388,10 +374,8 @@ void HistogramModel::OnModelReset()
 
 void HistogramModel::OnEnumColumnsChanged()
 {
-    // Cheap guard: bail if neither tracked column moved. Unrelated
-    // enum growth (or a Grew on the existing level column, since
-    // levels are resolved fresh in `LevelForRow`) mustn't trigger a
-    // full rebuild on every batch of a wide log.
+    // Do nothing if neither column moved. A dictionary grows in many batches of a wide log, and counting everything
+    // again each time would be slow. The level of a row is not cached, so new spellings need no pass either.
     const int freshTimeColumn = ComputeTimeColumnIndex();
     const int freshLevelColumn = ComputeLevelColumnIndex();
     if (freshTimeColumn == mTimeColumnIndex && freshLevelColumn == mLevelColumnIndex)
@@ -405,7 +389,7 @@ void HistogramModel::OnEnumColumnsChanged()
     {
         emit timeColumnAvailabilityChanged(mTimeColumnIndex >= 0);
     }
-    // Pre-promotion rows landed in `Unknown`; rebuild re-attributes them.
+    // Rows from before were counted as Unknown.
     Rebuild();
 }
 
@@ -461,8 +445,7 @@ void HistogramModel::AppendRange(int first, int last)
                 const auto bucketOpt = mIndex.BucketOf(*ts);
                 if (bucketOpt.has_value())
                 {
-                    // `AddRow` may have grown the bucket vector; resync
-                    // before indexing so we don't overrun.
+                    // The new row may have added buckets.
                     SyncAnchorBucketVectorSize();
                     auto &mask = mAnchorSlotPerBucket[*bucketOpt];
                     if (!mask.test(*slot))
@@ -475,11 +458,9 @@ void HistogramModel::AppendRange(int first, int last)
             }
         }
     }
-    // Resync even if the batch had no anchored rows so a later
-    // `OnAnchorChanged` doesn't index a bucket with no mask slot.
+    // Do this without anchors in the batch too, so that OnAnchorChanged finds a place for every bucket.
     SyncAnchorBucketVectorSize();
-    // Bucket geometry shifts under `AddRow`; drop the cache rather
-    // than trying to shift it incrementally.
+    // The new rows may have moved the buckets.
     InvalidateFirstRowCache();
     if (anchorMaskChanged)
     {
@@ -548,10 +529,8 @@ loglib::LogLevel HistogramModel::LevelForRow(int row) const
     {
         return loglib::LogLevel::Unknown;
     }
-    // Prefer our cached index over `LogModel::FirstLevelColumnIndex()`:
-    // hitting LogModel per row would race its own cache-repair dance
-    // inside `AppendBatch`. Non-canonical values fall through to
-    // `Unknown` (slot 0), matching `DisplayLevelForRow`.
+    // Use the column known here. The model repairs its own cached column while it appends, and this runs in the middle
+    // of that. An unknown level counts as Unknown.
     const auto level =
         mLogModel->Table().LevelAt(static_cast<std::size_t>(row), static_cast<std::size_t>(mLevelColumnIndex));
     return level.value_or(loglib::LogLevel::Unknown);
@@ -628,8 +607,7 @@ void HistogramModel::SyncAnchorBucketVectorSize()
 
 void HistogramModel::RebuildAnchorBuckets()
 {
-    // Zero, reseed from the anchor manager, then emit
-    // `anchorBucketsChanged` iff the pre/post state actually differs.
+    // Assign all anchors again, and emit anchorBucketsChanged only if the result differs.
     if (mAnchors == nullptr)
     {
         if (mAnchorBucketBitsSet > 0 || !mAnchorSlotPerBucket.empty())
@@ -719,7 +697,7 @@ void HistogramModel::OnAnchorChanged(const AnchorManager::Key &key)
     {
         return;
     }
-    // Diffing per-slot is fragile (a recolour drops the old slot from
+    // Diffing per-slot is fragile (a recolor drops the old slot from
     // AnchorManager before this fires). Instead, rebuild the affected
     // bucket from scratch by walking every anchor whose row lands in
     // it -- cheap given typical anchor counts.

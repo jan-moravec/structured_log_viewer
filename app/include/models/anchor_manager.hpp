@@ -1,3 +1,9 @@
+/**
+ * @brief The rows that the user has marked, with their color and note.
+ *
+ * Each session has one AnchorManager. LogModel paints the marked rows, and the anchors dock, the record details, the
+ * histogram and the overview rail show them too. None of them owns the manager. They follow its signals.
+ */
 #pragma once
 
 #include <loglib/config/anchor_entry.hpp>
@@ -16,21 +22,11 @@
 #include <unordered_map>
 #include <vector>
 
-/// Owns the user's set of anchored rows: `(file, lineId) -> (colour, note)`.
-/// One instance per `MainWindow`; `LogModel`, `LogTableView`, and
-/// `AnchorsDock` hold a non-owning pointer and react to
-/// `anchorChanged` (add / recolour / remove), `anchorNoteChanged`
-/// (note text edits), and `anchorsReset` (bulk mutation).
-///
-/// Key layout:
-/// - `locator`: canonical file path (matches `SourceLocator::key`);
-///   empty for in-memory streams.
-/// - `lineId`: monotonic parser id, unique within a `LineSource`.
-///
-/// `colorIndex` indexes `Theme::anchorPalette` (range
-/// `[0, loglib::ANCHOR_PALETTE_SIZE)`); `note` is a free-form
-/// one-liner (empty by default). Recolouring preserves the note, so
-/// `Ctrl+1..8` is non-destructive.
+/**
+ * @brief Maps a line of a file to a color and a note.
+ *
+ * The color is a slot of the anchor palette in the theme. Giving a marked row another color keeps its note.
+ */
 class AnchorManager : public QObject
 {
     Q_OBJECT
@@ -48,8 +44,12 @@ public:
         uint64_t lineId = 0;
     };
 
-    /// Composite key. `locator` is owned by value because the
-    /// originating `LineSource` may be torn down first (FIFO eviction).
+    /**
+     * @brief Identifies a line.
+     *
+     * The locator is the path key of the file, or empty for a stream that has none. The line id is unique within one
+     * source. The key owns the locator, because the source can go away before the anchor does.
+     */
     struct Key
     {
         std::string locator;
@@ -64,9 +64,7 @@ public:
         friend bool operator==(const Key &, const Key &) = default;
     };
 
-    /// Value carried alongside a `Key`. A struct (not a
-    /// `pair<uint8_t, std::string>`) so future per-anchor fields can
-    /// be added without churning every call site.
+    /** @brief What an anchor carries. */
     struct Value
     {
         uint8_t colorIndex = 0;
@@ -83,77 +81,80 @@ public:
     AnchorManager(AnchorManager &&) = delete;
     AnchorManager &operator=(AnchorManager &&) = delete;
 
-    /// Add or update an anchor's colour. Out-of-range @p colorIndex
-    /// is clamped. Any existing note on @p key is preserved (so
-    /// `Ctrl+1..8` doesn't clobber user text). Emits `anchorChanged`
-    /// on any state change (fresh insert or colour flip); a no-op
-    /// call (identical colour) returns false and suppresses the emit.
-    /// Returns true iff state changed.
+    /**
+     * @brief Adds an anchor, or changes the color of an existing one and keeps its note.
+     *
+     * A color outside the palette becomes the nearest slot. Emits anchorChanged.
+     *
+     * @return False if the row already had that color.
+     */
     bool SetAnchor(const Key &key, uint8_t colorIndex);
 
-    /// Bulk `SetAnchor`. Emits `anchorChanged(key)` for exactly one
-    /// mutation, `anchorsReset()` for two or more. Empty @p keys is
-    /// a no-op. Same clamping and note-preservation as `SetAnchor`.
-    /// Returns true iff anything changed.
+    /**
+     * @brief Does the same as SetAnchor for many rows.
+     *
+     * Emits anchorChanged if one row changed, and anchorsReset if more did.
+     *
+     * @return Whether anything changed.
+     */
     bool SetAnchors(std::span<const Key> keys, uint8_t colorIndex);
 
-    /// Update the one-line note on @p key. No-op (returns false)
-    /// when @p key isn't anchored -- notes only exist alongside a
-    /// colour. @p note is passed through `SanitiseNote` before
-    /// storage so the one-line invariant holds even for direct
-    /// callers. Emits `anchorNoteChanged` (not `anchorChanged`) so
-    /// colour-only listeners (histogram tick strip, overview rail)
-    /// can skip the notification. Returns true iff state changed.
+    /**
+     * @brief Changes the note of an existing anchor.
+     *
+     * The note goes through SanitiseNote. Emits anchorNoteChanged, so listeners that show only colors have nothing to
+     * do.
+     *
+     * @return False if the row has no anchor or already had that note.
+     */
     bool SetAnchorNote(const Key &key, std::string note);
 
-    /// Byte cap (UTF-8) for a single note. Generous for a one-line
-    /// annotation, but bounds the worst-case cost of rendering the
-    /// note into every tooltip / clipboard payload / dock label so
-    /// a megabyte paste can't trickle through the UI. Truncation in
-    /// `SanitiseNote` walks back to a UTF-8 sequence boundary; the
-    /// silent trim is fine because notes are decorative, not data.
+    /**
+     * @brief The most bytes of UTF-8 that a note may have.
+     *
+     * Notes appear in tooltips, in the clipboard and in the dock, so a very large paste must not end up in one.
+     */
     static constexpr std::size_t MAX_NOTE_BYTES = 1024;
 
-    /// Collapse control characters (CR/LF/tab/...) to spaces, trim
-    /// edges, and truncate to `MAX_NOTE_BYTES` at a UTF-8 boundary
-    /// so a pasted multi-line block still lands as one tidy line.
-    /// Exposed as a static so UI widgets can mirror the stored form
-    /// into their editor; the manager applies it on every write, so
-    /// callers that don't care about live display can pass raw text.
+    /**
+     * @brief Turns text into a note of one line.
+     *
+     * Control characters become spaces, the ends are trimmed, and text beyond MAX_NOTE_BYTES is cut between two
+     * characters. Every write does this already. Call it yourself only to show the stored form in an editor.
+     */
     [[nodiscard]] static std::string SanitiseNote(std::string note);
 
-    /// Remove an anchor (colour + note). Emits `anchorChanged` iff
-    /// something was removed.
+    /**
+     * @brief Removes an anchor with its note. Emits anchorChanged.
+     *
+     * @return False if the row had no anchor.
+     */
     bool RemoveAnchor(const Key &key);
 
-    /// Bulk `RemoveAnchor`. Signal routing mirrors `SetAnchors`.
-    /// Missing keys are skipped. Returns true iff anything was removed.
+    /**
+     * @brief Does the same as RemoveAnchor for many rows.
+     *
+     * Keys without an anchor are skipped. Emits anchorChanged if one row changed, and anchorsReset if more did.
+     *
+     * @return Whether anything was removed.
+     */
     bool RemoveAnchors(std::span<const Key> keys);
 
-    /// Drop every anchor. Emits `anchorsReset` iff the map was non-empty.
+    /** @brief Removes every anchor. Emits anchorsReset if there were any. */
     bool ClearAll();
 
-    /// Replace the entire state from @p entries.
-    ///
-    /// Out-of-range `colorIndex` values (newer schema or hand-edited
-    /// JSON) are clamped to the highest known palette slot rather
-    /// than dropped: the bookmark + note are worth keeping, and the
-    /// user can reassign the colour trivially. Duplicate keys:
-    /// last wins. Each `note` runs through `SanitiseNote` so a
-    /// hand-edited JSON can't smuggle multi-line notes past the
-    /// one-line invariant.
-    ///
-    /// `anchorsReset` is emitted only when the rebuilt map differs
-    /// from the previous state (silent no-op on identical reload).
-    ///
-    /// @returns the number of colour-clamped entries, surfaced to
-    /// the user by `MainWindow::TryLoadAsConfiguration` via the
-    /// status bar so a downgrade is visible.
+    /**
+     * @brief Replaces all anchors with saved ones.
+     *
+     * A color outside the palette, from a newer version or a file edited by hand, becomes the nearest slot, because the
+     * mark and its note are worth keeping. Of two entries for the same row the last one counts. Emits anchorsReset if
+     * anything changed.
+     *
+     * @return The number of colors that had to be changed. The window reports it in the status bar.
+     */
     [[nodiscard]] std::size_t Replace(const std::vector<loglib::AnchorEntry> &entries);
 
-    /**
-     * @brief The palette slot of the anchor on a row, or nullopt if the row has none.
-     */
+    /** @brief The palette slot of the anchor on a row, or nullopt if the row has none. */
     [[nodiscard]] std::optional<uint8_t> ColorFor(const KeyView &key) const noexcept;
 
     /**
@@ -162,39 +163,31 @@ public:
      */
     [[nodiscard]] std::optional<std::string> NoteFor(const KeyView &key) const;
 
-    /// Snapshot for `LogConfiguration::anchors`, sorted by
-    /// `(locator, lineId)` so saved JSON is byte-stable. Each entry
-    /// carries its paired note.
-    ///
-    /// Runtime-only anchors (empty locator) are dropped: their
-    /// `lineId` is not stable across sessions and would collide
-    /// with unrelated ids on reload. Use
-    /// `EntriesIncludingRuntimeOnly` for diagnostics.
+    /**
+     * @brief The anchors to save, sorted by locator and line id so that the saved file is always the same.
+     *
+     * Anchors of a stream without a locator are left out. Their line ids mean something else in the next session.
+     */
     [[nodiscard]] std::vector<loglib::AnchorEntry> Entries() const;
 
-    /// Like `Entries` but keeps runtime-only anchors. Diagnostics
-    /// and tests only; save paths must use `Entries`.
+    /**
+     * @brief Like Entries, but with the anchors of streams that have no locator. For tests and diagnostics, never for
+     * saving.
+     */
     [[nodiscard]] std::vector<loglib::AnchorEntry> EntriesIncludingRuntimeOnly() const;
 
     [[nodiscard]] std::size_t Count() const noexcept;
 
-    /// Cheap check for `LogModel::data()` to skip the anchor branch.
     [[nodiscard]] bool Empty() const noexcept;
 
 signals:
-    /// One key added, recoloured, or removed. Listeners scope
-    /// their repaint to the matching row(s). Note edits go through
-    /// `anchorNoteChanged` instead, so colour-only listeners
-    /// (histogram, overview rail) can skip this signal.
+    /** @brief An anchor was added or removed, or got another color. A change of the note does not emit this. */
     void anchorChanged(const AnchorManager::Key &key);
 
-    /// One key's note text changed. Listeners that surface the
-    /// note (row tooltip via `LogModel`, anchors dock, record
-    /// detail dock) refresh; colour-only listeners skip it.
+    /** @brief The note of an anchor changed. Views that show only colors can ignore it. */
     void anchorNoteChanged(const AnchorManager::Key &key);
 
-    /// Bulk mutation (`ClearAll`, `Replace`, or a multi-key bulk op).
-    /// Listeners refresh the entire visible table.
+    /** @brief Many anchors may have changed at once, so listeners start over. */
     void anchorsReset();
 
 private:
@@ -226,15 +219,11 @@ private:
         }
     };
 
-    /// Shared body of `Entries()` and `EntriesIncludingRuntimeOnly()`.
-    /// When @p dropRuntimeOnly is true, entries with an empty
-    /// `locator` are excluded. Sort key is `(locator, lineId)` so
-    /// on-disk JSON stays byte-stable regardless of hash-map order.
+    /** @brief Builds the sorted entries, without those that have an empty locator if dropRuntimeOnly is set. */
     [[nodiscard]] std::vector<loglib::AnchorEntry> BuildSortedEntries(bool dropRuntimeOnly) const;
 
     std::unordered_map<Key, Value, KeyHash, KeyEqual> mAnchors;
 };
 
-// Registered so `Qt::QueuedConnection` on the anchor signals can
-// copy the Key argument into the event queue.
+// Lets queued connections copy the key.
 Q_DECLARE_METATYPE(AnchorManager::Key)

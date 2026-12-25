@@ -99,12 +99,12 @@ repos:
         pass_filenames: false
         files: '^(app|test/app|lib)/.*\.(h|hpp|cpp)$'
       - id: loglib-docs
-        name: Check loglib comments
+        name: Check comments in loglib and parts of the app
         language: python
         entry: python scripts/check-loglib-docs.py
         pass_filenames: false
         files: >-
-          ^(lib/(include/.*\.hpp|src/.*\.(cpp|hpp))|test/(common|fuzz|lib/support|lib/bench|lib/unit)/.*\.(cpp|hpp)|scripts/check-loglib-docs\.py)$
+          ^(lib/(include/.*\.hpp|src/.*\.(cpp|hpp))|app/(include|src)/(models|support)/.*\.(cpp|hpp)|test/(common|fuzz|lib/support|lib/bench|lib/unit)/.*\.(cpp|hpp)|scripts/check-loglib-docs\.py)$
       - id: loglib-test-tags
         name: Check loglib test tags
         language: python

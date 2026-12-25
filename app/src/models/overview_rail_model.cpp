@@ -26,14 +26,13 @@
 namespace
 {
 
-/// Coalesce cadence for the full rebuild + `bucketsChanged`
-/// emit. Matches the histogram and live-tail batch cadence, so a
-/// per-row `rowsInserted` volley collapses to one O(rowCount)
-/// walk instead of one per row.
+/**
+ * The wait before a rebuild in milliseconds, the same as in the histogram. Many inserted rows then cause one pass over
+ * all rows.
+ */
 constexpr int REBUILD_COALESCE_MS = 50;
 
-/// Severity ranking for the dominant-level tie-break; higher =
-/// more severe. Indexed by `static_cast<size_t>(LogLevel)`.
+/** How severe each level is, to decide between equally common ones. Indexed by LogLevel. */
 constexpr std::array<int, loglib::CANONICAL_LEVEL_COUNT + 1> LEVEL_SEVERITY_RANK = {
     0, // Unknown
     1, // Trace
@@ -61,8 +60,7 @@ OverviewRailModel::OverviewRailModel(
         connect(mProxyModel, &QAbstractItemModel::rowsInserted, this, &OverviewRailModel::OnRowsInserted);
         connect(mProxyModel, &QAbstractItemModel::rowsRemoved, this, &OverviewRailModel::OnRowsRemoved);
         connect(mProxyModel, &QAbstractItemModel::modelReset, this, &OverviewRailModel::OnModelReset);
-        // A filter/sort change lands as `layoutChanged` on
-        // `LogFilterModel`; rebuild to pick up the new row set.
+        // LogFilterModel announces a new filter or sort order as a changed layout.
         connect(mProxyModel, &QAbstractItemModel::layoutChanged, this, &OverviewRailModel::OnLayoutChanged);
         // Column shape changes may move the level column even
         // when no rows insert.
@@ -73,11 +71,8 @@ OverviewRailModel::OverviewRailModel(
 
     if (mSourceModel != nullptr)
     {
-        // Level column can promote / demote mid-stream; refresh
-        // the cache and rebuild so pre-promotion `Unknown` rows
-        // get re-attributed. Skip dictionary `Grew` events — they
-        // can't move the level column, and every batch of a wide
-        // log would otherwise pay an `O(nColumns)` scan.
+        // A column can become the level column or stop being it, and then the rows need another count. A dictionary
+        // that only grew cannot do that, and it happens in many batches of a wide log, so skip it.
         connect(mSourceModel, &LogModel::enumColumnsChanged, this, [this](EnumColumnsChangeReason reason, int) {
             if (reason == EnumColumnsChangeReason::Grew)
             {
@@ -116,10 +111,8 @@ void OverviewRailModel::SetBucketCount(std::size_t nBuckets)
     {
         mRebuildTimer->stop();
     }
-    // Synchronous so the widget's next paint sees fresh geometry.
-    // Zero-bucket state is the fast-path: `RebuildInternal`
-    // short-circuits on `mBuckets.empty()` and subsequent proxy
-    // signals stay cheap while the rail is hidden.
+    // Count now, because the widget paints next. With zero buckets this returns at once, which keeps a hidden rail
+    // cheap.
     RebuildInternal();
     if (nBuckets != 0 || preStateHadContent)
     {
@@ -134,22 +127,17 @@ void OverviewRailModel::SetMatchProxyRows(std::vector<int> proxyRows)
     // counts so a later rebuild can't re-apply a stale fold.
     mMatchBucketCounts.clear();
     mMatchBucketTotal = 0;
-    // Sort + unique so `FoldMatchTicksIntoBuckets` (which
-    // increments per entry) doesn't double-count a duplicated row.
+    // FoldMatchTicksIntoBuckets counts every entry, so remove duplicates.
     std::sort(mMatchProxyRows.begin(), mMatchProxyRows.end());
     mMatchProxyRows.erase(std::unique(mMatchProxyRows.begin(), mMatchProxyRows.end()), mMatchProxyRows.end());
-    // Refresh `mProxyRowCount` from the live proxy — it can lag
-    // by one coalesce window under live-tail inserts, and folding
-    // with a stale (smaller) denominator would drop tail-row hits
-    // or bunch them into the last bucket.
+    // Read the number of rows again. The last count can be older than the search, and the matches at the end would land
+    // in the wrong bucket or be lost.
     if (mProxyModel != nullptr)
     {
         mProxyRowCount = mProxyModel->rowCount();
     }
     RefreshMatchTicks();
-    // Only `matchesChanged`: level counts / anchor bits are
-    // unchanged, so an extra `bucketsChanged` would just queue a
-    // duplicate paint request.
+    // The levels and anchors are the same, so bucketsChanged would only cause a second repaint.
     emit matchesChanged();
 }
 
@@ -164,16 +152,12 @@ void OverviewRailModel::SetMatchBucketCounts(std::vector<uint32_t> perBucketCoun
     {
         return;
     }
-    // Same reasoning as in `SetMatchProxyRows`: the caller scanned
-    // against the live proxy, and subsequent rail math needs the
-    // matching denominator.
+    // The caller searched the rows of now, so use their number, as in SetMatchProxyRows.
     if (mProxyModel != nullptr)
     {
         mProxyRowCount = mProxyModel->rowCount();
     }
-    // Clear the raw-rows path so a rebuild doesn't double-fold on
-    // top of these pre-bucketed values. Retain the counts as
-    // durable state for `RebuildInternal` to re-apply.
+    // Drop the rows, or a rebuild would count both. Keep the counts for the next rebuild.
     mMatchProxyRows.clear();
     mMatchBucketCounts = std::move(perBucketCounts);
     mMatchBucketTotal = totalMatches;
@@ -204,7 +188,7 @@ loglib::LogLevel OverviewRailModel::DominantLevel(std::size_t bucket) const noex
     }
     const auto &counts = mBuckets[bucket].levels.counts;
     // Majority-count level, tie-broken by severity. Retained for
-    // callers that want a single colour per bucket; the widget's
+    // callers that want a single color per bucket; the widget's
     // paint pass instead stacks per-level segments so rare
     // high-severity anomalies stay visible.
     std::size_t bestSlot = 0;
@@ -234,8 +218,7 @@ int OverviewRailModel::FirstProxyRowInBucket(std::size_t bucket) const noexcept
     {
         return -1;
     }
-    // Inverse of the linear map `bucket = row * N / M`: the first
-    // row landing in `bucket` is ceil(bucket * M / N).
+    // A row lies in bucket row * N / M, so the first row of a bucket is that quotient the other way round, rounded up.
     const std::size_t nBuckets = mBuckets.size();
     const long long numerator = static_cast<long long>(bucket) * static_cast<long long>(mProxyRowCount);
     long long firstRow = (numerator + static_cast<long long>(nBuckets) - 1) / static_cast<long long>(nBuckets);
@@ -253,9 +236,8 @@ int OverviewRailModel::ProxyRowForYPixel(int y, int railHeight) const noexcept
     {
         return 0;
     }
-    // Direct pixel-to-row map (`row = y * rowCount / railHeight`)
-    // gives sub-bucket precision, so scrubbing a bucket that spans
-    // many rows still moves smoothly. Bucket mapping is paint-only.
+    // Calculate the row from the pixel and not from the bucket. A bucket can hold many rows, and dragging would jump
+    // from one to the next.
     const int clampedY = std::clamp(y, 0, railHeight - 1);
     const long long row = (static_cast<long long>(clampedY) * static_cast<long long>(mProxyRowCount)) /
                           static_cast<long long>(railHeight);
@@ -264,9 +246,7 @@ int OverviewRailModel::ProxyRowForYPixel(int y, int railHeight) const noexcept
 
 void OverviewRailModel::OnRowsInserted(const QModelIndex & /*parent*/, int /*first*/, int /*last*/)
 {
-    // `first` / `last` are ignored today — a burst of per-row
-    // inserts coalesces via `Rebuild()`. Signature is kept intact
-    // to leave room for a future tail-append fast path.
+    // The range is not used, because Rebuild counts everything.
     Rebuild();
 }
 
@@ -339,8 +319,7 @@ void OverviewRailModel::RebuildInternal()
 
     if (mProxyModel == nullptr || mSourceModel == nullptr)
     {
-        // `QPointer` may have zeroed under us; the pre-zeroed
-        // buckets already leave the rail in a "no data" state.
+        // The proxy is gone. The buckets are already empty.
         mProxyRowCount = 0;
         EmitAnchorChangeIfDifferent(previousBitsSet);
         return;
@@ -417,10 +396,8 @@ void OverviewRailModel::RefreshMatchTicks()
 
 void OverviewRailModel::ScheduleRebuild()
 {
-    // Rail hidden → skip the timer. A rebuild would short-circuit
-    // and emit a redundant `bucketsChanged` that fans out to
-    // queued widget updates (each a no-op, but not free). The
-    // next `SetBucketCount(H)` on re-show runs its own rebuild.
+    // The rail is hidden, so a rebuild would do nothing and still repaint. SetBucketCount counts again when it is
+    // shown.
     if (mBuckets.empty())
     {
         return;

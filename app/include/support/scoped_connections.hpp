@@ -1,3 +1,9 @@
+/**
+ * @brief A set of signal connections that end together.
+ *
+ * The docks and models keep their connections to the current session in such a set, so they can drop them all at once
+ * when another session takes its place.
+ */
 #pragma once
 
 #include <QMetaObject>
@@ -7,22 +13,15 @@
 #include <vector>
 
 /**
- * @brief Owns a scoped set of Qt connection handles.
+ * @brief Owns connections and disconnects them when it is destroyed or cleared.
  *
- * Destruction and `Clear()` disconnect every stored connection. The class is
- * move-only; moving transfers the handles and empties the source.
+ * It can be moved but not copied. A moved-from set is empty.
  */
 class ScopedConnections
 {
 public:
-    /**
-     * @brief Constructs an empty connection set.
-     */
     ScopedConnections() = default;
 
-    /**
-     * @brief Disconnects all stored connections.
-     */
     ~ScopedConnections()
     {
         Clear();
@@ -31,25 +30,13 @@ public:
     ScopedConnections(const ScopedConnections &) = delete;
     ScopedConnections &operator=(const ScopedConnections &) = delete;
 
-    /**
-     * @brief Transfers all connections from another set.
-     *
-     * @param other Set whose connections are transferred.
-     */
     ScopedConnections(ScopedConnections &&other) noexcept
         : mConnections(std::move(other.mConnections))
     {
         other.mConnections.clear();
     }
 
-    /**
-     * @brief Replaces the stored connections with another set's connections.
-     *
-     * Existing connections are disconnected before the transfer.
-     *
-     * @param other Set whose connections are transferred.
-     * @return A reference to this set.
-     */
+    /** @brief Disconnects the current connections, then takes those of the other set. */
     ScopedConnections &operator=(ScopedConnections &&other) noexcept
     {
         if (this != &other)
@@ -61,13 +48,7 @@ public:
         return *this;
     }
 
-    /**
-     * @brief Adds a connection to the set.
-     *
-     * Invalid connections are ignored.
-     *
-     * @param connection Connection to adopt.
-     */
+    /** @brief Adds a connection. An invalid one is ignored. */
     void Add(QMetaObject::Connection connection)
     {
         if (connection)
@@ -76,23 +57,14 @@ public:
         }
     }
 
-    /**
-     * @brief Adds a connection and returns this set.
-     *
-     * @param connection Connection to adopt.
-     * @return A reference to this set.
-     */
+    /** @brief Does the same as Add. */
     ScopedConnections &operator+=(QMetaObject::Connection connection)
     {
         Add(std::move(connection));
         return *this;
     }
 
-    /**
-     * @brief Disconnects and removes every stored connection.
-     *
-     * This operation is idempotent.
-     */
+    /** @brief Disconnects every connection. The set can be used again afterwards. */
     void Clear() noexcept
     {
         // Move handles aside so re-entrant clearing cannot revisit them.
@@ -104,21 +76,11 @@ public:
         }
     }
 
-    /**
-     * @brief Tests whether the set contains no connections.
-     *
-     * @return `true` when the set is empty.
-     */
     [[nodiscard]] bool Empty() const noexcept
     {
         return mConnections.empty();
     }
 
-    /**
-     * @brief Returns the number of stored connections.
-     *
-     * @return The connection count.
-     */
     [[nodiscard]] std::size_t Size() const noexcept
     {
         return mConnections.size();

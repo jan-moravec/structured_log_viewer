@@ -18,14 +18,12 @@
 #include <utility>
 #include <vector>
 
-/// One rule's compiled state. Held via `unique_ptr` in `mCompiled`
-/// so this type stays out of the public header. All backing
-/// storage (regex objects, dictionary aliases, ...) lives inside
-/// the predicate. Explicit constructor because `RowPredicate` is
-/// a `variant` over non-default-constructible types. The `predicate`
-/// field is intentionally public: this is a private impl aggregate
-/// with no invariant to guard, and a direct field access keeps the
-/// paint-hot-path one member load away.
+/**
+ * A rule with its compiled condition.
+ *
+ * The predicate owns everything it needs, such as a regular expression. The type is defined here to keep it out of the
+ * header.
+ */
 struct HighlightRuleSet::CompiledRule
 {
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
@@ -40,7 +38,7 @@ struct HighlightRuleSet::CompiledRule
 namespace
 {
 
-/// Sentinel written into `mRowMatch` for "no rule matched this row".
+/** Stands in mRowMatch for a row without a rule. */
 constexpr std::int16_t NO_MATCH = -1;
 
 } // namespace
@@ -109,9 +107,8 @@ std::optional<HighlightRuleSet::CompiledRule> HighlightRuleSet::CompileRule(
     {
         return std::nullopt;
     }
-    // Shared `CompileCondition` so filter and highlight paths
-    // build predicates identically (Level expansion, empty-needle
-    // rejection, boolean decoding, ...).
+    // The filters compile their conditions with the same function, so a rule and a filter with the same condition match
+    // the same rows.
     if (table == nullptr)
     {
         return std::nullopt;
@@ -126,9 +123,7 @@ std::optional<HighlightRuleSet::CompiledRule> HighlightRuleSet::CompileRule(
 
 void HighlightRuleSet::RecompileAll(const std::vector<loglib::Column> &columns, const loglib::LogTable *table)
 {
-    // `mRowMatch` stores rule indices as `int16_t`; more than 32k
-    // rules would wrap into the "no match" sentinel range. Clamp
-    // with a diagnostic rather than crashing.
+    // The index of a rule has to fit the two bytes of mRowMatch. Ignore the rules beyond that and say so.
     if (mRules.size() > static_cast<std::size_t>(std::numeric_limits<std::int16_t>::max()))
     {
         qWarning(
@@ -211,8 +206,7 @@ void HighlightRuleSet::SetRules(
 {
     mRules = std::move(rules);
     RecompileAll(columns, table);
-    // Rebuild the match cache before emitting `rulesChanged` so
-    // any slot that reads `LastMatchFor` sees the new state.
+    // Update the matches first, so that listeners of rulesChanged read the new ones.
     if (table != nullptr)
     {
         RebuildAllMatches(*table);
@@ -238,7 +232,7 @@ void HighlightRuleSet::RebindColumns(const std::vector<loglib::Column> &columns,
         return;
     }
     RecompileAll(columns, table);
-    // Match cache first, then broadcast (see `SetRules`).
+    // Update the matches first, as in SetRules.
     if (table != nullptr)
     {
         RebuildAllMatches(*table);
@@ -287,8 +281,7 @@ void HighlightRuleSet::OnRowsEvicted(std::size_t first, std::size_t last)
         mRowMatch.begin() + static_cast<std::ptrdiff_t>(first),
         mRowMatch.begin() + static_cast<std::ptrdiff_t>(clampedLast + 1)
     );
-    // No `matchesChanged`: the view already repaints from the
-    // upstream `rowsRemoved`.
+    // The view repaints because of the removed rows, so matchesChanged is not needed.
 }
 
 void HighlightRuleSet::ClearMatches()

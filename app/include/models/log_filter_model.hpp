@@ -1,3 +1,9 @@
+/**
+ * @brief The proxy that filters and sorts the rows of a log.
+ *
+ * It takes the place of QSortFilterProxyModel, which asks the model for every cell through a QVariant. This one lets
+ * loglib filter and sort the LogTable directly, on several threads, and keeps only the resulting list of rows.
+ */
 #pragma once
 
 #include "models/log_model.hpp"
@@ -19,13 +25,11 @@
 #include <unordered_map>
 #include <vector>
 
-/// Row-projection proxy. Holds a `vector<int>` mapping proxy rows to
-/// source rows and rebuilds it from scratch on filter / sort changes.
-/// Replaces `QSortFilterProxyModel` to skip the per-row `QModelIndex`
-/// / `QVariant` round-trip: `RebuildAcceptedRows` evaluates
-/// `loglib::RowPredicate`s straight against `loglib::LogTable`, and
-/// `sort()` permutes the map via a `loglib::RowOrdering`, which
-/// builds its own enumeration ranks.
+/**
+ * @brief Shows the rows that pass the filter, in the order of the sort column.
+ *
+ * Set the source model first, then SetLogModel, then the filter. Setting a source model clears the filter.
+ */
 class LogFilterModel : public QAbstractProxyModel
 {
     Q_OBJECT
@@ -34,38 +38,31 @@ public:
     explicit LogFilterModel(QObject *parent = nullptr);
     ~LogFilterModel() override;
 
-    /// Bind the `LogModel` whose `LogTable` predicates evaluate against.
-    /// Required before installing any filter rule.
-    ///
-    /// Call order after `setSourceModel`:
-    ///   1. `setSourceModel(newChain)` -- clears rules, model, rank cache.
-    ///   2. `SetLogModel(newLogModel)` -- rebind table pointer.
-    ///   3. `SetFilterExpression(newExpression)` -- (optional) reinstall.
-    ///
-    /// Installing rules without a `LogModel` asserts in debug and rejects
-    /// every row in release.
+    /**
+     * @brief Sets the model whose table the filters read. It must be at the bottom of the source chain.
+     *
+     * Set it before a filter. Without it a filter lets no row through, and a debug build stops.
+     */
     void SetLogModel(LogModel *logModel);
 
     void setSourceModel(QAbstractItemModel *sourceModel) override;
 
-    /// Sentinel `hits` value meaning "return every match".
+    /** @brief The number of hits that means all of them. */
     static constexpr int UNLIMITED_HITS = -1;
 
-    /// Build `Qt::MatchFlags` for an incremental find query.
-    ///
-    /// Single source of truth for find call sites: the match-type
-    /// values in `Qt::MatchFlag` are alternatives (not bit-mask
-    /// modifiers), so OR-ing `MatchContains` with `MatchWildcard` /
-    /// `MatchRegularExpression` silently demotes to substring matching.
-    /// Always sets `MatchWrap | MatchRecursive`; picks exactly one of
-    /// regex / wildcard / contains based on the UI toggles.
+    /**
+     * @brief Turns the options of the find bar into flags for MatchRow.
+     *
+     * The kinds of match in Qt::MatchFlag are alternatives and not bits. Combining two of them would quietly give
+     * another kind, so build the flags only here.
+     */
     [[nodiscard]] static Qt::MatchFlags ComposeFindFlags(bool wildcards, bool regularExpressions);
 
-    /// Find proxy-coord rows whose cell matches @p value under @p role.
-    /// Returns up to @p hits matches. `hits` must be either
-    /// `UNLIMITED_HITS` (all) or `>= 1`; `0` is rejected via
-    /// `Q_ASSERT` because the stop-condition `size < hits` would
-    /// otherwise silently stop after the first match.
+    /**
+     * @brief Finds rows with a cell that matches a value.
+     *
+     * Give the most rows to return in hits, which is at least one or UNLIMITED_HITS.
+     */
     QList<QModelIndex> MatchRow(
         const QModelIndex &start,
         int role,
@@ -76,17 +73,18 @@ public:
         int skipFirstN = 0
     ) const;
 
-    /// Callback for `ForEachMatchingRow`, invoked once per matching
-    /// proxy-coord row. Return `true` to continue, `false` to stop.
-    /// Only the first matching column per row is reported, matching
-    /// `MatchRow`.
+    /**
+     * @brief Receives a matching row and returns whether to go on.
+     *
+     * The index points at the first matching column of the row.
+     */
     using MatchRowCallback = std::function<bool(const QModelIndex &proxyIndex)>;
 
-    /// Iterate matching proxy-coord rows via a callback instead of
-    /// building a `QList<QModelIndex>`. Same probe semantics as
-    /// `MatchRow`, but avoids the O(matches) list allocation when
-    /// the caller only accumulates aggregates. `MatchRow` is a thin
-    /// wrapper on top of this.
+    /**
+     * @brief Calls a function for each matching row.
+     *
+     * It finds the same rows as MatchRow without building a list, which saves memory when there are very many.
+     */
     void ForEachMatchingRow(
         const QModelIndex &start,
         int role,
@@ -97,37 +95,33 @@ public:
         const MatchRowCallback &onMatch
     ) const;
 
-    /// Replace the active filter expression and rebuild the row
-    /// map. Callers own recompilation on every mutation.
+    /** @brief Replaces the filter and applies it. An empty one shows every row. */
     void SetFilterExpression(loglib::CompiledFilterExpression expression);
 
-    /// Test-only: install a flat rule list as a top-level `And`.
-    /// Empty list installs match-all. Kept for tests predating the
-    /// boolean-expression rewrite.
+    /** @brief Shows the rows that pass all the rules. For tests. */
     void SetFilterRules(std::vector<loglib::RowPredicate> rules);
 
-    /// Test-only inspection of the compiled expression.
+    /** @brief The current filter. For tests. */
     [[nodiscard]] const loglib::CompiledFilterExpression &FilterExpressionForTest() const noexcept
     {
         return mCompiledExpression;
     }
 
-    /// Drop the cached `loglib::RowOrdering`; lazily rebuilt on next sort.
-    /// `MainWindow` calls this on `enumColumnsChanged(Demoted)`.
+    /** @brief Drops the prepared sort order. Call it when a column lost its dictionary. */
     void InvalidateOrdering();
 
-    /// Rebuild the row map if the rows are sorted by @p column.
-    /// `MainWindow` calls this when the type of the column changed:
-    /// a `Type::Level` column sorts by severity and an enumeration by
-    /// text, so the current order may be wrong.
+    /**
+     * @brief Sorts again if the rows are sorted by this column.
+     *
+     * Call it when the type of the column changed. Levels sort by severity and enumerations by text, so the order can
+     * differ.
+     */
     void ResortIfSortedBy(int column);
 
-    /// True if the installed filter tests @p column, in source coords.
+    /** @brief Whether the current filter tests this column. */
     [[nodiscard]] bool FiltersByColumn(int column) const;
 
-    /// Active sort column (source coords); `-1` if no user sort is
-    /// installed. Pairs with `SortOrder()` for the session-save
-    /// mirror.
+    /** @brief The column the rows are sorted by, or -1 for the order of the source. */
     [[nodiscard]] int SortColumn() const noexcept
     {
         return mSortColumn;
@@ -146,7 +140,7 @@ public:
     [[nodiscard]] std::vector<size_t> LogRowsInDisplayOrder() const;
 
 #ifdef LOGAPP_BUILD_TESTING
-    /// True while a `loglib::RowOrdering` is cached. Used by cache-lifecycle tests.
+    /** @brief Whether a sort order is prepared. For tests. */
     [[nodiscard]] bool HasOrderingForTest() const
     {
         return mOrdering.has_value();
@@ -191,115 +185,92 @@ private:
      */
     [[nodiscard]] std::optional<DirectRowMapping> FindDirectRowMapping() const;
 
-    /// Walk the proxy chain from a `sourceModel()`-coords index down to
-    /// the underlying `LogTable` row. `-1` if no `LogModel` is bound
-    /// or the chain doesn't terminate at it.
+    /**
+     * @brief The table row behind an index of the source model, or -1 if the source chain does not end at the LogModel.
+     */
     [[nodiscard]] int SourceIndexToLogRow(QModelIndex sourceIdx) const;
 
-    /// Row-overload of `SourceIndexToLogRow`. `-1` on failure.
+    /** @brief The table row behind a source row, or -1. */
     [[nodiscard]] int SourceRowToLogRow(int sourceRow) const;
 
-    /// Inverse of `SourceRowToLogRow`: lift a `LogTable` row up to
-    /// `sourceModel()` coords by walking `mProxyChainAbove` via
-    /// `mapFromSource`. Used to map `FilterAcceptedRows`'s log-coord
-    /// output back to source coords. `-1` if any proxy hides the row.
+    /** @brief The source row that shows a table row, or -1 if a proxy in between hides it. */
     [[nodiscard]] int LogRowToSourceRow(int logRow) const;
 
-    /// Predicate evaluation for one source-coords row.
+    /** @brief Whether a source row passes the filter. */
     [[nodiscard]] bool MatchesRulesAtSourceRow(int sourceRow) const;
 
-    /// Compare two source-coords rows under the active sort column /
-    /// order. Ties fall back to source-row index for determinism.
+    /** @brief Whether one source row sorts before another. Equal rows keep the order of the source. */
     [[nodiscard]] bool LessThanSourceRows(int leftSource, int rightSource) const;
 
-    /// Refresh `mAcceptedSourceRows` from the current source + rules,
-    /// re-apply any active sort, and emit `layoutAboutToBeChanged` /
-    /// `layoutChanged` with a persistent-index remap so views keep
-    /// their selection.
+    /** @brief Applies the filter and the sort again, and keeps the selection on its rows. */
     void RebuildAcceptedRows();
 
-    /// Refresh `mAcceptedSourceRows` only -- no layout emit, no
-    /// persistent-index work. Shared by `RebuildAcceptedRows`,
-    /// `OnSourceModelReset`, and `OnSourceLayoutChanged` so all three
-    /// go through `loglib::FilterAcceptedRows`'s parallel pass.
+    /**
+     * @brief Applies the filter without any signal and without sorting. All full passes go through it, so they all run
+     * on several threads.
+     */
     void RecomputeAcceptedRows();
 
-    /// Re-permute `mAcceptedSourceRows` for the active sort column /
-    /// order. No structural emit; caller brackets with layout signals.
+    /** @brief Sorts the accepted rows without any signal. */
     void ApplySortPermutation();
 
-    /// Rebuild `mSourceRowToProxyRow` so `mapFromSource` is O(1).
+    /** @brief Updates mSourceRowToProxyRow after mAcceptedSourceRows changed. */
     void RebuildReverseIndex();
 
-    /// Disconnect from the previous source and connect to the current one.
+    /** @brief Follows the current source instead of the previous one. */
     void RewireSourceConnections();
 
-    /// Rebuild `mProxyChainAbove` by walking downward from `sourceModel()`
-    /// through `QAbstractProxyModel::sourceModel` until a non-proxy
-    /// (the `LogModel`). Empty when `sourceModel() == mLogModel`.
+    /** @brief Updates mProxyChainAbove after the source changed. */
     void RebuildProxyChainCache();
 
-    /// Capture `persistentIndexList()` and the source row/column each
-    /// entry maps to so a follow-up rebuild can remap them via
-    /// `RemapPersistentIndicesForRebuild`. Caller must have emitted
-    /// `layoutAboutToBeChanged` first.
+    /** @brief Notes which source row each persistent index points at. Emit layoutAboutToBeChanged first. */
     void SnapshotPersistentIndices();
 
-    /// Replace the snapshotted persistent indices with their
-    /// post-rebuild equivalents. Pairs with `SnapshotPersistentIndices`.
+    /** @brief Points the persistent indexes at the new places of their rows. */
     void RemapPersistentIndicesForRebuild();
 
-    /// The ordering for the current sort column and direction, or null when no sort is installed or the column does
-    /// not exist. Builds a new one when there is none, the column or direction changed, or the enumeration dictionary
-    /// of the column grew, so a sort never sees stale ranks.
+    /**
+     * @brief The sort order for the current column, or null if the rows are not sorted.
+     *
+     * It is built when it is missing or no longer fits the column, the direction or the dictionary.
+     */
     [[nodiscard]] const loglib::RowOrdering *CurrentOrdering() const;
 
     LogModel *mLogModel = nullptr;
     loglib::CompiledFilterExpression mCompiledExpression;
 
-    /// Source-coord row indices in proxy-display order. Ascending
-    /// without an active sort; holds the sort permutation otherwise.
-    /// `mapToSource(P)` returns `sourceModel()->index(mAcceptedSourceRows[P], ...)`.
+    /** @brief The source rows that are shown, from top to bottom. */
     std::vector<int> mAcceptedSourceRows;
 
-    /// Reverse index: `mSourceRowToProxyRow[srcRow] == proxyRow` for
-    /// visible rows, `INVISIBLE_SOURCE_ROW` otherwise. Resized whenever
-    /// the source row count changes.
+    /** @brief Marks a source row that is not shown in mSourceRowToProxyRow. */
     static constexpr int INVISIBLE_SOURCE_ROW = -1;
     std::vector<int> mSourceRowToProxyRow;
 
-    /// Active sort column in source coords. `-1` means "no user sort";
-    /// `mAcceptedSourceRows` then stays in ascending source-row order.
+    /** @brief The sort column in the source model, or -1 for the order of the source. */
     int mSortColumn = -1;
     Qt::SortOrder mSortOrder = Qt::AscendingOrder;
 
-    /// Tracks whether `OnSourceColumnsAboutToBeMoved` successfully
-    /// opened a `beginMoveColumns` pair, so `OnSourceColumnsMoved`
-    /// only calls `endMoveColumns` when there's a matching `begin`.
+    /** @brief Set while this proxy passes on a column move that it could begin, so that only such a move is ended. */
     bool mInSourceColumnMove = false;
 
-    /// Snapshots taken between `layoutAboutToBeChanged` and
-    /// `layoutChanged`. The proxy-side index pins what the view holds;
-    /// the source-side `QPersistentModelIndex` pins the underlying
-    /// entity. Storing the source side persistently (not as a bare row
-    /// number) lets it follow the entity through source-layout
-    /// reorders -- e.g. `RowOrderProxyModel::SetReversed`. Pinned by
-    /// `TestNewestFirstReversalPreservesFilterModelSelection`.
+    /**
+     * @brief The persistent indexes during a layout change, and the source cell of each.
+     *
+     * The source cell is kept as a persistent index too. It then follows its row if the source changes its own order.
+     */
     QList<QPersistentModelIndex> mPersistentIndexSnapshot;
     QList<QPersistentModelIndex> mPersistentSourceIndexSnapshot;
 
-    /// The ordering of the current sort. Cleared by `SetLogModel`, `setSourceModel`, `OnSourceModelReset` and
-    /// `InvalidateOrdering`; `CurrentOrdering` rebuilds it when it is outdated. Mutable so const sort-time helpers can
-    /// fill it lazily.
+    /** @brief The prepared sort order. CurrentOrdering fills it. */
     mutable std::optional<loglib::RowOrdering> mOrdering;
 
-    /// Signal connections to the current source. Refreshed by `setSourceModel`.
+    /** @brief The connections to the current source. */
     std::vector<QMetaObject::Connection> mSourceConnections;
 
-    /// Proxy chain above `LogModel`, ordered LogModel -> sourceModel.
-    /// `LogRowToSourceRow` walks this via `mapFromSource`. Empty when
-    /// `sourceModel() == mLogModel` (test wiring). Cached so we don't
-    /// repeat the downward walk per call.
+    /**
+     * @brief The proxies between the LogModel and the source model, starting at the LogModel. Empty if the source is
+     * the LogModel itself.
+     */
     std::vector<QAbstractProxyModel *> mProxyChainAbove;
 
     // Source-signal handlers.

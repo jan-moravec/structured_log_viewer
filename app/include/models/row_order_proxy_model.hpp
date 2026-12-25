@@ -1,33 +1,21 @@
+/**
+ * @brief The proxy that shows the newest row first.
+ *
+ * It sits between LogModel and LogFilterModel, so sorting and filtering work on rows that are already in display order.
+ */
 #pragma once
 
 #include <QAbstractProxyModel>
 #include <QList>
 #include <QMetaObject>
 
-/// Optional newest-first row-reversal layer between `LogModel` and
-/// `LogFilterModel`:
-///
-/// ```
-/// LogModel → RowOrderProxyModel → LogFilterModel → LogTableView
-/// ```
-///
-/// Identity mapping when `mReversed` is false; mirrors source rows
-/// around the row-count midpoint when true, so the newest source row
-/// lands at proxy row 0.
-///
-/// **Why a custom proxy, not `QSortFilterProxyModel`**: the prior
-/// implementation used `QSortFilterProxyModel` with
-/// `setDynamicSortFilter(true)` plus `invalidate()` on every
-/// `rowsInserted`. Each invalidation re-sorted the *entire* row list
-/// (O(N log N) per batch), so streaming a 1 GB file scaled as
-/// O(N² log N) and locked the GUI for tens of seconds. This proxy
-/// does O(1)-per-row reverse mapping (no sort, no mapping table) and
-/// forwards source signals with translated coordinates, so structural
-/// changes scale linearly.
-///
-/// The downstream `LogFilterModel` filters and applies user-clicked
-/// column sorts on the (already reversed) rows produced here, so the
-/// two layers' sort states never overlap.
+/**
+ * @brief Passes the rows on in their order, or in reverse.
+ *
+ * It calculates the position of a row instead of sorting. A QSortFilterProxyModel would sort all rows again for every
+ * batch, and loading a large file would take far too long. Changes of the source are passed on with converted
+ * positions, so they stay cheap too.
+ */
 class RowOrderProxyModel : public QAbstractProxyModel
 {
     Q_OBJECT
@@ -45,40 +33,30 @@ public:
     [[nodiscard]] QModelIndex mapFromSource(const QModelIndex &sourceIndex) const override;
     [[nodiscard]] QModelIndex mapToSource(const QModelIndex &proxyIndex) const override;
 
-    /// Toggle the reversed view. O(persistent indices), not O(rows):
-    /// emits `layoutAboutToBeChanged` / `layoutChanged` and updates
-    /// stored persistent indices via `changePersistentIndexList`.
-    /// Idempotent.
-    ///
-    /// Production code goes through `MainWindow::ApplyDisplayOrder`
-    /// instead, so proxy reversal, the `LogTableView` tail edge, and
-    /// alternating-row colours all move together.
+    /**
+     * @brief Turns the reversed order on or off.
+     *
+     * The selection stays on the same rows, and the time does not depend on the number of rows. The window calls it
+     * from ApplyDisplayOrder, together with the changes that the view needs.
+     */
     void SetReversed(bool reversed);
 
-    /// True if the proxy is currently reversed (newest-first).
+    /** @brief Whether the newest row comes first. */
     [[nodiscard]] bool IsReversed() const noexcept;
 
 private:
-    /// Forward `dataChanged(topLeft, bottomRight, roles)` from the
-    /// source. Passthrough in identity mode; in reversed mode the row
-    /// range is mirrored (columns untouched) so the proxy's
-    /// `topLeft <= bottomRight` invariant holds along both axes.
+    /** @brief Passes changed cells on. In reversed order the first and the last row trade places. */
     void HandleSourceDataChanged(const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &roles);
 
-    /// Drop only the source-model connections we own; the base class
-    /// owns its own.
+    /** @brief Ends the connections to the source that this class made. The base class has its own. */
     void DisconnectSourceConnections();
 
     bool mReversed = false;
 
-    /// Tracks whether the source's `columnsAboutToBeMoved` opened a
-    /// `beginMoveColumns` pair, so the matching `columnsMoved` slot
-    /// only calls `endMoveColumns` when there's something to close.
-    /// Reset on every pair and on `setSourceModel`.
+    /** @brief Set while this proxy passes on a column move that it could begin, so that only such a move is ended. */
     bool mInSourceColumnMove = false;
 
-    /// Connections to the source. Tracked so `setSourceModel` can
-    /// disconnect them without touching the base class' wires.
+    /** @brief The connections to the source that this class made. */
     QMetaObject::Connection mRowsAboutToBeInsertedConn;
     QMetaObject::Connection mRowsInsertedConn;
     QMetaObject::Connection mRowsAboutToBeRemovedConn;

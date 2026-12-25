@@ -1,3 +1,8 @@
+/**
+ * @brief The highlight rules of a session, compiled for the current columns.
+ *
+ * LogModel asks it for the rule of every row it paints, so the answers are worked out when rows arrive and kept.
+ */
 #pragma once
 
 #include <loglib/config/log_configuration.hpp>
@@ -15,34 +20,22 @@ namespace loglib
 class LogTable;
 } // namespace loglib
 
-/// Runtime companion to `LogConfiguration::highlightRules`.
-///
-/// Owns the compiled `RowPredicate` for each rule plus a per-row
-/// "last matching rule" cache that `LogModel` reads from the paint
-/// hot path. Rules bind by `Column::keys` (stable across
-/// `MoveColumn` and cross-source apply); unresolved rules stay
-/// inert and are counted in `InactiveCount`.
-///
-/// Rebuild triggers:
-///   - `SetRules` — editor Save / config load; full rebuild.
-///   - `RebindColumns` — after `AppendKeys` or type flips;
-///     recompiles and rebuilds matches, rule list unchanged.
-///   - `OnRowsAppended` — streaming tail; evaluates only new rows.
-///   - `OnRowsEvicted` — FIFO retention; shifts the cache.
-///   - `ClearMatches` — model reset; drops the cache, keeps rules.
-///
-/// Rules apply in vector order, **last match wins per row**.
-/// Rendering fields (fg / bg / bold / italic) are applied by
-/// `LogModel::data` on top of the level brush; anchor overlays
-/// still win.
+/**
+ * @brief Finds the highlight rule that applies to each row.
+ *
+ * A rule names its column by keys, so it keeps working when columns move or another file is loaded. A rule whose column
+ * is missing stays in the list without any effect. If several rules match a row, the last one in the list wins.
+ *
+ * The owner reports every change: SetRules for new rules, RebindColumns for changed columns, OnRowsAppended and
+ * OnRowsEvicted for rows, and ClearMatches when the table is reset. LogModel paints the result over the level color,
+ * and an anchor over both.
+ */
 class HighlightRuleSet : public QObject
 {
     Q_OBJECT
 
 public:
     explicit HighlightRuleSet(QObject *parent = nullptr);
-    /// Out-of-line so `unique_ptr<CompiledRule>` can hold a
-    /// pimpl-forward-declared type.
     ~HighlightRuleSet() override;
 
     HighlightRuleSet(const HighlightRuleSet &) = delete;
@@ -50,116 +43,103 @@ public:
     HighlightRuleSet(HighlightRuleSet &&) = delete;
     HighlightRuleSet &operator=(HighlightRuleSet &&) = delete;
 
-    /// Replace the rule set, recompile against @p columns, and (if
-    /// @p table is non-null) rebuild the row-match cache. Emits
-    /// `rulesChanged` then `matchesChanged`.
+    /**
+     * @brief Replaces the rules.
+     *
+     * The matches are worked out again if table is given. Emits rulesChanged and then matchesChanged.
+     */
     void SetRules(
         std::vector<loglib::HighlightRule> rules,
         const std::vector<loglib::Column> &columns,
         const loglib::LogTable *table
     );
 
-    /// Recompile the existing rules against a new column layout.
-    /// Called after `AppendKeys`, `SetColumnType`, or dictionary
-    /// growth so a rule can activate / deactivate without reopening
-    /// the editor.
+    /**
+     * @brief Compiles the same rules for changed columns.
+     *
+     * Call it after new keys, a new column type or a grown dictionary, so that a rule can start or stop to apply.
+     */
     void RebindColumns(const std::vector<loglib::Column> &columns, const loglib::LogTable *table);
 
-    /// Evaluate rules against newly-appended rows
-    /// `[firstNewRow, lastNewRow]`. @p table must already contain
-    /// them. No-op when empty.
+    /** @brief Finds the rules for rows that were just appended to the table. Both row numbers are inclusive. */
     void OnRowsAppended(const loglib::LogTable &table, std::size_t firstNewRow, std::size_t lastNewRow);
 
-    /// Erase cache entries for rows `[first, last]` and shift the
-    /// tail down. Called on `QAbstractItemModel::rowsRemoved` so
-    /// FIFO retention doesn't leave stale entries at the front of
-    /// the cache. No `matchesChanged` emit: the view already
-    /// repaints from `rowsRemoved`.
+    /**
+     * @brief Forgets removed rows and moves the later ones up. Both row numbers are inclusive.
+     *
+     * It does not emit matchesChanged, because the view repaints for the removed rows anyway.
+     */
     void OnRowsEvicted(std::size_t first, std::size_t last);
 
-    /// Drop the row-match cache; keep compiled rules so the next
-    /// stream restarts hot. After this, `LastMatchFor` returns
-    /// `nullopt` for every row but `HasActiveRules()` is unchanged.
+    /** @brief Forgets the rule of every row but keeps the rules for the next log. */
     void ClearMatches();
 
-    /// Source rules (used by the editor + config mirror). Order is
-    /// significant (last-match-wins).
+    /** @brief The rules in their order, of which the last match wins. */
     [[nodiscard]] const std::vector<loglib::HighlightRule> &Rules() const noexcept;
 
-    /// Winning rule index for @p sourceRow, or `nullopt` when no
-    /// rule matches (or the row is out of range).
+    /** @brief The index of the rule that applies to a row, or nullopt if there is none. */
     [[nodiscard]] std::optional<std::size_t> LastMatchFor(std::size_t sourceRow) const noexcept;
 
-    /// Rules whose keys don't resolve or whose match spec is
-    /// incomplete. Displayed as a status-bar toast after config load.
+    /**
+     * @brief The number of rules that have no effect because their column is missing or their condition is incomplete.
+     */
     [[nodiscard]] std::size_t InactiveCount() const noexcept;
 
-    /// Fast short-circuit for `LogModel::data`: no rules at all.
+    /** @brief Whether there are no rules at all. */
     [[nodiscard]] bool Empty() const noexcept;
 
-    /// True iff any compiled rule is currently active. Independent
-    /// of the cache -- lets `LogModel::data` distinguish "no rules"
-    /// from "cache not built yet".
+    /** @brief Whether at least one rule can match, even if no row was checked yet. */
     [[nodiscard]] bool HasActiveRules() const noexcept;
 
-    /// Test-only: resolved column index per rule, -1 for inactive.
+    /** @brief The column of each rule, or -1 for a rule without effect. For tests. */
     [[nodiscard]] const std::vector<int> &ResolvedColumnsForTest() const noexcept;
 
 signals:
-    /// Fired after `SetRules` / `RebindColumns` finish recompiling.
-    /// @p inactiveCount drives the status-bar toast.
+    /** @brief The rules were compiled. The count is that of the rules without effect. */
     void rulesChanged(std::size_t inactiveCount);
 
-    /// Fired after any change to the row-match cache. `LogModel`
-    /// re-emits `dataChanged` for the whole table in response
-    /// (coarse but rare -- only editor Save / config load / column
-    /// bind / streaming tail).
+    /** @brief The rule of some rows may have changed. LogModel repaints the whole table. */
     void matchesChanged();
 
 private:
     struct CompiledRule;
 
-    /// Compile @p rule. Returns `nullopt` when the rule can't be
-    /// compiled (missing needle, malformed spec, unresolved enum
-    /// dict, ...); the rule stays listed but doesn't participate
-    /// in matching.
+    /**
+     * @brief Compiles one rule.
+     *
+     * @return Nothing if the condition is incomplete or does not fit the column.
+     */
     static std::optional<CompiledRule> CompileRule(
         const loglib::HighlightRule &rule, int resolvedColumn, const loglib::LogTable *table
     );
 
-    /// Resolve @p keys against @p columns using subset-match
-    /// semantics (rule keys must all appear in the column's keys).
-    /// Returns -1 when no column matches or @p keys is empty.
+    /** @brief Finds the column that has all the given keys, or -1 if there is none or keys is empty. */
     static int ResolveColumnByKeys(
         const std::vector<std::string> &keys, const std::vector<loglib::Column> &columns
     ) noexcept;
 
-    /// Recompile every rule; refreshes `mCompiled`,
-    /// `mResolvedColumn`, `mInactiveCount`, `mActiveCount`.
+    /** @brief Compiles every rule and counts those with and without effect. */
     void RecompileAll(const std::vector<loglib::Column> &columns, const loglib::LogTable *table);
 
-    /// Evaluate rows `[first, last]` into `mRowMatch`. Requires
-    /// `mRowMatch.size() > last`.
+    /** @brief Finds the rules for rows first to last, both inclusive. mRowMatch must already have a place for them. */
     void EvaluateRows(const loglib::LogTable &table, std::size_t first, std::size_t last);
 
-    /// Rebuild `mRowMatch` from scratch against @p table.
+    /** @brief Finds the rules for all rows of the table. */
     void RebuildAllMatches(const loglib::LogTable &table);
 
     std::vector<loglib::HighlightRule> mRules;
 
-    /// Same size as `mRules`; `nullptr` marks an inert entry.
-    /// `unique_ptr` keeps `RowPredicate` (a non-trivial `variant`)
-    /// stable across vector moves / erases.
+    /** @brief One entry for each rule, null for a rule without effect. */
     std::vector<std::unique_ptr<CompiledRule>> mCompiled;
 
-    /// Same size as `mRules`. Resolved column index, or -1 when
-    /// unresolved. Exposed via `ResolvedColumnsForTest`.
+    /** @brief The column of each rule, or -1 if it has none. */
     std::vector<int> mResolvedColumn;
 
-    /// Per-row winning rule index, or -1 for "no match". Sized to
-    /// `LogTable::RowCount()`. `int16_t` caps the rule count at
-    /// 32k, well above realistic use; the paint path branches on
-    /// `>= 0`.
+    /**
+     * @brief The rule of each row, or -1 for none.
+     *
+     * Two bytes for each row are enough for more rules than anyone writes.
+     */
     std::vector<std::int16_t> mRowMatch;
 
     std::size_t mInactiveCount = 0;

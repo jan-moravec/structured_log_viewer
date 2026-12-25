@@ -1,3 +1,9 @@
+/**
+ * @brief The bridge between a parse worker and the GUI thread.
+ *
+ * Loglib calls a ParseSink on the thread that parses, but a Qt model may only change on the GUI thread.
+ * QtStreamingLogSink is the sink that LogModel gives to every parse. It knows its receiver only as a RowBatchReceiver.
+ */
 #pragma once
 
 #include "models/bounded_batch_queue.hpp"
@@ -54,141 +60,137 @@ public:
     );
     ~QtStreamingLogSink() override = default;
 
-    /// Opens a fresh parse generation and returns the stop_token to install
-    /// on `ParserOptions::stopToken`. Only arms the sink; the worker is
-    /// spawned elsewhere. Also resets the Pause flag and drops any leftover
-    /// paused-buffer content from a prior session. GUI thread.
+    /**
+     * @brief Prepares the sink for a new parse and returns the token that stops it. GUI thread.
+     *
+     * The caller starts the worker and sets the token in its ParserOptions. Pause ends, and what an earlier parse left
+     * in the paused buffer is dropped.
+     */
     loglib::StopToken Arm();
 
-    /// Non-blocking cooperative cancel. Does **not** bump the generation —
-    /// the worker's drain-phase `OnBatch`/`OnFinished` still need their
-    /// captured generation to match. Pair with `DropPendingBatches()` after
-    /// joining the worker. GUI thread.
+    /**
+     * @brief Asks the parse to stop and returns at once. GUI thread.
+     *
+     * Batches that the worker still delivers are accepted. Call DropPendingBatches after the worker has ended.
+     */
     void RequestStop();
 
-    /// Bumps the sink generation so already-queued GUI-thread lambdas
-    /// short-circuit. Must be called **after** `waitForFinished()` returns
-    /// so the worker cannot capture the new generation. Also clears the
-    /// paused buffer. GUI thread.
+    /**
+     * @brief Ends the current parse for good, so calls already queued to the GUI thread do nothing. GUI thread.
+     *
+     * Call it only after the worker has ended. It also empties the paused buffer.
+     */
     void DropPendingBatches();
 
-    /// True while a stream is armed but neither `EndStreaming` nor
-    /// `DropPendingBatches` has run. GUI thread.
+    /** @brief Whether a parse was armed and has not ended or been dropped. GUI thread. */
     [[nodiscard]] bool IsActive() const noexcept;
 
-    /// Engage the worker-side pause flag. New batches go into the paused
-    /// buffer instead of the GUI thread's queue. Idempotent. GUI thread.
+    /** @brief Holds back new batches in the paused buffer. GUI thread. */
     void Pause() noexcept;
 
-    /// Drain the paused buffer to the GUI thread as a single coalesced
-    /// batch and clear the pause flag. Idempotent. GUI thread.
+    /** @brief Hands the paused buffer over as one batch and ends the pause. GUI thread. */
     void Resume();
 
-    /// Whether `Pause()` is currently in effect. GUI thread.
+    /** @brief Whether batches are held back. GUI thread. */
     [[nodiscard]] bool IsPaused() const noexcept;
 
-    /// Number of rows currently held in the paused buffer. GUI thread.
+    /** @brief The number of rows in the paused buffer. GUI thread. */
     [[nodiscard]] size_t PausedLineCount() const;
 
-    /// Lines dropped from the paused buffer since `Arm()` because the
-    /// retention cap was breached. Surfaced in the status bar so a long
-    /// pause on a noisy producer does not silently lose rows.
+    /**
+     * @brief The number of rows dropped from the paused buffer since Arm because of the retention cap.
+     *
+     * The status bar shows it, so rows lost in a long pause do not go unnoticed.
+     */
     [[nodiscard]] uint64_t PausedDropCount() const noexcept;
 
-    /// Set the retention cap that bounds the paused buffer. `cap == 0`
-    /// disables the bound.
+    /** @brief Limits the rows in the paused buffer. Zero means no limit. */
     void SetRetentionCap(size_t cap) noexcept;
 
-    /// Drop oldest entries until at most @p maxBufferedLines rows remain.
-    /// GUI thread.
+    /** @brief Drops the oldest rows of the paused buffer until at most maxBufferedLines are left. GUI thread. */
     void TrimPausedBufferTo(size_t maxBufferedLines);
 
-    /// Drains the paused buffer into a single coalesced batch. Used by
-    /// `LogModel`'s teardown to flush already-parsed rows into the
-    /// visible model before tear-down, and ends the pause. Empty optional
-    /// iff the buffer was already empty.
+    /**
+     * @brief Takes the paused buffer as one batch and ends the pause.
+     *
+     * LogModel uses it when it stops a stream, so rows that were already parsed still reach the table.
+     *
+     * @return Nothing if the buffer was empty.
+     */
     std::optional<loglib::RowBatch> TakePausedBuffer();
 
-    /// GUI-thread fallback used by `LogModel`'s teardown. Drains the
-    /// bounded queue and applies any rows under the still-valid
-    /// generation. Normally the GUI gets here via the lazy-scheduled
-    /// `Drain` lambda; this method is a defensive backstop for the
-    /// teardown path when a worker enqueued items but never reached
-    /// the lambda post (e.g. exited mid-`OnBatch`).
+    /**
+     * @brief Hands over the batches that are still in the queue. GUI thread.
+     *
+     * Normally a queued call does this. A worker can end after it added a batch and before it queued that call, so
+     * LogModel calls this when it stops a stream.
+     */
     void DrainNow();
 
-    /// Bounded-queue capacity for diagnostics / tests.
+    /** @brief The number of batches that fit in the queue. */
     [[nodiscard]] std::size_t PendingCapacity() const noexcept;
 
-    /// Number of `OnBatch` invocations whose batches were dropped
-    /// because the bounded queue was full when `RequestStop` woke the
-    /// blocked worker. Resets on `Arm()`. Surfaced by `LogModel` as
-    /// part of the streaming-error report so users notice that some
-    /// rows were lost between the parser and the GUI.
+    /**
+     * @brief The number of batches lost since Arm because the queue was full when the parse was stopped.
+     *
+     * LogModel reports it with the parse errors, so missing rows do not go unnoticed.
+     */
     [[nodiscard]] std::size_t BatchesDroppedDuringShutdown() const noexcept;
 
-    /// The canonical KeyIndex (the model's LogTable's). Thread-safe.
+    /** @brief The keys of the receiver. Any thread may call this. */
     loglib::KeyIndex &Keys() override;
 
     void OnBatch(loglib::RowBatch batch) override;
     void OnFinished(bool cancelled) override;
 
-    /// True once the parser called `OnFinished` since the last `Arm()`.
-    /// The worker boundary uses it to finish the sink exactly once when a
-    /// parse throws. Thread-safe.
+    /**
+     * @brief Whether the parser has called OnFinished since Arm. Any thread may call this.
+     *
+     * When a parse throws, the worker uses it to finish the sink exactly once.
+     */
     [[nodiscard]] bool OnFinishedCalled() const noexcept
     {
         return mOnFinishedCalled.load(std::memory_order_acquire);
     }
 
 private:
-    /// Concatenates the batches into one. The first batch's
-    /// `firstLineNumber` is preserved; all other vectors are appended.
-    /// Used by `Resume()`, `TakePausedBuffer()`, and `DrainGeneration`.
+    /** @brief Joins batches into one. The result starts at the line number of the first batch. */
     static loglib::RowBatch CoalesceLocked(std::vector<loglib::RowBatch> batches);
 
-    /// Total row count across `mPausedBatches`. Caller must hold
-    /// `mPausedMutex`.
+    /** @brief The number of rows in the paused buffer. The caller holds mPausedMutex. */
     size_t PausedLineCountLocked() const;
 
-    /// GUI-thread. Pulls everything currently in `mPending` and applies
-    /// it to the model iff `gen` still matches the live generation.
-    /// Posted lazily by `OnBatch` whenever the queue transitions from
-    /// "no drain scheduled" to "drain scheduled".
+    /** @brief Takes everything from the queue and hands it over, unless a newer parse has started. GUI thread. */
     void DrainGeneration(uint64_t gen);
 
     RowBatchReceiver &mReceiver;
     std::atomic<uint64_t> mGeneration{0};
     std::optional<loglib::StopSource> mStopSource;
 
-    /// Worker reads in `OnBatch`; GUI writes via `Pause()` / `Resume()`.
+    /** @brief Set on the GUI thread and read by the worker. */
     std::atomic<bool> mPaused{false};
 
-    /// Paused-buffer cap (`0` means unbounded). Worker reads atomically.
+    /** @brief The limit of the paused buffer in rows, or zero for none. */
     std::atomic<size_t> mRetentionCap{0};
 
-    /// Lines dropped from the paused buffer's head since `Arm()` because
-    /// `mRetentionCap` was breached.
+    /** @brief The rows dropped from the paused buffer since Arm. */
     std::atomic<uint64_t> mPausedDropCount{0};
 
-    /// Guards `mPausedBatches`. Worker appends/trims; GUI reads size for
-    /// the status bar and drains on Resume.
+    /** @brief Guards mPausedBatches, which the worker fills and the GUI thread empties. */
     mutable std::mutex mPausedMutex;
     std::vector<loglib::RowBatch> mPausedBatches;
 
-    /// Bounded SPSC queue between worker `OnBatch` and the GUI drain.
-    /// Producer blocks once full; consumer never blocks.
+    /** @brief The batches on their way to the GUI thread. */
     logapp::BoundedBatchQueue mPending;
 
-    /// True between an `OnBatch` enqueue that posted a `Drain` lambda
-    /// and the GUI thread picking it up. Coalesces multiple worker
-    /// enqueues onto a single GUI-thread drain lambda per epoch.
+    /**
+     * @brief Set while a call to drain the queue is on its way to the GUI thread. It lets one call serve many batches.
+     */
     std::atomic<bool> mDrainScheduled{false};
 
-    /// Set by `OnFinished` on the worker thread, cleared by `Arm()`.
+    /** @brief Set by OnFinished on the worker thread and cleared by Arm. */
     std::atomic<bool> mOnFinishedCalled{false};
 
-    /// Backs `IsActive()`: set by `Arm()`, cleared by matching
-    /// `OnFinished` or `DropPendingBatches()`. GUI thread.
+    /** @brief Set by Arm, and cleared when the parse ends or DropPendingBatches runs. GUI thread. */
     bool mActive = false;
 };

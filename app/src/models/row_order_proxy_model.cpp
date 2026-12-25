@@ -36,17 +36,14 @@ void RowOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
 
     beginResetModel();
     DisconnectSourceConnections();
-    // Clear any in-flight column-move bookkeeping: an outstanding
-    // `begin` from the previous source would never see its `end`.
+    // A move that the previous source began will never end.
     mInSourceColumnMove = false;
     QAbstractProxyModel::setSourceModel(sourceModel);
 
     if (sourceModel != nullptr)
     {
-        // Forward all structural changes. `LogModel`'s append + FIFO
-        // evict is the only shape that hits production today, but
-        // forwarding everything keeps the proxy correct under future
-        // source-model evolution.
+        // LogModel only appends rows and removes the oldest ones, but pass on every change so that the proxy also works
+        // with another source.
         mRowsAboutToBeInsertedConn = connect(
             sourceModel,
             &QAbstractItemModel::rowsAboutToBeInserted,
@@ -58,10 +55,8 @@ void RowOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
                 }
                 if (mReversed)
                 {
-                    // Source append at [first, last] maps to proxy
-                    // [0, last - first]; existing proxy rows shift
-                    // down by (last - first + 1). Qt remaps stored
-                    // persistent indices via `beginInsertRows`.
+                    // In reversed order, rows appended at the end appear at the top, and the others move down. Qt moves
+                    // the persistent indexes.
                     beginInsertRows(QModelIndex(), 0, last - first);
                 }
                 else
@@ -91,10 +86,8 @@ void RowOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
                 }
                 if (mReversed)
                 {
-                    // Use the pre-removal source count: by the time
-                    // `rowsRemoved` fires the source's own `rowCount()`
-                    // has already shrunk. FIFO eviction at source
-                    // [0, last] maps to proxy [srcCount-1-last, srcCount-1].
+                    // The rows are still in the source here. They will be gone when rowsRemoved arrives, so work out
+                    // their mirrored places now.
                     const int preRemovalSourceRows = QAbstractProxyModel::sourceModel()->rowCount(QModelIndex());
                     beginRemoveRows(QModelIndex(), preRemovalSourceRows - 1 - last, preRemovalSourceRows - 1 - first);
                 }
@@ -169,11 +162,8 @@ void RowOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
                 const QModelIndex &destinationParent,
                 int destinationColumn
             ) {
-                // Skip hierarchical moves -- we don't model child
-                // columns. Capture `beginMoveColumns`'s result so the
-                // post-event slot only pairs with `endMoveColumns`
-                // when Qt actually accepted the begin (an unpaired
-                // end is a debug assertion).
+                // Ignore moves below the top level, because this model has none. Qt can refuse a move, and then the end
+                // must not be called either.
                 if (sourceParent.isValid() || destinationParent.isValid())
                 {
                     mInSourceColumnMove = false;
@@ -209,9 +199,7 @@ void RowOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
             }
         );
 
-        // Reset / layoutChanged forwarding. `LogModel` doesn't emit
-        // `layoutChanged` mid-stream, so we forward it as-is and let
-        // Qt's bookkeeping remap the persistent indices.
+        // LogModel does not change its layout while rows arrive, so pass the signals on as they are.
         mModelAboutToBeResetConn =
             connect(sourceModel, &QAbstractItemModel::modelAboutToBeReset, this, [this]() { beginResetModel(); });
         mModelResetConn = connect(sourceModel, &QAbstractItemModel::modelReset, this, [this]() { endResetModel(); });

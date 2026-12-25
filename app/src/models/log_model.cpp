@@ -76,20 +76,15 @@ LogModel::LogModel(
 
     if (mAnchors != nullptr)
     {
-        // Anchor mutations -> scoped row repaints. Note-only edits
-        // narrow to `ToolTipRole` so style-role listeners (highlight
-        // cache, view repaint) skip the emit.
+        // Repaint only the rows of the anchor that changed. A changed note needs only a new tooltip.
         connect(mAnchors, &AnchorManager::anchorChanged, this, &LogModel::RefreshRowsForAnchor);
         connect(mAnchors, &AnchorManager::anchorNoteChanged, this, &LogModel::RefreshTooltipRowsForAnchor);
         connect(mAnchors, &AnchorManager::anchorsReset, this, &LogModel::RefreshAllAnchorRows);
     }
     if (mHighlights != nullptr)
     {
-        // Repaint the whole table on `matchesChanged`. Coarse but
-        // fires infrequently (editor Save / config load / column
-        // bind / streaming tail). `matchesChanged` covers every
-        // path that changes `LastMatchFor`; `rulesChanged` is
-        // read synchronously by `MainWindow` for the status toast.
+        // Repaint all rows, which happens rarely enough. The window follows rulesChanged itself for its message in the
+        // status bar.
         connect(mHighlights, &HighlightRuleSet::matchesChanged, this, &LogModel::RefreshAllHighlightRows);
     }
 }
@@ -121,7 +116,7 @@ LogModel::~LogModel()
     }
     if (mStreamingWatcher)
     {
-        // GUI-thread only; queued `OnFinished` would deadlock otherwise.
+        // Elsewhere this would wait forever for the queued OnFinished.
         Q_ASSERT(QThread::currentThread() == thread());
         mStreamingWatcher->waitForFinished();
     }
@@ -143,8 +138,7 @@ void LogModel::StopAndKeepRows()
 
 void LogModel::TeardownStreamingSessionInternal(bool resetTable)
 {
-    // GUI-thread source of truth: the watcher's `isRunning()` flips off
-    // before the queued `OnFinished` reaches the GUI thread.
+    // The watcher can already report the end while OnFinished is still on its way to the GUI thread, so use the flag.
     const bool wasStreaming = mStreamingActive;
     mStreamingActive = false;
 
@@ -162,10 +156,8 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
         mStreamingWatcher->waitForFinished();
     }
 
-    // StopAndKeepRows: drain queued sink events under the still-valid
-    // generation so straggler batches land. `Reset()` skips this --
-    // the table is wiped below. `IsActive()` flips false iff
-    // `OnFinished` ran (and already emitted `streamingFinished`).
+    // When the rows are kept, take over what is still in the queue, so that no parsed row is lost. If OnFinished is
+    // among it, streamingFinished has been emitted and the sink is no longer active.
     bool finishedAlreadyEmitted = false;
     if (!resetTable && mSink && mSink->IsActive())
     {
@@ -203,8 +195,7 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
         // session does not inherit a prior "non-monotonic" verdict.
         mTimestampsMonotonic = true;
         mLastAppendedTimestampMicros.reset();
-        // The cache is keyed on `LineSource*`; drop entries now so
-        // recycled addresses can't masquerade as old sources.
+        // A new source could get the address of an old one, so empty this too.
         mCanonicalLocatorCache.clear();
         // Drop stale mismatch badges before the reset settles.
         RefreshColumnHealth();
@@ -215,18 +206,15 @@ void LogModel::TeardownStreamingSessionInternal(bool resetTable)
         emit lineCountChanged(0);
         emit errorCountChanged(0);
 
-        // Belt-and-braces for non-`MainWindow` callers (tests, future
-        // scripted resets): `MainWindow` already clears anchors on
-        // destructive opens, and `ClearAll` is idempotent.
+        // The window has already removed the anchors when it opens another log. This is for other callers.
         if (mAnchors != nullptr)
         {
             mAnchors->ClearAll();
         }
     }
 
-    // Compensate for the worker's now generation-stale `OnFinished`
-    // so UI gating reopens. `finishedAlreadyEmitted` dedupes the
-    // StopAndKeepRows drain path.
+    // The OnFinished of the worker will be ignored now, so tell the window that the parse is over. Skip it if the queue
+    // already contained the end.
     if (wasStreaming && !finishedAlreadyEmitted)
     {
         emit streamingFinished(StreamingResult::Cancelled);
@@ -254,8 +242,7 @@ void LogModel::BeginStreamingShared(std::unique_ptr<loglib::LineSource> source)
     mErrorCount = 0;
     mStreamingErrors.clear();
     mLastReportedShutdownDropCount = 0;
-    // Reset the Goto Timestamp fast-path guards -- see the
-    // matching block in `TeardownStreamingSessionInternal`.
+    // The new rows have no order yet, as in TeardownStreamingSessionInternal.
     mTimestampsMonotonic = true;
     mLastAppendedTimestampMicros.reset();
 
@@ -294,10 +281,13 @@ void LogModel::SetLogger(jspdlog::json_logger logger)
 namespace
 {
 
-/// Run @p workerBody and make sure the sink is finished once, however the worker exits. The library finishes the sink
-/// itself when a parse throws, so this only steps in when the exception came from code before the parse, such as the
-/// detection peek of a stream: it sends one terminal error batch and `OnFinished(false)`, so the GUI watchdog always
-/// observes a `finished()`.
+/**
+ * Runs the body of a worker and makes sure that the sink is finished once.
+ *
+ * Loglib finishes the sink itself if a parse throws. Code before the parse can throw too, such as the detection of the
+ * format. This function then sends the error as a last batch and finishes the sink, so the window is always told that
+ * the parse ended.
+ */
 template <class Body>
 void RunParserWorkerWithBoundary(QtStreamingLogSink *sink, const jspdlog::json_logger &log, Body &&workerBody)
 {
@@ -374,11 +364,10 @@ loglib::StopToken LogModel::AppendStreaming(
     mRetentionCap = 0;
     mSink->SetRetentionCap(0);
 
-    // Cache the new source's locator (see `BeginStreamingShared`).
+    // Work out the locator of the new source, so that painting does not have to.
     PrewarmCanonicalLocatorCache();
 
-    // Re-arm the sink for the new worker without resetting counters or
-    // wiping rows; `Arm()` bumps the generation.
+    // Arm the sink for the new worker. The rows and counters stay.
     const loglib::StopToken stopToken = mSink->Arm();
     mStreamingActive = true;
 
@@ -409,9 +398,8 @@ void LogModel::StartLiveWorker(
     QtStreamingLogSink *sinkForWorker = mSink;
     loglib::StreamLineSource *sourcePtr = &source;
 
-    // Producer callbacks fire on the producer thread; re-emit them queued so
-    // the GUI sees them on the model's thread. `QPointer` handles
-    // destruction mid-hop.
+    // The producer calls back on its own thread. Queue the signals for the GUI thread. The QPointer covers a model that
+    // is deleted meanwhile.
     const QPointer<LogModel> self(this);
     if (loglib::BytesProducer *producer = mProducer.get(); producer != nullptr)
     {
@@ -551,12 +539,11 @@ loglib::StopToken LogModel::BeginStreaming(
     mProducer = std::move(producer);
 
     // Arm the sink + apply retention BEFORE wiring producer callbacks
-    // so a synchronous status replay lands on a fully-initialised model.
+    // so a synchronous status replay lands on a fully-initialized model.
     const loglib::StopToken stopToken = mSink->Arm();
     options.stopToken = stopToken;
 
-    // Live-tail is never unbounded: load the user's retention from
-    // `StreamingControl` (fallback to `loglib::DEFAULT_RETENTION_LINES`).
+    // A live tail always has a limit. Use the one from the preferences.
     size_t cap = StreamingControl::RetentionLines();
     if (cap == 0)
     {
@@ -573,8 +560,8 @@ loglib::StopToken LogModel::BeginStreaming(
 
 void LogModel::AppendBatch(loglib::RowBatch batch)
 {
-    // Giant-batch collapse: drop the head before it lands in `LogTable`
-    // so per-batch eviction stays O(cap). Skipped when cap == 0.
+    // If the batch alone is larger than the cap, drop its start before it reaches the table. Removing the rows again
+    // would take longer.
     if (mRetentionCap != 0 && batch.lines.size() > mRetentionCap)
     {
         const size_t toDrop = batch.lines.size() - mRetentionCap;
@@ -585,9 +572,8 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
     const int oldRowCount = static_cast<int>(mLogTable.RowCount());
     const int oldColumnCount = static_cast<int>(mLogTable.ColumnCount());
 
-    // Qt's begin-before-mutate contract: predict counts, fire
-    // `beginInsert*`, then commit. Columns first so headers are live
-    // when inserted rows query `data()`.
+    // Qt wants to know about new rows and columns before they exist, so ask the table what the batch will add. Announce
+    // the columns first, because views read them for the new rows.
     const auto preview = mLogTable.PreviewAppend(batch);
     const int newColumnCount = static_cast<int>(preview.newColumnCount);
     int newRowCount = static_cast<int>(preview.newRowCount);
@@ -603,18 +589,15 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
 
     if (dropCount > 0)
     {
-        // Collect keys BEFORE `beginRemoveRows` (need rows alive to
-        // resolve `(locator, lineId)`), but defer the actual
-        // `RemoveAnchors` until AFTER `endRemoveRows` so the
-        // `anchorsReset` fan-out doesn't drive listeners to read
-        // rows that are one microsecond away from disappearing.
+        // Read the keys of the anchors while their rows exist. Remove the anchors only after the rows are gone, because
+        // the signal makes listeners read the model.
         std::vector<AnchorManager::Key> evictedAnchorKeys = CollectAnchorKeysInPrefix(dropCount);
         beginRemoveRows(QModelIndex(), 0, dropCount - 1);
         mLogTable.EvictPrefixRows(static_cast<size_t>(dropCount));
         endRemoveRows();
         if (!evictedAnchorKeys.empty() && mAnchors != nullptr)
         {
-            // Bulk path collapses to a single `anchorsReset`.
+            // Remove them together, which gives a single signal.
             mAnchors->RemoveAnchors(evictedAnchorKeys);
         }
         newRowCount -= dropCount;
@@ -633,10 +616,8 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
         beginInsertRows(QModelIndex(), currentRowCount, newRowCount - 1);
     }
 
-    // Snapshot the pre-batch level-column index so we can restore
-    // the cache below if it didn't actually change. The
-    // pre-invalidation guards against re-entrant `data()` calls
-    // (e.g. via a `DirectConnection` slot) reading a stale value.
+    // Note the level column. If the batch does not change it, the cached value is put back below. Until then it is
+    // looked up again, because a listener could call data in the middle of the append.
     const int firstLevelColumnBefore = ComputeFirstLevelColumnIndex();
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
 
@@ -664,11 +645,8 @@ void LogModel::AppendBatch(loglib::RowBatch batch)
         mFirstLevelColumnCache = firstLevelColumnAfter;
     }
 
-    // `endInsertRows` fires before `enumColumnsChanged` below, so a
-    // proxy connected to `rowsInserted` walks new rows against a
-    // stale predicate on a flip-batch. The follow-up
-    // `enumColumnsChanged` triggers a re-walk, so steady state is
-    // correct. Regression: `TestEnumFilterRebuiltAfterDemote`.
+    // Views see the new rows now, but the change of an enumeration is announced only below. A filter that depends on it
+    // can be wrong in between and is applied again then.
     if (rowsGrew)
     {
         endInsertRows();
@@ -693,9 +671,8 @@ void LogModel::EndStreaming(bool cancelled)
 {
     mStreamingActive = false;
 
-    // End-of-stream sweep so small streams still get enum filter
-    // chips. Cancellation skips it. The events are emitted before
-    // `streamingFinished` so the UI has a stable dictionary.
+    // Look at all columns at the end, so that a short log gets its enumerations too. Emit the changes before
+    // streamingFinished, so that the dictionaries are complete when listeners run.
     if (!cancelled)
     {
         loglib::LogTable::FinishTypeDetectionResult finalized = mLogTable.FinishTypeDetection();
@@ -711,7 +688,7 @@ void LogModel::EndStreaming(bool cancelled)
         }
     }
 
-    // `StreamingResult::Failed` is wired up at the worker boundary.
+    // Failed is never reported here. An error at the end of a parse is in the error list.
     emit streamingFinished(cancelled ? StreamingResult::Cancelled : StreamingResult::Success);
 }
 
@@ -734,8 +711,8 @@ void LogModel::EmitColumnEvents(const std::vector<loglib::ColumnEvent> &events)
         switch (event.kind)
         {
         case loglib::ColumnEvent::Kind::RowsRewritten:
-            // `EnumValueRole` is included: enum-promotion back-fill produces
-            // fresh `DictRef` slots even when the display string is unchanged.
+            // Include EnumValueRole. When a column becomes an enumeration, its cells get an id even if their text stays
+            // the same.
             emit dataChanged(
                 index(0, column),
                 index(rowCount() - 1, static_cast<int>(event.lastColumn)),
@@ -799,7 +776,7 @@ QString BuildHeaderTooltip(
     const QStringList &filterTitles
 )
 {
-    // Join with `<br/>` so missing sections don't produce blank lines.
+    // Join only the parts there are, so that no empty lines appear.
     QStringList lines;
     if (!column.header.empty())
     {
@@ -860,11 +837,8 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
 
     if (role == Qt::DisplayRole)
     {
-        // Icon-mode header text resolution on the level column:
-        //   - theme set `header`         -> use it (empty = blank)
-        //   - theme set `headerIcon` only -> suppress text so the
-        //     icon stands alone (else the header reads "<gauge> level")
-        //   - neither                    -> fall back to `Column::header`
+        // The theme decides what the header of an icon column shows. It can give a text, which may be empty, or an
+        // icon, which then stands alone. Without either, the header of the column is used.
         if (IsLevelIconModeActive() && section == FirstLevelColumnIndex())
         {
             if (auto headerTextOverride = mTheme->LevelColumnHeaderTextOverride(); headerTextOverride.has_value())
@@ -880,11 +854,8 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
     }
     if (role == Qt::TextAlignmentRole)
     {
-        // Centre an icon-only level header so it lines up with the
-        // centred pills below. Same gate as the text-suppression
-        // branch above. A theme that opts back into header text
-        // (explicit `header` override) falls through to the
-        // default alignment.
+        // Center the icon above the centered icons of the cells. With a text from the theme the header keeps its usual
+        // alignment.
         if (IsLevelIconModeActive() && section == FirstLevelColumnIndex())
         {
             if (!mTheme->LevelColumnHeaderTextOverride().has_value() && !mTheme->LevelColumnHeaderIcon().isNull())
@@ -924,10 +895,8 @@ QVariant LogModel::headerData(int section, Qt::Orientation orientation, int role
         {
             if (!mFunnelIconAttempted)
             {
-                // Render at `PM_SmallIconSize` so the header view
-                // doesn't downscale on every paint. The latch is
-                // set unconditionally: a missing resource caches
-                // the empty `QIcon` instead of retrying each paint.
+                // Draw the icon in the size of the header, so that it is not scaled at every paint. Remember that it
+                // was tried even if the resource is missing.
                 const QPalette appPalette = QApplication::palette();
                 const QColor tint = appPalette.color(QPalette::Active, QPalette::WindowText);
                 const qreal dpr = qApp->devicePixelRatio();
@@ -963,7 +932,7 @@ void LogModel::NotifyColumnEdited(int columnIndex)
     {
         return;
     }
-    // Type edit may have added or removed `Type::Level`.
+    // The column may have become the level column or stopped being it.
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
     emit headerDataChanged(Qt::Horizontal, columnIndex, columnIndex);
     const int rows = rowCount();
@@ -995,16 +964,14 @@ void LogModel::ApplyColumnTypeEdit(int columnIndex, loglib::ColumnType newType, 
     // The effective type may differ from newType, because converting and detecting can route elsewhere.
     const auto effectiveType = mLogTable.SetColumnType(static_cast<size_t>(columnIndex), newType, newAutoDetect);
 
-    // Invalidate here too (not just in `NotifyColumnEdited`) so
-    // direct callers can't leave the cache stale.
+    // Do it here too, because this can be called without NotifyColumnEdited.
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
 
     using Type = loglib::ColumnType;
     const bool wasEnumLike = previousType == Type::Enumeration || previousType == Type::Level;
     const bool isEnumLike = effectiveType == Type::Enumeration || effectiveType == Type::Level;
-    // Promote: entering the enum family, or sub-promote
-    // `Enumeration -> Level`. Demote: leaving it, or sub-demote
-    // `Level -> Enumeration` (same rebuild gate as a real demote).
+    // A column counts as promoted if it becomes an enumeration or turns from an enumeration into Level. It counts as
+    // demoted if it stops being one or turns from Level into an enumeration.
     const bool isPromote =
         (!wasEnumLike && isEnumLike) || (previousType == Type::Enumeration && effectiveType == Type::Level);
     const bool isDemote =
@@ -1036,9 +1003,7 @@ void LogModel::SetColumnFilterDetails(std::vector<QStringList> perColumnTitles)
     const int cols = columnCount();
     if (cols <= 0)
     {
-        // Structural reset in flight: drop the cache. No emit -
-        // the surrounding `beginResetModel`/`endResetModel` already
-        // invalidates the header on the view side.
+        // The model is being reset, which updates the header anyway.
         if (mColumnFilterDetails.empty())
         {
             return;
@@ -1047,7 +1012,7 @@ void LogModel::SetColumnFilterDetails(std::vector<QStringList> perColumnTitles)
         return;
     }
 
-    // Normalise input length to current column count: trim extras,
+    // Normalize input length to current column count: trim extras,
     // pad with empty lists so cleared columns get reset.
     perColumnTitles.resize(static_cast<size_t>(cols));
     if (mColumnFilterDetails.size() != perColumnTitles.size())
@@ -1182,9 +1147,8 @@ int LogModel::SourceRowForAnchorKey(const AnchorManager::Key &key) const noexcep
     const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
     for (std::size_t i = 0; i < lines.size(); ++i)
     {
-        // Cheap `lineId` filter first; multi-file sessions still
-        // need the locator check below because ids can collide
-        // across sources.
+        // Compare the line id first, because it is cheap. Rows of other files can have the same id, so compare the
+        // whole key next.
         if (static_cast<uint64_t>(lines[i].LineId()) != key.lineId)
         {
             continue;
@@ -1226,10 +1190,7 @@ std::optional<uint8_t> LogModel::AnchorSlotForRow(int row) const noexcept
 
 std::optional<QString> LogModel::AnchorNoteForRow(int row) const noexcept
 {
-    // Called from the paint stack via `Qt::ToolTipRole` -- Qt can't
-    // unwind through a `bad_alloc`, so mirror `AnchorKeyForRow` and
-    // swallow allocation failures from `NoteFor` /
-    // `QString::fromStdString`.
+    // Painting calls this for tooltips, and Qt cannot handle an exception there. Treat a lack of memory as no note.
     if (mAnchors == nullptr || mAnchors->Empty())
     {
         return std::nullopt;
@@ -1256,9 +1217,7 @@ std::optional<QString> LogModel::AnchorNoteForRow(int row) const noexcept
 
 void LogModel::PrewarmCanonicalLocatorCache()
 {
-    // Idempotent: existing entries are skipped, only new sources
-    // pay the canonicalisation. The table never relocates a source
-    // pointer, so `LineSource *` is a stable key.
+    // Sources that are known already are skipped. A source never moves in memory, so its address can be the key.
     for (const auto &sourcePtr : mLogTable.Data().Sources())
     {
         const loglib::LineSource *source = sourcePtr.get();
@@ -1283,8 +1242,7 @@ void LogModel::RefreshRowsForAnchor(const AnchorManager::Key &key)
 
 void LogModel::RefreshTooltipRowsForAnchor(const AnchorManager::Key &key)
 {
-    // Note-only edit: only the tooltip re-renders. Both roles pass
-    // `IsStyleOnlyRoleChange`, so value listeners still short-circuit.
+    // Only the tooltip changes, so listeners that care about values can ignore this.
     EmitRolesForAnchorKey(key, {Qt::ToolTipRole});
 }
 
@@ -1295,10 +1253,8 @@ void LogModel::EmitRolesForAnchorKey(const AnchorManager::Key &key, const QList<
     {
         return;
     }
-    // Anchor toggles are user-paced; a linear scan beats keeping a
-    // reverse map in sync across batch appends and FIFO eviction.
-    // Cheap `lineId` filter first to skip the cache lookup on
-    // misses (the bulk of the iterations).
+    // Look at every row. Users set anchors one at a time, and an index from keys to rows would have to follow every
+    // append. Compare the line id first, because it is cheap.
     const std::span<const loglib::LogLine> lines = mLogTable.Data().Lines();
     for (size_t i = 0; i < lines.size(); ++i)
     {
@@ -1417,8 +1373,7 @@ int LogModel::FirstLevelColumnIndex() const noexcept
     {
         mFirstLevelColumnCache = ComputeFirstLevelColumnIndex();
     }
-    // Returns `LEVEL_COLUMN_NONE` (-1) when no level column
-    // exists; never returns `LEVEL_COLUMN_UNCACHED`.
+    // This is LEVEL_COLUMN_NONE if there is none, and never LEVEL_COLUMN_UNCACHED.
     return mFirstLevelColumnCache;
 }
 
@@ -1457,10 +1412,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
         return {};
     }
 
-    // Style roles (Background / Foreground / Font) each resolve
-    // the row's level via `LevelForRow`. `Qt::FontRole` is gated
-    // on `HasAnyFontStyle()` so themes that style no level skip
-    // the resolve entirely.
+    // Each of these roles looks up the level of the row. The font role is skipped if the theme has no special fonts.
     switch (role)
     {
     case Qt::DisplayRole:
@@ -1474,8 +1426,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
         {
             return {};
         }
-        // Anchor overlay wins over the level brush. `Empty()` keeps
-        // the common no-anchor case cheap.
+        // An anchor wins over the level color. The check for no anchors keeps the usual case fast.
         if (mAnchors != nullptr && !mAnchors->Empty())
         {
             const auto key = AnchorKeyForRow(index.row());
@@ -1626,8 +1577,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
         {
             return {};
         }
-        // `DisplayLevelForRow` -> unmapped values get the generic
-        // "Unknown" glyph; nullopt paints blank.
+        // An unknown level gets an icon of its own. A missing one stays blank.
         const auto level = DisplayLevelForRow(index.row());
         if (!level.has_value())
         {
@@ -1639,17 +1589,13 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
 
     case Qt::ToolTipRole:
     {
-        // The assembled tooltip is wrapped in `<qt>...</qt>` to force
-        // Qt's rich-text mode -- without it the `mightBeRichText`
-        // heuristic misfires on notes containing `&` or `>` but no
-        // `<`, leaking `&amp;` / `&gt;` to the user. Consequence:
-        // every user-controlled substring must be `toHtmlEscaped()`.
+        // Build the tooltip as rich text. Qt guesses from the text whether it is, and guesses wrong for a note with an
+        // ampersand. All text from the user therefore has to be escaped.
         QString anchorTooltip;
         if (mAnchors != nullptr && !mAnchors->Empty())
         {
-            // Qt's paint stack calls this via `Qt::ToolTipRole` and
-            // can't unwind through a `bad_alloc`; swallow allocation
-            // failures rather than tearing down the paint.
+            // Painting calls this for tooltips, and Qt cannot handle an exception there. Show no tooltip if memory runs
+            // out.
             try
             {
                 if (const auto key = AnchorKeyForRow(index.row()); key.has_value())
@@ -1675,8 +1621,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
             const int levelCol = FirstLevelColumnIndex();
             if (levelCol >= 0 && index.column() == levelCol)
             {
-                // `DisplayLevelForRow` maps unknowns to "Unknown"
-                // rather than leaving the icon column tooltip empty.
+                // The cell shows only an icon, so the tooltip names the level, also an unknown one.
                 if (const auto level = DisplayLevelForRow(index.row()); level.has_value())
                 {
                     // Canonical level names are ASCII today; escape
@@ -1688,8 +1633,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
 
         if (!anchorTooltip.isEmpty() && !levelTooltip.isEmpty())
         {
-            // Anchor note above (record-specific), level below.
-            // `<br/>` because we're already in HTML mode.
+            // The note of the anchor comes first, then the level.
             return QStringLiteral("<qt>%1<br/>%2</qt>").arg(anchorTooltip, levelTooltip);
         }
         if (!anchorTooltip.isEmpty())
@@ -1753,7 +1697,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
 
     case LogModelItemDataRole::CopyLine:
     {
-        // `LineSource *` distinguishes mmap arena vs. owned bytes.
+        // The source tells whether the bytes are in the mapped file or in memory.
         const auto row = static_cast<size_t>(index.row());
         const auto &line = mLogTable.Data().Lines()[row];
         const loglib::LineSource *source = line.Source();
@@ -1763,9 +1707,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
 
     case LogModelItemDataRole::EnumValueRole:
     {
-        // `qint32` for `DictRef` slots; invalid for monostate /
-        // unpromoted slots. Exposed for tests / external readers; the
-        // filter predicate path queries `LogTable` directly.
+        // Only cells of an enumeration have an id. The filters read the table instead.
         const auto enumId =
             mLogTable.EnumValueIdAt(static_cast<size_t>(index.row()), static_cast<size_t>(index.column()));
         if (!enumId.has_value())
@@ -1850,10 +1792,8 @@ QtStreamingLogSink *LogModel::Sink()
 
 const std::vector<loglib::ParseError> &LogModel::StreamingErrors() const
 {
-    // Surface back-pressure shutdown drops as synthetic error strings
-    // so the post-session dialog reports incomplete output. Materialised
-    // lazily here so `mErrorCount` (per-line parse errors only) stays
-    // unaffected.
+    // Add an error for batches that were lost when the parse was stopped, so that the list of errors tells about them.
+    // The error count is that of bad lines and leaves these out.
     if (mSink != nullptr)
     {
         const std::size_t dropped = mSink->BatchesDroppedDuringShutdown();
@@ -1901,8 +1841,7 @@ void LogModel::SetRetentionCap(size_t cap)
         if (visible > cap)
         {
             const size_t dropCount = visible - cap;
-            // Same collect-before / emit-after choreography as
-            // `AppendBatch`.
+            // Collect the anchors before the rows go and remove them afterwards, as in AppendBatch.
             std::vector<AnchorManager::Key> evictedAnchorKeys = CollectAnchorKeysInPrefix(static_cast<int>(dropCount));
             beginRemoveRows(QModelIndex(), 0, static_cast<int>(dropCount) - 1);
             mLogTable.EvictPrefixRows(dropCount);
@@ -1954,12 +1893,8 @@ void LogModel::UpdateTimestampMonotonicity(int firstNewRow, int endNewRow)
     }
     const int timeCol = static_cast<int>(*timeColumn);
 
-    // Single pass over the new rows: `runningMax` catches intra-
-    // batch inversions; the first valid ts is compared against
-    // `mLastAppendedTimestampMicros` for the boundary case.
-    // Missing-ts rows are skipped (a batch of all-missing rows
-    // leaves the tracker untouched). One inversion is terminal, so
-    // we bail out immediately.
+    // Compare each new row with the latest timestamp so far. The first one is also compared with the last timestamp of
+    // the previous batch. Rows without a timestamp are skipped. One step back is enough to stop.
     const auto colIdx = static_cast<std::size_t>(timeCol);
     std::optional<int64_t> lastValidInBatch;
     int64_t runningMax = std::numeric_limits<int64_t>::min();
@@ -1972,8 +1907,7 @@ void LogModel::UpdateTimestampMonotonicity(int firstNewRow, int endNewRow)
         }
         if (!lastValidInBatch.has_value())
         {
-            // Boundary check on the first valid ts, before
-            // `runningMax` absorbs it.
+            // Compare with the previous batch before the first timestamp counts as the latest.
             if (mLastAppendedTimestampMicros.has_value() && *ts < *mLastAppendedTimestampMicros)
             {
                 mTimestampsMonotonic = false;
@@ -2007,11 +1941,8 @@ QString LogModel::ConvertToSingleLineCompactQString(std::string_view bytes)
 
 bool LogModel::IsSingleLineAsciiTrim(std::string_view bytes) noexcept
 {
-    // `ConvertToSingleLineCompactQString` (1) decodes UTF-8,
-    // (2) replaces `\n` / `\r` with space, (3) collapses internal
-    // whitespace runs, (4) trims leading + trailing whitespace. We
-    // must reject any input the conversion would actually touch;
-    // everything else is byte-equal to the conversion result.
+    // The conversion replaces line breaks with spaces, joins runs of white space and trims the ends. Refuse every text
+    // that it would change.
     constexpr unsigned char ASCII_FIRST_NON_CONTROL = 0x20; // space; lower bytes are control.
     constexpr unsigned char ASCII_HIGH_BIT = 0x80;          // first non-ASCII byte.
     constexpr unsigned char ASCII_DEL = 0x7F;               // DEL is a control byte despite living at 0x7F.
@@ -2038,15 +1969,14 @@ bool LogModel::IsSingleLineAsciiTrim(std::string_view bytes) noexcept
         const auto c = static_cast<unsigned char>(ch);
         if (c >= ASCII_HIGH_BIT)
         {
-            // Non-ASCII byte: `QString::fromUtf8` may decode to a
-            // different code-unit count, so byte compare would diverge.
+            // The length can differ after decoding, so the bytes cannot be compared.
             return false;
         }
         if (c == ' ')
         {
             if (prevSpace)
             {
-                // Two-or-more-space run; `simplified()` collapses it.
+                // The conversion would join these spaces.
                 return false;
             }
             prevSpace = true;
@@ -2054,9 +1984,7 @@ bool LogModel::IsSingleLineAsciiTrim(std::string_view bytes) noexcept
         }
         if (c < ASCII_FIRST_NON_CONTROL || c == ASCII_DEL)
         {
-            // ASCII control byte (`\n`, `\r`, `\t`, `\v`, `\f`, DEL, ...).
-            // `simplified()` treats them as whitespace; byte compare
-            // would not.
+            // The conversion would treat a control character as white space.
             return false;
         }
         prevSpace = false;
@@ -2080,22 +2008,19 @@ bool LogModel::MoveColumn(int srcIndex, int destIndex)
         return false;
     }
     const int cols = columnCount();
-    // `destIndex` is the absolute final position (same as
-    // `LogTable::MoveColumn`).
+    // The column ends up at destIndex, as in LogTable::MoveColumn.
     if (srcIndex < 0 || srcIndex >= cols || destIndex < 0 || destIndex >= cols)
     {
         return false;
     }
-    // Translate to Qt's "insert before" `destinationChild`:
-    // rightward moves (`srcIndex < destIndex`) land at `destIndex - 1`
-    // unless we shift by one; leftward moves agree with `destIndex`.
+    // Qt wants the index in front of which the column goes, counted before the move. That is one more when the column
+    // moves to the right.
     const int qtDestinationChild = (srcIndex < destIndex) ? destIndex + 1 : destIndex;
     if (!beginMoveColumns(QModelIndex(), srcIndex, srcIndex, QModelIndex(), qtDestinationChild))
     {
         return false;
     }
-    // `LogTable::MoveColumn` rotates `columns`. Filters bind by
-    // `columnKeys`, so no explicit predicate remap is needed.
+    // Filters name their column by keys, so they need no change.
     mLogTable.MoveColumn(static_cast<size_t>(srcIndex), static_cast<size_t>(destIndex));
     mFirstLevelColumnCache = LEVEL_COLUMN_UNCACHED;
     endMoveColumns();

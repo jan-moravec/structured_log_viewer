@@ -1,3 +1,9 @@
+/**
+ * @brief The numbers behind the histogram dock.
+ *
+ * It counts the rows of a log by time and level. HistogramWidget draws them. The buckets themselves come from
+ * loglib::TimeHistogram, and this class keeps them up to date while the log grows and announces changes.
+ */
 #pragma once
 
 #include "models/anchor_manager.hpp"
@@ -23,10 +29,10 @@ class LogModel;
 class QTimer;
 
 /**
- * @brief Maintains a histogram bucket index for a log model.
+ * @brief Keeps a time histogram of a LogModel.
  *
- * Source changes update the index, while repaint notifications are
- * coalesced through a short timer. Consumers read `Index()` directly.
+ * New rows are counted at once, but bucketsChanged is emitted only every few milliseconds, so that a fast stream does
+ * not repaint all the time.
  */
 class HistogramModel : public QObject
 {
@@ -36,30 +42,19 @@ public:
     /** @brief Bit mask of anchor palette slots represented in one bucket. */
     using AnchorSlotMask = std::bitset<loglib::ANCHOR_PALETTE_SIZE>;
 
-    /**
-     * @brief Constructs a histogram model for borrowed sources.
-     * @param logModel Log model to observe, or `nullptr`.
-     * @param anchors Anchor manager to observe, or `nullptr`.
-     * @param parent Parent object.
-     */
+    /** @brief Follows a log and its anchors. It borrows both, and each may be null. */
     HistogramModel(LogModel *logModel, AnchorManager *anchors, QObject *parent = nullptr);
 
-    /**
-     * @brief Returns the current bucket index.
-     * @return The maintained index, which may be empty.
-     */
+    /** @brief The buckets. Empty if there is no time column. */
     [[nodiscard]] const loglib::TimeHistogram &Index() const noexcept
     {
         return mIndex;
     }
 
-    /**
-     * @brief Pins the bucket size and rebuilds when it changes.
-     * @param size Bucket size to pin.
-     */
+    /** @brief Sets the bucket size and keeps it until ResetBucketSizeToAuto. */
     void SetBucketSize(loglib::HistogramBucketSize size);
 
-    /** @brief Applies an automatically selected bucket size unless pinned. */
+    /** @brief Chooses a bucket size for the time range, unless the user has set one. */
     void ApplyAutoBucketSize();
 
     /** @brief Clears the bucket-size pin and applies automatic sizing. */
@@ -69,80 +64,53 @@ public:
     void Rebuild();
 
     /**
-     * @brief Replaces the borrowed log and anchor sources.
+     * @brief Follows another log and its anchors instead. Each may be null.
      *
-     * Pending notification is canceled, old subscriptions are removed,
-     * bucket state is reset, and new subscriptions are installed. A
-     * deferred bind still refreshes column availability and accepts
-     * incremental appends; `PumpDeferredBind()` completes the full pass.
-     *
-     * @param logModel Log model to observe, or `nullptr`.
-     * @param anchors Anchor manager to observe, or `nullptr`.
-     * @param deferRebuild Whether to postpone the full rebuild and auto-size pass.
-     *
+     * The bucket size is chosen automatically again. With deferRebuild the rows are not counted until PumpDeferredBind.
+     * A hidden dock uses this, so switching tabs stays fast.
      */
     void BindSources(LogModel *logModel, AnchorManager *anchors, bool deferRebuild = false);
 
     /** @brief Completes a pending deferred rebuild and auto-size pass. */
     void PumpDeferredBind();
 
-    /**
-     * @brief Reports whether `BindSources` postponed the full rebuild.
-     *
-     * @return `true` until `PumpDeferredBind()` runs.
-     */
+    /** @brief Whether counting was put off and PumpDeferredBind has not run yet. */
     [[nodiscard]] bool IsDeferredBindPending() const noexcept
     {
         return mDeferredBindPending;
     }
 
-    /**
-     * @brief Reports whether the bucket size was explicitly pinned.
-     * @return True after `SetBucketSize()` and before an automatic reset.
-     */
+    /** @brief Whether the user has set the bucket size. */
     [[nodiscard]] bool IsBucketSizePinned() const noexcept
     {
         return mBucketSizePinned;
     }
 
-    /** @brief Cancels a pending coalesced `bucketsChanged()` emission. */
+    /** @brief Drops a waiting bucketsChanged. */
     void CancelPendingEmit() noexcept;
 
     /** @brief The zone of the bound log model for showing times, or UTC when no model is bound. */
     [[nodiscard]] loglib::TimeZoneContext TimeZone() const;
 
-    /**
-     * @brief Returns the cached time-column index.
-     * @return First time column, or -1 when unavailable.
-     */
+    /** @brief The time column, or -1 if there is none. */
     [[nodiscard]] int TimeColumnIndex() const noexcept
     {
         return mTimeColumnIndex;
     }
 
-    /**
-     * @brief Reports whether the current model has a time column.
-     * @return True when `TimeColumnIndex()` is non-negative.
-     */
+    /** @brief Whether the log has a time column. */
     [[nodiscard]] bool HasTimeColumn() const noexcept
     {
         return mTimeColumnIndex >= 0;
     }
 
-    /**
-     * @brief Returns the cached level-column index.
-     * @return First level column, or -1 when unavailable.
-     */
+    /** @brief The first Level column, or -1 if there is none. */
     [[nodiscard]] int LevelColumnIndex() const noexcept
     {
         return mLevelColumnIndex;
     }
 
-    /**
-     * @brief Finds the first source row in a bucket.
-     * @param bucketIndex Raw bucket index.
-     * @return First matching source row, or -1 when unavailable.
-     */
+    /** @brief The first row in a bucket, or -1 if it is empty or does not exist. */
     [[nodiscard]] int FirstRowInBucket(std::size_t bucketIndex) const;
 
     /** @brief Minimum and maximum observed timestamps. */
@@ -151,46 +119,29 @@ public:
         loglib::TimeStamp min;
         loglib::TimeStamp max;
     };
-    /**
-     * @brief Returns the observed timestamp range.
-     * @return The range, or `std::nullopt` when no timestamp is available.
-     */
+    /** @brief The first and last timestamp, or nullopt if no row has one. */
     [[nodiscard]] std::optional<TimeRange> ObservedRange() const;
 
-    /**
-     * @brief Returns anchor palette masks parallel to the bucket vector.
-     * @return A view of per-bucket anchor masks, empty without anchor tracking.
-     */
+    /** @brief The anchor colors in each bucket. Empty without an AnchorManager. */
     [[nodiscard]] std::span<const AnchorSlotMask> AnchorSlotsPerBucket() const noexcept
     {
         return {mAnchorSlotPerBucket.data(), mAnchorSlotPerBucket.size()};
     }
 
-    /**
-     * @brief Reports whether any bucket contains an anchor.
-     * @return True when at least one anchor bit is set.
-     */
+    /** @brief Whether any bucket contains an anchor. */
     [[nodiscard]] bool HasAnchorTicks() const noexcept
     {
         return mAnchorBucketBitsSet > 0;
     }
 
-    /**
-     * @brief Finds the earliest anchored row in a half-open bucket range.
-     * @param bucketBegin First raw bucket index.
-     * @param bucketEnd One-past-last raw bucket index.
-     * @return Earliest anchored source row, or -1 when unavailable.
-     */
+    /** @brief The earliest anchored row from bucketBegin to before bucketEnd, or -1 if there is none. */
     [[nodiscard]] int FirstAnchoredRowInBucketRange(std::size_t bucketBegin, std::size_t bucketEnd) const;
 
 signals:
-    /** @brief Emitted after repaint-worthy bucket changes are coalesced. */
+    /** @brief The buckets changed. It is held back for a moment, so many changes give one signal. */
     void bucketsChanged();
 
-    /**
-     * @brief Emitted when time-column availability changes.
-     * @param hasTimeColumn Whether a time column is now available.
-     */
+    /** @brief The log gained or lost its time column. */
     void timeColumnAvailabilityChanged(bool hasTimeColumn);
 
     /** @brief Emitted immediately when per-bucket anchor masks change. */
@@ -207,38 +158,23 @@ private:
     /** @brief Refreshes cached indices after source columns move. */
     void OnColumnsMoved();
 
-    /**
-     * @brief Refreshes anchor masks affected by one key.
-     * @param key Anchor key that changed.
-     */
+    /** @brief Updates the anchor colors after one anchor changed. */
     void OnAnchorChanged(const AnchorManager::Key &key);
 
     /** @brief Rebuilds anchor masks after a bulk anchor change. */
     void OnAnchorsReset();
 
-    /**
-     * @brief Adds an inclusive source-row range to the index.
-     * @param first First source row.
-     * @param last Last source row.
-     */
+    /** @brief Counts the rows from first to last, both inclusive. */
     void AppendRange(int first, int last);
 
     [[nodiscard]] int ComputeTimeColumnIndex() const;
 
     [[nodiscard]] int ComputeLevelColumnIndex() const;
 
-    /**
-     * @brief Reads a timestamp from a source row.
-     * @param row Source row.
-     * @return Timestamp, or `std::nullopt` when unavailable.
-     */
+    /** @brief The timestamp of a row, or nullopt if it has none. */
     [[nodiscard]] std::optional<loglib::TimeStamp> TimeStampForRow(int row) const;
 
-    /**
-     * @brief Reads the canonical level from a source row.
-     * @param row Source row.
-     * @return Row level, or `LogLevel::Unknown` when unavailable.
-     */
+    /** @brief The level of a row, or Unknown if it has none. */
     [[nodiscard]] loglib::LogLevel LevelForRow(int row) const;
 
     /** @brief Starts the coalesced bucket-change timer if idle. */
@@ -247,19 +183,16 @@ private:
     /** @brief Invalidates the lazy first-row-per-bucket cache. */
     void InvalidateFirstRowCache() const noexcept;
 
-    /**
-     * @brief Builds the first-source-row cache from the current model.
-     * @return One source row per bucket, using -1 for empty buckets.
-     */
+    /** @brief Finds the first row of each bucket, or -1 for an empty one. */
     [[nodiscard]] std::vector<int> BuildFirstRowCache() const;
 
     /** @brief Rebuilds all per-bucket anchor masks. */
     void RebuildAnchorBuckets();
 
     /**
-     * @brief Adds one anchor key's palette slot to its bucket mask.
-     * @param key Anchor key to resolve.
-     * @return Affected bucket index, or `std::nullopt` when unavailable.
+     * @brief Adds the color of one anchor to its bucket.
+     *
+     * @return The bucket, or nullopt if the row is not loaded or has no timestamp.
      */
     [[nodiscard]] std::optional<std::size_t> UpdateAnchorSlotForKey(const AnchorManager::Key &key);
 
@@ -279,13 +212,13 @@ private:
     // True while a deferred source rebuild remains outstanding.
     bool mDeferredBindPending = false;
 
-    // Lazy first-source-row cache. `nullopt` means stale.
+    /** @brief The first row of each bucket, or nullopt if it has to be worked out again. */
     mutable std::optional<std::vector<int>> mFirstRowPerBucketCache;
 
-    // Per-bucket anchor slot masks, parallel to `mIndex.Buckets()`.
+    /** @brief The anchor colors in each bucket. */
     std::vector<AnchorSlotMask> mAnchorSlotPerBucket;
 
-    // Running anchor-slot count keeps `HasAnchorTicks` O(1).
+    /** @brief The number of colors in mAnchorSlotPerBucket, which makes HasAnchorTicks quick. */
     std::size_t mAnchorBucketBitsSet = 0;
 
     // Subscriptions owned by the current source binding.
