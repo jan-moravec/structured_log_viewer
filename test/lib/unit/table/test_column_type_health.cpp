@@ -22,6 +22,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace loglib;
@@ -169,6 +170,29 @@ TEST_CASE("The health of all columns together equals the health of each column a
     {
         CHECK(health[index] == ComputeColumnTypeHealth(lines, keys, columns[index]));
     }
+}
+
+TEST_CASE("Column health reads the next key of a column when the first one holds a null", "[column_type_health]")
+{
+    const auto source = MemorySource("");
+    KeyIndex keys;
+    std::vector<LogLine> lines;
+    lines.push_back(MakeLine({{"code", LogValue{std::monostate{}}}, {"status", LogValue{int64_t{1}}}}, keys, *source));
+    lines.push_back(
+        MakeLine({{"code", LogValue{std::monostate{}}}, {"status", LogValue{std::string("x")}}}, keys, *source)
+    );
+    lines.push_back(
+        MakeLine({{"code", LogValue{std::monostate{}}}, {"status", LogValue{std::monostate{}}}}, keys, *source)
+    );
+
+    Column column;
+    column.keys = {"code", "status"};
+    column.type = ColumnType::Integer;
+
+    CHECK(
+        ComputeColumnTypeHealth(lines, keys, column) ==
+        ColumnTypeHealth{.totalSlots = 3, .presentSlots = 2, .matchingSlots = 1}
+    );
 }
 
 TEST_CASE("LogTable::ComputeColumnTypeHealth counts present and type-matching slots per column", "[column_type_health]")

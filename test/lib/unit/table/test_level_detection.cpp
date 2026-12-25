@@ -35,6 +35,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace loglib;
@@ -415,6 +416,28 @@ TEST_CASE("A level column tolerates one row in a hundred without a level", "[lev
     // About the first batch of a file, and a batch of a stream.
     CHECK(LevelColumnTypeOf(example.values, 2'622) == example.expected);
     CHECK(LevelColumnTypeOf(example.values, 250) == example.expected);
+}
+
+TEST_CASE("A level column stays a level column when some rows have no level", "[level_detection]")
+{
+    // One null among 60 rows, and a null in every fifth of 5,000 rows.
+    const auto [rowCount, step] = GENERATE(table<size_t, size_t>({{60, 60}, {5'000, 5}}));
+    CAPTURE(rowCount, step);
+    const Values levels = CleanRows(rowCount);
+    std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+    rows.reserve(rowCount);
+    for (size_t row = 0; row < rowCount; ++row)
+    {
+        rows.push_back({{"level", row % step == 0 ? LogValue{std::monostate{}} : LogValue{levels[row]}}});
+    }
+
+    TableWithSource fixture;
+    LogTable &table = fixture.table;
+    AppendFixtureBatch(table, BuildRowBatch(table.Keys(), *fixture.source, rows, 0, 1));
+    FinalizeFixture(table);
+
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
 }
 
 TEST_CASE("A level column can lose its type and get it back", "[level_detection]")
