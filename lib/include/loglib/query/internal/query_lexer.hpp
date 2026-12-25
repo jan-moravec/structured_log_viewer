@@ -74,17 +74,27 @@ struct Token
 };
 
 /**
+ * @brief True for a byte of a character outside ASCII. The syntax uses only ASCII, so such a byte is always part of a
+ * word and queries in any language need no quotes.
+ */
+[[nodiscard]] inline bool IsNonAscii(char ch) noexcept
+{
+    constexpr unsigned char FIRST_NON_ASCII = 0x80;
+    return static_cast<unsigned char>(ch) >= FIRST_NON_ASCII;
+}
+
+/**
  * @brief True for characters that may continue a bareword. Operator and bracket characters are excluded, so the lexer
  * never has to go back.
  */
 [[nodiscard]] inline bool IsIdentChar(char ch) noexcept
 {
-    return (std::isalnum(static_cast<unsigned char>(ch)) != 0) || ch == '_' || ch == '.' || ch == '-';
+    return IsNonAscii(ch) || (std::isalnum(static_cast<unsigned char>(ch)) != 0) || ch == '_' || ch == '.' || ch == '-';
 }
 
 [[nodiscard]] inline bool IsIdentStart(char ch) noexcept
 {
-    return (std::isalpha(static_cast<unsigned char>(ch)) != 0) || ch == '_';
+    return IsNonAscii(ch) || (std::isalpha(static_cast<unsigned char>(ch)) != 0) || ch == '_';
 }
 
 /** @brief Splits query text into tokens, one at a time. */

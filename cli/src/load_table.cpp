@@ -8,10 +8,10 @@
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/error.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
 #include <loglib/input/source_plan.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
-#include <loglib/input/stdin_peek.hpp>
 #include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
@@ -26,6 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -191,7 +192,7 @@ public:
         loglib::FilePlanOptions planOptions;
         planOptions.rotationHistory = !mGlobal->noRotationHistory;
         const auto plan = loglib::PlanFiles(paths, planOptions);
-        if (mConsole->Verbose() > 0)
+        if (mConsole->Verbose())
         {
             for (const auto &entry : plan)
             {
@@ -224,15 +225,6 @@ public:
             );
         }
 
-        constexpr auto PEEK_TIMEOUT = std::chrono::milliseconds(500);
-        std::string peek = loglib::PeekStdin(loglib::PROBE_BYTES_BUDGET, PEEK_TIMEOUT);
-        const std::string_view sniff = peek;
-        auto format = ResolveFormat(FormatProbe{.label = "-", .sample = sniff});
-        if (!format)
-        {
-            return std::move(format.error());
-        }
-
         std::unique_ptr<loglib::StdinBytesProducer> producer;
         try
         {
@@ -245,11 +237,22 @@ public:
             return LoadFail(ExitCode::Input, std::format("failed to attach to stdin: {}", ex.what()));
         }
 
+        std::string head = ReadHead(*producer);
+        if (auto failure = StopCheck())
+        {
+            return failure;
+        }
+        auto format = ResolveFormat(FormatProbe{.label = "-", .sample = head});
+        if (!format)
+        {
+            return std::move(format.error());
+        }
+
         auto lineSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path{"-"});
         try
         {
-            // The peeked bytes are parsed first, then what the producer reads after them.
-            ParseStream(*format, *producer, std::move(lineSource), std::move(peek));
+            // The head is parsed first, then what the producer reads after it.
+            ParseStream(*format, *producer, std::move(lineSource), std::move(head));
         }
         catch (const std::exception &ex)
         {
@@ -270,6 +273,36 @@ public:
     }
 
 private:
+    /**
+     * Reads the first bytes of standard input for format detection. It waits as long as the writer needs, because the
+     * input is read to its end anyway and a guess from no bytes would pick the wrong format for a slow writer.
+     */
+    [[nodiscard]] std::string ReadHead(loglib::BytesProducer &producer) const
+    {
+        constexpr std::size_t CHUNK_BYTES = 4096;
+        constexpr auto WAIT_INTERVAL = std::chrono::milliseconds(100);
+        std::string head;
+        std::vector<char> chunk(CHUNK_BYTES);
+        while (head.size() < loglib::PROBE_BYTES_BUDGET && !mRuntime->stop.StopRequested())
+        {
+            const std::size_t want = std::min(chunk.size(), loglib::PROBE_BYTES_BUDGET - head.size());
+            const std::size_t got = producer.Read(std::span<char>(chunk.data(), want));
+            if (got != 0)
+            {
+                head.append(chunk.data(), got);
+            }
+            else if (producer.IsClosed())
+            {
+                break;
+            }
+            else
+            {
+                producer.WaitForBytes(WAIT_INTERVAL);
+            }
+        }
+        return head;
+    }
+
     [[nodiscard]] std::optional<Failure> AddFile(const std::filesystem::path &displayPath)
     {
         std::error_code ec;
@@ -345,12 +378,15 @@ private:
     }
 
     /**
-     * @brief Resolves the parser format for one source.
-     *
-     * A pinned `--format` must accept the probe; otherwise the probe detects it.
+     * Resolves the parser format for one source. A pinned format must accept the sample, unless there is none because
+     * the source is empty. Without a pinned format the sample decides, and JSON is the fallback.
      */
     [[nodiscard]] std::expected<loglib::FormatSpec, Failure> ResolveFormat(const FormatProbe &probe)
     {
+        if (const auto reason = UnreadableDataReason(probe.sample))
+        {
+            return std::unexpected(LoadFail(ExitCode::Input, std::format("source '{}': {}", probe.label, *reason)));
+        }
         loglib::FormatSpec resolved;
         if (const auto pinned = ToSourceFormat(mInput->format))
         {
@@ -364,7 +400,7 @@ private:
                 }
                 resolved = std::move(*regex);
             }
-            if (!loglib::SampleFitsFormat(probe.sample, resolved))
+            if (!probe.sample.empty() && !loglib::SampleFitsFormat(probe.sample, resolved))
             {
                 return std::unexpected(LoadFail(
                     ExitCode::Input,
@@ -374,13 +410,14 @@ private:
         }
         else
         {
-            resolved = loglib::DetectFormat(probe.sample, mCatalog).value_or(loglib::FormatSpec{});
-            if (resolved.format == loglib::LogFormat::Regex && resolved.regex.pattern.empty())
+            const auto detected = loglib::DetectFormat(probe.sample, mCatalog);
+            // A sample that ends inside its first line says nothing about the format.
+            const bool sawLine = probe.sample.contains('\n') || probe.sample.size() < loglib::PROBE_BYTES_BUDGET;
+            if (!detected && sawLine && probe.sample.find_first_not_of(" \t\r\n") != std::string_view::npos)
             {
-                return std::unexpected(
-                    LoadFail(ExitCode::Input, std::format("could not detect a parser for source '{}'.", probe.label))
-                );
+                mConsole->Warn(std::format("no parser recognizes source '{}'; reading it as JSON Lines", probe.label));
             }
+            resolved = detected.value_or(loglib::FormatSpec{});
         }
         ApplyLogfmtContinuation(resolved, *mInput);
         if (!mLoaded.format)
@@ -464,6 +501,20 @@ private:
 };
 
 } // namespace
+
+std::optional<std::string> UnreadableDataReason(std::string_view head)
+{
+    using Codec = loglib::DecompressedFile::Codec;
+    if (const Codec codec = loglib::DecompressedFile::CodecOfHead(head); codec != Codec::None)
+    {
+        return std::format("holds {} data; decompress it first", loglib::CodecName(codec));
+    }
+    if (head.starts_with("\xFF\xFE") || head.starts_with("\xFE\xFF"))
+    {
+        return "holds UTF-16 text; convert it to UTF-8 first";
+    }
+    return std::nullopt;
+}
 
 std::string_view FormatName(loglib::LogFormat format) noexcept
 {

@@ -458,8 +458,8 @@ TcpServerProducerImpl::TcpServerProducerImpl(TcpServerProducer::Options options)
     }
     mBoundPort = mAcceptor.local_endpoint().port();
 
-    const std::string scheme = mOptions.tls.has_value() ? "tcp+tls://" : "tcp://";
-    mDisplayName = scheme + mOptions.bindAddress + ":" + std::to_string(mBoundPort);
+    mDisplayName =
+        internal::ListenerName(mOptions.tls.has_value() ? "tcp+tls://" : "tcp://", mOptions.bindAddress, mBoundPort);
 
     mLog = mOptions.logger.with({field::LISTEN, mDisplayName});
     mLog.info("listening");

@@ -22,6 +22,8 @@ TEST_CASE("UTC suppresses the missing-tzdata warning", "[cli][platform]")
     CHECK(utc.error.empty());
     CHECK(utc.context.IanaName() == "UTC");
 
+    CHECK(slp::ResolveTimeZone("utc", {}).warning.empty());
+
     const slp::TimeZoneSetup local = slp::ResolveTimeZone("local", {});
     CHECK_FALSE(local.warning.empty());
     CHECK(local.error.empty());
@@ -37,4 +39,16 @@ TEST_CASE("an unknown IANA zone is a usage error when tzdata is present", "[cli]
     }
     const slp::TimeZoneSetup bad = slp::ResolveTimeZone("Not/ARealZone", tzdata);
     CHECK(bad.error.contains("unavailable"));
+}
+
+TEST_CASE("the null device is not a file to replace", "[cli][platform]")
+{
+#ifdef _WIN32
+    CHECK(slp::IsOutputDevice("NUL"));
+#else
+    CHECK(slp::IsOutputDevice("/dev/null"));
+#endif
+    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable()));
+    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable().parent_path()));
+    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable().parent_path() / "no_such_file"));
 }

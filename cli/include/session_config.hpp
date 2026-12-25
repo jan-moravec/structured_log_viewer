@@ -54,33 +54,11 @@ struct EffectiveSession
 [[nodiscard]] std::expected<loglib::LogConfiguration, std::string> LoadConfigFile(const std::filesystem::path &path);
 
 /**
- * @brief Resolves the effective session for @p table.
+ * @brief Rejects a filter that names an unknown column or holds an invalid pattern.
  *
- * Precedence, lowest to highest:
- *  1. Bundle-embedded configuration, seeded by `LoadTable`.
- *  2. `--config`, which `LoadTable` seeds in place of the bundle's.
- *  3. Individual flags: `--filter`, `--since`, `--until`, `--min-level`,
- *     `--invert`, `--sort`, `--columns`, and `--all-columns`.
- *
- * This step starts from the table's columns and the seeded view. Any row
- * flag replaces the configuration's expression; `--invert` alone negates
- * it. `--sort` replaces the configuration's sort. `--all-columns` or
- * `--columns` replaces column visibility, and `--columns` also moves the
- * listed columns first in the written configuration.
- *
- * @param filter Row flags.
- * @param view Sort and column flags.
- * @param seed The view that layers 1 and 2 produced, as LoadedTable::view holds it.
- * @param table Loaded table whose columns hold layers 1 and 2.
- * @param runtime Process context for time zone resolution.
- * @param command Subcommand name for error lines.
- * @return The merged session, or a usage failure.
- */
-/**
- * @brief Rejects a `--filter` that names an unknown column or an invalid pattern.
- *
- * Commands that have finished loading call this. A live source may still gain
- * columns, so `slp tail` does not. A table with no rows has no columns to check.
+ * Without this check, a condition on an unknown column would be dropped and its filter would let every row through. A
+ * live source may still gain the column, so slp tail holds its rows back while this returns a failure. A table with no
+ * rows has no columns to check.
  *
  * @param filter Row-selection flags.
  * @param session Effective session holding the built expression.
@@ -95,6 +73,29 @@ struct EffectiveSession
     std::string_view command
 );
 
+/**
+ * @brief Resolves the effective session for a loaded table.
+ *
+ * Precedence, lowest to highest:
+ *  1. The configuration embedded in a bundle, seeded by LoadTable.
+ *  2. The --config file, which LoadTable seeds in place of the bundle's.
+ *  3. Individual flags: --filter, --since, --until, --min-level, --invert, --sort, --columns, and --all-columns.
+ *
+ * This step starts from the table's columns and the seeded view. Any row flag replaces the configuration's expression;
+ * --invert alone negates it. --sort replaces the configuration's sort. --all-columns or --columns replaces column
+ * visibility, and --columns also moves the listed columns first in the written configuration.
+ *
+ * A flag that names an unknown column is a failure, except when the table has no rows: an empty log has no columns yet,
+ * and a script that runs on it should see an empty result and not a usage error.
+ *
+ * @param filter Row flags.
+ * @param view Sort and column flags.
+ * @param seed The view that layers 1 and 2 produced, as LoadedTable::view holds it.
+ * @param table Loaded table whose columns hold layers 1 and 2.
+ * @param runtime Process context for time zone resolution.
+ * @param command Subcommand name for error lines.
+ * @return The merged session, or a usage failure.
+ */
 [[nodiscard]] std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
     const FilterOptions &filter,
     const ViewOptions &view,

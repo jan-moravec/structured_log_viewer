@@ -1,6 +1,7 @@
 #include "platform.hpp"
 
 #include "diagnostics.hpp"
+#include "text_util.hpp"
 
 #include <loglib/core/error.hpp>
 #include <loglib/support/user_paths.hpp>
@@ -134,11 +135,43 @@ int TerminalWidth(std::FILE *stream, int fallback) noexcept
 #endif
 }
 
+void FileCloser::operator()(std::FILE *file) const noexcept
+{
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): closes the stream that OpenOutputFile returned.
+    (void)std::fclose(file);
+}
+
+FileHandle OpenOutputFile(const std::filesystem::path &path, bool append)
+{
+#ifdef _WIN32
+    std::FILE *file = nullptr;
+    if (_wfopen_s(&file, path.c_str(), append ? L"ab" : L"wb") != 0)
+    {
+        return nullptr;
+    }
+    return FileHandle(file);
+#else
+    return FileHandle(std::fopen(path.c_str(), append ? "ab" : "wb"));
+#endif
+}
+
+bool IsOutputDevice(const std::filesystem::path &path)
+{
+#ifdef _WIN32
+    return EqualsIgnoreCase(path.filename().string(), "NUL");
+#else
+    std::error_code ec;
+    const std::filesystem::file_status status = std::filesystem::status(path, ec);
+    return std::filesystem::exists(status) && !std::filesystem::is_regular_file(status) &&
+           !std::filesystem::is_directory(status);
+#endif
+}
+
 void PrepareStandardStreams()
 {
 #ifdef _WIN32
     (void)_setmode(_fileno(stdout), _O_BINARY);
-    if (IsTerminal(stdout))
+    if (IsTerminal(stdout) || IsTerminal(stderr))
     {
         gPreviousOutputCp = GetConsoleOutputCP();
         if (SetConsoleOutputCP(CP_UTF8) != 0)
@@ -227,7 +260,8 @@ std::filesystem::path CurrentExecutable()
 TimeZoneSetup ResolveTimeZone(std::string_view zoneName, const std::filesystem::path &tzdataDirectory)
 {
     TimeZoneSetup setup;
-    if (zoneName == "UTC")
+    const bool local = EqualsIgnoreCase(zoneName, "local");
+    if (EqualsIgnoreCase(zoneName, "UTC"))
     {
         return setup;
     }
@@ -241,7 +275,7 @@ TimeZoneSetup ResolveTimeZone(std::string_view zoneName, const std::filesystem::
     bool loaded = true;
     try
     {
-        if (zoneName == "local")
+        if (local)
         {
             setup.context = loglib::TimeZoneContext::Load(tzdataDirectory);
         }
@@ -253,7 +287,7 @@ TimeZoneSetup ResolveTimeZone(std::string_view zoneName, const std::filesystem::
     catch (const loglib::FormatError &ex)
     {
         // A zone the user named that the data does not have is an error. The local zone falls back to UTC.
-        if (zoneName != "local")
+        if (!local)
         {
             setup.error = ex.what();
             return setup;

@@ -26,13 +26,28 @@
 using namespace loglib;
 using loglib::internal::StdinBytesProducerTestAccess;
 using test_common::Pipe;
+using test_common::StdinRedirect;
 using namespace loglib_test;
 using namespace std::chrono_literals;
 
-namespace
+TEST_CASE("IsStdinInteractive returns false when stdin is a pipe", "[stdin_bytes_producer]")
 {
+    // A real terminal cannot be made portably. The application relies on the answer for a pipe, which is that stdin is
+    // not a terminal.
+    const Pipe pipe;
+    const StdinRedirect redirect(pipe);
+    CHECK_FALSE(IsStdinInteractive());
+}
 
-} // namespace
+TEST_CASE("StdinBytesProducer reads the standard input of the process", "[stdin_bytes_producer]")
+{
+    Pipe pipe;
+    const StdinRedirect redirect(pipe);
+    StdinBytesProducer producer(StdinBytesProducer::Options{});
+    pipe.Write("hello\n");
+    pipe.CloseWrite();
+    CHECK(DrainUntil(producer, 2000ms, [](const std::string &acc) { return acc.contains('\n'); }) == "hello\n");
+}
 
 TEST_CASE("StdinBytesProducer delivers pipe bytes end-to-end", "[stdin_bytes_producer]")
 {

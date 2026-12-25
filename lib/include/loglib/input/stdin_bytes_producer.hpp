@@ -3,7 +3,8 @@
  *
  * StdinBytesProducer feeds a piped log into the same streaming path as a tailed file. Reading happens on a worker
  * thread so the caller never blocks, and end of input is final: there is nothing to rotate or recover. It is used when
- * the program is started with a pipe.
+ * the program is started with a pipe. IsStdinInteractive tells a terminal apart from a pipe or file, so callers can
+ * refuse a bare terminal.
  *
  * This is part of the input module.
  */
@@ -29,6 +30,15 @@ struct StdinBytesProducerTestAccess;
 } // namespace internal
 
 /**
+ * @brief Returns true if standard input is an interactive terminal.
+ *
+ * A pipe, a redirected file and a closed handle are not interactive. Call it before making a StdinBytesProducer, which
+ * would otherwise wait for someone to type. On Windows every character device counts as interactive, and on POSIX the
+ * check is isatty. A closed or invalid input gives false, so the problem shows up as an error and not as a hang.
+ */
+[[nodiscard]] bool IsStdinInteractive() noexcept;
+
+/**
  * @brief A BytesProducer that reads the process's standard input.
  *
  * It serves piped input such as a command line tool started with a pipe. Bytes flow one way and the end of input is
@@ -45,8 +55,8 @@ struct StdinBytesProducerTestAccess;
  * read.
  * - Stop wakes the worker, joins it and closes the duplicate. Bytes still queued can be read afterwards. It is safe to
  * call twice and from any thread.
- * - Format detection happens before the producer is used. The caller peeks with PeekStdin and hands those bytes to the
- *   streaming parse as its read-ahead, so the producer only delivers the bytes that come after the peek.
+ * - DetectAndParseStream detects the format from the first bytes, however late they arrive. A caller that needs the
+ *   format before it parses reads them itself and hands them to ParseStream as its read-ahead.
  */
 class StdinBytesProducer final : public BytesProducer
 {

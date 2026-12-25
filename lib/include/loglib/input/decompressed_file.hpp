@@ -86,6 +86,12 @@ public:
     /** @brief Finds the codec from the first bytes of a file. Plain, empty and unreadable files give Codec::None. */
     [[nodiscard]] static Codec SniffCodec(const std::filesystem::path &input) noexcept;
 
+    /**
+     * @brief Finds the codec of data from its first bytes, for a stream such as standard input that has no path. Plain
+     * data gives Codec::None.
+     */
+    [[nodiscard]] static Codec CodecOfHead(std::string_view head) noexcept;
+
     ~DecompressedFile();
 
     DecompressedFile(const DecompressedFile &) = delete;

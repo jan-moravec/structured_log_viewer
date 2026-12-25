@@ -102,7 +102,7 @@ UdpServerProducerImpl::UdpServerProducerImpl(UdpServerProducer::Options options)
     }
 
     mBoundPort = mSocket.local_endpoint().port();
-    mDisplayName = "udp://" + mOptions.bindAddress + ":" + std::to_string(mBoundPort);
+    mDisplayName = internal::ListenerName("udp://", mOptions.bindAddress, mBoundPort);
 
     mLog = mOptions.logger.with({field::LISTEN, mDisplayName});
     mLog.info("listening");

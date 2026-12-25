@@ -19,6 +19,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <span>
@@ -27,6 +28,15 @@
 
 namespace loglib::internal
 {
+
+/** @brief The display name of a network listener. An IPv6 address gets brackets, so the port stays readable. */
+[[nodiscard]] inline std::string ListenerName(std::string_view scheme, std::string_view address, std::uint16_t port)
+{
+    const bool ipv6 = address.contains(':');
+    std::string name(scheme);
+    name.append(ipv6 ? "[" : "").append(address).append(ipv6 ? "]:" : ":").append(std::to_string(port));
+    return name;
+}
 
 /** @brief What AppendFromWorker does when the bytes do not fit under the queue limit. */
 enum class QueueFullPolicy

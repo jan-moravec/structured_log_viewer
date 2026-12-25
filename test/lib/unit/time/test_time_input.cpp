@@ -117,6 +117,26 @@ TEST_CASE("The parse formats of a column are tried before the ISO 8601 forms", "
     CHECK(isoT->microseconds == isoSpace->microseconds);
 }
 
+TEST_CASE("An ISO time may leave out the seconds or the whole time", "[time_input]")
+{
+    const auto microseconds = [](const char *text) {
+        CAPTURE(text);
+        const auto parsed = ParseTimeInput(text, {}, InputNow());
+        REQUIRE(parsed.has_value());
+        CHECK(parsed->isNaive);
+        return parsed->microseconds;
+    };
+    CHECK(microseconds("2024-04-28T12:34") == microseconds("2024-04-28T12:34:00"));
+    CHECK(microseconds("2024-04-28 12:34") == microseconds("2024-04-28T12:34:00"));
+    CHECK(microseconds("2024-04-28") == microseconds("2024-04-28T00:00:00"));
+
+    for (const char *text : {"2024-04", "2024-13-01", "2024-04-28T", "2024-04-28T12", "2024-04-28 12:34 later"})
+    {
+        CAPTURE(text);
+        CHECK_FALSE(ParseTimeInput(text, {}, InputNow()).has_value());
+    }
+}
+
 TEST_CASE("A time read with a zoned format is not naive", "[time_input]")
 {
     const std::vector<std::string> zonedFormats{"%FT%T%Ez"};

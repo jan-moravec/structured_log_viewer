@@ -34,8 +34,6 @@ namespace slp
 namespace
 {
 
-constexpr int SECONDS_PER_MINUTE = 60;
-constexpr int MINUTES_PER_HOUR = 60;
 constexpr std::uint64_t KIBIBYTE = 1024;
 constexpr std::uint64_t MEBIBYTE = KIBIBYTE * KIBIBYTE;
 constexpr std::uint64_t GIBIBYTE = MEBIBYTE * KIBIBYTE;
@@ -44,19 +42,53 @@ constexpr int MAX_TCP_PORT = 65535;
 constexpr double MIN_ERROR_RATE = 0.0;
 constexpr double MAX_ERROR_RATE = 100.0;
 
-constexpr std::string_view ADVANCED_HELP =
-    "\nAdvanced options:\n"
-    "  --batch-size <bytes>  Parser batch size. Accepts suffixes such as 1MiB (powers of 1024). The default is the "
-    "library batch size.\n"
-    "  --log-file <path>     Append loglib's diagnostics to this file as JSON lines. The default is to write none.\n"
-    "  --log-level <level>   Lowest level written to --log-file. One of trace, debug, info, warning, or error. The "
-    "default is info.\n";
-
 constexpr std::string_view SOURCE_HELP = "Log file, .slvbundle, or - for stdin. Repeat to concatenate in the order "
                                          "given. tcp:// and udp:// are rejected here; use `slp tail`.";
 
-/** @brief Option group that keeps an option out of `--help`; `--help-advanced` lists it. */
-constexpr std::string_view HIDDEN_GROUP = {};
+/** The group of the options that --help leaves out and --help-advanced lists. */
+constexpr std::string_view ADVANCED_GROUP = "Advanced options";
+
+/**
+ * The help formatter of CLI11, which leaves out the advanced options unless told to show them. It prints the footer as
+ * written, because the exit code list is laid out by hand.
+ */
+class HelpFormatter final : public CLI::Formatter
+{
+public:
+    explicit HelpFormatter(bool advanced)
+        : mAdvanced(advanced)
+    {
+        enable_footer_formatting(false);
+    }
+
+    [[nodiscard]] std::string make_group(
+        std::string group, bool isPositional, std::vector<const CLI::Option *> options
+    ) const override
+    {
+        if (!mAdvanced && group == ADVANCED_GROUP)
+        {
+            return {};
+        }
+        return CLI::Formatter::make_group(std::move(group), isPositional, std::move(options));
+    }
+
+    [[nodiscard]] std::string make_footer(const CLI::App *app) const override
+    {
+        // The base class goes through the groups of the command itself, so it misses the global advanced options of a
+        // command that has none of its own. The footer comes right after the groups.
+        std::string missing;
+        const std::vector<std::string> groups = app->get_groups();
+        if (std::ranges::find(groups, ADVANCED_GROUP) == groups.end())
+        {
+            const auto isAdvanced = [](const CLI::Option *option) { return option->get_group() == ADVANCED_GROUP; };
+            missing = make_group(std::string(ADVANCED_GROUP), false, app->get_options(isAdvanced));
+        }
+        return missing + CLI::Formatter::make_footer(app);
+    }
+
+private:
+    bool mAdvanced;
+};
 
 /** @brief A flag given to a command that rejects it, with the sentence that points to the right one. */
 struct MisplacedFlag
@@ -179,7 +211,8 @@ struct InvalidFlags
     SourceSpec spec;
     spec.kind = kind;
     spec.text = std::string(text);
-    spec.host = std::string(host);
+    // A listener binds an address and does not look up names. This is the one name that people type.
+    spec.host = EqualsIgnoreCase(host, "localhost") ? "127.0.0.1" : std::string(host);
     spec.port = *port;
     return spec;
 }
@@ -240,7 +273,8 @@ CLI::Option *AddChoice(
             },
             std::move(help)
         )
-        ->check(CLI::IsMember(std::move(tokens), CLI::ignore_case))
+        // The type name lists the tokens already, so the validator does not repeat them in the help.
+        ->check(CLI::IsMember(std::move(tokens), CLI::ignore_case).description(""))
         ->type_name(std::move(typeName));
 }
 
@@ -256,7 +290,7 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
     app.add_flag(
         "-v,--verbose",
         global.verbose,
-        "Print per-stage timing and row counts to stderr. Repeat for parser-level detail. The default is off."
+        "Print the timing and row count of each stage, and every parse error, to stderr. The default is off."
     );
     AddChoice(
         app,
@@ -264,7 +298,7 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
         global.color,
         {{"auto", ColorMode::Auto}, {"always", ColorMode::Always}, {"never", ColorMode::Never}},
         "Colorize human-readable text. One of auto, always, or never. The default is auto, which colors only when "
-        "stderr is a terminal and NO_COLOR is unset."
+        "stdout is a terminal and NO_COLOR is unset."
     );
     app.add_option(
         "--threads",
@@ -295,21 +329,25 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
         "Directory of user regex templates. Overrides SLV_TEMPLATE_DIR and the default user directory. The default "
         "is the platform user-template directory."
     );
-    AddOptional(app, "--log-file", global.logFile, "Append loglib's diagnostics to this file as JSON lines.")
-        ->group(std::string(HIDDEN_GROUP));
-    AddOptional(app, "--log-level", global.logLevel, "Lowest level written to --log-file.")
-        ->check(CLI::IsMember({"trace", "debug", "info", "warning", "error"}))
-        ->group(std::string(HIDDEN_GROUP));
+    AddOptional(
+        app,
+        "--log-file",
+        global.logFile,
+        "Append loglib's diagnostics to this file as JSON lines. The default is to write none."
+    )
+        ->group(std::string(ADVANCED_GROUP));
+    AddOptional(
+        app,
+        "--log-level",
+        global.logLevel,
+        "Lowest level written to --log-file. One of trace, debug, info, warning, or error. The default is info."
+    )
+        ->check(CLI::IsMember({"trace", "debug", "info", "warning", "error"}).description(""))
+        ->type_name("LEVEL")
+        ->group(std::string(ADVANCED_GROUP));
 }
 
-/** @brief Raw source tokens and the `--help-advanced` switch, read after parsing. */
-struct InputTokens
-{
-    std::vector<std::string> sources;
-    bool helpAdvanced = false;
-};
-
-void AddInputFlags(CLI::App &app, InputOptions &input, InputTokens &tokens, std::string sourceHelp)
+void AddInputFlags(CLI::App &app, InputOptions &input, std::vector<std::string> &sources, std::string sourceHelp)
 {
     AddChoice(
         app,
@@ -351,11 +389,11 @@ void AddInputFlags(CLI::App &app, InputOptions &input, InputTokens &tokens, std:
                }
                input.batchSizeBytes = *size;
            },
-           "Parser batch size, for example 1MiB. The default is the library batch size."
+           "Parser batch size. Accepts suffixes such as 1MiB (powers of 1024). The default is the library batch size."
     )
-        ->group(std::string(HIDDEN_GROUP));
-    app.add_flag("--help-advanced", tokens.helpAdvanced, "Show flags omitted from the default help and exit 0.");
-    app.add_option("source", tokens.sources, std::move(sourceHelp));
+        ->type_name("BYTES")
+        ->group(std::string(ADVANCED_GROUP));
+    app.add_option("source", sources, std::move(sourceHelp));
 }
 
 void AddFilterFlags(CLI::App &app, FilterOptions &filter, bool includeUntil)
@@ -371,8 +409,9 @@ void AddFilterFlags(CLI::App &app, FilterOptions &filter, bool includeUntil)
         app,
         "--since",
         filter.since,
-        "Keep rows at or after this time on the first time column. Accepts the column's formats, ISO-8601, now, and "
-        "relative values such as -30m. A value without Z or an offset is read in --tz. The default is no lower bound."
+        "Keep rows at or after this time on the first time column. Accepts the column's formats, a date, ISO-8601, "
+        "now, and relative values such as -30m or -2h. A value without Z or an offset is read in --tz. The default is "
+        "no lower bound."
     );
     if (includeUntil)
     {
@@ -380,18 +419,26 @@ void AddFilterFlags(CLI::App &app, FilterOptions &filter, bool includeUntil)
             app,
             "--until",
             filter.until,
-            "Keep rows at or before this time on the first time column. The same forms as --since are accepted. The "
-            "default is no upper bound."
+            "Keep rows at or before this time on the first time column. The same forms as --since are accepted, and a "
+            "date alone means the start of that day. The default is no upper bound."
         );
     }
-    AddOptional(
-        app,
-        "--min-level",
-        filter.minLevel,
-        "Keep rows at or above this canonical level. One of trace, debug, info, warn, error, or fatal. The default "
-        "is to keep every level."
+    app.add_option_function<std::string>(
+           "--min-level",
+           [&filter](const std::string &text) {
+               filter.minLevel = loglib::ParseLevelName(text);
+               if (!filter.minLevel)
+               {
+                   throw CLI::ValidationError(
+                       "--min-level",
+                       std::format("'{}' is not a level. Use trace, debug, info, warn, error, or fatal.", text)
+                   );
+               }
+           },
+           "Keep rows at or above this level. One of trace, debug, info, warn, error, or fatal, or an alias such as "
+           "warning. The default is to keep every level."
     )
-        ->check(CLI::IsMember({"trace", "debug", "info", "warn", "error", "fatal"}));
+        ->type_name("LEVEL");
     app.add_flag(
         "-x,--invert", filter.invert, "Keep rows the filter rejects. The default is to keep rows the filter accepts."
     );
@@ -463,6 +510,12 @@ void ResolveSources(InputOptions &input, const std::vector<std::string> &tokens,
     }
 }
 
+/** Rejects a column list without a name, which would print empty rows. */
+void RequireColumnNames(const ViewOptions &view)
+{
+    Require(!view.columns || !SplitCsv(*view.columns).empty(), "'--columns' needs at least one column name.");
+}
+
 // ---- commands ---------------------------------------------------------------
 
 /**
@@ -475,7 +528,8 @@ struct CommandParser
 {
     CLI::App *app = nullptr;
     CommandOptions options;
-    InputTokens tokens;
+    /** The sources as typed. ResolveSources classifies them. */
+    std::vector<std::string> sources;
     std::function<void(CommandParser &)> finish;
 };
 
@@ -487,7 +541,7 @@ void AddQuery(CLI::App &root, CommandParser &command)
         std::string(QueryOptions::NAME), "Filter, sort, and export rows. Sources concatenate in the order given."
     );
     command.app = &app;
-    AddInputFlags(app, query.input, command.tokens, std::string(SOURCE_HELP));
+    AddInputFlags(app, query.input, command.sources, std::string(SOURCE_HELP));
     AddFilterFlags(app, query.filter, true);
     AddOptional(
         app,
@@ -519,7 +573,8 @@ void AddQuery(CLI::App &root, CommandParser &command)
         app,
         "--last",
         query.last,
-        "Emit only the last N result rows. Mutually exclusive with --offset. The default is the full result."
+        "Emit only the last N result rows. --limit then applies to those. Mutually exclusive with --offset. The "
+        "default is the full result."
     );
     offset->excludes(last);
     app.add_option("-o,--output", query.output, "Write rows to this path, or - for stdout. The default is -.");
@@ -545,8 +600,8 @@ void AddQuery(CLI::App &root, CommandParser &command)
     app.add_flag(
         "--count",
         query.count,
-        "Print the matching row count and no rows. Ignores --output-format, --columns, --limit, and --offset. The "
-        "default is to print rows."
+        "Print the matching row count and no rows. Ignores --output-format, --columns, --limit, --offset, and "
+        "--last. The default is to print rows."
     );
     app.add_flag(
         "--allow-empty", query.allowEmpty, "Exit 0 when no row matches. The default is to exit 1 on an empty result."
@@ -573,7 +628,8 @@ void AddQuery(CLI::App &root, CommandParser &command)
     );
     command.finish = [](CommandParser &self) {
         auto &options = std::get<QueryOptions>(self.options);
-        ResolveSources(options.input, self.tokens.sources, false);
+        ResolveSources(options.input, self.sources, false);
+        RequireColumnNames(options.view);
     };
 }
 
@@ -583,7 +639,7 @@ void AddStats(CLI::App &root, CommandParser &command)
     auto &stats = std::get<StatsOptions>(command.options);
     CLI::App &app = *root.add_subcommand(std::string(StatsOptions::NAME), "Summarise a source without emitting rows.");
     command.app = &app;
-    AddInputFlags(app, stats.input, command.tokens, std::string(SOURCE_HELP));
+    AddInputFlags(app, stats.input, command.sources, std::string(SOURCE_HELP));
     AddFilterFlags(app, stats.filter, true);
     AddChoice(
         app,
@@ -618,8 +674,18 @@ void AddStats(CLI::App &root, CommandParser &command)
     AddReportFormat(app, stats.outputFormat, true);
     command.finish = [](CommandParser &self) {
         auto &options = std::get<StatsOptions>(self.options);
-        ResolveSources(options.input, self.tokens.sources, false);
+        ResolveSources(options.input, self.sources, false);
         Require(options.by != StatsAxis::Column || options.column.has_value(), "'--by column' requires '--column'.");
+        const auto given = [&self](const char *flag) { return self.app->count(flag) != 0; };
+        Require(
+            options.by == StatsAxis::Column || (!given("--column") && !given("--top")),
+            "'--column' and '--top' require '--by column'."
+        );
+        Require(
+            options.by == StatsAxis::Time || (!given("--bucket") && !given("--max-buckets")),
+            "'--bucket' and '--max-buckets' require '--by time'."
+        );
+        Require(!options.maxBuckets || *options.maxBuckets != 0, "'--max-buckets' must be at least 1.");
     };
 }
 
@@ -631,7 +697,7 @@ void AddSchema(CLI::App &root, CommandParser &command)
         std::string(SchemaOptions::NAME), "Print the detected column schema without emitting rows."
     );
     command.app = &app;
-    AddInputFlags(app, schema.input, command.tokens, std::string(SOURCE_HELP));
+    AddInputFlags(app, schema.input, command.sources, std::string(SOURCE_HELP));
     app.add_option(
         "--sample",
         schema.sample,
@@ -639,7 +705,7 @@ void AddSchema(CLI::App &root, CommandParser &command)
     );
     AddReportFormat(app, schema.outputFormat, false);
     command.finish = [](CommandParser &self) {
-        ResolveSources(std::get<SchemaOptions>(self.options).input, self.tokens.sources, false);
+        ResolveSources(std::get<SchemaOptions>(self.options).input, self.sources, false);
     };
 }
 
@@ -650,7 +716,7 @@ void AddValidate(CLI::App &root, CommandParser &command)
     CLI::App &app =
         *root.add_subcommand(std::string(ValidateOptions::NAME), "Report parse health without emitting rows.");
     command.app = &app;
-    AddInputFlags(app, validate.input, command.tokens, std::string(SOURCE_HELP));
+    AddInputFlags(app, validate.input, command.sources, std::string(SOURCE_HELP));
     app.add_option(
         "--max-errors",
         validate.maxErrors,
@@ -671,7 +737,7 @@ void AddValidate(CLI::App &root, CommandParser &command)
     AddReportFormat(app, validate.outputFormat, false);
     command.finish = [](CommandParser &self) {
         auto &options = std::get<ValidateOptions>(self.options);
-        ResolveSources(options.input, self.tokens.sources, false);
+        ResolveSources(options.input, self.sources, false);
         Require(
             !options.maxErrorRate ||
                 (*options.maxErrorRate >= MIN_ERROR_RATE && *options.maxErrorRate <= MAX_ERROR_RATE),
@@ -690,7 +756,7 @@ void AddBundle(CLI::App &root, CommandParser &command)
         "are not applied destructively unless --filtered-rows is set."
     );
     command.app = &app;
-    AddInputFlags(app, bundle.input, command.tokens, std::string(SOURCE_HELP));
+    AddInputFlags(app, bundle.input, command.sources, std::string(SOURCE_HELP));
     AddFilterFlags(app, bundle.filter, true);
     AddOptional(app, "--sort", bundle.view.sort, "Sort stored in the bundle. The default is source order.")
         ->type_name("COLUMN[:asc|desc]");
@@ -726,7 +792,8 @@ void AddBundle(CLI::App &root, CommandParser &command)
     );
     command.finish = [](CommandParser &self) {
         auto &options = std::get<BundleOptions>(self.options);
-        ResolveSources(options.input, self.tokens.sources, false);
+        ResolveSources(options.input, self.sources, false);
+        RequireColumnNames(options.view);
         Require(!options.output.empty(), "'--output' is required for bundle.");
         Require(options.output != "-", "'--output' must be a file path; a bundle cannot be written to stdout.");
     };
@@ -767,8 +834,9 @@ void AddTail(CLI::App &root, CommandParser &command)
     AddInputFlags(
         app,
         tail.input,
-        command.tokens,
-        "One source to follow: a file, - for stdin, or tcp://[host]:port / udp://[host]:port."
+        command.sources,
+        "One source to follow: a file, - for stdin, or tcp://[host]:port / udp://[host]:port. The host is an IP "
+        "address or localhost, and leaving it out listens on every interface."
     );
     AddFilterFlags(app, tail.filter, false);
     AddOptional(
@@ -828,7 +896,8 @@ void AddTail(CLI::App &root, CommandParser &command)
     app.add_flag("--strict", tail.strict, "Exit 4 when the parse reported errors. The default is to keep going.");
     command.finish = [](CommandParser &self) {
         auto &options = std::get<TailOptions>(self.options);
-        ResolveSources(options.input, self.tokens.sources, true);
+        ResolveSources(options.input, self.sources, true);
+        RequireColumnNames(options.view);
         Require(
             !options.retention || *options.retention == 0 ||
                 (*options.retention >= loglib::MIN_RETENTION_LINES &&
@@ -848,11 +917,16 @@ void AddTail(CLI::App &root, CommandParser &command)
     return app.get_parent() == nullptr ? std::string{} : "slp";
 }
 
+/** The program or command as typed, such as slp query. */
+[[nodiscard]] std::string TypedName(const CLI::App &app)
+{
+    return app.get_parent() == nullptr ? "slp" : "slp " + app.get_name();
+}
+
 /** @brief `Usage:` line of @p app. */
 [[nodiscard]] std::string UsageLine(const CLI::App &app)
 {
-    const std::string name = app.get_parent() == nullptr ? "slp" : "slp " + app.get_name();
-    std::string usage = CLI::Formatter().make_usage(&app, name);
+    std::string usage = CLI::Formatter().make_usage(&app, TypedName(app));
     while (!usage.empty() && (usage.back() == '\n' || usage.back() == ' '))
     {
         usage.pop_back();
@@ -896,6 +970,22 @@ void AddTail(CLI::App &root, CommandParser &command)
         text.push_back('.');
     }
     return text;
+}
+
+/** Names the word that stands where a command was expected, or returns nothing when the first one is a flag. */
+[[nodiscard]] std::optional<std::string> UnknownCommand(const CLI::App &root)
+{
+    const std::vector<std::string> words = root.remaining();
+    if (words.empty() || words.front().starts_with('-'))
+    {
+        return std::nullopt;
+    }
+    std::vector<std::string> names;
+    for (const CLI::App *command : root.get_subcommands([](const CLI::App *) { return true; }))
+    {
+        names.push_back(command->get_name());
+    }
+    return std::format("unknown command '{}'; the commands are {}.", words.front(), JoinComma(names));
 }
 
 /** @brief The hint for a flag given to the wrong command, if any argv word is one. */
@@ -1006,30 +1096,27 @@ std::expected<std::chrono::milliseconds, std::string> ParseDurationSuffix(std::s
             std::format("'{}' is not a duration. Use a suffix of s, m, or h, for example 30s.", text)
         );
     }
-    std::uint64_t seconds = 0;
-    if (unit == 's')
+    std::chrono::seconds unitLength{1};
+    if (unit == 'm')
     {
-        seconds = *number;
-    }
-    else if (unit == 'm')
-    {
-        seconds = *number * static_cast<std::uint64_t>(SECONDS_PER_MINUTE);
+        unitLength = std::chrono::minutes{1};
     }
     else if (unit == 'h')
     {
-        seconds =
-            *number * static_cast<std::uint64_t>(SECONDS_PER_MINUTE) * static_cast<std::uint64_t>(MINUTES_PER_HOUR);
+        unitLength = std::chrono::hours{1};
     }
-    else
+    else if (unit != 's')
     {
         return std::unexpected(std::format("Unknown duration suffix '{}'. Use s, m, or h.", unit));
     }
-    constexpr std::uint64_t MILLIS_PER_SECOND = 1000;
-    if (seconds > std::numeric_limits<std::uint64_t>::max() / MILLIS_PER_SECOND)
+    // The limit is compared with a steady clock, so it must fit the clock's own unit.
+    constexpr auto LONGEST =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::duration::max());
+    if (std::cmp_greater(*number, LONGEST / unitLength))
     {
-        return std::unexpected(std::format("'{}' overflows a duration.", text));
+        return std::unexpected(std::format("'{}' is too long for a duration.", text));
     }
-    return std::chrono::milliseconds(seconds * MILLIS_PER_SECOND);
+    return unitLength * static_cast<std::int64_t>(*number);
 }
 
 std::expected<SourceSpec, std::string> ClassifySource(std::string_view text)
@@ -1086,7 +1173,11 @@ std::expected<Options, UsageError> ParseArguments(int argc, char **argv)
     root.set_version_flag("--version", VersionLine(), "Print the slp and loglib versions and exit 0.");
     root.set_help_flag("-h,--help", "Show this help and exit 0.");
     root.require_subcommand(0, 1);
+    // Commands take over the formatter when they are added.
+    root.formatter(std::make_shared<HelpFormatter>(false));
     AddGlobalFlags(root, result.global);
+    bool helpAdvanced = false;
+    root.add_flag("--help-advanced", helpAdvanced, "Show the help with the advanced flags included and exit 0.");
 
     constexpr std::array COMMAND_ADDERS = {
         &AddQuery, &AddStats, &AddSchema, &AddValidate, &AddBundle, &AddFormats, &AddTail
@@ -1132,9 +1223,18 @@ std::expected<Options, UsageError> ParseArguments(int argc, char **argv)
         std::string message = Sentence(error.what(), app);
         if (dynamic_cast<const CLI::ExtrasError *>(&error) != nullptr)
         {
-            message = MisplacedFlagHint(command, argc, argv).value_or(std::move(message));
+            message = (command.empty() ? UnknownCommand(root) : MisplacedFlagHint(command, argc, argv))
+                          .value_or(std::move(message));
         }
         return std::unexpected(UsageError{.command = command, .message = std::move(message), .usage = UsageLine(app)});
+    }
+
+    if (helpAdvanced)
+    {
+        const CLI::App &app = current();
+        result.kind = ParseKind::Help;
+        result.helpText = HelpFormatter(true).make_help(&app, TypedName(app), CLI::AppFormatMode::Normal);
+        return result;
     }
 
     if (loglib::EnvironmentIsSet("NO_COLOR"))
@@ -1151,12 +1251,6 @@ std::expected<Options, UsageError> ParseArguments(int argc, char **argv)
         if (!command.app->parsed())
         {
             continue;
-        }
-        if (command.tokens.helpAdvanced)
-        {
-            result.kind = ParseKind::Help;
-            result.helpText = command.app->help(ParentPrefix(*command.app)) + std::string(ADVANCED_HELP);
-            return result;
         }
         try
         {

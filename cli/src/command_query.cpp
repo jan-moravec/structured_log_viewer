@@ -3,6 +3,7 @@
 #include "console.hpp"
 #include "diagnostics.hpp"
 #include "load_table.hpp"
+#include "platform.hpp"
 #include "session_config.hpp"
 
 #include <loglib/output/exports/export_sink.hpp>
@@ -55,16 +56,15 @@ struct RowWindow
     std::size_t end = 0;
 };
 
-/** @brief The part of @p rowCount rows that the last option, or the offset and limit options, select. */
+/** The part of the rows that the paging options select: skip or keep the tail first, then apply the limit. */
 [[nodiscard]] RowWindow PageWindow(const QueryOptions &options, std::size_t rowCount)
 {
+    std::size_t begin = 0;
     if (options.last)
     {
-        const auto keep = static_cast<std::size_t>(std::min<std::uint64_t>(*options.last, rowCount));
-        return {.begin = rowCount - keep, .end = rowCount};
+        begin = rowCount - static_cast<std::size_t>(std::min<std::uint64_t>(*options.last, rowCount));
     }
-    std::size_t begin = 0;
-    if (options.offset)
+    else if (options.offset)
     {
         begin = static_cast<std::size_t>(std::min<std::uint64_t>(*options.offset, rowCount));
     }
@@ -105,7 +105,8 @@ void SortRows(
 )
 {
     const bool toStdout = options.output == "-" || options.output.empty();
-    if (!toStdout)
+    const bool toDevice = !toStdout && IsOutputDevice(options.output);
+    if (!toStdout && !toDevice)
     {
         std::error_code ec;
         if (std::filesystem::exists(options.output, ec) && !options.force)
@@ -121,6 +122,17 @@ void SortRows(
         {
             // A closed pipe gives BrokenPipe, which main treats as success.
             loglib::StreamSink sink(console.Out());
+            loglib::ExportRows(request, sink);
+            sink.Finish();
+        }
+        else if (toDevice)
+        {
+            const FileHandle device = OpenOutputFile(options.output, false);
+            if (!device)
+            {
+                return console.Fail(ExitCode::Output, std::format("could not open output '{}'.", options.output));
+            }
+            loglib::StreamSink sink(device.get());
             loglib::ExportRows(request, sink);
             sink.Finish();
         }
@@ -169,9 +181,15 @@ ExitCode RunQuery(
     std::vector<std::size_t> rows = loglib::FilterAcceptedRows(table, compiled);
     console.Stage("filter", rows.size(), filterStarted);
 
+    // The count is that of every match, so paging and sorting do not matter to it.
+    const std::size_t matches = rows.size();
     // A sorted query that shows only some rows sorts only those.
     const RowWindow window = PageWindow(options, rows.size());
-    if (session->sort)
+    if (options.count)
+    {
+        rows.clear();
+    }
+    else if (session->sort)
     {
         const auto sortStarted = std::chrono::steady_clock::now();
         const std::size_t sortedRows = rows.size();
@@ -190,10 +208,10 @@ ExitCode RunQuery(
         return console.Report(*failure);
     }
 
-    const bool empty = rows.empty();
+    const bool empty = options.count ? matches == 0 : rows.empty();
     if (options.count)
     {
-        if (const ExitCode written = console.Print(std::to_string(rows.size()) + '\n'); written != ExitCode::Success)
+        if (const ExitCode written = console.Print(std::to_string(matches) + '\n'); written != ExitCode::Success)
         {
             return written;
         }
@@ -211,7 +229,8 @@ ExitCode RunQuery(
         request.rows = std::move(rows);
         request.columns = session->visibleColumns;
         request.includeAllFieldsForJson = !options.jsonVisibleOnly;
-        request.includeHeaderRow = !options.noHeader;
+        // An empty log has no columns, and a header without columns would be a blank line.
+        request.includeHeaderRow = !options.noHeader && !session->visibleColumns.empty();
         request.table = &table;
         request.stopToken = runtime.stop;
         const auto exportStarted = std::chrono::steady_clock::now();

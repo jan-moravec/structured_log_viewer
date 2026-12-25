@@ -2,8 +2,9 @@
  * @brief A pipe that a test writes into and a producer reads from, on Windows and POSIX.
  *
  * The stdin producer tests need a real file descriptor or handle to read from. Pipe creates one, lets the test write
- * bytes into it and close the write end to signal end of input, and can hand the read end to another owner. It is
- * header-only so that the tests share the platform-specific code without a library of their own.
+ * bytes into it and close the write end to signal end of input, and can hand the read end to another owner.
+ * StdinRedirect makes the pipe the standard input of the test process, for code that opens standard input itself. Both
+ * are header-only so that the tests share the platform-specific code without a library of their own.
  *
  * This is a test helper. It is not part of the library.
  */
@@ -191,6 +192,50 @@ private:
 #else
     int mRead = -1;
     int mWrite = -1;
+#endif
+};
+
+/** @brief Makes the read end of a pipe the standard input of the process, and restores the old one on destruction. */
+class StdinRedirect
+{
+public:
+    explicit StdinRedirect(const Pipe &pipe)
+#ifdef _WIN32
+        : mPrevious(::GetStdHandle(STD_INPUT_HANDLE))
+#else
+        : mPrevious(::dup(STDIN_FILENO))
+#endif
+    {
+#ifdef _WIN32
+        const bool redirected = ::SetStdHandle(STD_INPUT_HANDLE, pipe.ReadEnd()) != 0;
+#else
+        const bool redirected = mPrevious >= 0 && ::dup2(pipe.ReadEnd(), STDIN_FILENO) >= 0;
+#endif
+        if (!redirected)
+        {
+            throw std::runtime_error("test_common::StdinRedirect: standard input could not be replaced");
+        }
+    }
+
+    // NOLINTNEXTLINE(bugprone-exception-escape)
+    ~StdinRedirect() noexcept
+    {
+#ifdef _WIN32
+        ::SetStdHandle(STD_INPUT_HANDLE, mPrevious);
+#else
+        ::dup2(mPrevious, STDIN_FILENO);
+        ::close(mPrevious);
+#endif
+    }
+
+    StdinRedirect(const StdinRedirect &) = delete;
+    StdinRedirect &operator=(const StdinRedirect &) = delete;
+
+private:
+#ifdef _WIN32
+    HANDLE mPrevious = nullptr;
+#else
+    int mPrevious = -1;
 #endif
 };
 

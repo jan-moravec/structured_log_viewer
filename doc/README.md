@@ -238,9 +238,9 @@ kubectl logs deploy/api -f | StructuredLogViewer -
 StructuredLogViewer --stdin < file.jsonl
 ```
 
-**Format auto-detection.** The viewer waits up to 500 ms for the first 16 KiB and applies the same probe used for files and network streams. JSON Lines, logfmt, CSV, and registered regex templates are detected automatically; empty or unmatched input defaults to JSON Lines. The peeked bytes are replayed to the parser.
+**Format auto-detection.** The window opens at once and waits for the first data, however long the producer takes. From that first byte it reads for up to 500 ms or 16 KiB and applies the same probe used for files and network streams. JSON Lines, logfmt, CSV, and registered regex templates are detected automatically; empty or unmatched input defaults to JSON Lines. The peeked bytes are replayed to the parser.
 
-**Interactive input.** A terminal is rejected because waiting for typed input would block startup. Use a pipe or file redirection.
+**Interactive input.** A terminal is rejected because someone would have to type the log. Use a pipe or file redirection.
 
 **Single-instance interaction.** A stdin launch behaves like `--new-instance` because an existing process cannot inherit the new pipe. Restore-on-launch is skipped.
 
@@ -469,7 +469,7 @@ Two entries in the **Edit** menu let you jump to a specific row without scrollin
 - **Edit → Go to Timestamp…** (`Ctrl+Shift+G`) — enter an absolute or relative time and land on the first row at or after it. Accepted forms:
 
   - Any format the timestamp column already parses (see [`parseFormats`](#configurations)).
-  - ISO 8601 fallbacks (`YYYY-MM-DDTHH:MM:SS` and `YYYY-MM-DD HH:MM:SS`), even for columns whose own list is empty.
+  - ISO 8601 fallbacks (`YYYY-MM-DDTHH:MM:SS` and `YYYY-MM-DD HH:MM:SS`), even for columns whose own list is empty. The seconds may be left out, and a date alone means its midnight.
   - Zoned inputs with an explicit offset (`…+02:00`) or `Z` suffix.
   - Relative shortcuts `-Nh` and `-Nm` (case-insensitive, whitespace-tolerant; also `+Nh` and bare `Nh` — the sign is decorative and always means "N units ago", matching lnav / less).
 

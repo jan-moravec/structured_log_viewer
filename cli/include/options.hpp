@@ -1,6 +1,7 @@
 #pragma once
 
 #include <loglib/config/format_spec.hpp>
+#include <loglib/core/log_level.hpp>
 #include <loglib/query/time_histogram.hpp>
 
 #include <chrono>
@@ -67,7 +68,7 @@ struct SourceSpec
 struct GlobalOptions
 {
     bool quiet = false;
-    int verbose = 0;
+    bool verbose = false;
     ColorMode color = ColorMode::Auto;
     std::uint32_t threads = 0;
     std::string timeZone = "local";
@@ -109,7 +110,7 @@ struct FilterOptions
     std::vector<std::string> filters;
     std::optional<std::string> since;
     std::optional<std::string> until;
-    std::optional<std::string> minLevel;
+    std::optional<loglib::LogLevel> minLevel;
     bool invert = false;
 
     /** @brief Whether any row-restricting flag is set. */

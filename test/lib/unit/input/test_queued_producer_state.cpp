@@ -127,3 +127,9 @@ TEST_CASE("QueuedProducerState stop wakes a worker waiting for room", "[queued_p
     CHECK(result.load(std::memory_order_acquire) == 0);
     CHECK(Drain(state) == "full");
 }
+
+TEST_CASE("ListenerName puts brackets around an IPv6 address", "[queued_producer_state]")
+{
+    CHECK(loglib::internal::ListenerName("tcp://", "127.0.0.1", 5140) == "tcp://127.0.0.1:5140");
+    CHECK(loglib::internal::ListenerName("udp://", "::1", 5140) == "udp://[::1]:5140");
+}

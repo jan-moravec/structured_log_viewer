@@ -775,6 +775,11 @@ DecompressedFile::Codec DecompressedFile::SniffCodec(const std::filesystem::path
     return DetectCodec({magic.data(), magic.size()});
 }
 
+DecompressedFile::Codec DecompressedFile::CodecOfHead(std::string_view head) noexcept
+{
+    return DetectCodec({reinterpret_cast<const std::uint8_t *>(head.data()), head.size()});
+}
+
 std::string_view CodecName(DecompressedFile::Codec codec) noexcept
 {
     using Codec = DecompressedFile::Codec;

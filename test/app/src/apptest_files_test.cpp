@@ -45,6 +45,7 @@
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/file_loading.hpp>
+#include <loglib/input/stdin_bytes_producer.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -59,6 +60,7 @@
 #include <loglib/time/time_zone_context.hpp>
 
 #include <test_common/network_log_client.hpp>
+#include <test_common/pipe.hpp>
 #include <test_common/wait.hpp>
 
 #include <QAbstractItemDelegate>
@@ -1539,75 +1541,134 @@ private slots:
         QVERIFY(mWindow->HasPendingLiveTailForTest());
         QVERIFY(!mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty());
 
-        // The stub reaches terminal EOF after one JSON line.
-        class StubProducer final : public loglib::BytesProducer
-        {
-        public:
-            explicit StubProducer(std::string bytes)
-                : mBytes(std::move(bytes))
-            {
-            }
-            size_t Read(std::span<char> buffer) override
-            {
-                if (mCursor >= mBytes.size())
-                {
-                    mClosed = true;
-                    return 0;
-                }
-                const size_t available = mBytes.size() - mCursor;
-                const size_t n = std::min(available, buffer.size());
-                std::memcpy(buffer.data(), mBytes.data() + mCursor, n);
-                mCursor += n;
-                if (mCursor >= mBytes.size())
-                {
-                    mClosed = true;
-                }
-                return n;
-            }
-            void WaitForBytes(std::chrono::milliseconds /*timeout*/) override
-            {
-            }
-            void Stop() noexcept override
-            {
-                mClosed = true;
-            }
-            [[nodiscard]] bool IsClosed() const noexcept override
-            {
-                return mClosed;
-            }
-            [[nodiscard]] std::string DisplayName() const override
-            {
-                return "test-stdin";
-            }
+        const test_common::Pipe pipe;
+        const test_common::StdinRedirect redirect(pipe);
+        mWindow->OpenStdinStream();
 
-        private:
-            std::string mBytes;
-            size_t mCursor = 0;
-            bool mClosed = false;
-        };
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        const std::string peek(
-            R"({"msg":"stdin"})"
-            "\n"
-        );
-        auto producer = std::make_unique<StubProducer>(peek);
-        mWindow->OpenStdinStreamForTest(std::move(producer), peek);
-
-        QVERIFY2(
-            !mWindow->HasPendingLiveTailForTest(),
-            "OpenStdinStreamFromProducer must scrub stale pending live-tail state"
-        );
+        QVERIFY2(!mWindow->HasPendingLiveTailForTest(), "OpenStdinStream must scrub stale pending live-tail state");
         QVERIFY2(
             mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty(),
-            "OpenStdinStreamFromProducer must scrub outgoing Undo-rotation affordance"
+            "OpenStdinStream must scrub outgoing Undo-rotation affordance"
         );
 
         // A live tail never finishes by itself; leave no worker for the next slot.
         model->StopAndKeepRows();
         QCoreApplication::processEvents();
+    }
+
+    // A program at the other end of the pipe may take any time to write its first line.
+    void TestStdinStreamDetectsTheFormatOfLateBytes_data()
+    {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<loglib::LogFormat>("format");
+
+        QTest::newRow("logfmt") << QByteArray("level=info msg=first\nlevel=error msg=second\n")
+                                << loglib::LogFormat::Logfmt;
+        QTest::newRow("csv") << QByteArray("level,msg\ninfo,first\nerror,second\n") << loglib::LogFormat::Csv;
+        QTest::newRow("json") << QByteArray("{\"level\":\"info\"}\n{\"level\":\"error\"}\n") << loglib::LogFormat::Json;
+    }
+
+    void TestStdinStreamDetectsTheFormatOfLateBytes()
+    {
+        QFETCH(const QByteArray, bytes);
+        QFETCH(const loglib::LogFormat, format);
+
+        LogModel *model = mWindow->Model();
+        const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
+        test_common::Pipe pipe;
+        const test_common::StdinRedirect redirect(pipe);
+
+        // The window opens the stream at once, before there is anything to read.
+        mWindow->OpenStdinStream();
+        QVERIFY(model->IsStreamingActive());
+        QCOMPARE(model->rowCount(), 0);
+
+        pipe.Write(bytes.toStdString());
+        QVERIFY(WaitForLineCount(*model, 2, DEFAULT_EVENT_WAIT_DEADLINE));
+        QVERIFY(model->StreamingErrors().empty());
+        const auto &source = mWindow->SessionAtTab(0)->CurrentSource();
+        QVERIFY(source.has_value());
+        QCOMPARE(source->kind, loglib::SourceDescriptor::Kind::Stdin);
+        QCOMPARE(source->format.format, format);
+
+        pipe.CloseWrite();
+        QVERIFY(WaitUntilProcessingEvents([&] { return finishedSpy.count() == 1; }));
+        QCOMPARE(model->rowCount(), 2);
+    }
+
+    void TestStdinStreamWithoutBytesEndsEmpty()
+    {
+        LogModel *model = mWindow->Model();
+        const QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
+        test_common::Pipe pipe;
+        const test_common::StdinRedirect redirect(pipe);
+        mWindow->OpenStdinStream();
+        pipe.CloseWrite();
+
+        QVERIFY(WaitUntilProcessingEvents([&] { return finishedSpy.count() == 1; }));
+        QCOMPARE(model->rowCount(), 0);
+        QVERIFY(model->StreamingErrors().empty());
+    }
+
+    // Nothing arrives in this test, so everything that ends the stream has to end the wait as well.
+    void TestStdinStreamCanEndWhileItWaitsForBytes_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::newRow("stop") << QStringLiteral("stop");
+        QTest::newRow("close tab") << QStringLiteral("close tab");
+        QTest::newRow("close window") << QStringLiteral("close window");
+    }
+
+    void TestStdinStreamCanEndWhileItWaitsForBytes()
+    {
+        QFETCH(const QString, action);
+
+        LogModel *model = mWindow->Model();
+        const test_common::Pipe pipe;
+        const test_common::StdinRedirect redirect(pipe);
+        mWindow->OpenStdinStream();
+        QVERIFY(model->IsStreamingActive());
+
+        if (action == QStringLiteral("stop"))
+        {
+            QAction *stop = FindActionByObjectName(mWindow, QStringLiteral("actionStopStream"));
+            QVERIFY(stop != nullptr);
+            QVERIFY(stop->isEnabled());
+            stop->trigger();
+            QVERIFY(!model->IsStreamingActive());
+            QCOMPARE(model->rowCount(), 0);
+        }
+        else if (action == QStringLiteral("close tab"))
+        {
+            const QPointer<LogModel> closed(model);
+            mWindow->CloseTabForTest(0);
+            QVERIFY(WaitUntilProcessingEvents([&] { return closed.isNull() || !closed->IsStreamingActive(); }));
+        }
+        else
+        {
+            delete mWindow;
+            mWindow = nullptr;
+        }
+    }
+
+    // The end of the wait reports JSON as the fallback. The next source of the tab must not get that format.
+    static void TestReplacedStreamReportsNoFormat()
+    {
+        LogModel model;
+        const QSignalSpy formatSpy(&model, &LogModel::streamFormatDetected);
+        const test_common::Pipe pipe;
+        const test_common::StdinRedirect redirect(pipe);
+        model.BeginStreaming(
+            std::make_shared<loglib::StdinBytesProducer>(loglib::StdinBytesProducer::Options{}),
+            std::make_unique<loglib::StreamLineSource>("<stdin>"),
+            loglib::ParserOptions{},
+            std::nullopt
+        );
+
+        // Reset joins the worker, so its report is in the event queue by now.
+        model.Reset();
+        QCoreApplication::processEvents();
+        QCOMPARE(formatSpy.count(), 0);
     }
 
     // Undo from Stream Mode reopens as a live tail, not a static view.
