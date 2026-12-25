@@ -10,12 +10,27 @@
 #include <memory>
 #include <string>
 
+namespace
+{
+
+[[nodiscard]] std::FILE *OpenForReading(const std::string &path)
+{
+#ifdef _WIN32
+    std::FILE *file = nullptr;
+    return fopen_s(&file, path.c_str(), "rb") == 0 ? file : nullptr;
+#else
+    return std::fopen(path.c_str(), "rb");
+#endif
+}
+
+} // namespace
+
 TEST_CASE("Console::Print reports a stream that cannot be written as an output failure", "[cli][console]")
 {
     const test_common::TempDir dir("console");
     const std::string path = dir.Write("readonly.txt", "x").string();
     const auto closer = [](std::FILE *file) { (void)std::fclose(file); };
-    const std::unique_ptr<std::FILE, decltype(closer)> readOnly(std::fopen(path.c_str(), "rb"), closer);
+    const std::unique_ptr<std::FILE, decltype(closer)> readOnly(OpenForReading(path), closer);
     REQUIRE(readOnly);
     const std::unique_ptr<std::FILE, decltype(closer)> err(slp::test::OpenTemporaryFile(), closer);
     REQUIRE(err);

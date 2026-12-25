@@ -1,5 +1,6 @@
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/query/internal/query_lexer.hpp>
+#include <loglib/query/query_format.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -63,6 +64,18 @@ TEST_CASE("An unexpected character is an error at its offset", "[query_lexer]")
         CHECK(parsed.error().offset == 0);
         CHECK(parsed.error().message.contains("unexpected"));
     }
+}
+
+TEST_CASE("A word outside ASCII needs no quotes", "[query_lexer]")
+{
+    const std::string word = "\xC5\xBElu\xC5\xA5";
+    const std::string query = word + ":" + word;
+    const FilterExpression expression = ParseOrFail(query);
+    const FilterCondition *leaf = AsLeaf(expression);
+    REQUIRE(leaf != nullptr);
+    REQUIRE(leaf->columnKeys.size() == 1);
+    CHECK(leaf->columnKeys.front() == word);
+    CHECK(FormatExpression(expression) == query);
 }
 
 TEST_CASE("An unterminated quoted string is an error", "[query_lexer]")

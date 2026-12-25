@@ -3,9 +3,44 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <vector>
 
 using slp::test::FixturesDir;
 using slp::test::RunSlp;
+using slp::test::RunSlpWithStdin;
+
+namespace
+{
+
+/** The msg values of five numbered rows, one per second, that slp query prints with the extra arguments. */
+[[nodiscard]] std::string NumbersFrom(const std::vector<std::string> &extra)
+{
+    std::string rows;
+    for (int i = 1; i <= 5; ++i)
+    {
+        rows += R"({"ts":"2024-05-01T14:00:0)" + std::to_string(i) + R"(Z","msg":")" + std::to_string(i) + "\"}\n";
+    }
+    std::vector<std::string> args = {
+        "query",
+        "--tz",
+        "UTC",
+        "--template-dir",
+        (FixturesDir() / "empty_templates").string(),
+        "-t",
+        "csv",
+        "--no-header",
+        "--columns",
+        "msg"
+    };
+    args.insert(args.end(), extra.begin(), extra.end());
+    args.emplace_back("-");
+    const auto result = RunSlpWithStdin(args, rows);
+    INFO(result.err);
+    CHECK(result.exitCode == 0);
+    return result.out;
+}
+
+} // namespace
 
 TEST_CASE("slp query emits jsonl rows and respects --filter", "[cli][e2e][query]")
 {
@@ -136,4 +171,38 @@ TEST_CASE("slp query counts the lines that failed to parse", "[cli][e2e][query]"
     INFO("stderr:\n" << result.err);
     REQUIRE(result.exitCode == 0);
     CHECK(result.err.contains("1 line could not be parsed"));
+}
+
+TEST_CASE("slp query applies --limit to the rows that --last keeps", "[cli][e2e][query]")
+{
+    CHECK(NumbersFrom({"--last", "3"}) == "3\n4\n5\n");
+    CHECK(NumbersFrom({"--last", "3", "--limit", "2"}) == "3\n4\n");
+    CHECK(NumbersFrom({"--last", "3", "--limit", "9"}) == "3\n4\n5\n");
+    CHECK(NumbersFrom({"--sort", "ts:desc", "--last", "3", "--limit", "2"}) == "3\n2\n");
+    CHECK(NumbersFrom({"--offset", "1", "--limit", "2"}) == "2\n3\n");
+}
+
+TEST_CASE("slp query --count counts every match and ignores paging", "[cli][e2e][query]")
+{
+    CHECK(NumbersFrom({"--count", "--limit", "1"}) == "5\n");
+    CHECK(NumbersFrom({"--count", "--last", "2"}) == "5\n");
+    CHECK(NumbersFrom({"--count", "--offset", "9"}) == "5\n");
+    CHECK(NumbersFrom({"--count", "--sort", "ts", "--limit", "0"}) == "5\n");
+}
+
+TEST_CASE("slp query takes a date and a time without seconds as a bound", "[cli][e2e][query]")
+{
+    CHECK(NumbersFrom({"--count", "--since", "2024-05-01"}) == "5\n");
+    CHECK(NumbersFrom({"--count", "--since", "2024-05-01 14:00", "--until", "2024-05-02"}) == "5\n");
+    CHECK(NumbersFrom({"--count", "--allow-empty", "--until", "2024-05-01"}) == "0\n");
+}
+
+TEST_CASE("slp query writes to the null device without replacing it", "[cli][e2e][query]")
+{
+#ifdef _WIN32
+    const std::string device = "NUL";
+#else
+    const std::string device = "/dev/null";
+#endif
+    CHECK(NumbersFrom({"-o", device}).empty());
 }

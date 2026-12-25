@@ -546,6 +546,15 @@ TEST_CASE("A lifetime anchor removes the temporary file when its FileLineSource 
     CHECK_FALSE(std::filesystem::exists(tempPath));
 }
 
+TEST_CASE("CodecOfHead finds the codec from the first bytes of a stream", "[decompressed_file]")
+{
+    using Codec = DecompressedFile::Codec;
+    CHECK(DecompressedFile::CodecOfHead(test_common::Compress(test_common::Codec::Gzip, "text")) == Codec::Gzip);
+    CHECK(DecompressedFile::CodecOfHead(test_common::Compress(test_common::Codec::Zstd, "text")) == Codec::Zstd);
+    CHECK(DecompressedFile::CodecOfHead("{\"level\":\"info\"}\n") == Codec::None);
+    CHECK(DecompressedFile::CodecOfHead("") == Codec::None);
+}
+
 TEST_CASE("SniffCodec reports no codec for an empty or missing file", "[decompressed_file]")
 {
     // The application asks this before it decides how to open a file, so any read failure has to give no codec and

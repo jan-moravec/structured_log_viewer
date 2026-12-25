@@ -46,6 +46,14 @@ struct LoadedTable
     std::uint64_t linesConsumed = 0;
 };
 
+/**
+ * @brief Says why data cannot be parsed as text, from its first bytes, or returns nothing when it can.
+ *
+ * It finds compressed data that was not decompressed, as standard input and a followed file can hold, and UTF-16 text,
+ * as Windows PowerShell writes it. Both would otherwise load as garbage.
+ */
+[[nodiscard]] std::optional<std::string> UnreadableDataReason(std::string_view head);
+
 /** @brief Lower-case name of @p format, as `--format` spells it. */
 [[nodiscard]] std::string_view FormatName(loglib::LogFormat format) noexcept;
 

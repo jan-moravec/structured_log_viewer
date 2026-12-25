@@ -161,6 +161,22 @@ namespace
     return {file};
 }
 
+/** The command line that starts slp with the UTF-8 arguments. */
+[[nodiscard]] std::wstring CommandLine(const std::vector<std::string> &args)
+{
+    std::wstring command = L"\"" + SlpBinary().wstring() + L"\"";
+    for (const std::string &arg : args)
+    {
+        const int size = static_cast<int>(arg.size());
+        std::wstring wide(
+            static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, arg.data(), size, nullptr, 0)), L'0'
+        );
+        (void)MultiByteToWideChar(CP_UTF8, 0, arg.data(), size, wide.data(), static_cast<int>(wide.size()));
+        command += L" \"" + wide + L"\"";
+    }
+    return command;
+}
+
 [[nodiscard]] CommandResult RunSlpImpl(const std::vector<std::string> &args, HANDLE stdinHandle)
 {
     const std::filesystem::path outPath = UniqueTempPath(L"slpo");
@@ -191,14 +207,7 @@ namespace
     REQUIRE(outFile != INVALID_HANDLE_VALUE);
     REQUIRE(errFile != INVALID_HANDLE_VALUE);
 
-    std::wstring command = L"\"" + SlpBinary().wstring() + L"\"";
-    for (const std::string &arg : args)
-    {
-        command.push_back(L' ');
-        command.push_back(L'"');
-        command.append(arg.begin(), arg.end());
-        command.push_back(L'"');
-    }
+    const std::wstring command = CommandLine(args);
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -304,7 +313,9 @@ CommandResult RunSlp(const std::vector<std::string> &args)
     return RunSlpImpl(args, GetStdHandle(STD_INPUT_HANDLE));
 }
 
-CommandResult RunSlpWithStdin(const std::vector<std::string> &args, std::string_view stdinBytes)
+CommandResult RunSlpWithStdin(
+    const std::vector<std::string> &args, std::string_view stdinBytes, std::chrono::milliseconds delay
+)
 {
     SECURITY_ATTRIBUTES security{};
     security.nLength = sizeof(security);
@@ -345,14 +356,7 @@ CommandResult RunSlpWithStdin(const std::vector<std::string> &args, std::string_
     REQUIRE(outFile != INVALID_HANDLE_VALUE);
     REQUIRE(errFile != INVALID_HANDLE_VALUE);
 
-    std::wstring command = L"\"" + SlpBinary().wstring() + L"\"";
-    for (const std::string &arg : args)
-    {
-        command.push_back(L' ');
-        command.push_back(L'"');
-        command.append(arg.begin(), arg.end());
-        command.push_back(L'"');
-    }
+    const std::wstring command = CommandLine(args);
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -371,6 +375,8 @@ CommandResult RunSlpWithStdin(const std::vector<std::string> &args, std::string_
     CloseHandle(readPipe);
     REQUIRE(created);
 
+    // The delay stands for a slow writer.
+    std::this_thread::sleep_for(delay);
     std::size_t offset = 0;
     while (offset < stdinBytes.size())
     {
@@ -399,7 +405,9 @@ CommandResult RunSlp(const std::vector<std::string> &args)
     return RunSlpImpl(args, -1);
 }
 
-CommandResult RunSlpWithStdin(const std::vector<std::string> &args, std::string_view stdinBytes)
+CommandResult RunSlpWithStdin(
+    const std::vector<std::string> &args, std::string_view stdinBytes, std::chrono::milliseconds delay
+)
 {
     int pipefds[2] = {-1, -1};
     REQUIRE(::pipe(pipefds) == 0);
@@ -443,6 +451,8 @@ CommandResult RunSlpWithStdin(const std::vector<std::string> &args, std::string_
     }
 
     close(pipefds[0]);
+    // The delay stands for a slow writer.
+    std::this_thread::sleep_for(delay);
     std::size_t offset = 0;
     while (offset < stdinBytes.size())
     {
@@ -501,14 +511,7 @@ SlpChild::SlpChild(const std::vector<std::string> &args)
     REQUIRE(outFile != INVALID_HANDLE_VALUE);
     REQUIRE(errFile != INVALID_HANDLE_VALUE);
 
-    std::wstring command = L"\"" + SlpBinary().wstring() + L"\"";
-    for (const std::string &arg : args)
-    {
-        command.push_back(L' ');
-        command.push_back(L'"');
-        command.append(arg.begin(), arg.end());
-        command.push_back(L'"');
-    }
+    const std::wstring command = CommandLine(args);
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);

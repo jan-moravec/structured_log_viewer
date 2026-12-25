@@ -38,8 +38,9 @@ struct TimeInput
  *
  * The word now, in any case, gives the reference time. It tries a relative form next: an optional sign, a number, and
  * h or m, in any case and with spaces allowed. Any sign means that many hours or minutes before now. Then it tries each
- * of the column's formats, then %FT%T and %F %T. Spaces at both ends of the input are ignored. It does not convert a
- * naive time to UTC, so the caller does that with TimeZoneContext::LocalToUtc.
+ * of the column's formats, then an ISO date and time with a T or a space between them, such as 2026-03-01T13:23:05. The
+ * seconds may be left out, and so may the whole time, which means the start of the day. Spaces at both ends of the
+ * input are ignored. It does not convert a naive time to UTC, so the caller does that with TimeZoneContext::LocalToUtc.
  *
  * @param now The reference time for relative input.
  * @return The parsed time, or nullopt if the text does not parse or the value overflows.

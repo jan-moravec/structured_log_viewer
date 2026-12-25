@@ -73,15 +73,19 @@ namespace
     return choice;
 }
 
-/** @brief Resolves `--columns` names to unique table indices in the order given. */
+/** Finds the table indices of the --columns names, in the order given. Unknown names are an error or left out. */
 [[nodiscard]] std::expected<std::vector<std::size_t>, Failure> ParseColumnsFlag(
-    std::string_view spec, const std::vector<loglib::Column> &columns, std::string_view command
+    std::string_view spec, const std::vector<loglib::Column> &columns, std::string_view command, bool skipUnknown
 )
 {
     std::vector<std::size_t> indices;
     for (const std::string &name : SplitCsv(spec))
     {
         const int index = FindColumnByName(columns, name);
+        if (index < 0 && skipUnknown)
+        {
+            continue;
+        }
         if (index < 0)
         {
             return std::unexpected(SessionFail(
@@ -210,6 +214,7 @@ std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
     session.configuration.columns = table.Layout().Columns();
     session.configuration.view = seed;
     auto &columns = session.configuration.columns;
+    const bool hasRows = table.RowCount() != 0;
 
     // Row selection: flags replace the configuration's expression.
     if (!filter.Active())
@@ -235,11 +240,14 @@ std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
     if (view.sort)
     {
         auto parsed = ParseSortFlag(*view.sort, columns, command);
-        if (!parsed)
+        if (parsed)
+        {
+            session.sort = *parsed;
+        }
+        else if (hasRows)
         {
             return std::unexpected(std::move(parsed.error()));
         }
-        session.sort = *parsed;
     }
     else if (const auto persistedColumn = loglib::FindColumnByKeys(session.configuration.view.sort.columnKeys, columns))
     {
@@ -263,7 +271,7 @@ std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
     }
     else if (view.columns)
     {
-        auto selected = ParseColumnsFlag(*view.columns, columns, command);
+        auto selected = ParseColumnsFlag(*view.columns, columns, command, !hasRows);
         if (!selected)
         {
             return std::unexpected(std::move(selected.error()));

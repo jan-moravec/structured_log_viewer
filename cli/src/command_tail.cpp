@@ -25,6 +25,7 @@
 #include <loglib/input/udp_server_producer.hpp>
 #include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
+#include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/parse/parse_sink.hpp>
 #include <loglib/query/filter_compile.hpp>
@@ -68,57 +69,6 @@ enum class Rendering
 {
     Jsonl,
     Text,
-};
-
-/** @brief Opens @p path for appending in binary mode, or returns null. */
-[[nodiscard]] std::FILE *OpenAppend(const std::filesystem::path &path)
-{
-#ifdef _WIN32
-    std::FILE *file = nullptr;
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stream is closed by `OutputStream`.
-    if (_wfopen_s(&file, path.c_str(), L"ab") != 0)
-    {
-        return nullptr;
-    }
-    return file;
-#else
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stream is closed by `OutputStream`.
-    return std::fopen(path.c_str(), "ab");
-#endif
-}
-
-/** @brief Output stream that closes the file it opened and leaves stdout alone. */
-class OutputStream
-{
-public:
-    OutputStream() = default;
-    explicit OutputStream(std::FILE *file, bool owned) noexcept
-        : mFile(file), mOwned(owned)
-    {
-    }
-
-    ~OutputStream()
-    {
-        if (mOwned && mFile != nullptr)
-        {
-            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): closes the stream `OpenAppend` returned.
-            (void)std::fclose(mFile);
-        }
-    }
-
-    OutputStream(const OutputStream &) = delete;
-    OutputStream &operator=(const OutputStream &) = delete;
-    OutputStream(OutputStream &&) = delete;
-    OutputStream &operator=(OutputStream &&) = delete;
-
-    [[nodiscard]] std::FILE *Get() const noexcept
-    {
-        return mFile;
-    }
-
-private:
-    std::FILE *mFile = nullptr;
-    bool mOwned = false;
 };
 
 /**
@@ -265,37 +215,15 @@ struct TextLayout
     return layout;
 }
 
-/** @brief Replaces line breaks so one row stays on one output line. */
-[[nodiscard]] std::string SingleLine(std::string_view text)
-{
-    std::string out;
-    out.reserve(text.size());
-    for (const char ch : text)
-    {
-        if (ch == '\n')
-        {
-            out += "\\n";
-        }
-        else if (ch == '\r')
-        {
-            out += "\\r";
-        }
-        else
-        {
-            out.push_back(ch);
-        }
-    }
-    return out;
-}
-
-[[nodiscard]] std::string QuoteIfNeeded(std::string value)
+/** Renders the value of a key=value field. A value that would not read back as one word is quoted. */
+[[nodiscard]] std::string FieldValue(std::string_view value)
 {
     const bool plain = !value.empty() && std::ranges::none_of(value, [](char ch) {
-        return ch == ' ' || ch == '=' || ch == '"' || ch == '\t';
+        return static_cast<unsigned char>(ch) <= ' ' || ch == '=' || ch == '"';
     });
     if (plain)
     {
-        return value;
+        return EscapeControls(value);
     }
     std::string quoted = "\"";
     for (const char ch : value)
@@ -307,7 +235,7 @@ struct TextLayout
         quoted.push_back(ch);
     }
     quoted.push_back('"');
-    return quoted;
+    return EscapeControls(quoted);
 }
 
 void AppendField(std::string &line, std::string_view text)
@@ -331,12 +259,12 @@ void AppendField(std::string &line, std::string_view text)
     std::string line;
     if (layout.time >= 0)
     {
-        AppendField(line, SingleLine(table.FormattedValueAt(row, static_cast<std::size_t>(layout.time))));
+        AppendField(line, EscapeControls(table.FormattedValueAt(row, static_cast<std::size_t>(layout.time))));
     }
     if (layout.level >= 0)
     {
         const auto column = static_cast<std::size_t>(layout.level);
-        const std::string value = SingleLine(table.FormattedValueAt(row, column));
+        const std::string value = EscapeControls(table.FormattedValueAt(row, column));
         if (color && !value.empty())
         {
             const auto level = loglib::ParseLevelName(value).value_or(loglib::LogLevel::Unknown);
@@ -361,16 +289,16 @@ void AppendField(std::string &line, std::string_view text)
     }
     if (layout.message >= 0)
     {
-        AppendField(line, SingleLine(table.FormattedValueAt(row, static_cast<std::size_t>(layout.message))));
+        AppendField(line, EscapeControls(table.FormattedValueAt(row, static_cast<std::size_t>(layout.message))));
     }
     for (const std::size_t index : layout.rest)
     {
-        const std::string value = SingleLine(table.FormattedValueAt(row, index));
+        const std::string value = table.FormattedValueAt(row, index);
         if (value.empty())
         {
             continue;
         }
-        AppendField(line, columns[index].header + "=" + QuoteIfNeeded(value));
+        AppendField(line, EscapeControls(columns[index].header) + "=" + FieldValue(value));
     }
     line.push_back('\n');
     return line;
@@ -405,13 +333,10 @@ public:
           mColor(color),
           mRetentionCap(retentionCap),
           mStop(&stop),
-          mSessionFilter(options.filter)
+          mSessionFilter(options.filter),
+          mMinLevel(options.filter.minLevel)
     {
         mSessionFilter.minLevel.reset();
-        if (options.filter.minLevel)
-        {
-            mMinLevel = loglib::ParseLevelName(*options.filter.minLevel);
-        }
     }
 
     loglib::KeyIndex &Keys() override
@@ -503,6 +428,12 @@ private:
         if (!resolved)
         {
             mSessionError = std::move(resolved.error());
+            mSession.reset();
+            return nullptr;
+        }
+        if (auto failure = CheckLoadedFilter(mSessionFilter, *resolved, *mTable, TailOptions::NAME))
+        {
+            mSessionError = std::move(*failure);
             mSession.reset();
             return nullptr;
         }
@@ -816,6 +747,13 @@ struct LiveSource
                 console.Fail(ExitCode::Input, std::format("source '{}': is a directory", spec.path.string()))
             );
         }
+        // The bytes are followed as they are, so a compressed file would give nothing but parse errors.
+        if (const auto reason = UnreadableDataReason(loglib::ReadProbeHead(spec.path)))
+        {
+            return std::unexpected(
+                console.Fail(ExitCode::Input, std::format("source '{}': {}", spec.path.string(), *reason))
+            );
+        }
         // The producer pre-fills the last retained rows before it follows the file.
         std::size_t prefill = loglib::DEFAULT_RETENTION_LINES;
         if (options.retention)
@@ -896,16 +834,9 @@ struct LiveSource
         }
         catch (const std::exception &ex)
         {
-            return std::unexpected(console.Fail(
-                ExitCode::Input,
-                std::format(
-                    "cannot listen on {}://{}:{}: {}",
-                    spec.kind == SourceKind::Tcp ? "tcp" : "udp",
-                    host,
-                    spec.port,
-                    ex.what()
-                )
-            ));
+            return std::unexpected(
+                console.Fail(ExitCode::Input, std::format("cannot listen on {}: {}", spec.text, ex.what()))
+            );
         }
         live.displayName = live.producer->DisplayName();
         live.label = live.producer->DisplayName();
@@ -935,7 +866,7 @@ ExitCode RunTail(
     const SourceSpec &spec = options.input.sources.front();
 
     // Reject malformed flags before any socket is bound or file is opened.
-    if (auto failure = CheckFilterSyntax(options.filter, runtime.timeZone))
+    if (auto failure = CheckFilterSyntax(options.filter, runtime.timeZone, TailOptions::NAME))
     {
         return console.Report(*failure);
     }
@@ -954,25 +885,16 @@ ExitCode RunTail(
     const bool color = rendering == Rendering::Text &&
                        (toStdout ? console.ColorFor(console.Out()) : console.Color() == ColorMode::Always);
 
-    std::unique_ptr<OutputStream> fileOutput;
-    std::FILE *stream = console.Out();
-    if (!toStdout)
-    {
-        std::FILE *file = OpenAppend(*options.output);
-        if (file == nullptr)
-        {
-            return console.Report(console.Fail(
-                ExitCode::Output, std::format("could not open output '{}' for appending.", options.output->string())
-            ));
-        }
-        fileOutput = std::make_unique<OutputStream>(file, true);
-        stream = file;
-    }
-
     const auto format = StreamFormat(global, options.input, catalog);
     if (!format)
     {
         return console.Report(format.error());
+    }
+
+    std::error_code ec;
+    if (!toStdout && spec.kind == SourceKind::Path && std::filesystem::equivalent(spec.path, *options.output, ec))
+    {
+        return console.Report(console.Fail(ExitCode::Usage, "'--output' names the file that is being followed."));
     }
 
     auto live = OpenLiveSource(options, console, spec, runtime.logger);
@@ -980,6 +902,15 @@ ExitCode RunTail(
     {
         return console.Report(live.error());
     }
+    // The output comes after the source, so a run that cannot start leaves no empty file behind.
+    const FileHandle file = toStdout ? nullptr : OpenOutputFile(*options.output, true);
+    if (!toStdout && !file)
+    {
+        return console.Report(console.Fail(
+            ExitCode::Output, std::format("could not open output '{}' for appending.", options.output->string())
+        ));
+    }
+    std::FILE *const stream = toStdout ? console.Out() : file.get();
     if (live->network)
     {
         console.Note(std::format("slp tail: listening on {}\n", live->label));

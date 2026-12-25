@@ -469,7 +469,7 @@ Two entries in the **Edit** menu let you jump to a specific row without scrollin
 - **Edit → Go to Timestamp…** (`Ctrl+Shift+G`) — enter an absolute or relative time and land on the first row at or after it. Accepted forms:
 
   - Any format the timestamp column already parses (see [`parseFormats`](#configurations)).
-  - ISO 8601 fallbacks (`YYYY-MM-DDTHH:MM:SS` and `YYYY-MM-DD HH:MM:SS`), even for columns whose own list is empty.
+  - ISO 8601 fallbacks (`YYYY-MM-DDTHH:MM:SS` and `YYYY-MM-DD HH:MM:SS`), even for columns whose own list is empty. The seconds may be left out, and a date alone means its midnight.
   - Zoned inputs with an explicit offset (`…+02:00`) or `Z` suffix.
   - Relative shortcuts `-Nh` and `-Nm` (case-insensitive, whitespace-tolerant; also `+Nh` and bare `Nh` — the sign is decorative and always means "N units ago", matching lnav / less).
 

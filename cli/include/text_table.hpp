@@ -35,14 +35,14 @@ public:
     explicit TextTable(std::vector<std::string> headers = {}, std::string indent = {});
 
     /**
-     * @brief Appends a row.
+     * @brief Appends a row. Control characters in the cells are shown as escapes, as EscapeControls writes them.
      *
      * @param cells Cell texts, at most as many as the widest row.
      * @param firstCellStyle ANSI sequence that starts the first cell's style, or empty.
      */
     void AddRow(std::vector<std::string> cells, std::string_view firstCellStyle = {});
 
-    /** @brief Replaces the text of one body cell. */
+    /** @brief Replaces the text of one body cell. The text is kept as it is, so it may hold ANSI styles. */
     void SetCell(std::size_t row, std::size_t column, std::string text);
 
     /** @brief Number of body rows. */

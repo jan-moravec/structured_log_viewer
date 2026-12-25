@@ -1,5 +1,8 @@
 #include "diagnostics.hpp"
 
+#include "text_table.hpp"
+
+#include <algorithm>
 #include <iostream>
 #include <string>
 
@@ -14,7 +17,7 @@ constexpr std::string_view EXIT_CODE_HELP =
     "  0    Success.\n"
     "  1    The command ran, but the result set was empty. --allow-empty turns this into 0.\n"
     "  2    Usage error: unknown flag, bad value, malformed filter, or unresolvable column.\n"
-    "  3    Input error: the source is missing, unreadable, undetectable, or failed to decompress.\n"
+    "  3    Input error: the source is missing, unreadable, not UTF-8 text, or failed to decompress.\n"
     "  4    Data error: parse errors under --strict, or validate found errors.\n"
     "  5    Output error: the destination is unwritable, exists without --force, or the disk is full.\n"
     "  70   Internal error: an unexpected failure inside slp. Please report it.\n"
@@ -97,8 +100,7 @@ std::string FormatFilterParseDiagnostic(std::string_view query, std::size_t offs
     text.append(query);
     text.push_back('\n');
     text.append("  ");
-    const std::size_t caret = offset <= query.size() ? offset : query.size();
-    text.append(caret, ' ');
+    text.append(DisplayWidth(query.substr(0, std::min(offset, query.size()))), ' ');
     text.push_back('^');
     text.push_back('\n');
     text.append("  ");

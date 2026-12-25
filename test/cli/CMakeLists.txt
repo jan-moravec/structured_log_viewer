@@ -4,8 +4,10 @@ add_executable(
     slp_tests
     src/slp_process.cpp
     src/test_bundle_e2e.cpp
+    src/test_console.cpp
     src/test_options.cpp
     src/test_formats.cpp
+    src/test_inputs_e2e.cpp
     src/test_logging_e2e.cpp
     src/test_platform.cpp
     src/test_output_failure_e2e.cpp
@@ -16,6 +18,7 @@ add_executable(
     src/test_session_config.cpp
     src/test_stats_e2e.cpp
     src/test_tail_e2e.cpp
+    src/test_text_table.cpp
     src/test_time_zone_e2e.cpp
 )
 
@@ -38,6 +41,8 @@ target_compile_definitions(
 )
 
 if(WIN32)
+    # The tests call the code of slp in their own process too, so they need the same UTF-8 code page.
+    target_sources(slp_tests PRIVATE ${CMAKE_SOURCE_DIR}/cli/res/slp.manifest)
     add_custom_command(
         TARGET slp_tests
         POST_BUILD

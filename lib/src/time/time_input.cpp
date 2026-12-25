@@ -3,6 +3,7 @@
 #include "loglib/time/internal/timestamp_parsing.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,9 @@ namespace loglib
 
 namespace
 {
+
+/** The ISO forms tried after the formats of the column. A form without seconds or without a time starts at zero. */
+constexpr std::array ISO_FALLBACKS = {"%FT%T", "%F %T", "%FT%H:%M", "%F %H:%M", "%F"};
 
 [[nodiscard]] constexpr bool IsAsciiWhitespace(char c) noexcept
 {
@@ -162,12 +166,12 @@ std::optional<TimeInput> ParseTimeInput(
     }
 
     std::vector<std::string> candidates;
-    candidates.reserve(columnParseFormats.size() + 2);
+    candidates.reserve(columnParseFormats.size() + ISO_FALLBACKS.size());
     for (const auto &fmt : columnParseFormats)
     {
         candidates.push_back(fmt);
     }
-    for (const char *fallback : {"%FT%T", "%F %T"})
+    for (const char *fallback : ISO_FALLBACKS)
     {
         if (std::find(candidates.begin(), candidates.end(), fallback) == candidates.end())
         {

@@ -1,6 +1,7 @@
 #include "text_table.hpp"
 
 #include "ansi.hpp"
+#include "text_util.hpp"
 
 #include <utf8proc.h>
 
@@ -48,6 +49,10 @@ TextTable::TextTable(std::vector<std::string> headers, std::string indent)
 
 void TextTable::AddRow(std::vector<std::string> cells, std::string_view firstCellStyle)
 {
+    for (std::string &cell : cells)
+    {
+        cell = EscapeControls(cell);
+    }
     mRows.push_back(Row{.cells = std::move(cells), .firstCellStyle = std::string(firstCellStyle)});
 }
 

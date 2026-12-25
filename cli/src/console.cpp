@@ -63,7 +63,7 @@ void Console::Note(std::string_view text) const
 
 void Console::Stage(std::string_view stage, std::uint64_t rows, std::chrono::steady_clock::time_point started) const
 {
-    if (mVerbose <= 0)
+    if (!mVerbose)
     {
         return;
     }
@@ -80,8 +80,9 @@ void Console::ParseErrors(const std::vector<loglib::ParseError> &errors, std::ui
     }
     total = std::max<std::uint64_t>(total, errors.size());
     const std::string_view noun = total == 1 ? "line" : "lines";
-    WriteErr(FormatErrorLine({}, std::format("{} {} could not be parsed (use --verbose to list)", total, noun)) + '\n');
-    if (mVerbose > 0)
+    const std::string_view hint = mVerbose ? "" : " (use --verbose to list)";
+    WriteErr(FormatErrorLine({}, std::format("{} {} could not be parsed{}", total, noun, hint)) + '\n');
+    if (mVerbose)
     {
         for (const loglib::ParseError &error : errors)
         {

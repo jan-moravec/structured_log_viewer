@@ -32,6 +32,10 @@ target_link_libraries(slp_core PUBLIC loglib PRIVATE CLI11::CLI11 glaze::glaze u
 
 add_executable(slp src/main.cpp)
 target_link_libraries(slp PRIVATE slp_core project_warnings)
+if(WIN32)
+    # Arguments and paths are UTF-8 on every platform. Windows needs the manifest for that.
+    target_sources(slp PRIVATE res/slp.manifest)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS slp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

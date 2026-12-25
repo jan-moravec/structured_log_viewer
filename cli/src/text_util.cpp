@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
+#include <iterator>
 
 namespace slp
 {
@@ -48,6 +50,54 @@ std::string JoinComma(const std::vector<std::string> &parts)
             out += ", ";
         }
         out += parts[i];
+    }
+    return out;
+}
+
+std::string EscapeControls(std::string_view text)
+{
+    // UTF-8 writes the control characters U+0080 to U+009F as this byte and one more. U+009B starts a terminal
+    // sequence.
+    constexpr unsigned char C1_LEAD_BYTE = 0xC2;
+    constexpr unsigned char C1_FIRST = 0x80;
+    constexpr unsigned char C1_LAST = 0x9F;
+    constexpr unsigned char DEL = 0x7F;
+
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        if (byte == C1_LEAD_BYTE && i + 1 < text.size())
+        {
+            if (const auto next = static_cast<unsigned char>(text[i + 1]); next >= C1_FIRST && next <= C1_LAST)
+            {
+                ++i;
+                std::format_to(std::back_inserter(out), "\\x{:02x}", next);
+                continue;
+            }
+        }
+        switch (byte)
+        {
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (byte < ' ' || byte == DEL)
+            {
+                std::format_to(std::back_inserter(out), "\\x{:02x}", byte);
+            }
+            else
+            {
+                out.push_back(text[i]);
+            }
+        }
     }
     return out;
 }

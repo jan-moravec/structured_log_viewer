@@ -19,6 +19,14 @@ namespace slp
 /** @brief Joins @p parts with `", "`. */
 [[nodiscard]] std::string JoinComma(const std::vector<std::string> &parts);
 
+/**
+ * @brief Writes control characters as escapes, so text from a log stays on one line and cannot steer the terminal.
+ *
+ * A line break becomes \n, a tab \t and an escape character \x1b. Everything else stays as it is. It is for output
+ * that people read; the export formats have their own escaping.
+ */
+[[nodiscard]] std::string EscapeControls(std::string_view text);
+
 /** @brief Splits @p text on commas, trims surrounding whitespace, and drops empty parts. */
 [[nodiscard]] std::vector<std::string> SplitCsv(std::string_view text);
 
