@@ -16,6 +16,7 @@
 
 #include <test_common/service_log.hpp>
 
+#include <QEventLoop>
 #include <QObject>
 #include <QSignalSpy>
 #include <QString>
@@ -38,6 +39,8 @@ using Milliseconds = std::chrono::duration<double, std::milli>;
 
 constexpr int DEFAULT_ROWS = 500'000;
 constexpr int RUNS = 5;
+/** The limit for one load. QtTest aborts the whole test after 300 s, so a stall must end earlier to be explained. */
+constexpr std::chrono::seconds LOAD_LIMIT{180};
 
 /**
  * Runs on every turn of the event loop and notes how long the turns take. A turn that takes long is a time in which the
@@ -60,6 +63,28 @@ public:
             mLast = now;
         });
         mTimer.start(0);
+    }
+
+    /**
+     * Runs the event loop until the load has finished and the window is quiet. Returns false when the limit passes
+     * first.
+     *
+     * The waits of QtTest do not work here. They sleep for 10 ms whenever the event dispatcher reports that nothing
+     * happened, and the Unix dispatcher that Qt uses on macOS does not count a timer with interval 0. Every turn would
+     * then look busy and the window would never be quiet. An event loop does not sleep while such a timer runs.
+     */
+    [[nodiscard]] bool RunUntilQuiet(const Clock::time_point &finished, std::chrono::milliseconds limit) const
+    {
+        QEventLoop loop;
+        // Connected after the slot of the constructor, so it sees the turn that has just ended.
+        QObject::connect(&mTimer, &QTimer::timeout, &loop, [this, &loop, &finished] {
+            if (finished != Clock::time_point{} && Quiet())
+            {
+                loop.exit(0);
+            }
+        });
+        QTimer::singleShot(limit, &loop, [&loop] { loop.exit(1); });
+        return loop.exec() == 0;
     }
 
     /** True once no turn has been long for a while, so nothing is left to do. */
@@ -139,7 +164,9 @@ private slots:
             QObject::connect(model, &LogModel::streamingFinished, &window, [&finished] { finished = Clock::now(); });
             const LoopWatch watch;
             window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
-            QTRY_VERIFY_WITH_TIMEOUT(finished != Clock::time_point{} && watch.Quiet(), 180'000);
+            const bool quiet = watch.RunUntilQuiet(finished, LOAD_LIMIT);
+            QVERIFY2(finished != Clock::time_point{}, "the load did not finish in time");
+            QVERIFY2(quiet, "the load finished, but the window did not become quiet in time");
             QCOMPARE(model->rowCount(), rows);
             if (run > 0)
             {
