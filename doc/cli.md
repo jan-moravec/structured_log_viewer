@@ -231,7 +231,7 @@ Any row-selection flag replaces the configuration's filter as a whole. `--all-co
 
 `--config`, `--save-session` and `--save-columns` use the configuration file of the GUI: JSON with a required `"version": 1`, the `columns`, and for a session a `view` (filter, sort, highlight rules, anchors) and a `source`. Details are in [CONTRIBUTING.md](../CONTRIBUTING.md#configuration-file). A column is written with its `type` only if you chose it, so `--save-session` and `--save-columns` do not write the types that `slp` detected; they are detected again on the next run. The sort names its column by `columnKeys`.
 
-A file that cannot be read stops the command with exit code 3. The message names the file and the problem: a missing or wrong `version`, a missing required key, or an unknown key, for example `unknown key 'expression'`. Files from builds before 1.0 are not read.
+A file that cannot be read stops the command with exit code 3. The message names the file and the problem: a missing or wrong `version`, a missing required key, or an unknown key, for example `unknown key 'expression'`. Files saved by version 0.18 or earlier are not read.
 
 ## Recipes
 

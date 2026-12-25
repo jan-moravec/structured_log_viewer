@@ -388,10 +388,10 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     return visible;
 }
 
-/** What a message box showed before the test answered it. The title stays empty when no box opened. */
+/** What a message box showed before the test answered it. The text stays empty when no box opened. */
 struct AnsweredBox
 {
-    QString title;
+    QString text;
     QString informativeText;
     QString detailedText;
     bool cancelIsDefault = false;
@@ -407,7 +407,7 @@ struct AnsweredBox
         {
             return;
         }
-        answered->title = box->windowTitle();
+        answered->text = box->text();
         answered->informativeText = box->informativeText();
         answered->detailedText = box->detailedText();
         answered->cancelIsDefault =
@@ -4755,7 +4755,7 @@ private slots:
         QCOMPARE(
             window.OpenMixedFilesForTest({two}, MainWindow::OpenMode::Append), MainWindow::MixedInputDispatch::Cancelled
         );
-        QCOMPARE(refused->title, QStringLiteral("Open Session"));
+        QVERIFY(refused->text.contains(QStringLiteral("another computer")));
         QVERIFY(refused->cancelIsDefault);
         QCOMPARE(refused->informativeText, path);
         QVERIFY(refused->detailedText.contains(QStringLiteral("//server.invalid/share/log.jsonl")));
@@ -4787,7 +4787,7 @@ private slots:
 
         const auto warning = AnswerNextMessageBox(QMessageBox::AcceptRole);
         window.LoadConfigurationOrSessionForTest(path);
-        QCOMPARE(warning->title, QStringLiteral("Error Parsing Configuration"));
+        QVERIFY(warning->text.contains(QStringLiteral("session.json")));
         QCOMPARE(window.activeSession(), session);
         QCOMPARE(session->Model()->rowCount(), 5);
         QVERIFY(session->IsFiltersDirty());
