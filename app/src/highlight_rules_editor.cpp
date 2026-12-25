@@ -819,15 +819,13 @@ void HighlightRulesEditor::UpdateListButtons()
     {
         // Persistent (no auto-clear) so the reason stays visible
         // while the user fixes it.
-        mStatusLabel->setText(tr("Rule %1: %2").arg(invalidRow + 1).arg(invalidMessage));
-        mStatusLabel->setStyleSheet(QStringLiteral("color: #B91C1C;"));
+        SetStatusText(tr("Rule %1: %2").arg(invalidRow + 1).arg(invalidMessage), /*isError=*/true);
         mStatusClearTimer->stop();
     }
-    else if (mStatusLabel != nullptr && mStatusLabel->styleSheet().contains(QStringLiteral("#B91C1C")))
+    else if (mStatusIsError)
     {
         // Clear a stale "Rule N: ..." message now that all pass.
-        mStatusLabel->clear();
-        mStatusLabel->setStyleSheet(QString{});
+        SetStatusText(QString{}, /*isError=*/false);
     }
 }
 
@@ -1139,9 +1137,18 @@ void HighlightRulesEditor::OnRevertClicked()
 
 void HighlightRulesEditor::ShowStatus(const QString &message, bool isError)
 {
-    mStatusLabel->setText(message);
-    mStatusLabel->setStyleSheet(isError ? QStringLiteral("color: #B91C1C;") : QString{});
+    SetStatusText(message, isError);
     mStatusClearTimer->start(STATUS_CLEAR_MS);
+}
+
+void HighlightRulesEditor::SetStatusText(const QString &message, bool isError)
+{
+    mStatusIsError = isError;
+    mStatusLabel->setText(message);
+    mStatusLabel->setStyleSheet(
+        isError ? QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+                : QString{}
+    );
 }
 
 bool HighlightRulesEditor::ConfirmDiscardEdits()

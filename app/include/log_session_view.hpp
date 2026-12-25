@@ -290,7 +290,7 @@ signals:
     void followTailDisengageRequested();
 
     /**
-     * @brief Requests presentation of a transient status message.
+     * @brief Requests presentation of a transient status message. An empty message removes the current one.
      * @param message Message to present.
      */
     void statusMessageRequested(const QString &message);

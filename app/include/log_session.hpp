@@ -376,6 +376,9 @@ public:
 
     /**
      * @brief Mirrors current anchors into the view.
+     *
+     * Leaves out the anchors of a stream, also of a file that is followed: their line numbers count from where the
+     * stream started, so after reopening the session they would mark other lines.
      */
     void MirrorAnchorsToConfiguration();
 

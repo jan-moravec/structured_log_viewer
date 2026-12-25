@@ -117,6 +117,7 @@ set(PROJECT_SOURCES
     include/close_on_escape.hpp
     include/qstring_path.hpp
     include/log_warning.hpp
+    include/menu_text.hpp
     include/cli_parser.hpp
 )
 

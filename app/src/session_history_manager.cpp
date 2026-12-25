@@ -1,6 +1,7 @@
 #include "session_history_manager.hpp"
 
 #include "log_warning.hpp"
+#include "qstring_path.hpp"
 #include "uuid_utils.hpp"
 
 #include <QDeadlineTimer>
@@ -372,7 +373,7 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
         // leaves in-process state untouched.
         try
         {
-            loglib::SaveConfiguration(configuration, jsonPath.toStdString(), loglib::SaveScope::Full);
+            loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(jsonPath), loglib::SaveScope::Full);
 
             QList<RecentSessionEntry> entries = mIndexStorage->Read();
 

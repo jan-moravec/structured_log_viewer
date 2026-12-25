@@ -1,5 +1,8 @@
 // Multi-source tab lifecycle and shell-routing tests.
 
+#include "anchor_manager.hpp"
+#include "anchors_dock.hpp"
+#include "column_editor.hpp"
 #include "columns_manager_dialog.hpp"
 #include "configuration_diagnostics_dialog.hpp"
 #include "filter_editor.hpp"
@@ -20,6 +23,7 @@
 #include "qt_streaming_log_sink.hpp"
 #include "row_order_proxy_model.hpp"
 #include "session_history_manager.hpp"
+#include "shortcut_catalog.hpp"
 #include "streaming_control.hpp"
 #include "window_registry.hpp"
 #include "workspace_persistence.hpp"
@@ -43,6 +47,7 @@
 #include <QDropEvent>
 #include <QEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -57,6 +62,7 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabBar>
@@ -67,11 +73,15 @@
 #include <QTest>
 #include <QTextStream>
 #include <QToolBar>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QUrl>
 #include <QUuid>
 
 #include <zlib.h>
 
+#include <algorithm>
+#include <chrono>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -4463,7 +4473,7 @@ private slots:
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
         LoadFileIntoActiveTab(window, log);
-        window.SaveConfigurationToPathForTest(configuration);
+        window.SaveConfigurationToPathForTest(configuration, loglib::SaveScope::Columns);
         window.NewSessionForTest();
         window.OpenLogStreamForTest(log);
         LogSession *session = window.activeSession();
@@ -4520,6 +4530,418 @@ private slots:
         window.ActivateTabForTest(1);
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
         QCOMPARE(window.ViewAtTab(0)->TableView()->columnWidth(0), expected);
+    }
+
+    /** The folder name has letters outside the code page of a Western Windows, and the session file is in it too. */
+    static void TestSavedSessionOpensItsLog()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString folder = dir.filePath(QStringLiteral("\u017Eurn\u00E1l & \u65E5\u672C"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString log = WriteJsonlFixture(QDir(folder).filePath(QStringLiteral("log.jsonl")), 10);
+        const QString session = QDir(folder).filePath(QStringLiteral("session.json"));
+
+        MainWindow source;
+        source.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(source, log);
+        source.AddLogFilterForTest(
+            QStringLiteral("range"),
+            loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0, .max = 6.0}}
+        );
+        source.ViewAtTab(0)->TableView()->sortByColumn(0, Qt::DescendingOrder);
+        source.SaveConfigurationToPathForTest(session);
+        QVERIFY(QFile::exists(session));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({session}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::OpenedSession
+        );
+        QCOMPARE(window.TabCount(), 1);
+        const LogSession *opened = window.activeSession();
+        QTRY_COMPARE_WITH_TIMEOUT(opened->Model()->rowCount(), 10, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(opened->FilterProxy()->rowCount(), 4, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(opened->FilterProxy()->SortColumn(), 0, 60000);
+        QCOMPARE(opened->FilterProxy()->SortOrder(), Qt::DescendingOrder);
+    }
+
+    static void TestSavedSessionKeepsTheLogOfABusyTab()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString first = WriteJsonlFixture(dir.filePath(QStringLiteral("first.jsonl")), 3);
+        const QString second = WriteJsonlFixture(dir.filePath(QStringLiteral("second.jsonl")), 5);
+        const QString session = dir.filePath(QStringLiteral("session.json"));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, second);
+        window.SaveConfigurationToPathForTest(session);
+        LoadFileIntoActiveTab(window, first);
+
+        QCOMPARE(
+            window.OpenMixedFilesForTest({session}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::OpenedSession
+        );
+        QCOMPARE(window.TabCount(), 2);
+        QCOMPARE(window.SessionAtTab(0)->Model()->rowCount(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(1)->Model()->rowCount(), 5, 60000);
+        QCOMPARE(QFileInfo(window.SessionAtTab(1)->PresentationSnapshot().sourceLabel).fileName(), "second.jsonl");
+
+        // Shift replaces the tab instead.
+        window.ActivateTabForTest(0);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({session}, MainWindow::OpenMode::Replace),
+            MainWindow::MixedInputDispatch::OpenedSession
+        );
+        QCOMPARE(window.TabCount(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(0)->Model()->rowCount(), 5, 60000);
+    }
+
+    static void TestLoadingASessionAsksAboutUnsavedChanges()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+        const QString path = dir.filePath(QStringLiteral("session.json"));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+        window.SaveConfigurationToPathForTest(path);
+        window.NewSessionForTest();
+        LogSession *session = window.activeSession();
+        QCOMPARE(session->Model()->columnCount(), 0);
+        session->MarkFiltersDirty();
+
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Cancel);
+        window.LoadConfigurationOrSessionForTest(path);
+        QCOMPARE(session->Model()->columnCount(), 0);
+        QVERIFY(session->IsFiltersDirty());
+
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
+        window.LoadConfigurationOrSessionForTest(path);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+        QCOMPARE(window.TabCount(), 1);
+        QVERIFY(!session->IsFiltersDirty());
+    }
+
+    /** Opening a file on another computer signs in to it, so a session file must not do that without asking. */
+    static void TestSessionWithNetworkFilesIsNotOpenedUnasked()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("session.json"));
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "Message", .keys = {"message"}});
+        configuration.source = loglib::SourceDescriptor{
+            .kind = loglib::SourceDescriptor::Kind::File,
+            .locators = {{.path = "//server.invalid/share/log.jsonl", .key = "//server.invalid/share/log.jsonl"}},
+        };
+        loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(path), loglib::SaveScope::Full);
+
+        MainWindow window;
+        // Suppressed dialogs answer with No.
+        window.SetSuppressDialogsForTest(true);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({path}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::Cancelled
+        );
+        window.LoadConfigurationOrSessionForTest(path);
+        QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
+        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+    }
+
+    static void TestColumnsAppliedToAnOpenLogKeepItsSource()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+        const QString columns = dir.filePath(QStringLiteral("columns.json"));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+        window.SaveConfigurationToPathForTest(columns, loglib::SaveScope::Columns);
+        QCOMPARE(
+            window.OpenMixedFilesForTest({columns}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::AppliedConfigOnly
+        );
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
+        QVERIFY(loglib::HasLocators(window.activeSession()->CurrentSource()));
+        QVERIFY(window.windowTitle().contains(QStringLiteral("log.jsonl")));
+    }
+
+    /** Filters are not part of a configuration, so writing one must not make the tab look saved. */
+    static void TestSavingColumnsLeavesFiltersUnsaved()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
+        LogSession *session = window.activeSession();
+        window.AddLogFilterForTest(
+            QStringLiteral("range"),
+            loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0, .max = 2.0}}
+        );
+        QVERIFY(session->IsFiltersDirty());
+
+        window.SaveConfigurationToPathForTest(dir.filePath(QStringLiteral("columns.json")), loglib::SaveScope::Columns);
+        QVERIFY(session->IsFiltersDirty());
+        window.SaveConfigurationToPathForTest(dir.filePath(QStringLiteral("session.json")), loglib::SaveScope::Full);
+        QVERIFY(!session->IsFiltersDirty());
+    }
+
+    static void TestClosingTheChangedTabClearsTheWindowMark()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.AddNewTabForTest(/*makeActive=*/false);
+        window.SessionAtTab(1)->MarkFiltersDirty();
+        QVERIFY(window.isWindowModified());
+
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
+        window.CloseTabForTest(1);
+        QCOMPARE(window.TabCount(), 1);
+        QVERIFY(!window.isWindowModified());
+    }
+
+    static void TestMenusAndTabsShowAmpersands()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.filePath(QStringLiteral("log.jsonl"));
+        QVERIFY(AppendText(log, "{\"R&D\":\"a & b\"}\n{\"R&D\":\"c\"}\n"));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+        window.AddLogFilterForTest(
+            QStringLiteral("text"),
+            loglib::FilterCondition{
+                .columnKeys = {"R&D"},
+                .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
+            }
+        );
+        window.RenameTabForTest(0, QStringLiteral("R&D logs"));
+
+        // Two ampersands in the text show as one.
+        QVERIFY(window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("R&&D logs")));
+
+        const auto texts = [](const QMenu *menu) {
+            QStringList result;
+            for (const QAction *action : menu->actions())
+            {
+                result.append(action->text());
+            }
+            return result;
+        };
+        auto *viewMenu = window.findChild<QMenu *>(QStringLiteral("menuView"));
+        QVERIFY(viewMenu != nullptr);
+        emit viewMenu->aboutToShow();
+        QVERIFY(texts(viewMenu).contains(QStringLiteral("R&&D")));
+        const auto *filtersMenu = window.findChild<QMenu *>(QStringLiteral("menuFilters"));
+        QVERIFY(filtersMenu != nullptr);
+        QVERIFY(texts(filtersMenu).contains(QStringLiteral("a && b")));
+
+        const MainWindow::HeaderContextMenu header = window.BuildHeaderContextMenu(0);
+        const std::unique_ptr<QMenu> headerMenu(header.menu);
+        QVERIFY(headerMenu != nullptr);
+        QVERIFY(texts(headerMenu.get()).contains(QStringLiteral("Hide \"R&&D\"")));
+        QVERIFY(texts(headerMenu.get()).contains(QStringLiteral("a && b")));
+        for (const QString &text : texts(headerMenu.get()))
+        {
+            QVERIFY2(!text.contains(QStringLiteral("R&D")), qPrintable(text));
+        }
+    }
+
+    /** The start card shows the shortcuts before any menu was opened. */
+    static void TestShortcutListHasTheViewMenuFromTheStart()
+    {
+        const MainWindow window;
+        const QList<shortcut_catalog::Group> groups = shortcut_catalog::Build(&window);
+        const auto view = std::ranges::find(groups, QStringLiteral("View"), &shortcut_catalog::Group::title);
+        QVERIFY(view != groups.end());
+        QVERIFY(std::ranges::contains(view->entries, QStringLiteral("Anchors"), &shortcut_catalog::Entry::text));
+    }
+
+    static void TestStartCardColumns()
+    {
+        const QList<int> heights{100, 40, 20, 60, 90};
+        // Everything fits below each other: 310 and four gaps of 10.
+        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 350, 3), (QList<qsizetype>{5}));
+        // Two columns are enough, and they are about equally high.
+        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 349, 3), (QList<qsizetype>{3, 2}));
+        // Too low for the columns that fit side by side, so the columns get higher.
+        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 50, 2), (QList<qsizetype>{3, 2}));
+        QCOMPARE(shortcut_catalog::SplitIntoColumns(heights, 10, 50, 0), (QList<qsizetype>{5}));
+        QVERIFY(shortcut_catalog::SplitIntoColumns({}, 10, 350, 3).isEmpty());
+    }
+
+    /** A file counts its lines from zero and a stream from one, but both are shown from one. */
+    static void TestAnchorsPanelCountsLinesFromOne()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        auto *dock = window.findChild<AnchorsDock *>();
+        QVERIFY(dock != nullptr);
+        const auto anchorThirdRow = [&window, dock]() {
+            const std::optional<AnchorManager::Key> key = window.activeSession()->Model()->AnchorKeyForRow(2);
+            QVERIFY(key.has_value());
+            window.activeSession()->Anchors()->SetAnchor(*key, 0);
+            dock->RefreshForTest();
+            QCOMPARE(dock->TreeForTest()->topLevelItemCount(), 1);
+            const QTreeWidgetItem *item = dock->TreeForTest()->topLevelItem(0);
+            QCOMPARE(item->text(0), QStringLiteral("line 3 - log.jsonl"));
+            QVERIFY(item->toolTip(0).contains(QStringLiteral("line 3<")));
+        };
+
+        LoadFileIntoActiveTab(window, log);
+        anchorThirdRow();
+
+        window.NewSessionForTest();
+        window.OpenLogStreamForTest(log);
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
+        anchorThirdRow();
+    }
+
+    /** The first line of a tail is not the first line of its file, so an anchor would come back on another line. */
+    static void TestLiveTailAnchorsAreNotSaved()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+        const QString path = dir.filePath(QStringLiteral("session.json"));
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.OpenLogStreamForTest(log);
+        LogSession *session = window.activeSession();
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+        const std::optional<AnchorManager::Key> key = session->Model()->AnchorKeyForRow(2);
+        QVERIFY(key.has_value());
+        session->Anchors()->SetAnchor(*key, 0);
+
+        window.SaveConfigurationToPathForTest(path);
+        const loglib::LogConfiguration saved = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+        QVERIFY(loglib::HasLocators(saved.source));
+        QVERIFY(saved.view.anchors.empty());
+        // The anchor stays while the tail is open.
+        QCOMPARE(session->Anchors()->Count(), std::size_t{1});
+
+        // Opening the saved session leaves the tail alone.
+        QCOMPARE(
+            window.OpenMixedFilesForTest({path}, MainWindow::OpenMode::Append),
+            MainWindow::MixedInputDispatch::OpenedSession
+        );
+        QCOMPARE(window.TabCount(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window.SessionAtTab(1)->Model()->rowCount(), 5, 60000);
+    }
+
+    static void TestFilterEditorAcceptsWithEnter()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.filePath(QStringLiteral("log.jsonl"));
+        QVERIFY(AppendText(log, "{\"text\":\"a b\",\"n\":1}\n{\"text\":\"c d\",\"n\":2}\n"));
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+        const LogModel &model = *window.activeSession()->Model();
+        const int textColumn = window.activeSession()->FindColumnIndexByKeys({"text"});
+        const int numberColumn = window.activeSession()->FindColumnIndexByKeys({"n"});
+
+        FilterEditor editor(model, QStringLiteral("filter"));
+        const QSignalSpy submitted(&editor, &FilterEditor::FilterSubmitted);
+        editor.Load(textColumn, QString(), static_cast<int>(loglib::TextMatch::Contains));
+        editor.show();
+
+        // Nothing to look for yet: the dialog stays and points at the field to fill in.
+        auto *okButton = editor.findChild<QPushButton *>(QStringLiteral("okButton"));
+        QVERIFY(okButton != nullptr);
+        okButton->setFocus();
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QVERIFY(editor.isVisible());
+        auto *textEdit = qobject_cast<QLineEdit *>(editor.focusWidget());
+        QVERIFY(textEdit != nullptr);
+
+        textEdit->setText(QStringLiteral("a"));
+        QTest::keyClick(textEdit, Qt::Key_Return);
+        QVERIFY(!editor.isVisible());
+        QCOMPARE(submitted.count(), 1);
+
+        FilterEditor numbers(model, QStringLiteral("filter"));
+        numbers.Load(numberColumn, std::optional<double>{}, std::optional<double>{});
+        numbers.show();
+        QTest::keyClick(&numbers, Qt::Key_Return);
+        QVERIFY(numbers.isVisible());
+        QVERIFY(qobject_cast<QLineEdit *>(numbers.focusWidget()) != nullptr);
+    }
+
+    static void TestFilterEditorLinesUpTheTimeFields()
+    {
+        MainWindow window;
+        FilterEditor editor(*window.activeSession()->Model(), QStringLiteral("filter"));
+        auto *pages = editor.findChild<QStackedWidget *>();
+        QVERIFY(pages != nullptr);
+        const auto *begin = editor.findChild<QWidget *>(QStringLiteral("beginDateEdit"));
+        const auto *end = editor.findChild<QWidget *>(QStringLiteral("endDateEdit"));
+        QVERIFY(begin != nullptr && end != nullptr);
+        pages->setCurrentWidget(begin->parentWidget());
+        editor.show();
+        QCOMPARE(begin->x(), end->x());
+        QVERIFY(begin->y() < end->y());
+    }
+
+    static void TestColumnKeepsANameWhenTheHeaderIsCleared()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
+        LogModel *model = window.activeSession()->Model();
+
+        ColumnEditor editor(model, 0);
+        auto *header = editor.findChild<QLineEdit *>(QStringLiteral("headerEdit"));
+        QVERIFY(header != nullptr);
+        header->setText(QStringLiteral("Number"));
+        editor.Apply();
+        QCOMPARE(model->Layout().Columns().front().header, std::string("Number"));
+        header->setText(QStringLiteral("  "));
+        editor.Apply();
+        QCOMPARE(model->Layout().Columns().front().header, std::string("n"));
+    }
+
+    static void TestSuccessfulGotoClearsTheLastError()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.filePath(QStringLiteral("log.jsonl"));
+        QVERIFY(
+            AppendText(log, "{\"timestamp\":\"2026-01-02T03:04:05Z\"}\n{\"timestamp\":\"2026-01-02T03:04:06Z\"}\n")
+        );
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, log);
+
+        window.ExecuteGotoLineForTest(QStringLiteral("99"));
+        QVERIFY(!window.statusBar()->currentMessage().isEmpty());
+        window.ExecuteGotoLineForTest(QStringLiteral("2"));
+        QCOMPARE(window.statusBar()->currentMessage(), QString());
+
+        const auto now = std::chrono::system_clock::now();
+        window.ExecuteGotoTimestampForTest(QStringLiteral("nonsense"), now);
+        QVERIFY(!window.statusBar()->currentMessage().isEmpty());
+        window.ExecuteGotoTimestampForTest(QStringLiteral("2026-01-02T03:04:05Z"), now);
+        QCOMPARE(window.statusBar()->currentMessage(), QString());
     }
 };
 

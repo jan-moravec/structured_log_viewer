@@ -945,6 +945,25 @@ private slots:
         QVERIFY(!mTheme->IconFor(loglib::LogLevel::Warn).isNull());
     }
 
+    /// 4.5 is the lowest contrast that WCAG accepts for text of normal size.
+    static void TestErrorTextIsReadableOnLightAndDarkSurfaces()
+    {
+        const auto luminance = [](const QColor &color) {
+            const auto channel = [](double value) {
+                return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+            };
+            return (0.2126 * channel(color.redF())) + (0.7152 * channel(color.greenF())) +
+                   (0.0722 * channel(color.blueF()));
+        };
+        for (const char *surface : {"#FFFFFF", "#F0F0F0", "#1E1E1E", "#2D2D30", "#000000"})
+        {
+            const double back = luminance(QColor(QLatin1String(surface)));
+            const double text = luminance(QColor(ThemeControl::ErrorTextColorHex(QColor(QLatin1String(surface)))));
+            const double contrast = (std::max(back, text) + 0.05) / (std::min(back, text) + 0.05);
+            QVERIFY2(contrast >= 4.5, surface);
+        }
+    }
+
 private:
     /// Style name captured at `init()` so `cleanup()` can restore
     /// it after tests that pin `app.qtStyle`.

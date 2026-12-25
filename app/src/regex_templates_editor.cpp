@@ -2,6 +2,7 @@
 
 #include "close_on_escape.hpp"
 #include "regex_template_registry.hpp"
+#include "theme_control.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_templates.hpp>
@@ -19,6 +20,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMessageBox>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -1095,7 +1097,10 @@ void RegexTemplatesEditor::ShowStatus(const QString &message, bool isError)
     // Subtle visual differentiation: errors in a warning hue,
     // info in the regular palette. Only sets foreground so the
     // stylesheet stays theme-respecting.
-    mStatusLabel->setStyleSheet(isError ? QStringLiteral("color: #b00020;") : QString{});
+    mStatusLabel->setStyleSheet(
+        isError ? QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
+                : QString{}
+    );
     if (message.isEmpty())
     {
         mStatusClearTimer->stop();

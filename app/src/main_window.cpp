@@ -15,6 +15,7 @@
 #include "log_session.hpp"
 #include "log_session_view.hpp"
 #include "log_warning.hpp"
+#include "menu_text.hpp"
 #include "network_stream_dialog.hpp"
 #include "qstring_path.hpp"
 #include "qt_streaming_log_sink.hpp"
@@ -69,6 +70,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFileDialog>
@@ -144,6 +146,55 @@ namespace
 [[nodiscard]] bool IsSessionBundlePath(const QString &path)
 {
     return loglib::HasSessionBundleExtension(logapp::QStringToFsPath(path));
+}
+
+/**
+ * The filter of the dialogs that open logs. It names the compressed variant of every log extension, because the
+ * rotated logs that people open are often compressed. Open Log Stream has a filter of its own, as it cannot follow a
+ * compressed file.
+ */
+[[nodiscard]] QString OpenLogsFilter()
+{
+    return MainWindow::tr(
+        "Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt "
+        "*.json.gz *.jsonl.gz *.ndjson.gz *.logfmt.gz *.csv.gz *.log.gz *.txt.gz "
+        "*.json.bz2 *.jsonl.bz2 *.ndjson.bz2 *.logfmt.bz2 *.csv.bz2 *.log.bz2 *.txt.bz2 "
+        "*.json.xz *.jsonl.xz *.ndjson.xz *.logfmt.xz *.csv.xz *.log.xz *.txt.xz "
+        "*.json.zst *.jsonl.zst *.ndjson.zst *.logfmt.zst *.csv.zst *.log.zst *.txt.zst "
+        "*.gz *.bz2 *.xz *.zst *.slvbundle);;All Files (*.*)"
+    );
+}
+
+/** True if a saved session names log files, so that opening it can open them too. */
+[[nodiscard]] bool NamesLogFiles(const std::optional<loglib::SourceDescriptor> &source)
+{
+    return loglib::HasLocators(source) && source->kind == loglib::SourceDescriptor::Kind::File;
+}
+
+/** True if both sources name the same files in the same order. */
+[[nodiscard]] bool NamesSameFiles(
+    const std::optional<loglib::SourceDescriptor> &left, const std::optional<loglib::SourceDescriptor> &right
+)
+{
+    return NamesLogFiles(left) && NamesLogFiles(right) &&
+           std::ranges::equal(
+               left->locators, right->locators, {}, &loglib::SourceLocator::key, &loglib::SourceLocator::key
+           );
+}
+
+/** The files of a source that are on another computer, given by a path that starts with two slashes. */
+[[nodiscard]] QStringList NetworkFilesOf(const loglib::SourceDescriptor &source)
+{
+    QStringList files;
+    for (const loglib::SourceLocator &locator : source.locators)
+    {
+        const QString path = QDir::fromNativeSeparators(QString::fromStdString(locator.path));
+        if (path.startsWith(QStringLiteral("//")))
+        {
+            files.append(path);
+        }
+    }
+    return files;
 }
 
 // Detect filters that cannot bind to the current columns.
@@ -926,17 +977,8 @@ MainWindow::MainWindow(
     connect(mActionOpenInNewTab, &QAction::triggered, this, [this]() {
         // Prompt first so cancellation does not leave an empty tab.
         const bool forceReplace = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
-        const QStringList files = QFileDialog::getOpenFileNames(
-            this,
-            tr("Select Log Files"),
-            DefaultOpenDir(),
-            tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt "
-               "*.json.gz *.jsonl.gz *.ndjson.gz *.logfmt.gz *.csv.gz *.log.gz *.txt.gz "
-               "*.json.bz2 *.jsonl.bz2 *.ndjson.bz2 *.logfmt.bz2 *.csv.bz2 *.log.bz2 *.txt.bz2 "
-               "*.json.xz *.jsonl.xz *.ndjson.xz *.logfmt.xz *.csv.xz *.log.xz *.txt.xz "
-               "*.json.zst *.jsonl.zst *.ndjson.zst *.logfmt.zst *.csv.zst *.log.zst *.txt.zst "
-               "*.gz *.bz2 *.xz *.zst);;All Files (*.*)")
-        );
+        const QStringList files =
+            QFileDialog::getOpenFileNames(this, tr("Select Log Files"), DefaultOpenDir(), OpenLogsFilter());
         if (files.isEmpty())
         {
             return;
@@ -1540,6 +1582,9 @@ MainWindow::MainWindow(
 
     // Use the same ordered dock binding for construction and tab switches.
     RebindSharedDocks(activeSessionBindContext());
+
+    // The start card and the shortcut list read the menus, and the View menu is empty until its first build.
+    RebuildViewMenu();
 
     // Timezone database initialisation lives in
     // `MainWindow::InitializeTimezoneDatabase`, called synchronously
@@ -2254,7 +2299,7 @@ void MainWindow::RebuildFilterMenuFromActiveSession()
         const QString id = QString::fromStdString(idKey);
         const loglib::FilterCondition &filter = it->second;
         const QString title = BuildFilterTitle(filter);
-        QMenu *menuItem = ui->menuFilters->addMenu(title);
+        QMenu *menuItem = ui->menuFilters->addMenu(logapp::LiteralMenuText(title));
         menuItem->setObjectName(id);
         menuItem->menuAction()->setData(QVariant(id));
         const QAction *editAction = menuItem->addAction(tr("Edit"));
@@ -2446,6 +2491,8 @@ void MainWindow::CloseTabAtIndex(int index)
     {
         session->deleteLater();
     }
+    // The closed tab may have been the only one with unsaved changes.
+    AggregateWindowModified();
 }
 
 void MainWindow::OnActiveTabChanged(int newIndex)
@@ -2633,7 +2680,7 @@ void MainWindow::RefreshTabChrome(const LogSession *session)
         tabText += operationWord;
     }
     tabText += suffix;
-    mTabWidget->setTabText(index, tabText);
+    mTabWidget->setTabText(index, logapp::LiteralMenuText(tabText));
 
     QString tooltip = snapshot.tooltip;
     if (tooltip.isEmpty())
@@ -3440,7 +3487,7 @@ void MainWindow::RebuildRecentSessionsMenu()
         {
             label = entry.uuid;
         }
-        QAction *action = ui->menuRecentSessions->addAction(label);
+        QAction *action = ui->menuRecentSessions->addAction(logapp::LiteralMenuText(label));
         // Tooltip: primary locator + file count + relative
         // timestamp so siblings with the same label stay
         // distinguishable.
@@ -3494,8 +3541,8 @@ void MainWindow::OpenFilesForCli(const QStringList &files)
     // like a fresh open.
     const MixedInputResult result = DispatchMixedOpenInput(files, OpenMode::Append);
 
-    // A lone-config argument applies columns / filters but never
-    // streams rows, so surface a status-bar hint. We name the path
+    // A configuration that names no log files applies columns / filters
+    // but streams no rows, so surface a status-bar hint. We name the path
     // the dispatcher actually treated as the configuration (it may
     // not be `files.front()`).
     if (result.outcome == MixedInputDispatch::AppliedConfigOnly)
@@ -3603,7 +3650,7 @@ void MainWindow::OpenRecentSession(const QString &uuid)
     loglib::LogConfiguration parsed;
     try
     {
-        parsed = loglib::LoadConfiguration(jsonPath.toStdString());
+        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(jsonPath));
     }
     catch (const std::exception &e)
     {
@@ -3638,7 +3685,7 @@ void MainWindow::OpenSessionFromJson(const QString &uuid, const QString &jsonPat
     loglib::LogConfiguration parsed;
     try
     {
-        parsed = loglib::LoadConfiguration(jsonPath.toStdString());
+        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(jsonPath));
     }
     catch (const std::exception &)
     {
@@ -3662,7 +3709,7 @@ QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString 
     loglib::LogConfiguration parsed;
     try
     {
-        parsed = loglib::LoadConfiguration(jsonPath.toStdString());
+        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(jsonPath));
     }
     catch (const std::exception &e)
     {
@@ -3772,7 +3819,7 @@ void MainWindow::StreamFromCurrentSourceOrSkip(bool informIfNonFile)
                                   "read from a new pipe."
                               )
                             : QStringLiteral(
-                                  "This recent session was a network stream; the columns and filters have been "
+                                  "This session was a network stream; the columns and filters have been "
                                   "restored, but the producer must be re-bound manually via 'Open Network Stream...'."
                               );
                 QMessageBox::information(this, title, body);
@@ -3895,22 +3942,8 @@ void MainWindow::OpenFiles()
     // what the user held on menu activation.
     const bool forceReplace = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
 
-    const QStringList files = QFileDialog::getOpenFileNames(
-        this,
-        tr("Select Log Files"),
-        DefaultOpenDir(),
-        // Compressed variants of every supported log extension. The
-        // sniff is content-based, but hiding `.gz` / `.bz2` / `.xz`
-        // / `.zst` would force users through "All Files (*.*)" for
-        // the common rotated-log case. Live-tail (`Open Log Stream…`)
-        // is not extended: compressed live-tail is a v1 non-goal.
-        tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt "
-           "*.json.gz *.jsonl.gz *.ndjson.gz *.logfmt.gz *.csv.gz *.log.gz *.txt.gz "
-           "*.json.bz2 *.jsonl.bz2 *.ndjson.bz2 *.logfmt.bz2 *.csv.bz2 *.log.bz2 *.txt.bz2 "
-           "*.json.xz *.jsonl.xz *.ndjson.xz *.logfmt.xz *.csv.xz *.log.xz *.txt.xz "
-           "*.json.zst *.jsonl.zst *.ndjson.zst *.logfmt.zst *.csv.zst *.log.zst *.txt.zst "
-           "*.gz *.bz2 *.xz *.zst);;All Files (*.*)")
-    );
+    const QStringList files =
+        QFileDialog::getOpenFileNames(this, tr("Select Log Files"), DefaultOpenDir(), OpenLogsFilter());
     if (files.isEmpty())
     {
         return;
@@ -3929,7 +3962,7 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
     loglib::LogConfiguration loaded;
     try
     {
-        loaded = loglib::LoadConfiguration(file.toStdString());
+        loaded = loglib::LoadConfiguration(logapp::QStringToFsPath(file));
         if (loaded.columns.empty())
         {
             return false;
@@ -3978,9 +4011,12 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
             );
         }
 
-        // Mirror the loaded source so the next save round-trips it.
-        // No auto-bind.
-        mSession->MutableCurrentSource() = std::move(loaded.source);
+        // The rows stay, so the source they came from stays with them. A tab
+        // without rows takes the loaded source, and the next save writes it.
+        if (mModel->rowCount() == 0)
+        {
+            mSession->MutableCurrentSource() = std::move(loaded.source);
+        }
         mSession->NotifyPresentationChanged();
         // Loaded source preferences replace the prior session's Undo state.
         ClearRotationExpansionUndoState();
@@ -4228,6 +4264,93 @@ QStringList MainWindow::ExpandLogPathsWithRotationSiblings(
     return expanded;
 }
 
+std::optional<MainWindow::MixedInputDispatch> MainWindow::OpenSessionWithItsLogs(const QString &path, OpenMode logMode)
+{
+    loglib::LogConfiguration parsed;
+    try
+    {
+        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+    }
+    catch (const std::exception &)
+    {
+        // The caller treats the file as a configuration next and reports what is wrong with it.
+        return std::nullopt;
+    }
+    if (!NamesLogFiles(parsed.source))
+    {
+        return std::nullopt;
+    }
+    // The logs are open in this tab already, so the view can be applied to the rows that are there.
+    // Rows of a live tail do not count, as the anchors of the session would mark other lines there.
+    const bool hasRows = mModel->rowCount() > 0 || mSession->IsSessionActive();
+    const bool isLiveTail = mSession->EffectiveTerminalMode() == LogSession::Mode::LiveTail;
+    if (hasRows && !isLiveTail && NamesSameFiles(mSession->CurrentSource(), parsed.source))
+    {
+        return std::nullopt;
+    }
+
+    if (!ConfirmNetworkFiles(*parsed.source))
+    {
+        return MixedInputDispatch::Cancelled;
+    }
+    if (logMode == OpenMode::Replace)
+    {
+        if (!PrepareSessionClose(mSession))
+        {
+            return MixedInputDispatch::Cancelled;
+        }
+        ReplaceTabWithSession(std::move(parsed), path);
+    }
+    else
+    {
+        OpenParsedSession(QString(), std::move(parsed), /*informIfNonFile=*/true, path);
+    }
+    return MixedInputDispatch::OpenedSession;
+}
+
+bool MainWindow::ConfirmNetworkFiles(const loglib::SourceDescriptor &source)
+{
+    const QStringList files = NetworkFilesOf(source);
+    if (files.isEmpty())
+    {
+        return true;
+    }
+#ifdef LOGAPP_BUILD_TESTING
+    if (mSuppressDialogsForTest)
+    {
+        return false;
+    }
+#endif
+    // Windows signs in to the other computer as soon as a file there is opened, so a session file that someone else
+    // sent must not do that on its own.
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Open Session"));
+    box.setText(tr("This session opens files from another computer. Open them?"));
+    box.setInformativeText(files.first());
+    if (files.size() > 1)
+    {
+        box.setDetailedText(files.join(QLatin1Char('\n')));
+    }
+    box.setTextFormat(Qt::PlainText);
+    const QPushButton *const openButton = box.addButton(tr("Open"), QMessageBox::AcceptRole);
+    box.setDefaultButton(box.addButton(QMessageBox::Cancel));
+    box.exec();
+    return box.clickedButton() == openButton;
+}
+
+void MainWindow::ReplaceTabWithSession(loglib::LogConfiguration session, const QString &path)
+{
+    // Sorting waits for the rows (see `ApplyDeferredSortFromConfig`).
+    mSession->SetPendingApplySortFromConfig(NamesLogFiles(session.source));
+    if (!ApplyLoadedConfiguration(std::move(session), path))
+    {
+        mSession->SetPendingApplySortFromConfig(false);
+        return;
+    }
+    StreamFromCurrentSourceOrSkip(/*informIfNonFile=*/true);
+}
+
 MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringList &files, OpenMode logMode)
 {
     if (files.isEmpty())
@@ -4337,6 +4460,11 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
     const QString configPath = configPaths.front();
     if (logPaths.isEmpty())
     {
+        if (const std::optional<MixedInputDispatch> opened = OpenSessionWithItsLogs(configPath, logMode);
+            opened.has_value())
+        {
+            return MixedInputResult{.outcome = *opened, .appliedConfigPath = QString()};
+        }
         // Lone-config: route through `TryLoadAsConfiguration` so
         // existing rows survive a config refresh. A TOCTOU failure
         // here surfaces as `QueuedLogsOnly` (nothing opened).
@@ -8044,7 +8172,7 @@ void MainWindow::RebuildAddFilterMenu(QMenu *menu)
             continue;
         }
         const QString &label = labels[i];
-        QAction *act = menu->addAction(tr("Add filter on \"%1\"…").arg(label));
+        QAction *act = menu->addAction(tr("Add filter on \"%1\"…").arg(logapp::LiteralMenuText(label)));
         act->setEnabled(modelHasRows);
         // Capture stable `keys` so a column reorder landing
         // between menu build and click still hits the right
@@ -8141,7 +8269,10 @@ void MainWindow::RebuildClearFiltersMenu(QMenu *menu)
     for (const Entry &entry : entries)
     {
         const QString filterId = QString::fromStdString(entry.id);
-        QAction *act = menu->addAction(tr("Remove \"%1\": %2").arg(entry.columnLabel, entry.filterTitle));
+        QAction *act = menu->addAction(
+            tr("Remove \"%1\": %2")
+                .arg(logapp::LiteralMenuText(entry.columnLabel), logapp::LiteralMenuText(entry.filterTitle))
+        );
         // ObjectName carries the UUID so a test can find the
         // entry by id without parsing display text.
         act->setObjectName(filterId);
@@ -8229,7 +8360,7 @@ bool MainWindow::AppendSortByEntries(QMenu *menu)
         // the verb and direction; no "Sort by" prefix needed.
         // Only the label is translated; the glyph stays a
         // literal code-point.
-        const QString quotedLabel = tr("\"%1\"").arg(label);
+        const QString quotedLabel = tr("\"%1\"").arg(logapp::LiteralMenuText(label));
         const QString ascText = QString(SORT_ASC_GLYPH) + QLatin1Char(' ') + quotedLabel;
         const QString descText = QString(SORT_DESC_GLYPH) + QLatin1Char(' ') + quotedLabel;
 
@@ -8532,6 +8663,11 @@ void MainWindow::SaveConfigurationToPathForTest(const QString &path, loglib::Sav
 void MainWindow::LoadConfigurationFromPathForTest(const QString &path)
 {
     DoLoadConfiguration(path);
+}
+
+void MainWindow::LoadConfigurationOrSessionForTest(const QString &path)
+{
+    LoadConfigurationOrSession(path);
 }
 
 void MainWindow::SetSuppressDialogsForTest(bool suppress)
@@ -9422,6 +9558,9 @@ void MainWindow::SaveConfiguration()
     try
     {
         DoSaveConfiguration(file, loglib::SaveScope::Columns);
+        statusBar()->showMessage(
+            tr("Saved the columns to '%1'.").arg(QDir::toNativeSeparators(file)), STATUS_BAR_MESSAGE_TIMEOUT_MS
+        );
     }
     catch (std::exception &e)
     {
@@ -9475,6 +9614,11 @@ bool MainWindow::SaveSession()
     try
     {
         DoSaveConfiguration(file, effectiveScope);
+        // Also after saving only the columns of a stdin session: the user was told that nothing else can be saved.
+        mSession->ClearFiltersDirty();
+        const QString message = effectiveScope == loglib::SaveScope::Full ? tr("Saved the session to '%1'.")
+                                                                          : tr("Saved the columns to '%1'.");
+        statusBar()->showMessage(message.arg(QDir::toNativeSeparators(file)), STATUS_BAR_MESSAGE_TIMEOUT_MS);
         return true;
     }
     catch (std::exception &e)
@@ -9491,12 +9635,17 @@ void MainWindow::DoSaveConfiguration(const QString &path, loglib::SaveScope scop
     // protects against a mutator that forgets to mirror.
     // `scope` selects which subset lands on disk; `Save` throws on
     // I/O failure (callers catch).
-    loglib::SaveConfiguration(SnapshotConfiguration(mSession), path.toStdString(), scope);
+    loglib::SaveConfiguration(SnapshotConfiguration(mSession), logapp::QStringToFsPath(path), scope);
     // Save succeeded — runtime now matches disk, so drop `[*]`.
     // A throw above (correctly) skips this and leaves the marker set.
     // The session emits `filtersDirtyChanged(false)` which drives
     // the title refresh through the ctor-installed connection.
-    mSession->ClearFiltersDirty();
+    // The marker stands for filters and highlight rules. A file with only
+    // the columns does not hold them, so closing the tab still has to ask.
+    if (scope == loglib::SaveScope::Full)
+    {
+        mSession->ClearFiltersDirty();
+    }
 }
 
 void MainWindow::LoadConfiguration()
@@ -9509,7 +9658,31 @@ void MainWindow::LoadConfiguration()
         return;
     }
     RememberLastOpenDir(file);
-    DoLoadConfiguration(file);
+    LoadConfigurationOrSession(file);
+}
+
+void MainWindow::LoadConfigurationOrSession(const QString &path)
+{
+    loglib::LogConfiguration parsed;
+    try
+    {
+        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+    }
+    catch (const std::exception &e)
+    {
+        QMessageBox::warning(this, "Error Parsing Configuration", e.what());
+        return;
+    }
+    if (NamesLogFiles(parsed.source) && !ConfirmNetworkFiles(*parsed.source))
+    {
+        return;
+    }
+    // Ask before the reset, because there is nothing left to keep after it.
+    if (!PrepareSessionClose(mSession))
+    {
+        return;
+    }
+    ReplaceTabWithSession(std::move(parsed), path);
 }
 
 void MainWindow::ShowConfigurationDiagnostics()
@@ -10129,7 +10302,7 @@ bool MainWindow::DoLoadConfiguration(const QString &path)
     loglib::LogConfiguration parsed;
     try
     {
-        parsed = loglib::LoadConfiguration(path.toStdString());
+        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
     }
     catch (std::exception &e)
     {
@@ -10240,7 +10413,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         }
 
         // Mirror the loaded source so the next save round-trips
-        // it; no auto-bind (foreign sessions would be hostile).
+        // it. Opening its files is up to the caller.
         mSession->MutableCurrentSource() = std::move(parsed.source);
         mSession->NotifyPresentationChanged();
         // Session loading updates the menu but does not clear this
@@ -11515,7 +11688,7 @@ void MainWindow::AddLogFilter(
     }
     const QString title = BuildFilterTitle(filter);
 
-    QMenu *menuItem = ui->menuFilters->addMenu(title);
+    QMenu *menuItem = ui->menuFilters->addMenu(logapp::LiteralMenuText(title));
     menuItem->setObjectName(id);
     menuItem->menuAction()->setData(QVariant(id));
 
@@ -12058,7 +12231,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
 
     // Only the clicked column's label is needed -- re-showing hidden
     // columns is handled by the `View` menu, not this context menu.
-    const QString thisLabel = ColumnMenuLabel(static_cast<size_t>(logicalColumn));
+    const QString thisLabel = logapp::LiteralMenuText(ColumnMenuLabel(static_cast<size_t>(logicalColumn)));
 
     // Only offer Hide for visible columns. Production right-clicks
     // always hit a visible section; the test seam may pass a hidden
@@ -12158,7 +12331,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
     for (const FilterEntry &entry : filtersForColumn)
     {
         const QString filterId = QString::fromStdString(entry.id);
-        QMenu *filterSubMenu = menu->addMenu(entry.title);
+        QMenu *filterSubMenu = menu->addMenu(logapp::LiteralMenuText(entry.title));
         filterSubMenu->setObjectName(filterId);
         QAction *editAction = filterSubMenu->addAction(tr("Edit"));
         editAction->setEnabled(modelHasRows);
@@ -12338,7 +12511,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
         const std::vector<std::string> timeKeys = columns[*timeCol].keys;
         // `ColumnMenuLabel` appends `[key]` to disambiguate duplicate
         // headers, matching `BuildHeaderContextMenu`.
-        const QString colLabel = ColumnMenuLabel(*timeCol);
+        const QString colLabel = logapp::LiteralMenuText(ColumnMenuLabel(*timeCol));
         const qint64 boundary = *micros;
 
         // Each action re-resolves the column by its captured keys at
@@ -12520,11 +12693,10 @@ void MainWindow::EditAnchorNoteForKey(const AnchorManager::Key &key)
         }
     }
 
-    // Runtime-only anchors (empty locator) aren't persisted --
-    // `Entries()` drops them from the save snapshot. Warn only for
+    // Anchors of a stream aren't persisted. Warn only for
     // actual content: an all-whitespace paste sanitises to "" and
     // shouldn't trigger the hint.
-    if (key.locator.empty() && !newNote.trimmed().isEmpty())
+    if ((key.locator.empty() || mModel->IsStreamLocator(key.locator)) && !newNote.trimmed().isEmpty())
     {
         statusBar()->showMessage(
             tr("Note stored for this session -- streaming anchors are not persisted across sessions."),
@@ -12793,8 +12965,7 @@ void MainWindow::RebuildViewMenu()
     const std::vector<QString> labels = BuildAllColumnMenuLabels();
     for (size_t i = 0; i < columns.size(); ++i)
     {
-        const QString &label = labels[i];
-        QAction *action = viewMenu->addAction(label);
+        QAction *action = viewMenu->addAction(logapp::LiteralMenuText(labels[i]));
         action->setCheckable(true);
         action->setChecked(columns[i].visible);
         // Capture stable `keys` so the toggle still hits the right

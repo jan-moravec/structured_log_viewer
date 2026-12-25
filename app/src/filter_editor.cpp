@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QDoubleValidator>
 #include <QFont>
+#include <QGridLayout>
 #include <QLocale>
 #include <QMessageBox>
 #include <QPalette>
@@ -41,19 +42,10 @@ constexpr int PAGE_ENUM = 2;
 constexpr int PAGE_NUMERIC = 3;
 constexpr int PAGE_BOOLEAN = 4;
 
-/// True iff @p widget paints onto a dark `QPalette::Base` --
-/// the surface our validation feedback contrasts against.
-[[nodiscard]] bool IsDarkBase(const QWidget *widget)
-{
-    const QPalette palette = (widget != nullptr) ? widget->palette() : qApp->palette();
-    return ThemeControl::IsDarkColor(palette.color(QPalette::Base));
-}
-
-/// Palette-aware warning colour, legible on both Light and Dark
-/// backgrounds.
+/// The colour for validation feedback on @p widget.
 [[nodiscard]] QString WarningColorHex(const QWidget *widget)
 {
-    return IsDarkBase(widget) ? QStringLiteral("#FF8A80") : QStringLiteral("#D32F2F");
+    return ThemeControl::ErrorTextColorHex(widget->palette().color(QPalette::Base));
 }
 
 /// QSS for the warning foreground colour, for check boxes /
@@ -153,6 +145,8 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
 
     mOkButton = new QPushButton("Ok", this);
     mOkButton->setObjectName(QStringLiteral("okButton"));
+    // Without a default button Enter would press the first button of the dialog, which is on another page.
+    mOkButton->setDefault(true);
     mCancelButton = new QPushButton("Cancel", this);
 
     RefreshColumns();
@@ -509,21 +503,16 @@ void FilterEditor::SetupLayout()
     }
 
     auto *secondPage = new QWidget(this);
-    auto *secondPageLayout = new QVBoxLayout(secondPage);
-    auto *beginLayout = new QHBoxLayout;
-    beginLayout->addWidget(new QLabel("Begin Date and Time:", this));
-    beginLayout->addWidget(mBeginDateEdit);
-    beginLayout->addWidget(mBeginTimeEdit);
-    beginLayout->addWidget(mBeginUnboundedCheckBox);
-
-    auto *endLayout = new QHBoxLayout;
-    endLayout->addWidget(new QLabel("End Date and Time:", this));
-    endLayout->addWidget(mEndDateEdit);
-    endLayout->addWidget(mEndTimeEdit);
-    endLayout->addWidget(mEndUnboundedCheckBox);
-
-    secondPageLayout->addLayout(beginLayout);
-    secondPageLayout->addLayout(endLayout);
+    // A grid keeps the begin and end fields in line, as their labels differ in length.
+    auto *secondPageLayout = new QGridLayout(secondPage);
+    secondPageLayout->addWidget(new QLabel("Begin Date and Time:", this), 0, 0);
+    secondPageLayout->addWidget(mBeginDateEdit, 0, 1);
+    secondPageLayout->addWidget(mBeginTimeEdit, 0, 2);
+    secondPageLayout->addWidget(mBeginUnboundedCheckBox, 0, 3);
+    secondPageLayout->addWidget(new QLabel("End Date and Time:", this), 1, 0);
+    secondPageLayout->addWidget(mEndDateEdit, 1, 1);
+    secondPageLayout->addWidget(mEndTimeEdit, 1, 2);
+    secondPageLayout->addWidget(mEndUnboundedCheckBox, 1, 3);
 
     auto *thirdPage = new QWidget(this);
     auto *thirdPageLayout = new QVBoxLayout(thirdPage);
@@ -696,6 +685,7 @@ void FilterEditor::OnOkClicked()
             const QString warning = WarningTextStyle(mBeginUnboundedCheckBox);
             mBeginUnboundedCheckBox->setStyleSheet(warning);
             mEndUnboundedCheckBox->setStyleSheet(warning);
+            mBeginUnboundedCheckBox->setFocus();
             return;
         }
         std::optional<qint64> beginMicros;
@@ -722,6 +712,7 @@ void FilterEditor::OnOkClicked()
         {
             // Empty selection would hide every row.
             mEnumValuesView->setStyleSheet(WarningListBorderStyle(mEnumValuesView));
+            mEnumValuesView->setFocus();
             return;
         }
         // Level columns submit canonical level names, which select every
@@ -742,6 +733,7 @@ void FilterEditor::OnOkClicked()
             const QString warning = WarningBorderStyle(mNumericMinEdit);
             mNumericMinEdit->setStyleSheet(warning);
             mNumericMaxEdit->setStyleSheet(warning);
+            mNumericMinEdit->setFocus();
             return;
         }
         // Reject `NaN` / `±inf`: `QLocale::toDouble` accepts them,
@@ -766,6 +758,7 @@ void FilterEditor::OnOkClicked()
             if (!minValue.has_value())
             {
                 mNumericMinEdit->setStyleSheet(WarningBorderStyle(mNumericMinEdit));
+                mNumericMinEdit->setFocus();
                 return;
             }
         }
@@ -775,6 +768,7 @@ void FilterEditor::OnOkClicked()
             if (!maxValue.has_value())
             {
                 mNumericMaxEdit->setStyleSheet(WarningBorderStyle(mNumericMaxEdit));
+                mNumericMaxEdit->setFocus();
                 return;
             }
         }
@@ -785,6 +779,7 @@ void FilterEditor::OnOkClicked()
             const QString warning = WarningBorderStyle(mNumericMinEdit);
             mNumericMinEdit->setStyleSheet(warning);
             mNumericMaxEdit->setStyleSheet(warning);
+            mNumericMinEdit->setFocus();
             return;
         }
         emit FilterNumericRangeSubmitted(mFilterID, index, minValue, maxValue);
@@ -798,6 +793,7 @@ void FilterEditor::OnOkClicked()
             const QString warning = WarningTextStyle(mBoolIncludeTrue);
             mBoolIncludeTrue->setStyleSheet(warning);
             mBoolIncludeFalse->setStyleSheet(warning);
+            mBoolIncludeTrue->setFocus();
             return;
         }
         emit FilterBooleanSubmitted(mFilterID, index, includeTrue, includeFalse);
@@ -807,6 +803,7 @@ void FilterEditor::OnOkClicked()
         if (mStringLineEdit->text().isEmpty())
         {
             mStringLineEdit->setStyleSheet(WarningBorderStyle(mStringLineEdit));
+            mStringLineEdit->setFocus();
             return;
         }
         emit FilterSubmitted(mFilterID, index, GetStringToFilter(), GetMatchType());

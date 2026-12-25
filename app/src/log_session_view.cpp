@@ -439,6 +439,8 @@ void LogSessionView::ExecuteGotoLine(const QString &input)
         return;
     }
 
+    // An error from the last try no longer applies.
+    emit statusMessageRequested(QString());
     SelectSourceRow(sourceRow);
 }
 
@@ -595,6 +597,8 @@ void LogSessionView::ExecuteGotoTimestamp(const QString &input, std::chrono::sys
         emit statusMessageRequested(tr("No visible row at or after that time."));
         return;
     }
+    // An error from the last try no longer applies.
+    emit statusMessageRequested(QString());
     SelectSourceRow(sourceRow);
 }
 

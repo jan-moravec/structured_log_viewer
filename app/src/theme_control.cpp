@@ -692,6 +692,11 @@ bool ThemeControl::IsDarkColor(const QColor &color) noexcept
     return brightness < MID_GRAY_BRIGHTNESS;
 }
 
+QString ThemeControl::ErrorTextColorHex(const QColor &surface)
+{
+    return IsDarkColor(surface) ? QStringLiteral("#FF8A80") : QStringLiteral("#C62828");
+}
+
 QString ThemeControl::SanitiseThemeName(const QString &name)
 {
     if (name.isEmpty())

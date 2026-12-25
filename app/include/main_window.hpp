@@ -158,6 +158,10 @@ public:
          */
         AppliedConfigOnly,
         /**
+         * @brief One saved session, no logs. Its log files were opened with it.
+         */
+        OpenedSession,
+        /**
          * @brief One config + N logs -- applied via `DoLoadConfiguration`
          * (full reset), then logs streamed in `Append` mode so the
          * freshly-loaded columns / filters / sort apply.
@@ -1163,6 +1167,9 @@ public:
     void SaveConfigurationToPathForTest(const QString &path, loglib::SaveScope scope = loglib::SaveScope::Full);
     void LoadConfigurationFromPathForTest(const QString &path);
 
+    /** @brief Loads a file as File, Load Configuration or Session does, without the file dialog. */
+    void LoadConfigurationOrSessionForTest(const QString &path);
+
     /**
      * @brief When true, skip modal dialogs and only record test counters.
      *
@@ -1642,7 +1649,8 @@ private slots:
 
     /**
      * @brief Applies a parsed session configuration to the active tab.
-     * @param uuid Session UUID to pin after a successful load.
+     * @param uuid Session UUID to pin after a successful load. Empty for a file that is not one of the saved Recent
+     * Sessions.
      * @param parsed Configuration to apply; consumed.
      * @param informIfNonFile Whether non-file sources show a dialog.
      * @param configPath The file the configuration was read from, named in any configuration warning.
@@ -1661,6 +1669,31 @@ private slots:
      * @param informIfNonFile The `informIfNonFile` value.
      */
     void StreamFromCurrentSourceOrSkip(bool informIfNonFile);
+
+    /**
+     * @brief Opens a session file together with the log files it names.
+     *
+     * A busy tab is kept and the session gets a new one, unless logMode is Replace.
+     *
+     * @return How it ended, or an empty value if there is nothing to open: the file names no log files, cannot be
+     * read, or names the files that this tab shows already. The caller then applies it as a configuration.
+     */
+    [[nodiscard]] std::optional<MixedInputDispatch> OpenSessionWithItsLogs(const QString &path, OpenMode logMode);
+
+    /**
+     * @brief Asks before files on another computer are opened because a session file names them.
+     * @return True if there are no such files or the user agreed.
+     */
+    [[nodiscard]] bool ConfirmNetworkFiles(const loglib::SourceDescriptor &source);
+
+    /**
+     * @brief Replaces the content of the active tab with a session and opens the log files it names.
+     *
+     * Unsaved changes are lost, so call PrepareSessionClose first.
+     *
+     * @param path The file the session was read from, named in any configuration warning.
+     */
+    void ReplaceTabWithSession(loglib::LogConfiguration session, const QString &path);
     void OpenFiles();
     void OpenLogStream();
     /**
@@ -1696,6 +1729,13 @@ private slots:
      * values.
      */
     void LoadConfiguration();
+
+    /**
+     * @brief Replaces the active tab with a configuration or session file, after asking about unsaved changes.
+     *
+     * The log files of a session are opened with it. A file that cannot be read leaves the tab as it is.
+     */
+    void LoadConfigurationOrSession(const QString &path);
 
     /**
      * @brief "Export Filtered Rows\u2026" -- pops the export dialog and

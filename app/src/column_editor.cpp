@@ -1,6 +1,7 @@
 #include "column_editor.hpp"
 
 #include "log_model.hpp"
+#include "theme_control.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/table/log_table.hpp>
@@ -12,6 +13,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPalette>
 #include <QStringList>
 #include <QVBoxLayout>
 
@@ -86,7 +88,7 @@ QString FormatKeys(const std::vector<std::string> &keys)
     return out.join(QStringLiteral(", "));
 }
 
-QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health)
+QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health, const QString &errorColor)
 {
     if (!health.has_value())
     {
@@ -104,11 +106,12 @@ QString FormatHealthLine(const std::optional<loglib::ColumnTypeHealth> &health)
         return QStringLiteral("All %1 values match the configured type.").arg(present);
     }
     return QStringLiteral(
-               "<span style=\"color:#b04040;\">"
+               "<span style=\"color:%3;\">"
                "%1 of %2 values do not match the configured type.</span>"
     )
         .arg(mismatched)
-        .arg(present);
+        .arg(present)
+        .arg(errorColor);
 }
 } // namespace
 
@@ -129,6 +132,8 @@ ColumnEditor::ColumnEditor(LogModel *model, int columnIndex, QWidget *parent)
 
     mKeysLabel = new QLabel(this);
     mKeysLabel->setObjectName(QStringLiteral("keysLabel"));
+    // Keys come from the log, so they must not be read as markup.
+    mKeysLabel->setTextFormat(Qt::PlainText);
     mKeysLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form->addRow(tr("Keys:"), mKeysLabel);
 
@@ -188,7 +193,9 @@ void ColumnEditor::Populate()
     // the same entry" -- only the latter writes through.
     mInitialTypeChoiceIndex = initialIndex;
     mVisibleCheck->setChecked(column.visible);
-    mHealthLabel->setText(FormatHealthLine(mModel->ColumnHealth(mColumnIndex)));
+    mHealthLabel->setText(FormatHealthLine(
+        mModel->ColumnHealth(mColumnIndex), ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window))
+    ));
 }
 
 void ColumnEditor::Apply()
@@ -219,7 +226,14 @@ void ColumnEditor::WriteBack()
     loglib::LogTable &table = mModel->Table();
     const auto idx = static_cast<size_t>(mColumnIndex);
 
-    table.SetColumnHeader(idx, mHeaderEdit->text().toStdString());
+    // A column without a name could not be told apart in the table and the menus, so an empty field gives the
+    // column the name it had at first.
+    std::string header = mHeaderEdit->text().toStdString();
+    if (mHeaderEdit->text().trimmed().isEmpty() && !columns[idx].keys.empty())
+    {
+        header = columns[idx].keys.front();
+    }
+    table.SetColumnHeader(idx, std::move(header));
     table.SetColumnVisible(idx, mVisibleCheck->isChecked());
 
     // Only run the type edit when the combo selection actually

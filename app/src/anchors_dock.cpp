@@ -169,11 +169,17 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     return QString::fromStdString(AnchorManager::SanitiseNote(raw.toStdString()));
 }
 
+/// The line number to show for an anchor, which counts from one.
+[[nodiscard]] std::uint64_t LineNumberOf(const LogModel *model, const std::string &locator, std::uint64_t lineId)
+{
+    return model != nullptr ? model->LineNumberForAnchor(locator, lineId) : lineId + 1;
+}
+
 /// `<qt>`-wrapped tooltip HTML shared by the full rebuild and the
 /// surgical note-refresh paths. Centralised so the escaping and
 /// wrapper rules can't drift between the two.
 [[nodiscard]] QString BuildAnchorTooltipHtml(
-    std::uint8_t colorIndex, std::uint64_t lineId, const QString &displayPath, const QString &noteText
+    std::uint8_t colorIndex, std::uint64_t lineNumber, const QString &displayPath, const QString &noteText
 )
 {
     const QString escapedDisplayPath = displayPath.toHtmlEscaped();
@@ -182,8 +188,8 @@ constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
     // the dock's user-visible strings together.
     const QString tooltipBody =
         escapedDisplayPath.isEmpty()
-            ? AnchorsDock::tr("Anchor #%1, line %2").arg(colorIndex + 1).arg(lineId)
-            : AnchorsDock::tr("Anchor #%1, line %2<br/>%3").arg(colorIndex + 1).arg(lineId).arg(escapedDisplayPath);
+            ? AnchorsDock::tr("Anchor #%1, line %2").arg(colorIndex + 1).arg(lineNumber)
+            : AnchorsDock::tr("Anchor #%1, line %2<br/>%3").arg(colorIndex + 1).arg(lineNumber).arg(escapedDisplayPath);
     const QString tooltipBodyWithNote =
         escapedNote.isEmpty() ? tooltipBody : AnchorsDock::tr("%1<br/>Note: %2").arg(tooltipBody, escapedNote);
     return QStringLiteral("<qt>%1</qt>").arg(tooltipBodyWithNote);
@@ -216,6 +222,7 @@ public:
 void PopulateAnchorCellForEntry(
     QTreeWidgetItem *item,
     const loglib::AnchorEntry &entry,
+    const LogModel *model,
     const LogSession *session,
     ThemeControl *theme,
     int swatchPx
@@ -223,8 +230,9 @@ void PopulateAnchorCellForEntry(
 {
     const QString displayPath = DisplayPathForLocator(session, entry.pathKey);
     const QString filename = FilenameFromDisplayPath(displayPath);
-    const QString label = filename.isEmpty() ? AnchorsDock::tr("line %1").arg(entry.lineId)
-                                             : AnchorsDock::tr("line %1 - %2").arg(entry.lineId).arg(filename);
+    const std::uint64_t lineNumber = LineNumberOf(model, entry.pathKey, entry.lineId);
+    const QString label = filename.isEmpty() ? AnchorsDock::tr("line %1").arg(lineNumber)
+                                             : AnchorsDock::tr("line %1 - %2").arg(lineNumber).arg(filename);
     const QString noteText = QString::fromStdString(entry.note);
 
     item->setIcon(COLUMN_ANCHOR, SwatchIconFor(theme, entry.colorIndex, swatchPx));
@@ -240,7 +248,7 @@ void PopulateAnchorCellForEntry(
     // `<qt>` wrapper forces rich-text mode; without it Qt's
     // `mightBeRichText` heuristic misfires on notes containing
     // `&` or `>` but no `<`.
-    const QString tooltipHtml = BuildAnchorTooltipHtml(entry.colorIndex, entry.lineId, displayPath, noteText);
+    const QString tooltipHtml = BuildAnchorTooltipHtml(entry.colorIndex, lineNumber, displayPath, noteText);
     item->setToolTip(COLUMN_ANCHOR, tooltipHtml);
     item->setToolTip(COLUMN_NOTE, tooltipHtml);
 }
@@ -552,7 +560,7 @@ void AnchorsDock::RefreshAlways()
     for (const auto &entry : entries)
     {
         auto *item = new QTreeWidgetItem(mTree);
-        PopulateAnchorCellForEntry(item, entry, mBoundSession.data(), mTheme.data(), swatchPx);
+        PopulateAnchorCellForEntry(item, entry, mModel.data(), mBoundSession.data(), mTheme.data(), swatchPx);
         // Full rebuild owns the note cell: no in-flight editor can
         // exist here since we just cleared the tree.
         item->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
@@ -894,7 +902,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
 
     if (existing != nullptr)
     {
-        PopulateAnchorCellForEntry(existing, entry, mBoundSession.data(), mTheme.data(), swatchPx);
+        PopulateAnchorCellForEntry(existing, entry, mModel.data(), mBoundSession.data(), mTheme.data(), swatchPx);
         if (mClearAllButton != nullptr)
         {
             mClearAllButton->setEnabled(!mAnchors->Empty());
@@ -927,7 +935,7 @@ void AnchorsDock::OnAnchorChanged(const AnchorManager::Key &key)
         }
     }
     auto *newItem = new QTreeWidgetItem();
-    PopulateAnchorCellForEntry(newItem, entry, mBoundSession.data(), mTheme.data(), swatchPx);
+    PopulateAnchorCellForEntry(newItem, entry, mModel.data(), mBoundSession.data(), mTheme.data(), swatchPx);
     // Insert path owns the note cell too: no editor can exist on
     // an item that doesn't yet exist.
     newItem->setText(COLUMN_NOTE, QString::fromStdString(entry.note));
@@ -987,7 +995,8 @@ void AnchorsDock::OnAnchorNoteChanged(const AnchorManager::Key &key)
 
     const QString noteText = QString::fromStdString(*note);
     const QString displayPath = DisplayPathForLocator(mBoundSession.data(), key.locator);
-    const QString tooltipHtml = BuildAnchorTooltipHtml(colorIndex, key.lineId, displayPath, noteText);
+    const QString tooltipHtml =
+        BuildAnchorTooltipHtml(colorIndex, LineNumberOf(mModel.data(), key.locator, key.lineId), displayPath, noteText);
 
     // Suppress the `itemChanged` re-entry from `setText` so we
     // don't feed the text back into `SetAnchorNote`.
