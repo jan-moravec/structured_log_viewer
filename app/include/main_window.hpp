@@ -364,16 +364,10 @@ public:
      * `main()`. Session shape mirrors `OpenNetworkStream` (live-
      * tail, `Kind::Stdin`, excluded from Recent Sessions): stdin is
      * one-shot per process, so there's nothing to reopen on restart.
+     * It returns at once; the format is detected when the first bytes
+     * arrive.
      */
     void OpenStdinStream();
-
-    /**
-     * @brief Shared implementation for `OpenStdinStream` and its test
-     * seam. Takes ownership of the producer and its pre-read bytes.
-     * @param producer The `producer` value.
-     * @param peek The `peek` value.
-     */
-    void OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProducer> producer, std::string peek);
 
     /**
      * @brief The auto-save uuid pinned to this window, or empty if none.
@@ -1376,14 +1370,6 @@ public:
     {
         return mActionUndoRotationExpansion != nullptr && mActionUndoRotationExpansion->isEnabled();
     }
-
-    /**
-     * @brief Test seam; forwards a producer and pre-read bytes to
-     * `OpenStdinStreamFromProducer`.
-     * @param producer The `producer` value.
-     * @param peek The `peek` value.
-     */
-    void OpenStdinStreamForTest(std::unique_ptr<loglib::BytesProducer> producer, std::string peek);
 
     /**
      * @brief Starts a new session while suppressing confirmation dialogs.

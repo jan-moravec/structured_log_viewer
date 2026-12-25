@@ -450,14 +450,15 @@ void LogModel::StartLiveWorker(
 
     if (!format.has_value())
     {
-        // Detection reports from the worker thread; queue it to the model's thread.
-        detection.onDetected = [self](const loglib::FormatSpec &detected) {
+        // Detection reports from the worker thread; queue it to the model's thread. The model may have a new source by
+        // the time the report arrives, and that one must not get the format of this stream.
+        detection.onDetected = [self, producer = std::weak_ptr(mProducer)](const loglib::FormatSpec &detected) {
             QMetaObject::invokeMethod(
                 self.data(),
-                [self, detected] {
-                    if (self)
+                [self, producer, found = detected] {
+                    if (const auto current = producer.lock(); self && current != nullptr && self->mProducer == current)
                     {
-                        emit self->streamFormatDetected(detected);
+                        emit self->streamFormatDetected(found);
                     }
                 },
                 Qt::QueuedConnection

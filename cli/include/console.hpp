@@ -56,7 +56,7 @@ public:
         return mQuiet;
     }
 
-    [[nodiscard]] int Verbose() const noexcept
+    [[nodiscard]] bool Verbose() const noexcept
     {
         return mVerbose;
     }
@@ -114,7 +114,7 @@ private:
     std::FILE *mErr;
     std::string mCommand;
     bool mQuiet;
-    int mVerbose;
+    bool mVerbose;
     ColorMode mColor;
 };
 

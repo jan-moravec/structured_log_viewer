@@ -494,16 +494,18 @@ TEST_CASE(
     CHECK(elapsed < 5000ms);
 }
 
-TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing_bytes_producer][fs-events]")
+TEST_CASE(
+    "TailingBytesProducer reports several rotations in one debounce window once", "[tailing_bytes_producer][fs-events]"
+)
 {
     const test_common::TempDir dir("tail");
     const auto path = dir.Path() / "debounce.log";
     test_common::WriteFile(path, "seed\n");
 
     auto opts = FastPollOptions();
-    // A long debounce, so that three rotations fall in one window, and short polls, so that the worker sees each of
-    // them.
-    opts.rotationDebounce = 1000ms;
+    // The callback runs at the start of the window, so a long window does not slow the test down. It keeps the three
+    // rotations in one window on a busy machine. The short polls let the worker see each rotation.
+    opts.rotationDebounce = 60000ms;
     opts.pollInterval = 5ms;
 
     std::atomic<int> rotationFires{0};
@@ -515,8 +517,7 @@ TEST_CASE("TailingBytesProducer debounces rapid rotations within 1 s", "[tailing
     CHECK(seed == "seed\n");
 
     // Each rename and create changes the identity of the path. A slow machine can miss one if the next follows at once,
-    // so the test waits for the count. Each wait is far shorter than the debounce, so the three rotations still share
-    // one window.
+    // so the test waits for the count.
     for (int i = 0; i < 3; ++i)
     {
         const auto rotated = dir.Path() / ("debounce.log." + std::to_string(i));

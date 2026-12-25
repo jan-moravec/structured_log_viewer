@@ -55,6 +55,13 @@ class LogTable;
 );
 
 /**
+ * @brief Lists the invalid regular expressions of an expression, as FindFilterProblems words them.
+ *
+ * It needs no columns, so a caller can reject a filter before it opens the log.
+ */
+[[nodiscard]] std::vector<std::string> FindFilterPatternProblems(const FilterExpression &expression);
+
+/**
  * @brief Builds a CompiledFilterExpression from an expression, with the columns and dictionaries of the table.
  *
  * The children of every And and Or are ordered by estimated cost, cheapest first, so that stopping early skips the

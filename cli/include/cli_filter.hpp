@@ -30,20 +30,37 @@ namespace slp
 /** @brief Index of the first column with @p type, or -1. */
 [[nodiscard]] int FirstColumnOfType(const std::vector<loglib::Column> &columns, loglib::ColumnType type);
 
+/**
+ * @brief Index of the column that holds the log levels, or -1.
+ *
+ * That is the first column typed as a level. When there is none, it is the first column that may hold levels and names
+ * one in some row. A log with one row, or with other words among its levels, has no column of the level type, although
+ * its levels are readable.
+ */
+[[nodiscard]] int FindLevelColumn(const loglib::LogTable &table);
+
+/** @brief The level that a cell of the column FindLevelColumn returned names, or Unknown. */
+[[nodiscard]] loglib::LogLevel LevelInRow(const loglib::LogTable &table, std::size_t row, std::size_t levelColumn);
+
 /** @brief Whether @p value holds anything. */
 [[nodiscard]] bool IsPresent(const loglib::LogValue &value) noexcept;
 
 /**
- * @brief Checks `--filter` syntax without a table.
+ * @brief Checks the syntax and the regular expressions of the filter queries without a table.
  *
- * @return A usage failure with a caret diagnostic for the first malformed query.
+ * A live source calls it before it binds or opens anything.
+ *
+ * @param command Subcommand name for error lines.
+ * @return A usage failure for the first malformed query.
  */
 [[nodiscard]] std::optional<Failure> CheckFilterSyntax(
-    const FilterOptions &filter, const loglib::TimeZoneContext &timeZone
+    const FilterOptions &filter, const loglib::TimeZoneContext &timeZone, std::string_view command
 );
 
 /**
  * @brief Builds the combined row filter from the row flags.
+ *
+ * A table without rows needs no time or level column, because nothing is left to filter.
  *
  * @param filter Row flags.
  * @param table Loaded table that supplies the time and level columns.

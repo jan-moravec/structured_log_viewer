@@ -45,7 +45,6 @@
 #include <loglib/input/decompressed_file.hpp>
 #include <loglib/input/source_plan.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
-#include <loglib/input/stdin_peek.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>
 #include <loglib/input/udp_server_producer.hpp>
@@ -6775,8 +6774,7 @@ void MainWindow::OpenLogStreamForTest(const QString &filePath)
 
 void MainWindow::OpenStdinStream()
 {
-    // Refuse interactive stdin before the synchronous peek can
-    // block the GUI thread.
+    // Someone would have to type the log into a terminal, so refuse it instead of opening a stream that never starts.
     if (loglib::IsStdinInteractive())
     {
         ShowParseErrors(
@@ -6788,16 +6786,6 @@ void MainWindow::OpenStdinStream()
         );
         return;
     }
-
-    // Peek synchronously on the GUI thread before spawning the
-    // producer so the peek and the producer's own reads observe
-    // the *same* stdin (a single OS-level FD). Any bytes that
-    // come after the peek belong to the producer.
-    //
-    // Cap the wait so slow producers cannot stall startup. Empty
-    // or unmatched input defaults to JSON before streaming starts.
-    constexpr auto STDIN_PEEK_TIMEOUT = std::chrono::milliseconds(500);
-    std::string peek = loglib::PeekStdin(loglib::PROBE_BYTES_BUDGET, STDIN_PEEK_TIMEOUT);
 
     // The producer is made before its tab, so the identity of that tab's session is decided here.
     const SessionInstanceId sessionId = ActiveTabIsEmpty() ? mSession->InstanceId() : SessionInstanceId::Next();
@@ -6822,32 +6810,9 @@ void MainWindow::OpenStdinStream()
     // tabs opened alongside it (CLI: `mysvc | slv file.log -`,
     // toolbar: user opens stdin from the popup menu while a file
     // investigation is already open). Only a truly empty active
-    // tab is reused. Runs AFTER the peek + producer construction
-    // so a producer-create failure does not leave a stray tab.
+    // tab is reused. Runs AFTER the producer construction so a
+    // producer-create failure does not leave a stray tab.
     EnsureFreshActiveTab(sessionId);
-
-    OpenStdinStreamFromProducer(std::move(producer), std::move(peek));
-}
-
-#ifdef LOGAPP_BUILD_TESTING
-void MainWindow::OpenStdinStreamForTest(std::unique_ptr<loglib::BytesProducer> producer, std::string peek)
-{
-    OpenStdinStreamFromProducer(std::move(producer), std::move(peek));
-}
-#endif
-
-void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProducer> producer, std::string peek)
-{
-    if (producer == nullptr)
-    {
-        return;
-    }
-
-    // Tab freshening lives on the user-facing wrapper
-    // (`OpenStdinStream()`), NOT here. `OpenStdinStreamForTest`
-    // is an internal-replacement path that must NOT spawn a new
-    // tab; test fixtures that need multi-tab semantics can call
-    // `AddNewTabForTest` themselves.
 
     // Same rationale as `OpenLogStreamFromPath`: surface and drop
     // the pending queue before AutoSave + reset.
@@ -6888,15 +6853,11 @@ void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProduc
     const std::string displayName = producer->DisplayName();
     mSession->SetStreamingFileName(QString::fromStdString(displayName));
 
-    // Detect the format from the peek so the resolved parser is
-    // pinned before the first parse batch. Empty peek falls back
-    // to JSON (matches `DetectFileFormat`'s "nothing matched"
-    // branch), which is a safe default: an empty stdin session
-    // produces zero rows either way.
-    const FormatSpec detected = loglib::DetectFormat(peek, CatalogOf(mRegexTemplateRegistry)).value_or(FormatSpec{});
+    // The program at the other end of the pipe may take any time to write its first bytes, so the worker detects the
+    // format when they arrive. The source gets the detected format then and says JSON until that.
     mSession->MutableCurrentSource() = loglib::SourceDescriptor{
         .kind = loglib::SourceDescriptor::Kind::Stdin,
-        .format = detected,
+        .format = FormatSpec{},
         .locators = {{.path = displayName, .key = displayName}},
     };
     mSession->SetMode(SessionMode::LiveTail);
@@ -6910,13 +6871,13 @@ void MainWindow::OpenStdinStreamFromProducer(std::unique_ptr<loglib::BytesProduc
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
     auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
-    // The peeked bytes go first, so the stream is parsed in full (peek + subsequent bytes).
     mModel->BeginStreaming(
-        std::shared_ptr<loglib::BytesProducer>(std::move(producer)),
+        std::move(producer),
         std::move(streamSource),
         std::move(options),
-        detected,
-        std::move(peek)
+        std::nullopt,
+        std::string{},
+        loglib::StreamDetection{.templates = CatalogOf(mRegexTemplateRegistry)}
     );
 
     // Explain the Recent Sessions exclusion.
@@ -7111,18 +7072,6 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     // format it finds; manual formats keep their pinned spec.
     if (autoDetect)
     {
-        connect(
-            mModel,
-            &LogModel::streamFormatDetected,
-            mSession,
-            [session = QPointer<LogSession>(mSession)](const loglib::FormatSpec &detected) {
-                if (session && session->CurrentSource().has_value())
-                {
-                    session->MutableCurrentSource()->format = detected;
-                }
-            },
-            Qt::SingleShotConnection
-        );
         mModel->BeginStreaming(
             std::move(sharedProducer),
             std::move(streamSource),

@@ -186,6 +186,7 @@ ExitCode RunSchema(
     {
         return console.Report(loaded.error());
     }
+    console.ParseErrors(loaded->parseErrors, loaded->parseErrorCount);
     if (loaded->table.ColumnCount() == 0)
     {
         return console.Report(console.Fail(ExitCode::Input, "source produced no columns"));

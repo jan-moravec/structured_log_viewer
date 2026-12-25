@@ -563,3 +563,52 @@ TEST_CASE("slp tail counts parse errors and honors --strict", "[cli][tail][e2e]"
     CHECK(strict.exitCode == 4);
     CHECK(CountLines(strict.out) == 2);
 }
+
+TEST_CASE("slp tail holds rows back until the column of a filter appears", "[cli][tail][e2e]")
+{
+    const auto unknown = RunSlpWithStdin(TailArgs({"--filter", "nosuch:x", "-"}), FourRows());
+    INFO(unknown.err);
+    CHECK(unknown.exitCode == 2);
+    CHECK(unknown.out.empty());
+    CHECK(Contains(unknown.err, "unknown column 'nosuch'"));
+
+    const std::string late = Row("info", "alpha", 0) + R"({"level":"error","msg":"bravo","code":"E42"})" + "\n";
+    const auto found = RunSlpWithStdin(TailArgs({"--filter", "code:E42", "-"}), late);
+    INFO(found.err);
+    CHECK(found.exitCode == 0);
+    CHECK(CountLines(found.out) == 1);
+    CHECK(Contains(found.out, "bravo"));
+}
+
+TEST_CASE("slp tail refuses an invalid pattern before it opens the source", "[cli][tail][e2e]")
+{
+    const auto result = RunSlp(TailArgs({"--filter", "msg~/(/", (ScratchRoot() / "no_such_file.log").string()}));
+    INFO(result.err);
+    CHECK(result.exitCode == 2);
+}
+
+TEST_CASE("slp tail leaves no output file behind when it cannot start", "[cli][tail][e2e]")
+{
+    const auto output = ScratchRoot() / "not_created.jsonl";
+    std::filesystem::remove(output);
+    const auto missing = RunSlp(TailArgs({"-o", output.string(), (ScratchRoot() / "no_such_file.log").string()}));
+    CHECK(missing.exitCode == 3);
+    CHECK_FALSE(std::filesystem::exists(output));
+
+    const auto source = ScratchRoot() / "followed_and_written.jsonl";
+    std::ofstream(source, std::ios::binary | std::ios::trunc) << FourRows();
+    const auto loop = RunSlp(TailArgs({"--for", "20s", "-o", source.string(), source.string()}));
+    INFO(loop.err);
+    CHECK(loop.exitCode == 2);
+    CHECK(std::filesystem::file_size(source) == FourRows().size());
+}
+
+TEST_CASE("slp tail text output keeps a row on one line and off the terminal", "[cli][tail][e2e]")
+{
+    const std::string rows = R"({"msg":"a\u001b[2Jb\nc","path":"C:\\x y\nz","plain":"p"})"
+                             "\n";
+    const auto result = RunSlpWithStdin(TailArgs({"--output-format", "text", "--color", "never", "-"}), rows);
+    INFO(result.err);
+    REQUIRE(result.exitCode == 0);
+    CHECK(result.out == "a\\x1b[2Jb\\nc path=\"C:\\\\x y\\nz\" plain=p\n");
+}

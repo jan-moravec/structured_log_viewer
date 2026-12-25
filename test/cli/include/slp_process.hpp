@@ -40,10 +40,15 @@ struct CommandResult
 [[nodiscard]] CommandResult RunSlp(const std::vector<std::string> &args);
 
 /**
- * @brief Spawns `slp` with @p args, feeds @p stdinBytes to the child's
- * standard input, and captures both output streams.
+ * @brief Spawns slp with the arguments, feeds the bytes to its standard input, and captures both output streams.
+ *
+ * @param delay How long the input stays silent before the first byte, as a slow writer in a pipe does.
  */
-[[nodiscard]] CommandResult RunSlpWithStdin(const std::vector<std::string> &args, std::string_view stdinBytes);
+[[nodiscard]] CommandResult RunSlpWithStdin(
+    const std::vector<std::string> &args,
+    std::string_view stdinBytes,
+    std::chrono::milliseconds delay = std::chrono::milliseconds::zero()
+);
 
 /**
  * @brief A running `slp` child whose output is read while it runs.

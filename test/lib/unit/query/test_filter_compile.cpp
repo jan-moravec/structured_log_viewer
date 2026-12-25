@@ -658,3 +658,15 @@ TEST_CASE("FindFilterProblems reports unknown columns and invalid patterns", "[f
     CHECK(problemsFor("msg~/(/").size() == 1);
     CHECK(problemsFor("msg:a OR (nosuch:x AND msg~/(/)").size() == 2);
 }
+
+TEST_CASE("FindFilterPatternProblems reports invalid patterns and no unknown columns", "[filter_compile]")
+{
+    const auto problemsFor = [](const char *query) {
+        const auto expression = ParseQuery(query, TimeZoneContext{});
+        REQUIRE(expression.has_value());
+        return FindFilterPatternProblems(*expression);
+    };
+    CHECK(problemsFor("nosuch:x").empty());
+    CHECK(problemsFor("msg~/ok/").empty());
+    CHECK(problemsFor("NOT msg~/(/").size() == 1);
+}

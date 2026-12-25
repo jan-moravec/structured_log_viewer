@@ -152,6 +152,18 @@ TEST_CASE("top-level help and version", "[cli][options]")
     REQUIRE(advanced.has_value());
     CHECK(advanced->helpText.contains("Advanced options:"));
     CHECK(advanced->helpText.contains("--batch-size"));
+    CHECK(advanced->helpText.contains("--log-file"));
+    CHECK(advanced->helpText.contains("slp query [OPTIONS]"));
+
+    // The flag is a global one, so it works without a command and with every command.
+    for (const std::vector<std::string> &words :
+         {std::vector<std::string>{"slp", "--help-advanced"}, {"slp", "formats", "--help-advanced"}})
+    {
+        const auto other = Parse(words);
+        REQUIRE(other.has_value());
+        CHECK(other->kind == slp::ParseKind::Help);
+        CHECK(other->helpText.contains("--log-file"));
+    }
 
     const auto version = Parse({"slp", "--version"});
     REQUIRE(version.has_value());
@@ -327,6 +339,9 @@ TEST_CASE("size and duration suffixes", "[cli][options]")
     CHECK(*hours == std::chrono::hours(1));
     CHECK_FALSE(slp::ParseDurationSuffix("1d").has_value());
     CHECK_FALSE(slp::ParseDurationSuffix("30").has_value());
+    // More than the steady clock can count, and more than the multiplication can hold.
+    CHECK_FALSE(slp::ParseDurationSuffix("10000000h").has_value());
+    CHECK_FALSE(slp::ParseDurationSuffix("5124095576030432h").has_value());
 
     const auto batchParsed = Parse({"slp", "query", "--batch-size", "1KiB", "a.log"});
     const auto &batch = As<slp::QueryOptions>(batchParsed);
@@ -392,10 +407,10 @@ TEST_CASE("the stats bucket is parsed once into a bucket size", "[cli][options]"
     const auto automatic = Parse({"slp", "stats", "a.log"});
     CHECK_FALSE(As<slp::StatsOptions>(automatic).bucket.has_value());
 
-    const auto explicitAuto = Parse({"slp", "stats", "--bucket", "auto", "a.log"});
+    const auto explicitAuto = Parse({"slp", "stats", "--by", "time", "--bucket", "auto", "a.log"});
     CHECK_FALSE(As<slp::StatsOptions>(explicitAuto).bucket.has_value());
 
-    const auto hour = Parse({"slp", "stats", "--bucket", "1h", "a.log"});
+    const auto hour = Parse({"slp", "stats", "--by", "time", "--bucket", "1h", "a.log"});
     REQUIRE(As<slp::StatsOptions>(hour).bucket.has_value());
     CHECK(*As<slp::StatsOptions>(hour).bucket == loglib::HistogramBucketSize::OneHour);
 }
@@ -405,4 +420,55 @@ TEST_CASE("an unexpected argument is reported without CLI11's program-name prefi
     const auto extra = Parse({"slp", "query", "--bogus"});
     REQUIRE_FALSE(extra.has_value());
     CHECK(extra.error().message.starts_with("The following argument was not expected"));
+}
+
+TEST_CASE("errors name the flag or the word that is wrong", "[cli][options]")
+{
+    const auto messageOf = [](const std::vector<std::string> &words) {
+        const auto parsed = Parse(words);
+        REQUIRE_FALSE(parsed.has_value());
+        return parsed.error().message;
+    };
+    CHECK(messageOf({"slp", "query", "--batch-size"}).contains("--batch-size"));
+    CHECK(messageOf({"slp", "query", "--log-file", "x", "--log-level", "loud", "a.log"}).contains("--log-level"));
+    CHECK(messageOf({"slp", "query", "--min-level", "loud", "a.log"}).contains("'loud' is not a level"));
+    CHECK(messageOf({"slp", "qurey", "a.log"}).contains("unknown command 'qurey'"));
+    CHECK(messageOf({"slp", "--nope"}).contains("--nope"));
+}
+
+TEST_CASE("the minimum level ignores case and accepts the aliases of a level", "[cli][options]")
+{
+    for (const char *name : {"warn", "WARN", "Warning"})
+    {
+        const auto parsed = Parse({"slp", "query", "--min-level", name, "a.log"});
+        CHECK(As<slp::QueryOptions>(parsed).filter.minLevel == loglib::LogLevel::Warn);
+    }
+}
+
+TEST_CASE("a column list needs a name", "[cli][options]")
+{
+    CHECK_FALSE(Parse({"slp", "query", "--columns", "", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "query", "--columns", " , ", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "tail", "--columns", ",", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "bundle", "--columns", "", "-o", "x", "a.log"}).has_value());
+}
+
+TEST_CASE("stats refuses flags of an axis that is not selected", "[cli][options]")
+{
+    CHECK_FALSE(Parse({"slp", "stats", "--column", "service", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "stats", "--by", "time", "--top", "3", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "stats", "--bucket", "1m", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "stats", "--by", "level", "--max-buckets", "5", "a.log"}).has_value());
+    CHECK_FALSE(Parse({"slp", "stats", "--by", "time", "--max-buckets", "0", "a.log"}).has_value());
+    CHECK(Parse({"slp", "stats", "--by", "time", "--bucket", "1m", "--max-buckets", "5", "a.log"}).has_value());
+    CHECK(Parse({"slp", "stats", "--by", "column", "--column", "service", "--top", "3", "a.log"}).has_value());
+}
+
+TEST_CASE("a listener on localhost binds the loopback address", "[cli][options]")
+{
+    const auto parsed = Parse({"slp", "tail", "tcp://LocalHost:5140"});
+    const auto &tail = As<slp::TailOptions>(parsed);
+    REQUIRE(tail.input.sources.size() == 1);
+    CHECK(tail.input.sources[0].host == "127.0.0.1");
+    CHECK(tail.input.sources[0].port == 5140);
 }

@@ -145,17 +145,18 @@ std::optional<loglib::RowPredicate> CompileResolved(const loglib::FilterConditio
 
 // NOLINTNEXTLINE(misc-no-recursion)
 void CollectFilterProblems(
-    const loglib::FilterExpression &expr, const std::vector<loglib::Column> &columns, std::vector<std::string> &out
+    const loglib::FilterExpression &expr, const std::vector<loglib::Column> *columns, std::vector<std::string> &out
 )
 {
     using Node = loglib::FilterExpression;
     std::visit(
         // NOLINTNEXTLINE(misc-no-recursion)
-        [&columns, &out](const auto &n) {
+        [columns, &out](const auto &n) {
             using T = std::decay_t<decltype(n)>;
             if constexpr (std::is_same_v<T, Node::Leaf>)
             {
-                if (!n.condition.columnKeys.empty() && !FindColumnByKeys(n.condition.columnKeys, columns).has_value())
+                if (columns != nullptr && !n.condition.columnKeys.empty() &&
+                    !FindColumnByKeys(n.condition.columnKeys, *columns).has_value())
                 {
                     out.push_back("unknown column '" + n.condition.columnKeys.front() + "'");
                 }
@@ -362,7 +363,14 @@ std::vector<std::string> FindFilterProblems(
 )
 {
     std::vector<std::string> problems;
-    CollectFilterProblems(expression, layout.Columns(), problems);
+    CollectFilterProblems(expression, &layout.Columns(), problems);
+    return problems;
+}
+
+std::vector<std::string> FindFilterPatternProblems(const loglib::FilterExpression &expression)
+{
+    std::vector<std::string> problems;
+    CollectFilterProblems(expression, nullptr, problems);
     return problems;
 }
 

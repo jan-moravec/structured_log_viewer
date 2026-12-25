@@ -4,6 +4,7 @@
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/log_level.hpp>
+#include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/time/time_input.hpp>
 
@@ -95,18 +96,61 @@ int FirstColumnOfType(const std::vector<loglib::Column> &columns, loglib::Column
     return -1;
 }
 
+int FindLevelColumn(const loglib::LogTable &table)
+{
+    const auto &columns = table.Layout().Columns();
+    if (const int typed = FirstColumnOfType(columns, loglib::ColumnType::Level); typed >= 0)
+    {
+        return typed;
+    }
+    for (std::size_t column = 0; column < columns.size(); ++column)
+    {
+        if (!loglib::MayHoldLevels(columns[column]))
+        {
+            continue;
+        }
+        for (std::size_t row = 0; row < table.RowCount(); ++row)
+        {
+            if (LevelInRow(table, row, column) != loglib::LogLevel::Unknown)
+            {
+                return static_cast<int>(column);
+            }
+        }
+    }
+    return -1;
+}
+
+loglib::LogLevel LevelInRow(const loglib::LogTable &table, std::size_t row, std::size_t levelColumn)
+{
+    const loglib::Column &column = table.Layout().Columns()[levelColumn];
+    if (column.type == loglib::ColumnType::Level)
+    {
+        return table.LevelAt(row, levelColumn).value_or(loglib::LogLevel::Unknown);
+    }
+    std::string buffer;
+    return loglib::ResolveLevel(table.TextAt(row, levelColumn, buffer), column.levelMapping)
+        .value_or(loglib::LogLevel::Unknown);
+}
+
 bool IsPresent(const loglib::LogValue &value) noexcept
 {
     return !std::holds_alternative<std::monostate>(value);
 }
 
-std::optional<Failure> CheckFilterSyntax(const FilterOptions &filter, const loglib::TimeZoneContext &timeZone)
+std::optional<Failure> CheckFilterSyntax(
+    const FilterOptions &filter, const loglib::TimeZoneContext &timeZone, std::string_view command
+)
 {
     for (const std::string &query : filter.filters)
     {
-        if (auto parsed = loglib::ParseQuery(query, timeZone); !parsed)
+        const auto parsed = loglib::ParseQuery(query, timeZone);
+        if (!parsed)
         {
             return FilterSyntaxFailure(query, parsed.error());
+        }
+        if (const auto problems = loglib::FindFilterPatternProblems(*parsed); !problems.empty())
+        {
+            return FilterFail(command, std::format("--filter: {}.", problems.front()));
         }
     }
     return std::nullopt;
@@ -117,6 +161,7 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
 )
 {
     const auto &columns = table.Layout().Columns();
+    const bool hasRows = table.RowCount() != 0;
     loglib::FilterExpression::And combined;
 
     for (const std::string &query : filter.filters)
@@ -132,7 +177,7 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
     if (filter.since || filter.until)
     {
         const int timeIndex = FirstColumnOfType(columns, loglib::ColumnType::Time);
-        if (timeIndex < 0)
+        if (timeIndex < 0 && hasRows)
         {
             return std::unexpected(FilterFail(
                 command,
@@ -142,7 +187,8 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
                 )
             ));
         }
-        const loglib::Column &timeColumn = columns[static_cast<std::size_t>(timeIndex)];
+        const loglib::Column timeColumn =
+            timeIndex < 0 ? loglib::Column{} : columns[static_cast<std::size_t>(timeIndex)];
         const auto now = std::chrono::system_clock::now();
         std::optional<std::int64_t> begin;
         std::optional<std::int64_t> end;
@@ -150,9 +196,15 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
             const auto parsed = loglib::ParseTimeInput(text, timeColumn.parseFormats, now);
             if (!parsed)
             {
-                return std::unexpected(
-                    FilterFail(command, std::format("'{}' could not parse timestamp '{}'.", flag, text))
-                );
+                return std::unexpected(FilterFail(
+                    command,
+                    std::format(
+                        "'{}' could not parse the time '{}'. Use a date, an ISO time such as "
+                        "2024-05-01T14:00:00Z, now, or a relative time such as -30m or -2h.",
+                        flag,
+                        text
+                    )
+                ));
             }
             std::int64_t micros = parsed->microseconds;
             if (parsed->isNaive)
@@ -183,16 +235,19 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
         {
             return std::unexpected(FilterFail(command, "'--until' must not be earlier than '--since'."));
         }
-        loglib::FilterCondition rule{
-            .columnKeys = timeColumn.keys,
-            .test = loglib::TimeCondition{.begin = begin, .end = end},
-        };
-        combined.children.push_back(loglib::FilterExpression{loglib::FilterExpression::Leaf{std::move(rule)}});
+        if (timeIndex >= 0)
+        {
+            loglib::FilterCondition rule{
+                .columnKeys = timeColumn.keys,
+                .test = loglib::TimeCondition{.begin = begin, .end = end},
+            };
+            combined.children.push_back(loglib::FilterExpression{loglib::FilterExpression::Leaf{std::move(rule)}});
+        }
     }
 
-    if (filter.minLevel)
+    if (filter.minLevel && hasRows)
     {
-        const int levelIndex = FirstColumnOfType(columns, loglib::ColumnType::Level);
+        const int levelIndex = FindLevelColumn(table);
         if (levelIndex < 0)
         {
             return std::unexpected(FilterFail(
@@ -202,18 +257,10 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
                 )
             ));
         }
-        const auto level = loglib::ParseLevelName(*filter.minLevel);
-        if (!level || *level == loglib::LogLevel::Unknown)
-        {
-            return std::unexpected(FilterFail(
-                command,
-                std::format(
-                    "'--min-level' expects trace, debug, info, warn, error, or fatal, not '{}'.", *filter.minLevel
-                )
-            ));
-        }
+        // A condition that names levels matches every spelling of them, in a column of any type.
         loglib::EnumerationCondition selected;
-        for (int value = static_cast<int>(*level); value <= static_cast<int>(loglib::LogLevel::Fatal); ++value)
+        for (int value = static_cast<int>(*filter.minLevel); value <= static_cast<int>(loglib::LogLevel::Fatal);
+             ++value)
         {
             selected.values.emplace_back(loglib::CanonicalLevelName(static_cast<loglib::LogLevel>(value)));
         }

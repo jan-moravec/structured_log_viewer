@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -274,7 +275,7 @@ template <typename Counts, typename Visit> void ForEachLevel(const Counts &count
     {
         return loglib::LogLevel::Unknown;
     }
-    return table.LevelAt(row, static_cast<std::size_t>(levelColumn)).value_or(loglib::LogLevel::Unknown);
+    return LevelInRow(table, row, static_cast<std::size_t>(levelColumn));
 }
 
 // ---- --by level -------------------------------------------------------------
@@ -396,7 +397,7 @@ struct TimeHistogram
     int budget = structuredOutput ? DEFAULT_STRUCTURED_BUCKET_BUDGET : DEFAULT_TEXT_BUCKET_BUDGET;
     if (options.maxBuckets)
     {
-        budget = static_cast<int>(*options.maxBuckets);
+        budget = static_cast<int>(std::min<std::uint64_t>(*options.maxBuckets, std::numeric_limits<int>::max()));
     }
     return loglib::TimeHistogram::AutoBucketSize(*histogram.minTs, *histogram.maxTs, budget);
 }
@@ -569,7 +570,7 @@ struct TimeHistogram
                "source: {}\nspan: {} row(s)\ncolumn: {}\ncardinality: {}\n",
                SourceLine(input),
                report.rowCount,
-               report.column,
+               EscapeControls(report.column),
                report.cardinality
            ) +
            table.Render();
@@ -588,10 +589,10 @@ struct TimeHistogram
     return out;
 }
 
-/** @brief A `--filter` that matches nothing in a non-empty source exits 1. */
+/** Row flags that match nothing in a non-empty source give exit code 1. */
 [[nodiscard]] ExitCode StatsExitCode(const StatsOptions &options, std::uint64_t sourceRows, std::size_t filteredRows)
 {
-    if (sourceRows != 0 && filteredRows == 0 && !options.filter.filters.empty())
+    if (sourceRows != 0 && filteredRows == 0 && options.filter.Active())
     {
         return ExitCode::Empty;
     }
@@ -648,6 +649,8 @@ ExitCode RunStats(
         return console.Report(*failure);
     }
 
+    console.ParseErrors(loaded->parseErrors, loaded->parseErrorCount);
+
     const auto filterStarted = std::chrono::steady_clock::now();
     const auto compiled = loglib::CompileFilter(session->expression, table);
     const std::vector<std::size_t> rows = loglib::FilterAcceptedRows(table, compiled);
@@ -660,7 +663,9 @@ ExitCode RunStats(
     }
 
     const auto &columns = table.Layout().Columns();
-    const int levelColumn = FirstColumnOfType(columns, loglib::ColumnType::Level);
+    const int levelColumn = FindLevelColumn(table);
+    // An empty source has no columns, so it gets a report without entries and not an error about a missing column.
+    const bool hasRows = table.RowCount() != 0;
 
     switch (options.by)
     {
@@ -681,16 +686,26 @@ ExitCode RunStats(
     case StatsAxis::Time:
     {
         const int timeIndex = FirstColumnOfType(columns, loglib::ColumnType::Time);
-        if (timeIndex < 0)
+        if (timeIndex < 0 && hasRows)
         {
             return console.Report(console.Fail(ExitCode::Usage, "this source has no time column for --by time."));
         }
-        const auto timeColumn = static_cast<std::size_t>(timeIndex);
+        const auto timeColumn = static_cast<std::size_t>(std::max(timeIndex, 0));
         const bool structured = options.outputFormat != ReportFormat::Text;
         const TimeHistogram probe =
             BuildTimeHistogram(table, rows, timeColumn, levelColumn, loglib::HistogramBucketSize::OneMinute);
         const TimeHistogram histogram =
             BuildTimeHistogram(table, rows, timeColumn, levelColumn, ResolveBucketSize(options, structured, probe));
+        if (options.bucket && histogram.index.BucketSize() != *options.bucket)
+        {
+            console.Warn(
+                std::format(
+                    "'--bucket {}' gives too many buckets for this time range; using {}",
+                    loglib::HistogramBucketSizeLabel(*options.bucket),
+                    loglib::HistogramBucketSizeLabel(histogram.index.BucketSize())
+                )
+            );
+        }
         const TimeReport report = SummarizeTime(histogram, runtime, rows.size(), options.input);
         switch (options.outputFormat)
         {
@@ -707,15 +722,18 @@ ExitCode RunStats(
     {
         const std::string name = options.column.value_or(std::string{});
         const int columnIndex = FindColumnByName(columns, name);
-        if (columnIndex < 0)
+        if (columnIndex < 0 && hasRows)
         {
             return console.Report(console.Fail(
                 ExitCode::Usage,
                 std::format("unresolvable column '{}'; available columns are {}.", name, AvailableColumnList(columns))
             ));
         }
-        const ColumnReport report =
-            SummarizeColumn(table, rows, static_cast<std::size_t>(columnIndex), options.top, options.input);
+        ColumnReport report{.sources = SourceNames(options.input), .column = name};
+        if (columnIndex >= 0)
+        {
+            report = SummarizeColumn(table, rows, static_cast<std::size_t>(columnIndex), options.top, options.input);
+        }
         switch (options.outputFormat)
         {
         case ReportFormat::Json:

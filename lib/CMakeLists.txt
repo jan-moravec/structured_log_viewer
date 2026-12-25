@@ -51,7 +51,6 @@ add_library(
     src/input/session_bundle_reader.cpp
     src/input/source_plan.cpp
     src/input/stdin_bytes_producer.cpp
-    src/input/stdin_peek.cpp
     src/input/table_loader.cpp
     src/input/tailing_bytes_producer.cpp
     src/input/tcp_server_producer.cpp
@@ -154,7 +153,6 @@ set(LOGLIB_PUBLIC_HEADERS
     include/loglib/input/file_loading.hpp
     include/loglib/input/source_plan.hpp
     include/loglib/input/stdin_bytes_producer.hpp
-    include/loglib/input/stdin_peek.hpp
     include/loglib/input/table_loader.hpp
     include/loglib/input/tailing_bytes_producer.hpp
     include/loglib/input/tcp_server_producer.hpp
