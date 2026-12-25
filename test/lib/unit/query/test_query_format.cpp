@@ -100,19 +100,20 @@ TEST_CASE("Exclusive bounds next to zero survive formatting", "[query_format]")
 
 TEST_CASE("A number bound is formatted the way it was written", "[query_format]")
 {
-    for (const std::string query :
-         {"latency>100",
-          "latency<100",
-          "latency>=100",
-          "latency<=100",
-          "latency>0",
-          "latency<0",
-          "latency>0.1",
-          "latency<=0.1",
-          "latency<-2.5",
-          "latency>100000",
-          "latency>=1500000",
-          "latency>1.7976931348623157e+308"})
+    for (const std::string query : {
+             "latency>100",
+             "latency<100",
+             "latency>=100",
+             "latency<=100",
+             "latency>0",
+             "latency<0",
+             "latency>0.1",
+             "latency<=0.1",
+             "latency<-2.5",
+             "latency>100000",
+             "latency>=1500000",
+             "latency>1.7976931348623157e+308",
+         })
     {
         const auto parsed = ParseQuery(query);
         REQUIRE(parsed.has_value());
