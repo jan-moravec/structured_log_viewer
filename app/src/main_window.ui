@@ -25,7 +25,7 @@
    </property>
    <widget class="QMenu" name="menuFile">
     <property name="title">
-     <string>File</string>
+     <string>&amp;File</string>
     </property>
     <addaction name="actionNewWindow"/>
     <addaction name="actionNewSession"/>
@@ -46,7 +46,7 @@
    </widget>
    <widget class="QMenu" name="menuRecentSessions">
     <property name="title">
-     <string>Recent Sessions</string>
+     <string>Recent Sess&amp;ions</string>
     </property>
     <property name="toolTip">
      <string>Reopen sessions you have viewed before. The list is rebuilt every time the submenu is shown.</string>
@@ -54,7 +54,7 @@
    </widget>
    <widget class="QMenu" name="menuEdit">
     <property name="title">
-     <string>Edit</string>
+     <string>&amp;Edit</string>
     </property>
     <addaction name="actionCopy"/>
     <addaction name="actionFind"/>
@@ -64,12 +64,12 @@
    </widget>
    <widget class="QMenu" name="menuView">
     <property name="title">
-     <string>View</string>
+     <string>&amp;View</string>
     </property>
    </widget>
    <widget class="QMenu" name="menuFilters">
     <property name="title">
-     <string>Filters</string>
+     <string>Fi&amp;lters</string>
     </property>
     <addaction name="actionAddFilter"/>
     <addaction name="actionAdvancedFilter"/>
@@ -78,14 +78,14 @@
    </widget>
    <widget class="QMenu" name="menuSort">
     <property name="title">
-     <string>Sort</string>
+     <string>&amp;Sort</string>
     </property>
     <addaction name="actionClearSort"/>
     <addaction name="separator"/>
    </widget>
    <widget class="QMenu" name="menuStream">
     <property name="title">
-     <string>Stream</string>
+     <string>Strea&amp;m</string>
     </property>
     <addaction name="actionPauseStream"/>
     <addaction name="actionFollowTail"/>
@@ -93,7 +93,7 @@
    </widget>
    <widget class="QMenu" name="menuSettings">
     <property name="title">
-     <string>Settings</string>
+     <string>Se&amp;ttings</string>
     </property>
     <addaction name="actionPreferences"/>
     <addaction name="actionRegexTemplates"/>
@@ -110,7 +110,7 @@
   <widget class="QStatusBar" name="statusBar"/>
   <action name="actionNewSession">
    <property name="text">
-    <string>New Session</string>
+    <string>New &amp;Session</string>
    </property>
    <property name="toolTip">
     <string>Discard the current session (rows, filters, sort, source) and return to an empty view. Shift on drop / Open... is the in-place equivalent for static sessions.</string>
@@ -121,7 +121,7 @@
   </action>
   <action name="actionOpen">
    <property name="text">
-    <string>Open...</string>
+    <string>&amp;Open...</string>
    </property>
    <property name="toolTip">
     <string>Open log file(s). Files are appended to the current static session by default; hold Shift to replace it instead.</string>
@@ -132,12 +132,12 @@
   </action>
   <action name="actionExit">
    <property name="text">
-    <string>Exit</string>
+    <string>E&amp;xit</string>
    </property>
   </action>
   <action name="actionLoadConfiguration">
    <property name="text">
-    <string>Load Configuration or Session...</string>
+    <string>Lo&amp;ad Configuration or Session...</string>
    </property>
    <property name="iconText">
     <string>Load Configuration or Session...</string>
@@ -148,7 +148,7 @@
   </action>
   <action name="actionSaveConfiguration">
    <property name="text">
-    <string>Save Configuration...</string>
+    <string>Save Confi&amp;guration...</string>
    </property>
    <property name="toolTip">
     <string>Save only the column layout. Portable across data sources.</string>
@@ -159,7 +159,7 @@
   </action>
   <action name="actionSaveSession">
    <property name="text">
-    <string>Save Session...</string>
+    <string>Sa&amp;ve Session...</string>
    </property>
    <property name="toolTip">
     <string>Save the full view state: columns plus filters, sort, and source.</string>
@@ -170,7 +170,7 @@
   </action>
   <action name="actionExportFilteredRows">
    <property name="text">
-    <string>Export Filtered Rows...</string>
+    <string>Export &amp;Filtered Rows...</string>
    </property>
    <property name="toolTip">
     <string>Export the currently visible (filtered + sorted) rows to JSON Lines, CSV, Source snapshot, or Markdown. Runs on a background thread with a cancel button.</string>
@@ -181,7 +181,7 @@
   </action>
   <action name="actionExportSessionBundle">
    <property name="text">
-    <string>Export Session Bundle...</string>
+    <string>Export Session B&amp;undle...</string>
    </property>
    <property name="toolTip">
     <string>Save the full session (all retained rows plus columns, filters, sort, anchors, and highlight rules) into a single portable .slvbundle archive suitable for sharing. Runs on a background thread with a cancel button.</string>
@@ -192,7 +192,7 @@
   </action>
   <action name="actionCopy">
    <property name="text">
-    <string>Copy</string>
+    <string>&amp;Copy</string>
    </property>
    <property name="toolTip">
     <string>Copy the selected rows (or cells) to the clipboard.</string>
@@ -203,7 +203,7 @@
   </action>
   <action name="actionFind">
    <property name="text">
-    <string>Find</string>
+    <string>&amp;Find</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+F</string>
@@ -211,7 +211,7 @@
   </action>
   <action name="actionGotoLine">
    <property name="text">
-    <string>Go to Line...</string>
+    <string>&amp;Go to Line...</string>
    </property>
    <property name="toolTip">
     <string>Jump to a row by number. Line 1 is always the earliest row currently in the model (bottom-of-screen in newest-first mode); streaming eviction may have dropped older rows so numbers need not match the source file.</string>
@@ -222,7 +222,7 @@
   </action>
   <action name="actionGotoTimestamp">
    <property name="text">
-    <string>Go to Timestamp...</string>
+    <string>Go to &amp;Timestamp...</string>
    </property>
    <property name="toolTip">
     <string>Jump to the first row at or after a given timestamp. Naive timestamps (no offset / no &quot;Z&quot;) are interpreted in the display time zone (local time). Accepts formats the timestamp column already parses, plus ISO 8601 and relative shortcuts like &quot;-1h&quot; or &quot;-30m&quot;.</string>
@@ -233,7 +233,7 @@
   </action>
   <action name="actionAddFilter">
    <property name="text">
-    <string>Add Filter...</string>
+    <string>&amp;Add Filter...</string>
    </property>
    <property name="iconText">
     <string>Add Filter</string>
@@ -244,7 +244,7 @@
   </action>
   <action name="actionAdvancedFilter">
    <property name="text">
-    <string>Advanced Filter...</string>
+    <string>Ad&amp;vanced Filter...</string>
    </property>
    <property name="iconText">
     <string>Advanced Filter</string>
@@ -268,7 +268,7 @@
   </action>
   <action name="actionClearAllFilters">
    <property name="text">
-    <string>Clear All Filters</string>
+    <string>&amp;Clear All Filters</string>
    </property>
    <property name="iconText">
     <string>Clear All Filters</string>
@@ -290,7 +290,7 @@
   </action>
   <action name="actionClearSort">
    <property name="text">
-    <string>Clear Sort</string>
+    <string>&amp;Clear Sort</string>
    </property>
    <property name="iconText">
     <string>Clear Sort</string>
@@ -301,7 +301,7 @@
   </action>
   <action name="actionPreferences">
    <property name="text">
-    <string>Preferences...</string>
+    <string>&amp;Preferences...</string>
    </property>
    <property name="toolTip">
     <string>Open the Preferences dialog (theme, streaming retention, display order).</string>
@@ -309,7 +309,7 @@
   </action>
   <action name="actionRegexTemplates">
    <property name="text">
-    <string>Regex templates...</string>
+    <string>&amp;Regex templates...</string>
    </property>
    <property name="toolTip">
     <string>Open the regex templates editor: browse the built-in catalog, duplicate built-ins to user templates, and create / edit / delete user templates stored under &lt;AppData&gt;/regex_templates/.</string>
@@ -317,7 +317,7 @@
   </action>
   <action name="actionHighlightRules">
    <property name="text">
-    <string>Highlight rules...</string>
+    <string>&amp;Highlight rules...</string>
    </property>
    <property name="toolTip">
     <string>Open the highlight-rules editor: define per-column rules that paint matching rows with a custom foreground / background from the theme palette. Rules ride along with the configuration and take effect immediately when saved.</string>
@@ -328,7 +328,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Record Details</string>
+    <string>&amp;Record Details</string>
    </property>
    <property name="toolTip">
     <string>Show / hide the per-record details pane (Ctrl+I)</string>
@@ -339,7 +339,7 @@
   </action>
   <action name="actionOpenLogStream">
    <property name="text">
-    <string>Open Log Stream...</string>
+    <string>Open &amp;Log Stream...</string>
    </property>
    <property name="toolTip">
     <string>Open a log file in live-tailing mode (Ctrl+Shift+O)</string>
@@ -350,7 +350,7 @@
   </action>
   <action name="actionOpenNetworkStream">
    <property name="text">
-    <string>Open Network Stream...</string>
+    <string>Open Net&amp;work Stream...</string>
    </property>
    <property name="toolTip">
     <string>Listen on a TCP/UDP port for live log lines (Ctrl+Shift+L)</string>
@@ -361,7 +361,7 @@
   </action>
   <action name="actionNewWindow">
    <property name="text">
-    <string>New Window</string>
+    <string>&amp;New Window</string>
    </property>
    <property name="toolTip">
     <string>Open a second main window with its own session, sharing the same recent-sessions list (Ctrl+Shift+N).</string>
@@ -375,7 +375,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Pause</string>
+    <string>&amp;Pause</string>
    </property>
    <property name="toolTip">
     <string>Pause / resume stream ingestion (Ctrl+Shift+P)</string>
@@ -392,7 +392,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Follow newest</string>
+    <string>&amp;Follow newest</string>
    </property>
    <property name="toolTip">
     <string>Auto-scroll to newest line (Ctrl+Shift+T)</string>
@@ -403,7 +403,7 @@
   </action>
   <action name="actionStopStream">
    <property name="text">
-    <string>Stop</string>
+    <string>&amp;Stop</string>
    </property>
    <property name="toolTip">
     <string>Stop the stream and freeze the visible rows (Ctrl+Shift+X)</string>

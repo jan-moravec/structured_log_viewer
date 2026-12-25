@@ -35,6 +35,7 @@
 #include <loglib/output/session_bundle.hpp>
 #include <loglib/query/query_parser.hpp>
 #include <loglib/table/log_table.hpp>
+#include <loglib/time/time_zone_context.hpp>
 
 #include <QAbstractItemModel>
 #include <QAction>
@@ -48,23 +49,29 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QObject>
 #include <QPalette>
 #include <QPointF>
 #include <QPointer>
+#include <QProxyStyle>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStackedWidget>
+#include <QStandardItem>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QStyleOptionViewItem>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -87,6 +94,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -374,6 +382,26 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     }
     return visible;
 }
+
+/** Measures a bold cell wider than a regular one. The fonts of the offscreen platform have one width for both. */
+class BoldIsWiderStyle : public QProxyStyle
+{
+public:
+    static constexpr int REGULAR_WIDTH = 300;
+    static constexpr int BOLD_WIDTH = 400;
+
+    [[nodiscard]] QSize sizeFromContents(
+        ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget
+    ) const override
+    {
+        const auto *cell = qstyleoption_cast<const QStyleOptionViewItem *>(option);
+        if (type == CT_ItemViewItem && cell != nullptr)
+        {
+            return {cell->font.bold() ? BOLD_WIDTH : REGULAR_WIDTH, cell->fontMetrics.height()};
+        }
+        return QProxyStyle::sizeFromContents(type, option, size, widget);
+    }
+};
 
 } // namespace
 
@@ -4792,7 +4820,7 @@ private slots:
         window.SetSuppressDialogsForTest(true);
         auto *dock = window.findChild<AnchorsDock *>();
         QVERIFY(dock != nullptr);
-        const auto anchorThirdRow = [&window, dock]() {
+        const auto anchorThirdRow = [&window, dock] {
             const std::optional<AnchorManager::Key> key = window.activeSession()->Model()->AnchorKeyForRow(2);
             QVERIFY(key.has_value());
             window.activeSession()->Anchors()->SetAnchor(*key, 0);
@@ -4942,6 +4970,106 @@ private slots:
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
         window.ExecuteGotoTimestampForTest(QStringLiteral("2026-01-02T03:04:05Z"), now);
         QCOMPARE(window.statusBar()->currentMessage(), QString());
+    }
+
+    static void TestNumberFilterTitleShowsTheBoundAsWritten()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
+        const auto add = [&window](std::string_view query) {
+            const auto parsed = loglib::ParseQuery(query, loglib::TimeZoneContext{});
+            QVERIFY(parsed.has_value());
+            const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&parsed->node);
+            QVERIFY(leaf != nullptr);
+            window.AddLogFilterForTest(QUuid::createUuid().toString(), leaf->condition);
+        };
+        add("n > 1");
+        add("n < 4");
+        add("n >= 0.1");
+        const QString titles = FilterMenuTitles(window).join(QLatin1Char('|'));
+        QVERIFY2(titles.contains(QStringLiteral("(1, +inf]")), qPrintable(titles));
+        QVERIFY2(titles.contains(QStringLiteral("[-inf, 4)")), qPrintable(titles));
+        QVERIFY2(titles.contains(QStringLiteral("[0.1, +inf]")), qPrintable(titles));
+    }
+
+    static void TestFileWithoutLogLinesIsReported()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString empty = dir.filePath(QStringLiteral("empty.log"));
+        QVERIFY(AppendText(empty, {}));
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        const QSignalSpy finished(window.activeSession()->Model(), &LogModel::streamingFinished);
+        const auto open = [&window, &finished](const QString &path) {
+            window.statusBar()->clearMessage();
+            const qsizetype before = finished.count();
+            window.OpenFilesForTest({path}, MainWindow::OpenMode::Append);
+            QTRY_VERIFY_WITH_TIMEOUT(finished.count() > before, 60000);
+        };
+
+        open(empty);
+        QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("empty.log")));
+        open(WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
+        QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("no log lines")));
+        // The rows that are already loaded must not hide that this file added none.
+        const QString second = dir.filePath(QStringLiteral("second.log"));
+        QVERIFY(AppendText(second, {}));
+        open(second);
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
+        QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("second.log")));
+    }
+
+    /** A theme or a highlight rule can make a row bold after the columns were fitted. */
+    static void TestFittedColumnsHaveRoomForBoldText()
+    {
+        QStandardItemModel model(1, 2);
+        model.setItem(0, 0, new QStandardItem(QStringLiteral("2026-12-24T20:48:58.888888Z")));
+        BoldIsWiderStyle style;
+        LogTableView table;
+        table.setStyle(&style);
+        table.setModel(&model);
+        table.resizeColumnToContents(0);
+        QVERIFY2(
+            table.columnWidth(0) >= BoldIsWiderStyle::BOLD_WIDTH, qPrintable(QString::number(table.columnWidth(0)))
+        );
+    }
+
+    static void TestMenuEntriesHaveTheirOwnAltLetters()
+    {
+        MainWindow window;
+        const auto check = [](const QString &where, const QList<QAction *> &actions) {
+            QHash<QChar, QString> used;
+            for (const QAction *action : actions)
+            {
+                // A text in brackets stands in for an empty list.
+                const QString text = action->text();
+                if (action->isSeparator() || text.startsWith(QLatin1Char('(')))
+                {
+                    continue;
+                }
+                // QKeySequence::mnemonic gives nothing on macOS, so the letter is taken from the text.
+                const qsizetype mark = text.indexOf(QLatin1Char('&'));
+                QVERIFY2(mark >= 0 && mark + 1 < text.size(), qPrintable(where + QStringLiteral(": ") + text));
+                const QChar letter = text.at(mark + 1).toLower();
+                QVERIFY2(
+                    !used.contains(letter),
+                    qPrintable(QStringLiteral("%1: %2 and %3").arg(where, used.value(letter), text))
+                );
+                used.insert(letter, text);
+            }
+        };
+        const QList<QAction *> menus = window.menuBar()->actions();
+        QVERIFY(!menus.isEmpty());
+        check(QStringLiteral("menu bar"), menus);
+        for (const QAction *menu : menus)
+        {
+            check(menu->text(), menu->menu()->actions());
+        }
     }
 };
 

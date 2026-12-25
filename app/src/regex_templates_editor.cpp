@@ -300,6 +300,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, QWid
     // Status / close row (bottom).
     // ------------------------------------------------------------
     mStatusLabel = new QLabel(this);
+    mStatusLabel->setObjectName(QStringLiteral("regexTemplateStatusLabel"));
     mStatusLabel->setWordWrap(true);
     mStatusLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     mStatusClearTimer = new QTimer(this);
@@ -464,6 +465,8 @@ void RegexTemplatesEditor::OnSelectionChanged()
     }
 
     mIsNewDraft = false;
+    // An error belongs to the template that was selected before.
+    ShowStatus(QString{});
     LoadIntoForm(name);
 }
 
@@ -1101,7 +1104,8 @@ void RegexTemplatesEditor::ShowStatus(const QString &message, bool isError)
         isError ? QStringLiteral("color: %1;").arg(ThemeControl::ErrorTextColorHex(palette().color(QPalette::Window)))
                 : QString{}
     );
-    if (message.isEmpty())
+    // An error stays, so that it can be read while the template is being fixed. The next status replaces it.
+    if (message.isEmpty() || isError)
     {
         mStatusClearTimer->stop();
         return;

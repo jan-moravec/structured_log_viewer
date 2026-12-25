@@ -39,6 +39,7 @@
 #include <loglib/core/error.hpp>
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/log_level.hpp>
+#include <loglib/core/log_line.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/decompressed_file.hpp>
@@ -56,6 +57,7 @@
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/query/filter_compile.hpp>
+#include <loglib/query/query_format.hpp>
 #include <loglib/support/theme.hpp>
 #include <loglib/support/tzdata_search.hpp>
 #include <loglib/time/time_zone_context.hpp>
@@ -165,10 +167,14 @@ namespace
     );
 }
 
-/** True if a saved session names log files, so that opening it can open them too. */
-[[nodiscard]] bool NamesLogFiles(const std::optional<loglib::SourceDescriptor> &source)
+/** Returns the source of a saved session if it names log files that can be opened with it, and null otherwise. */
+[[nodiscard]] const loglib::SourceDescriptor *FileSourceOf(const std::optional<loglib::SourceDescriptor> &source)
 {
-    return loglib::HasLocators(source) && source->kind == loglib::SourceDescriptor::Kind::File;
+    if (!source.has_value() || source->locators.empty() || source->kind != loglib::SourceDescriptor::Kind::File)
+    {
+        return nullptr;
+    }
+    return &*source;
 }
 
 /** True if both sources name the same files in the same order. */
@@ -176,9 +182,11 @@ namespace
     const std::optional<loglib::SourceDescriptor> &left, const std::optional<loglib::SourceDescriptor> &right
 )
 {
-    return NamesLogFiles(left) && NamesLogFiles(right) &&
+    const loglib::SourceDescriptor *leftFiles = FileSourceOf(left);
+    const loglib::SourceDescriptor *rightFiles = FileSourceOf(right);
+    return leftFiles != nullptr && rightFiles != nullptr &&
            std::ranges::equal(
-               left->locators, right->locators, {}, &loglib::SourceLocator::key, &loglib::SourceLocator::key
+               leftFiles->locators, rightFiles->locators, {}, &loglib::SourceLocator::key, &loglib::SourceLocator::key
            );
 }
 
@@ -546,6 +554,26 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     return columns[static_cast<size_t>(rowIndex)].keys;
 }
 
+/** Returns the file that was loaded last, or null when no file is loaded. */
+const loglib::FileLineSource *LastLoadedFile(const LogModel &model)
+{
+    for (const auto &source : std::views::reverse(model.Data().Sources()))
+    {
+        if (const auto *file = dynamic_cast<const loglib::FileLineSource *>(source.get()); file != nullptr)
+        {
+            return file;
+        }
+    }
+    return nullptr;
+}
+
+/** Returns whether the file that was loaded last added a row. Its rows, if any, are the last ones. */
+bool LastFileHasRows(const LogModel &model)
+{
+    const std::span<const loglib::LogLine> lines = model.Data().Lines();
+    return !lines.empty() && lines.back().Source() == LastLoadedFile(model);
+}
+
 /** Builds the message shown when no tzdata folder was found. It lists every folder that was searched. */
 QString FormatTzdataNotFoundMessage(const std::vector<std::filesystem::path> &searched)
 {
@@ -797,7 +825,7 @@ MainWindow::MainWindow(
     mAnchorsDock->hide();
     connect(mAnchorsDock, &AnchorsDock::jumpToAnchorRequested, this, &MainWindow::SelectSourceRow);
 
-    mActionToggleAnchors = new QAction(tr("Anchors"), this);
+    mActionToggleAnchors = new QAction(tr("&Anchors"), this);
     mActionToggleAnchors->setObjectName(QStringLiteral("actionToggleAnchors"));
     mActionToggleAnchors->setCheckable(true);
     mActionToggleAnchors->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
@@ -817,7 +845,7 @@ MainWindow::MainWindow(
     connect(mHistogramDock, &HistogramDock::anchorClicked, this, &MainWindow::SelectSourceRow);
     connect(mHistogramDock, &HistogramDock::timeRangeSelected, this, &MainWindow::AddTimeRangeFilterFromHistogram);
 
-    mActionToggleHistogram = new QAction(tr("Histogram"), this);
+    mActionToggleHistogram = new QAction(tr("&Histogram"), this);
     mActionToggleHistogram->setObjectName(QStringLiteral("actionToggleHistogram"));
     mActionToggleHistogram->setCheckable(true);
     mActionToggleHistogram->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
@@ -850,7 +878,7 @@ MainWindow::MainWindow(
     // progress strip cancel, and rail buckets-changed re-push: all
     // moved into `InstallActiveSessionConnections()`.
 
-    mActionToggleOverviewRail = new QAction(tr("Overview rail"), this);
+    mActionToggleOverviewRail = new QAction(tr("&Overview rail"), this);
     mActionToggleOverviewRail->setObjectName(QStringLiteral("actionToggleOverviewRail"));
     mActionToggleOverviewRail->setCheckable(true);
     // `R` for Rail. `Ctrl+Shift+O` belongs to `actionOpenLogStream`
@@ -971,7 +999,8 @@ MainWindow::MainWindow(
     });
     addAction(mActionPreviousTab);
 
-    mActionOpenInNewTab = new QAction(tr("Open in New Tab..."), this);
+    mActionOpenInNewTab = new QAction(tr("Open in New Ta&b..."), this);
+    mActionOpenInNewTab->setObjectName(QStringLiteral("actionOpenInNewTab"));
     // No shortcut because Ctrl+Shift+T already controls Follow tail.
     mActionOpenInNewTab->setToolTip(tr("Open one or more log files in a new tab, without touching the current tab."));
     connect(mActionOpenInNewTab, &QAction::triggered, this, [this]() {
@@ -1111,7 +1140,7 @@ MainWindow::MainWindow(
     // Find-cache invalidation, rows-shown status, and sort status
     // bag connects moved into `InstallActiveSessionConnections()`.
 
-    mActionToggleFind = new QAction(tr("Find Bar"), this);
+    mActionToggleFind = new QAction(tr("&Find Bar"), this);
     mActionToggleFind->setObjectName(QStringLiteral("actionToggleFind"));
     mActionToggleFind->setCheckable(true);
     mActionToggleFind->setToolTip(tr("Show or hide the find bar. Ctrl+F focuses it; Ctrl+F again or Esc closes it."));
@@ -1167,7 +1196,7 @@ MainWindow::MainWindow(
     addDockWidget(Qt::BottomDockWidgetArea, mParseErrorsDock);
     mParseErrorsDock->hide();
 
-    mActionToggleParseErrors = new QAction(tr("Parse Errors"), this);
+    mActionToggleParseErrors = new QAction(tr("&Parse Errors"), this);
     mActionToggleParseErrors->setObjectName(QStringLiteral("actionToggleParseErrors"));
     mActionToggleParseErrors->setCheckable(true);
     mActionToggleParseErrors->setToolTip(tr("Show or hide the Parse Errors panel."));
@@ -1247,7 +1276,7 @@ MainWindow::MainWindow(
 
     if (ui->menuSettings != nullptr)
     {
-        mActionAutoDetectRotationHistory = new QAction(tr("Auto-detect rotated log history"), this);
+        mActionAutoDetectRotationHistory = new QAction(tr("&Auto-detect rotated log history"), this);
         mActionAutoDetectRotationHistory->setObjectName(QStringLiteral("actionAutoDetectRotationHistory"));
         mActionAutoDetectRotationHistory->setCheckable(true);
         mActionAutoDetectRotationHistory->setToolTip(
@@ -1258,7 +1287,7 @@ MainWindow::MainWindow(
         ui->menuSettings->addSeparator();
         ui->menuSettings->addAction(mActionAutoDetectRotationHistory);
 
-        mActionUndoRotationExpansion = new QAction(tr("Undo rotated history expansion"), this);
+        mActionUndoRotationExpansion = new QAction(tr("&Undo rotated history expansion"), this);
         mActionUndoRotationExpansion->setObjectName(QStringLiteral("actionUndoRotationExpansion"));
         mActionUndoRotationExpansion->setEnabled(false);
         mActionUndoRotationExpansion->setToolTip(
@@ -4276,7 +4305,8 @@ std::optional<MainWindow::MixedInputDispatch> MainWindow::OpenSessionWithItsLogs
         // The caller treats the file as a configuration next and reports what is wrong with it.
         return std::nullopt;
     }
-    if (!NamesLogFiles(parsed.source))
+    const loglib::SourceDescriptor *files = FileSourceOf(parsed.source);
+    if (files == nullptr)
     {
         return std::nullopt;
     }
@@ -4289,7 +4319,7 @@ std::optional<MainWindow::MixedInputDispatch> MainWindow::OpenSessionWithItsLogs
         return std::nullopt;
     }
 
-    if (!ConfirmNetworkFiles(*parsed.source))
+    if (!ConfirmNetworkFiles(*files))
     {
         return MixedInputDispatch::Cancelled;
     }
@@ -4342,7 +4372,7 @@ bool MainWindow::ConfirmNetworkFiles(const loglib::SourceDescriptor &source)
 void MainWindow::ReplaceTabWithSession(loglib::LogConfiguration session, const QString &path)
 {
     // Sorting waits for the rows (see `ApplyDeferredSortFromConfig`).
-    mSession->SetPendingApplySortFromConfig(NamesLogFiles(session.source));
+    mSession->SetPendingApplySortFromConfig(FileSourceOf(session.source) != nullptr);
     if (!ApplyLoadedConfiguration(std::move(session), path))
     {
         mSession->SetPendingApplySortFromConfig(false);
@@ -4680,17 +4710,19 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
             if (origin->SessionMode() == SessionMode::Static)
             {
                 // The file loaded last is the one whose errors these are.
-                const auto &sources = model->Table().Data().Sources();
-                for (const auto &candidate : std::views::reverse(sources))
+                if (const loglib::FileLineSource *file = LastLoadedFile(*model); file != nullptr)
                 {
-                    if (dynamic_cast<const loglib::FileLineSource *>(candidate.get()) != nullptr)
-                    {
-                        source = logapp::FsPathToQString(candidate->Path());
-                        break;
-                    }
+                    source = logapp::FsPathToQString(file->Path());
                 }
             }
             ShowParsedErrors(title, thisFileErrors, origin, source);
+        }
+        else if (origin->SessionMode() == SessionMode::Static && !LastFileHasRows(*model))
+        {
+            // Without this, opening such a file looks as if nothing happened.
+            PostStatusMessage(
+                origin, tr("\"%1\" has no log lines.").arg(origin->StreamingFileName()), STATUS_BAR_MESSAGE_TIMEOUT_MS
+            );
         }
         origin->SetStreamingErrorsCut(allErrors.size());
     }
@@ -7985,7 +8017,7 @@ void MainWindow::BuildMainToolbar()
     if (QAction *toggleMainToolbar = mMainToolbar->toggleViewAction(); toggleMainToolbar != nullptr)
     {
         toggleMainToolbar->setObjectName(QStringLiteral("actionToggleMainToolbar"));
-        toggleMainToolbar->setText(tr("Main Toolbar"));
+        toggleMainToolbar->setText(tr("Main &Toolbar"));
     }
 
     RefreshThemedIcons();
@@ -9673,7 +9705,8 @@ void MainWindow::LoadConfigurationOrSession(const QString &path)
         QMessageBox::warning(this, "Error Parsing Configuration", e.what());
         return;
     }
-    if (NamesLogFiles(parsed.source) && !ConfirmNetworkFiles(*parsed.source))
+    if (const loglib::SourceDescriptor *files = FileSourceOf(parsed.source);
+        files != nullptr && !ConfirmNetworkFiles(*files))
     {
         return;
     }
@@ -11500,9 +11533,8 @@ void MainWindow::FilterNumericRangeSubmitted(
         // the rejection message matches what the user typed byte-
         // for-byte. Default `arg(double)` precision-6 truncates
         // values like `12345.6789` to `12345.7`.
-        const QLocale cLocale = QLocale::c();
-        const QString minStr = cLocale.toString(*minValue, 'g', std::numeric_limits<double>::max_digits10);
-        const QString maxStr = cLocale.toString(*maxValue, 'g', std::numeric_limits<double>::max_digits10);
+        const QString minStr = QString::fromStdString(loglib::FormatNumber(*minValue));
+        const QString maxStr = QString::fromStdString(loglib::FormatNumber(*maxValue));
         statusBar()->showMessage(
             QString("Numeric-range filter rejected: min (%1) is greater than max (%2)").arg(minStr, maxStr),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
@@ -11604,18 +11636,19 @@ QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) cons
     }
     if (const auto *number = std::get_if<loglib::NumberCondition>(&filter.test))
     {
-        // Unbounded on both sides renders as `[-inf, +inf]` below, which reads as "matches anything" -- accurate, and
-        // the same treatment the time case gives `any - any`. Same C-locale, max-digits10 formatting as
-        // `FilterEditor::Load` so the menu title and reopened editor bounds match byte-for-byte. Default precision-6
-        // would silently truncate values like `12345.6789`.
-        const QLocale cLocale = QLocale::c();
-        const QString minStr = number->min.has_value()
-                                   ? cLocale.toString(*number->min, 'g', std::numeric_limits<double>::max_digits10)
-                                   : QStringLiteral("-inf");
-        const QString maxStr = number->max.has_value()
-                                   ? cLocale.toString(*number->max, 'g', std::numeric_limits<double>::max_digits10)
-                                   : QStringLiteral("+inf");
-        return QStringLiteral("[%1, %2]").arg(minStr, maxStr);
+        // Unbounded on both sides renders as [-inf, +inf], which reads as "matches anything" -- accurate, and the same
+        // treatment the time case gives. A round bracket marks a bound that does not match itself, as in math.
+        const loglib::NumberBound min =
+            number->min.has_value() ? loglib::DescribeMinimum(*number->min) : loglib::NumberBound{.text = "-inf"};
+        const loglib::NumberBound max =
+            number->max.has_value() ? loglib::DescribeMaximum(*number->max) : loglib::NumberBound{.text = "+inf"};
+        return QStringLiteral("%1%2, %3%4")
+            .arg(
+                min.exclusive ? QStringLiteral("(") : QStringLiteral("["),
+                QString::fromStdString(min.text),
+                QString::fromStdString(max.text),
+                max.exclusive ? QStringLiteral(")") : QStringLiteral("]")
+            );
     }
     if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test))
     {
@@ -11836,7 +11869,8 @@ void MainWindow::ApplyThemedWindowIcon()
     const loglib::ThemeKind kind = (mTheme != nullptr) ? mTheme->Active().kind : loglib::ThemeKind::Light;
     const QString iconPath =
         (kind == loglib::ThemeKind::Light) ? QStringLiteral(":/icon-black.png") : QStringLiteral(":/icon-white.png");
-    setWindowIcon(QIcon(iconPath));
+    // Set for the application, because a dialog that is already open does not follow the icon of its parent.
+    QApplication::setWindowIcon(QIcon(iconPath));
 }
 
 void MainWindow::ApplyTableStyleSheet()
@@ -12897,7 +12931,7 @@ void MainWindow::RebuildViewMenu()
     viewMenu->clear();
 
     // Top entry so it stays reachable even when no columns exist.
-    QAction *manageColumnsAction = viewMenu->addAction(tr("Manage columns\u2026"));
+    QAction *manageColumnsAction = viewMenu->addAction(tr("&Manage columns\u2026"));
     manageColumnsAction->setObjectName(QStringLiteral("actionManageColumns"));
     connect(manageColumnsAction, &QAction::triggered, this, &MainWindow::ShowColumnsManager);
 

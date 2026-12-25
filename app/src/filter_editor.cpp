@@ -4,6 +4,7 @@
 
 #include <loglib/core/enum_dictionary.hpp>
 #include <loglib/core/log_level.hpp>
+#include <loglib/query/query_format.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
 #include <QApplication>
@@ -20,7 +21,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -337,17 +337,16 @@ void FilterEditor::Load(int row, const QStringList &selectedValues, bool exactVa
 void FilterEditor::Load(int row, std::optional<double> minValue, std::optional<double> maxValue)
 {
     mRowComboBox->setCurrentIndex(row);
-    // C locale keeps the decimal separator as '.' so saved bounds
-    // round-trip byte-exactly (the validator uses the same locale).
-    const QLocale cLocale = QLocale::c();
+    // FormatNumber always writes the decimal separator as '.', so saved bounds
+    // round-trip byte-exactly (the validator uses the C locale).
     // Coerce non-finite bounds (`±inf`/`NaN` from a hand-edited
     // config) to "unbounded" (empty edit) so the dialog opens
     // submittable -- `OnOkClicked` would otherwise reject them on
     // submit and trap the user.
-    const auto setEdit = [&cLocale](QLineEdit *edit, std::optional<double> v) {
+    const auto setEdit = [](QLineEdit *edit, std::optional<double> v) {
         if (v.has_value() && std::isfinite(*v))
         {
-            edit->setText(cLocale.toString(*v, 'g', std::numeric_limits<double>::max_digits10));
+            edit->setText(QString::fromStdString(loglib::FormatNumber(*v)));
         }
         else
         {

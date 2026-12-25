@@ -94,6 +94,7 @@
 #include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -125,6 +126,7 @@
 #include <QUuid>
 #include <QVariant>
 #include <QWheelEvent>
+#include <QWindow>
 #include <QtTest/QtTest>
 
 #include <zlib.h>
@@ -171,6 +173,24 @@ private slots:
     void TestWindowIcon()
     {
         QVERIFY(!mWindow->windowIcon().isNull());
+    }
+
+    /** A black icon cannot be seen on a dark title bar, so a dialog that is open has to follow the theme too. */
+    void TestOpenDialogFollowsTheIconOfTheTheme()
+    {
+        constexpr QSize ICON_SIZE{32, 32};
+        auto *editor = mWindow->findChild<PreferencesEditor *>();
+        QVERIFY(editor != nullptr);
+        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        editor->show();
+        QVERIFY(editor->windowHandle() != nullptr);
+        const QImage dark = editor->windowHandle()->icon().pixmap(ICON_SIZE).toImage();
+        QCOMPARE(dark, mWindow->windowHandle()->icon().pixmap(ICON_SIZE).toImage());
+        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        const QImage light = editor->windowHandle()->icon().pixmap(ICON_SIZE).toImage();
+        editor->hide();
+        QCOMPARE(light, mWindow->windowHandle()->icon().pixmap(ICON_SIZE).toImage());
+        QVERIFY(light != dark);
     }
 
     // Pins the `LogModel::IsSingleLineAsciiTrim` contract that
@@ -4337,6 +4357,43 @@ private slots:
         QVERIFY(duplicateButton->isEnabled());
         QVERIFY(!saveButton->isEnabled());
         QCOMPARE(nameEdit->text(), name);
+    }
+
+    static void TestRegexTemplateErrorStaysUntilTheNextTemplate()
+    {
+        RegexTemplateRegistry registry;
+        RegexTemplatesEditor editor(&registry);
+        const auto *status = editor.findChild<QLabel *>(QStringLiteral("regexTemplateStatusLabel"));
+        const auto *timer = editor.findChild<QTimer *>();
+        auto *list = editor.findChild<QListWidget *>();
+        QVERIFY(status != nullptr && timer != nullptr && list != nullptr);
+        const auto click = [&editor](const QString &text) {
+            for (auto *candidate : editor.findChildren<QPushButton *>())
+            {
+                if (candidate->text().remove(QLatin1Char('&')) == text)
+                {
+                    candidate->click();
+                    return;
+                }
+            }
+            QFAIL(qPrintable(text));
+        };
+        click(QStringLiteral("New template..."));
+        QVERIFY(timer->isActive());
+        editor.findChild<QPlainTextEdit *>()->setPlainText(QStringLiteral("("));
+        click(QStringLiteral("Save"));
+        QVERIFY2(status->text().contains(QStringLiteral("does not compile")), qPrintable(status->text()));
+        QVERIFY(!timer->isActive());
+
+        // The question about the unsaved draft blocks until it is answered, so the answer is queued first.
+        QTimer::singleShot(0, &editor, [] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            {
+                box->button(QMessageBox::Discard)->click();
+            }
+        });
+        list->setCurrentRow(1);
+        QCOMPARE(status->text(), QString());
     }
 
     // `IsStyleOnlyRoleChange` is the helper the find cache and

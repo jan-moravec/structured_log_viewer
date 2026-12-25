@@ -42,6 +42,8 @@ set(PROJECT_SOURCES
     include/icon_loader.hpp
     src/jump_to_tail_pill.cpp
     include/jump_to_tail_pill.hpp
+    src/log_cell_delegate.cpp
+    include/log_cell_delegate.hpp
     src/level_cell_delegate.cpp
     include/level_cell_delegate.hpp
     src/highlight_rule_set.cpp

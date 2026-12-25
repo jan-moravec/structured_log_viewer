@@ -2,6 +2,7 @@
 
 #include "anchor_manager.hpp"
 #include "jump_to_tail_pill.hpp"
+#include "log_cell_delegate.hpp"
 #include "shortcut_catalog.hpp"
 
 #include <log_model.hpp>
@@ -79,6 +80,7 @@ LogTableView::LogTableView(QWidget *parent)
     // Custom header so icon-only sections centre their glyph;
     // Qt takes ownership and deletes the previous default header.
     setHorizontalHeader(new LogHeaderView(Qt::Horizontal, this));
+    setItemDelegate(new LogCellDelegate(this));
 
     const QScrollBar *vbar = verticalScrollBar();
 

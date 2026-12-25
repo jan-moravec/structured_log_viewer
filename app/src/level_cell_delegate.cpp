@@ -89,7 +89,7 @@ QModelIndex MapToLogModelSource(const QModelIndex &index, const LogModel **outLo
 } // namespace
 
 LevelCellDelegate::LevelCellDelegate(ThemeControl *theme, QObject *parent)
-    : QStyledItemDelegate(parent), mTheme(theme)
+    : LogCellDelegate(parent), mTheme(theme)
 {
 }
 
@@ -124,7 +124,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     const QModelIndex sourceIndex = MapToLogModelSource(index, &logModel);
     if (logModel == nullptr || mTheme == nullptr || !sourceIndex.isValid() || !logModel->IsLevelIconModeActive())
     {
-        QStyledItemDelegate::paint(painter, option, index);
+        LogCellDelegate::paint(painter, option, index);
         return;
     }
 
@@ -135,7 +135,7 @@ void LevelCellDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     );
     if (!level.has_value())
     {
-        QStyledItemDelegate::paint(painter, option, index);
+        LogCellDelegate::paint(painter, option, index);
         return;
     }
 
@@ -218,7 +218,7 @@ QSize LevelCellDelegate::sizeHint(const QStyleOptionViewItem &option, const QMod
 {
     // Fall back to the base hint when icon mode is off so text
     // columns keep the historical row height + width.
-    const QSize baseHint = QStyledItemDelegate::sizeHint(option, index);
+    const QSize baseHint = LogCellDelegate::sizeHint(option, index);
 
     const LogModel *logModel = ResolveLogModel(index.model());
     if (logModel == nullptr || !logModel->IsLevelIconModeActive())
