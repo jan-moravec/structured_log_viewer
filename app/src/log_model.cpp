@@ -454,10 +454,10 @@ void LogModel::StartLiveWorker(
         detection.onDetected = [self, producer = std::weak_ptr(mProducer)](const loglib::FormatSpec &detected) {
             QMetaObject::invokeMethod(
                 self.data(),
-                [self, producer, detected] {
+                [self, producer, found = detected] {
                     if (const auto current = producer.lock(); self && current != nullptr && self->mProducer == current)
                     {
-                        emit self->streamFormatDetected(detected);
+                        emit self->streamFormatDetected(found);
                     }
                 },
                 Qt::QueuedConnection

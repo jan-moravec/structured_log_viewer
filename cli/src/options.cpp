@@ -1112,7 +1112,7 @@ std::expected<std::chrono::milliseconds, std::string> ParseDurationSuffix(std::s
     // The limit is compared with a steady clock, so it must fit the clock's own unit.
     constexpr auto LONGEST =
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::duration::max());
-    if (*number > static_cast<std::uint64_t>(LONGEST / unitLength))
+    if (std::cmp_greater(*number, LONGEST / unitLength))
     {
         return std::unexpected(std::format("'{}' is too long for a duration.", text));
     }

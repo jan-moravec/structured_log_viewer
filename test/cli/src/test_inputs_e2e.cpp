@@ -25,7 +25,11 @@ namespace
 [[nodiscard]] std::vector<std::string> Args(std::string command, const std::vector<std::string> &extra)
 {
     std::vector<std::string> args = {
-        std::move(command), "--tz", "UTC", "--template-dir", (FixturesDir() / "empty_templates").string()
+        std::move(command),
+        "--tz",
+        "UTC",
+        "--template-dir",
+        (FixturesDir() / "empty_templates").string(),
     };
     args.insert(args.end(), extra.begin(), extra.end());
     return args;

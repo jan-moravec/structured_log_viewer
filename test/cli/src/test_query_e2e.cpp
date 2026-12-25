@@ -30,7 +30,7 @@ namespace
         "csv",
         "--no-header",
         "--columns",
-        "msg"
+        "msg",
     };
     args.insert(args.end(), extra.begin(), extra.end());
     args.emplace_back("-");
