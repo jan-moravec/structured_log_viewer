@@ -91,9 +91,11 @@ LogSession::LogSession(
     });
     connect(mModel, &QAbstractItemModel::modelReset, this, [this]() { mHighlights->ClearMatches(); });
     // New columns can resolve previously unmatched highlight keys.
-    connect(mModel, &QAbstractItemModel::columnsInserted, this, [this](const QModelIndex &, int, int) {
-        mHighlights->RebindColumns(mModel->Layout().Columns(), &mModel->Table());
-    });
+    const auto rebindHighlights = [this] { mHighlights->RebindColumns(mModel->Layout().Columns(), &mModel->Table()); };
+    connect(mModel, &QAbstractItemModel::columnsInserted, this, rebindHighlights);
+    // The rules hold column positions and look at column types, so both changes make them stale.
+    connect(mModel, &QAbstractItemModel::columnsMoved, this, rebindHighlights);
+    connect(mModel, &LogModel::enumColumnsChanged, this, rebindHighlights);
 }
 
 LogSession::~LogSession()
@@ -824,6 +826,7 @@ void LogSession::ResetStreamingProgress()
     mStreamingLineCount = 0;
     mStreamingErrorCount = 0;
     mFirstStreamingBatchSeen = false;
+    mFollowsNewest = true;
     if (changed)
     {
         emit presentationChanged();

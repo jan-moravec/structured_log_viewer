@@ -368,6 +368,10 @@ loglib::StopToken LogModel::AppendStreaming(
 
     mLogTable.AddSource(std::move(source));
 
+    // Files are never trimmed, even if the preference was recorded or a live stream ran here before.
+    mRetentionCap = 0;
+    mSink->SetRetentionCap(0);
+
     // Cache the new source's locator (see `BeginStreamingShared`).
     PrewarmCanonicalLocatorCache();
 

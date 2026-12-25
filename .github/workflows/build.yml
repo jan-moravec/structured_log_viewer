@@ -363,6 +363,13 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 7 || 0 }}
 
+      - name: Check that the app compiles without tests
+        # The other builds define the test hooks, so only this one notices code that needs them. It reuses the build
+        # tree and comes last, because it replaces the library that the package was made from.
+        run: |
+          cmake --preset release -DBUILD_TESTING=OFF
+          cmake --build --preset release --target logapp
+
   build-windows:
     needs: pre-commit
     runs-on: windows-latest

@@ -24,6 +24,8 @@
 #include <QVBoxLayout>
 
 #include <optional>
+#include <string>
+#include <vector>
 
 class ThemeControl;
 
@@ -90,6 +92,8 @@ private:
 
     QStackedWidget *mStackedWidget;
     QComboBox *mRowComboBox;
+    /** @brief The keys of the listed columns, in the order of the list. */
+    std::vector<std::vector<std::string>> mColumnKeys;
     QLineEdit *mStringLineEdit;
     QComboBox *mMatchTypeComboBox;
 
@@ -178,4 +182,11 @@ private slots:
     /// Fills the value list again when the column on show changes between
     /// `Type::Level` and `Type::Enumeration`, and keeps the ticks.
     void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
+
+    /**
+     * @brief Lists the columns of the model again and keeps the selected one.
+     *
+     * The position in the list is the column index of the submitted filter, so the list has to follow the model.
+     */
+    void RefreshColumns();
 };

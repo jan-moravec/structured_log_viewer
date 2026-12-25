@@ -91,6 +91,7 @@ class QTabWidget;
 template <typename T> class QFutureWatcher;
 QT_END_NAMESPACE
 
+class FilterEditor;
 class SessionHistoryManager;
 class ThemeControl;
 class RegexTemplateRegistry;
@@ -167,6 +168,15 @@ public:
          * no state mutated.
          */
         RejectedMultiConfig,
+        /**
+         * @brief One config, no logs, while the session streams. The parser was set up for the current columns, so the
+         * config was not applied.
+         */
+        RejectedConfigWhileStreaming,
+        /**
+         * @brief The user kept the current session when asked about its unsaved changes. Nothing was opened.
+         */
+        Cancelled,
     };
 
     /**
@@ -598,16 +608,6 @@ public:
     [[nodiscard]] logapp::persistence::WorkspaceWindow CaptureWorkspaceWindow() const;
 
     /**
-     * @brief Returns the workspace record that quit persistence should publish.
-     *
-     * After `closeEvent` this is the snapshot taken before restorable
-     * identity was detached. Before close, it is `CaptureWorkspaceWindow()`.
-     *
-     * @return A workspace record for this window.
-     */
-    [[nodiscard]] logapp::persistence::WorkspaceWindow WorkspaceSnapshotForQuit() const;
-
-    /**
      * @brief Returns the stable identity used for workspace persistence and routing.
      * @return The existing UUID, or a newly generated UUID on first access.
      */
@@ -692,6 +692,16 @@ private:
      */
     void InstallPerTabPersistentConnections(LogSession *session);
 
+    /** @brief Gives a new session the time zone and the preferences that every model of the window shares. */
+    void PrepareSession(LogSession *session);
+
+    /**
+     * @brief Records the row count of a live or loading session, and updates what shows it.
+     *
+     * Fits the columns after the first rows of a live stream, also in a background tab.
+     */
+    void OnLineCountChanged(LogSession *session, qsizetype count);
+
     /**
      * @brief Completes streaming work against the session that started it.
      * @param origin The originating session; `nullptr` is ignored.
@@ -752,6 +762,9 @@ public:
 
     void UpdateUi();
 
+    /** @brief Fits the visible columns of a tab to their content. */
+    static void FitColumns(LogSessionView *view);
+
     /**
      * @brief Single sync point for newest-first display: picks the right
      * `StreamingControl` flag for the active session mode and
@@ -760,6 +773,9 @@ public:
      */
     void ApplyDisplayOrder();
     void ApplyDisplayOrder(LogSession *session, LogSessionView *view);
+
+    /** @brief Applies the display order preferences to every tab. */
+    void ApplyDisplayOrderToAllTabs();
 
     /**
      * @brief Test-only direct accessor for the live filter proxy. Tests
@@ -1134,14 +1150,6 @@ public:
      * @return The result described above.
      */
     bool TryLoadAsConfigurationForTest(const QString &file);
-
-    /**
-     * @brief Test-only entry to `SetConfigurationUiEnabled` so the
-     * column-management gate can be exercised without a real
-     * streaming session.
-     * @param enabled The new enabled state.
-     */
-    void SetConfigurationUiEnabledForTest(bool enabled);
 
     /**
      * @brief Test-only entries to `SaveConfiguration` / `LoadConfiguration`
@@ -1571,6 +1579,17 @@ protected:
      */
     void changeEvent(QEvent *event) override;
 
+signals:
+    /**
+     * @brief Reports that the window has closed, with its tabs as they were before the sessions were detached.
+     *
+     * Not sent when the user cancels the close.
+     */
+    void windowClosed(const logapp::persistence::WorkspaceWindow &snapshot);
+
+    /** @brief Reports a window that was opened from this one, before it is shown. */
+    void windowOpened(MainWindow *window);
+
 private slots:
     /**
      * @brief Discard the current session and return to an empty view.
@@ -1907,19 +1926,6 @@ private slots:
     void StopStream();
 
     /**
-     * @brief Rotation event re-emitted on the GUI thread; flashes the
-     * `— rotated` status-bar suffix.
-     */
-    void OnRotationDetected();
-
-    /**
-     * @brief Producer status transition; latches `mSourceWaiting` and
-     * refreshes the status bar.
-     * @param status The `status` value.
-     */
-    void OnSourceStatusChanged(loglib::SourceStatus status);
-
-    /**
      * @brief Translate a header drag into a source-side `LogModel::
      * MoveColumn`, then restore visual == logical. The runtime
      * filter remap and visibility re-apply happen in
@@ -2220,7 +2226,7 @@ private:
      * - Zero configs -> `StartStreamingOpenQueue(files, logMode)`.
      *   A sole `.slvbundle` also arms embedded-configuration apply
      *   on that session before the queue starts.
-     * - One config, no logs -> `TryLoadAsConfiguration` (no reset).
+     * - One config, no logs -> `TryLoadAsConfiguration` (no reset), or refused while the session runs.
      * - One config + N logs -> `DoLoadConfiguration` (full reset)
      *   then `StartStreamingOpenQueue(logs, Append)`.
      * - Two or more configs -> warning dialog, no state mutated.
@@ -2260,8 +2266,9 @@ private:
      * @param files The file paths to process.
      * @param mode The operation mode.
      * @param applyEmbeddedBundlePath Bundle path to arm, or empty.
+     * @return False if the user kept the current session when asked about its unsaved changes. Nothing changed then.
      */
-    void StartStreamingOpenQueue(QStringList files, OpenMode mode, const QString &applyEmbeddedBundlePath = QString());
+    bool StartStreamingOpenQueue(QStringList files, OpenMode mode, const QString &applyEmbeddedBundlePath = QString());
 
     /**
      * @brief Starts the next queued file on the open worker.
@@ -2402,6 +2409,39 @@ private:
      */
     void AddLogFilter(const QString &id, const loglib::FilterCondition &filter, bool deferSync = false);
     void AddLogFilter(LogSession *session, const QString &id, const loglib::FilterCondition &filter, bool deferSync);
+
+    /**
+     * @brief Applies what a filter editor submits to the session it was opened for.
+     *
+     * The editor stays open while the user looks at another tab, so the active session can be a different one.
+     */
+    void ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id);
+
+    void ClearFilter(LogSession *session, const QString &filterID, bool deferSync);
+    void FilterSubmitted(
+        LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
+    );
+    void FilterTimeStampSubmitted(
+        LogSession *session,
+        const QString &filterID,
+        int row,
+        std::optional<qint64> beginTimeStamp,
+        std::optional<qint64> endTimeStamp
+    );
+    void FilterEnumSubmitted(LogSession *session, const QString &filterID, int row, const QStringList &selectedValues);
+    void FilterNumericRangeSubmitted(
+        LogSession *session,
+        const QString &filterID,
+        int row,
+        std::optional<double> minValue,
+        std::optional<double> maxValue
+    );
+    void FilterBooleanSubmitted(
+        LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
+    );
+
+    /** @brief Applies the highlight rules stored in the view of a session, and shows them in its open rules editor. */
+    void ApplyHighlightRulesOfView(LogSession *session);
 
     /**
      * @brief Display title for @p filter (e.g. `info, warn` for enum,
@@ -2662,8 +2702,17 @@ private:
     void ApplyDeferredSortFromConfig();
     void ApplyDeferredSortFromConfig(LogSession *session, LogSessionView *view);
 
-    void SetConfigurationUiEnabled(bool enabled);
+    /**
+     * @brief Locks the header of a session while it runs, and the configuration actions if it is the active one.
+     *
+     * The state follows from the session, so this can be called at any time.
+     */
+    void SyncConfigurationUi(const LogSession *session);
+
     void UpdateStreamingStatus();
+
+    /** @brief Tests whether a test asked for no dialogs. Always false in a build without tests. */
+    [[nodiscard]] bool AreDialogsSuppressed() const noexcept;
 
     /**
      * @brief Posts a status message for the session currently aliased as active.
@@ -2675,16 +2724,6 @@ private:
      */
     void PostStatusMessage(const QString &message, int timeoutMs);
     void PostStatusMessage(LogSession *origin, const QString &message, int timeoutMs);
-
-    /**
-     * @brief Starts the elapsed-time timer and 1 Hz refresh tick for live tail.
-     */
-    void StartLiveTailTicker();
-
-    /**
-     * @brief Stops the 1 Hz tick but keeps the elapsed value for the final status.
-     */
-    void StopLiveTailTicker();
 
     /**
      * @brief Opens (or raises) the modeless shortcuts dialog, building it lazily.
@@ -2952,7 +2991,7 @@ private:
     void JumpToNewestRow();
 
     /**
-     * @brief Re-apply the persisted retention cap to the model.
+     * @brief Re-apply the persisted retention cap to every tab, except to files that are still loading.
      */
     void ApplyStreamingRetention();
 
@@ -3073,12 +3112,6 @@ private:
      * but the read seeds the identity on demand.
      */
     mutable QString mWorkspaceWindowUuid;
-
-    /**
-     * @brief Workspace capture taken in `closeEvent` before restorable
-     * identity is detached, so quit persistence can still publish tabs.
-     */
-    std::optional<logapp::persistence::WorkspaceWindow> mQuitWorkspaceSnapshot;
 
     /**
      * @brief Guard for `OnActiveTabChanged` re-entrancy during tab

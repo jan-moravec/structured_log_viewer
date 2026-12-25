@@ -8,6 +8,7 @@
 #include "single_instance_guard.hpp"
 #include "theme_control.hpp"
 #include "uuid_utils.hpp"
+#include "window_registry.hpp"
 #include "workspace_persistence.hpp"
 
 #include <loglib/core/diagnostic_fields.hpp>
@@ -32,12 +33,13 @@
 #include <QString>
 #include <QStringList>
 
-#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <memory>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -96,9 +98,10 @@ public:
         return out;
     }
 
-    void setLiveWindow(MainWindow *window)
+    /** Opens later files in one of the windows of the registry. */
+    void setWindows(const WindowRegistry *windows)
     {
-        mLiveWindow = window;
+        mWindows = windows;
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override
@@ -117,13 +120,13 @@ public:
         }
         // Preserve display casing; the open queue performs deduplication.
         const QString displayPath = logapp::CanonicalDisplayPath(path);
-        if (mLiveWindow != nullptr)
+        if (MainWindow *window = mWindows != nullptr ? mWindows->WindowForFiles() : nullptr; window != nullptr)
         {
             // OS-open requests must not replace the active investigation.
-            mLiveWindow->raise();
-            mLiveWindow->activateWindow();
-            mLiveWindow->EnsureFreshActiveTab();
-            mLiveWindow->OpenFilesForCli({displayPath});
+            window->raise();
+            window->activateWindow();
+            window->EnsureFreshActiveTab();
+            window->OpenFilesForCli({displayPath});
         }
         else
         {
@@ -134,7 +137,7 @@ public:
 
 private:
     QStringList mPending;
-    QPointer<MainWindow> mLiveWindow;
+    QPointer<const WindowRegistry> mWindows;
 };
 
 [[nodiscard]] int RunApplication(int argc, char *argv[])
@@ -221,10 +224,17 @@ private:
     // Reconcile snapshots that were written without an index update.
     const SessionHistoryManager::CleanupReport cleanupReport = historyManager.CleanupOrphanFiles();
 
-    MainWindow w(
-        &themeControl, &historyManager, &regexTemplateRegistry, nullptr, MainWindow::ChromeRestore::Deferred, loggers
-    );
-    fileOpenFilter.setLiveWindow(&w);
+    // The windows use the objects above, so the registry must be destroyed before them.
+    WindowRegistry windows;
+    const auto createWindow = [&](MainWindow::ChromeRestore chromeRestore) {
+        auto *window =
+            new MainWindow(&themeControl, &historyManager, &regexTemplateRegistry, nullptr, chromeRestore, loggers);
+        windows.Add(window);
+        return window;
+    };
+    // Only valid until the event loop starts, because the user can close this window like any other.
+    MainWindow &w = *createWindow(MainWindow::ChromeRestore::Deferred);
+    fileOpenFilter.setWindows(&windows);
 
     // Capture OS-open events delivered during startup.
     const QStringList pendingFromOs = fileOpenFilter.takePending();
@@ -246,18 +256,6 @@ private:
     {
         w.OpenStdinStream();
     }
-
-    // Peers must close before their non-owning history manager expires.
-    QList<QPointer<MainWindow>> peers;
-
-    // Compact stale pointers whenever a peer is registered.
-    auto appendPeer = [&peers](MainWindow *peer) {
-        peers.erase(
-            std::remove_if(peers.begin(), peers.end(), [](const QPointer<MainWindow> &p) { return p.isNull(); }),
-            peers.end()
-        );
-        peers.append(QPointer<MainWindow>(peer));
-    };
 
     // Explicit launch inputs take precedence over workspace restoration.
     const bool restoreEnabled = SessionHistoryManager::RestoreLastSessionOnLaunch();
@@ -293,17 +291,7 @@ private:
                 }
                 else
                 {
-                    auto *peer = new MainWindow(
-                        &themeControl,
-                        &historyManager,
-                        &regexTemplateRegistry,
-                        nullptr,
-                        MainWindow::ChromeRestore::Deferred,
-                        loggers
-                    );
-                    peer->setAttribute(Qt::WA_DeleteOnClose);
-                    appendPeer(peer);
-                    target = peer;
+                    target = createWindow(MainWindow::ChromeRestore::Deferred);
                 }
                 try
                 {
@@ -377,18 +365,9 @@ private:
                         }
                         continue;
                     }
-                    auto *peer = new MainWindow(
-                        &themeControl,
-                        &historyManager,
-                        &regexTemplateRegistry,
-                        nullptr,
-                        MainWindow::ChromeRestore::FromSettings,
-                        loggers
-                    );
-                    peer->setAttribute(Qt::WA_DeleteOnClose);
+                    MainWindow *peer = createWindow(MainWindow::ChromeRestore::FromSettings);
                     peer->RestoreLastSessionFromPath(peerPath);
                     peer->show();
-                    appendPeer(peer);
                 }
             }
             else
@@ -420,7 +399,7 @@ private:
     }
 
     // OS-driven quit must flush all tabs before shared services are destroyed.
-    QObject::connect(&a, &QCoreApplication::aboutToQuit, &a, [&peers] {
+    QObject::connect(&a, &QCoreApplication::aboutToQuit, &a, [&windows] {
         // Guard duplicate quit delivery.
         static QAtomicInt fired{0};
         if (fired.fetchAndOrAcquire(1) != 0)
@@ -430,40 +409,31 @@ private:
         QStringList restorable;
         logapp::persistence::Workspace workspace;
         workspace.schemaVersion = logapp::persistence::WorkspacePersistence::SCHEMA_VERSION;
-        // Flushing and closing windows mutates the top-level widget list.
-        const QList<QWidget *> topLevels = QApplication::topLevelWidgets();
-
         // Save every tab, but publish one UUID per window in the compatibility index.
-        for (QWidget *widget : topLevels)
+        const std::vector<MainWindow *> openWindows = windows.OpenWindows();
+        for (MainWindow *window : openWindows)
         {
-            auto *mw = qobject_cast<MainWindow *>(widget);
-            if (mw == nullptr)
-            {
-                continue;
-            }
-            mw->AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
-            const QString windowUuid = mw->RestorableActiveSessionUuid();
+            window->AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+            const QString windowUuid = window->RestorableActiveSessionUuid();
             if (!windowUuid.isEmpty())
             {
                 restorable.append(windowUuid);
             }
-            logapp::persistence::WorkspaceWindow snapshot = mw->WorkspaceSnapshotForQuit();
-            // Persist Qt's stable top-level order when explicit MRU data is unavailable.
+        }
+        workspace.windows = windows.WindowsToRestore();
+        for (const logapp::persistence::WorkspaceWindow &snapshot : workspace.windows)
+        {
+            // The order of the windows stands in for the order in which they were used, which is not tracked.
             if (!snapshot.windowUuid.isEmpty())
             {
                 workspace.mruOrder.append(snapshot.windowUuid);
             }
-            workspace.windows.push_back(std::move(snapshot));
         }
 
-        // Close peers before the final batch publish can be altered by close handlers.
-        for (const QPointer<MainWindow> &peer : peers)
+        // Close before the final batch publish, which the close handlers would otherwise alter.
+        for (MainWindow *window : openWindows)
         {
-            if (peer.isNull())
-            {
-                continue;
-            }
-            peer->close();
+            window->close();
         }
 
         // Publish only after every close handler has finished.
@@ -480,27 +450,10 @@ private:
         &instanceGuard,
         &SingleInstanceGuard::openWindowRequested,
         &a,
-        [&themeControl, &historyManager, &regexTemplateRegistry, &appendPeer, &loggers](
+        [&windows, &createWindow](
             const QStringList &files, int truncatedCount, SingleInstanceGuard::LaunchFlagsBitmask forwardedFlags
         ) {
-            // Fall back from Qt's active window to any existing main window.
-            MainWindow *routeTarget = nullptr;
-            if (!files.isEmpty())
-            {
-                QWidget *active = QApplication::activeWindow();
-                routeTarget = qobject_cast<MainWindow *>(active);
-                if (routeTarget == nullptr)
-                {
-                    for (QWidget *widget : QApplication::topLevelWidgets())
-                    {
-                        if (auto *mw = qobject_cast<MainWindow *>(widget); mw != nullptr)
-                        {
-                            routeTarget = mw;
-                            break;
-                        }
-                    }
-                }
-            }
+            MainWindow *routeTarget = files.isEmpty() ? nullptr : windows.WindowForFiles();
             if (routeTarget != nullptr)
             {
                 // Preserve a busy active tab before opening forwarded files.
@@ -528,15 +481,7 @@ private:
                 return;
             }
             // Empty requests and missing route targets need a fresh window.
-            auto *child = new MainWindow(
-                &themeControl,
-                &historyManager,
-                &regexTemplateRegistry,
-                nullptr,
-                MainWindow::ChromeRestore::FromSettings,
-                loggers
-            );
-            child->setAttribute(Qt::WA_DeleteOnClose);
+            MainWindow *child = createWindow(MainWindow::ChromeRestore::FromSettings);
             child->show();
             child->raise();
             child->activateWindow();
@@ -559,7 +504,6 @@ private:
                     TRUNCATION_MESSAGE_TIMEOUT_MS
                 );
             }
-            appendPeer(child);
         }
     );
 
