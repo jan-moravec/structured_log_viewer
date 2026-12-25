@@ -88,6 +88,18 @@ TEST_CASE("FileLineSource maps no bytes for an empty file", "[file_line_source]"
     CHECK(source.LineCount() == 0);
 }
 
+TEST_CASE("A large file can be deleted as soon as its FileLineSource is gone", "[file_line_source]")
+{
+    // Windows refuses to delete a mapped file. The source loads it on a thread there, which has to stop first.
+    const test_common::TempDir testLogFileDir("testlogfile");
+    const std::filesystem::path path = testLogFileDir.Write("large.json", std::string(size_t{20} * 1024 * 1024, 'x'));
+    {
+        const FileLineSource source(path);
+        CHECK(source.StableBytes().size() == size_t{20} * 1024 * 1024);
+    }
+    CHECK(std::filesystem::remove(path));
+}
+
 TEST_CASE("FileLineSource returns the joined bytes of a multi-line record", "[file_line_source]")
 {
     const std::string testLogFileText = "level=info msg=first\n"
