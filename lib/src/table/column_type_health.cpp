@@ -111,13 +111,14 @@ std::vector<ColumnTypeHealth> ComputeColumnTypeHealth(
                     const CompactLogValue *slot = nullptr;
                     for (const KeyId id : toCount[index].keys)
                     {
-                        slot = line.FindCompact(id);
-                        if (slot != nullptr)
+                        const CompactLogValue *cell = line.FindCompact(id);
+                        if (cell != nullptr && cell->tag != CompactTag::Monostate)
                         {
+                            slot = cell;
                             break;
                         }
                     }
-                    if (slot == nullptr || slot->tag == CompactTag::Monostate)
+                    if (slot == nullptr)
                     {
                         continue;
                     }

@@ -48,7 +48,7 @@ namespace loglib::internal
 inline constexpr size_t ENUM_PROMOTION_MIN_ROWS = 2;
 
 /**
- * @brief Share of the rows that may be wrong before a column loses its type: values that are too long or of the wrong
+ * @brief Share of the values that may be wrong before a column loses its type: values that are too long or of the wrong
  * type in an enumeration column, and values that name no level in a Level column.
  */
 inline constexpr double ENUM_HEALTH_TOLERANCE_RATIO = 0.01;
@@ -134,10 +134,10 @@ struct EnumColumnHealth
 /**
  * @brief True if a column with a level key holds levels, judged by all its rows so far.
  *
- * ranks holds the level of each dictionary value. At least one value must name a level. The column then passes if few
- * rows are without a level, which is one row or ENUM_HEALTH_TOLERANCE_RATIO of the rows, whichever is more. It also
- * passes if few distinct values are, by LEVEL_DICT_TOLERANCE_RATIO, because a logger can use a word of its own as often
- * as the common levels.
+ * ranks holds the level of each dictionary value. Only rows with a value count, and at least one value must name a
+ * level. The column then passes if few of these rows hold something else, which is one row or
+ * ENUM_HEALTH_TOLERANCE_RATIO of them, whichever is more. It also passes if few distinct values are something else, by
+ * LEVEL_DICT_TOLERANCE_RATIO, because a logger can use a word of its own as often as the common levels.
  *
  * Only totals count, so the order of the rows and their split into batches do not matter.
  */

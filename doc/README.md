@@ -317,7 +317,7 @@ The first time you open a file (in either mode), Structured Log Viewer builds th
 
 - An enumeration column whose key matches a known log-level field name becomes a **log-level column** when its values are log levels (`Trace`, `Debug`, `Info`, `Warn`, `Error`, `Fatal`, or a recognised alias). At least one value must be a level, and one of these must hold:
 
-  - At most 1 % of the rows hold another word. A single row with another word is always accepted, also in a short log.
+  - At most 1 % of the rows with a value hold another word. A single row with another word is always accepted, also in a short log.
   - At most one distinct value in five is something else. For example, `info`, `warn`, `error`, and `debug` next to `http` is still a log-level column, however many rows say `http`.
 
   Otherwise the column stays an enumeration column. The check counts all rows loaded so far, so the result does not depend on how the file was read. In a live stream the column can change between the two types as rows arrive, most likely among the first rows. A type you set yourself in the column editor stays.
