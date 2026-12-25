@@ -4606,6 +4606,76 @@ private slots:
         QCOMPARE(editSpy, QList<QVariantList>{{1}});
     }
 
+    // The dialog only asks for the edit, so the window has to open the editor for the selected column.
+    void TestColumnsManagerEditOpensTheColumnEditor()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        const LogModel *model = mWindow->Model();
+        const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
+        QVERIFY(msgCol >= 0);
+
+        mWindow->ShowColumnsManager();
+        ColumnsManagerDialog *dialog = mWindow->ColumnsManagerDialogForTest();
+        QVERIFY(dialog != nullptr);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        auto *table = dialog->findChild<QTableWidget *>();
+        QVERIFY(table != nullptr);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        table->selectRow(msgCol);
+
+        // The editor blocks EditSelected until it closes, so a timer renames the column and clicks OK.
+        bool edited = false;
+        QTimer::singleShot(0, dialog, [&edited] {
+            auto *editor = qobject_cast<ColumnEditor *>(QApplication::activeModalWidget());
+            if (editor == nullptr)
+            {
+                return;
+            }
+            auto *header = editor->findChild<QLineEdit *>();
+            const auto *buttons = editor->findChild<QDialogButtonBox *>();
+            if (header == nullptr || buttons == nullptr)
+            {
+                editor->reject();
+                return;
+            }
+            edited = header->text() == QStringLiteral("msg");
+            header->setText(QStringLiteral("Message"));
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        dialog->EditSelected();
+
+        QVERIFY2(edited, "the editor must open for the selected column");
+        QCOMPARE(model->headerData(msgCol, Qt::Horizontal).toString(), QStringLiteral("Message"));
+    }
+
+    void TestColumnEditorOffersEveryTypeByName()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        const ColumnEditor editor(mWindow->Model(), 0);
+        const auto *combo = editor.findChild<QComboBox *>();
+        QVERIFY(combo != nullptr);
+
+        QStringList names;
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        for (int i = 0; i < combo->count(); ++i)
+        {
+            names.append(combo->itemText(i));
+        }
+        const QStringList expected{
+            QStringLiteral("Auto-detect"),
+            QStringLiteral("Any value (no type check)"),
+            QStringLiteral("String"),
+            QStringLiteral("Boolean"),
+            QStringLiteral("Integer"),
+            QStringLiteral("Floating-point"),
+            QStringLiteral("Number"),
+            QStringLiteral("Time"),
+            QStringLiteral("Enumeration"),
+            QStringLiteral("Level"),
+        };
+        QCOMPARE(names, expected);
+    }
+
     // Edge case: Move up on the top row, Move down on the bottom
     // row. Either would push the index out of [0, columnCount());
     // the dialog must clamp instead of asserting or wrapping.
