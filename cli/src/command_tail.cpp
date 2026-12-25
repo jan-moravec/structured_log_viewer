@@ -18,7 +18,6 @@
 #include <loglib/core/stop_token.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
-#include <loglib/input/stdin_peek.hpp>
 #include <loglib/input/table_loader.hpp>
 #include <loglib/input/tailing_bytes_producer.hpp>
 #include <loglib/input/tcp_server_producer.hpp>

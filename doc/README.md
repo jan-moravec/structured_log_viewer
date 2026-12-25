@@ -238,9 +238,9 @@ kubectl logs deploy/api -f | StructuredLogViewer -
 StructuredLogViewer --stdin < file.jsonl
 ```
 
-**Format auto-detection.** The viewer waits up to 500 ms for the first 16 KiB and applies the same probe used for files and network streams. JSON Lines, logfmt, CSV, and registered regex templates are detected automatically; empty or unmatched input defaults to JSON Lines. The peeked bytes are replayed to the parser.
+**Format auto-detection.** The window opens at once and waits for the first data, however long the producer takes. From that first byte it reads for up to 500 ms or 16 KiB and applies the same probe used for files and network streams. JSON Lines, logfmt, CSV, and registered regex templates are detected automatically; empty or unmatched input defaults to JSON Lines. The peeked bytes are replayed to the parser.
 
-**Interactive input.** A terminal is rejected because waiting for typed input would block startup. Use a pipe or file redirection.
+**Interactive input.** A terminal is rejected because someone would have to type the log. Use a pipe or file redirection.
 
 **Single-instance interaction.** A stdin launch behaves like `--new-instance` because an existing process cannot inherit the new pipe. Restore-on-launch is skipped.
 

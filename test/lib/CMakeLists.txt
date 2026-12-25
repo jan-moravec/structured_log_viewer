@@ -58,7 +58,6 @@ set(LOGLIB_UNIT_INPUT_TESTS
     "unit/input/test_rotation_siblings.cpp"
     "unit/input/test_source_plan.cpp"
     "unit/input/test_stdin_bytes_producer.cpp"
-    "unit/input/test_stdin_peek.cpp"
     "unit/input/test_stream_stop_teardown.cpp"
     "unit/input/test_table_loader.cpp"
     "unit/input/test_tailing_bytes_producer.cpp"

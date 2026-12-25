@@ -477,6 +477,22 @@ private:
 
 } // namespace internal
 
+bool IsStdinInteractive() noexcept
+{
+#ifdef _WIN32
+    auto *const stdinHandle = ::GetStdHandle(STD_INPUT_HANDLE);
+    if (stdinHandle == INVALID_HANDLE_VALUE || stdinHandle == nullptr)
+    {
+        return false;
+    }
+    // FILE_TYPE_CHAR covers an interactive console and also the rare case of a printer or another raw character device
+    // redirected onto FD 0. Neither ends by itself, so both count as interactive.
+    return ::GetFileType(stdinHandle) == FILE_TYPE_CHAR;
+#else
+    return ::isatty(STDIN_FILENO) != 0;
+#endif
+}
+
 StdinBytesProducer::StdinBytesProducer(Options options)
     : mImpl(std::make_unique<internal::StdinBytesProducerImpl>(DuplicateStdin(), std::move(options)))
 {

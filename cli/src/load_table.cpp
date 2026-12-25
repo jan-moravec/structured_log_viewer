@@ -12,7 +12,6 @@
 #include <loglib/input/file_loading.hpp>
 #include <loglib/input/source_plan.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
-#include <loglib/input/stdin_peek.hpp>
 #include <loglib/input/table_loader.hpp>
 #include <loglib/parse/format_detection.hpp>
 #include <loglib/parse/parse.hpp>

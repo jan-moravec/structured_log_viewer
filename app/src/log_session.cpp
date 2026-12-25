@@ -96,6 +96,13 @@ LogSession::LogSession(
     // The rules hold column positions and look at column types, so both changes make them stale.
     connect(mModel, &QAbstractItemModel::columnsMoved, this, rebindHighlights);
     connect(mModel, &LogModel::enumColumnsChanged, this, rebindHighlights);
+    // The source of a stream with auto-detection is saved with the format that was found.
+    connect(mModel, &LogModel::streamFormatDetected, this, [this](const loglib::FormatSpec &detected) {
+        if (mCurrentSource.has_value())
+        {
+            mCurrentSource->format = detected;
+        }
+    });
 }
 
 LogSession::~LogSession()
