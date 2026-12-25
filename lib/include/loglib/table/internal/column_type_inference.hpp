@@ -48,7 +48,7 @@ namespace loglib::internal
 inline constexpr size_t ENUM_PROMOTION_MIN_ROWS = 2;
 
 /**
- * @brief Share of the rows that may be wrong before a column loses its type: values that are too long or of the wrong
+ * @brief Share of the values that may be wrong before a column loses its type: values that are too long or of the wrong
  * type in an enumeration column, and values that name no level in a Level column.
  */
 inline constexpr double ENUM_HEALTH_TOLERANCE_RATIO = 0.01;
@@ -68,7 +68,8 @@ inline constexpr size_t LEVEL_DICT_TOLERANCE_RATIO = 4;
  * It remembers up to cap distinct values, and is killed when a new value would exceed the cap. Values that are too
  * long are only counted. The numeric and boolean counters let a column with no strings end up as a number or boolean
  * type. A sparse column is not given up on before it has been seen at least once, which is why presenceCount and
- * rowsObserved are kept apart. ColumnTypeInference keeps one for each column it has not decided yet.
+ * rowsObserved are kept apart. A null counts as a missing value and not as a present one. ColumnTypeInference keeps one
+ * for each column it has not decided yet.
  */
 struct ColumnEvidence
 {
@@ -106,7 +107,8 @@ struct ColumnEvidence
 
 /**
  * @brief Running count of how well an enumeration column keeps fitting. Values that are too long and values of the
- * wrong type share one budget.
+ * wrong type share one budget. Rows without a value, or with a null, are not counted at all, so a column may be
+ * optional.
  */
 struct EnumColumnHealth
 {
@@ -132,10 +134,10 @@ struct EnumColumnHealth
 /**
  * @brief True if a column with a level key holds levels, judged by all its rows so far.
  *
- * ranks holds the level of each dictionary value. At least one value must name a level. The column then passes if few
- * rows are without a level, which is one row or ENUM_HEALTH_TOLERANCE_RATIO of the rows, whichever is more. It also
- * passes if few distinct values are, by LEVEL_DICT_TOLERANCE_RATIO, because a logger can use a word of its own as often
- * as the common levels.
+ * ranks holds the level of each dictionary value. Only rows with a value count, and at least one value must name a
+ * level. The column then passes if few of these rows hold something else, which is one row or
+ * ENUM_HEALTH_TOLERANCE_RATIO of them, whichever is more. It also passes if few distinct values are something else, by
+ * LEVEL_DICT_TOLERANCE_RATIO, because a logger can use a word of its own as often as the common levels.
  *
  * Only totals count, so the order of the rows and their split into batches do not matter.
  */

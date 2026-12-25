@@ -4,6 +4,7 @@
 #include <test_common/log_generator.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstddef>
 #include <filesystem>
@@ -57,6 +58,39 @@ TEST_CASE("slp schema text lists columns for a clean file", "[cli][e2e][schema]"
     REQUIRE(result.out.contains("header"));
     REQUIRE(result.out.contains("ts"));
     REQUIRE(result.out.contains("level"));
+}
+
+TEST_CASE("slp treats a null level as a missing one", "[cli][e2e][schema]")
+{
+    // An empty logfmt value is a null too.
+    const std::string extension = GENERATE("jsonl", "log");
+    CAPTURE(extension);
+    const auto path = ScratchRoot() / ("optional_level." + extension);
+    {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        REQUIRE(static_cast<bool>(output));
+        for (int row = 0; row < 60; ++row)
+        {
+            const bool hasLevel = row % 10 != 0;
+            const std::string level = row % 2 == 0 ? "info" : "error";
+            if (extension == "log")
+            {
+                output << std::format("seq={} level={}\n", row, hasLevel ? level : "");
+            }
+            else
+            {
+                output << std::format(R"({{"seq":{},"level":{}}})", row, hasLevel ? '"' + level + '"' : "null") << '\n';
+            }
+        }
+        REQUIRE(static_cast<bool>(output));
+    }
+
+    const auto result = RunSlp(
+        {"query", "--tz", "UTC", "--template-dir", EmptyTemplates(), "--min-level", "error", "--count", path.string()}
+    );
+    INFO("stderr:\n" << result.err);
+    CHECK(result.exitCode == 0);
+    CHECK(result.out.starts_with("30"));
 }
 
 TEST_CASE("golden: schema json for two_lines", "[cli][e2e][schema][golden]")

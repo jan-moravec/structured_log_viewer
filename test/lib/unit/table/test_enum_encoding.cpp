@@ -14,6 +14,8 @@
 #include <loglib/core/log_data.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/core/log_line.hpp>
+#include <loglib/core/log_value.hpp>
+#include <loglib/core/row_batch.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/input/table_loader.hpp>
 #include <loglib/parse/parse_sink.hpp>
@@ -28,15 +30,42 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 using namespace loglib;
 using namespace loglib_test;
+
+namespace
+{
+
+/** Appends rows of the one column "code" to the table, batchRows at a time. */
+void AppendCodeRows(TableWithSource &fixture, const std::vector<LogValue> &values, size_t batchRows)
+{
+    LogTable &table = fixture.table;
+    for (size_t first = 0; first < values.size(); first += batchRows)
+    {
+        std::vector<std::vector<std::pair<std::string, LogValue>>> rows;
+        rows.reserve(batchRows);
+        for (size_t row = first; row < std::min(first + batchRows, values.size()); ++row)
+        {
+            rows.push_back({{"code", values[row]}});
+        }
+        const size_t knownKeys = table.Keys().Size();
+        const size_t firstLine = table.RowCount() + 1;
+        AppendFixtureBatch(table, BuildRowBatch(table.Keys(), *fixture.source, rows, knownKeys, firstLine));
+    }
+}
+
+} // namespace
 
 TEST_CASE("A streamed batch that promotes a column encodes the rows already there", "[enum_encoding]")
 {
@@ -722,6 +751,104 @@ TEST_CASE("A sparse streamed column that starts late is still promoted", "[enum_
     const EnumDictionary *dict = table.EnumDictionaries().Find(featureKey);
     REQUIRE(dict != nullptr);
     CHECK(dict->Size() == 2);
+}
+
+TEST_CASE("An optional column with many nulls is detected as an enumeration", "[enum_encoding]")
+{
+    // A null means that the row has no value. It counts neither for nor against the type.
+    const size_t batchRows = GENERATE(size_t{10}, size_t{250}, size_t{2'000});
+    CAPTURE(batchRows);
+    const std::vector<std::string> words = {"timeout", "refused", "reset"};
+    std::vector<LogValue> values;
+    values.reserve(2'000);
+    for (size_t row = 0; row < 2'000; ++row)
+    {
+        const bool isPresent = row % 10 == 3;
+        values.push_back(isPresent ? LogValue{words[(row / 10) % words.size()]} : LogValue{std::monostate{}});
+    }
+
+    TableWithSource fixture;
+    const LogTable &table = fixture.table;
+    AppendCodeRows(fixture, values, batchRows);
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    FinalizeFixture(fixture.table);
+    REQUIRE(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+
+    const EnumDictionary *dict = table.EnumDictionaries().Find(table.Keys().Find("code"));
+    REQUIRE(dict != nullptr);
+    CHECK(dict->Size() == words.size());
+    REQUIRE(table.RowCount() == values.size());
+    CHECK(table.EnumValueIdAt(3, 0).has_value());
+    CHECK_FALSE(table.EnumValueIdAt(4, 0).has_value());
+    CHECK(std::holds_alternative<std::monostate>(table.ValueAt(4, 0)));
+}
+
+TEST_CASE("Nulls at the start leave a column undecided until a value arrives", "[enum_encoding]")
+{
+    TableWithSource fixture;
+    const LogTable &table = fixture.table;
+    AppendCodeRows(fixture, std::vector<LogValue>(100, LogValue{std::monostate{}}), 10);
+    REQUIRE(table.ColumnCount() == 1);
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+    CHECK(table.IsAwaitingDetection(0));
+
+    SECTION("Words make it an enumeration")
+    {
+        AppendCodeRows(fixture, {std::string("timeout"), std::string("refused"), std::string("timeout")}, 3);
+        CHECK(table.Layout().Columns()[0].type == ColumnType::Enumeration);
+    }
+
+    SECTION("Numbers make it an integer column")
+    {
+        AppendCodeRows(fixture, std::vector<LogValue>(20, LogValue{int64_t{500}}), 5);
+        CHECK(table.Layout().Columns()[0].type == ColumnType::Integer);
+    }
+
+    SECTION("The end of the load does not decide it")
+    {
+        FinalizeFixture(fixture.table);
+        CHECK(table.Layout().Columns()[0].type == ColumnType::Any);
+    }
+}
+
+TEST_CASE("Nulls do not hide values that do not fit an enumeration", "[enum_encoding]")
+{
+    // One row in two is null. Of the 500 values, 10 do not fit, which is 2 % of the values but only 1 % of the rows.
+    const LogValue misfit = GENERATE(LogValue{std::string(200, 'x')}, LogValue{int64_t{42}}, LogValue{true});
+    std::vector<LogValue> values;
+    values.reserve(1'000);
+    for (size_t row = 0; row < 1'000; ++row)
+    {
+        const LogValue value = row % 100 == 51 ? misfit : LogValue{std::string(row % 4 == 1 ? "timeout" : "refused")};
+        values.push_back(row % 2 == 1 ? value : LogValue{std::monostate{}});
+    }
+
+    TableWithSource fixture;
+    AppendCodeRows(fixture, values, values.size());
+    REQUIRE(fixture.table.ColumnCount() == 1);
+    CHECK(fixture.table.Layout().Columns()[0].type == ColumnType::String);
+}
+
+TEST_CASE("Detection reads the next key of a column when the first one holds a null", "[enum_encoding]")
+{
+    TableWithSource fixture({
+        {
+            .header = "level",
+            .keys = {"level", "severity"},
+            .printFormat = "{}",
+            .type = ColumnType::Any,
+            .parseFormats = {},
+        },
+    });
+    LogTable &table = fixture.table;
+    const std::vector<std::vector<std::pair<std::string, LogValue>>> rows(
+        20, {{"level", LogValue{std::monostate{}}}, {"severity", std::string("warn")}}
+    );
+    AppendFixtureBatch(table, BuildRowBatch(table.Keys(), *fixture.source, rows, 0, 1));
+
+    CHECK(table.Layout().Columns()[0].type == ColumnType::Level);
+    CHECK(table.EnumValueIdAt(0, 0).has_value());
 }
 
 TEST_CASE("A column saved without auto-detection is left as it is", "[enum_encoding]")
