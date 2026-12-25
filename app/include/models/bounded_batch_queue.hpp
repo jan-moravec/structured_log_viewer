@@ -71,7 +71,7 @@ public:
     {
         std::vector<loglib::RowBatch> out;
         {
-            std::scoped_lock<std::mutex> lock(mMtx);
+            const std::scoped_lock<std::mutex> lock(mMtx);
             out.reserve(mItems.size());
             std::move(mItems.begin(), mItems.end(), std::back_inserter(out));
             mItems.clear();
@@ -84,7 +84,7 @@ public:
     void NotifyStop()
     {
         {
-            std::scoped_lock<std::mutex> lock(mMtx);
+            const std::scoped_lock<std::mutex> lock(mMtx);
             mStopped = true;
         }
         mNotFull.notify_all();
@@ -98,7 +98,7 @@ public:
      */
     void Reset()
     {
-        std::scoped_lock<std::mutex> lock(mMtx);
+        const std::scoped_lock<std::mutex> lock(mMtx);
         mItems.clear();
         mStopped = false;
         mDroppedDuringShutdown.store(0, std::memory_order_release);
@@ -106,7 +106,7 @@ public:
 
     [[nodiscard]] std::size_t SizeApprox() const
     {
-        std::scoped_lock<std::mutex> lock(mMtx);
+        const std::scoped_lock<std::mutex> lock(mMtx);
         return mItems.size();
     }
 

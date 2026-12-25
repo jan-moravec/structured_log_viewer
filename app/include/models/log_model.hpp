@@ -42,6 +42,8 @@ class HighlightRuleSet;
 class QtStreamingLogSink;
 class ThemeControl;
 
+/** @brief The data roles of the model in addition to those of Qt. */
+// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class): Qt takes a role as an int.
 enum LogModelItemDataRole
 {
     UserRole = Qt::UserRole,
@@ -206,7 +208,7 @@ public:
         std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
         loglib::ParserOptions options,
-        std::optional<loglib::FormatSpec> format = loglib::FormatSpec{},
+        std::optional<loglib::FormatSpec> format = loglib::FormatSpec(),
         std::string readAhead = {},
         loglib::StreamDetection detection = {}
     );
@@ -220,7 +222,7 @@ public:
         std::shared_ptr<loglib::BytesProducer> producer,
         std::unique_ptr<loglib::StreamLineSource> source,
         loglib::ParserOptions options,
-        std::optional<loglib::FormatSpec> format = loglib::FormatSpec{},
+        std::optional<loglib::FormatSpec> format = loglib::FormatSpec(),
         std::string readAhead = {},
         loglib::StreamDetection detection = {}
     );

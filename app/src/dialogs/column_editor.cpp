@@ -41,15 +41,16 @@ const std::vector<TypeChoice> &TypeChoices()
             {.label = QStringLiteral("Auto-detect"), .type = Type::Any, .autoDetect = true},
             {.label = QStringLiteral("Any value (no type check)"), .type = Type::Any, .autoDetect = false},
         };
-        for (const Type type :
-             {Type::String,
-              Type::Boolean,
-              Type::Integer,
-              Type::Floating,
-              Type::Number,
-              Type::Time,
-              Type::Enumeration,
-              Type::Level})
+        for (const Type type : {
+                 Type::String,
+                 Type::Boolean,
+                 Type::Integer,
+                 Type::Floating,
+                 Type::Number,
+                 Type::Time,
+                 Type::Enumeration,
+                 Type::Level,
+             })
         {
             choices.push_back({.label = logapp::ColumnTypeName(type), .type = type, .autoDetect = false});
         }
