@@ -26,7 +26,8 @@ class AnchorsDock : public QDockWidget
     Q_OBJECT
 
 public:
-    AnchorsDock(AnchorManager *anchors, LogModel *model, ThemeControl *theme, QWidget *parent = nullptr);
+    /** @brief Creates a dock without a session. Bind gives it one. */
+    explicit AnchorsDock(ThemeControl *theme, QWidget *parent = nullptr);
 
     /** @brief Refreshes the anchor list when the dock is visible. */
     void Refresh();
@@ -52,10 +53,10 @@ public:
     void Unbind();
 
     /**
-     * @brief Returns the currently bound session for tests.
+     * @brief Returns the currently bound session.
      * @return The borrowed session, or `nullptr` when unbound.
      */
-    [[nodiscard]] LogSession *boundSessionForTest() const noexcept;
+    [[nodiscard]] LogSession *BoundSession() const noexcept;
 
     /**
      * @brief Returns the current anchor manager for tests.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "anchor_manager.hpp"
+#include "row_batch_receiver.hpp"
 
 #include <loglib/config/format_spec.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -78,7 +79,7 @@ enum class EnumColumnsChangeReason : int
     Demoted = 2,
 };
 
-class LogModel : public QAbstractTableModel
+class LogModel : public QAbstractTableModel, public RowBatchReceiver
 {
     Q_OBJECT
 
@@ -231,10 +232,12 @@ public:
     /// `RetentionCap()` is set, FIFO-evict the visible prefix before
     /// insertion; over-cap batches are head-trimmed so per-batch
     /// eviction stays O(cap).
-    void AppendBatch(loglib::RowBatch batch);
+    void AppendBatch(loglib::RowBatch batch) override;
 
     /// Finalise the streaming parse and emit `streamingFinished`.
-    void EndStreaming(bool cancelled);
+    void EndStreaming(bool cancelled) override;
+
+    [[nodiscard]] loglib::KeyIndex &StreamKeys() override;
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;

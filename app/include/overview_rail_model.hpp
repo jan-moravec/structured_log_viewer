@@ -141,9 +141,8 @@ public:
     /// (anchor tick legend, tests).
     [[nodiscard]] loglib::LogLevel DominantLevel(std::size_t bucket) const noexcept;
 
-    /// Cached first-`Type::Level` column index, `-1` when none.
-    /// Test-only.
-    [[nodiscard]] int LevelColumnIndexForTest() const noexcept
+    /** @brief Index of the first Level column, or -1 if there is none. */
+    [[nodiscard]] int LevelColumnIndex() const noexcept
     {
         return mLevelColumnIndex;
     }

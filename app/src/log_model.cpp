@@ -1,6 +1,7 @@
 #include "log_model.hpp"
 
 #include "anchor_manager.hpp"
+#include "column_type_name.hpp"
 #include "highlight_rule_set.hpp"
 #include "icon_loader.hpp"
 #include "qstring_path.hpp"
@@ -70,7 +71,7 @@ LogModel::LogModel(
     // Required for queued worker→GUI delivery.
     qRegisterMetaType<loglib::SourceStatus>("loglib::SourceStatus");
 
-    mSink = new QtStreamingLogSink(this, this, pendingCapacity);
+    mSink = new QtStreamingLogSink(*this, this, pendingCapacity);
     mStreamingWatcher = new QFutureWatcher<void>(this);
 
     if (mAnchors != nullptr)
@@ -783,44 +784,12 @@ namespace
 {
 QString FormatTypeName(loglib::ColumnType type, bool autoDetect, bool awaitingDetection)
 {
-    using Type = loglib::ColumnType;
-    QString base;
-    switch (type)
-    {
-    case Type::Any:
-        base = QStringLiteral("Any");
-        break;
-    case Type::String:
-        base = QStringLiteral("String");
-        break;
-    case Type::Boolean:
-        base = QStringLiteral("Boolean");
-        break;
-    case Type::Integer:
-        base = QStringLiteral("Integer");
-        break;
-    case Type::Floating:
-        base = QStringLiteral("Floating-point");
-        break;
-    case Type::Number:
-        base = QStringLiteral("Number");
-        break;
-    case Type::Time:
-        base = QStringLiteral("Time");
-        break;
-    case Type::Enumeration:
-        base = QStringLiteral("Enumeration");
-        break;
-    case Type::Level:
-        base = QStringLiteral("Level");
-        break;
-    }
-    if (autoDetect && type == Type::Any)
+    if (autoDetect && type == loglib::ColumnType::Any)
     {
         // Detection left the column as Any because its values are of more than one kind.
         return awaitingDetection ? QStringLiteral("Any (autodetect)") : QStringLiteral("Any (mixed values)");
     }
-    return base;
+    return logapp::ColumnTypeName(type);
 }
 
 QString BuildHeaderTooltip(
@@ -1852,6 +1821,11 @@ template std::optional<std::pair<qint64, qint64>> LogModel::GetMinMaxValues<qint
 const loglib::LogTable &LogModel::Table() const
 {
     return mLogTable;
+}
+
+loglib::KeyIndex &LogModel::StreamKeys()
+{
+    return mLogTable.Keys();
 }
 
 loglib::LogTable &LogModel::Table()

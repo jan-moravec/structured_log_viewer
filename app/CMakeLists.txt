@@ -19,6 +19,8 @@ set(PROJECT_SOURCES
     include/anchor_manager.hpp
     src/anchors_dock.cpp
     include/anchors_dock.hpp
+    include/row_batch_receiver.hpp
+    include/column_type_name.hpp
     src/qt_streaming_log_sink.cpp
     include/qt_streaming_log_sink.hpp
     include/bounded_batch_queue.hpp

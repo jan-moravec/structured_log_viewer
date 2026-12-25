@@ -193,11 +193,10 @@ private slots:
         QTRY_VERIFY(parseErrors->isVisible());
         QTRY_VERIFY(recordDetail->isVisible());
         QVERIFY2(
-            histogram->ModelForTest()->HasTimeColumn(),
-            "fixture must promote a time column so histogram rebuilds on switch"
+            histogram->Model()->HasTimeColumn(), "fixture must promote a time column so histogram rebuilds on switch"
         );
-        QTRY_VERIFY(!histogram->ModelForTest()->IsDeferredBindPending());
-        QVERIFY(!histogram->ModelForTest()->Index().Empty());
+        QTRY_VERIFY(!histogram->Model()->IsDeferredBindPending());
+        QVERIFY(!histogram->Model()->Index().Empty());
 
         const QString hardware = HardwareClass();
         WarnLine(QStringLiteral("[session_tabs] hardware: %1").arg(hardware));

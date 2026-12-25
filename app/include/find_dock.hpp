@@ -58,10 +58,10 @@ public:
     void Unbind();
 
     /**
-     * @brief Returns the currently bound session for tests.
+     * @brief Returns the currently bound session.
      * @return The borrowed session, or `nullptr` when unbound.
      */
-    [[nodiscard]] LogSession *boundSessionForTest() const noexcept;
+    [[nodiscard]] LogSession *BoundSession() const noexcept;
 
 signals:
     /** @brief Emitted when the user closes the dock. */

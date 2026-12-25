@@ -1,5 +1,6 @@
 #include "column_editor.hpp"
 
+#include "column_type_name.hpp"
 #include "log_model.hpp"
 #include "theme_control.hpp"
 
@@ -34,18 +35,26 @@ struct TypeChoice
 
 const std::vector<TypeChoice> &TypeChoices()
 {
-    static const std::vector<TypeChoice> TYPE_CHOICES = {
-        {.label = QStringLiteral("Auto-detect"), .type = loglib::ColumnType::Any, .autoDetect = true},
-        {.label = QStringLiteral("Any value (no type check)"), .type = loglib::ColumnType::Any, .autoDetect = false},
-        {.label = QStringLiteral("String"), .type = loglib::ColumnType::String, .autoDetect = false},
-        {.label = QStringLiteral("Boolean"), .type = loglib::ColumnType::Boolean, .autoDetect = false},
-        {.label = QStringLiteral("Integer"), .type = loglib::ColumnType::Integer, .autoDetect = false},
-        {.label = QStringLiteral("Floating-point"), .type = loglib::ColumnType::Floating, .autoDetect = false},
-        {.label = QStringLiteral("Number"), .type = loglib::ColumnType::Number, .autoDetect = false},
-        {.label = QStringLiteral("Time"), .type = loglib::ColumnType::Time, .autoDetect = false},
-        {.label = QStringLiteral("Enumeration"), .type = loglib::ColumnType::Enumeration, .autoDetect = false},
-        {.label = QStringLiteral("Level"), .type = loglib::ColumnType::Level, .autoDetect = false},
-    };
+    static const std::vector<TypeChoice> TYPE_CHOICES = [] {
+        using Type = loglib::ColumnType;
+        std::vector<TypeChoice> choices = {
+            {.label = QStringLiteral("Auto-detect"), .type = Type::Any, .autoDetect = true},
+            {.label = QStringLiteral("Any value (no type check)"), .type = Type::Any, .autoDetect = false},
+        };
+        for (const Type type :
+             {Type::String,
+              Type::Boolean,
+              Type::Integer,
+              Type::Floating,
+              Type::Number,
+              Type::Time,
+              Type::Enumeration,
+              Type::Level})
+        {
+            choices.push_back({.label = logapp::ColumnTypeName(type), .type = type, .autoDetect = false});
+        }
+        return choices;
+    }();
     return TYPE_CHOICES;
 }
 

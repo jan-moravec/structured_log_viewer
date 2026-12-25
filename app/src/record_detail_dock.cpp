@@ -20,8 +20,8 @@ namespace
 constexpr int DOCK_MIN_WIDTH = 280;
 } // namespace
 
-RecordDetailDock::RecordDetailDock(LogModel *model, AnchorManager *anchors, QWidget *parent)
-    : QDockWidget(tr("Record Details"), parent), mModel(model), mAnchors(anchors)
+RecordDetailDock::RecordDetailDock(QWidget *parent)
+    : QDockWidget(tr("Record Details"), parent)
 {
     setObjectName(QStringLiteral("recordDetailDock"));
     setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
@@ -54,8 +54,6 @@ RecordDetailDock::RecordDetailDock(LogModel *model, AnchorManager *anchors, QWid
             RefreshFromModel();
         }
     });
-
-    InstallSourceSubscriptions();
 
     Clear();
 }
@@ -227,7 +225,7 @@ void RecordDetailDock::Unbind()
     Bind(SessionBindContext::MakeUnbound());
 }
 
-LogSession *RecordDetailDock::boundSessionForTest() const noexcept
+LogSession *RecordDetailDock::BoundSession() const noexcept
 {
     return mBoundSession.data();
 }

@@ -7,9 +7,7 @@
 
 #include <cstddef>
 
-class AnchorManager;
 class HistogramWidget;
-class LogModel;
 class LogSession;
 class ThemeControl;
 class QCloseEvent;
@@ -27,31 +25,16 @@ class HistogramDock : public QDockWidget
     Q_OBJECT
 
 public:
-    /**
-     * @brief Constructs a histogram dock for borrowed sources.
-     * @param model Log model to observe.
-     * @param theme Theme service used by the widget.
-     * @param anchors Anchor manager to observe, or `nullptr` to disable anchor ticks.
-     * @param parent Parent widget.
-     */
-    HistogramDock(LogModel *model, ThemeControl *theme, AnchorManager *anchors, QWidget *parent = nullptr);
+    /** @brief Creates a dock without a session. Bind gives it one. */
+    explicit HistogramDock(ThemeControl *theme, QWidget *parent = nullptr);
 
     /**
-     * @brief Returns the owned histogram model for tests.
+     * @brief Returns the owned histogram model.
      * @return A borrowed pointer to the model.
      */
-    [[nodiscard]] HistogramModel *ModelForTest() const noexcept
+    [[nodiscard]] HistogramModel *Model() const noexcept
     {
         return mModel;
-    }
-
-    /**
-     * @brief Returns the owned histogram widget for tests.
-     * @return A borrowed pointer to the widget.
-     */
-    [[nodiscard]] HistogramWidget *WidgetForTest() const noexcept
-    {
-        return mWidget;
     }
 
     /**
@@ -70,10 +53,10 @@ public:
     void Unbind();
 
     /**
-     * @brief Returns the currently bound session for tests.
+     * @brief Returns the currently bound session.
      * @return The borrowed session, or `nullptr` when unbound.
      */
-    [[nodiscard]] LogSession *boundSessionForTest() const noexcept;
+    [[nodiscard]] LogSession *BoundSession() const noexcept;
 
 signals:
     /**

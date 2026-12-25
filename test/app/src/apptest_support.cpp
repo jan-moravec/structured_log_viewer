@@ -32,6 +32,13 @@ const loglib::TimeZoneContext &TestTimeZone()
     return ZONE;
 }
 
+SessionBindContext BindContextForModel(LogModel *model)
+{
+    SessionBindContext context;
+    context.model = model;
+    return context;
+}
+
 void UseTestProfile()
 {
     // QStandardPaths gives folders for tests only, so a run never touches the recent sessions or templates of the user.

@@ -1,5 +1,6 @@
 #include "configuration_diagnostics_dialog.hpp"
 
+#include "column_type_name.hpp"
 #include "log_model.hpp"
 
 #include <loglib/config/log_configuration.hpp>
@@ -50,33 +51,6 @@ constexpr int COL_PRESENT = 4;
 constexpr int COL_MATCHING = 5;
 constexpr int COL_MISMATCHED = 6;
 constexpr int COL_PERCENT = 7;
-
-QString FormatType(loglib::ColumnType type)
-{
-    using Type = loglib::ColumnType;
-    switch (type)
-    {
-    case Type::Any:
-        return QStringLiteral("Any");
-    case Type::String:
-        return QStringLiteral("String");
-    case Type::Boolean:
-        return QStringLiteral("Boolean");
-    case Type::Integer:
-        return QStringLiteral("Integer");
-    case Type::Floating:
-        return QStringLiteral("Floating-point");
-    case Type::Number:
-        return QStringLiteral("Number");
-    case Type::Time:
-        return QStringLiteral("Time");
-    case Type::Enumeration:
-        return QStringLiteral("Enumeration");
-    case Type::Level:
-        return QStringLiteral("Level");
-    }
-    return QStringLiteral("?");
-}
 
 QString FormatColumnHeader(const loglib::Column &column)
 {
@@ -307,7 +281,7 @@ void ConfigurationDiagnosticsDialog::Refresh()
         // works after user sorting.
         headerItem->setData(Qt::UserRole, i);
         mTable->setItem(i, COL_HEADER, headerItem);
-        mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(FormatType(column.type)));
+        mTable->setItem(i, COL_TYPE, MakeReadOnlyItem(logapp::ColumnTypeName(column.type)));
         mTable->setItem(i, COL_AUTODETECT, MakeReadOnlyItem(column.autoDetect ? tr("Yes") : tr("No")));
         mTable->setItem(i, COL_TOTAL, MakeNumericItem(total));
         mTable->setItem(i, COL_PRESENT, MakeNumericItem(present));

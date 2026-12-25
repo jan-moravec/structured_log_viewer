@@ -6,7 +6,6 @@
 #include <loglib/parse/parse_sink.hpp>
 
 #include <QObject>
-#include <QPointer>
 
 #include <atomic>
 #include <cstddef>
@@ -15,10 +14,10 @@
 #include <optional>
 #include <vector>
 
-class LogModel;
+class RowBatchReceiver;
 
 /**
- * @brief Passes the callbacks of a parse from a worker thread to a LogModel on the GUI thread.
+ * @brief Passes the callbacks of a parse from a worker thread to a RowBatchReceiver on the GUI thread.
  *
  * The worker puts its batches into a bounded queue, and one lambda at a time drains the queue on the GUI thread. The
  * generation and the stop source belong to the GUI thread.
@@ -45,11 +44,13 @@ public:
      */
     static constexpr std::size_t PENDING_CAPACITY_DEFAULT = 64;
 
-    /// `pendingCapacity` is exposed for tests that want to exercise the
-    /// blocking path with small caps; production callers should rely on
-    /// the default.
+    /**
+     * @brief Creates a sink for a receiver, which must outlive it.
+     *
+     * Only tests pass a pendingCapacity. A small one lets them block the worker with a few batches.
+     */
     explicit QtStreamingLogSink(
-        LogModel *model, QObject *parent = nullptr, std::size_t pendingCapacity = PENDING_CAPACITY_DEFAULT
+        RowBatchReceiver &receiver, QObject *parent = nullptr, std::size_t pendingCapacity = PENDING_CAPACITY_DEFAULT
     );
     ~QtStreamingLogSink() override = default;
 
@@ -156,7 +157,7 @@ private:
     /// "no drain scheduled" to "drain scheduled".
     void DrainGeneration(uint64_t gen);
 
-    QPointer<LogModel> mModel;
+    RowBatchReceiver &mReceiver;
     std::atomic<uint64_t> mGeneration{0};
     std::optional<loglib::StopSource> mStopSource;
 

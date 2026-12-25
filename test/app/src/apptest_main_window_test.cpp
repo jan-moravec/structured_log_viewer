@@ -5100,7 +5100,8 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
 
         dock.ShowSourceRow(0);
@@ -5402,7 +5403,8 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 100);
 
-        RecordDetailDock dock(&model);
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see the namespace
         // note above for why we don't `dock.show()` here).
         emit dock.visibilityChanged(true);
@@ -5466,7 +5468,8 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 50, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 50);
 
-        RecordDetailDock dock(&model);
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         // No `ShowSourceRow` -> `mEverPinned` stays false.
@@ -5502,7 +5505,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
@@ -5610,7 +5614,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Pin row 0 while visible (see namespace note for signal use).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
@@ -5678,7 +5683,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0); // pin row 0
@@ -5786,7 +5792,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
@@ -5822,7 +5829,8 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(1);

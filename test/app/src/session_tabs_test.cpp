@@ -2641,8 +2641,8 @@ private slots:
         auto *histogram = window.findChild<HistogramDock *>();
         auto *findDock = window.findChild<FindDock *>();
         QVERIFY(histogram != nullptr && findDock != nullptr);
-        LogSession *const boundHistogram = histogram->boundSessionForTest();
-        LogSession *const boundFind = findDock->boundSessionForTest();
+        LogSession *const boundHistogram = histogram->BoundSession();
+        LogSession *const boundFind = findDock->BoundSession();
         LogSession *const active = window.activeSession();
 
         QSignalSpy tabChanged(window.TabWidgetForTest(), &QTabWidget::currentChanged);
@@ -2651,8 +2651,8 @@ private slots:
         QCOMPARE(window.TabWidgetForTest()->currentIndex(), 1);
         QCOMPARE(tabChanged.count(), 0);
         QCOMPARE(window.activeSession(), active);
-        QCOMPARE(histogram->boundSessionForTest(), boundHistogram);
-        QCOMPARE(findDock->boundSessionForTest(), boundFind);
+        QCOMPARE(histogram->BoundSession(), boundHistogram);
+        QCOMPARE(findDock->BoundSession(), boundFind);
     }
 
     static void TestTabSwitchPreservesSessionRowsFiltersAndSources()
@@ -2730,19 +2730,19 @@ private slots:
         LoadFileIntoActiveTab(window, pathB);
 
         auto *histogram = window.findChild<HistogramDock *>();
-        QVERIFY(histogram != nullptr && histogram->ModelForTest() != nullptr);
+        QVERIFY(histogram != nullptr && histogram->Model() != nullptr);
         histogram->hide();
         QVERIFY(!histogram->isVisible());
 
-        QSignalSpy bucketsChanged(histogram->ModelForTest(), &HistogramModel::bucketsChanged);
+        QSignalSpy bucketsChanged(histogram->Model(), &HistogramModel::bucketsChanged);
         window.ActivateTabForTest(0);
-        QVERIFY(histogram->ModelForTest()->IsDeferredBindPending());
+        QVERIFY(histogram->Model()->IsDeferredBindPending());
         QCOMPARE(bucketsChanged.count(), 0);
 
         window.ActivateTabForTest(1);
-        QVERIFY(histogram->ModelForTest()->IsDeferredBindPending());
+        QVERIFY(histogram->Model()->IsDeferredBindPending());
         QCOMPARE(bucketsChanged.count(), 0);
-        QCOMPARE(histogram->boundSessionForTest(), window.SessionAtTab(1));
+        QCOMPARE(histogram->BoundSession(), window.SessionAtTab(1));
     }
 
     // `RestorableActiveSessionUuid` returns one UUID per window,

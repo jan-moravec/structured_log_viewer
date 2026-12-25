@@ -1,8 +1,7 @@
 #include "qt_streaming_log_sink.hpp"
 
-#include "log_model.hpp"
+#include "row_batch_receiver.hpp"
 
-#include <loglib/table/log_table.hpp>
 #include <algorithm>
 
 #include <QMetaObject>
@@ -11,8 +10,8 @@
 #include <iterator>
 #include <utility>
 
-QtStreamingLogSink::QtStreamingLogSink(LogModel *model, QObject *parent, std::size_t pendingCapacity)
-    : QObject(parent), mModel(model), mPending(pendingCapacity)
+QtStreamingLogSink::QtStreamingLogSink(RowBatchReceiver &receiver, QObject *parent, std::size_t pendingCapacity)
+    : QObject(parent), mReceiver(receiver), mPending(pendingCapacity)
 {
 }
 
@@ -103,11 +102,11 @@ void QtStreamingLogSink::Resume()
         mPaused.store(false, std::memory_order_release);
     }
 
-    if (drained.empty() || !mModel)
+    if (drained.empty())
     {
         return;
     }
-    mModel->AppendBatch(CoalesceLocked(std::move(drained)));
+    mReceiver.AppendBatch(CoalesceLocked(std::move(drained)));
 }
 
 bool QtStreamingLogSink::IsPaused() const noexcept
@@ -185,7 +184,7 @@ std::optional<loglib::RowBatch> QtStreamingLogSink::TakePausedBuffer()
 
 loglib::KeyIndex &QtStreamingLogSink::Keys()
 {
-    return mModel->Table().Keys();
+    return mReceiver.StreamKeys();
 }
 
 void QtStreamingLogSink::OnBatch(loglib::RowBatch batch)
@@ -270,12 +269,12 @@ void QtStreamingLogSink::OnFinished(bool cancelled)
     QMetaObject::invokeMethod(
         this,
         [this, gen, cancelled]() {
-            if (mGeneration.load(std::memory_order_acquire) != gen || !mModel)
+            if (mGeneration.load(std::memory_order_acquire) != gen)
             {
                 return;
             }
             mActive = false;
-            mModel->EndStreaming(cancelled);
+            mReceiver.EndStreaming(cancelled);
         },
         Qt::QueuedConnection
     );
@@ -291,7 +290,7 @@ void QtStreamingLogSink::DrainGeneration(uint64_t gen)
     // finds the queue empty and returns. Either order is correct.
     mDrainScheduled.store(false, std::memory_order_release);
     auto batches = mPending.DrainAll();
-    if (batches.empty() || !mModel)
+    if (batches.empty())
     {
         return;
     }
@@ -301,7 +300,7 @@ void QtStreamingLogSink::DrainGeneration(uint64_t gen)
         // batches we just drained belong to a stale generation.
         return;
     }
-    mModel->AppendBatch(CoalesceLocked(std::move(batches)));
+    mReceiver.AppendBatch(CoalesceLocked(std::move(batches)));
 }
 
 void QtStreamingLogSink::DrainNow()

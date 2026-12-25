@@ -18,13 +18,13 @@
 
 #include <cstdint>
 
-HistogramDock::HistogramDock(LogModel *model, ThemeControl *theme, AnchorManager *anchors, QWidget *parent)
+HistogramDock::HistogramDock(ThemeControl *theme, QWidget *parent)
     : QDockWidget(tr("Histogram"), parent)
 {
     setObjectName(QStringLiteral("histogramDock"));
     setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable);
 
-    mModel = new HistogramModel(model, anchors, this);
+    mModel = new HistogramModel(/*logModel=*/nullptr, /*anchors=*/nullptr, this);
     mWidget = new HistogramWidget(mModel, theme, this);
     setWidget(mWidget);
 
@@ -68,7 +68,7 @@ void HistogramDock::Unbind()
     Bind(SessionBindContext::MakeUnbound());
 }
 
-LogSession *HistogramDock::boundSessionForTest() const noexcept
+LogSession *HistogramDock::BoundSession() const noexcept
 {
     return mBoundSession.data();
 }

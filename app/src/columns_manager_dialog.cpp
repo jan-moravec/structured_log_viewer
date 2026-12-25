@@ -1,9 +1,7 @@
 #include "columns_manager_dialog.hpp"
 
-#include "column_editor.hpp"
+#include "column_type_name.hpp"
 #include "log_model.hpp"
-#include "log_session.hpp"
-#include "main_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
@@ -41,45 +39,10 @@ constexpr int BUTTON_SPACING = 8;
 constexpr int BUTTON_MIN_WIDTH = 96;
 constexpr int ROW_VERTICAL_PADDING = 8;
 
-QString FormatType(loglib::ColumnType type, bool autoDetect)
+QString FormatType(const loglib::Column &column)
 {
-    using Type = loglib::ColumnType;
-    QString base;
-    switch (type)
-    {
-    case Type::Any:
-        base = QStringLiteral("Any");
-        break;
-    case Type::String:
-        base = QStringLiteral("String");
-        break;
-    case Type::Boolean:
-        base = QStringLiteral("Boolean");
-        break;
-    case Type::Integer:
-        base = QStringLiteral("Integer");
-        break;
-    case Type::Floating:
-        base = QStringLiteral("Floating-point");
-        break;
-    case Type::Number:
-        base = QStringLiteral("Number");
-        break;
-    case Type::Time:
-        base = QStringLiteral("Time");
-        break;
-    case Type::Enumeration:
-        base = QStringLiteral("Enumeration");
-        break;
-    case Type::Level:
-        base = QStringLiteral("Level");
-        break;
-    }
-    if (autoDetect && type == Type::Any)
-    {
-        return QStringLiteral("Auto-detect");
-    }
-    return base;
+    return column.autoDetect && column.type == loglib::ColumnType::Any ? QStringLiteral("Auto-detect")
+                                                                       : logapp::ColumnTypeName(column.type);
 }
 
 QString FormatKeys(const std::vector<std::string> &keys)
@@ -108,8 +71,8 @@ QTableWidgetItem *MakeReadOnlyCenteredItem(const QString &text)
 }
 } // namespace
 
-ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, MainWindow *mainWindow, QWidget *parent)
-    : QDialog(parent), mModel(model), mMainWindow(mainWindow)
+ColumnsManagerDialog::ColumnsManagerDialog(LogModel *model, QWidget *parent)
+    : QDialog(parent), mModel(model)
 {
     setWindowTitle(tr("Manage Columns"));
     setObjectName(QStringLiteral("ColumnsManagerDialog"));
@@ -314,7 +277,7 @@ void ColumnsManagerDialog::RebuildRow(int row)
 
     mTable->setItem(row, COL_HEADER, MakeReadOnlyItem(QString::fromStdString(column.header)));
     mTable->setItem(row, COL_KEYS, MakeReadOnlyItem(FormatKeys(column.keys)));
-    mTable->setItem(row, COL_TYPE, MakeReadOnlyItem(FormatType(column.type, column.autoDetect)));
+    mTable->setItem(row, COL_TYPE, MakeReadOnlyItem(FormatType(column)));
     mTable->setItem(row, COL_AUTODETECT, MakeReadOnlyCenteredItem(column.autoDetect ? tr("Yes") : tr("No")));
 
     auto *visibleItem = new QTableWidgetItem();
@@ -330,28 +293,13 @@ void ColumnsManagerDialog::OnItemChanged(QTableWidgetItem *item)
     {
         return;
     }
-    if (!OriginWorkAllowed())
-    {
-        return;
-    }
     const int row = item->row();
     const auto &columns = mModel->Layout().Columns();
     if (row < 0 || std::cmp_greater_equal(row, columns.size()))
     {
         return;
     }
-    const bool visible = item->checkState() == Qt::Checked;
-    if (mMainWindow)
-    {
-        // Route through `MainWindow::SetColumnVisible` so the header
-        // hide-flag, View-menu state, and sort-on-hidden-column
-        // reset stay coherent with the lib mutation.
-        mMainWindow->SetColumnVisible(row, visible);
-    }
-    else
-    {
-        mModel->Table().SetColumnVisible(static_cast<size_t>(row), visible);
-    }
+    emit columnVisibilityChangeRequested(row, item->checkState() == Qt::Checked);
 }
 
 int ColumnsManagerDialog::CurrentRow() const
@@ -375,10 +323,6 @@ int ColumnsManagerDialog::CurrentRow() const
 
 void ColumnsManagerDialog::MoveSelectedUp()
 {
-    if (!OriginWorkAllowed())
-    {
-        return;
-    }
     if (!mModel)
     {
         return;
@@ -397,10 +341,6 @@ void ColumnsManagerDialog::MoveSelectedUp()
 
 void ColumnsManagerDialog::MoveSelectedDown()
 {
-    if (!OriginWorkAllowed())
-    {
-        return;
-    }
     if (!mModel)
     {
         return;
@@ -434,66 +374,13 @@ void ColumnsManagerDialog::RefreshPalette()
 
 void ColumnsManagerDialog::EditSelected()
 {
-    if (!OriginWorkAllowed())
-    {
-        return;
-    }
     if (!mModel)
     {
         return;
     }
     const int row = CurrentRow();
-    if (row < 0)
+    if (row >= 0)
     {
-        return;
+        emit columnEditRequested(row);
     }
-    if (mMainWindow)
-    {
-        // Route through `MainWindow::EditColumn` so the post-accept
-        // visibility + status-bar refresh matches the header
-        // context-menu path. Our own rows refresh via the connected
-        // `headerDataChanged` lambda.
-        mMainWindow->EditColumn(row);
-    }
-    else
-    {
-        ColumnEditor editor(mModel, row, this);
-        editor.exec();
-        Refresh();
-    }
-}
-
-void ColumnsManagerDialog::SetOriginSession(LogSession *session)
-{
-    mOriginSession = session;
-}
-
-bool ColumnsManagerDialog::OriginWorkAllowed() const
-{
-    if (mModel.isNull())
-    {
-        return false;
-    }
-    if (!mOriginSession.isNull())
-    {
-        if (mOriginSession->Model() != mModel.data())
-        {
-            return false;
-        }
-        if (mMainWindow.isNull())
-        {
-            return true;
-        }
-        if (mMainWindow->activeSession() != mOriginSession.data())
-        {
-            return false;
-        }
-        return mMainWindow->HostedSession(mOriginSession->InstanceId()) == mOriginSession.data();
-    }
-    if (mMainWindow.isNull())
-    {
-        return true;
-    }
-    const LogSession *active = mMainWindow->activeSession();
-    return active != nullptr && active->Model() == mModel.data();
 }

@@ -819,7 +819,7 @@ MainWindow::MainWindow(
     // columnsInserted -> highlight editor + unresolved-leaf filter
     // check: moved into `InstallActiveSessionConnections()`.
 
-    mAnchorsDock = new AnchorsDock(mAnchors, mModel, mTheme, this);
+    mAnchorsDock = new AnchorsDock(mTheme, this);
     addDockWidget(Qt::RightDockWidgetArea, mAnchorsDock);
     mAnchorsDock->hide();
     connect(mAnchorsDock, &AnchorsDock::jumpToAnchorRequested, this, [this](int sourceRow) {
@@ -836,7 +836,7 @@ MainWindow::MainWindow(
     // Bottom docking avoids competing with the right-side detail stack.
     // Same lifecycle as the anchors dock: hidden by default, toggled
     // from View / toolbar / Ctrl+H.
-    mHistogramDock = new HistogramDock(mModel, mTheme, mAnchors, this);
+    mHistogramDock = new HistogramDock(mTheme, this);
     addDockWidget(Qt::BottomDockWidgetArea, mHistogramDock);
     mHistogramDock->hide();
     connect(mHistogramDock, &HistogramDock::bucketClicked, this, &MainWindow::JumpToFirstRowInBucket);
@@ -1231,7 +1231,7 @@ MainWindow::MainWindow(
 
     // Record-detail dock: hidden by default; the View menu's Ctrl+I
     // toggle and row double-click both surface it.
-    mRecordDetailDock = new RecordDetailDock(mModel, mAnchors, this);
+    mRecordDetailDock = new RecordDetailDock(this);
     addDockWidget(Qt::RightDockWidgetArea, mRecordDetailDock);
     mRecordDetailDock->hide();
 
@@ -9658,15 +9658,32 @@ void MainWindow::ShowColumnsManager()
 {
     if (!mColumnsManagerDialog)
     {
-        mColumnsManagerDialog = new ColumnsManagerDialog(mModel, this, this);
+        mColumnsManagerDialog = new ColumnsManagerDialog(mModel, this);
         mColumnsManagerDialog->setAttribute(Qt::WA_DeleteOnClose, false);
+        // RebindSharedDocks closes the dialog on a tab switch. A change that is still on its way then belongs to
+        // the old tab, and must not reach the column with the same index in the new one.
+        const QPointer<LogSession> origin = mSession;
+        connect(
+            mColumnsManagerDialog,
+            &ColumnsManagerDialog::columnVisibilityChangeRequested,
+            this,
+            [this, origin](int columnIndex, bool visible) {
+                if (origin == mSession)
+                {
+                    SetColumnVisible(columnIndex, visible);
+                }
+            }
+        );
+        connect(
+            mColumnsManagerDialog, &ColumnsManagerDialog::columnEditRequested, this, [this, origin](int columnIndex) {
+                if (origin == mSession)
+                {
+                    EditColumn(columnIndex);
+                }
+            }
+        );
     }
-    // Capture the originating session so `RebindSharedDocks`
-    // can close the dialog on tab switch. Same rationale as the
-    // diagnostics dialog above -- the dialog's captured
-    // QPointer<LogModel> must not silently span a session swap.
     mColumnsManagerDialogSession = mSession;
-    mColumnsManagerDialog->SetOriginSession(mSession);
     mColumnsManagerDialog->Refresh();
     mColumnsManagerDialog->show();
     mColumnsManagerDialog->raise();
@@ -10533,7 +10550,7 @@ void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
     {
         return;
     }
-    const HistogramModel *hm = mHistogramDock->ModelForTest();
+    const HistogramModel *hm = mHistogramDock->Model();
     if (hm == nullptr)
     {
         return;
@@ -10594,7 +10611,7 @@ void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 
     {
         return;
     }
-    const HistogramModel *hm = mHistogramDock->ModelForTest();
+    const HistogramModel *hm = mHistogramDock->Model();
     if (hm == nullptr || !hm->HasTimeColumn())
     {
         // Hard gate against an out-of-band signal installing a filter

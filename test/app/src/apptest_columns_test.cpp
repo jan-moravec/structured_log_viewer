@@ -4489,7 +4489,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        const ColumnsManagerDialog dialog(model, mWindow);
+        const ColumnsManagerDialog dialog(model);
 
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
@@ -4510,13 +4510,7 @@ private slots:
         );
     }
 
-    // Toggling the Visible checkbox in the manager must propagate
-    // all the way to the live `Column::visible` flag and to the
-    // header (i.e. go through `MainWindow::SetColumnVisible`, not
-    // straight to the lib mutator). Doing the round-trip in the
-    // test avoids the bug where the manager flipped only its own
-    // table-widget state while the underlying header still showed
-    // the column.
+    // The dialog only asks for the change. The window makes it, so the header and the menus follow.
     void TestColumnsManagerVisibilityToggleHidesColumn()
     {
         const int levelCol = StreamFixtureForColumnTests();
@@ -4526,8 +4520,11 @@ private slots:
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         QVERIFY(model->Layout().Columns()[static_cast<size_t>(msgCol)].visible);
 
-        const ColumnsManagerDialog dialog(model, mWindow);
-        auto *table = dialog.findChild<QTableWidget *>();
+        mWindow->ShowColumnsManager();
+        const ColumnsManagerDialog *dialog = mWindow->ColumnsManagerDialogForTest();
+        QVERIFY(dialog != nullptr);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        auto *table = dialog->findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
 
         constexpr int VISIBLE_COL = 4;
@@ -4571,7 +4568,7 @@ private slots:
             model->Layout().Columns()[1].keys.empty() ? std::string{} : model->Layout().Columns()[1].keys[0];
         QVERIFY2(!firstKeys.empty() && !secondKeys.empty(), "fixture columns must carry stable keys");
 
-        ColumnsManagerDialog dialog(model, mWindow);
+        ColumnsManagerDialog dialog(model);
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
@@ -4591,6 +4588,24 @@ private slots:
         QCOMPARE(table->currentRow(), 1);
     }
 
+    void TestColumnsManagerAsksToEditTheSelectedColumn()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        ColumnsManagerDialog dialog(mWindow->Model());
+        const QSignalSpy editSpy(&dialog, &ColumnsManagerDialog::columnEditRequested);
+        auto *table = dialog.findChild<QTableWidget *>();
+        QVERIFY(table != nullptr);
+
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        table->clearSelection();
+        dialog.EditSelected();
+        QCOMPARE(editSpy.count(), 0);
+
+        table->selectRow(1);
+        dialog.EditSelected();
+        QCOMPARE(editSpy, QList<QVariantList>{{1}});
+    }
+
     // Edge case: Move up on the top row, Move down on the bottom
     // row. Either would push the index out of [0, columnCount());
     // the dialog must clamp instead of asserting or wrapping.
@@ -4602,7 +4617,7 @@ private slots:
         const auto initialColumns = model->Layout().Columns();
         QVERIFY2(initialColumns.size() >= 2, "fixture must yield at least two columns");
 
-        ColumnsManagerDialog dialog(model, mWindow);
+        ColumnsManagerDialog dialog(model);
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
 
@@ -4641,7 +4656,7 @@ private slots:
         auto *model = mWindow->Model();
         QVERIFY2(model->Layout().Columns().size() >= 2, "fixture must yield at least two columns");
 
-        ColumnsManagerDialog dialog(model, mWindow);
+        ColumnsManagerDialog dialog(model);
         dialog.show();
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
@@ -6146,7 +6161,8 @@ private slots:
         QCOMPARE(run.model->rowCount(), 2);
         QVERIFY(run.model->columnCount() >= 3);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);

@@ -105,15 +105,6 @@ public:
     [[nodiscard]] LogSession *BoundSession() const noexcept;
 
     /**
-     * @brief Returns the currently bound session for tests.
-     * @return The borrowed session, or `nullptr` when unbound.
-     */
-    [[nodiscard]] LogSession *boundSessionForTest() const noexcept
-    {
-        return BoundSession();
-    }
-
-    /**
      * @brief Returns the number of displayed error rows.
      * @return Displayed error count, excluding evicted entries.
      */

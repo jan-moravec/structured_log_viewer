@@ -134,7 +134,7 @@ void FindDock::Unbind()
     mBoundSession = nullptr;
 }
 
-LogSession *FindDock::boundSessionForTest() const noexcept
+LogSession *FindDock::BoundSession() const noexcept
 {
     return mBoundSession.data();
 }

@@ -286,7 +286,7 @@ private slots:
         StreamJsonPathInto(model, fixture.Path());
 
         rail.RebuildNow();
-        const int levelColumn = rail.LevelColumnIndexForTest();
+        const int levelColumn = rail.LevelColumnIndex();
         QVERIFY(levelColumn >= 0);
 
         const auto checkAgainstProxyWalk = [&](int expectedRows) {

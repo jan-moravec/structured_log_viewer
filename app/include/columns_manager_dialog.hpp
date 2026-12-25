@@ -1,100 +1,76 @@
+/**
+ * @brief The dialog behind View, Manage columns.
+ *
+ * It lists every column of one LogModel. MainWindow creates it and closes it when another tab becomes active, so the
+ * dialog always works on the model it was created with. It moves columns in the model itself. Hiding and editing also
+ * change the header, the menus and the status bar, so it asks the window to do them.
+ */
 #pragma once
 
 #include <QDialog>
 #include <QPointer>
 
 class LogModel;
-class LogSession;
-class MainWindow;
 class QLabel;
 class QPushButton;
 class QTableWidget;
 class QTableWidgetItem;
 
-/// Modeless dialog that lists every column with Move up / Move down,
-/// an in-place Visible checkbox, and an Edit... button that opens the
-/// per-column `ColumnEditor`. All edits land immediately through the
-/// model, so the dialog has a single Close button instead of OK/Cancel.
-///
-/// Auto-refreshes on `LogModel::headerDataChanged`, `modelReset`, and
-/// `columnHealthChanged` so out-of-band column changes (header drag,
-/// streaming type promotion, configuration load) stay reflected.
+/**
+ * @brief Lists the columns, with buttons to move and edit them and a checkbox to show or hide each one.
+ *
+ * Every change applies at once, so there is only a Close button. The list follows changes made elsewhere, such as a
+ * dragged header, a type found while loading, or a loaded configuration.
+ */
 class ColumnsManagerDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    /// Bind to @p model. @p mainWindow lets the Edit... button route
-    /// through `MainWindow::EditColumn` (which also repaints the
-    /// header and status bar). `nullptr` is allowed for tests; the
-    /// dialog then drives `ColumnEditor` directly.
-    ColumnsManagerDialog(LogModel *model, MainWindow *mainWindow, QWidget *parent = nullptr);
+    /** @brief Creates the dialog for a model, which may be deleted before the dialog. */
+    explicit ColumnsManagerDialog(LogModel *model, QWidget *parent = nullptr);
 
-    /**
-     * @brief Records the session this dialog may mutate.
-     *
-     * Callbacks no-op when this session is gone, unhosted, or not the
-     * active tab. Tests that omit this call still apply when the
-     * dialog's model matches the active session.
-     *
-     * @param session Originating session, or `nullptr` to clear.
-     */
-    void SetOriginSession(LogSession *session);
-
-    /// Repopulate every row from the model.
+    /** @brief Fills the whole list from the model. */
     void Refresh();
 
-    /// Refresh rows in the inclusive `[firstColumn, lastColumn]`
-    /// range. Falls back to a full `Refresh()` when the row count
-    /// no longer matches the model (i.e. a shape change).
+    /** @brief Fills the rows of columns firstColumn to lastColumn, or the whole list if the column count changed. */
     void RefreshRange(int firstColumn, int lastColumn);
 
-    /// Move the selected column up one slot. No-op at the top edge.
+    /** @brief Moves the selected column up. Does nothing at the top. */
     void MoveSelectedUp();
 
-    /// Move the selected column down one slot. No-op at the bottom edge.
+    /** @brief Moves the selected column down. Does nothing at the bottom. */
     void MoveSelectedDown();
 
-    /// Open the `ColumnEditor` for the selected row. No-op if no
-    /// selection.
+    /** @brief Asks for the editor of the selected column, if there is a selection. */
     void EditSelected();
 
-    /// Re-stamp the intro label's muted foreground against the
-    /// current palette. The constructor's explicit `setPalette`
-    /// freezes the colour, so palette changes need this nudge.
-    /// Idempotent.
+    /** @brief Gives the intro text the muted color of the current palette. Call it after the theme changes. */
     void RefreshPalette();
 
+signals:
+    /** @brief The user wants to show or hide a column. The receiver changes it. */
+    void columnVisibilityChangeRequested(int columnIndex, bool visible);
+
+    /** @brief The user wants to edit a column. The receiver opens the editor. */
+    void columnEditRequested(int columnIndex);
+
 private slots:
-    /// Slot for the in-row visibility checkbox; everything else on
-    /// the row is read-only.
+    /** @brief Handles the Visible checkbox, the only cell that can change. */
     void OnItemChanged(QTableWidgetItem *item);
 
 private:
     void RebuildRow(int row);
     [[nodiscard]] int CurrentRow() const;
 
-    /**
-     * @brief Tests whether a mutation may apply to the originating session.
-     *
-     * @return `true` when the origin is still hosted and is the active session,
-     *         or when no origin was set and the model matches the active session.
-     */
-    [[nodiscard]] bool OriginWorkAllowed() const;
-
     QPointer<LogModel> mModel;
-    QPointer<MainWindow> mMainWindow;
-    QPointer<LogSession> mOriginSession;
     QTableWidget *mTable = nullptr;
     QPushButton *mMoveUpButton = nullptr;
     QPushButton *mMoveDownButton = nullptr;
     QPushButton *mEditButton = nullptr;
     QPushButton *mCloseButton = nullptr;
-    /// Intro text. Kept as a member so `RefreshPalette` can
-    /// re-apply its muted foreground on theme change.
     QLabel *mIntroLabel = nullptr;
 
-    /// Suppresses `OnItemChanged` while `Refresh` / `RebuildRow` are
-    /// programmatically setting check states.
+    /** @brief Set while the list is filled, so that OnItemChanged ignores the checkboxes. */
     bool mUpdatingProgrammatically = false;
 };

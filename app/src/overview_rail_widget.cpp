@@ -481,7 +481,7 @@ void OverviewRailWidget::paintEvent(QPaintEvent * /*event*/)
                 }
             }
             const int proxyRows = mModel->ProxyRowCount();
-            const int levelColIdx = mModel->LevelColumnIndexForTest();
+            const int levelColIdx = mModel->LevelColumnIndex();
             qInfo().noquote() << QStringLiteral(
                                      "[rail-trace] widget=%1x%2 rail=%3x%4 content=%5 buckets=%6 non-empty=%7 "
                                      "maxCount=%8 base=%9 firstBucket total=%10 dom=%11 color=%12 proxyRows=%13 "

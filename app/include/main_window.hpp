@@ -35,13 +35,6 @@
 #include <loglib/support/theme.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
-// Forward-declared so this header does not pull in `<date/tz.h>`
-// just for the Goto Timestamp helpers' zone argument.
-namespace date
-{
-class time_zone;
-} // namespace date
-
 namespace loglib
 {
 class BytesProducer;
@@ -3749,9 +3742,7 @@ private:
 
     // Sticky Goto inputs live on `LogSessionView` because they are
     // view state; the shell's session-switch path clears
-    // both through `mSessionView->ClearGotoStickyInputs()` and
-    // the test seam `LastGotoTimestampInputForTest` forwards to
-    // the view.
+    // both through `mSessionView->ClearGotoStickyInputs()`.
 
     /**
      * @brief The pending-apply-sort-from-config latch lives on `mSession`.

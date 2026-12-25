@@ -15,6 +15,7 @@
 #include "log_model.hpp"
 #include "main_window.hpp"
 #include "qstring_path.hpp"
+#include "session_bind_context.hpp"
 #include "session_history_manager.hpp"
 #include "theme_control.hpp"
 
@@ -59,6 +60,9 @@ namespace apptest_support
 /// The zone the computer is set to, loaded from the staged tzdata on first use. Tests give it to the models and windows
 /// they build, as the application does.
 [[nodiscard]] const loglib::TimeZoneContext &TestTimeZone();
+
+/** @brief Binds a dock to a model that belongs to no session. */
+[[nodiscard]] SessionBindContext BindContextForModel(LogModel *model);
 
 /**
  * @brief Keeps the settings and files of this executable apart from those of the user and of other test executables.

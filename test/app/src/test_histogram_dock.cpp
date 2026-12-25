@@ -251,12 +251,10 @@ private slots:
     static void TestEmptyStateWhenNoTimeColumn()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        const HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(!hm->HasTimeColumn());
-        QCOMPARE(hm->TimeColumnIndex(), -1);
-        QVERIFY(hm->Index().Empty());
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        QVERIFY(!hm.HasTimeColumn());
+        QCOMPARE(hm.TimeColumnIndex(), -1);
+        QVERIFY(hm.Index().Empty());
     }
 
     /// Streaming a JSON fixture with a `time` field populates the
@@ -264,17 +262,15 @@ private slots:
     static void TestBucketIndexPopulatesFromLogModel()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        QVERIFY(hm->HasTimeColumn());
-        QCOMPARE(hm->Index().TotalRowCount(), static_cast<std::uint64_t>(30));
-        QVERIFY(!hm->Index().Empty());
+        QVERIFY(hm.HasTimeColumn());
+        QCOMPARE(hm.Index().TotalRowCount(), static_cast<std::uint64_t>(30));
+        QVERIFY(!hm.Index().Empty());
     }
 
     /// Regression: when `time` isn't the first field, `LogModel`
@@ -287,25 +283,23 @@ private slots:
     static void TestTimeColumnCacheSurvivesColumnBubble()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
 
         // 30 rows, 1 s apart, starting at 2026-01-01T00:00:00.
         constexpr int ROWS = 30;
         const HistogramFixtureTimeLast fixture(ROWS, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
         // Time column must have been bubbled to position 0.
-        QVERIFY(hm->HasTimeColumn());
-        QCOMPARE(hm->TimeColumnIndex(), 0);
+        QVERIFY(hm.HasTimeColumn());
+        QCOMPARE(hm.TimeColumnIndex(), 0);
 
-        QCOMPARE(hm->Index().TotalRowCount(), static_cast<std::uint64_t>(ROWS));
+        QCOMPARE(hm.Index().TotalRowCount(), static_cast<std::uint64_t>(ROWS));
 
         // Observed range must land in 2026, not the ~1970 window you
         // get when `line_number` is read as microseconds.
-        const auto range = hm->ObservedRange();
+        const auto range = hm.ObservedRange();
         QVERIFY2(range.has_value(), "observed range must be populated after streaming");
         constexpr std::int64_t YEAR_2026_EPOCH_US = 1'767'225'600LL * 1'000'000LL;
         const std::int64_t minUs = range->min.time_since_epoch().count();
@@ -328,26 +322,24 @@ private slots:
     static void TestLevelColumnIndexTracksLogModel()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
 
-        QCOMPARE(hm->LevelColumnIndex(), -1);
+        QCOMPARE(hm.LevelColumnIndex(), -1);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
         // Fixture's canonical `level` values promote the column to
         // `Type::Level`; cached mirror must agree.
         const int expected = model.FirstLevelColumnIndex();
         QVERIFY2(expected >= 0, "fixture must produce a Type::Level column");
-        QCOMPARE(hm->LevelColumnIndex(), expected);
+        QCOMPARE(hm.LevelColumnIndex(), expected);
 
         // Rows land in slot 0 (Unknown) when `mLevelColumnIndex < 0`,
         // so zero canonical rows means the level column isn't read.
         std::uint64_t canonicalRows = 0;
-        for (const auto &bucket : hm->Index().Buckets())
+        for (const auto &bucket : hm.Index().Buckets())
         {
             for (std::size_t slot = 1; slot < bucket.counts.size(); ++slot)
             {
@@ -363,20 +355,17 @@ private slots:
     static void TestIdleDetailsShowsPlotSummary()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        const HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        const HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
         // No hover dispatched -> idle mode. Plot summary starts with
         // `bucket:` and lists the row count.
-        QCOMPARE(widget->LastHoverBucketForTest(), -1);
-        const QString details = widget->DetailsTextForTest();
+        QCOMPARE(widget.LastHoverBucketForTest(), -1);
+        const QString details = widget.DetailsTextForTest();
         QVERIFY2(details.startsWith(QStringLiteral("bucket:")), qPrintable(details));
         QVERIFY2(details.contains(QStringLiteral("rows:")), qPrintable(details));
     }
@@ -387,26 +376,23 @@ private slots:
     static void TestHoverUpdatesDetailsLine()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 100);
+        widget.resize(400, 100);
 
         // The fixture packs 30 rows across the width, so the widget
         // centre is guaranteed to land inside a bar.
-        const QPoint centre(widget->width() / 2, widget->height() / 2);
-        QMouseEvent hover(QEvent::MouseMove, centre, widget->mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
-        QApplication::sendEvent(widget, &hover);
-        QVERIFY2(widget->LastHoverBucketForTest() >= 0, "hover over a populated bar must latch a visual-column index");
+        const QPoint centre(widget.width() / 2, widget.height() / 2);
+        QMouseEvent hover(QEvent::MouseMove, centre, widget.mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
+        QApplication::sendEvent(&widget, &hover);
+        QVERIFY2(widget.LastHoverBucketForTest() >= 0, "hover over a populated bar must latch a visual-column index");
 
-        const QString details = widget->DetailsTextForTest();
+        const QString details = widget.DetailsTextForTest();
         // Hover format: "total:" plus at least one canonical
         // "<Level>: <count>" fragment. `CanonicalLevelName`
         // capitalises the level (e.g. "Info: 5").
@@ -423,11 +409,11 @@ private slots:
         // Dedup: a follow-up move inside the same bar mustn't
         // flip the cached column index. A regression here would
         // spuriously flip through -1 on every mouse motion.
-        const int firstColumn = widget->LastHoverBucketForTest();
+        const int firstColumn = widget.LastHoverBucketForTest();
         const QPoint nudge(centre.x() + 1, centre.y());
-        QMouseEvent tinyMove(QEvent::MouseMove, nudge, widget->mapToGlobal(nudge), Qt::NoButton, Qt::NoButton, {});
-        QApplication::sendEvent(widget, &tinyMove);
-        QCOMPARE(widget->LastHoverBucketForTest(), firstColumn);
+        QMouseEvent tinyMove(QEvent::MouseMove, nudge, widget.mapToGlobal(nudge), Qt::NoButton, Qt::NoButton, {});
+        QApplication::sendEvent(&widget, &tinyMove);
+        QCOMPARE(widget.LastHoverBucketForTest(), firstColumn);
     }
 
     /// `leaveEvent` resets the hover cache so the details strip
@@ -437,31 +423,28 @@ private slots:
     static void TestLeaveEventResetsDetailsToSummary()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 100);
+        widget.resize(400, 100);
 
-        const QPoint centre(widget->width() / 2, widget->height() / 2);
-        QMouseEvent hover(QEvent::MouseMove, centre, widget->mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
-        QApplication::sendEvent(widget, &hover);
-        QVERIFY(widget->LastHoverBucketForTest() >= 0);
-        QVERIFY(!widget->DetailsTextForTest().startsWith(QStringLiteral("bucket:")));
+        const QPoint centre(widget.width() / 2, widget.height() / 2);
+        QMouseEvent hover(QEvent::MouseMove, centre, widget.mapToGlobal(centre), Qt::NoButton, Qt::NoButton, {});
+        QApplication::sendEvent(&widget, &hover);
+        QVERIFY(widget.LastHoverBucketForTest() >= 0);
+        QVERIFY(!widget.DetailsTextForTest().startsWith(QStringLiteral("bucket:")));
 
         QEvent leave(QEvent::Leave);
-        QApplication::sendEvent(widget, &leave);
+        QApplication::sendEvent(&widget, &leave);
         // Cache reset is the signal that `leaveEvent` ran; the
         // details text then falls through to the plot summary.
-        QCOMPARE(widget->LastHoverBucketForTest(), -1);
+        QCOMPARE(widget.LastHoverBucketForTest(), -1);
         QVERIFY2(
-            widget->DetailsTextForTest().startsWith(QStringLiteral("bucket:")), qPrintable(widget->DetailsTextForTest())
+            widget.DetailsTextForTest().startsWith(QStringLiteral("bucket:")), qPrintable(widget.DetailsTextForTest())
         );
     }
 
@@ -470,33 +453,30 @@ private slots:
     static void TestClickEmitsBucketClicked()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 100);
-        const QSignalSpy spy(&dock, &HistogramDock::bucketClicked);
+        widget.resize(400, 100);
+        const QSignalSpy spy(&widget, &HistogramWidget::bucketClicked);
         QVERIFY(spy.isValid());
 
-        const QPoint centre(widget->width() / 2, widget->height() / 2);
+        const QPoint centre(widget.width() / 2, widget.height() / 2);
         QMouseEvent press(
-            QEvent::MouseButtonPress, centre, widget->mapToGlobal(centre), Qt::LeftButton, Qt::LeftButton, {}
+            QEvent::MouseButtonPress, centre, widget.mapToGlobal(centre), Qt::LeftButton, Qt::LeftButton, {}
         );
         QMouseEvent release(
-            QEvent::MouseButtonRelease, centre, widget->mapToGlobal(centre), Qt::LeftButton, Qt::NoButton, {}
+            QEvent::MouseButtonRelease, centre, widget.mapToGlobal(centre), Qt::LeftButton, Qt::NoButton, {}
         );
-        QApplication::sendEvent(widget, &press);
-        QApplication::sendEvent(widget, &release);
+        QApplication::sendEvent(&widget, &press);
+        QApplication::sendEvent(&widget, &release);
 
         QCOMPARE(spy.count(), 1);
         const auto bucketIdx = spy.first().value(0).value<std::size_t>();
-        QVERIFY(bucketIdx < hm->Index().Buckets().size());
+        QVERIFY(bucketIdx < hm.Index().Buckets().size());
     }
 
     /// Press-move-release past the drag threshold emits
@@ -504,35 +484,30 @@ private slots:
     static void TestDragEmitsTimeRangeSelected()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 100);
-        const QSignalSpy rangeSpy(&dock, &HistogramDock::timeRangeSelected);
-        const QSignalSpy clickSpy(&dock, &HistogramDock::bucketClicked);
+        widget.resize(400, 100);
+        const QSignalSpy rangeSpy(&widget, &HistogramWidget::timeRangeSelected);
+        const QSignalSpy clickSpy(&widget, &HistogramWidget::bucketClicked);
         QVERIFY(rangeSpy.isValid());
         QVERIFY(clickSpy.isValid());
 
-        const QPoint start(widget->width() / 4, widget->height() / 2);
-        const QPoint middle((widget->width() * 3) / 4, widget->height() / 2);
-        const QPoint end((widget->width() * 3) / 4, widget->height() / 2);
+        const QPoint start(widget.width() / 4, widget.height() / 2);
+        const QPoint middle((widget.width() * 3) / 4, widget.height() / 2);
+        const QPoint end((widget.width() * 3) / 4, widget.height() / 2);
         QMouseEvent press(
-            QEvent::MouseButtonPress, start, widget->mapToGlobal(start), Qt::LeftButton, Qt::LeftButton, {}
+            QEvent::MouseButtonPress, start, widget.mapToGlobal(start), Qt::LeftButton, Qt::LeftButton, {}
         );
-        QMouseEvent move(QEvent::MouseMove, middle, widget->mapToGlobal(middle), Qt::NoButton, Qt::LeftButton, {});
-        QMouseEvent release(
-            QEvent::MouseButtonRelease, end, widget->mapToGlobal(end), Qt::LeftButton, Qt::NoButton, {}
-        );
-        QApplication::sendEvent(widget, &press);
-        QApplication::sendEvent(widget, &move);
-        QApplication::sendEvent(widget, &release);
+        QMouseEvent move(QEvent::MouseMove, middle, widget.mapToGlobal(middle), Qt::NoButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, end, widget.mapToGlobal(end), Qt::LeftButton, Qt::NoButton, {});
+        QApplication::sendEvent(&widget, &press);
+        QApplication::sendEvent(&widget, &move);
+        QApplication::sendEvent(&widget, &release);
 
         QCOMPARE(rangeSpy.count(), 1);
         // Drag must not also fire `bucketClicked`.
@@ -548,37 +523,34 @@ private slots:
     static void TestEscCancelsInProgressDrag()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 100);
-        widget->setFocus();
-        const QSignalSpy rangeSpy(&dock, &HistogramDock::timeRangeSelected);
+        widget.resize(400, 100);
+        widget.setFocus();
+        const QSignalSpy rangeSpy(&widget, &HistogramWidget::timeRangeSelected);
         QVERIFY(rangeSpy.isValid());
 
-        const QPoint start(widget->width() / 4, widget->height() / 2);
-        const QPoint middle(widget->width() / 2, widget->height() / 2);
+        const QPoint start(widget.width() / 4, widget.height() / 2);
+        const QPoint middle(widget.width() / 2, widget.height() / 2);
         QMouseEvent press(
-            QEvent::MouseButtonPress, start, widget->mapToGlobal(start), Qt::LeftButton, Qt::LeftButton, {}
+            QEvent::MouseButtonPress, start, widget.mapToGlobal(start), Qt::LeftButton, Qt::LeftButton, {}
         );
-        QMouseEvent move(QEvent::MouseMove, middle, widget->mapToGlobal(middle), Qt::NoButton, Qt::LeftButton, {});
+        QMouseEvent move(QEvent::MouseMove, middle, widget.mapToGlobal(middle), Qt::NoButton, Qt::LeftButton, {});
         QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-        QApplication::sendEvent(widget, &press);
-        QApplication::sendEvent(widget, &move);
-        QApplication::sendEvent(widget, &esc);
+        QApplication::sendEvent(&widget, &press);
+        QApplication::sendEvent(&widget, &move);
+        QApplication::sendEvent(&widget, &esc);
 
         // The drag was cancelled, so the release must not emit a range.
         QMouseEvent release(
-            QEvent::MouseButtonRelease, middle, widget->mapToGlobal(middle), Qt::LeftButton, Qt::NoButton, {}
+            QEvent::MouseButtonRelease, middle, widget.mapToGlobal(middle), Qt::LeftButton, Qt::NoButton, {}
         );
-        QApplication::sendEvent(widget, &release);
+        QApplication::sendEvent(&widget, &release);
 
         QCOMPARE(rangeSpy.count(), 0);
     }
@@ -587,37 +559,48 @@ private slots:
     static void TestZoomKeysWalkTheLadder()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         // 30 s of data: auto rung is OneSecond, so Shift+Z grows it.
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        const auto initial = hm->Index().BucketSize();
-        widget->setFocus();
+        const auto initial = hm.Index().BucketSize();
+        widget.setFocus();
         QKeyEvent shiftZ(QEvent::KeyPress, Qt::Key_Z, Qt::ShiftModifier);
-        QApplication::sendEvent(widget, &shiftZ);
-        QVERIFY(hm->Index().BucketSize() > initial);
+        QApplication::sendEvent(&widget, &shiftZ);
+        QVERIFY(hm.Index().BucketSize() > initial);
 
-        const auto coarser = hm->Index().BucketSize();
+        const auto coarser = hm.Index().BucketSize();
         QKeyEvent z(QEvent::KeyPress, Qt::Key_Z, Qt::NoModifier);
-        QApplication::sendEvent(widget, &z);
-        QVERIFY(hm->Index().BucketSize() < coarser);
+        QApplication::sendEvent(&widget, &z);
+        QVERIFY(hm.Index().BucketSize() < coarser);
     }
 
-    /// `closed()` fires on `closeEvent`; matches the `AnchorsDock`
-    /// contract used by `WireDockToggle`.
+    static void TestDockPassesOnTheSignalsOfItsWidget()
+    {
+        const HistogramDock dock(/*theme=*/nullptr);
+        auto *widget = dock.findChild<HistogramWidget *>();
+        QVERIFY(widget != nullptr);
+        const QSignalSpy bucketSpy(&dock, &HistogramDock::bucketClicked);
+        const QSignalSpy anchorSpy(&dock, &HistogramDock::anchorClicked);
+        const QSignalSpy rangeSpy(&dock, &HistogramDock::timeRangeSelected);
+
+        emit widget->bucketClicked(3);
+        emit widget->anchorClicked(7);
+        emit widget->timeRangeSelected(10, 20);
+
+        QCOMPARE(bucketSpy, QList<QVariantList>{{QVariant::fromValue(std::size_t{3})}});
+        QCOMPARE(anchorSpy, QList<QVariantList>{{7}});
+        QCOMPARE(rangeSpy, (QList<QVariantList>{{qint64{10}, qint64{20}}}));
+    }
+
     static void TestCloseEmitsClosedSignal()
     {
-        LogModel model;
-        HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
+        HistogramDock dock(/*theme=*/nullptr);
         const QSignalSpy closedSpy(&dock, &HistogramDock::closed);
-        QVERIFY(closedSpy.isValid());
 
         QCloseEvent event;
         QApplication::sendEvent(&dock, &event);
@@ -631,21 +614,19 @@ private slots:
     static void TestFirstRowInBucketMapsToRowIndex()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
 
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
         // Pin the rung so this isn't racing `ApplyAutoBucketSize`.
         // `SetBucketSize` rebuilds synchronously.
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
-        QCOMPARE(hm->FirstRowInBucket(0), 0);
-        QCOMPARE(hm->FirstRowInBucket(5), 5);
+        QCOMPARE(hm.FirstRowInBucket(0), 0);
+        QCOMPARE(hm.FirstRowInBucket(5), 5);
         // At least 10 buckets (fencepost may add one).
-        QVERIFY(hm->Index().Buckets().size() >= 10);
+        QVERIFY(hm.Index().Buckets().size() >= 10);
     }
 
     /// Regression: after `SetBucketSize` pinned the rung,
@@ -655,37 +636,35 @@ private slots:
     static void TestResetBucketSizeToAutoDropsManualPin()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
 
         // A 30 s span picks `OneSecond` on the auto ladder.
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
-        const auto autoRung = hm->Index().BucketSize();
+        WaitForBucketsChanged(hm);
+        const auto autoRung = hm.Index().BucketSize();
         QCOMPARE(autoRung, loglib::HistogramBucketSize::OneSecond);
 
         // Manually pin a coarser rung. `SetBucketSize` sets the
         // internal `mBucketSizePinned` latch, which used to make
         // the subsequent `ApplyAutoBucketSize` a no-op.
-        hm->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
-        QCOMPARE(hm->Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
+        hm.SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
+        QCOMPARE(hm.Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
 
         // A plain `ApplyAutoBucketSize` here would be swallowed by
         // the pin. `ResetBucketSizeToAuto` explicitly drops the pin
         // first, so the rung snaps back to the auto pick.
-        hm->ResetBucketSizeToAuto();
-        QCOMPARE(hm->Index().BucketSize(), autoRung);
+        hm.ResetBucketSizeToAuto();
+        QCOMPARE(hm.Index().BucketSize(), autoRung);
 
         // The pin must actually be gone: a subsequent
         // `ApplyAutoBucketSize` (streaming-side path) still has to
         // work without another explicit reset.
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneMinute);
-        hm->ResetBucketSizeToAuto();
-        QCOMPARE(hm->Index().BucketSize(), autoRung);
-        hm->ApplyAutoBucketSize();
-        QCOMPARE(hm->Index().BucketSize(), autoRung);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneMinute);
+        hm.ResetBucketSizeToAuto();
+        QCOMPARE(hm.Index().BucketSize(), autoRung);
+        hm.ApplyAutoBucketSize();
+        QCOMPARE(hm.Index().BucketSize(), autoRung);
     }
 
     /// Regression: presses on the chrome around the bars used to
@@ -696,48 +675,45 @@ private slots:
     static void TestPressOnDetailsStripDoesNotEmitBucketClicked()
     {
         LogModel model;
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/nullptr);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 100);
-        const QSignalSpy clickSpy(&dock, &HistogramDock::bucketClicked);
-        const QSignalSpy rangeSpy(&dock, &HistogramDock::timeRangeSelected);
+        widget.resize(400, 100);
+        const QSignalSpy clickSpy(&widget, &HistogramWidget::bucketClicked);
+        const QSignalSpy rangeSpy(&widget, &HistogramWidget::timeRangeSelected);
         QVERIFY(clickSpy.isValid());
         QVERIFY(rangeSpy.isValid());
 
         // y = height - 4 sits inside the ~18 px details strip at the
         // bottom, so this press must be rejected entirely (no drag
         // anchor, no click on release).
-        const QPoint details(widget->width() / 2, widget->height() - 4);
+        const QPoint details(widget.width() / 2, widget.height() - 4);
         QMouseEvent press(
-            QEvent::MouseButtonPress, details, widget->mapToGlobal(details), Qt::LeftButton, Qt::LeftButton, {}
+            QEvent::MouseButtonPress, details, widget.mapToGlobal(details), Qt::LeftButton, Qt::LeftButton, {}
         );
         QMouseEvent release(
-            QEvent::MouseButtonRelease, details, widget->mapToGlobal(details), Qt::LeftButton, Qt::NoButton, {}
+            QEvent::MouseButtonRelease, details, widget.mapToGlobal(details), Qt::LeftButton, Qt::NoButton, {}
         );
-        QApplication::sendEvent(widget, &press);
-        QApplication::sendEvent(widget, &release);
+        QApplication::sendEvent(&widget, &press);
+        QApplication::sendEvent(&widget, &release);
 
         QCOMPARE(clickSpy.count(), 0);
         QCOMPARE(rangeSpy.count(), 0);
 
         // Sanity: a press inside the plot rect still emits a click.
-        const QPoint bar(widget->width() / 2, widget->height() / 2);
+        const QPoint bar(widget.width() / 2, widget.height() / 2);
         QMouseEvent barPress(
-            QEvent::MouseButtonPress, bar, widget->mapToGlobal(bar), Qt::LeftButton, Qt::LeftButton, {}
+            QEvent::MouseButtonPress, bar, widget.mapToGlobal(bar), Qt::LeftButton, Qt::LeftButton, {}
         );
         QMouseEvent barRelease(
-            QEvent::MouseButtonRelease, bar, widget->mapToGlobal(bar), Qt::LeftButton, Qt::NoButton, {}
+            QEvent::MouseButtonRelease, bar, widget.mapToGlobal(bar), Qt::LeftButton, Qt::NoButton, {}
         );
-        QApplication::sendEvent(widget, &barPress);
-        QApplication::sendEvent(widget, &barRelease);
+        QApplication::sendEvent(&widget, &barPress);
+        QApplication::sendEvent(&widget, &barRelease);
         QCOMPARE(clickSpy.count(), 1);
     }
 
@@ -754,7 +730,7 @@ private slots:
 
         auto *dock = window.findChild<HistogramDock *>();
         QVERIFY(dock != nullptr);
-        const HistogramModel *hm = dock->ModelForTest();
+        const HistogramModel *hm = dock->Model();
         QVERIFY(hm != nullptr);
         QVERIFY(hm->HasTimeColumn());
 
@@ -797,7 +773,7 @@ private slots:
 
         auto *dock = window.findChild<HistogramDock *>();
         QVERIFY(dock != nullptr);
-        HistogramModel *hm = dock->ModelForTest();
+        HistogramModel *hm = dock->Model();
         QVERIFY(hm != nullptr);
         // Pin the rung so the bucket->row mapping is deterministic.
         hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
@@ -826,30 +802,28 @@ private slots:
     {
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/&anchors);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/&anchors);
 
         constexpr int ROWS = 10;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
-        QVERIFY(hm->HasTimeColumn());
-        QCOMPARE(hm->Index().Buckets().size(), static_cast<std::size_t>(ROWS));
-        QVERIFY(!hm->HasAnchorTicks());
+        WaitForBucketsChanged(hm);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        QVERIFY(hm.HasTimeColumn());
+        QCOMPARE(hm.Index().Buckets().size(), static_cast<std::size_t>(ROWS));
+        QVERIFY(!hm.HasAnchorTicks());
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
         const auto key = model.AnchorKeyForRow(TARGET_ROW);
         QVERIFY2(key.has_value(), "AnchorKeyForRow(5) must resolve after streaming");
-        QSignalSpy anchorSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
         ExpectAnchorBucketsChanged(anchorSpy);
 
-        QVERIFY(hm->HasAnchorTicks());
-        const auto anchorMasks = hm->AnchorSlotsPerBucket();
-        QVERIFY(anchorMasks.size() == hm->Index().Buckets().size());
+        QVERIFY(hm.HasAnchorTicks());
+        const auto anchorMasks = hm.AnchorSlotsPerBucket();
+        QVERIFY(anchorMasks.size() == hm.Index().Buckets().size());
         QVERIFY2(
             anchorMasks[TARGET_ROW].test(TARGET_SLOT), "target bucket must carry the anchor slot bit after SetAnchor"
         );
@@ -871,33 +845,31 @@ private slots:
     {
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/&anchors);
-        HistogramModel *hm = dock.ModelForTest();
-        QVERIFY(hm != nullptr);
+        HistogramModel hm(&model, /*anchors=*/&anchors);
 
         constexpr int ROWS = 10;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        WaitForBucketsChanged(hm);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
         const auto key = model.AnchorKeyForRow(TARGET_ROW);
         QVERIFY(key.has_value());
-        QSignalSpy addSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy addSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
         ExpectAnchorBucketsChanged(addSpy);
-        QVERIFY(hm->HasAnchorTicks());
+        QVERIFY(hm.HasAnchorTicks());
 
         // Fresh spy so the earlier add emission doesn't satisfy the
         // wait prematurely.
-        QSignalSpy removeSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy removeSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.RemoveAnchor(*key);
         ExpectAnchorBucketsChanged(removeSpy);
 
-        QVERIFY2(!hm->HasAnchorTicks(), "HasAnchorTicks must flip back to false after the last anchor is removed");
-        const auto anchorMasks = hm->AnchorSlotsPerBucket();
+        QVERIFY2(!hm.HasAnchorTicks(), "HasAnchorTicks must flip back to false after the last anchor is removed");
+        const auto anchorMasks = hm.AnchorSlotsPerBucket();
         QVERIFY2(
             anchorMasks.empty() || anchorMasks[TARGET_ROW].none(),
             "target bucket's mask must be cleared after RemoveAnchor"
@@ -912,19 +884,16 @@ private slots:
     {
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/&anchors);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/&anchors);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         // 120 buckets against a ~40 px plot width forces stride >= 3.
         constexpr int ROWS = 120;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
-        QCOMPARE(hm->Index().Buckets().size(), static_cast<std::size_t>(ROWS));
+        WaitForBucketsChanged(hm);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        QCOMPARE(hm.Index().Buckets().size(), static_cast<std::size_t>(ROWS));
 
         // Anchor mid-way so the fold has to absorb it into an
         // interior visual column.
@@ -932,25 +901,25 @@ private slots:
         constexpr std::uint8_t TARGET_SLOT = 2;
         const auto key = model.AnchorKeyForRow(TARGET_ROW);
         QVERIFY(key.has_value());
-        QSignalSpy anchorSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
         ExpectAnchorBucketsChanged(anchorSpy);
-        QVERIFY(hm->HasAnchorTicks());
+        QVERIFY(hm.HasAnchorTicks());
 
         // Small widget -> narrow plot -> stride > 1.
-        widget->resize(60, 100);
+        widget.resize(60, 100);
         QCoreApplication::processEvents();
         // Force one paint so any lazy layout state is primed and the
         // mask helper is exercised (stride is computed live from
         // `width()`, so the resize alone would suffice).
-        widget->repaint();
+        widget.repaint();
 
         // Find the visual column carrying the anchor bit. Paint uses
         // the same fold, so this proves paint sees the anchor.
         bool foundAnchoredColumn = false;
-        for (std::size_t col = 0; std::cmp_less(col, widget->width()); ++col)
+        for (std::size_t col = 0; std::cmp_less(col, widget.width()); ++col)
         {
-            const auto mask = widget->VisualColumnAnchorMaskForTest(col);
+            const auto mask = widget.VisualColumnAnchorMaskForTest(col);
             if (mask.test(TARGET_SLOT))
             {
                 foundAnchoredColumn = true;
@@ -968,55 +937,52 @@ private slots:
     {
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/&anchors);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/&anchors);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         constexpr int ROWS = 30;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        WaitForBucketsChanged(hm);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
         constexpr int TARGET_ROW = 5;
         constexpr std::uint8_t TARGET_SLOT = 3;
         const auto key = model.AnchorKeyForRow(TARGET_ROW);
         QVERIFY(key.has_value());
-        QSignalSpy anchorBucketsSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy anchorBucketsSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, TARGET_SLOT);
         ExpectAnchorBucketsChanged(anchorBucketsSpy);
-        QVERIFY(hm->HasAnchorTicks());
+        QVERIFY(hm.HasAnchorTicks());
 
         // Wide widget -> stride 1, so column N maps to raw bucket N.
-        widget->resize(600, 100);
+        widget.resize(600, 100);
         QCoreApplication::processEvents();
 
-        const QRect tickRect = widget->AnchorTickRectForTest();
+        const QRect tickRect = widget.AnchorTickRectForTest();
         QVERIFY2(tickRect.height() > 0, "AnchorTickRect must be non-empty when an anchor exists");
 
         // Click on the tick strip inside the anchored column.
         // At stride 1, column N is raw bucket N.
-        const QRect plotRect = widget->PlotRectForTest();
+        const QRect plotRect = widget.PlotRectForTest();
         const double columnWidth = static_cast<double>(plotRect.width()) / static_cast<double>(ROWS);
         const int columnX = plotRect.left() + static_cast<int>((TARGET_ROW + 0.5) * columnWidth);
         const int tickY = tickRect.top() + (tickRect.height() / 2);
         const QPoint tickPoint(columnX, tickY);
 
-        const QSignalSpy anchorSpy(&dock, &HistogramDock::anchorClicked);
-        const QSignalSpy bucketSpy(&dock, &HistogramDock::bucketClicked);
+        const QSignalSpy anchorSpy(&widget, &HistogramWidget::anchorClicked);
+        const QSignalSpy bucketSpy(&widget, &HistogramWidget::bucketClicked);
         QVERIFY(anchorSpy.isValid());
         QVERIFY(bucketSpy.isValid());
 
         QMouseEvent press(
-            QEvent::MouseButtonPress, tickPoint, widget->mapToGlobal(tickPoint), Qt::LeftButton, Qt::LeftButton, {}
+            QEvent::MouseButtonPress, tickPoint, widget.mapToGlobal(tickPoint), Qt::LeftButton, Qt::LeftButton, {}
         );
         QMouseEvent release(
-            QEvent::MouseButtonRelease, tickPoint, widget->mapToGlobal(tickPoint), Qt::LeftButton, Qt::NoButton, {}
+            QEvent::MouseButtonRelease, tickPoint, widget.mapToGlobal(tickPoint), Qt::LeftButton, Qt::NoButton, {}
         );
-        QApplication::sendEvent(widget, &press);
-        QApplication::sendEvent(widget, &release);
+        QApplication::sendEvent(&widget, &press);
+        QApplication::sendEvent(&widget, &release);
 
         QCOMPARE(anchorSpy.count(), 1);
         QCOMPARE(bucketSpy.count(), 0);
@@ -1031,43 +997,38 @@ private slots:
     {
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/&anchors);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/&anchors);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         constexpr int ROWS = 30;
         const HistogramFixture fixture(ROWS, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
-        hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        WaitForBucketsChanged(hm);
+        hm.SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
         const auto key = model.AnchorKeyForRow(5);
         QVERIFY(key.has_value());
-        QSignalSpy anchorBucketsSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy anchorBucketsSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, 0);
         ExpectAnchorBucketsChanged(anchorBucketsSpy);
 
-        widget->resize(600, 100);
+        widget.resize(600, 100);
         QCoreApplication::processEvents();
 
         // Mid-plot click sits well below the ~10 px tick strip, so
         // the bar-click path should win.
-        const QRect plotRect = widget->PlotRectForTest();
+        const QRect plotRect = widget.PlotRectForTest();
         const QPoint bar(plotRect.center());
 
-        const QSignalSpy anchorSpy(&dock, &HistogramDock::anchorClicked);
-        const QSignalSpy bucketSpy(&dock, &HistogramDock::bucketClicked);
+        const QSignalSpy anchorSpy(&widget, &HistogramWidget::anchorClicked);
+        const QSignalSpy bucketSpy(&widget, &HistogramWidget::bucketClicked);
         QVERIFY(anchorSpy.isValid());
         QVERIFY(bucketSpy.isValid());
 
-        QMouseEvent press(QEvent::MouseButtonPress, bar, widget->mapToGlobal(bar), Qt::LeftButton, Qt::LeftButton, {});
-        QMouseEvent release(
-            QEvent::MouseButtonRelease, bar, widget->mapToGlobal(bar), Qt::LeftButton, Qt::NoButton, {}
-        );
-        QApplication::sendEvent(widget, &press);
-        QApplication::sendEvent(widget, &release);
+        QMouseEvent press(QEvent::MouseButtonPress, bar, widget.mapToGlobal(bar), Qt::LeftButton, Qt::LeftButton, {});
+        QMouseEvent release(QEvent::MouseButtonRelease, bar, widget.mapToGlobal(bar), Qt::LeftButton, Qt::NoButton, {});
+        QApplication::sendEvent(&widget, &press);
+        QApplication::sendEvent(&widget, &release);
 
         QCOMPARE(bucketSpy.count(), 1);
         QCOMPARE(anchorSpy.count(), 0);
@@ -1080,28 +1041,25 @@ private slots:
     {
         AnchorManager anchors;
         LogModel model(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&anchors);
-        const HistogramDock dock(&model, /*theme=*/nullptr, /*anchors=*/&anchors);
-        HistogramModel *hm = dock.ModelForTest();
-        HistogramWidget *widget = dock.WidgetForTest();
-        QVERIFY(hm != nullptr);
-        QVERIFY(widget != nullptr);
+        HistogramModel hm(&model, /*anchors=*/&anchors);
+        HistogramWidget widget(&hm, /*theme=*/nullptr);
 
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         StreamJsonInto(model, fixture);
-        WaitForBucketsChanged(*hm);
+        WaitForBucketsChanged(hm);
 
-        widget->resize(400, 120);
-        const QRect plotBefore = widget->PlotRectForTest();
+        widget.resize(400, 120);
+        const QRect plotBefore = widget.PlotRectForTest();
         QVERIFY(plotBefore.height() > 0);
 
         const auto key = model.AnchorKeyForRow(3);
         QVERIFY(key.has_value());
-        QSignalSpy anchorSpy(hm, &HistogramModel::anchorBucketsChanged);
+        QSignalSpy anchorSpy(&hm, &HistogramModel::anchorBucketsChanged);
         anchors.SetAnchor(*key, 1);
         ExpectAnchorBucketsChanged(anchorSpy);
-        QVERIFY(hm->HasAnchorTicks());
+        QVERIFY(hm.HasAnchorTicks());
 
-        const QRect plotAfter = widget->PlotRectForTest();
+        const QRect plotAfter = widget.PlotRectForTest();
         QCOMPARE(plotAfter, plotBefore);
     }
 
@@ -1112,35 +1070,30 @@ private slots:
     {
         // Baseline: no anchor manager wired at all.
         LogModel modelBaseline;
-        const HistogramDock dockBaseline(&modelBaseline, /*theme=*/nullptr, /*anchors=*/nullptr);
-        HistogramWidget *widgetBaseline = dockBaseline.WidgetForTest();
-        QVERIFY(widgetBaseline != nullptr);
-        widgetBaseline->resize(400, 120);
-        const int baselineHeight = widgetBaseline->AnchorTickStripHeightForTest();
+        HistogramModel hmBaseline(&modelBaseline, /*anchors=*/nullptr);
+        HistogramWidget widgetBaseline(&hmBaseline, /*theme=*/nullptr);
+        widgetBaseline.resize(400, 120);
+        const int baselineHeight = widgetBaseline.AnchorTickStripHeightForTest();
         QCOMPARE(baselineHeight, 0);
 
         // Empty anchor manager wired: same layout as the baseline.
         AnchorManager emptyAnchors;
         LogModel modelWithEmptyAnchors(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&emptyAnchors);
-        const HistogramDock dockEmpty(&modelWithEmptyAnchors, /*theme=*/nullptr, /*anchors=*/&emptyAnchors);
-        HistogramWidget *widgetEmpty = dockEmpty.WidgetForTest();
-        QVERIFY(widgetEmpty != nullptr);
-        widgetEmpty->resize(400, 120);
-        QCOMPARE(widgetEmpty->AnchorTickStripHeightForTest(), 0);
+        HistogramModel hmEmpty(&modelWithEmptyAnchors, /*anchors=*/&emptyAnchors);
+        HistogramWidget widgetEmpty(&hmEmpty, /*theme=*/nullptr);
+        widgetEmpty.resize(400, 120);
+        QCOMPARE(widgetEmpty.AnchorTickStripHeightForTest(), 0);
 
         // Rows streamed in but no anchors -> strip stays collapsed.
         AnchorManager streamedAnchors;
         LogModel modelStreamed(/*parent=*/nullptr, /*theme=*/nullptr, /*anchors=*/&streamedAnchors);
-        const HistogramDock dockStreamed(&modelStreamed, /*theme=*/nullptr, /*anchors=*/&streamedAnchors);
-        HistogramWidget *widgetStreamed = dockStreamed.WidgetForTest();
-        QVERIFY(widgetStreamed != nullptr);
-        widgetStreamed->resize(400, 120);
-        HistogramModel *hmStreamed = dockStreamed.ModelForTest();
-        QVERIFY(hmStreamed != nullptr);
+        HistogramModel hmStreamed(&modelStreamed, /*anchors=*/&streamedAnchors);
+        HistogramWidget widgetStreamed(&hmStreamed, /*theme=*/nullptr);
+        widgetStreamed.resize(400, 120);
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         StreamJsonInto(modelStreamed, fixture);
-        WaitForBucketsChanged(*hmStreamed);
-        QCOMPARE(widgetStreamed->AnchorTickStripHeightForTest(), 0);
+        WaitForBucketsChanged(hmStreamed);
+        QCOMPARE(widgetStreamed.AnchorTickStripHeightForTest(), 0);
     }
 };
 

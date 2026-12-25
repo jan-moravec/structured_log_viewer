@@ -26,13 +26,8 @@ class RecordDetailDock : public QDockWidget
     Q_OBJECT
 
 public:
-    /**
-     * @brief Constructs a record-detail dock for borrowed sources.
-     * @param model Log model to observe.
-     * @param anchors Anchor manager to observe, or `nullptr`.
-     * @param parent Parent widget.
-     */
-    RecordDetailDock(LogModel *model, AnchorManager *anchors = nullptr, QWidget *parent = nullptr);
+    /** @brief Creates a dock without a session. Bind gives it one. */
+    explicit RecordDetailDock(QWidget *parent = nullptr);
 
     /**
      * @brief Pins and displays a source row.
@@ -74,10 +69,10 @@ public:
     void Unbind();
 
     /**
-     * @brief Returns the currently bound session for tests.
+     * @brief Returns the currently bound session.
      * @return The borrowed session, or `nullptr` when unbound.
      */
-    [[nodiscard]] LogSession *boundSessionForTest() const noexcept;
+    [[nodiscard]] LogSession *BoundSession() const noexcept;
 
     /**
      * @brief Reports whether model-driven refresh work should run.

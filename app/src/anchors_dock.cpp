@@ -255,8 +255,8 @@ void PopulateAnchorCellForEntry(
 
 } // namespace
 
-AnchorsDock::AnchorsDock(AnchorManager *anchors, LogModel *model, ThemeControl *theme, QWidget *parent)
-    : QDockWidget(tr("Anchors"), parent), mAnchors(anchors), mModel(model), mTheme(theme)
+AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
+    : QDockWidget(tr("Anchors"), parent), mTheme(theme)
 {
     setObjectName(QStringLiteral("anchorsDock"));
 
@@ -302,17 +302,6 @@ AnchorsDock::AnchorsDock(AnchorManager *anchors, LogModel *model, ThemeControl *
 
     setWidget(host);
 
-    // All three wired paths gate on visibility so a buried dock
-    // pays nothing. `anchorChanged` and `anchorNoteChanged` take
-    // scoped per-key handlers so an unrelated mutation (Ctrl+1..8
-    // elsewhere, streaming FIFO eviction, ...) doesn't clear the
-    // tree and drop an in-flight inline note edit. Bulk resets
-    // (`ClearAll`, `Replace`, multi-key ops) take the full-rebuild
-    // path -- rare during active editing.
-    //
-    // Session-owned sender connections are cleared together on rebind.
-    InstallSessionSubscriptions();
-
     // Two paths into the jump handler: `itemDoubleClicked` is the
     // primary mouse gesture (always fires on left double-click);
     // `itemActivated` covers keyboard Enter / Return and, on some
@@ -345,6 +334,13 @@ AnchorsDock::AnchorsDock(AnchorManager *anchors, LogModel *model, ThemeControl *
 
 void AnchorsDock::InstallSessionSubscriptions()
 {
+    // All three wired paths gate on visibility so a buried dock
+    // pays nothing. `anchorChanged` and `anchorNoteChanged` take
+    // scoped per-key handlers so an unrelated mutation (Ctrl+1..8
+    // elsewhere, streaming FIFO eviction, ...) doesn't clear the
+    // tree and drop an in-flight inline note edit. Bulk resets
+    // (`ClearAll`, `Replace`, multi-key ops) take the full-rebuild
+    // path -- rare during active editing.
     if (mAnchors != nullptr)
     {
         mSessionConnections += connect(mAnchors, &AnchorManager::anchorChanged, this, &AnchorsDock::OnAnchorChanged);
@@ -489,7 +485,7 @@ void AnchorsDock::Unbind()
     mBoundSession = nullptr;
 }
 
-LogSession *AnchorsDock::boundSessionForTest() const noexcept
+LogSession *AnchorsDock::BoundSession() const noexcept
 {
     return mBoundSession.data();
 }
