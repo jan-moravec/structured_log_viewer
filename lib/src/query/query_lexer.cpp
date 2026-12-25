@@ -550,7 +550,9 @@ std::optional<double> ParseDouble(std::string_view text)
     {
         return std::nullopt;
     }
-    if (text.size() >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
+    // The prefix may follow a sign, as in -0x10.
+    const std::string_view unsignedText = text.substr(text.front() == '+' || text.front() == '-' ? 1 : 0);
+    if (unsignedText.starts_with("0x") || unsignedText.starts_with("0X"))
     {
         return std::nullopt;
     }

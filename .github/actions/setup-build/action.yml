@@ -1,5 +1,5 @@
 name: Set up build
-description: Installs apt packages, GCC 13, Qt, CMake + Ninja, and sccache. Run it after checkout.
+description: Installs apt packages, GCC 13, a test locale, Qt, CMake + Ninja, and sccache. Run it after checkout.
 
 inputs:
   qt-version:
@@ -44,6 +44,12 @@ runs:
           sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100
           sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-13 100
         fi
+
+    - name: Generate a locale with a decimal comma
+      # The test for reading decimals switches to it, and is skipped where no such locale exists.
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo locale-gen de_DE.UTF-8
 
     - name: Install Qt
       if: inputs.qt-version != ''

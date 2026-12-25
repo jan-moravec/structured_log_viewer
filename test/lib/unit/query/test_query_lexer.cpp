@@ -203,6 +203,8 @@ TEST_CASE("ParseDouble reads only what the query grammar calls a number", "[quer
              " 1",
              "0x10",
              "0X1",
+             "-0x10",
+             "+0X1",
              withZeroByte,
              "inf",
              "nan",
