@@ -8,18 +8,18 @@
 // `apptest_theme`) so the concern is runnable in isolation via
 // `apptest_overview_rail`.
 
-#include "anchor_manager.hpp"
-#include "find_dock.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session_view.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "overview_rail_model.hpp"
-#include "overview_rail_widget.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "row_order_proxy_model.hpp"
-#include "theme_control.hpp"
+#include "docks/find_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/overview_rail_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
+#include "views/overview_rail_widget.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/log_level.hpp>

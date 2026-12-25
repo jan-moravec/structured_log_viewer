@@ -1,9 +1,9 @@
 #include "apptest_support.hpp"
 
-#include "log_table_view.hpp"
-#include "qt_streaming_log_sink.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "views/log_table_view.hpp"
 
-#include "uuid_utils.hpp"
+#include "support/uuid_utils.hpp"
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/output/session_bundle.hpp>

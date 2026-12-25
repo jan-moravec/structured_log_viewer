@@ -14,11 +14,11 @@
 // ensures the per-mode wiring continues to drive the proxy correctly
 // once the `StreamingControl::Static*` accessors land in Phase 2.
 
-#include "highlight_rule_set.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "row_order_proxy_model.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/enum_dictionary.hpp>

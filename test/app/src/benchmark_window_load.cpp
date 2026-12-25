@@ -9,10 +9,10 @@
  */
 
 #include "apptest_support.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "main_window.hpp"
-#include "qstring_path.hpp"
+#include "models/log_model.hpp"
+#include "session/log_session.hpp"
+#include "support/qstring_path.hpp"
+#include "window/main_window.hpp"
 
 #include <test_common/service_log.hpp>
 

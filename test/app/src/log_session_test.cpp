@@ -1,15 +1,15 @@
 // Direct `LogSession` unit tests for source, filter, sort, worker,
 // presentation, and autosave behavior.
 
-#include "anchor_manager.hpp"
-#include "diagnostics_loggers.hpp"
-#include "highlight_rule_set.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "log_session_presentation.hpp"
-#include "row_order_proxy_model.hpp"
-#include "session_history_manager.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
+#include "session/log_session_presentation.hpp"
+#include "session/session_history_manager.hpp"
+#include "support/diagnostics_loggers.hpp"
 
 #include <Qt>
 

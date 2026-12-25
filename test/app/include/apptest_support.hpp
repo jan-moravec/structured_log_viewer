@@ -10,14 +10,14 @@
  */
 #pragma once
 
-#include "advanced_filter_editor.hpp"
 #include "apptest_wait.hpp"
-#include "log_model.hpp"
-#include "main_window.hpp"
-#include "qstring_path.hpp"
-#include "session_bind_context.hpp"
-#include "session_history_manager.hpp"
-#include "theme_control.hpp"
+#include "dialogs/advanced_filter_editor.hpp"
+#include "docks/session_bind_context.hpp"
+#include "models/log_model.hpp"
+#include "session/session_history_manager.hpp"
+#include "support/qstring_path.hpp"
+#include "theme/theme_control.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>

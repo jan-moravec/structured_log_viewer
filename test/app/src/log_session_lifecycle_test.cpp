@@ -1,7 +1,7 @@
 // Tests for session lifecycle defaults and close preconditions.
 
-#include "log_session.hpp"
-#include "log_session_presentation.hpp"
+#include "session/log_session.hpp"
+#include "session/log_session_presentation.hpp"
 
 #include <QObject>
 #include <QTest>

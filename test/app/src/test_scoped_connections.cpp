@@ -1,6 +1,6 @@
 // Tests for `ScopedConnections` ownership and disconnect semantics.
 
-#include "scoped_connections.hpp"
+#include "support/scoped_connections.hpp"
 
 #include <QObject>
 #include <QTest>

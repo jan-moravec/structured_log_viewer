@@ -5,13 +5,13 @@
 // Kept in its own binary (like `apptest_queue` / `apptest_theme`)
 // so the concern is runnable in isolation via `apptest_histogram`.
 
-#include "anchor_manager.hpp"
-#include "histogram_dock.hpp"
-#include "histogram_model.hpp"
-#include "histogram_widget.hpp"
-#include "log_model.hpp"
-#include "main_window.hpp"
-#include "qt_streaming_log_sink.hpp"
+#include "docks/histogram_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/histogram_model.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "views/histogram_widget.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/file_line_source.hpp>

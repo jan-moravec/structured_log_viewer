@@ -1,5 +1,5 @@
-#include "log_model.hpp"
-#include "qt_streaming_log_sink.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/core/file_line_source.hpp>
