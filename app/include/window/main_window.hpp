@@ -529,11 +529,7 @@ public:
      */
     [[nodiscard]] class ConfigurationDiagnosticsDialog *ConfigurationDiagnosticsDialogForTest() const noexcept;
 
-    /**
-     * @brief Informative text shown for a Save / Discard / Cancel close prompt.
-     * @param session Session whose source and dirty flags shape the copy.
-     * @return Localized explanatory text that does not mention session-bundle export.
-     */
+    /** @brief Gives tests the text of ClosePromptInformativeText without showing the prompt. */
     [[nodiscard]] static QString ClosePromptInformativeTextForTest(const LogSession &session);
 
     /**
@@ -655,9 +651,9 @@ public:
     [[nodiscard]] bool PromptSaveDiscardCancel(LogSession *closing);
 
     /**
-     * @brief Builds the close-prompt informative text for @p session.
-     * @param session Session whose source and dirty flags shape the copy.
-     * @return Localized explanatory text.
+     * @brief Returns the text that tells the user what Save keeps and what is lost when a session is closed.
+     *
+     * It is empty for a session that can be saved without asking.
      */
     [[nodiscard]] static QString ClosePromptInformativeText(const LogSession &session);
 

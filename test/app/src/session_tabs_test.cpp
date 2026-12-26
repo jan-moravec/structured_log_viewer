@@ -1069,6 +1069,33 @@ private slots:
         );
     }
 
+    static void TestClosePromptSaysWhatSaveKeeps()
+    {
+        LogSession network;
+        network.SetCurrentSource(
+            loglib::SourceDescriptor{
+                .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+                .format = loglib::FormatSpec(),
+                .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
+            }
+        );
+        const QString networkText = MainWindow::ClosePromptInformativeTextForTest(network);
+        QVERIFY2(networkText.contains(QStringLiteral("columns, filters, and highlights")), qPrintable(networkText));
+
+        // Saving a stdin session writes the columns and nothing else.
+        LogSession standardInput;
+        standardInput.SetCurrentSource(
+            loglib::SourceDescriptor{
+                .kind = loglib::SourceDescriptor::Kind::Stdin,
+                .format = loglib::FormatSpec(),
+                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+            }
+        );
+        const QString stdinText = MainWindow::ClosePromptInformativeTextForTest(standardInput);
+        QVERIFY2(stdinText.contains(QStringLiteral("the columns only")), qPrintable(stdinText));
+        QVERIFY2(!stdinText.contains(QStringLiteral("session settings")), qPrintable(stdinText));
+    }
+
     static void TestFileBackedDirtyTabAutosavesOnClose()
     {
         const QTemporaryDir sessionsDir;

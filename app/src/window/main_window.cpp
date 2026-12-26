@@ -449,6 +449,13 @@ FormatSpec DetectFileFormat(const std::filesystem::path &file, const loglib::Reg
     return loglib::DetectFormat(loglib::ReadProbeHead(file), catalog).value_or(FormatSpec{});
 }
 
+/** Whether saving the session writes its columns only, because standard input cannot be read again. */
+bool SavesColumnsOnly(const LogSession &session)
+{
+    const auto &source = session.CurrentSource();
+    return source.has_value() && source->kind == loglib::SourceDescriptor::Kind::Stdin;
+}
+
 /**
  * Whether a static open can parse the file. Content that no format matches still opens as JSON when it is blank, or
  * when a line starts with a brace. That covers a banner above the records and a first record longer than the probe.
@@ -8462,6 +8469,13 @@ QString MainWindow::ClosePromptInformativeText(const LogSession &session)
     {
         return {};
     }
+    if (SavesColumnsOnly(session))
+    {
+        return QObject::tr(
+            "Save writes the columns only. The filters, highlights and rows are lost, because standard input cannot be "
+            "read again."
+        );
+    }
     return QObject::tr(
         "Save writes session settings such as columns, filters, and highlights. "
         "The source connection and retained rows are not included."
@@ -8742,8 +8756,7 @@ bool MainWindow::SaveSession()
     // round-trip cleanly and the on-disk config omits the useless
     // source field entirely.
     loglib::SaveScope effectiveScope = loglib::SaveScope::Full;
-    if (const auto &currentSource = mSession->CurrentSource();
-        currentSource.has_value() && currentSource->kind == loglib::SourceDescriptor::Kind::Stdin)
+    if (SavesColumnsOnly(*mSession))
     {
 #ifdef LOGAPP_BUILD_TESTING
         if (mSuppressDialogsForTest)
