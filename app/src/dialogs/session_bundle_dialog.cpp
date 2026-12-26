@@ -1,5 +1,7 @@
 #include "dialogs/session_bundle_dialog.hpp"
 
+#include "settings/remembered_state.hpp"
+
 #include <loglib/config/session_bundle_format.hpp>
 
 #include <QCheckBox>
@@ -14,7 +16,6 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSettings>
 #include <QSpinBox>
 #include <QThread>
 #include <QVBoxLayout>
@@ -32,11 +33,6 @@ constexpr int WORKER_THREAD_CAP = 8;
 constexpr int DIALOG_PREFERRED_WIDTH = 560;
 /// Align the advanced form with the checkbox label.
 constexpr int ADVANCED_FORM_INDENT_PX = 16;
-
-/// QSettings keys for the bundle-encoder knobs.
-constexpr auto SETTINGS_LEVEL = "session_bundle/compression_level";
-constexpr auto SETTINGS_WORKERS = "session_bundle/workers";
-constexpr auto SETTINGS_LAST_DIR = "session_bundle/last_dir";
 
 /** Uses up to WORKER_THREAD_CAP workers, and one thread on a computer with a single core. */
 int DefaultWorkerThreads() noexcept
@@ -69,16 +65,10 @@ QString AppendBundleExtensionIfMissing(QString path)
     return path;
 }
 
-/// Read a bounded setting or return @p defaultValue.
-int ClampedSettingsInt(const QSettings &settings, const char *key, int defaultValue, int minValue, int maxValue)
+/** A saved number, or the default if the number is out of range. */
+int InRangeOr(int saved, int lowest, int highest, int defaultValue)
 {
-    bool ok = false;
-    const int stored = settings.value(key, defaultValue).toInt(&ok);
-    if (!ok || stored < minValue || stored > maxValue)
-    {
-        return defaultValue;
-    }
-    return stored;
+    return saved >= lowest && saved <= highest ? saved : defaultValue;
 }
 
 } // namespace
@@ -104,12 +94,14 @@ SessionBundleDialog::SessionBundleDialog(
     form->addRow(tr("Destination:"), destinationRow);
 
     // Seed the destination with `<default-dir>/<stem>.slvbundle`.
-    const QSettings settings;
-    const QString rememberedDir = settings.value(SETTINGS_LAST_DIR, mDefaultDir).toString();
-    const QString effectiveDir = rememberedDir.isEmpty() ? mDefaultDir : rememberedDir;
+    const remembered::BundleChoices saved = remembered::LoadBundleChoices({
+        .compressionLevel = DEFAULT_ZSTD_LEVEL,
+        .workerThreads = DefaultWorkerThreads(),
+        .folder = mDefaultDir,
+    });
     const QString seedName =
         QStringLiteral("%1%2").arg(defaultStem, QString::fromLatin1(loglib::SESSION_BUNDLE_EXTENSION));
-    mDestinationEdit->setText(QDir(effectiveDir).filePath(seedName));
+    mDestinationEdit->setText(QDir(saved.folder).filePath(seedName));
 
     mPreviewLabel = new QLabel(this);
     mPreviewLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -139,7 +131,7 @@ SessionBundleDialog::SessionBundleDialog(
     mCompressionLevelSpin = new QSpinBox(mAdvancedContainer);
     mCompressionLevelSpin->setRange(MIN_ZSTD_LEVEL, MAX_ZSTD_LEVEL);
     mCompressionLevelSpin->setValue(
-        ClampedSettingsInt(settings, SETTINGS_LEVEL, DEFAULT_ZSTD_LEVEL, MIN_ZSTD_LEVEL, MAX_ZSTD_LEVEL)
+        InRangeOr(saved.compressionLevel, MIN_ZSTD_LEVEL, MAX_ZSTD_LEVEL, DEFAULT_ZSTD_LEVEL)
     );
     mCompressionLevelSpin->setToolTip(
         tr("zstd compression level. 1 = fastest / worst compression, 22 = slowest / best. "
@@ -150,9 +142,7 @@ SessionBundleDialog::SessionBundleDialog(
     mWorkersSpin = new QSpinBox(mAdvancedContainer);
     mWorkersSpin->setRange(0, MAX_WORKER_THREADS);
     mWorkersSpin->setSpecialValueText(tr("Single-threaded"));
-    mWorkersSpin->setValue(
-        ClampedSettingsInt(settings, SETTINGS_WORKERS, DefaultWorkerThreads(), 0, MAX_WORKER_THREADS)
-    );
+    mWorkersSpin->setValue(InRangeOr(saved.workerThreads, 0, MAX_WORKER_THREADS, DefaultWorkerThreads()));
     mWorkersSpin->setToolTip(
         tr("zstd worker threads for the single bundle frame. "
            "Single-threaded compresses on one thread; positive values enable zstd multi-threading.")
@@ -241,10 +231,11 @@ void SessionBundleDialog::OnAccept()
         }
     }
 
-    QSettings settings;
-    settings.setValue(SETTINGS_LEVEL, mCompressionLevelSpin->value());
-    settings.setValue(SETTINGS_WORKERS, mWorkersSpin->value());
-    settings.setValue(SETTINGS_LAST_DIR, destInfo.absolutePath());
+    remembered::SaveBundleChoices({
+        .compressionLevel = mCompressionLevelSpin->value(),
+        .workerThreads = mWorkersSpin->value(),
+        .folder = destInfo.absolutePath(),
+    });
 
     mDestinationEdit->setText(dest);
     accept();

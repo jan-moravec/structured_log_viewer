@@ -31,6 +31,8 @@
 #include <memory>
 #include <vector>
 
+using namespace apptest_support;
+
 namespace
 {
 
@@ -152,8 +154,7 @@ private slots:
         // The first run warms up the file cache and is not counted.
         for (int run = 0; run <= RUNS; ++run)
         {
-            MainWindow window;
-            window.SetSuppressDialogsForTest(true);
+            TestWindow window;
             window.resize(1600, 900);
             window.show();
             QTRY_VERIFY(window.isVisible());

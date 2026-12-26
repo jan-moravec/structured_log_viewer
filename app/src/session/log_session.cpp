@@ -9,6 +9,7 @@
 #include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "support/uuid_utils.hpp"
 
 #include <loglib/config/column_layout.hpp>
@@ -23,7 +24,6 @@
 #include <QFileInfo>
 #include <QModelIndex>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QString>
 #include <QTimer>
 #include <QUuid>
@@ -146,6 +146,7 @@ SessionInstanceId SessionInstanceId::Next() noexcept
 }
 
 LogSession::LogSession(
+    AppSettings &settings,
     ThemeControl *theme,
     SessionHistoryManager *historyManager,
     QObject *parent,
@@ -153,6 +154,7 @@ LogSession::LogSession(
     SessionInstanceId id
 )
     : QObject(parent),
+      mSettings(settings),
       mHistoryManager(historyManager),
       // The model needs the anchors and the highlights.
       mAnchors(new AnchorManager(this)),
@@ -174,6 +176,27 @@ LogSession::LogSession(
     mLoader = new SessionLoader(*this);
     connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
     connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
+    ConnectSettings();
+}
+
+void LogSession::ConnectSettings()
+{
+    mModel->SetShowLevelIcons(mSettings.ShowLevelIcons());
+    connect(&mSettings, &AppSettings::showLevelIconsChanged, mModel, &LogModel::SetShowLevelIcons);
+    ApplyDisplayOrder();
+    connect(&mSettings, &AppSettings::streamNewestFirstChanged, this, &LogSession::ApplyDisplayOrder);
+    connect(&mSettings, &AppSettings::fileNewestFirstChanged, this, &LogSession::ApplyDisplayOrder);
+    connect(
+        &mSettings, &AppSettings::autoDetectRotatedHistoryChanged, this, &LogSession::ApplyRotationHistoryPreference
+    );
+}
+
+void LogSession::ApplyDisplayOrder()
+{
+    // A file that is loaded completely still follows the preference for files.
+    const bool isFile = EffectiveTerminalMode() == Mode::Static;
+    mRowOrderProxyModel->SetReversed(isFile ? mSettings.FileNewestFirst() : mSettings.StreamNewestFirst());
+    emit displayOrderApplied();
 }
 
 void LogSession::ConnectModel()
@@ -330,6 +353,32 @@ LogSession::~LogSession()
     mAnchors = nullptr;
 }
 
+bool LogSession::SaveForRestart()
+{
+    if (!IsFileTail())
+    {
+        return SaveSnapshot(/*publishOpenWindow=*/false);
+    }
+    if (!CanPersistRestorableSnapshot())
+    {
+        return true;
+    }
+    // Not under the id that the session may have, because the history lists that one.
+    const QString uuid = mHistoryManager->WriteUnlistedSnapshot(BuildConfiguration());
+    if (uuid.isEmpty())
+    {
+        return false;
+    }
+    SetAutoSaveUuid(uuid);
+    return true;
+}
+
+bool LogSession::IsFileTail() const noexcept
+{
+    const bool isFile = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File;
+    return isFile && (EffectiveTerminalMode() == Mode::LiveTail || !mLoader->FileToFollow().isEmpty());
+}
+
 SessionCloseDecision LogSession::CloseDecision() const noexcept
 {
     if (!HasUnsavedChanges())
@@ -362,7 +411,7 @@ SessionSourceMode LogSession::SourceMode() const noexcept
     case loglib::SourceDescriptor::Kind::File:
         break;
     }
-    if (IsLiveTailSession())
+    if (IsFileTail())
     {
         return SessionSourceMode::LiveTailFile;
     }
@@ -887,7 +936,12 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     loglib::SourceDescriptor source = *mCurrentSource;
     if (source.kind == loglib::SourceDescriptor::Kind::File)
     {
-        for (const QString &file : mLoader->WaitingFiles())
+        QStringList waiting = mLoader->WaitingFiles();
+        if (!mLoader->FileToFollow().isEmpty())
+        {
+            waiting.append(mLoader->FileToFollow());
+        }
+        for (const QString &file : std::as_const(waiting))
         {
             if (!loglib::ContainsPathKey(source, logapp::PathKeyOf(file)))
             {
@@ -935,6 +989,17 @@ void LogSession::SetMode(Mode mode)
         mLastTerminalMode = mMode;
     }
     mMode = mode;
+    if (mode != Mode::Idle)
+    {
+        ApplyDisplayOrder();
+    }
+    emit presentationChanged();
+}
+
+void LogSession::MarkAsStoppedLiveTail()
+{
+    mMode = Mode::Idle;
+    mLastTerminalMode = Mode::LiveTail;
     emit presentationChanged();
 }
 
@@ -1132,6 +1197,7 @@ void LogSession::ApplyRotationHistoryPreference(bool enabled)
     {
         mCurrentSource->followRotationSiblings = enabled;
     }
+    emit presentationChanged();
 }
 
 void LogSession::SetPaused(bool paused)
@@ -1322,8 +1388,7 @@ bool LogSession::ShouldAutoDetectRotationHistory() const
     {
         return false;
     }
-    const QSettings settings;
-    return settings.value(QStringLiteral("ui/autoDetectRotatedHistory"), true).toBool();
+    return mSettings.AutoDetectRotatedHistory();
 }
 
 bool LogSession::EffectiveAutoDetectRotationHistory() const

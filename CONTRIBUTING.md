@@ -144,18 +144,18 @@ The `app` component is a Qt 6 Widgets application. It uses `loglib` for parsing 
 
 The sources and headers are sorted into folders. A folder may include headers from the folders above it in this table, and not from those below it:
 
-| Folder        | Contents                                                                                |
-| ------------- | --------------------------------------------------------------------------------------- |
-| `support`     | Small helpers without state of their own, such as path conversion and column type names |
-| `settings`    | Preferences and catalogs that are saved with `QSettings` or in files                    |
-| `theme`       | Themes, colors and icons                                                                |
-| `models`      | The table model, its proxies, and the models of the histogram and the overview rail     |
-| `session`     | What a tab owns, how it loads and exports logs, and how tabs are saved and restored     |
-| `views`       | The view of a tab, and the widgets and delegates used in views and docks                |
-| `docks`       | The dock widgets, which connect to the session of the active tab through `Bind`         |
-| `dialogs`     | Dialogs and editors                                                                     |
-| `window`      | `MainWindow` and the display of running operations                                      |
-| `application` | `main`, the command line, the single-instance guard and the list of open windows        |
+| Folder        | Contents                                                                            |
+| ------------- | ----------------------------------------------------------------------------------- |
+| `support`     | Small helpers such as path conversion, and the interface for messages and questions |
+| `settings`    | Preferences, remembered dialog values, regex templates and the list of shortcuts    |
+| `theme`       | Themes, colors and icons                                                            |
+| `models`      | The table model, its proxies, and the models of the histogram and the overview rail |
+| `session`     | What a tab owns, how it loads and exports logs, and how tabs are saved and restored |
+| `views`       | The view of a tab, and the widgets and delegates used in views and docks            |
+| `docks`       | The dock widgets, which connect to the session of the active tab through `Bind`     |
+| `dialogs`     | Dialogs and editors                                                                 |
+| `window`      | `MainWindow` and the display of running operations                                  |
+| `application` | `main`, the command line, the single-instance guard and the list of open windows    |
 
 Include a header with its folder, such as `#include "models/log_model.hpp"`.
 
@@ -171,7 +171,7 @@ The Qt-side classes that wrap `loglib` are:
 
 - `BoundedBatchQueue` (`app/include/models/bounded_batch_queue.hpp`) — header-only SPSC queue (`std::mutex` + `std::condition_variable` + `std::deque`) that backs `QtStreamingLogSink::mPending`. Producer side blocks in `WaitEnqueue` once the queue holds `capacity` items; consumer side never blocks (`DrainAll` moves every buffered item out). Cancellation is explicit via `NotifyStop`, which broadcasts to wake any parked producer immediately — this is paired with `RequestStop()` so teardown does not deadlock against `mStreamingWatcher->waitForFinished()`. We do not use `std::stop_token` because `loglib::StopToken` (see `lib/include/loglib/core/stop_token.hpp`) is intentionally callback-free for macOS toolchain compatibility.
 
-- `RowOrderProxyModel` (`app/include/models/row_order_proxy_model.hpp`) — optional newest-first reversal layer between `LogModel` and `LogFilterModel`. A custom `QAbstractProxyModel` that does O(1)-per-row mirror mapping (no internal sort, no mapping table); structural source signals are translated and forwarded so streaming a 1 GB file scales linearly instead of the prior O(N² log N) behaviour. Driven exclusively from `MainWindow::ApplyDisplayOrder`, which keeps the proxy direction, the `LogTableView` tail edge, and the alternating-row-colours flag in lockstep, and which picks per-mode whether to consult `StreamingControl::IsNewestFirst()` (stream sessions) or `StreamingControl::IsStaticNewestFirst()` (static sessions).
+- `RowOrderProxyModel` (`app/include/models/row_order_proxy_model.hpp`) — optional newest-first reversal layer between `LogModel` and `LogFilterModel`. A custom `QAbstractProxyModel` that does O(1)-per-row mirror mapping (no internal sort, no mapping table); structural source signals are translated and forwarded so streaming a 1 GB file scales linearly instead of the prior O(N² log N) behaviour. Its direction follows the preference for streams or the one for files in `AppSettings`, depending on what the session has open.
 
 - `LogFilterModel` (`app/include/models/log_filter_model.hpp`) — custom `QAbstractProxyModel` over `RowOrderProxyModel` implementing the multi-column filter set in the [user guide](doc/README.md#filtering). The proxy owns an explicit `std::vector<int> mAcceptedSourceRows` row-projection map (plus an O(1) reverse `mSourceRowToProxyRow`) and rebuilds it from scratch on filter / sort changes, skipping the per-row `QModelIndex` / `QVariant` round-trip that `QSortFilterProxyModel` forces. `LogSession` compiles the filter expression with `loglib::CompileFilter`, which orders the conditions by cost so that a cheap one can reject a row first. The view chain is `LogModel → RowOrderProxyModel → LogFilterModel → LogTableView`. Heavy work lives in `loglib`:
 
@@ -203,9 +203,15 @@ The Qt-side classes that wrap `loglib` are:
 
 - **Configuration diagnostics.** `LogTable::ComputeColumnTypeHealth(columnIndex)` returns `{totalSlots, presentSlots, matchingSlots}` per column; the app caches this snapshot on `LogModel::mColumnHealth` and only recomputes when something changes — `RefreshColumnHealth` runs in `TeardownStreamingSessionInternal(resetTable=true)` so post-reset state clears, and `SessionLoader` runs it again once all files are loaded. The cache hangs off three Qt surfaces: (1) `LogModel::headerData(section, Horizontal, ToolTipRole)` renders a per-column HTML tooltip listing keys, configured type, and (when `presentSlots > matchingSlots`) a red "N of M values do not match the configured type" line; (2) `headerData(..., DecorationRole)` returns `QStyle::SP_MessageBoxWarning` so the mismatched header gets a small triangle next to the label; (3) a status-bar `QPushButton` (`MainWindow::mDiagnosticsButton`, object name `diagnosticsButton`) shows `"N column mismatch(es)"` and opens the modeless `ConfigurationDiagnosticsDialog`. The dialog walks the same `LogModel::ColumnHealth` snapshot (no second table scan) and exposes header / configured type / auto-detect / total / present / matching / mismatched / mismatch%; auto-refresh is wired to `LogModel::columnHealthChanged` so a column-editor change re-renders without re-opening the window. Aggregation goes through `ConfigurationDiagnosticsDialog::MismatchedColumnCount(model)` so the status bar and the dialog cannot disagree. Tests use `findChild<QPushButton*>("diagnosticsButton")` and `isHidden()` (not `isVisible()`, which collapses to false on the offscreen-QPA hidden parent). Regression tests: `TestColumnHealthFlagsMismatchedType`, `TestDiagnosticsButtonSurfacesMismatchCount`, `TestDiagnosticsDialogListsMismatchedColumns`.
 
-- `StreamingControl` (`app/include/settings/streaming_control.hpp`) — `QSettings`-backed transactional store for the **Streaming** and **Static (file mode)** groups of `PreferencesEditor` (retention cap, stream-mode newest-first flag, static-mode newest-first flag). Ok / Cancel transactional pattern: in-memory mutation, `SaveConfiguration` commits to `QSettings`, `LoadConfiguration` reverts the in-memory state to the persisted values.
+- `AppSettings` (`app/include/settings/app_settings.hpp`) — all preferences. The program creates one object. A setter saves the value at once and emits a signal if it changed, and every tab of every window follows these signals. To add a preference, add a getter, a setter and a signal here, and connect whatever needs the value. Values that are only remembered from the last use, such as the folder of the last export, are functions in `remembered_state.hpp`. Apart from these two, only the classes that save sessions and windows use `QSettings`.
 
-- `PreferencesEditor` (`app/include/dialogs/preferences_editor.hpp`) — Qt widget hosting the **Theme**, **Streaming**, **Static (file mode)**, and **Session History** groups; emits `streamingRetentionChanged` / `streamingDisplayOrderChanged` / `staticDisplayOrderChanged` / `showLevelIconsChanged` / `highContrastLevelsChanged` on Ok so `MainWindow::ApplyDisplayOrder` and the theme/level-icon hooks can re-apply them live with mode-aware dispatch. The Theme group is wired through `ThemeControl` (`app/include/theme/theme_control.hpp`) — single owner of the active theme, the per-`LogLevel` brush / font / icon cache, and the Auto-mode `colorSchemeChanged` listener that re-resolves Light \<-> Dark on OS palette flips. User themes live under `<AppDataLocation>/themes/*.json` and shadow built-ins by `name`; built-ins ship under `resources/themes/*.json`.
+- `PreferencesEditor` (`app/include/dialogs/preferences_editor.hpp`) — shows and changes `AppSettings` and nothing else. The theme group applies while the dialog is open, and Cancel puts the old values back. The other groups apply on Ok.
+
+- `ThemeControl` (`app/include/theme/theme_control.hpp`) — owns the active theme and the brushes, fonts and icons for each `LogLevel`. It follows the theme preferences and the light or dark mode of the system. User themes live under `<AppDataLocation>/themes/*.json` and shadow built-ins by `name`; built-ins ship under `resources/themes/*.json`.
+
+- `UserPrompts` (`app/include/support/user_prompts.hpp`) — how a window shows a message, asks a question or lets the user choose a file. The program uses `DialogPrompts`, which opens the usual dialogs. Tests use `RecordingPrompts` (`test/app/include/test_window.hpp`), which records what was shown and gives prepared answers. Do not open a `QMessageBox` or a `QFileDialog` from `MainWindow`, because a test cannot answer it.
+
+- `WindowServices` (`app/include/window/window_services.hpp`) — the objects that all windows share: the preferences, the prompts, the theme, the session history, the regex templates and the loggers. `main` creates them. A test gets a window with test versions of them from `TestWindow`.
 
 - `RegexTemplatesEditor` (`app/include/dialogs/regex_templates_editor.hpp`) — modeless editor for the merged built-in and user catalog. Its form covers `name`, `pattern`, samples, auto-detect, priority, `continuationMode`, `headerAnchor`, and description. Built-ins are read-only; duplicate one to customize it. Validate and Save compile both regex fields, and Validate checks samples. `RegexTemplateRegistry` owns merging, user shadowing, disk reload, and the `loglib::RegexTemplateCatalog` it hands to detection; `NetworkStreamDialog` only consumes the merged picker.
 

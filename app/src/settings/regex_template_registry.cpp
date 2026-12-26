@@ -31,8 +31,6 @@
 namespace
 {
 
-/// UTF-8 read helper, mirroring `theme_control.cpp`. Returns
-/// nullopt on open failure so callers can downgrade to a warning.
 std::optional<std::string> ReadFileUtf8(const QString &path)
 {
     QFile file(path);
@@ -44,9 +42,7 @@ std::optional<std::string> ReadFileUtf8(const QString &path)
     return std::string(bytes.constData(), static_cast<size_t>(bytes.size()));
 }
 
-/// Parse @p path into a `RegexTemplate`. Swallows parse errors at
-/// scan time (with a `qWarning`) so one broken JSON cannot wedge
-/// the picker or library injection for the rest of the catalog.
+/** Reads one template. A broken file gives only a warning, so that the other templates still work. */
 std::optional<loglib::RegexTemplate> ParseFileToTemplate(const QString &path)
 {
     const auto bytes = ReadFileUtf8(path);
@@ -68,9 +64,7 @@ std::optional<loglib::RegexTemplate> ParseFileToTemplate(const QString &path)
 
 bool IsReservedWin32DeviceName(const QString &name)
 {
-    // Duplicated verbatim from `ThemeControl::SanitiseThemeName`
-    // to keep the two registries in lockstep without either
-    // depending on the other.
+    // ThemeControl has the same list. Neither class should depend on the other for it.
     static constexpr std::array<const char *, 22> RESERVED = {"CON",  "PRN",  "AUX",  "NUL",  "COM1", "COM2",
                                                               "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
                                                               "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
@@ -119,9 +113,8 @@ std::optional<loglib::RegexTemplate> RegexTemplateRegistry::Load(const QString &
 
 QDir RegexTemplateRegistry::UserTemplatesDir()
 {
-    // Tests enable `QStandardPaths` test mode and a private organization
-    // name so they stay out of the real profile. Production uses the
-    // loglib resolver, which is the same AppData location with test mode off.
+    // Only Qt knows about the test mode, which keeps tests away from the files of the user. Otherwise loglib gives the
+    // same folder, which slp uses as well.
     QString base;
     if (QStandardPaths::isTestModeEnabled())
     {
@@ -197,16 +190,14 @@ void RegexTemplateRegistry::SaveUserTemplate(const QString &name, loglib::RegexT
 {
     const QString sanitised = SanitiseTemplateName(name);
 
-    // Pin the on-disk `name` so the index key stays consistent
-    // even if the file is renamed later.
+    // The name in the file counts, so the template keeps it even if the file is renamed later.
     tmpl.name = sanitised.toStdString();
     const std::string json = loglib::SerializeRegexTemplate(tmpl);
 
     const QDir dir = UserTemplatesDir();
     const QString path = dir.filePath(sanitised + QStringLiteral(".json"));
 
-    // `QSaveFile` writes atomically (temp file + rename on commit)
-    // and handles UTF-8 paths on Windows (unlike `std::ofstream`).
+    // QSaveFile keeps the old file until the new one is complete.
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
     {
@@ -231,8 +222,6 @@ void RegexTemplateRegistry::SaveUserTemplate(const QString &name, loglib::RegexT
         );
     }
 
-    // Refresh so the new entry is immediately visible and the
-    // library's auto-detect probe picks it up.
     Discover();
     emit templatesChanged();
 }
@@ -259,9 +248,7 @@ void RegexTemplateRegistry::DeleteUserTemplate(const QString &name)
         );
     }
 
-    // Same path-derivation as `SaveUserTemplate`: sanitise first
-    // so an unsanitised @p name can never unlink something
-    // outside the user templates dir.
+    // The name in a file is not checked when it is read, and it must not lead out of the folder here.
     const QString sanitised = SanitiseTemplateName(name);
     const QDir dir = UserTemplatesDir();
     const QString path = dir.filePath(sanitised + QStringLiteral(".json"));
@@ -269,9 +256,7 @@ void RegexTemplateRegistry::DeleteUserTemplate(const QString &name)
     QFile file(path);
     if (!file.exists())
     {
-        // The index believed this was a user template but the
-        // file is already gone. Refresh so the GUI catches up and
-        // return success — the desired end state is achieved.
+        // Someone else deleted the file, so only the index has to follow.
         Discover();
         emit templatesChanged();
         return;
@@ -303,22 +288,18 @@ void RegexTemplateRegistry::Discover()
 {
     mIndex.clear();
 
-    // Built-ins first (so a same-named user file overrides them).
+    // The files of the user come second, so that they replace templates with the same name.
     for (const loglib::RegexTemplate &t : loglib::RegexTemplateCatalog::Builtin().Builtins())
     {
         const QString name = QString::fromStdString(t.name);
         if (name.isEmpty())
         {
-            // Shouldn't happen for shipped templates (build-side
-            // tests would fail first), but guard so a future
-            // malformed JSON can't crash the registry walk.
             continue;
         }
         mIndex[name] = IndexEntry{.tmpl = t, .fromUser = false};
     }
 
-    // User entries. Sort alphabetically so `name` collisions
-    // across user files tie-break deterministically per platform.
+    // Sorting makes sure that the same file wins on every system if two have the same name.
     const QDir userDir = UserTemplatesDir();
     const QStringList userFiles = userDir.entryList(QStringList{QStringLiteral("*.json")}, QDir::Files, QDir::Name);
     for (const QString &file : userFiles)

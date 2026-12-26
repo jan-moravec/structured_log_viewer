@@ -1,5 +1,7 @@
 #include "dialogs/export_dialog.hpp"
 
+#include "settings/remembered_state.hpp"
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -12,7 +14,6 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSettings>
 #include <QVBoxLayout>
 
 #include <array>
@@ -139,12 +140,9 @@ ExportDialog::ExportDialog(
     layout->addLayout(form);
 
     mFormatCombo = new QComboBox(this);
-    const QSettings settings;
-    const int savedFormat =
-        settings.value(QStringLiteral("ui/lastExportFormat"), static_cast<int>(ExportFormat::JsonLines)).toInt();
-    // Fall back to shipped defaults when nothing is persisted.
-    const bool savedIncludeHeader = settings.value(QStringLiteral("ui/lastExportIncludeHeader"), true).toBool();
-    const bool savedIncludeHidden = settings.value(QStringLiteral("ui/lastExportIncludeHidden"), false).toBool();
+    const remembered::ExportChoices saved = remembered::LoadExportChoices(
+        {.format = static_cast<int>(ExportFormat::JsonLines), .includeHeader = true, .includeHidden = false}
+    );
     int selectedIndex = 0;
     const auto &entries = FormatEntries();
     for (size_t i = 0; i < entries.size(); ++i)
@@ -154,7 +152,7 @@ ExportDialog::ExportDialog(
         // suggested extension before the user opens Browse.
         const QString displayLabel = QStringLiteral("%1 (*.%2)").arg(entry.label, entry.extension);
         mFormatCombo->addItem(displayLabel, static_cast<int>(entry.format));
-        if (static_cast<int>(entry.format) == savedFormat)
+        if (static_cast<int>(entry.format) == saved.format)
         {
             selectedIndex = static_cast<int>(i);
         }
@@ -206,12 +204,12 @@ ExportDialog::ExportDialog(
     optionsLayout->addWidget(mSelectionOnly);
 
     mIncludeHeader = new QCheckBox(tr("Include header row"), this);
-    mIncludeHeader->setChecked(savedIncludeHeader);
+    mIncludeHeader->setChecked(saved.includeHeader);
     mIncludeHeader->setToolTip(tr("Applies to CSV and Markdown output."));
     optionsLayout->addWidget(mIncludeHeader);
 
     mIncludeHidden = new QCheckBox(tr("Include hidden columns"), this);
-    mIncludeHidden->setChecked(savedIncludeHidden);
+    mIncludeHidden->setChecked(saved.includeHidden);
     mIncludeHidden->setToolTip(
         tr("By default, CSV and Markdown emit only visible columns. JSON Lines "
            "and Snapshot always include everything.")
@@ -349,13 +347,12 @@ void ExportDialog::OnAccept()
         }
     }
 
-    QSettings settings;
-    settings.setValue(QStringLiteral("ui/lastExportFormat"), mFormatCombo->currentData().toInt());
-    // Persist the column-format toggles too. `Export selection
-    // only` is deliberately NOT persisted; it depends on a live
-    // selection.
-    settings.setValue(QStringLiteral("ui/lastExportIncludeHeader"), mIncludeHeader->isChecked());
-    settings.setValue(QStringLiteral("ui/lastExportIncludeHidden"), mIncludeHidden->isChecked());
+    // Whether only the selection is exported is not remembered, because it depends on what is selected.
+    remembered::SaveExportChoices({
+        .format = mFormatCombo->currentData().toInt(),
+        .includeHeader = mIncludeHeader->isChecked(),
+        .includeHidden = mIncludeHidden->isChecked(),
+    });
     accept();
 }
 

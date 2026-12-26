@@ -20,7 +20,6 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/session_history_manager.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -164,7 +163,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Force the directory so the lock path exists before
         // WriteSnapshot would create it.
@@ -204,7 +205,9 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         QVERIFY(QDir(sessionsDir.path()).mkpath(QStringLiteral(".")));
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Seed an entry so the `Touch` pre-check passes and the
         // call reaches the cross-process lock.

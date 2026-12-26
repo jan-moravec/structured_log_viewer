@@ -23,7 +23,7 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
-#include "settings/streaming_control.hpp"
+#include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -171,7 +171,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.columns.push_back(
@@ -216,7 +218,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -231,16 +235,18 @@ private slots:
         QCOMPARE(list.front().label, QStringLiteral("TCP 127.0.0.1:5170"));
     }
 
-    // Capacity eviction trims the index to MAX_ENTRIES and deletes the
+    // Capacity eviction trims the index to DEFAULT_MAX_RECENT_SESSIONS and deletes the
     // matching per-uuid JSON file.
     void TestSessionHistoryEvictsOldestPastCapacity()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
-        const int capacityPlus = SessionHistoryManager::MAX_ENTRIES + 3;
+        const int capacityPlus = AppSettings::DEFAULT_MAX_RECENT_SESSIONS + 3;
         QStringList writtenUuids;
         for (int i = 0; i < capacityPlus; ++i)
         {
@@ -260,11 +266,11 @@ private slots:
         }
 
         const QList<RecentSessionEntry> list = manager.List();
-        QCOMPARE(list.size(), SessionHistoryManager::MAX_ENTRIES);
+        QCOMPARE(list.size(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
 
         // The newest writes survive (writtenUuids are in chronological
-        // order; the last MAX_ENTRIES uuids should be in the list).
-        for (int i = capacityPlus - SessionHistoryManager::MAX_ENTRIES; i < capacityPlus; ++i)
+        // order; the last DEFAULT_MAX_RECENT_SESSIONS uuids should be in the list).
+        for (int i = capacityPlus - AppSettings::DEFAULT_MAX_RECENT_SESSIONS; i < capacityPlus; ++i)
         {
             QVERIFY2(
                 std::any_of(
@@ -275,7 +281,7 @@ private slots:
         }
 
         // The evicted uuids must not be on disk anymore.
-        for (int i = 0; i < capacityPlus - SessionHistoryManager::MAX_ENTRIES; ++i)
+        for (int i = 0; i < capacityPlus - AppSettings::DEFAULT_MAX_RECENT_SESSIONS; ++i)
         {
             QVERIFY2(
                 !QFileInfo::exists(manager.PathForUuid(writtenUuids[i])),
@@ -291,7 +297,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfgA;
         cfgA.source = loglib::SourceDescriptor{
@@ -328,7 +336,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -353,7 +363,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         QStringList uuids;
         for (int i = 0; i < 3; ++i)
@@ -395,7 +407,9 @@ private slots:
         const QTemporaryDir outsideDir;
         QVERIFY(outsideDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Canary file outside the sessions dir; must survive every
         // hostile-uuid recents call.
@@ -519,7 +533,9 @@ private slots:
 
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -538,7 +554,7 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         const QDir dir(sessionsDir.path());
 
-        SessionHistoryManager manager(dir, std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(TestSettings(), dir, std::make_unique<InMemoryRecentsIndexStorage>());
 
         // The orphan sweeper must leave non-uuid files alone.
         const QString notesPath = dir.filePath(QStringLiteral("notes.json"));
@@ -559,7 +575,7 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         const QDir dir(sessionsDir.path());
 
-        SessionHistoryManager manager(dir, std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(TestSettings(), dir, std::make_unique<InMemoryRecentsIndexStorage>());
 
         // Plant a uuid-shaped file that the index does not reference.
         const QString orphanUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -584,7 +600,9 @@ private slots:
         QVERIFY(sessionsDir.isValid());
         QVERIFY(QDir(sessionsDir.path()).mkpath(QStringLiteral(".")));
 
-        const SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        const SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Hold the cross-process lock from a sibling thread so the
         // manager's own mutators can't acquire it. The thread waits
@@ -623,8 +641,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -673,8 +693,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -711,8 +733,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -779,8 +803,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         const TempJsonFile fixtureA({QStringLiteral(R"({"msg": "alpha"})")});
         const TempJsonFile fixtureB({QStringLiteral(R"({"msg": "beta"})")});
@@ -853,8 +879,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         // One matching + one non-matching row so the proxy row
         // count is a clean signal for "filter still active".
@@ -936,7 +964,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Seed one valid entry.
         loglib::LogConfiguration cfg;
@@ -991,7 +1021,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Seed an entry to mkpath the directory.
         loglib::LogConfiguration cfg;
@@ -1039,8 +1071,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         wired->SetCurrentSourceForTest(
             loglib::SourceDescriptor{
@@ -1123,9 +1157,11 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
-        const int capacityPlus = SessionHistoryManager::MAX_ENTRIES + 1;
+        const int capacityPlus = AppSettings::DEFAULT_MAX_RECENT_SESSIONS + 1;
         QStringList writtenUuids;
         for (int i = 0; i < capacityPlus; ++i)
         {
@@ -1146,7 +1182,7 @@ private slots:
 
         // Every indexed entry has its JSON on disk.
         const QList<RecentSessionEntry> list = manager.List();
-        QCOMPARE(list.size(), SessionHistoryManager::MAX_ENTRIES);
+        QCOMPARE(list.size(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
         for (const RecentSessionEntry &e : list)
         {
             QVERIFY2(
@@ -1219,8 +1255,8 @@ private slots:
         QCOMPARE(afterBytes, seedBytes);
     }
 
-    // `MaxEntries` / `SetMaxEntries` round-trip and default fallback
-    // (absent key -> `MAX_ENTRIES`).
+    // The preference round-trips, and an absent key gives
+    // DEFAULT_MAX_RECENT_SESSIONS.
     void TestMaxEntriesPreferenceRoundTrip()
     {
         QSettings settings;
@@ -1240,14 +1276,14 @@ private slots:
 
         settings.remove(QStringLiteral("recentSessions/maxEntries"));
         settings.sync();
-        QCOMPARE(SessionHistoryManager::MaxEntries(), SessionHistoryManager::MAX_ENTRIES);
+        QCOMPARE(TestSettings().MaxRecentSessions(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
 
-        SessionHistoryManager::SetMaxEntries(42);
-        QCOMPARE(SessionHistoryManager::MaxEntries(), 42);
+        TestSettings().SetMaxRecentSessions(42);
+        QCOMPARE(TestSettings().MaxRecentSessions(), 42);
     }
 
     // Out-of-range values clamp into
-    // `[MAX_ENTRIES_LOWER_BOUND, MAX_ENTRIES_UPPER_BOUND]`.
+    // [LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS].
     void TestMaxEntriesClampedToValidRange()
     {
         const QSettings settings;
@@ -1265,14 +1301,14 @@ private slots:
             restore.sync();
         });
 
-        SessionHistoryManager::SetMaxEntries(0);
-        QCOMPARE(SessionHistoryManager::MaxEntries(), SessionHistoryManager::MAX_ENTRIES_LOWER_BOUND);
+        TestSettings().SetMaxRecentSessions(0);
+        QCOMPARE(TestSettings().MaxRecentSessions(), AppSettings::LOWEST_MAX_RECENT_SESSIONS);
 
-        SessionHistoryManager::SetMaxEntries(100000);
-        QCOMPARE(SessionHistoryManager::MaxEntries(), SessionHistoryManager::MAX_ENTRIES_UPPER_BOUND);
+        TestSettings().SetMaxRecentSessions(100000);
+        QCOMPARE(TestSettings().MaxRecentSessions(), AppSettings::HIGHEST_MAX_RECENT_SESSIONS);
 
-        SessionHistoryManager::SetMaxEntries(-1);
-        QCOMPARE(SessionHistoryManager::MaxEntries(), SessionHistoryManager::MAX_ENTRIES_LOWER_BOUND);
+        TestSettings().SetMaxRecentSessions(-1);
+        QCOMPARE(TestSettings().MaxRecentSessions(), AppSettings::LOWEST_MAX_RECENT_SESSIONS);
     }
 
     // The runtime cap drives `EvictLocked`: a Preferences edit
@@ -1294,11 +1330,13 @@ private slots:
             restore.sync();
         });
 
-        SessionHistoryManager::SetMaxEntries(3);
+        TestSettings().SetMaxRecentSessions(3);
 
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         for (int i = 0; i < 6; ++i)
         {
@@ -1330,7 +1368,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -1364,7 +1404,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -1387,7 +1429,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -1417,7 +1461,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         loglib::LogConfiguration cfg;
         cfg.source = loglib::SourceDescriptor{
@@ -1452,7 +1498,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         constexpr int WRITER_THREADS = 3;
         constexpr int OPS_PER_WRITER = 25;
@@ -1507,7 +1555,7 @@ private slots:
 
         // Some writes landed; eviction caps the visible count.
         QVERIFY2(writes.load() > 0, "writer threads must produce at least one successful WriteSnapshot");
-        QVERIFY(manager.List().size() <= SessionHistoryManager::MaxEntries());
+        QVERIFY(manager.List().size() <= TestSettings().MaxRecentSessions());
     }
 };
 

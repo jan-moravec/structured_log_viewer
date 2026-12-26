@@ -7,7 +7,10 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
+#include "theme/theme_control.hpp"
+#include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
 
@@ -161,6 +164,58 @@ void LogSessionView::Initialise(ThemeControl *theme)
         // arrival order. Requires Qt 6.1+.
         header->setSortIndicatorClearable(true);
     }
+
+    if (theme != nullptr)
+    {
+        mLevelCellDelegate = new LevelCellDelegate(theme, this);
+    }
+    if (mSession != nullptr)
+    {
+        ConnectAppearance(theme);
+    }
+}
+
+void LogSessionView::ConnectAppearance(const ThemeControl *theme)
+{
+    // The session and its model follow the same signals. They were connected first, so they are up to date here.
+    const LogModel *const model = mSession->Model();
+    connect(model, &QAbstractItemModel::modelReset, this, &LogSessionView::UpdateLevelColumn);
+    connect(model, &QAbstractItemModel::columnsInserted, this, &LogSessionView::UpdateLevelColumn);
+    connect(model, &QAbstractItemModel::columnsRemoved, this, &LogSessionView::UpdateLevelColumn);
+    connect(model, &QAbstractItemModel::columnsMoved, this, &LogSessionView::UpdateLevelColumn);
+    connect(model, &LogModel::enumColumnsChanged, this, [this](EnumColumnsChangeReason reason, int /*columnIndex*/) {
+        if (reason == EnumColumnsChangeReason::Grew)
+        {
+            return;
+        }
+        UpdateLevelColumn();
+        // The row colors follow the level column. The rows themselves did not change, so nothing else repaints them.
+        mTableView->viewport()->update();
+    });
+    if (theme != nullptr)
+    {
+        connect(theme, &ThemeControl::themeChanged, this, &LogSessionView::UpdateLevelColumn);
+    }
+
+    const AppSettings &settings = mSession->Settings();
+    connect(&settings, &AppSettings::showLevelIconsChanged, this, &LogSessionView::UpdateLevelColumn);
+    UpdateLevelColumn();
+
+    const auto followDisplayOrder = [this] {
+        const bool newestFirst = mSession->RowOrderProxy()->IsReversed();
+        mTableView->SetTailEdge(newestFirst ? LogTableView::TailEdge::Top : LogTableView::TailEdge::Bottom);
+    };
+    connect(mSession, &LogSession::displayOrderApplied, this, followDisplayOrder);
+    followDisplayOrder();
+
+    connect(&settings, &AppSettings::overviewRailWidthChanged, this, [this](OverviewRailWidthMode width) {
+        mOverviewRailWidget->SetWidthMode(width);
+        mTableView->RefreshOverviewRailMargin();
+    });
+    connect(&settings, &AppSettings::showOverviewRailChanged, this, &LogSessionView::SetOverviewRailVisible);
+    // The table reserves the margin when the rail is attached, so the width comes first.
+    mOverviewRailWidget->SetWidthMode(settings.OverviewRailWidth());
+    SetOverviewRailVisible(settings.ShowOverviewRail());
 }
 
 void LogSessionView::SetOverviewRailVisible(bool visible)
@@ -292,19 +347,13 @@ void LogSessionView::ApplyColumnVisibility()
     }
 }
 
-void LogSessionView::ApplyLevelCellDelegate(QAbstractItemDelegate *delegate)
+void LogSessionView::UpdateLevelColumn()
 {
-    // The caller retains delegate ownership; this view only installs it.
-    if (mSession == nullptr || mTableView == nullptr)
+    if (mSession == nullptr || mLevelCellDelegate == nullptr)
     {
         return;
     }
-    auto *model = mSession->Model();
-    if (delegate == nullptr || model == nullptr)
-    {
-        // A null delegate leaves the current table delegate unchanged.
-        return;
-    }
+    const LogModel *const model = mSession->Model();
 
     // Detach in text mode (don't just rely on the delegate's
     // self-gate) so text-mode paints skip the proxy-chain walk
@@ -318,7 +367,7 @@ void LogSessionView::ApplyLevelCellDelegate(QAbstractItemDelegate *delegate)
     if (mInstalledLevelDelegateColumn >= 0 && mInstalledLevelDelegateColumn != newColumn)
     {
         // `nullptr` reverts to the default delegate; Qt keeps
-        // ownership of the delegate via the shell's object tree.
+        // ownership of the delegate via the object tree.
         mTableView->setItemDelegateForColumn(mInstalledLevelDelegateColumn, nullptr);
         mInstalledLevelDelegateColumn = -1;
     }
@@ -333,7 +382,7 @@ void LogSessionView::ApplyLevelCellDelegate(QAbstractItemDelegate *delegate)
         return;
     }
 
-    mTableView->setItemDelegateForColumn(newColumn, delegate);
+    mTableView->setItemDelegateForColumn(newColumn, mLevelCellDelegate);
     mInstalledLevelDelegateColumn = newColumn;
 }
 

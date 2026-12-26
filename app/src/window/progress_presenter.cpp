@@ -61,12 +61,6 @@ void ProgressPresenter::SetActiveSession(const LogSession *session)
     Refresh();
 }
 
-void ProgressPresenter::SetDialogEnabled(bool enabled)
-{
-    mDialogEnabled = enabled;
-    Refresh();
-}
-
 std::optional<ProgressPresenter::Operation> ProgressPresenter::DescribeOperation(const LogSession &session)
 {
     if (const SessionLoader &loader = *session.Loader(); loader.IsOpeningFile())
@@ -152,8 +146,7 @@ void ProgressPresenter::Refresh()
 
 void ProgressPresenter::RefreshDialog(const Entry *entry, const std::optional<Operation> &operation)
 {
-    if (!mDialogEnabled || entry == nullptr || !operation.has_value() || entry->cancelled ||
-        entry->runningFor.elapsed() < DIALOG_DELAY_MS)
+    if (entry == nullptr || !operation.has_value() || entry->cancelled || entry->runningFor.elapsed() < DIALOG_DELAY_MS)
     {
         if (mDialog != nullptr)
         {

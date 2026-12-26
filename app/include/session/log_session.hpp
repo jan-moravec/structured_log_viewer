@@ -37,6 +37,7 @@
 
 enum class EnumColumnsChangeReason : int;
 class AnchorManager;
+class AppSettings;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
@@ -69,12 +70,14 @@ public:
     /**
      * @brief Creates an empty session with its models.
      *
+     * @param settings The preferences, which the session follows. Not owned, and must outlive the session.
      * @param theme Gives the model its colors. Not owned, and may be null.
      * @param historyManager Saves the session. Not owned, must outlive the session, and may be null.
      * @param loggers The program's diagnostics loggers. The session binds its identity to both.
      * @param id Identity of the session. An invalid value takes the next one.
      */
     explicit LogSession(
+        AppSettings &settings,
         ThemeControl *theme = nullptr,
         SessionHistoryManager *historyManager = nullptr,
         QObject *parent = nullptr,
@@ -96,6 +99,12 @@ public:
      * editor always do, because the saved session does not contain them.
      */
     [[nodiscard]] SessionCloseDecision CloseDecision() const noexcept;
+
+    /** @brief The preferences that this session and its view follow. */
+    [[nodiscard]] AppSettings &Settings() const noexcept
+    {
+        return mSettings;
+    }
 
     /** @brief The kind of source, which a saved workspace needs to know what it can open again. */
     [[nodiscard]] SessionSourceMode SourceMode() const noexcept;
@@ -297,6 +306,16 @@ public:
      */
     [[nodiscard]] bool SaveSnapshot(bool publishOpenWindow);
 
+    /**
+     * @brief Saves this session when the program ends, so that the next start can restore it.
+     *
+     * A followed file is saved without an entry in the history. Everything else is saved as by SaveSnapshot.
+     */
+    [[nodiscard]] bool SaveForRestart();
+
+    /** @brief Whether this session follows a file, will do so after its rotated files, or did so until it stopped. */
+    [[nodiscard]] bool IsFileTail() const noexcept;
+
     /** @brief Saves this session under an id that the history already has, and restores it at the next start. */
     void ContinueAutoSave(const QString &uuid);
 
@@ -318,6 +337,9 @@ public:
     {
         return (mMode != Mode::Idle) ? mMode : mLastTerminalMode;
     }
+
+    /** @brief Makes the session count as a stopped live tail, although its file could not be followed. */
+    void MarkAsStoppedLiveTail();
 
     /** @brief Whether rows are arriving or may still arrive. */
     [[nodiscard]] bool IsSessionActive() const noexcept
@@ -457,7 +479,8 @@ public:
     /**
      * @brief Takes over the preference to follow rotated siblings after the user changed it.
      *
-     * This also ends the opt-out from the command line, because the user made a newer choice.
+     * This also ends the opt-out from the command line, because the user made a newer choice. The session calls it when
+     * the preference changes. Call it for a choice that does not change the preference, but differs from this session.
      */
     void ApplyRotationHistoryPreference(bool enabled);
 
@@ -763,9 +786,18 @@ signals:
     /** @brief The session itself changed the sort of the rows, so the header of the table has to follow. */
     void sortRestored();
 
+    /** @brief The direction of the rows is set again, so the table has to look for new rows at the matching end. */
+    void displayOrderApplied();
+
 private:
     /** @brief Follows the model, so that the state of the session is right whether or not a tab shows it. */
     void ConnectModel();
+
+    /** @brief Follows the preferences. */
+    void ConnectSettings();
+
+    /** @brief Shows the newest row at the end that the user prefers for this kind of source. */
+    void ApplyDisplayOrder();
 
     /** @brief Takes over the number of rows, and notices the first rows of a live stream. */
     void OnLineCountChanged(qsizetype count);
@@ -784,6 +816,8 @@ private:
 
     /** @brief Compiles the expression of the view for the current columns and hands it to the filter model. */
     void CompileExpression();
+
+    AppSettings &mSettings;
 
     /** @brief Not owned. Null in a window without a history, and the session is then never saved on its own. */
     SessionHistoryManager *mHistoryManager = nullptr;

@@ -1,6 +1,7 @@
 #include "dialogs/network_stream_dialog.hpp"
 
 #include "settings/regex_template_registry.hpp"
+#include "settings/remembered_state.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -21,30 +22,51 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QSettings>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <utility>
 
 namespace
 {
-constexpr auto SETTINGS_GROUP = "networkStream";
-constexpr auto KEY_PROTOCOL = "protocol";
-constexpr auto KEY_FORMAT = "format";
-constexpr auto KEY_BIND = "bindAddress";
-constexpr auto KEY_PORT = "port";
-constexpr auto KEY_MAX_CLIENTS = "maxConcurrentClients";
-constexpr auto KEY_TLS_ENABLED = "tls/enabled";
-constexpr auto KEY_TLS_CERT = "tls/certificateChain";
-constexpr auto KEY_TLS_KEY = "tls/privateKey";
-constexpr auto KEY_TLS_CA = "tls/caBundle";
-constexpr auto KEY_TLS_REQUIRE_CLIENT = "tls/requireClientCert";
-constexpr auto KEY_REGEX_PATTERN = "regex/pattern";
-constexpr auto KEY_REGEX_TEMPLATE = "regex/template";
-constexpr auto KEY_REGEX_CONTINUATION = "regex/continuation";
-constexpr auto KEY_REGEX_HEADER_ANCHOR = "regex/headerAnchor";
+/** The names of the formats in the settings. */
+constexpr std::array<std::pair<NetworkStreamConfig::Format, const char *>, 5> FORMAT_NAMES{
+    {
+        {NetworkStreamConfig::Format::AutoDetect, "auto"},
+        {NetworkStreamConfig::Format::Json, "json"},
+        {NetworkStreamConfig::Format::Logfmt, "logfmt"},
+        {NetworkStreamConfig::Format::Csv, "csv"},
+        {NetworkStreamConfig::Format::Regex, "regex"},
+    },
+};
+
+/** An unknown name means that the format is detected. */
+[[nodiscard]] NetworkStreamConfig::Format FormatNamed(const QString &name)
+{
+    for (const auto &[format, savedName] : FORMAT_NAMES)
+    {
+        if (name.compare(QLatin1String(savedName), Qt::CaseInsensitive) == 0)
+        {
+            return format;
+        }
+    }
+    return NetworkStreamConfig::Format::AutoDetect;
+}
+
+[[nodiscard]] QString NameOf(NetworkStreamConfig::Format format)
+{
+    for (const auto &[candidate, savedName] : FORMAT_NAMES)
+    {
+        if (candidate == format)
+        {
+            return QString::fromLatin1(savedName);
+        }
+    }
+    Q_UNREACHABLE_RETURN({});
+}
 
 /// Sentinel combobox userData that means "use the custom-pattern
 /// line edit". Real templates carry their `name` as userData, so
@@ -106,6 +128,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     mTcpRadio = new QRadioButton(tr("TCP"), protoBox);
     mTcpRadio->setObjectName(QStringLiteral("networkTcpRadio"));
     mUdpRadio = new QRadioButton(tr("UDP"), protoBox);
+    mUdpRadio->setObjectName(QStringLiteral("networkUdpRadio"));
     mTcpRadio->setChecked(true);
     protoLayout->addWidget(mTcpRadio);
     protoLayout->addWidget(mUdpRadio);
@@ -324,8 +347,8 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     outerLayout->addWidget(buttons);
 
-    LoadFromSettings();
-    // Seed the remembered TCP TLS toggle from whatever LoadFromSettings
+    ShowLastInputs();
+    // Seed the remembered TCP TLS toggle from whatever ShowLastInputs
     // applied, so the first UDP -> TCP roundtrip restores the same
     // value. Without this seed, switching to UDP first and back to TCP
     // would always restore "off" regardless of the persisted choice.
@@ -356,7 +379,7 @@ void NetworkStreamDialog::OnProtocolChanged()
         // leave a stale `true` here if the user disabled TLS on TCP
         // before switching to UDP, which would then re-enable TLS on
         // the next UDP -> TCP roundtrip and (worse) persist that
-        // stale `true` to QSettings via `SaveToSettings`. Forcing the
+        // stale `true` for the next use of the dialog. Forcing the
         // checkbox off keeps the UDP view tidy regardless.
         mTcpTlsEnableRemembered = mTlsEnable->isChecked();
         mTlsEnable->setChecked(false);
@@ -473,7 +496,7 @@ void NetworkStreamDialog::Accepted()
     // Front-load every validation that would otherwise surface as a
     // post-accept exception inside `MainWindow::OpenNetworkStream`
     // (where the dialog has already been dismissed and the bad config
-    // persisted to QSettings). Each failure pops a warning and
+    // remembered). Each failure pops a warning and
     // returns; the dialog stays open so the user can fix the field.
     if (mFormat->currentData().toInt() == static_cast<int>(Format::Regex))
     {
@@ -584,155 +607,82 @@ void NetworkStreamDialog::Accepted()
         }
     }
 
-    SaveToSettings();
+    RememberInputs();
     accept();
 }
 
-void NetworkStreamDialog::LoadFromSettings()
+void NetworkStreamDialog::ShowLastInputs()
 {
-    QSettings settings;
-    settings.beginGroup(SETTINGS_GROUP);
-    const QString protocolName = settings.value(KEY_PROTOCOL, "tcp").toString();
-    if (protocolName.compare("udp", Qt::CaseInsensitive) == 0)
-    {
-        mUdpRadio->setChecked(true);
-    }
-    else
-    {
-        mTcpRadio->setChecked(true);
-    }
-    // Default to "auto" for new installs so first-time users pick
-    // up the recommended flow; existing installs read their prior
-    // choice.
-    const QString formatName = settings.value(KEY_FORMAT, "auto").toString();
-    if (formatName.compare("json", Qt::CaseInsensitive) == 0)
-    {
-        mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(Format::Json)));
-    }
-    else if (formatName.compare("logfmt", Qt::CaseInsensitive) == 0)
-    {
-        mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(Format::Logfmt)));
-    }
-    else if (formatName.compare("csv", Qt::CaseInsensitive) == 0)
-    {
-        mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(Format::Csv)));
-    }
-    else if (formatName.compare("regex", Qt::CaseInsensitive) == 0)
-    {
-        mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(Format::Regex)));
-    }
-    else
-    {
-        mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(Format::AutoDetect)));
-    }
+    const remembered::NetworkInputs last = remembered::LoadNetworkInputs({
+        .protocol = QStringLiteral("tcp"),
+        .format = NameOf(Format::AutoDetect),
+        .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
+        .bindAddress = mBindAddress->text(),
+        .port = mPort->value(),
+        .maxClients = mMaxConcurrentClients->value(),
+    });
+    const bool isUdp = last.protocol.compare(QLatin1String("udp"), Qt::CaseInsensitive) == 0;
+    (isUdp ? mUdpRadio : mTcpRadio)->setChecked(true);
+    mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(FormatNamed(last.format))));
 
-    // Restore the template by name. A name that is no longer in the catalog, or none, means a custom pattern: its text,
-    // continuation mode and header anchor come back as the user left them.
-    const QString storedTemplate = settings.value(KEY_REGEX_TEMPLATE).toString();
-    int comboIdx = storedTemplate.isEmpty() ? -1 : mRegexTemplate->findData(QVariant(storedTemplate));
-    if (comboIdx < 0)
+    // A template that is no longer in the catalog, or none, means a custom pattern: its text, continuation mode and
+    // header anchor come back as the user left them.
+    int templateIndex = last.regexTemplate.isEmpty() ? -1 : mRegexTemplate->findData(QVariant(last.regexTemplate));
+    if (templateIndex < 0)
     {
-        comboIdx = mRegexTemplate->findData(QVariant(RegexTemplateCustomData()));
+        templateIndex = mRegexTemplate->findData(QVariant(RegexTemplateCustomData()));
     }
-    if (comboIdx >= 0)
+    if (templateIndex >= 0)
     {
-        mRegexTemplate->setCurrentIndex(comboIdx);
+        mRegexTemplate->setCurrentIndex(templateIndex);
     }
     if (mRegexTemplate->currentData().toString().isEmpty())
     {
-        mRegexPattern->setText(settings.value(KEY_REGEX_PATTERN).toString());
-        const int modeIdx = mRegexContinuation->findData(
-            QVariant(settings.value(KEY_REGEX_CONTINUATION, static_cast<int>(loglib::ContinuationMode::None)).toInt())
+        mRegexPattern->setText(last.regexPattern);
+        mRegexContinuation->setCurrentIndex(
+            std::max(0, mRegexContinuation->findData(QVariant(last.regexContinuation)))
         );
-        mRegexContinuation->setCurrentIndex(std::max(0, modeIdx));
-        mRegexHeaderAnchor->setText(settings.value(KEY_REGEX_HEADER_ANCHOR).toString());
+        mRegexHeaderAnchor->setText(last.regexHeaderAnchor);
     }
 
-    mBindAddress->setText(settings.value(KEY_BIND, mBindAddress->text()).toString());
-    mPort->setValue(settings.value(KEY_PORT, mPort->value()).toInt());
-    mMaxConcurrentClients->setValue(settings.value(KEY_MAX_CLIENTS, mMaxConcurrentClients->value()).toInt());
+    mBindAddress->setText(last.bindAddress);
+    mPort->setValue(last.port);
+    mMaxConcurrentClients->setValue(last.maxClients);
 
-    mTlsEnable->setChecked(settings.value(KEY_TLS_ENABLED, false).toBool());
-    mTlsCertPath->setText(settings.value(KEY_TLS_CERT).toString());
-    mTlsKeyPath->setText(settings.value(KEY_TLS_KEY).toString());
-    mTlsCaPath->setText(settings.value(KEY_TLS_CA).toString());
-    mTlsRequireClientCert->setChecked(settings.value(KEY_TLS_REQUIRE_CLIENT, false).toBool());
-    settings.endGroup();
+    mTlsEnable->setChecked(last.useTls);
+    mTlsCertPath->setText(last.certificatePath);
+    mTlsKeyPath->setText(last.privateKeyPath);
+    mTlsCaPath->setText(last.caPath);
+    mTlsRequireClientCert->setChecked(last.requireClientCertificate);
 }
 
-void NetworkStreamDialog::SaveToSettings() const
+void NetworkStreamDialog::RememberInputs() const
 {
-    QSettings settings;
-    settings.beginGroup(SETTINGS_GROUP);
-    settings.setValue(KEY_PROTOCOL, mTcpRadio->isChecked() ? "tcp" : "udp");
-    {
-        const auto formatValue = mFormat->currentData().toInt();
-        const char *formatName = "auto";
-        if (formatValue == static_cast<int>(Format::Json))
-        {
-            formatName = "json";
-        }
-        else if (formatValue == static_cast<int>(Format::Logfmt))
-        {
-            formatName = "logfmt";
-        }
-        else if (formatValue == static_cast<int>(Format::Csv))
-        {
-            formatName = "csv";
-        }
-        else if (formatValue == static_cast<int>(Format::Regex))
-        {
-            formatName = "regex";
-        }
-        settings.setValue(KEY_FORMAT, formatName);
-    }
-    // The template is stored by name, so a custom pattern that equals a template's pattern stays custom.
-    settings.setValue(KEY_REGEX_TEMPLATE, mRegexTemplate->currentData().toString());
-    settings.setValue(KEY_REGEX_PATTERN, mRegexPattern->text());
-    settings.setValue(KEY_REGEX_CONTINUATION, mRegexContinuation->currentData().toInt());
-    settings.setValue(KEY_REGEX_HEADER_ANCHOR, mRegexHeaderAnchor->text());
-    settings.setValue(KEY_BIND, mBindAddress->text());
-    settings.setValue(KEY_PORT, mPort->value());
-    settings.setValue(KEY_MAX_CLIENTS, mMaxConcurrentClients->value());
-    // Persist the *intended* TCP TLS choice so the next session
-    // restores it even if the user happened to be on UDP at accept
-    // time (where the live checkbox is forced off).
-    const bool persistedTlsEnabled = mTcpRadio->isChecked() ? mTlsEnable->isChecked() : mTcpTlsEnableRemembered;
-    settings.setValue(KEY_TLS_ENABLED, persistedTlsEnabled);
-    settings.setValue(KEY_TLS_CERT, mTlsCertPath->text());
-    settings.setValue(KEY_TLS_KEY, mTlsKeyPath->text());
-    settings.setValue(KEY_TLS_CA, mTlsCaPath->text());
-    settings.setValue(KEY_TLS_REQUIRE_CLIENT, mTlsRequireClientCert->isChecked());
-    settings.endGroup();
+    remembered::SaveNetworkInputs({
+        .protocol = mTcpRadio->isChecked() ? QStringLiteral("tcp") : QStringLiteral("udp"),
+        .format = NameOf(static_cast<Format>(mFormat->currentData().toInt())),
+        // The template is stored by name, so a custom pattern that equals a template's pattern stays custom.
+        .regexTemplate = mRegexTemplate->currentData().toString(),
+        .regexPattern = mRegexPattern->text(),
+        .regexContinuation = mRegexContinuation->currentData().toInt(),
+        .regexHeaderAnchor = mRegexHeaderAnchor->text(),
+        .bindAddress = mBindAddress->text(),
+        .port = mPort->value(),
+        .maxClients = mMaxConcurrentClients->value(),
+        // While UDP is chosen the box is off, but the choice for TCP is still the one to remember.
+        .useTls = mTcpRadio->isChecked() ? mTlsEnable->isChecked() : mTcpTlsEnableRemembered,
+        .certificatePath = mTlsCertPath->text(),
+        .privateKeyPath = mTlsKeyPath->text(),
+        .caPath = mTlsCaPath->text(),
+        .requireClientCertificate = mTlsRequireClientCert->isChecked(),
+    });
 }
 
 NetworkStreamDialog::Config NetworkStreamDialog::Configuration() const
 {
     Config out;
     out.protocol = mTcpRadio->isChecked() ? Protocol::Tcp : Protocol::Udp;
-    {
-        const auto formatValue = mFormat->currentData().toInt();
-        if (formatValue == static_cast<int>(Format::Json))
-        {
-            out.format = Format::Json;
-        }
-        else if (formatValue == static_cast<int>(Format::Logfmt))
-        {
-            out.format = Format::Logfmt;
-        }
-        else if (formatValue == static_cast<int>(Format::Csv))
-        {
-            out.format = Format::Csv;
-        }
-        else if (formatValue == static_cast<int>(Format::Regex))
-        {
-            out.format = Format::Regex;
-        }
-        else
-        {
-            out.format = Format::AutoDetect;
-        }
-    }
+    out.format = static_cast<Format>(mFormat->currentData().toInt());
     out.regex.pattern = mRegexPattern->text();
     out.regex.continuationMode = static_cast<loglib::ContinuationMode>(mRegexContinuation->currentData().toInt());
     out.regex.headerAnchor = mRegexHeaderAnchor->text();

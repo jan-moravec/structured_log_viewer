@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QMetaType>
+#include "settings/app_settings.hpp"
+
 #include <QPointer>
 #include <QRect>
 #include <QSize>
@@ -21,25 +22,6 @@ class QResizeEvent;
 class QShowEvent;
 class QTimer;
 class QWheelEvent;
-
-/// Width preset for the overview rail. Scales the shared
-/// DPI-fluent base formula. Persisted as `ui/overviewRailWidth`
-/// (`"narrow"` / `"medium"` / `"wide"`); default `Medium`.
-enum class OverviewRailWidthMode
-{
-    Narrow,
-    Medium,
-    Wide,
-};
-
-/// Parse a `QSettings` string into a width mode. Unknown /
-/// empty values map to `Medium` (the shipped default).
-[[nodiscard]] OverviewRailWidthMode ParseOverviewRailWidthMode(const QString &value);
-
-/// Serialise a width mode for `QSettings`.
-[[nodiscard]] QString OverviewRailWidthModeToSettingsString(OverviewRailWidthMode mode);
-
-Q_DECLARE_METATYPE(OverviewRailWidthMode)
 
 /// Klogg / Qt-Creator-inspired match overview rail. A vertical
 /// strip painted in a reserved right-hand viewport margin of
@@ -194,9 +176,7 @@ private:
     /// during a drag scrub).
     bool mDragging = false;
 
-    /// Active width preset (default matches Preferences /
-    /// `QSettings` default so a brand-new widget agrees with a
-    /// first-launch MainWindow before settings load).
+    /** @brief The width that the preference asks for. */
     OverviewRailWidthMode mWidthMode = OverviewRailWidthMode::Medium;
 
     /// Last DPI-fluent width computed by `sizeHint()`. `mutable`

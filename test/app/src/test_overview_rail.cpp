@@ -15,6 +15,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -62,6 +63,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+using namespace apptest_support;
 
 namespace
 {
@@ -445,7 +448,7 @@ private slots:
     }
 
     /// `SetBucketCount(0)` -- the mechanism
-    /// `MainWindow::SetOverviewRailVisible(false)` uses to stop
+    /// `LogSessionView::SetOverviewRailVisible(false)` uses to stop
     /// paying rebuild cost while the rail is hidden -- must make
     /// subsequent proxy signals cheap. Assert `BucketCount()` is
     /// zero after the drop; the `RebuildInternal` short-circuit
@@ -687,8 +690,8 @@ private slots:
     /// three-column split that only show at production widths.
     static void TestRailPaintsVisibleBarsAtProductionWidth()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogTableView view;
         view.resize(1200, 700);
@@ -791,8 +794,8 @@ private slots:
     ///    "too light" regression.
     static void TestRailPaintsStackedBackgroundSegments()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
         AnchorManager anchors;
@@ -901,8 +904,8 @@ private slots:
     /// row-bg tone appears in the rendered rail.
     static void TestRareFatalPaintsAtBucketFloor()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
         AnchorManager anchors;
@@ -981,8 +984,8 @@ private slots:
     /// independent of bucket count.
     static void TestSegmentSharesUseLogWeighting()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
         AnchorManager anchors;
@@ -1096,10 +1099,10 @@ private slots:
     /// (normal) to `#4C1D1D` (high contrast).
     static void TestRailRespectsHighContrastPreference()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QVERIFY(theme.HasLevelsHighContrast());
-        theme.SetHighContrast(false);
+        TestSettings().SetHighContrastLevels(false);
 
         LogModel model;
         AnchorManager anchors;
@@ -1145,7 +1148,7 @@ private slots:
         QVERIFY2(normalHitsNormal > 0, "normal-contrast paint must render the theme's normal Error row-bg");
         QVERIFY2(normalHitsLoud == 0, "normal-contrast paint must not render the loud Error row-bg");
 
-        theme.SetHighContrast(true);
+        TestSettings().SetHighContrastLevels(true);
         widget->update();
         QApplication::processEvents();
 
@@ -1169,8 +1172,8 @@ private slots:
     /// the palette Highlight colour.
     static void TestMatchOverlayCoversFullContentWidth()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         LogModel model;
         AnchorManager anchors;
@@ -1275,8 +1278,8 @@ private slots:
     /// contrasting tone is present so the rail is never invisible.
     static void TestRailPaintsVisibleBarsUnderDarkTheme()
     {
-        ThemeControl theme;
-        theme.SetActiveSelection(QStringLiteral("Dark"));
+        ThemeControl theme(TestSettings());
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(QString::fromStdString(theme.Active().name), QStringLiteral("Dark"));
 
         LogModel model;
@@ -1554,7 +1557,7 @@ private slots:
     /// zero preferred height (rail grows vertically to fit the
     /// hosting margin). `minimumSizeHint` never exceeds it.
     /// Default width mode is Medium (the shipped Preferences /
-    /// `QSettings` default).
+    /// saved default).
     static void TestWidgetSizeHintIsDpiFluent()
     {
         LogModel model;
@@ -1579,7 +1582,7 @@ private slots:
     }
 
     /// Width modes scale the same DPI base: Medium > Narrow and
-    /// Wide > Medium. Unknown settings strings parse to Medium.
+    /// Wide > Medium.
     static void TestWidthModesScaleSizeHint()
     {
         LogModel model;
@@ -1589,12 +1592,6 @@ private slots:
         OverviewRailModel rail(chain.filter, &model, &anchors, &owner);
         OverviewRailWidget widget(&rail, /*theme=*/nullptr, /*tableView=*/nullptr);
         widget.ensurePolished();
-
-        QCOMPARE(ParseOverviewRailWidthMode(QStringLiteral("narrow")), OverviewRailWidthMode::Narrow);
-        QCOMPARE(ParseOverviewRailWidthMode(QStringLiteral("medium")), OverviewRailWidthMode::Medium);
-        QCOMPARE(ParseOverviewRailWidthMode(QStringLiteral("wide")), OverviewRailWidthMode::Wide);
-        QCOMPARE(ParseOverviewRailWidthMode(QStringLiteral("garbage")), OverviewRailWidthMode::Medium);
-        QCOMPARE(OverviewRailWidthModeToSettingsString(OverviewRailWidthMode::Wide), QStringLiteral("wide"));
 
         widget.SetWidthMode(OverviewRailWidthMode::Narrow);
         const int narrow = widget.sizeHint().width();
@@ -1770,7 +1767,7 @@ private slots:
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
 
-        MainWindow window;
+        TestWindow window;
         window.show();
 
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
@@ -1805,7 +1802,7 @@ private slots:
     /// (Shortcuts dialog + toolbar tooltip) matches expectations.
     static void TestMainWindowOverviewRailShortcut()
     {
-        const MainWindow window;
+        const TestWindow window;
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
         QVERIFY(action != nullptr);
         const QKeySequence expected(Qt::CTRL | Qt::SHIFT | Qt::Key_R);
@@ -1823,7 +1820,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
 
         auto *action = window.findChild<QAction *>(QStringLiteral("actionToggleOverviewRail"));
@@ -1855,7 +1852,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 
@@ -1887,7 +1884,7 @@ private slots:
         QVERIFY2(railAttached(window.ViewAtTab(0)), "first tab keeps the rail after New Tab");
         QVERIFY2(railAttached(window.ViewAtTab(1)), "new tab must attach the rail while the window toggle is on");
 
-        window.SetOverviewRailVisible(false);
+        TestSettings().SetShowOverviewRail(false);
         QCoreApplication::processEvents();
         QVERIFY2(railDetached(window.ViewAtTab(0)), "hiding the rail must detach the inactive tab");
         QVERIFY2(railDetached(window.ViewAtTab(1)), "hiding the rail must detach the active tab");
@@ -1896,7 +1893,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(railDetached(window.ViewAtTab(2)), "a new tab must stay rail-less while the window toggle is off");
 
-        window.SetOverviewRailVisible(true);
+        TestSettings().SetShowOverviewRail(true);
         QCoreApplication::processEvents();
         QVERIFY2(railAttached(window.ViewAtTab(0)), "showing the rail must re-attach the first tab");
         QVERIFY2(railAttached(window.ViewAtTab(1)), "showing the rail must re-attach the second tab");
@@ -1918,7 +1915,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 
@@ -2002,7 +1999,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 
@@ -2078,7 +2075,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
 
         auto *view = window.findChild<LogTableView *>();
@@ -2122,7 +2119,7 @@ private slots:
     /// ticks into fresh buckets so the widget doesn't paint a
     /// blank match band. Pins the "hide, keep find results,
     /// reveal, ticks restored" cycle used by
-    /// `MainWindow::SetOverviewRailVisible`.
+    /// `LogSessionView::SetOverviewRailVisible`.
     static void TestHideAndShowRestoresMatchTicks()
     {
         LogModel model;
@@ -3191,7 +3188,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 
@@ -3234,7 +3231,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 
@@ -3274,9 +3271,9 @@ private slots:
         QVERIFY2(!railModel->HasMatchTicks(), "closing find must clear rail match ticks");
 
         // Rail off→on with find still closed must leave ticks empty.
-        window.SetOverviewRailVisible(false);
+        TestSettings().SetShowOverviewRail(false);
         QCoreApplication::processEvents();
-        window.SetOverviewRailVisible(true);
+        TestSettings().SetShowOverviewRail(true);
         QCoreApplication::processEvents();
         // showEvent may re-arm buckets asynchronously relative to
         // attach; flush any pending bucket sync from the widget.
@@ -3305,7 +3302,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 
@@ -3367,7 +3364,7 @@ private slots:
             QSettings settings;
             settings.remove(QStringLiteral("ui/showOverviewRail"));
         }
-        MainWindow window;
+        TestWindow window;
         window.show();
         QCoreApplication::processEvents();
 

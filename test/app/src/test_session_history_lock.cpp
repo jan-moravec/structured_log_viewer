@@ -1,6 +1,7 @@
 // Tests for how `SessionHistoryManager` acquires its recents lock file.
 
 #include "session/session_history_manager.hpp"
+#include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 
@@ -20,6 +21,8 @@
 #include <chrono>
 #include <thread>
 #endif
+
+using namespace apptest_support;
 
 namespace
 {
@@ -125,11 +128,18 @@ class SessionHistoryLockTest : public QObject
     Q_OBJECT
 
 private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
     void TestWriteSnapshotSucceedsWithFreeLock()
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         QVERIFY(!manager.WriteSnapshot(MakeConfiguration()).isEmpty());
     }
@@ -152,7 +162,9 @@ private slots:
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
         DeletePendingFile pending(QDir(sessionsDir.path()).filePath(QStringLiteral("recents.lock")));
         QVERIFY(pending.IsPending());
 
@@ -170,7 +182,9 @@ private slots:
     {
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
         const DeletePendingFile pending(QDir(sessionsDir.path()).filePath(QStringLiteral("recents.lock")));
         QVERIFY(pending.IsPending());
 

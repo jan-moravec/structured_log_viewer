@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 
+class AppSettings;
 class QColor;
 
 /// Owns the active theme, exposes per-`LogLevel` brushes and
@@ -30,9 +31,8 @@ class QColor;
 /// `PreferencesEditor`). Connecting to `themeChanged()` keeps
 /// dependent views in sync.
 ///
-/// Persistence: a single `theme/active` `QSettings` key. Empty
-/// means "Auto" (follow the OS); any other value forces that
-/// theme. Theme files live in `resources/themes/*.json` (read-only
+/// The chosen theme and the high contrast of the levels come from
+/// `AppSettings`, and a change there is applied at once. Theme files live in `resources/themes/*.json` (read-only
 /// built-ins) and `<AppDataLocation>/themes/*.json` (user files,
 /// which shadow built-ins by `name`).
 class ThemeControl : public QObject
@@ -40,21 +40,14 @@ class ThemeControl : public QObject
     Q_OBJECT
 
 public:
-    /// `theme/active` value meaning "Auto: follow the OS scheme".
+    /// Value of the theme preference meaning "Auto: follow the OS scheme".
     static constexpr const char *AUTO_TOKEN = "";
 
     /// Discover themes, resolve the active selection, and push it
     /// onto `qApp`. Construct after `QApplication` so the
     /// startup-style/font snapshot reads the real defaults.
-    explicit ThemeControl(QObject *parent = nullptr);
-
-    /// Active selection as persisted on disk (empty = Auto). May
-    /// differ from `ActiveSelection()` during a Preferences
-    /// preview or when the persisted name no longer exists.
-    [[nodiscard]] QString PersistedSelection() const;
-
-    /// Persist the in-memory active selection to `QSettings`.
-    void SaveConfiguration() const;
+    /// @p settings is not owned and must outlive this object.
+    explicit ThemeControl(const AppSettings &settings, QObject *parent = nullptr);
 
     /// Re-run the auto-switch (e.g. after an OS dark-mode toggle).
     /// No-op when the resolved theme is unchanged.
@@ -118,13 +111,8 @@ public:
     /// the high-contrast checkbox when this is false.
     [[nodiscard]] bool HasLevelsHighContrast() const noexcept;
 
-    /// Current `ui/highContrastLevels` value as last applied.
+    /// Whether rows use the strong level colours, if the theme has some.
     [[nodiscard]] bool IsHighContrast() const noexcept;
-
-    /// Switch between subtle (false, default) and loud (true) row
-    /// styling. No-op on same value; otherwise rebuilds the style
-    /// cache and emits `themeChanged()`.
-    void SetHighContrast(bool on);
 
     /// Cached icon for @p level. Null when the theme has no icon
     /// for it or when icon mode is off.
@@ -152,12 +140,9 @@ public:
     /// `DecorationRole` priority.
     [[nodiscard]] QIcon LevelColumnHeaderIcon() const;
 
-    /// In-memory active selection (empty = Auto).
+    /// The theme that the user chose (empty = Auto). It is also
+    /// Auto if the chosen theme does not exist any more.
     [[nodiscard]] QString ActiveSelection() const;
-
-    /// Update the in-memory selection (does not persist). Triggers
-    /// `themeChanged()` when the resolved theme changes.
-    void SetActiveSelection(const QString &nameOrAuto);
 
     /// One discovered theme entry. `fromUser` lets the UI tag
     /// user themes.
@@ -231,6 +216,14 @@ private:
     /// value, not the OS).
     void OnPlatformColorSchemeChanged(Qt::ColorScheme scheme);
 
+    /// Take over the theme preference and apply it.
+    void SetActiveSelection(const QString &nameOrAuto);
+
+    /// Take over the high contrast preference and apply it. Rebuilds
+    /// the style cache and emits `themeChanged()` if the theme has
+    /// strong level colours.
+    void SetHighContrast(bool on);
+
     void LoadConfiguration();
     void DiscoverThemes();
     void ResolveAndApplyActive(bool emitWhenUnchanged);
@@ -261,7 +254,9 @@ private:
     /// parent-traversal rejected).
     bool mActiveFromUser = false;
 
-    /// `theme/active` value (empty = Auto).
+    const AppSettings &mSettings;
+
+    /// The chosen theme (empty = Auto).
     QString mActiveSelection;
 
     /// Selection in effect during the last `ApplyTheme`. Compared
@@ -298,7 +293,7 @@ private:
     /// `BuildStyleCache`.
     bool mHasLevelsHighContrast = false;
 
-    /// In-memory mirror of `ui/highContrastLevels`. Drives the
+    /// Mirrors the high contrast preference. Drives the
     /// per-level resolution in `BuildStyleCache`.
     bool mHighContrast = false;
 

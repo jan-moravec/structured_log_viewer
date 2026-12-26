@@ -5,6 +5,7 @@
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "support/readable_amount.hpp"
+#include "test_window.hpp"
 #include "views/log_session_view.hpp"
 #include "window/progress_presenter.hpp"
 
@@ -25,6 +26,8 @@
 #include <memory>
 #include <optional>
 #include <utility>
+
+using namespace apptest_support;
 
 namespace
 {
@@ -68,7 +71,7 @@ private:
 /** One tab without a window. */
 struct Tab
 {
-    LogSession session;
+    LogSession session{TestSettings()};
     LogSessionView view{&session};
 };
 
@@ -101,8 +104,7 @@ private:
 private slots:
     static void initTestCase()
     {
-        QStandardPaths::setTestModeEnabled(true);
-        QCoreApplication::setOrganizationName(QStringLiteral("slv-progress-presenter-test"));
+        UseTestProfile();
     }
 
     void init()
@@ -189,18 +191,6 @@ private slots:
         );
         QTRY_VERIFY_WITH_TIMEOUT(IsDialogShown(), TIMEOUT_MS);
         QCOMPARE(Dialog()->labelText(), QStringLiteral("Exporting a%2Fb.jsonl\n0 of 2 rows"));
-    }
-
-    void TestTheStripStaysWhenTheDialogIsTurnedOff()
-    {
-        const PausedWorkers paused;
-        mFirst->session.Loader()->OpenFiles({mLog});
-        QTRY_VERIFY_WITH_TIMEOUT(IsDialogShown(), TIMEOUT_MS);
-        mPresenter->SetDialogEnabled(false);
-        QVERIFY(!IsDialogShown());
-        const auto *bar = mFirst->view.findChild<QProgressBar *>();
-        QVERIFY(bar != nullptr);
-        QVERIFY(bar->isVisibleTo(&mFirst->view));
     }
 
     void TestARemovedSessionIsNotShown()

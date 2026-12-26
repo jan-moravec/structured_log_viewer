@@ -18,6 +18,7 @@ set(PROJECT_SOURCES
     include/application/window_registry.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
+    include/window/window_services.hpp
     src/window/progress_presenter.cpp
     include/window/progress_presenter.hpp
     src/dialogs/advanced_filter_editor.cpp
@@ -120,12 +121,17 @@ set(PROJECT_SOURCES
     include/theme/icon_loader.hpp
     src/theme/theme_control.cpp
     include/theme/theme_control.hpp
+    src/settings/app_settings.cpp
+    include/settings/app_settings.hpp
+    src/settings/remembered_state.cpp
+    include/settings/remembered_state.hpp
+    include/support/user_prompts.hpp
+    src/dialogs/dialog_prompts.cpp
+    include/dialogs/dialog_prompts.hpp
     src/settings/regex_template_registry.cpp
     include/settings/regex_template_registry.hpp
     src/settings/shortcut_catalog.cpp
     include/settings/shortcut_catalog.hpp
-    src/settings/streaming_control.cpp
-    include/settings/streaming_control.hpp
     include/support/close_on_escape.hpp
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp

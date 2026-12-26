@@ -2,9 +2,12 @@
 
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "test_window.hpp"
 
 #include <QObject>
 #include <QTest>
+
+using namespace apptest_support;
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogSessionLifecycleTest : public QObject
@@ -12,9 +15,14 @@ class LogSessionLifecycleTest : public QObject
     Q_OBJECT
 
 private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
     static void TestDefaultPresentationSnapshotIsIdle()
     {
-        const LogSession session;
+        const LogSession session(TestSettings());
         const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
         QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         QCOMPARE(snapshot.operations, 0U);
@@ -27,7 +35,7 @@ private slots:
 
     static void TestFreshSessionClosesSilently()
     {
-        const LogSession session;
+        const LogSession session(TestSettings());
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
     }
 };

@@ -90,7 +90,7 @@ a running operation shows a strip with a Cancel button and its rows are
 disabled. The selected tab also gets a dialog if the operation takes longer than
 a moment.
 
-`AutoSaveAllHostedSessions` saves all sessions of the window without selecting
+`SaveSessionsForRestart` saves all sessions of the window without selecting
 their tabs. A session that is still loading is saved with all of its files.
 
 ## Session state and shell controls
@@ -147,3 +147,18 @@ then destroyed. The registry keeps the reported tabs only while no other window
 is open, so a quit that closes all windows restores all of them, and a window
 that was closed on its own does not come back. Files from another launch or from
 the operating system go to the active window, or else to any open one.
+
+`LogSession::SaveForRestart` saves a session for the next start. A session that
+follows a file is saved without an entry in Recent Sessions, and the workspace
+keeps a copy of the saved file. The next start hands it to
+`SessionLoader::ContinueLiveTail`, which applies the view first and then follows
+the file. Network streams and standard input come back as empty tabs.
+
+## Preferences and prompts
+
+All windows get the same `WindowServices`. Sessions and views listen to
+`AppSettings` themselves, so a changed preference reaches every tab of every
+window, selected or not. Nothing has to walk over the tabs.
+
+A window shows messages, asks questions and lets the user choose files only
+through `UserPrompts`.

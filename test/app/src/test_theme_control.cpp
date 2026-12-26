@@ -2,6 +2,7 @@
 // `QApplication` is alive and the production palette / style code
 // path runs under test.
 
+#include "test_window.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/theme_control.hpp"
 
@@ -32,19 +33,10 @@
 #include <algorithm>
 #include <cmath>
 
+using namespace apptest_support;
+
 namespace
 {
-
-constexpr char SETTINGS_KEY_ACTIVE[] = "theme/active";
-
-/// Drop the persisted active selection so the next
-/// `ThemeControl` constructor starts from Auto. Keeps tests
-/// independent of CI worker profile state.
-void ClearActiveSelection()
-{
-    QSettings settings;
-    settings.remove(QString::fromLatin1(SETTINGS_KEY_ACTIVE));
-}
 
 void WriteUserTheme(const QDir &dir, const QString &fileName, const QString &json)
 {
@@ -90,13 +82,13 @@ private slots:
         {
             mInitStyleName = StyleName(qApp->style());
         }
-        ClearActiveSelection();
+        QSettings().clear();
         RemoveAllUserThemes(ThemeControl::UserThemesDir());
 
         // Construct a fresh ThemeControl per test. The ctor runs
         // discovery + apply, mirroring what `main()` does after
         // `QApplication`.
-        mTheme.reset(new ThemeControl());
+        mTheme.reset(new ThemeControl(TestSettings()));
 
         // Override the cached OS scheme AFTER construction (which
         // captured the pristine value first).
@@ -128,7 +120,7 @@ private slots:
 
     void cleanupTestCase()
     {
-        ClearActiveSelection();
+        QSettings().clear();
         RemoveAllUserThemes(ThemeControl::UserThemesDir());
 
         // Reset the palette to the current style's standard
@@ -143,7 +135,7 @@ private slots:
     void TestAutoLightPalettePicksLight()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
@@ -154,7 +146,7 @@ private slots:
     void TestAutoDarkPalettePicksDark()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Dark);
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
@@ -165,7 +157,7 @@ private slots:
     void TestExplicitSelectionOverridesPalette()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
     }
@@ -234,12 +226,12 @@ private slots:
         // Auto still picks the built-in Light, not the new user
         // theme.
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
 
         // Explicit selection of the user theme works.
-        mTheme->SetActiveSelection(QStringLiteral("Solarized"));
+        TestSettings().SetTheme(QStringLiteral("Solarized"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Solarized"));
     }
 
@@ -247,16 +239,16 @@ private slots:
     /// fires `themeChanged` exactly once.
     void TestSelectionChangeFiresSignal()
     {
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         const QSignalSpy spy(mTheme.data(), &ThemeControl::themeChanged);
         QVERIFY(spy.isValid());
 
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(spy.count(), 1);
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
 
         // Re-selecting the same theme is a no-op.
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(spy.count(), 1);
     }
 
@@ -264,7 +256,7 @@ private slots:
     /// a brush, Fatal is bold.
     void TestBrushLookups()
     {
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
 
         const QBrush infoFg = mTheme->ForegroundFor(loglib::LogLevel::Info);
         QCOMPARE(infoFg.style(), Qt::NoBrush);
@@ -283,10 +275,10 @@ private slots:
     void TestForceToAutoSameResolvedName()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QVERIFY2(mTheme->IsColorSchemeForcedForTest(), "Force-mode must pin the colour scheme");
 
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         // Resolved theme stays Light, but the override must drop
         // so OS flips can drive `colorSchemeChanged`.
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
@@ -303,11 +295,11 @@ private slots:
     void TestForceDarkToAutoLightOsPicksLight()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
         QVERIFY(mTheme->IsColorSchemeForcedForTest());
 
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
         QVERIFY2(!mTheme->IsColorSchemeForcedForTest(), "Auto mode must release the Force-mode colour-scheme override");
     }
@@ -317,11 +309,11 @@ private slots:
     void TestForceLightToAutoDarkOsPicksDark()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Dark);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
         QVERIFY(mTheme->IsColorSchemeForcedForTest());
 
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
         QVERIFY(!mTheme->IsColorSchemeForcedForTest());
     }
@@ -332,7 +324,7 @@ private slots:
     void TestForceModeOsFlipResolvesAutoCorrectly()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QVERIFY(mTheme->IsColorSchemeForcedForTest());
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
 
@@ -341,7 +333,7 @@ private slots:
         // the new OS state for the Auto-path re-sample.
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Dark);
 
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Dark"));
         QVERIFY(!mTheme->IsColorSchemeForcedForTest());
     }
@@ -351,7 +343,7 @@ private slots:
     void TestAutoUnknownOsPicksLight()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Unknown);
-        mTheme->SetActiveSelection(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
+        TestSettings().SetTheme(QString::fromLatin1(ThemeControl::AUTO_TOKEN));
         mTheme->Reevaluate();
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
@@ -388,7 +380,7 @@ private slots:
     /// `themeChanged` (byte-equal fast-path).
     void TestReloadAllSkipsWhenUnchanged()
     {
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         const QSignalSpy spy(mTheme.data(), &ThemeControl::themeChanged);
         QVERIFY(spy.isValid());
 
@@ -412,7 +404,7 @@ private slots:
         mTheme->ReloadAll();
 
         const QString priorStyle = StyleName(qApp->style());
-        mTheme->SetActiveSelection(QStringLiteral("BadStyle"));
+        TestSettings().SetTheme(QStringLiteral("BadStyle"));
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("BadStyle"));
         // Unknown style -> apply path skips `setStyle`.
@@ -444,7 +436,7 @@ private slots:
                  "Catppuccin Mocha",
              })
         {
-            mTheme->SetActiveSelection(QString::fromLatin1(name));
+            TestSettings().SetTheme(QString::fromLatin1(name));
             QCOMPARE(QString::fromStdString(mTheme->Active().name), QString::fromLatin1(name));
 
             constexpr int SIZE = 14;
@@ -491,13 +483,13 @@ private slots:
         );
         mTheme->ReloadAll();
 
-        mTheme->SetActiveSelection(QStringLiteral("FontPin"));
+        TestSettings().SetTheme(QStringLiteral("FontPin"));
         // Assert size, not family -- fontconfig substitution can
         // remap "Courier New" on minimal Linux images.
         QCOMPARE(qApp->font().pointSize(), pinnedPointSize);
 
         // Switch to a theme without font fields -> startup font.
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCOMPARE(qApp->font().family(), startupFont.family());
         QCOMPARE(qApp->font().pointSize(), startupFont.pointSize());
 
@@ -506,44 +498,17 @@ private slots:
         Q_UNUSED(startupStyleName);
     }
 
-    /// A persisted selection that no longer matches anything in
-    /// the index falls through to the auto-resolved theme, and
-    /// the in-memory selection is coerced to Auto. The on-disk
-    /// `QSettings` value is left alone.
+    /** An unknown theme in the settings is ignored but not removed, because its file may come back. */
     void TestStaleSelectionFallsThroughToAuto()
     {
-        // Stash a stale value in QSettings, then construct a new
-        // ThemeControl so the bad selection runs through the load
-        // path. The fixture's `mTheme` is replaced; `cleanup()`
-        // tears down whichever instance is live.
-        QSettings settings;
-        settings.setValue(QString::fromLatin1(SETTINGS_KEY_ACTIVE), QStringLiteral("NotARealTheme"));
-        mTheme.reset(new ThemeControl());
-        // Construction re-seeds the OS scheme; reset the fake and
-        // re-resolve for a deterministic assertion.
+        TestSettings().SetTheme(QStringLiteral("NotARealTheme"));
+        mTheme.reset(new ThemeControl(TestSettings()));
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
         mTheme->Reevaluate();
 
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
         QCOMPARE(mTheme->ActiveSelection(), QString());
-        // QSettings still holds the stale value -- only
-        // `SaveConfiguration` rewrites it.
-        QCOMPARE(mTheme->PersistedSelection(), QStringLiteral("NotARealTheme"));
-    }
-
-    /// `PersistedSelection()` and `ActiveSelection()` can diverge:
-    /// the former reflects disk, the latter the live state.
-    void TestPersistedSelectionReadsQSettings()
-    {
-        QSettings settings;
-        settings.setValue(QString::fromLatin1(SETTINGS_KEY_ACTIVE), QStringLiteral("Dark"));
-        QCOMPARE(mTheme->PersistedSelection(), QStringLiteral("Dark"));
-        // Live changes don't touch QSettings until SaveConfiguration().
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
-        QCOMPARE(mTheme->ActiveSelection(), QStringLiteral("Light"));
-        QCOMPARE(mTheme->PersistedSelection(), QStringLiteral("Dark"));
-        mTheme->SaveConfiguration();
-        QCOMPARE(mTheme->PersistedSelection(), QStringLiteral("Light"));
+        QCOMPARE(TestSettings().Theme(), QStringLiteral("NotARealTheme"));
     }
 
     /// Regression: `SaveUserTheme` on the currently-resolved name
@@ -553,7 +518,7 @@ private slots:
     void TestSaveUserThemeRefreshesActive()
     {
         mTheme->SetOsColorSchemeForTest(Qt::ColorScheme::Light);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Light"));
 
         loglib::Theme override = mTheme->Active();
@@ -583,7 +548,7 @@ private slots:
     /// on and populates the per-level caches.
     void TestBuiltinThemeOptsIntoIconMode()
     {
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
 
         QVERIFY(mTheme->HasLevelColumnOverride());
         // Built-in dark.json sets icons for all seven levels.
@@ -617,7 +582,7 @@ private slots:
                 "app": {}
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("Plain"));
+        TestSettings().SetTheme(QStringLiteral("Plain"));
 
         QVERIFY(!mTheme->HasLevelColumnOverride());
         QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
@@ -630,7 +595,7 @@ private slots:
     /// per-level caches.
     void TestSwitchAwayFromIconThemeClearsCaches()
     {
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QVERIFY(mTheme->HasLevelColumnOverride());
         QVERIFY(!mTheme->IconFor(loglib::LogLevel::Info).isNull());
 
@@ -644,7 +609,7 @@ private slots:
                 "app": {}
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("Plain"));
+        TestSettings().SetTheme(QStringLiteral("Plain"));
 
         QVERIFY(!mTheme->HasLevelColumnOverride());
         QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
@@ -672,7 +637,7 @@ private slots:
                 }
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("BlankHeader"));
+        TestSettings().SetTheme(QStringLiteral("BlankHeader"));
 
         QVERIFY(mTheme->HasLevelColumnOverride());
         const std::optional<QString> headerText = mTheme->LevelColumnHeaderTextOverride();
@@ -702,7 +667,7 @@ private slots:
                 }
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("Traversal"));
+        TestSettings().SetTheme(QStringLiteral("Traversal"));
 
         QVERIFY(mTheme->HasLevelColumnOverride());
         // Traversal path was rejected -> null icon. Sibling level
@@ -733,7 +698,7 @@ private slots:
                 }
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("TraversalBackslash"));
+        TestSettings().SetTheme(QStringLiteral("TraversalBackslash"));
 
         QVERIFY(mTheme->HasLevelColumnOverride());
         QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
@@ -760,7 +725,7 @@ private slots:
                 }
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("TraversalBare"));
+        TestSettings().SetTheme(QStringLiteral("TraversalBare"));
 
         QVERIFY(mTheme->HasLevelColumnOverride());
         QVERIFY(mTheme->IconFor(loglib::LogLevel::Info).isNull());
@@ -826,25 +791,25 @@ private slots:
                 "app": {}
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("HighContrastFixture"));
+        TestSettings().SetTheme(QStringLiteral("HighContrastFixture"));
         // Start from a known default.
-        mTheme->SetHighContrast(false);
+        TestSettings().SetHighContrastLevels(false);
 
         QVERIFY(mTheme->HasLevelsHighContrast());
         QVERIFY(!mTheme->IsHighContrast());
         QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#352121")));
 
         const QSignalSpy spy(mTheme.get(), &ThemeControl::themeChanged);
-        mTheme->SetHighContrast(true);
+        TestSettings().SetHighContrastLevels(true);
         QCOMPARE(spy.count(), 1);
         QVERIFY(mTheme->IsHighContrast());
         QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#4C1D1D")));
 
         // Idempotent: same value -> no signal, no rebuild.
-        mTheme->SetHighContrast(true);
+        TestSettings().SetHighContrastLevels(true);
         QCOMPARE(spy.count(), 1);
 
-        mTheme->SetHighContrast(false);
+        TestSettings().SetHighContrastLevels(false);
         QCOMPARE(spy.count(), 2);
         QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#352121")));
     }
@@ -869,8 +834,8 @@ private slots:
                 "app": {}
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("SparseContrast"));
-        mTheme->SetHighContrast(true);
+        TestSettings().SetTheme(QStringLiteral("SparseContrast"));
+        TestSettings().SetHighContrastLevels(true);
 
         // `Error` flips to the override.
         QCOMPARE(mTheme->BackgroundFor(loglib::LogLevel::Error).color(), QColor(QStringLiteral("#4C1D1D")));
@@ -896,24 +861,24 @@ private slots:
                 "app": {}
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("NoContrast"));
+        TestSettings().SetTheme(QStringLiteral("NoContrast"));
 
         QVERIFY(!mTheme->HasLevelsHighContrast());
 
-        mTheme->SetHighContrast(false);
+        TestSettings().SetHighContrastLevels(false);
         const QColor before = mTheme->BackgroundFor(loglib::LogLevel::Error).color();
         // Attach the spy after settling so any rebuild from
         // `SetActiveSelection` doesn't pollute the count.
         const QSignalSpy themeChangedSpy(mTheme.data(), &ThemeControl::themeChanged);
         QVERIFY(themeChangedSpy.isValid());
-        mTheme->SetHighContrast(true);
+        TestSettings().SetHighContrastLevels(true);
         const QColor after = mTheme->BackgroundFor(loglib::LogLevel::Error).color();
         QCOMPARE(before, after);
         QCOMPARE(themeChangedSpy.count(), 0);
         // Flag still flips so a later theme switch picks it up.
         QVERIFY(mTheme->IsHighContrast());
         // Toggling back: same fast path, no emit.
-        mTheme->SetHighContrast(false);
+        TestSettings().SetHighContrastLevels(false);
         QCOMPARE(themeChangedSpy.count(), 0);
         QVERIFY(!mTheme->IsHighContrast());
     }
@@ -938,7 +903,7 @@ private slots:
                 }
             })"));
         mTheme->ReloadAll();
-        mTheme->SetActiveSelection(QStringLiteral("ResourcePath"));
+        TestSettings().SetTheme(QStringLiteral("ResourcePath"));
 
         QVERIFY(mTheme->HasLevelColumnOverride());
         QVERIFY(!mTheme->IconFor(loglib::LogLevel::Info).isNull());

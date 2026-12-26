@@ -10,9 +10,7 @@
 //   2. newest-first ON, session in stream mode
 //   3. newest-first ON, session in static mode
 //
-// Stream-mode and static-mode share the proxy code, but staging both
-// ensures the per-mode wiring continues to drive the proxy correctly
-// once the `StreamingControl::Static*` accessors land in Phase 2.
+// Stream mode and static mode share the proxy code, but each has its own preference.
 
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"

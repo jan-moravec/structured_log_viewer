@@ -11,11 +11,11 @@
 #include <vector>
 
 class LogSession;
+class LevelCellDelegate;
 class LogTableView;
 class OverviewRailModel;
 class OverviewRailWidget;
 class ThemeControl;
-class QAbstractItemDelegate;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -123,15 +123,6 @@ public:
      * header is unavailable.
      */
     void ApplyColumnVisibility();
-
-    /**
-     * @brief Applies a borrowed delegate to the active level column.
-     * @param delegate Delegate owned by the caller; `nullptr` leaves the table unchanged.
-     *
-     * In text mode, or when the level column moves, the previously
-     * installed column delegate is detached.
-     */
-    void ApplyLevelCellDelegate(QAbstractItemDelegate *delegate);
 
     /**
      * @brief Parsed timestamp input.
@@ -305,11 +296,20 @@ private:
      */
     void Initialise(ThemeControl *theme);
 
+    /** @brief Follows the preferences and everything that decides which column shows level icons. */
+    void ConnectAppearance(const ThemeControl *theme);
+
+    /** @brief Draws the icons of the level column if they are on, and only there. */
+    void UpdateLevelColumn();
+
     QPointer<LogSession> mSession;
     LogTableView *mTableView = nullptr;
     OverviewRailModel *mOverviewRailModel = nullptr;
     OverviewRailWidget *mOverviewRailWidget = nullptr;
     QVBoxLayout *mLayout = nullptr;
+
+    // Draws the level icons. Null without a theme.
+    LevelCellDelegate *mLevelCellDelegate = nullptr;
 
     // Column carrying the level delegate, or -1 when detached.
     int mInstalledLevelDelegateColumn = -1;

@@ -24,7 +24,6 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -648,7 +647,7 @@ private slots:
         // The fixture owns a `ThemeControl` and threads it into
         // `MainWindow` + `LogModel`; force Light for determinism.
         QVERIFY(mTheme != nullptr);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         const QBrush expectedErrorBg = mTheme->BackgroundFor(loglib::LogLevel::Error);
         QVERIFY2(expectedErrorBg.style() != Qt::NoBrush, "the Light theme must define an Error background brush");
         const QBrush expectedInfoBg = mTheme->BackgroundFor(loglib::LogLevel::Info);
@@ -704,7 +703,7 @@ private slots:
     void TestLevelHeaderIconSuppressesDisplayText()
     {
         QVERIFY(mTheme != nullptr);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QVERIFY2(mTheme->HasLevelColumnOverride(), "shipped Light theme must opt into icon mode");
         QVERIFY2(!mTheme->LevelColumnHeaderIcon().isNull(), "shipped Light theme must ship a `headerIcon`");
         QVERIFY2(
@@ -779,7 +778,7 @@ private slots:
         QVERIFY(mTheme != nullptr);
         // Dark ships a concrete Info pill (`#1E3A5F`) to assert
         // against; pinning to a fixed theme keeps the test stable.
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QVERIFY(mTheme->HasLevelColumnOverride());
         const QBrush expectedPill = mTheme->PillBackgroundFor(loglib::LogLevel::Info);
         QVERIFY2(expectedPill.style() != Qt::NoBrush, "Dark theme must define an Info pill background");
@@ -909,7 +908,7 @@ private slots:
         };
         const TempJsonFile fixture(lines);
 
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         const StreamingRun run = RunStreaming(fixture.Path(), mTheme.data());
         QCOMPARE(run.cancelled, false);
         QVERIFY(run.model != nullptr);
@@ -936,7 +935,7 @@ private slots:
 
         // Flip to Dark; `ThemeControl` rebuilds its cache so the
         // next `data()` call sees the new brush.
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
 
         const QVariant darkErrorBg = run.model->data(errorIndex, Qt::BackgroundRole);
@@ -952,7 +951,7 @@ private slots:
         );
 
         // Inverse: Light -> Dark -> Light returns the original brush.
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCoreApplication::processEvents();
         const auto lightBrushAgain = qvariant_cast<QBrush>(run.model->data(errorIndex, Qt::BackgroundRole));
         QCOMPARE(lightBrushAgain.color(), lightBrush.color());
@@ -1011,7 +1010,7 @@ private slots:
             QStringLiteral(R"({"level": "warn"})"),
         };
         const TempJsonFile fixture(lines);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         mWindow->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
         // Pump until `streamingFinished` arrives (queued connection).
         auto *model = mWindow->findChild<LogModel *>();
@@ -1025,7 +1024,7 @@ private slots:
         QVERIFY2(model->rowCount() > 0, "fixture must produce at least one streamed row");
 
         const QSignalSpy spy(model, &QAbstractItemModel::dataChanged);
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
 
         // At least one `dataChanged` must cover a styled role.
@@ -1066,7 +1065,7 @@ private slots:
             QStringLiteral(R"({"level": "error"})"),
         };
         const TempJsonFile fixture(lines);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         mWindow->OpenFilesForTest({fixture.Path()}, MainWindow::OpenMode::Replace);
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
@@ -1090,7 +1089,7 @@ private slots:
         QCOMPARE(tableView->styleSheet(), QString{});
 
         // `OnThemeChanged` resets the tracker and forces a re-write.
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
 
         QVERIFY2(
@@ -2033,7 +2032,7 @@ private slots:
     void TestLevelRowColorsFollowTypeChange()
     {
         QVERIFY(mTheme != nullptr);
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         auto *model = mWindow->findChild<LogModel *>();
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
@@ -2856,7 +2855,6 @@ private slots:
         const QString path = tempDir.filePath(QStringLiteral("with-filter.json"));
         loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Full);
         model->Reset();
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(path);
         QCoreApplication::processEvents();
 
@@ -3389,11 +3387,10 @@ private slots:
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 0);
+        QVERIFY(TestPrompts().Messages().isEmpty());
         QVERIFY2(
             findEnumStringLeaf(mWindow->activeSession()->View().expression),
             "a String leaf on an enum column must survive Save/Load instead of being dropped"
@@ -3927,7 +3924,7 @@ private slots:
         model->RefreshColumnHealth();
 
         // Snapshot the Light-theme brushes for the `msg` row.
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCoreApplication::processEvents();
 
         const ConfigurationDiagnosticsDialog dialog(model);
@@ -3957,7 +3954,7 @@ private slots:
 
         // Flip to Dark. The palette change fires `ApplicationPaletteChange`
         // on the dialog; the override re-runs `Refresh()`.
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
 
         const int darkRow = findMsgRow();
@@ -4010,7 +4007,7 @@ private slots:
         );
 
         // Restore the default before the next test starts.
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCoreApplication::processEvents();
     }
 
@@ -4046,7 +4043,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(mTheme.data(), mWindow);
+        PreferencesEditor editor(TestSettings(), mTheme.data(), mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         const auto *area = editor.findChild<QScrollArea *>(QStringLiteral("preferencesScrollArea"));
@@ -4076,23 +4073,16 @@ private slots:
 
         // Baseline showLevelIcons=true so toggling off is a real
         // change. Built-in themes ship `levelColumnOverride`.
-        {
-            QSettings settings;
-            settings.setValue(QStringLiteral("ui/showLevelIcons"), true);
-        }
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetShowLevelIcons(true);
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
         QVERIFY(mTheme->HasLevelColumnOverride());
-        // Drive the model into icon mode so we can observe the
-        // live-preview flip back to text mode.
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        model->SetShowLevelIcons(true);
         QVERIFY(model->IsLevelIconModeActive());
 
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY2(editor != nullptr, "MainWindow must own a PreferencesEditor");
-        // `UpdateFields` seeds `mInitial*` from QSettings.
         editor->UpdateFields();
         // Find the checkbox by its label rather than `objectName`
         // so the test doesn't need production-only metadata.
@@ -4114,17 +4104,9 @@ private slots:
         }
         QVERIFY(checkbox->isChecked());
 
-        // Live preview: untoggle -> icon mode flips off
-        // synchronously via `MainWindow`'s handler.
         checkbox->setChecked(false);
         QCoreApplication::processEvents();
         QVERIFY2(!model->IsLevelIconModeActive(), "Untoggling the checkbox must live-preview icon mode OFF");
-
-        // QSettings is untouched until Ok.
-        {
-            const QSettings settings;
-            QVERIFY(settings.value(QStringLiteral("ui/showLevelIcons")).toBool());
-        }
 
         // X-close triggers `closeEvent` revert.
         editor->close();
@@ -4134,29 +4116,20 @@ private slots:
             model->IsLevelIconModeActive(),
             "Closing the dialog without Ok must revert the level-icons live preview to the initial state"
         );
-        {
-            const QSettings settings;
-            QVERIFY(settings.value(QStringLiteral("ui/showLevelIcons")).toBool());
-        }
+        QVERIFY(TestSettings().ShowLevelIcons());
     }
 
-    // Mirror of the level-icons test for the high-contrast toggle.
-    // Observed on `ThemeControl::IsHighContrast` because the live
-    // preview goes through `SetHighContrast`.
+    /** Like the test of the level icons, for the high contrast colors. */
     void TestPreferencesEditorHighContrastLivePreviewAndRevert()
     {
         QVERIFY(mTheme != nullptr);
 
         // Baseline highContrast=false on a theme with a
         // `levelsHighContrast` block so the checkbox is enabled.
-        {
-            QSettings settings;
-            settings.setValue(QStringLiteral("ui/highContrastLevels"), false);
-        }
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         QCoreApplication::processEvents();
         QVERIFY(mTheme->HasLevelsHighContrast());
-        mTheme->SetHighContrast(false);
+        TestSettings().SetHighContrastLevels(false);
         QVERIFY(!mTheme->IsHighContrast());
 
         auto *editor = mWindow->findChild<PreferencesEditor *>();
@@ -4186,17 +4159,12 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(mTheme->IsHighContrast(), "Toggling the checkbox must live-preview high contrast ON");
 
-        // QSettings still false until Ok.
-        {
-            const QSettings settings;
-            QVERIFY(!settings.value(QStringLiteral("ui/highContrastLevels")).toBool());
-        }
-
         // X-close reverts via `closeEvent`.
         editor->close();
         QCoreApplication::processEvents();
 
         QVERIFY2(!mTheme->IsHighContrast(), "Closing the dialog without Ok must revert the high-contrast live preview");
+        QVERIFY(!TestSettings().HighContrastLevels());
     }
 
     // The Column Editor writes back every user-controllable Column

@@ -209,6 +209,8 @@ public:
      *
      * To stop, the model stops the producer first and then the parser. The parser token alone would not wake a worker
      * that waits for input. The model sets the stop token in options itself.
+     *
+     * @param retentionCap How many rows to keep. It must not be zero, because a live tail has no end.
      */
     loglib::StopToken BeginStreaming(
         std::shared_ptr<loglib::BytesProducer> producer,
@@ -216,7 +218,8 @@ public:
         loglib::ParserOptions options,
         std::optional<loglib::FormatSpec> format = loglib::FormatSpec(),
         std::string readAhead = {},
-        loglib::StreamDetection detection = {}
+        loglib::StreamDetection detection = loglib::StreamDetection(),
+        size_t retentionCap = loglib::DEFAULT_RETENTION_LINES
     );
 
     /**

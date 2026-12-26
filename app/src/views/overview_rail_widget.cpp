@@ -196,34 +196,6 @@ QColor ColorForAnchorSlot(const ThemeControl *theme, std::uint8_t colorIndex, co
 
 } // namespace
 
-OverviewRailWidthMode ParseOverviewRailWidthMode(const QString &value)
-{
-    if (value == QLatin1String("narrow"))
-    {
-        return OverviewRailWidthMode::Narrow;
-    }
-    if (value == QLatin1String("wide"))
-    {
-        return OverviewRailWidthMode::Wide;
-    }
-    // Default / unknown / "medium" → Medium (shipped default).
-    return OverviewRailWidthMode::Medium;
-}
-
-QString OverviewRailWidthModeToSettingsString(OverviewRailWidthMode mode)
-{
-    switch (mode)
-    {
-    case OverviewRailWidthMode::Narrow:
-        return QStringLiteral("narrow");
-    case OverviewRailWidthMode::Wide:
-        return QStringLiteral("wide");
-    case OverviewRailWidthMode::Medium:
-    default:
-        return QStringLiteral("medium");
-    }
-}
-
 OverviewRailWidget::OverviewRailWidget(
     OverviewRailModel *model, ThemeControl *theme, QAbstractItemView *tableView, QWidget *parent
 )

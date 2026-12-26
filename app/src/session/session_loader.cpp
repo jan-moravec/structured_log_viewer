@@ -5,8 +5,8 @@
 #include "session/input_files.hpp"
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
+#include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/readable_amount.hpp"
 #include "support/uuid_utils.hpp"
@@ -62,6 +62,13 @@ SessionLoader::SessionLoader(LogSession &session)
 {
     connect(&mWatcher, &QFutureWatcherBase::finished, this, &SessionLoader::OnFileOpened);
     connect(&mModel, &LogModel::streamingFinished, this, &SessionLoader::OnParsed);
+    connect(&mSession.Settings(), &AppSettings::retentionLinesChanged, this, [this](std::size_t rows) {
+        // A file that is still loading would lose its first rows.
+        if (mSession.SessionMode() != LogSession::Mode::Static)
+        {
+            mModel.SetRetentionCap(rows);
+        }
+    });
 }
 
 SessionLoader::~SessionLoader()
@@ -237,12 +244,40 @@ void SessionLoader::ApplyConfiguration(loglib::LogConfiguration configuration, c
 
 void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
 {
-    const std::size_t retention =
-        mModel.RetentionCap() != 0 ? mModel.RetentionCap() : StreamingControl::RetentionLines();
     // The source of the session can turn the rotated files off, so ask before it is gone.
     const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
     LeaveCurrentSource(QFileInfo(file).fileName());
+    (void)FollowFile(file, addRotated, history == RotatedHistory::Add && mSession.ShouldAutoDetectRotationHistory());
+}
 
+void SessionLoader::ContinueLiveTail(loglib::LogConfiguration configuration, const QString &path)
+{
+    const loglib::SourceDescriptor *source = FileSourceOf(configuration.source);
+    if (source == nullptr || source->locators.empty())
+    {
+        OpenSession(std::move(configuration), path, {});
+        return;
+    }
+    // The oldest file comes first, so the last one is the file that was followed.
+    const QString file = FilesOf(*source).constLast();
+    const bool addRotated = source->followRotationSiblings && mSession.ShouldAutoDetectRotationHistory();
+    // A stream has no end after which the rows could be sorted.
+    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/false);
+
+    // Without this check, the newest rotated file would be followed in place of a missing one.
+    const bool exists = QFileInfo::exists(file);
+    if (!exists)
+    {
+        mSession.ReportFailedTail(file, std::runtime_error("the file does not exist"));
+    }
+    if (!exists || !FollowFile(file, addRotated, addRotated))
+    {
+        mSession.MarkAsStoppedLiveTail();
+    }
+}
+
+bool SessionLoader::FollowFile(const QString &file, bool addRotated, bool rememberRotated)
+{
     RotatedFiles expanded{.files = {logapp::CanonicalDisplayPath(file)}, .addedCount = 0, .primary = {}};
     if (addRotated)
     {
@@ -255,23 +290,31 @@ void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
         LiveStream stream;
         try
         {
-            stream = OpenFileTail(current, retention, Templates(), mSession.Logger());
+            stream = OpenFileTail(current, mSession.Settings().RetentionLines(), Templates(), mSession.Logger());
         }
         catch (const std::exception &e)
         {
             mSession.ReportFailedTail(current, e);
-            return;
+            return false;
         }
-        stream.source.followRotationSiblings =
-            history == RotatedHistory::Add && mSession.ShouldAutoDetectRotationHistory();
+        stream.source.followRotationSiblings = rememberRotated;
         mSession.SetCurrentSource(stream.source);
-        StartLiveStream(std::move(stream), 0);
-        return;
+        StartLiveStream(std::move(stream));
+        return true;
     }
 
+    if (std::optional<loglib::SourceDescriptor> source = mSession.CurrentSource(); source.has_value())
+    {
+        // A saved session names its files from the start, so that it can be saved again while they load.
+        source->locators.clear();
+        for (const QString &name : expanded.files + QStringList{current})
+        {
+            source->locators.push_back({.path = name.toStdString(), .key = logapp::PathKeyOf(name)});
+        }
+        mSession.SetCurrentSource(std::move(source));
+    }
     mWaitingFiles = expanded.files;
     mFileToFollow = current;
-    mRetention = retention;
     RememberRotatedFiles({file}, /*wasLiveTail=*/true);
     OpenOnWorker(mWaitingFiles.takeFirst());
     mSession.ShowStatus(
@@ -285,13 +328,14 @@ void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
                  "expansion.")
                   .arg(QFileInfo(current).fileName())
     );
+    return true;
 }
 
 void SessionLoader::OpenLiveStream(LiveStream stream)
 {
     LeaveCurrentSource(stream.name);
     mSession.SetCurrentSource(stream.source);
-    StartLiveStream(std::move(stream), 0);
+    StartLiveStream(std::move(stream));
 }
 
 void SessionLoader::LeaveCurrentSource(const QString &next)
@@ -333,16 +377,6 @@ void SessionLoader::UndoRotatedFiles()
     else
     {
         ReplaceWithFiles(files, RotatedHistory::Leave);
-    }
-}
-
-void SessionLoader::SetRetention(std::size_t rows)
-{
-    mRetention = rows;
-    // A file that is still loading would lose its first rows.
-    if (mSession.SessionMode() != LogSession::Mode::Static)
-    {
-        mModel.SetRetentionCap(rows);
     }
 }
 
@@ -652,10 +686,11 @@ void SessionLoader::FollowWaitingFile()
         return;
     }
     const QString path = std::exchange(mFileToFollow, {});
+    const std::size_t retention = mSession.Settings().RetentionLines();
     LiveStream stream;
     try
     {
-        stream = OpenFileTail(path, mRetention, Templates(), mSession.Logger());
+        stream = OpenFileTail(path, retention, Templates(), mSession.Logger());
     }
     catch (const std::exception &e)
     {
@@ -680,21 +715,22 @@ void SessionLoader::FollowWaitingFile()
     }
 
     const auto rows = static_cast<std::size_t>(mModel.rowCount());
-    if (mRetention > 0 && rows > mRetention)
+    if (rows > retention)
     {
         mSession.ShowStatus(
             tr("Historical prefix (%n line(s)) exceeds the stream retention cap (%L1); older prefix rows may be "
                "trimmed as the tail advances.",
                nullptr,
                static_cast<int>(rows))
-                .arg(static_cast<qulonglong>(mRetention))
+                .arg(static_cast<qulonglong>(retention))
         );
     }
-    StartLiveStream(std::move(stream), mRetention);
+    StartLiveStream(std::move(stream));
 }
 
-void SessionLoader::StartLiveStream(LiveStream stream, std::size_t retention)
+void SessionLoader::StartLiveStream(LiveStream stream)
 {
+    const std::size_t retention = mSession.Settings().RetentionLines();
     const bool addsToRows = mModel.rowCount() > 0;
     mSession.SetStreamingFileName(stream.name);
     mSession.SetMode(LogSession::Mode::LiveTail);
@@ -723,17 +759,19 @@ void SessionLoader::StartLiveStream(LiveStream stream, std::size_t retention)
         mModel.AppendStreaming(
             std::move(stream.producer), std::move(lines), MakeParserOptions(), std::move(format), {}, detection
         );
+        mModel.SetRetentionCap(retention);
     }
     else
     {
         mModel.BeginStreaming(
-            std::move(stream.producer), std::move(lines), MakeParserOptions(), std::move(format), {}, detection
+            std::move(stream.producer),
+            std::move(lines),
+            MakeParserOptions(),
+            std::move(format),
+            {},
+            detection,
+            retention
         );
-    }
-    if (retention > 0)
-    {
-        // Starting a stream sets the limit from the preferences.
-        mModel.SetRetentionCap(retention);
     }
 }
 

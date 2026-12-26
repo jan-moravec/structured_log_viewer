@@ -7,14 +7,18 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_view.hpp>
 #include <loglib/core/row_batch.hpp>
+#include <loglib/core/stream_line_source.hpp>
 #include <loglib/output/session_bundle.hpp>
 
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -30,6 +34,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+using namespace apptest_support;
 
 namespace
 {
@@ -143,8 +149,7 @@ private:
 private slots:
     static void initTestCase()
     {
-        QStandardPaths::setTestModeEnabled(true);
-        QCoreApplication::setOrganizationName(QStringLiteral("slv-session-loader-test"));
+        UseTestProfile();
     }
 
     void init()
@@ -155,7 +160,7 @@ private slots:
 
     void TestFilesLoadInTheOrderTheyWereGiven()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString first = Write(QStringLiteral("z.jsonl"), Lines(0, 2));
         const QString second = WriteGzip(QStringLiteral("a.jsonl.gz"), Lines(10, 2));
@@ -176,7 +181,7 @@ private slots:
 
     void TestAFailedFileDoesNotStopTheOnesAfterIt()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({
             Write(QStringLiteral("a.jsonl"), Lines(0, 1)),
@@ -194,7 +199,7 @@ private slots:
 
     void TestAFailedOnlyFileLeavesTheSessionBlank()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({mDir->filePath(QStringLiteral("missing.jsonl"))});
         QTRY_COMPARE_WITH_TIMEOUT(reports.titles.size(), 1, TIMEOUT_MS);
@@ -206,7 +211,7 @@ private slots:
 
     void TestParseErrorsNameTheirFile()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString good = Write(QStringLiteral("good.jsonl"), Lines(0, 1));
         const QString bad = Write(QStringLiteral("bad.jsonl"), Lines(1, 2) + "{broken\n");
@@ -220,7 +225,7 @@ private slots:
 
     void TestErrorsAreReportedAfterAFileWithoutRows()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({Write(QStringLiteral("empty.jsonl"), "{broken\n")});
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
@@ -234,7 +239,7 @@ private slots:
 
     void TestCancelWhileAFileIsUnpackedSkipsOnlyThatFile()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString big = WriteGzip(QStringLiteral("big.jsonl.gz"), Lines(0, MANY_ROWS));
         session.Loader()->OpenFiles({big, Write(QStringLiteral("next.jsonl"), Lines(7, 1))});
@@ -250,7 +255,7 @@ private slots:
     /** The worker can be done before the user cancels, while the loader does not know it yet. */
     void TestCancelWinsOverAWorkerThatIsDone()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         session.Loader()->OpenFiles({WriteGzip(QStringLiteral("a.jsonl.gz"), Lines(0, 5))});
         QVERIFY(QThreadPool::globalInstance()->waitForDone(TIMEOUT_MS));
         QVERIFY(session.Loader()->IsOpeningFile());
@@ -262,7 +267,7 @@ private slots:
 
     void TestAnotherSourceForgetsTheWaitingFiles()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QSignalSpy resets(session.Loader(), &SessionLoader::sourceReset);
         const QString big = WriteGzip(QStringLiteral("big.jsonl.gz"), Lines(0, MANY_ROWS));
@@ -281,12 +286,12 @@ private slots:
         const QString big = WriteGzip(QStringLiteral("big.jsonl.gz"), Lines(0, MANY_ROWS));
         const QString plain = Write(QStringLiteral("big.jsonl"), Lines(0, MANY_ROWS));
         // Close it while a file is opened, and again while a file is parsed.
-        auto opening = std::make_unique<LogSession>();
+        auto opening = std::make_unique<LogSession>(TestSettings());
         opening->Loader()->OpenFiles({big, plain});
         QVERIFY(opening->Loader()->IsOpeningFile());
         opening.reset();
 
-        auto parsing = std::make_unique<LogSession>();
+        auto parsing = std::make_unique<LogSession>(TestSettings());
         const QSignalSpy started(parsing->Loader(), &SessionLoader::loadingStarted);
         parsing->Loader()->OpenFiles({plain, big});
         QTRY_COMPARE_WITH_TIMEOUT(started.count(), 1, TIMEOUT_MS);
@@ -297,7 +302,7 @@ private slots:
 
     void TestAnEmptyFileIsReported()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({Write(QStringLiteral("empty.jsonl"), {})});
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
@@ -306,7 +311,7 @@ private slots:
 
     void TestRotatedFilesAreAddedAndCanBeUndone()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
         QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
@@ -324,7 +329,7 @@ private slots:
 
     void TestALiveTailStartsAfterItsRotatedFiles()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
         QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
         session.Loader()->OpenLiveTail(log);
@@ -349,7 +354,7 @@ private slots:
 
     void TestALiveTailStartsAlthoughItsRotatedFileFailed()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
         QVERIFY(!Write(QStringLiteral("app.log.1"), "no known format\nat all\n").isEmpty());
@@ -361,7 +366,7 @@ private slots:
 
     void TestAnotherSourceForgetsTheFileToFollow()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString log = Write(QStringLiteral("app.log"), Lines(2, 1));
         QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(1, 1)).isEmpty());
@@ -375,7 +380,7 @@ private slots:
 
     void TestAStreamDiscardsTheWaitingFiles()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         const QString log = Write(QStringLiteral("tail.jsonl"), Lines(5, 1));
         session.Loader()->OpenFiles({
@@ -390,20 +395,25 @@ private slots:
 
     void TestLongRotatedFilesWarnThatRowsMayBeTrimmed()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
-        const QString log = Write(QStringLiteral("app.log"), Lines(3, 1));
-        QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(0, 3)).isEmpty());
+        constexpr int LIMIT = static_cast<int>(loglib::MIN_RETENTION_LINES);
+        const auto restore = qScopeGuard([] { TestSettings().SetRetentionLines(loglib::DEFAULT_RETENTION_LINES); });
+        const QString log = Write(QStringLiteral("app.log"), Lines(LIMIT + 1, 1));
+        QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(0, LIMIT + 1)).isEmpty());
         session.Loader()->OpenLiveTail(log);
-        session.Loader()->SetRetention(2);
+        TestSettings().SetRetentionLines(LIMIT);
         QTRY_VERIFY_WITH_TIMEOUT(session.IsLiveTailSession(), TIMEOUT_MS);
-        QVERIFY(reports.HasStatus(QStringLiteral("exceeds the stream retention cap (2)")));
-        QTRY_COMPARE_WITH_TIMEOUT(Numbers(session), QList<int>({2, 3}), TIMEOUT_MS);
+        // The system locale decides how the number is written.
+        const QString limit = QLocale().toString(static_cast<qulonglong>(loglib::MIN_RETENTION_LINES));
+        QVERIFY(reports.HasStatus(QStringLiteral("exceeds the stream retention cap (%1)").arg(limit)));
+        QTRY_COMPARE_WITH_TIMEOUT(Numbers(session).constLast(), LIMIT + 1, TIMEOUT_MS);
+        QCOMPARE(session.Model()->rowCount(), LIMIT);
     }
 
     void TestFilesReplaceAStream()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         session.Loader()->OpenLiveTail(Write(QStringLiteral("tail.jsonl"), Lines(5, 1)));
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
         const QString file = Write(QStringLiteral("a.jsonl"), Lines(0, 2));
@@ -446,7 +456,7 @@ private slots:
 
     void TestAFailedTailIsReported()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenLiveTail(mDir->filePath(QStringLiteral("missing.log")));
         QCOMPARE(reports.titles.size(), 1);
@@ -454,24 +464,87 @@ private slots:
         QVERIFY(!session.CurrentSource().has_value());
     }
 
+    void TestASavedLiveTailIsFollowedAgain()
+    {
+        const QString log = Write(QStringLiteral("app.log"), Lines(1, 1));
+        LogSession before(TestSettings());
+        before.Loader()->OpenLiveTail(log);
+        QTRY_COMPARE_WITH_TIMEOUT(before.Model()->rowCount(), 1, TIMEOUT_MS);
+        loglib::LogConfiguration saved = before.BuildConfiguration();
+        saved.view.highlightRules.push_back(
+            {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
+        saved.view.sort = {.columnKeys = {"n"}, .direction = loglib::SortDirection::Descending};
+        before.Loader()->ResetForNewSource();
+
+        // The log was rotated while the program did not run.
+        QVERIFY(QFile::rename(log, log + QStringLiteral(".1")));
+        QVERIFY(!Write(QStringLiteral("app.log"), Lines(2, 1)).isEmpty());
+
+        LogSession session(TestSettings());
+        session.Loader()->ContinueLiveTail(saved, QStringLiteral("saved.json"));
+        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
+        QVERIFY(session.IsLiveTailSession());
+        QCOMPARE(Numbers(session), QList<int>({1, 2}));
+        QCOMPARE(session.FilterProxy()->SortColumn(), 0);
+        QCOMPARE(session.FilterProxy()->SortOrder(), Qt::DescendingOrder);
+        QCOMPARE(session.View().highlightRules, saved.view.highlightRules);
+        QCOMPARE(SourceFiles(session).constLast(), QString::fromStdString(saved.source->locators.back().path));
+
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::Append));
+        QVERIFY(file.write(Lines(3, 1)) > 0);
+        file.close();
+        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 3, TIMEOUT_MS);
+    }
+
+    void TestASavedLiveTailWithoutItsFileKeepsItsView()
+    {
+        const QString log = Write(QStringLiteral("app.log"), Lines(1, 1));
+        LogSession before(TestSettings());
+        before.Loader()->OpenLiveTail(log);
+        loglib::LogConfiguration saved = before.BuildConfiguration();
+        saved.view.highlightRules.push_back(
+            {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
+        before.Loader()->ResetForNewSource();
+        // The rotated file must not take the place of the missing one.
+        QVERIFY(QFile::rename(log, log + QStringLiteral(".1")));
+
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        session.Loader()->ContinueLiveTail(saved, QStringLiteral("saved.json"));
+        QVERIFY(IsDone(session));
+        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening Log Stream")});
+        QCOMPARE(session.Model()->rowCount(), 0);
+
+        // The next restart tries again.
+        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        QCOMPARE(SourceFiles(session), QStringList{QString::fromStdString(saved.source->locators.front().path)});
+        QCOMPARE(session.BuildConfiguration().view.highlightRules, saved.view.highlightRules);
+    }
+
     void TestTheRetentionReachesOnlyAStream()
     {
-        LogSession session;
+        constexpr int ROWS = static_cast<int>(loglib::MIN_RETENTION_LINES) + 50;
+        const auto restore = qScopeGuard([] { TestSettings().SetRetentionLines(loglib::DEFAULT_RETENTION_LINES); });
+        LogSession session(TestSettings());
         const Reports reports(session);
         bool changedWhileLoading = false;
         connect(session.Model(), &QAbstractItemModel::rowsInserted, &session, [&session, &changedWhileLoading] {
             changedWhileLoading = changedWhileLoading || session.SessionMode() == LogSession::Mode::Static;
-            session.Loader()->SetRetention(10);
+            TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES);
         });
-        session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, 50))});
+        session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, ROWS))});
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
         QVERIFY(changedWhileLoading);
         disconnect(session.Model(), &QAbstractItemModel::rowsInserted, &session, nullptr);
-        QCOMPARE(session.Model()->rowCount(), 50);
+        QCOMPARE(session.Model()->rowCount(), ROWS);
 
         session.Loader()->OpenLiveTail(Write(QStringLiteral("tail.jsonl"), Lines(0, 5)));
-        session.Loader()->SetRetention(3);
-        QCOMPARE(session.Model()->RetentionCap(), std::size_t{3});
+        TestSettings().SetRetentionLines(loglib::MIN_RETENTION_LINES + 1);
+        QCOMPARE(session.Model()->RetentionCap(), loglib::MIN_RETENTION_LINES + 1);
     }
 
     void TestASavedSessionOpensItsFilesInItsOrder()
@@ -488,7 +561,7 @@ private slots:
         }
         saved.source = std::move(source);
 
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         const QSignalSpy sorted(&session, &LogSession::sortRestored);
@@ -503,7 +576,7 @@ private slots:
 
     void TestAConfigurationKeepsTheOpenRows()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, 2))});
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
@@ -520,7 +593,7 @@ private slots:
     /** A bundle brings its own view, but not when the user opens it together with a configuration. */
     void TestAGivenConfigurationWinsOverTheOneInABundle()
     {
-        LogSession session;
+        LogSession session(TestSettings());
         const Reports reports(session);
         session.Loader()->OpenFiles({Write(QStringLiteral("a.jsonl"), Lines(0, 2))});
         QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);

@@ -24,7 +24,6 @@
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
 #include "settings/regex_template_registry.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -614,6 +613,28 @@ private slots:
         QVERIFY2(warning.contains(QStringLiteral("CA bundle")), qPrintable(warning));
         QVERIFY(dialog.result() != QDialog::Accepted);
 #endif
+    }
+
+    /** A user who opens the same stream every day should not have to type it again. */
+    void TestNetworkDialogRemembersTheLastStream()
+    {
+        {
+            NetworkStreamDialog dialog;
+            auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
+            auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
+            auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
+            const auto *buttons = dialog.findChild<QDialogButtonBox *>();
+            QVERIFY(udp != nullptr && format != nullptr && bind != nullptr && buttons != nullptr);
+            udp->setChecked(true);
+            format->setCurrentIndex(format->findData(static_cast<int>(NetworkStreamDialog::Format::Logfmt)));
+            bind->setText(QStringLiteral("127.0.0.1"));
+            buttons->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        }
+        const NetworkStreamDialog::Config next = NetworkStreamDialog().Configuration();
+        QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
+        QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
+        QCOMPARE(next.bindAddress, QStringLiteral("127.0.0.1"));
     }
 
     // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
@@ -2258,7 +2279,6 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(!clearAction->isEnabled(), "precondition: action starts disabled with no simple filters");
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 
@@ -5219,7 +5239,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Case A: NetworkStream. The uuid is pinned (manual rebind
         // can still rewrite in place) but fan-restore must skip it.
@@ -5240,7 +5262,7 @@ private slots:
             });
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             wired->RestoreLastSessionFromPath(jsonPath);
             QCoreApplication::processEvents();
 
@@ -5267,7 +5289,7 @@ private slots:
             // Intentionally no `SetSource`.
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             wired->RestoreLastSessionFromPath(jsonPath);
             QCoreApplication::processEvents();
 
@@ -5277,7 +5299,7 @@ private slots:
 
         // Case C: no session pinned -- trivially empty.
         {
-            auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             QVERIFY(wired->ActiveSessionUuid().isEmpty());
             QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }

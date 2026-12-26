@@ -1,7 +1,6 @@
 #include "dialogs/preferences_editor.hpp"
 
-#include "session/session_history_manager.hpp"
-#include "settings/streaming_control.hpp"
+#include "settings/app_settings.hpp"
 #include "support/close_on_escape.hpp"
 #include "theme/theme_control.hpp"
 
@@ -20,7 +19,6 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStringList>
@@ -38,37 +36,6 @@ constexpr int RETENTION_LINES_SPIN_SINGLE_STEP = 1000;
 constexpr int THEME_STATUS_CLEAR_MS = 5000;
 /// Largest share of the screen's available height the first show uses.
 constexpr double PREFERENCES_MAX_SCREEN_HEIGHT_FRACTION = 0.9;
-
-/// `QSettings` key for "Show level icons". Mirror of the startup
-/// read in `MainWindow::MainWindow`.
-constexpr char SETTINGS_SHOW_LEVEL_ICONS[] = "ui/showLevelIcons";
-
-/// `QSettings` key for "High contrast levels". Default false
-/// (subtle row colours).
-constexpr char SETTINGS_HIGH_CONTRAST_LEVELS[] = "ui/highContrastLevels";
-
-/// `QSettings` key for overview-rail width mode. Values are
-/// `"narrow"` / `"medium"` / `"wide"`; default Medium.
-constexpr char SETTINGS_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
-
-void SelectOverviewRailWidthCombo(QComboBox *combo, OverviewRailWidthMode mode)
-{
-    if (combo == nullptr)
-    {
-        return;
-    }
-    const QString key = OverviewRailWidthModeToSettingsString(mode);
-    for (int i = 0; i < combo->count(); ++i)
-    {
-        if (combo->itemData(i).toString() == key)
-        {
-            combo->setCurrentIndex(i);
-            return;
-        }
-    }
-    // Fallback: Medium is index 1 in the populated combo.
-    combo->setCurrentIndex(1);
-}
 
 /// Label for the synthetic "Auto" combo entry. The entry's user
 /// data carries `ThemeControl::AUTO_TOKEN` (an empty string) so a
@@ -88,14 +55,15 @@ QString DescribeThemeKind(loglib::ThemeKind kind)
 }
 } // namespace
 
-PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
-    : QWidget{parent}, mTheme(theme)
+PreferencesEditor::PreferencesEditor(AppSettings &settings, ThemeControl *theme, QWidget *parent)
+    : QWidget{parent}, mSettings(settings), mTheme(theme)
 {
     setWindowFlags(Qt::Window);
     setWindowTitle("Preferences");
     setMinimumWidth(PREFERENCES_MIN_WIDTH_PX);
 
     mThemeComboBox = new QComboBox(this);
+    mThemeComboBox->setObjectName(QStringLiteral("themeCombo"));
     mThemeComboBox->setToolTip(
         "Active theme. `Auto (follow system)` picks Light or Dark based on the OS "
         "palette. User themes live in <AppData>/themes/*.json and shadow built-ins "
@@ -201,15 +169,14 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
 
     // Wire to `activated` (not `currentIndexChanged`) so arrow-
     // key browsing doesn't trigger a full apply per intermediate
-    // item. Cancel reverts via the persisted-selection round-trip
-    // in the Cancel slot.
+    // item.
     connect(mThemeComboBox, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
-        if (idx < 0 || mTheme == nullptr)
+        if (idx < 0)
         {
             return;
         }
-        const QString selection = mThemeComboBox->itemData(idx).toString();
-        mTheme->SetActiveSelection(selection);
+        RememberLook();
+        mSettings.SetTheme(mThemeComboBox->itemData(idx).toString());
         RefreshThemePreview();
     });
 
@@ -237,10 +204,10 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
         "the plain level text. Themes opt in by shipping a `levelColumnOverride` block; every "
         "built-in theme does. The raw level text is still available for copy and Find searches."
     );
-    // Live preview: every toggle fires the signal so `MainWindow`
-    // updates immediately. `UpdateFields` blocks signals while
-    // seeding the initial state.
-    connect(mShowLevelIconsCheckBox, &QCheckBox::toggled, this, [this](bool on) { emit showLevelIconsChanged(on); });
+    connect(mShowLevelIconsCheckBox, &QCheckBox::toggled, this, [this](bool on) {
+        RememberLook();
+        mSettings.SetShowLevelIcons(on);
+    });
 
     mHighContrastLevelsCheckBox = new QCheckBox("High contrast levels", this);
     // Default tooltip; `RefreshHighContrastCheckboxAvailability`
@@ -252,7 +219,8 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
         "to jump out. Themes opt in by shipping a `levelsHighContrast` block; every built-in does."
     );
     connect(mHighContrastLevelsCheckBox, &QCheckBox::toggled, this, [this](bool on) {
-        emit highContrastLevelsChanged(on);
+        RememberLook();
+        mSettings.SetHighContrastLevels(on);
     });
 
     mOverviewRailWidthComboBox = new QComboBox(this);
@@ -262,20 +230,18 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
         "scrollbar / DPI; Narrow is the compact strip, Medium is the default, Wide maximises "
         "severity-band readability."
     );
-    mOverviewRailWidthComboBox->addItem(tr("Narrow"), QStringLiteral("narrow"));
-    mOverviewRailWidthComboBox->addItem(tr("Medium"), QStringLiteral("medium"));
-    mOverviewRailWidthComboBox->addItem(tr("Wide"), QStringLiteral("wide"));
-    // Live preview: every selection fires the signal so the rail
-    // resizes immediately. Ctor / `UpdateFields` block signals
-    // while seeding.
+    mOverviewRailWidthComboBox->addItem(tr("Narrow"), static_cast<int>(OverviewRailWidthMode::Narrow));
+    mOverviewRailWidthComboBox->addItem(tr("Medium"), static_cast<int>(OverviewRailWidthMode::Medium));
+    mOverviewRailWidthComboBox->addItem(tr("Wide"), static_cast<int>(OverviewRailWidthMode::Wide));
     connect(mOverviewRailWidthComboBox, QOverload<int>::of(&QComboBox::activated), this, [this](int idx) {
         if (idx < 0)
         {
             return;
         }
-        const OverviewRailWidthMode mode =
-            ParseOverviewRailWidthMode(mOverviewRailWidthComboBox->itemData(idx).toString());
-        emit overviewRailWidthChanged(mode);
+        RememberLook();
+        mSettings.SetOverviewRailWidth(
+            static_cast<OverviewRailWidthMode>(mOverviewRailWidthComboBox->itemData(idx).toInt())
+        );
     });
 
     mRestoreLastSessionCheckBox = new QCheckBox("Restore last session on launch", this);
@@ -286,9 +252,8 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
 
     mRecentSessionsMaxSpinBox = new QSpinBox(this);
     mRecentSessionsMaxSpinBox->setRange(
-        SessionHistoryManager::MAX_ENTRIES_LOWER_BOUND, SessionHistoryManager::MAX_ENTRIES_UPPER_BOUND
+        AppSettings::LOWEST_MAX_RECENT_SESSIONS, AppSettings::HIGHEST_MAX_RECENT_SESSIONS
     );
-    mRecentSessionsMaxSpinBox->setValue(SessionHistoryManager::MAX_ENTRIES);
     mRecentSessionsMaxSpinBox->setToolTip(
         "Maximum number of entries kept in the Recent Sessions submenu. Older entries are evicted "
         "automatically as new sessions are saved."
@@ -298,7 +263,6 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
         static_cast<int>(loglib::MIN_RETENTION_LINES), static_cast<int>(loglib::MAX_RETENTION_LINES)
     );
     mStreamRetentionSpinBox->setSingleStep(RETENTION_LINES_SPIN_SINGLE_STEP);
-    mStreamRetentionSpinBox->setValue(static_cast<int>(loglib::DEFAULT_RETENTION_LINES));
     mStreamRetentionSpinBox->setToolTip(
         "Maximum number of streamed lines kept in memory. Oldest lines are dropped when the cap "
         "is reached. Higher values use more memory."
@@ -378,168 +342,78 @@ PreferencesEditor::PreferencesEditor(ThemeControl *theme, QWidget *parent)
     auto *cancelButton = new QPushButton("Cancel", this);
 
     connect(okButton, &QPushButton::clicked, this, [this]() {
-        // Bypass `closeEvent`'s revert: Ok already persisted state.
-        mClosingViaButton = true;
-        // Theme selection is already live; Ok just persists it.
-        if (mTheme != nullptr)
-        {
-            mTheme->SaveConfiguration();
-        }
-        // Mirror dialog edits into `StreamingControl` and persist them
-        // before notifying so observers querying the static accessors
-        // from a slot see the committed values.
-        const auto retention = static_cast<size_t>(mStreamRetentionSpinBox->value());
-        const bool streamNewestFirst = mStreamNewestFirstCheckBox->isChecked();
-        const bool staticNewestFirst = mStaticNewestFirstCheckBox->isChecked();
-        const bool streamNewestFirstChanged = (streamNewestFirst != StreamingControl::IsNewestFirst());
-        const bool staticNewestFirstChanged = (staticNewestFirst != StreamingControl::IsStaticNewestFirst());
-        StreamingControl::SetRetentionLines(retention);
-        StreamingControl::SetNewestFirst(streamNewestFirst);
-        StreamingControl::SetStaticNewestFirst(staticNewestFirst);
-        StreamingControl::SaveConfiguration();
-        SessionHistoryManager::SetRestoreLastSessionOnLaunch(mRestoreLastSessionCheckBox->isChecked());
-        SessionHistoryManager::SetMaxEntries(mRecentSessionsMaxSpinBox->value());
-        // Persist the level-icon + high-contrast toggles. Live
-        // preview already fired the change signal; Ok only writes
-        // `QSettings` when the value actually changed.
-        {
-            QSettings settings;
-            const bool showLevelIcons = mShowLevelIconsCheckBox->isChecked();
-            if (showLevelIcons != mInitialShowLevelIcons)
-            {
-                settings.setValue(QString::fromLatin1(SETTINGS_SHOW_LEVEL_ICONS), showLevelIcons);
-            }
-        }
-        {
-            QSettings settings;
-            const bool highContrast = mHighContrastLevelsCheckBox->isChecked();
-            if (highContrast != mInitialHighContrastLevels)
-            {
-                settings.setValue(QString::fromLatin1(SETTINGS_HIGH_CONTRAST_LEVELS), highContrast);
-            }
-        }
-        {
-            QSettings settings;
-            const OverviewRailWidthMode mode =
-                ParseOverviewRailWidthMode(mOverviewRailWidthComboBox->currentData().toString());
-            if (mode != mInitialOverviewRailWidth)
-            {
-                settings.setValue(
-                    QString::fromLatin1(SETTINGS_OVERVIEW_RAIL_WIDTH), OverviewRailWidthModeToSettingsString(mode)
-                );
-            }
-        }
-        emit streamingRetentionChanged(static_cast<qulonglong>(StreamingControl::RetentionLines()));
-        // Only emit on a real toggle so the re-sort chain does not run
-        // on every Ok click.
-        if (streamNewestFirstChanged)
-        {
-            emit streamingDisplayOrderChanged(streamNewestFirst);
-        }
-        if (staticNewestFirstChanged)
-        {
-            emit staticDisplayOrderChanged(staticNewestFirst);
-        }
+        Accept();
         close();
     });
-    connect(cancelButton, &QPushButton::clicked, this, [this]() {
-        // Revert any live-previewed theme to the persisted value.
-        // `SetActiveSelection` short-circuits when nothing changed,
-        // so the common no-preview case is free.
-        if (mTheme != nullptr)
-        {
-            mTheme->SetActiveSelection(mTheme->PersistedSelection());
-        }
-        // Revert the live previews to the captured initial state.
-        // Underlying setters are idempotent so a no-change Cancel
-        // is free.
-        if (mShowLevelIconsCheckBox->isChecked() != mInitialShowLevelIcons)
-        {
-            emit showLevelIconsChanged(mInitialShowLevelIcons);
-        }
-        if (mHighContrastLevelsCheckBox->isChecked() != mInitialHighContrastLevels)
-        {
-            emit highContrastLevelsChanged(mInitialHighContrastLevels);
-        }
-        {
-            const OverviewRailWidthMode current =
-                ParseOverviewRailWidthMode(mOverviewRailWidthComboBox->currentData().toString());
-            if (current != mInitialOverviewRailWidth)
-            {
-                emit overviewRailWidthChanged(mInitialOverviewRailWidth);
-            }
-        }
-        // Revert spinbox-edited values to persisted; on-disk unchanged.
-        StreamingControl::LoadConfiguration();
-        // Bypass `closeEvent`'s revert: Cancel already reverted.
-        mClosingViaButton = true;
-        close();
-    });
+    connect(cancelButton, &QPushButton::clicked, this, &QWidget::close);
 
     auto *buttonLayout = new QHBoxLayout();
     buttonLayout->addWidget(okButton);
     buttonLayout->addWidget(cancelButton);
     layout->addLayout(buttonLayout);
 
-    RepopulateThemeCombo();
-    RefreshThemePreview();
+    UpdateFields();
+}
 
-    // Seed `mInitial*` + checkbox state from `QSettings` at ctor
-    // time so the revert-on-close path works even when a caller
-    // skips `UpdateFields()` (most tests do). `QSignalBlocker`
-    // suppresses the live-preview slot during seeding.
+PreferencesEditor::~PreferencesEditor()
+{
+    RestoreLook();
+}
+
+void PreferencesEditor::RememberLook()
+{
+    if (!mLookBefore.has_value())
     {
-        const QSettings settings;
-        mInitialShowLevelIcons = settings.value(QString::fromLatin1(SETTINGS_SHOW_LEVEL_ICONS), true).toBool();
-        mInitialHighContrastLevels = settings.value(QString::fromLatin1(SETTINGS_HIGH_CONTRAST_LEVELS), false).toBool();
-        mInitialOverviewRailWidth = ParseOverviewRailWidthMode(
-            settings.value(QString::fromLatin1(SETTINGS_OVERVIEW_RAIL_WIDTH), QStringLiteral("medium")).toString()
-        );
-        {
-            const QSignalBlocker blocker(mShowLevelIconsCheckBox);
-            mShowLevelIconsCheckBox->setChecked(mInitialShowLevelIcons);
-        }
-        {
-            const QSignalBlocker blocker(mHighContrastLevelsCheckBox);
-            mHighContrastLevelsCheckBox->setChecked(mInitialHighContrastLevels);
-        }
-        {
-            const QSignalBlocker blocker(mOverviewRailWidthComboBox);
-            SelectOverviewRailWidthCombo(mOverviewRailWidthComboBox, mInitialOverviewRailWidth);
-        }
+        mLookBefore = Look{
+            .theme = mSettings.Theme(),
+            .showLevelIcons = mSettings.ShowLevelIcons(),
+            .highContrastLevels = mSettings.HighContrastLevels(),
+            .railWidth = mSettings.OverviewRailWidth(),
+        };
     }
+}
+
+void PreferencesEditor::RestoreLook()
+{
+    if (!mLookBefore.has_value())
+    {
+        return;
+    }
+    const Look look = *mLookBefore;
+    mLookBefore.reset();
+    mSettings.SetTheme(look.theme);
+    mSettings.SetShowLevelIcons(look.showLevelIcons);
+    mSettings.SetHighContrastLevels(look.highContrastLevels);
+    mSettings.SetOverviewRailWidth(look.railWidth);
+}
+
+void PreferencesEditor::Accept()
+{
+    mLookBefore.reset();
+    mSettings.SetRetentionLines(static_cast<std::size_t>(mStreamRetentionSpinBox->value()));
+    mSettings.SetStreamNewestFirst(mStreamNewestFirstCheckBox->isChecked());
+    mSettings.SetFileNewestFirst(mStaticNewestFirstCheckBox->isChecked());
+    mSettings.SetRestoreLastSession(mRestoreLastSessionCheckBox->isChecked());
+    mSettings.SetMaxRecentSessions(mRecentSessionsMaxSpinBox->value());
 }
 
 void PreferencesEditor::UpdateFields()
 {
-    mStreamRetentionSpinBox->setValue(static_cast<int>(StreamingControl::RetentionLines()));
-    mStreamNewestFirstCheckBox->setChecked(StreamingControl::IsNewestFirst());
-    mStaticNewestFirstCheckBox->setChecked(StreamingControl::IsStaticNewestFirst());
-    mRestoreLastSessionCheckBox->setChecked(SessionHistoryManager::RestoreLastSessionOnLaunch());
-    mRecentSessionsMaxSpinBox->setValue(SessionHistoryManager::MaxEntries());
-    // Refresh `mInitial*` + checkbox state from `QSettings`.
-    // `QSignalBlocker` keeps the live-preview slot quiet during
-    // the load.
+    mStreamRetentionSpinBox->setValue(static_cast<int>(mSettings.RetentionLines()));
+    mStreamNewestFirstCheckBox->setChecked(mSettings.StreamNewestFirst());
+    mStaticNewestFirstCheckBox->setChecked(mSettings.FileNewestFirst());
+    mRestoreLastSessionCheckBox->setChecked(mSettings.RestoreLastSession());
+    mRecentSessionsMaxSpinBox->setValue(mSettings.MaxRecentSessions());
     {
-        const QSettings settings;
-        mInitialShowLevelIcons = settings.value(QString::fromLatin1(SETTINGS_SHOW_LEVEL_ICONS), true).toBool();
-        mInitialHighContrastLevels = settings.value(QString::fromLatin1(SETTINGS_HIGH_CONTRAST_LEVELS), false).toBool();
-        mInitialOverviewRailWidth = ParseOverviewRailWidthMode(
-            settings.value(QString::fromLatin1(SETTINGS_OVERVIEW_RAIL_WIDTH), QStringLiteral("medium")).toString()
-        );
-        {
-            const QSignalBlocker blocker(mShowLevelIconsCheckBox);
-            mShowLevelIconsCheckBox->setChecked(mInitialShowLevelIcons);
-        }
-        {
-            const QSignalBlocker blocker(mHighContrastLevelsCheckBox);
-            mHighContrastLevelsCheckBox->setChecked(mInitialHighContrastLevels);
-        }
-        {
-            const QSignalBlocker blocker(mOverviewRailWidthComboBox);
-            SelectOverviewRailWidthCombo(mOverviewRailWidthComboBox, mInitialOverviewRailWidth);
-        }
+        // Filling in a value is not a change by the user.
+        const QSignalBlocker iconsBlocker(mShowLevelIconsCheckBox);
+        const QSignalBlocker contrastBlocker(mHighContrastLevelsCheckBox);
+        mShowLevelIconsCheckBox->setChecked(mSettings.ShowLevelIcons());
+        mHighContrastLevelsCheckBox->setChecked(mSettings.HighContrastLevels());
     }
+    mOverviewRailWidthComboBox->setCurrentIndex(
+        mOverviewRailWidthComboBox->findData(static_cast<int>(mSettings.OverviewRailWidth()))
+    );
     RepopulateThemeCombo();
     RefreshThemePreview();
     RefreshLevelIconsCheckboxAvailability();
@@ -727,38 +601,6 @@ void PreferencesEditor::ShowThemeStatus(const QString &message)
 
 void PreferencesEditor::closeEvent(QCloseEvent *event)
 {
-    if (mClosingViaButton)
-    {
-        // Ok / Cancel already took care of persisted state. Reset
-        // the flag so a re-shown dialog falls back to genuine close.
-        mClosingViaButton = false;
-        QWidget::closeEvent(event);
-        return;
-    }
-    // Genuine close (X / Alt+F4 / programmatic `close()`): treat
-    // as Cancel so a live-previewed theme doesn't leak past the dialog.
-    if (mTheme != nullptr)
-    {
-        mTheme->SetActiveSelection(mTheme->PersistedSelection());
-    }
-    // Mirror the Cancel slot so X/Alt+F4 also rolls back any
-    // live preview to the captured initial state.
-    if (mShowLevelIconsCheckBox->isChecked() != mInitialShowLevelIcons)
-    {
-        emit showLevelIconsChanged(mInitialShowLevelIcons);
-    }
-    if (mHighContrastLevelsCheckBox->isChecked() != mInitialHighContrastLevels)
-    {
-        emit highContrastLevelsChanged(mInitialHighContrastLevels);
-    }
-    {
-        const OverviewRailWidthMode current =
-            ParseOverviewRailWidthMode(mOverviewRailWidthComboBox->currentData().toString());
-        if (current != mInitialOverviewRailWidth)
-        {
-            emit overviewRailWidthChanged(mInitialOverviewRailWidth);
-        }
-    }
-    StreamingControl::LoadConfiguration();
+    RestoreLook();
     QWidget::closeEvent(event);
 }

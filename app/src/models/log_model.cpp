@@ -3,7 +3,6 @@
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/qt_streaming_log_sink.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/column_type_name.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -528,10 +527,12 @@ loglib::StopToken LogModel::BeginStreaming(
     loglib::ParserOptions options,
     std::optional<loglib::FormatSpec> format,
     std::string readAhead,
-    loglib::StreamDetection detection
+    loglib::StreamDetection detection,
+    size_t retentionCap
 )
 {
     Q_ASSERT(source);
+    Q_ASSERT(retentionCap > 0);
     Q_ASSERT(mStreamingWatcher == nullptr || !mStreamingWatcher->isRunning());
 
     loglib::StreamLineSource *streamSourcePtr = source.get();
@@ -543,13 +544,7 @@ loglib::StopToken LogModel::BeginStreaming(
     const loglib::StopToken stopToken = mSink->Arm();
     options.stopToken = stopToken;
 
-    // A live tail always has a limit. Use the one from the preferences.
-    size_t cap = StreamingControl::RetentionLines();
-    if (cap == 0)
-    {
-        cap = loglib::DEFAULT_RETENTION_LINES;
-    }
-    mRetentionCap = cap;
+    mRetentionCap = retentionCap;
     mSink->SetRetentionCap(mRetentionCap);
 
     StartLiveWorker(

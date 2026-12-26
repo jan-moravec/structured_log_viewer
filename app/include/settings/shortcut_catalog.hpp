@@ -1,3 +1,9 @@
+/**
+ * @brief Lists the keyboard shortcuts of a window, sorted by menu.
+ *
+ * The shortcuts dialog and the start card of an empty tab show the list. It is read from the actions of the window, so
+ * it always matches the shortcuts that work.
+ */
 #pragma once
 
 #include <QKeySequence>
@@ -11,23 +17,25 @@ QT_END_NAMESPACE
 
 namespace shortcut_catalog
 {
-/// One row in a `Group`: cleaned action text and its native shortcut.
+/** @brief The text of an action without the marks for access keys, and its shortcut as the system writes it. */
 struct Entry
 {
     QString text;
     QString shortcut;
 };
 
-/// A heading (usually a menu title, or "Other") and its shortcut rows.
+/** @brief The shortcuts of one menu, or those of all actions without a menu. */
 struct Group
 {
     QString title;
     QList<Entry> entries;
 };
 
-/// Builds one `Group` per menu in declaration order, plus a trailing
-/// "Other" group for window-level orphan actions. Skips separators
-/// and actions without a shortcut, and strips `&` accelerator markers.
+/**
+ * @brief Collects the shortcuts of a window.
+ *
+ * The groups follow the menu bar. Actions that belong only to the window come last, under Other.
+ */
 [[nodiscard]] QList<Group> Build(const QMainWindow *root);
 
 /**
