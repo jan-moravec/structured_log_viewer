@@ -29,7 +29,7 @@ A source is one of:
 - a `.slvbundle`;
 - `tcp://[host]:port` or `udp://[host]:port` — only for `tail`, which binds a listener. The host is an IP address or `localhost`, and an IPv6 address stands in brackets, as in `tcp://[::1]:5140`. Every other command rejects them and points at `slp tail`.
 
-Sources are read as UTF-8 text. Compressed files are recognized by their content, but `slp` does not decompress standard input or a followed file. It refuses compressed data there, and UTF-16 text anywhere (Windows PowerShell writes it with `>`), with exit code 3. A source that no parser recognizes is read as JSON Lines with a warning.
+Sources are read as UTF-8 text. Compressed files are recognized by their content, but `slp` does not decompress standard input or a followed file. It refuses compressed data there, and UTF-16 text anywhere (Windows PowerShell writes it with `>`), with exit code 3. A named pipe, a process substitution such as `<(zcat app.log.gz)`, or a device is refused as a path too; pipe the data in and name the source `-`. A source that no parser recognizes is read as JSON Lines with a warning.
 
 Several sources concatenate in the order given. Rotated siblings of a file (`app.log.1`, `app.log.2.gz`, dated names) load oldest first with the named file last, unless `--no-rotation-history` is set. Use `--sort` on a time column when the output must be chronological.
 
@@ -40,7 +40,7 @@ Several sources concatenate in the order given. Rotated siblings of a file (`app
 | `-q`, `--quiet`               | off                     | Suppress warnings and progress. Errors still print.                            |
 | `-v`, `--verbose`             | off                     | Per-stage timing and row counts, and each parse error, on stderr.              |
 | `--color auto\|always\|never` | `auto`                  | Colour human-readable text only. `NO_COLOR` (any value) forces `never`.        |
-| `--threads N`                 | `0`                     | Parser threads. `0` is the library default.                                    |
+| `--threads N`                 | `0`                     | Parser threads. `0` is the library default. More than 1024 count as 1024.      |
 | `--tz ZONE`                   | `local`                 | Zone for rendered times and zone-less `--since`/`--until`. See below.          |
 | `--no-rotation-history`       | off                     | Skip rotated-sibling discovery.                                                |
 | `--template-dir DIR`          | platform user directory | Directory of user regex templates. Overrides `SLV_TEMPLATE_DIR`.               |
@@ -91,25 +91,25 @@ A log without any rows gives an empty result, whatever columns the flags name.
 
 Filters, sorts, and exports rows.
 
-| Flag                        | Default      | Meaning                                                                                         |
-| --------------------------- | ------------ | ----------------------------------------------------------------------------------------------- |
-| `--sort COLUMN[:asc\|desc]` | source order | Sort by one column.                                                                             |
-| `--columns A,B,C`           | visible set  | Columns to emit, in that order.                                                                 |
-| `--all-columns`             | off          | Emit every column.                                                                              |
-| `--limit N`                 | none         | At most N rows after filtering, sorting, and `--offset` or `--last`.                            |
-| `--offset N`                | 0            | Skip the first N rows. Exclusive with `--last`.                                                 |
-| `--last N`                  | none         | Only the last N rows. Exclusive with `--offset`. With `--limit M`, the first M of them.         |
-| `-o`, `--output PATH`       | `-`          | Destination, or `-` for stdout.                                                                 |
-| `-t`, `--output-format`     | `jsonl`      | `jsonl`, `csv`, `markdown`, or `snapshot`.                                                      |
-| `--no-header`               | off          | Omit the header for `csv` and `markdown`.                                                       |
-| `--json-visible-only`       | off          | Honour `--columns` in JSON Lines.                                                               |
-| `--force`                   | off          | Overwrite an existing `--output`. A device such as `/dev/null` or `NUL` needs no flag.          |
-| `--count`                   | off          | Print only the number of rows that match. `--limit`, `--offset`, and `--last` do not change it. |
-| `--allow-empty`             | off          | Exit 0 when nothing matches.                                                                    |
-| `--strict`                  | off          | Exit 4 when the parse reported errors.                                                          |
-| `--config PATH`             | none         | Session or columns JSON applied before flags.                                                   |
-| `--save-session PATH`       | none         | Write the effective full session after the run.                                                 |
-| `--save-columns PATH`       | none         | Write the columns only.                                                                         |
+| Flag                        | Default      | Meaning                                                                                                                            |
+| --------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `--sort COLUMN[:asc\|desc]` | source order | Sort by one column.                                                                                                                |
+| `--columns A,B,C`           | visible set  | Columns to emit, in that order.                                                                                                    |
+| `--all-columns`             | off          | Emit every column.                                                                                                                 |
+| `--limit N`                 | none         | At most N rows after filtering, sorting, and `--offset` or `--last`.                                                               |
+| `--offset N`                | 0            | Skip the first N rows. Exclusive with `--last`.                                                                                    |
+| `--last N`                  | none         | Only the last N rows. Exclusive with `--offset`. With `--limit M`, the first M of them.                                            |
+| `-o`, `--output PATH`       | `-`          | Destination, or `-` for stdout.                                                                                                    |
+| `-t`, `--output-format`     | `jsonl`      | `jsonl`, `csv`, `markdown`, or `snapshot`.                                                                                         |
+| `--no-header`               | off          | Omit the header for `csv` and `markdown`.                                                                                          |
+| `--json-visible-only`       | off          | Honour `--columns` in JSON Lines.                                                                                                  |
+| `--force`                   | off          | Overwrite an existing `--output`, `--save-session`, or `--save-columns` file. A device such as `/dev/null` or `NUL` needs no flag. |
+| `--count`                   | off          | Write only the number of rows that match, to `--output` if it is given. `--limit`, `--offset`, and `--last` do not change it.      |
+| `--allow-empty`             | off          | Exit 0 when nothing matches.                                                                                                       |
+| `--strict`                  | off          | Exit 4 when the parse reported errors.                                                                                             |
+| `--config PATH`             | none         | Session or columns JSON applied before flags.                                                                                      |
+| `--save-session PATH`       | none         | Write the effective full session after the run. A source is never replaced.                                                        |
+| `--save-columns PATH`       | none         | Write the columns only.                                                                                                            |
 
 JSON Lines output lists the fields of each row in the order of the table's columns. A field that has no column comes last, in key order. A field of a nested JSON object is written with its dotted key, such as `"source.file":"main.go"`. To read and write an object as one value, pass a `--config` with a column of `"type": "string"` whose key names the object. See [Supported Input Formats](README.md#supported-input-formats).
 
@@ -165,11 +165,11 @@ The destination is replaced atomically; a failed or cancelled run leaves no part
 
 Lists parsers and regex templates. No source is read.
 
-| Flag                         | Default | Meaning                                                     |
-| ---------------------------- | ------- | ----------------------------------------------------------- |
-| `--show SLUG`                |         | Print one template as JSON. Unknown slugs exit 2.           |
-| `--user`                     | off     | Also list user templates and the built-in each one shadows. |
-| `--output-format text\|json` | `text`  | Rendering.                                                  |
+| Flag                         | Default | Meaning                                                                        |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `--show SLUG`                |         | Print one template as JSON. Letter case does not matter. Unknown slugs exit 2. |
+| `--user`                     | off     | Also list user templates and the built-in each one shadows.                    |
+| `--output-format text\|json` | `text`  | Rendering.                                                                     |
 
 ## `slp tail`
 
@@ -190,7 +190,7 @@ Follows **one** source and emits rows as they arrive.
 | `--queue-limit BYTES`               | 64 MiB      | Bytes a `tcp://` or `udp://` listener queues while the parser catches up. Past it the oldest data is dropped. `0` is unbounded.                                                                                  |
 | `--strict`                          | off         | Exit 4 when any line failed to parse.                                                                                                                                                                            |
 
-Output is flushed once per batch. Filters apply per arriving batch. A filter that names levels, such as `level IN [Error]`, matches every spelling of the level, also while the column is an enumeration or text column because of other values in it. Rows are emitted before retention can evict them, so the cap never drops output. `--filter`, `--since`, `--min-level`, and `--columns` that name a column the stream has not shown yet hold rows back until it appears; the run fails with that flag's message at end of stream, or once 10 000 rows are waiting.
+Output is flushed once per batch. Filters apply per arriving batch. A filter that names levels, such as `level IN [Error]`, matches every spelling of the level, also while the column is an enumeration or text column because of other values in it. Rows are emitted before retention can evict them, so the cap never drops output. `--filter`, `--since`, `--min-level`, and `--columns` that name a column the stream has not shown yet hold rows back until it appears; the run fails with that flag's message at end of stream, or once 10 000 rows are waiting. A flag that is wrong in itself, such as a time that cannot be read, fails before the source is opened.
 
 A network listener never slows down its senders: when the parser falls behind, it drops the oldest queued lines. Standard input waits instead, so the program writing into the pipe blocks until `slp` catches up and nothing is lost, and a followed file is simply read later. A listener or a followed file also drops lines longer than its limit. If anything was dropped, `slp tail` ends with `dropped N bytes because the reader fell behind or a line was too long` on stderr.
 
