@@ -11,6 +11,7 @@
 
 #include <sys/types.h>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -92,13 +93,15 @@ void RunStoppedAt(std::string_view marker, std::vector<std::string> words, std::
 
 } // namespace
 
-TEST_CASE("slp prints no report when it is stopped after the load", "[cli][cancellation]")
+TEST_CASE("slp prints no report and saves no session when it is stopped after the load", "[cli][cancellation]")
 {
     const test_common::TempDir dir("cancellation");
     // The bad line makes schema write a diagnostic between the load and its report.
     const std::string log =
         dir.Write("a.jsonl", "{\"ts\":\"2024-01-01T00:00:00Z\",\"level\":\"info\"}\n{ bad\n").string();
     const std::string templates = dir.Path().string();
+
+    const std::filesystem::path session = dir.Path() / "session.json";
 
     struct Case
     {
@@ -111,6 +114,7 @@ TEST_CASE("slp prints no report when it is stopped after the load", "[cli][cance
         {.marker = "stage=filter", .words = {"stats", "--by", "column", "--column", "level"}},
         {.marker = "stage=filter", .words = {"query", "--count"}},
         {.marker = "stage=filter", .words = {"query"}},
+        {.marker = "stage=filter", .words = {"query", "--save-session", session.string()}},
         {.marker = "could not be parsed", .words = {"schema"}},
     };
     for (const Case &example : cases)
@@ -122,6 +126,7 @@ TEST_CASE("slp prints no report when it is stopped after the load", "[cli][cance
         std::string output;
         CHECK_THROWS_AS(RunStoppedAt(example.marker, words, output), loglib::OperationCancelled);
         CHECK(output.empty());
+        CHECK_FALSE(std::filesystem::exists(session));
     }
 }
 

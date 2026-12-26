@@ -108,14 +108,19 @@ struct EffectiveSession
 /**
  * @brief Refuses save files that would destroy something, before any source is loaded.
  *
- * A save file that is also a source is always refused, because it would replace the log. Another existing file is only
- * replaced with --force, as the output file of slp query is.
+ * A save file that is also a source is always refused, because it would replace the log. The rotated siblings that load
+ * with a source count as sources. A device or a pipe is refused too, because a file would take its place. Another
+ * existing file is only replaced with --force, as the output file of slp query is.
  *
  * @param command Subcommand name for the message.
- * @return A usage failure for a source, an output failure for an existing file, or nothing.
+ * @return A usage failure for a source, an output failure for a device or an existing file, or nothing.
  */
 [[nodiscard]] std::optional<Failure> CheckSaveTargets(
-    const SaveTargets &targets, const InputOptions &input, bool force, std::string_view command
+    const SaveTargets &targets,
+    const InputOptions &input,
+    const GlobalOptions &global,
+    bool force,
+    std::string_view command
 );
 
 /**

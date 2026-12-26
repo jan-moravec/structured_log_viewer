@@ -2,10 +2,12 @@
 
 #include "cli_filter.hpp"
 #include "diagnostics.hpp"
+#include "platform.hpp"
 #include "text_util.hpp"
 
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/input/source_plan.hpp>
 #include <loglib/query/filter_compile.hpp>
 
 #include <algorithm>
@@ -15,6 +17,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace slp
 {
@@ -142,6 +145,31 @@ namespace
     }
     source.followRotationSiblings = !global.noRotationHistory;
     return source;
+}
+
+/** Every file that the sources load, with the rotated siblings that are found next to them. */
+[[nodiscard]] std::vector<std::filesystem::path> LoadedFiles(const InputOptions &input, const GlobalOptions &global)
+{
+    std::vector<std::filesystem::path> files;
+    std::vector<std::filesystem::path> paths;
+    for (const SourceSpec &source : input.sources)
+    {
+        if (source.kind == SourceKind::Path)
+        {
+            paths.push_back(source.path);
+        }
+        else if (source.kind == SourceKind::Bundle)
+        {
+            files.push_back(source.path);
+        }
+    }
+    loglib::FilePlanOptions options;
+    options.rotationHistory = !global.noRotationHistory;
+    for (loglib::PlannedFile &planned : loglib::PlanFiles(paths, options))
+    {
+        files.push_back(std::move(planned.path));
+    }
+    return files;
 }
 
 [[nodiscard]] std::optional<Failure> WriteOne(
@@ -323,18 +351,34 @@ std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
 }
 
 std::optional<Failure> CheckSaveTargets(
-    const SaveTargets &targets, const InputOptions &input, bool force, std::string_view command
+    const SaveTargets &targets,
+    const InputOptions &input,
+    const GlobalOptions &global,
+    bool force,
+    std::string_view command
 )
 {
     const auto check = [&](const std::optional<std::filesystem::path> &target,
                            std::string_view flag) -> std::optional<Failure> {
-        std::error_code ec;
-        if (!target || !std::filesystem::exists(*target, ec))
+        if (!target)
         {
             return std::nullopt;
         }
-        const bool isSource = std::ranges::any_of(input.sources, [&](const SourceSpec &source) {
-            return !source.path.empty() && std::filesystem::equivalent(source.path, *target, ec);
+        if (IsDeviceOrPipe(*target))
+        {
+            return MakeFailure(
+                ExitCode::Output,
+                command,
+                std::format("'{}' names '{}', which is a pipe or a device and not a file.", flag, target->string())
+            );
+        }
+        std::error_code ec;
+        if (!std::filesystem::exists(*target, ec))
+        {
+            return std::nullopt;
+        }
+        const bool isSource = std::ranges::any_of(LoadedFiles(input, global), [&](const std::filesystem::path &file) {
+            return std::filesystem::equivalent(file, *target, ec);
         });
         if (isSource)
         {

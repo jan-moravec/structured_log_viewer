@@ -91,25 +91,25 @@ A log without any rows gives an empty result, whatever columns the flags name.
 
 Filters, sorts, and exports rows.
 
-| Flag                        | Default      | Meaning                                                                                                                            |
-| --------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `--sort COLUMN[:asc\|desc]` | source order | Sort by one column.                                                                                                                |
-| `--columns A,B,C`           | visible set  | Columns to emit, in that order.                                                                                                    |
-| `--all-columns`             | off          | Emit every column.                                                                                                                 |
-| `--limit N`                 | none         | At most N rows after filtering, sorting, and `--offset` or `--last`.                                                               |
-| `--offset N`                | 0            | Skip the first N rows. Exclusive with `--last`.                                                                                    |
-| `--last N`                  | none         | Only the last N rows. Exclusive with `--offset`. With `--limit M`, the first M of them.                                            |
-| `-o`, `--output PATH`       | `-`          | Destination, or `-` for stdout.                                                                                                    |
-| `-t`, `--output-format`     | `jsonl`      | `jsonl`, `csv`, `markdown`, or `snapshot`.                                                                                         |
-| `--no-header`               | off          | Omit the header for `csv` and `markdown`.                                                                                          |
-| `--json-visible-only`       | off          | Honour `--columns` in JSON Lines.                                                                                                  |
-| `--force`                   | off          | Overwrite an existing `--output`, `--save-session`, or `--save-columns` file. A device such as `/dev/null` or `NUL` needs no flag. |
-| `--count`                   | off          | Write only the number of rows that match, to `--output` if it is given. `--limit`, `--offset`, and `--last` do not change it.      |
-| `--allow-empty`             | off          | Exit 0 when nothing matches.                                                                                                       |
-| `--strict`                  | off          | Exit 4 when the parse reported errors.                                                                                             |
-| `--config PATH`             | none         | Session or columns JSON applied before flags.                                                                                      |
-| `--save-session PATH`       | none         | Write the effective full session after the run. A source is never replaced.                                                        |
-| `--save-columns PATH`       | none         | Write the columns only.                                                                                                            |
+| Flag                        | Default      | Meaning                                                                                                                               |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `--sort COLUMN[:asc\|desc]` | source order | Sort by one column.                                                                                                                   |
+| `--columns A,B,C`           | visible set  | Columns to emit, in that order.                                                                                                       |
+| `--all-columns`             | off          | Emit every column.                                                                                                                    |
+| `--limit N`                 | none         | At most N rows after filtering, sorting, and `--offset` or `--last`.                                                                  |
+| `--offset N`                | 0            | Skip the first N rows. Exclusive with `--last`.                                                                                       |
+| `--last N`                  | none         | Only the last N rows. Exclusive with `--offset`. With `--limit M`, the first M of them.                                               |
+| `-o`, `--output PATH`       | `-`          | Destination, or `-` for stdout.                                                                                                       |
+| `-t`, `--output-format`     | `jsonl`      | `jsonl`, `csv`, `markdown`, or `snapshot`.                                                                                            |
+| `--no-header`               | off          | Omit the header for `csv` and `markdown`.                                                                                             |
+| `--json-visible-only`       | off          | Honour `--columns` in JSON Lines.                                                                                                     |
+| `--force`                   | off          | Overwrite an existing `--output`, `--save-session`, or `--save-columns` file. An `--output` device such as `/dev/null` needs no flag. |
+| `--count`                   | off          | Write only the number of rows that match, to `--output` if it is given. `--limit`, `--offset`, and `--last` do not change it.         |
+| `--allow-empty`             | off          | Exit 0 when nothing matches.                                                                                                          |
+| `--strict`                  | off          | Exit 4 when the parse reported errors.                                                                                                |
+| `--config PATH`             | none         | Session or columns JSON applied before flags.                                                                                         |
+| `--save-session PATH`       | none         | Write the effective full session after the run. A source or its loaded rotated sibling is never replaced.                             |
+| `--save-columns PATH`       | none         | Write the columns only, under the same rule.                                                                                          |
 
 JSON Lines output lists the fields of each row in the order of the table's columns. A field that has no column comes last, in key order. A field of a nested JSON object is written with its dotted key, such as `"source.file":"main.go"`. To read and write an object as one value, pass a `--config` with a column of `"type": "string"` whose key names the object. See [Supported Input Formats](README.md#supported-input-formats).
 

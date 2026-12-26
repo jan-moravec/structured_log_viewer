@@ -100,8 +100,7 @@ void SortRows(
     rows = std::move(sorted);
 }
 
-/** Passes the output option's file or stdout to the callback, which writes to it. A failed write is an output failure.
- */
+/** Lets the callback write to the output option's file or to stdout. A failed write is an output failure. */
 [[nodiscard]] std::optional<Failure> WriteOutput(
     const QueryOptions &options, const Console &console, const std::function<void(loglib::ExportSink &)> &write
 )
@@ -158,7 +157,7 @@ ExitCode RunQuery(
     const QueryOptions &options, const GlobalOptions &global, Console &console, const RuntimeContext &runtime
 )
 {
-    if (auto failure = CheckSaveTargets(options.save, options.input, options.force, QueryOptions::NAME))
+    if (auto failure = CheckSaveTargets(options.save, options.input, global, options.force, QueryOptions::NAME))
     {
         return console.Report(*failure);
     }
@@ -208,6 +207,8 @@ ExitCode RunQuery(
     }
     console.ParseErrors(loaded->parseErrors, loaded->parseErrorCount);
 
+    // An interrupted run writes nothing.
+    runtime.ThrowIfStopped();
     // Saved configuration is the effective one; it does not depend on paging or output.
     if (auto failure = SaveSessionFiles(options.save, options.input, global, *loaded, *session))
     {
@@ -217,7 +218,6 @@ ExitCode RunQuery(
     const bool empty = options.count ? matches == 0 : rows.empty();
     if (options.count)
     {
-        runtime.ThrowIfStopped();
         if (auto failure = WriteOutput(options, console, [matches](loglib::ExportSink &sink) {
                 sink.Write(std::to_string(matches) + '\n');
             }))
