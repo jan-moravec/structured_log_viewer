@@ -211,6 +211,26 @@ void LogSession::ConnectModel()
         }
     });
 
+    // The matches are positions in the filtered and sorted rows.
+    connect(mSortFilterProxyModel, &QAbstractItemModel::rowsInserted, this, &LogSession::InvalidateFindMatches);
+    connect(mSortFilterProxyModel, &QAbstractItemModel::rowsRemoved, this, &LogSession::InvalidateFindMatches);
+    connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &LogSession::InvalidateFindMatches);
+    connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &LogSession::InvalidateFindMatches);
+    connect(mSortFilterProxyModel, &QAbstractItemModel::columnsInserted, this, &LogSession::InvalidateFindMatches);
+    connect(mSortFilterProxyModel, &QAbstractItemModel::columnsRemoved, this, &LogSession::InvalidateFindMatches);
+    connect(mSortFilterProxyModel, &QAbstractItemModel::columnsMoved, this, &LogSession::InvalidateFindMatches);
+    connect(
+        mSortFilterProxyModel,
+        &QAbstractItemModel::dataChanged,
+        this,
+        [this](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+            if (!LogModel::IsStyleOnlyRoleChange(roles))
+            {
+                InvalidateFindMatches();
+            }
+        }
+    );
+
     connect(mModel, &LogModel::lineCountChanged, this, &LogSession::OnLineCountChanged);
     connect(mModel, &LogModel::errorCountChanged, this, &LogSession::SetStreamingErrorCount);
     connect(mModel, &LogModel::rotationDetected, this, &LogSession::TriggerRotationFlash);
@@ -1224,6 +1244,12 @@ void LogSession::SetFindQuery(SessionFindQueryState query) noexcept
 void LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
 {
     mFindMatchCache = std::move(cache);
+}
+
+void LogSession::InvalidateFindMatches()
+{
+    mFindMatchCache.reset();
+    emit findMatchesOutdated();
 }
 
 void LogSession::SetHistogramState(SessionHistogramState state) noexcept

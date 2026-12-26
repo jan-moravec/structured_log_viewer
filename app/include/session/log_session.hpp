@@ -1383,8 +1383,14 @@ public:
     void SetFindMatchCache(FindMatchCache cache) noexcept;
 
     /**
-     * @brief Clears the find-match cache.
+     * @brief Drops the find matches because the rows changed, and asks for a new search.
+     *
+     * The session does this itself when its model or its filter changes. Call it after a change that neither of them
+     * reports, such as hiding a column.
      */
+    void InvalidateFindMatches();
+
+    /** @brief Drops the find matches without asking for a new search. */
     void ResetFindMatchCache() noexcept
     {
         mFindMatchCache.reset();
@@ -1553,6 +1559,9 @@ signals:
 
     /** @brief The set of filters changed. A menu that lists them has to be built again. */
     void filtersChanged();
+
+    /** @brief The rows changed since the last search, so the number of matches has to be determined again. */
+    void findMatchesOutdated();
 
     /** @brief A live stream brought its first rows, so the widths of the columns can be fitted to them. */
     void firstLiveRowsArrived();

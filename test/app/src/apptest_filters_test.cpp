@@ -3969,7 +3969,7 @@ private slots:
     // proxy scan even when the find dock was hidden (a debounce
     // armed while the bar was visible can still fire after the
     // user dismisses it). The slot now bails on hidden, matching
-    // the gates on `OnFindCacheInvalidated` and `FindRecords`.
+    // the gates on `OnFindMatchesOutdated` and `FindRecords`.
     void TestUpdateFindMatchCountSkipsWorkWhenDockHidden()
     {
         auto *findRecord = mWindow->findChild<FindRecordWidget *>();

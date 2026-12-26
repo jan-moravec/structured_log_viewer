@@ -5048,7 +5048,7 @@ private slots:
     // cache hooks. Without explicit invalidation the "*i* of *N*"
     // indicator would strand a count that includes hits in
     // now-hidden columns. `SetColumnVisible` /
-    // `ApplyColumnVisibility` now call `OnFindCacheInvalidated`.
+    // `ApplyColumnVisibility` call `LogSession::InvalidateFindMatches`.
     //
     // The main window must be realised so the find dock is visible
     // (the bump gate skips recounts when the bar is hidden).

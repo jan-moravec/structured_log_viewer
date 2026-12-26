@@ -1586,11 +1586,8 @@ private slots:
      */
     void UpdateFindMatchCount(const QString &text, bool wildcards, bool regularExpressions);
 
-    /**
-     * @brief Drop the cached match-row list. Wired to model resets and
-     * proxy layout changes so a stale cache cannot survive.
-     */
-    void InvalidateFindMatchCache();
+    /** @brief Forgets the find matches of the selected tab and removes their ticks from the overview rail. */
+    void ClearFindMatches();
 
     /**
      * @brief Projects the active find cache onto the overview rail.
@@ -1601,11 +1598,11 @@ private slots:
     void PushFindMatchesToOverviewRail();
 
     /**
-     * @brief Centralised invalidate + debounced re-request. Wired to every
-     * model / proxy signal that can change the match set; a sync
-     * re-scan per signal would melt under streaming.
+     * @brief Removes the outdated matches and searches again after a pause.
+     *
+     * The pause matters while streaming, where every batch makes the matches outdated.
      */
-    void OnFindCacheInvalidated();
+    void OnFindMatchesOutdated();
 
     /**
      * @brief Applies shared table policies, delegates, and overview-rail
@@ -2875,9 +2872,6 @@ private:
      */
     class LevelCellDelegate *mLevelCellDelegate = nullptr;
 
-    // `LogSessionView` owns the installed-column state and enforces the
-    // detach-before-reinstall-on-a-new-column invariant now; the
-    // shell just forwards through `ApplyLevelCellDelegate`.
     /**
      * @brief Dockable find bar (owned via `QMainWindow` parentage).
      * `mFindRecord` is the hosted widget. `QPointer` on both so
@@ -2931,14 +2925,6 @@ private:
      */
     QPushButton *mParseErrorsStatusButton = nullptr;
 
-    /**
-     * @brief Cap on `sortedRows` (the vector powering the "*i* of *N*"
-     * binary search). Past this many hits the scan may early-exit
-     * once the rail's presence fold is settled, keeping the GUI
-     * bounded on huge tables with a common needle. When
-     * `overflowed` is set, `totalMatches` is a lower bound and
-     * the position lookup degrades for match `#10 001` or later.
-     */
     // Keep the short shell-local spelling for the session-owned cap.
     static constexpr int MAX_FIND_MATCH_COUNT = LogSession::MAX_FIND_MATCH_COUNT;
 
@@ -3065,15 +3051,6 @@ private:
     QAction *mActionJumpPrevAnchor = nullptr;
     QAction *mActionEditRowAnchorNote = nullptr;
     QAction *mActionClearAllAnchors = nullptr;
-    /**
-     * @brief Simple-mode leaves and their display order now live on
-     * `mSession`; MainWindow methods reach them
-     * through `mSession->SimpleLeaves()` /
-     * `mSession->MutableSimpleLeaves()` /
-     * `mSession->SimpleLeafOrder()` /
-     * `mSession->MutableSimpleLeafOrder()`. The public `Filters()`
-     * accessor keeps its shape for tests.
-     */
 
     /**
      * @brief Status-bar label shown while a streaming session is active.
@@ -3263,41 +3240,10 @@ private:
      */
     QPointer<class ShortcutsDialog> mShortcutsDialog;
 
-    // Note: the wall-clock ``QElapsedTimer`` since the active
-    // live-tail session started lives on `mSession`; see
-    // `LogSession::LiveTailElapsedTimer`. The 1 Hz UI tick timer
-    // below stays on the shell because rendering is a view concern.
-
     /**
      * @brief 1 Hz timer that refreshes the live-tail elapsed-time display.
      */
     QTimer *mLiveTailTickTimer = nullptr;
-
-    /**
-     * @brief The "filters dirty" marker (`[*]` in the window title) and the
-     * re-entrancy gate the configuration-load path uses to coalesce
-     * per-filter mutations live on `mSession`. The
-     * window subscribes to `LogSession::filtersDirtyChanged` and
-     * projects the value into `setWindowModified` from
-     * `UpdateWindowTitle`.
-     */
-
-    /**
-     * @brief The filename of the active stream lives on `mSession`.
-     * Reach it through `mSession->StreamingFileName()`
-     * / `mSession->SetStreamingFileName()` /
-     * `mSession->ClearStreamingFileName()`.
-     */
-
-    /**
-     * @brief Source descriptor lives on `mSession`. Reach it
-     * through `mSession->CurrentSource()` /
-     * `mSession->MutableCurrentSource()` /
-     * `mSession->SetCurrentSource()` /
-     * `mSession->ResetCurrentSource()`. Mirrored into
-     * `LogConfiguration::source` before a `SaveScope::Full` save by
-     * `SyncSessionView`.
-     */
 
     /**
      * @brief Non-owning. Provided by `main()` for the production window;
@@ -3317,51 +3263,6 @@ private:
      */
     RegexTemplateRegistry *mRegexTemplateRegistry = nullptr;
 
-    // Note: `mAutoSaveUuid` (recents-entry uuid pinned to this
-    // session) and `mAutoSaveUuidPublished` (publish latch mirror
-    // for the process-shared `openWindowsAtQuit` set) live on
-    // `mSession`; see `LogSession::AutoSaveUuid` and
-    // `LogSession::IsAutoSaveUuidPublished`.
-
-    // Note: `mPendingOpenFiles` (the FIFO of queued static files
-    // populated by `StartStreamingOpenQueue`) lives on `mSession`;
-    // see `LogSession::PendingOpenFiles`.
-    //
-    // Note: `mPendingLiveTailPrimary` / `mPendingLiveTailRetention`
-    // (the static-prefix-to-live-tail promotion pair),
-    // `mDisableRotationHistoryOverride` (per-window CLI opt-out),
-    // and `mLastRotationExpansion{OriginalInputs,WasLiveTail}` (undo
-    // capture) all live on `mSession`; see
-    // `LogSession::PendingLiveTailPrimary`,
-    // `LogSession::DisableRotationHistoryOverride`, and
-    // `LogSession::LastRotationExpansionOriginalInputs`.
-    //
-    // Note: `mPendingOpenErrors` (open errors accumulated
-    // during a multi-file drain, drained under
-    // `tr("Error Opening File")`) lives on `mSession`; see
-    // `LogSession::PendingOpenErrors`.
-
-    /**
-     * @brief QFutureWatcher for the current async open. Its result is a
-     * `std::shared_ptr<loglib::OpenedFile>` whose source is handed to the model.
-     */
-    // The QFutureWatcher lives on `mSession`;
-    // see `LogSession::DecompressionWatcherPtr`. The shell still owns
-    // the connection to `OnDecompressionFinished` because the slot
-    // body operates on widgets.
-
-    // Note: `mDecompressionInFlight` (latch guarding the finished
-    // slot against stale queued callouts) and `mDecompressionStopSource`
-    // (cooperative-cancel source refreshed per open) live on
-    // `mSession`; see `LogSession::IsDecompressionInFlight` and
-    // `LogSession::DecompressionStopSource`.
-
-    // Note: the decompression progress atomics (bytes-in and total
-    // compressed size) live on `mSession`; see
-    // `LogSession::DecompressionBytesIn` and
-    // `LogSession::DecompressionTotalBytesIn`. The `mDecompressionPollTimer`
-    // still lives here because rendering is a shell concern.
-
     /**
      * @brief 200 ms timer that pumps decompression atomics into per-tab
      * progress strips and the optional window summary.
@@ -3377,33 +3278,6 @@ private:
      */
     QPointer<QProgressDialog> mDecompressionProgressDialog;
 
-    // Note: `mDecompressionOriginalPath` (user-facing path being
-    // opened) and
-    // `mDecompressionStartedAt` (wall-clock start for the completion
-    // toast) all live on `mSession`; see
-    // `LogSession::DecompressionOriginalPath`.
-
-    // --------------------------- Filtered-row export -----------------
-    // Async orchestration for `File -> Export Filtered Rows...`.
-    // Fresh `StopSource` per run, session-owned `QFutureWatcher<void>`,
-    // per-tab progress strip, optional window summary dialog, and a
-    // `QTimer` that polls export atomics on every hosted session.
-
-    // The export QFutureWatcher lives on `mSession`; see
-    // `LogSession::ExportWatcherPtr`. The shell still
-    // owns the connection to `OnExportFinished` because the slot
-    // body operates on widgets.
-
-    // Note: `mExportInFlight` (finished-slot guard) and
-    // `mExportStopSource` (cooperative-cancel source refreshed per
-    // export) live on `mSession`; see `LogSession::IsExportInFlight`
-    // and `LogSession::ExportStopSource`.
-
-    // Note: the export progress atomics (rows written / rows total)
-    // live on `mSession`; see `LogSession::ExportRowsWritten` and
-    // `LogSession::ExportRowsTotal`. The `mExportPollTimer` still
-    // lives here because rendering is a shell concern.
-
     /**
      * @brief 200 ms poll timer that pumps export atomics into per-tab
      * progress strips and the optional window summary.
@@ -3418,15 +3292,6 @@ private:
      * destruction.
      */
     QPointer<QProgressDialog> mExportProgressDialog;
-
-    // Note: `mExportDestinationPath` (user-facing destination),
-    // `mExportFormatLabel` (human-readable format label), and
-    // `mExportStartedAt` (wall-clock start for the toast) all live
-    // on `mSession`; see `LogSession::ExportDestinationPath`.
-
-    // Note: `mApplyEmbeddedBundleConfigForPath` (bundle path allowed
-    // to apply embedded configuration) lives on `mSession`; see
-    // `LogSession::ApplyEmbeddedBundleConfigForPath`.
 
     /**
      * @brief Kick off the async export worker. Models on
@@ -3492,73 +3357,12 @@ private:
      */
     void CancelInFlightExport(LogSession *origin);
 
-    // --------------------------- Session mode ------------------------
-
-    /**
-     * @brief `SessionMode` aliases `LogSession::Mode`. The current and
-     * last terminal modes live on `mSession` and are
-     * reached through `mSession->SessionMode()` /
-     * `mSession->LastTerminalMode()` / `mSession->SetMode()`.
-     * @return The result described above.
-     */
-
-    // Note: `mExportIsBundle` (bundle vs. plain-export label
-    // selector) lives on `mSession`; see `LogSession::IsExportBundle`.
-
-    /**
-     * @brief Streaming progress counters (`mStreamingLineCount`,
-     * `mStreamingErrorCount`, `mStreamingErrorsCut`,
-     * `mFirstStreamingBatchSeen`) and the `SourceStatus::Waiting`
-     * latch (`mSourceWaiting`) live on `mSession`. Reach
-     * them through `mSession->StreamingLineCount()` /
-     * `SetStreamingLineCount()`, `StreamingErrorCount()` /
-     * `SetStreamingErrorCount()`, `StreamingErrorsCut()` /
-     * `SetStreamingErrorsCut()`, `FirstStreamingBatchSeen()` /
-     * `SetFirstStreamingBatchSeen()`, and `IsSourceWaiting()` /
-     * `SetSourceWaiting()`. `mSession->ResetStreamingProgress()`
-     * covers the per-file start pattern (`line = error = 0;
-     * firstBatchSeen = false`); `ResetStreamingCountersAndFileName()`
-     * clears every field including the file name.
-     */
-
-    // The rotation flash state and timer are session-owned so one tab never projects
-    // its flash onto another; the timer that clears it is
-    // receiver-bound to the
-    // session so teardown safely cancels the pending clear. See
-    // `LogSession::TriggerRotationFlash()` /
-    // `IsRotationFlashActive()`.
-
     /**
      * @brief Re-entrancy guard for `OnHeaderSectionMoved`: the slot
      * re-fires `sectionMoved` while resetting visual order, and
      * we swallow that volley.
      */
     bool mApplyingSectionMove = false;
-
-    /**
-     * @brief Re-entrancy guard for `enumColumnsChanged -> UpdateFilters`
-     * lives on `mSession`. Reach it through
-     * `mSession->IsApplyingEnumRebuild()` /
-     * `mSession->SetApplyingEnumRebuild()`.
-     */
-
-    // Sticky Goto inputs live on `LogSessionView` because they are
-    // view state; the shell's session-switch path clears
-    // both through `mSessionView->ClearGotoStickyInputs()`.
-
-    /**
-     * @brief The pending-apply-sort-from-config latch lives on `mSession`.
-     * MainWindow call sites use
-     * `mSession->HasPendingApplySortFromConfig()` /
-     * `mSession->SetPendingApplySortFromConfig()`.
-     */
-
-    /**
-     * @brief Latch held by the `SessionSwitchScope` RAII helper across a
-     * destructive `mModel->Reset()` lives on `mSession`. Reach it through
-     * `mSession->IsSessionSwitchInProgress()` /
-     * `mSession->SetSessionSwitchInProgress()`.
-     */
 
 #ifdef LOGAPP_BUILD_TESTING
     /**

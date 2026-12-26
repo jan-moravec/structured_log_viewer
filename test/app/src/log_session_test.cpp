@@ -1353,6 +1353,18 @@ private slots:
         QVERIFY(!session.FindMatchCacheState().has_value());
     }
 
+    static void TestNewRowsMakeTheFindMatchesOutdated()
+    {
+        LogSession session;
+        RowFeed feed(session);
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy outdated(&session, &LogSession::findMatchesOutdated);
+        session.SetFindMatchCache({.needle = QStringLiteral("error"), .totalMatches = 4});
+        feed.Append({{"a", "x"}});
+        QVERIFY(!session.FindMatchCacheState().has_value());
+        QVERIFY(!outdated.isEmpty());
+    }
+
     static void TestOpeningAFileStartsWithFreshProgressAndNoStopRequest()
     {
         LogSession session;

@@ -677,8 +677,6 @@ MainWindow::MainWindow(
     mActionToggleHistogram->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
     addAction(mActionToggleHistogram);
     WireDockToggle(mHistogramDock, mActionToggleHistogram, &HistogramDock::closed);
-    // modelReset -> ApplyColumnVisibility: moved into
-    // `InstallActiveSessionConnections()`.
     // Selection and rendering policy belong to each session view.
 
     // Single entry point for both Preferences-driven and
@@ -694,10 +692,6 @@ MainWindow::MainWindow(
 
     // Session and view construction guarantees a complete proxy and selection-model chain.
 
-    // Overview rail wiring, view -> shell status/message routing,
-    // progress strip cancel, and rail buckets-changed re-push: all
-    // moved into `InstallActiveSessionConnections()`.
-
     mActionToggleOverviewRail = new QAction(tr("&Overview rail"), this);
     mActionToggleOverviewRail->setObjectName(QStringLiteral("actionToggleOverviewRail"));
     mActionToggleOverviewRail->setCheckable(true);
@@ -712,10 +706,6 @@ MainWindow::MainWindow(
     if (mTheme != nullptr)
     {
         mLevelCellDelegate = new LevelCellDelegate(mTheme, this);
-        // Level-delegate reapply subscriptions moved into
-        // `InstallActiveSessionConnections()`. The one-shot seed
-        // stays inline so the delegate is attached now against the
-        // freshly-constructed model.
         ApplyLevelCellDelegate();
     }
 
@@ -881,9 +871,6 @@ MainWindow::MainWindow(
     // close (`event->ignore()`) keeps the app alive.
     connect(ui->actionExit, &QAction::triggered, this, [] { QApplication::closeAllWindows(); });
 
-    // actionCopy -> mTableView bag connect moved into
-    // `InstallActiveSessionConnections()` so a tab switch reinstalls
-    // it against the newly-bound view's table.
     // Tooltip reflects `Find`'s smart toggle behaviour.
     ui->actionFind->setToolTip(tr("Find in logs. Press again to close."));
     connect(ui->actionFind, &QAction::triggered, this, &MainWindow::Find);
@@ -933,10 +920,6 @@ MainWindow::MainWindow(
     connect(ui->actionPauseStream, &QAction::toggled, this, &MainWindow::TogglePauseStream);
     connect(ui->actionStopStream, &QAction::triggered, this, &MainWindow::StopStream);
 
-    // Follow-tail scroll signals, actionFollowTail::toggled, and
-    // jumpToTailRequested bag connects moved into
-    // `InstallActiveSessionConnections()`.
-    //
     // Seed from the action's initial checked state: the `.ui`
     // declares Follow on by default but `toggled` only fires on
     // changes, so without this one-shot the view would start
@@ -956,9 +939,6 @@ MainWindow::MainWindow(
     mFindRecord = mFindDock->Widget();
     connect(mFindRecord, &FindRecordWidget::FindRecords, this, &MainWindow::FindRecords);
     connect(mFindRecord, &FindRecordWidget::MatchCountRequested, this, &MainWindow::UpdateFindMatchCount);
-
-    // Find-cache invalidation, rows-shown status, and sort status
-    // bag connects moved into `InstallActiveSessionConnections()`.
 
     mActionToggleFind = new QAction(tr("&Find Bar"), this);
     mActionToggleFind->setObjectName(QStringLiteral("actionToggleFind"));
@@ -1077,11 +1057,6 @@ MainWindow::MainWindow(
         /*onShown=*/[this]() { UpdateRecordDetailsFromSelection(); }
     );
     connect(mRecordDetailDock, &RecordDetailDock::openInNewWindowRequested, this, &MainWindow::OpenRecordDetailWindow);
-
-    // doubleClicked -> ShowRecordDetailsForProxyIndex and
-    // RebindRecordDetailSelectionTracking() moved into
-    // `InstallActiveSessionConnections()` (B2 fix — the tracking
-    // rebind was previously only installed once at ctor time).
 
     // The dock owns its own `modelReset -> Clear` wiring, so reuse
     // outside `MainWindow` stays correct.
@@ -1231,10 +1206,6 @@ MainWindow::MainWindow(
     mActionClearRowAnchor = new QAction(tr("Remove anchor from selection"), this);
     mActionClearRowAnchor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
     addAction(mActionClearRowAnchor);
-    // Anchor-color -> mTableView->AnchorSelection and
-    // mActionClearRowAnchor -> mTableView->ClearAnchorOnSelection
-    // bag connects moved into `InstallActiveSessionConnections()`
-    // so a tab switch reinstalls them against the newly-bound view.
 
     mActionJumpNextAnchor = new QAction(tr("Jump to next anchor"), this);
     mActionJumpNextAnchor->setShortcut(QKeySequence(Qt::Key_F2));
@@ -1345,8 +1316,6 @@ MainWindow::MainWindow(
     mDiagnosticsButton->hide();
     statusBar()->addPermanentWidget(mDiagnosticsButton);
     connect(mDiagnosticsButton, &QPushButton::clicked, this, &MainWindow::ShowConfigurationDiagnostics);
-    // columnHealthChanged -> UpdateDiagnosticsStatus bag connect
-    // moved into `InstallActiveSessionConnections()`.
 
     // Status-bar indicator for the parse-errors dock. Same UX as
     // `mDiagnosticsButton`: hides when empty, opens the dock on click.
@@ -1370,13 +1339,6 @@ MainWindow::MainWindow(
         }
         mParseErrorsDock->raise();
     });
-
-    // Streaming lifecycle bag connects (lineCountChanged,
-    // errorCountChanged, streamingFinished, rotationDetected,
-    // rotationFlashChanged, sourceStatusChanged) moved into
-    // `InstallActiveSessionConnections()`. The enum-column change ->
-    // filter rebuild pipeline is per tab, see
-    // `InstallPerTabPersistentConnections()`.
 
     // Pull persisted streaming preferences on startup.
     StreamingControl::LoadConfiguration();
@@ -2572,29 +2534,12 @@ void MainWindow::ApplyCustomTabLabel(int index, QString label)
 
 void MainWindow::InstallActiveSessionConnections()
 {
-    // Construction and tab switching install the same scoped connection set.
+    // These connections show the selected tab and carry the actions of the user to it. What happens in a session on its
+    // own is handled by LogSession, and what a hidden tab must still tell the window is connected in
+    // InstallPerTabPersistentConnections.
     //
-    // Contract:
-    //   * every connect below is prefixed with
-    //     `mSessionConnections +=` so `Clear()` reaps the whole
-    //     set atomically on tab switch;
-    //   * slots that read shell aliases (`mModel`, `mTableView`,
-    //     ...) are safe because `SetActiveSessionAliases` has
-    //     already re-pointed them before we reinstall.
-    //
-    // NOT installed here (kept as persistent per-tab connects in
-    // the ctor and `AddNewTab`):
-    //   * `LogSession::presentationChanged -> RefreshTabChrome`
-    //     (H3): a background tab must keep refreshing its own
-    //     tab-strip chrome even while it is not active.
-    //   * `LogSession::filtersDirtyChanged -> UpdateWindowTitle`
-    //     (H2): a background edit must still light the window's
-    //     `[*]` marker via the aggregate.
-    //   * shared-dock `Bind` / `Unbind`: those live on the docks
-    //     and are re-driven by `RebindSharedDocks` after this
-    //     helper runs.
-    //   * `LogSessionView::progressCancelRequested`: stored on the tab so a
-    //     background tab's progress strip can cancel that session's workers.
+    // Add every connection to mSessionConnections, so that switching tabs removes them all. The slots may use mModel,
+    // mTableView and the other aliases, because SetActiveSessionAliases runs first.
     if (mSession == nullptr || mModel == nullptr || mSessionView == nullptr || mTableView == nullptr ||
         mSortFilterProxyModel == nullptr || mOverviewRailModel == nullptr || mOverviewRailWidget == nullptr)
     {
@@ -2729,33 +2674,9 @@ void MainWindow::InstallActiveSessionConnections()
         }
     });
 
-    // --- Find-cache invalidation via the sort/filter proxy -------------
+    // --- Find ----------------------------------------------------------
     mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::rowsInserted, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::rowsRemoved, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::columnsInserted, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::columnsRemoved, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::columnsMoved, this, &MainWindow::OnFindCacheInvalidated);
-    mSessionConnections += connect(
-        mSortFilterProxyModel,
-        &QAbstractItemModel::dataChanged,
-        this,
-        [this](const QModelIndex & /*topLeft*/, const QModelIndex & /*bottomRight*/, const QList<int> &roles) {
-            if (LogModel::IsStyleOnlyRoleChange(roles))
-            {
-                return;
-            }
-            OnFindCacheInvalidated();
-        }
-    );
+        connect(mSession, &LogSession::findMatchesOutdated, this, &MainWindow::OnFindMatchesOutdated);
 
     // --- Rows-shown status ---------------------------------------------
     mSessionConnections += connect(mModel, &QAbstractItemModel::rowsInserted, this, &MainWindow::UpdateRowsShownStatus);
@@ -2818,7 +2739,7 @@ void MainWindow::InstallActiveSessionConnections()
 
     mSessionConnections += connect(mModel, &LogModel::columnHealthChanged, this, &MainWindow::UpdateDiagnosticsStatus);
 
-    // --- Selection tracking for the Record Details dock (B2 fix) -------
+    // --- Selection tracking for the Record Details dock ----------------
     // Reinstall after the alias swap so the connection targets the
     // newly-bound table's selection model instead of the destroyed
     // outgoing one.
@@ -9253,10 +9174,10 @@ void MainWindow::UpdateFindMatchCount(const QString &text, bool wildcards, bool 
     {
         // Reached both programmatically and via
         // `FindRecordWidget::RequestMatchCountSoon` after the user
-        // cleared the field. `InvalidateFindMatchCache` drops the
+        // cleared the field. `ClearFindMatches` drops the
         // cache and pushes an empty list into the rail so its ticks
         // clear in one round-trip.
-        InvalidateFindMatchCache();
+        ClearFindMatches();
         mFindRecord->SetMatchInfo(0, 0);
         return;
     }
@@ -9274,7 +9195,7 @@ void MainWindow::UpdateFindMatchCount(const QString &text, bool wildcards, bool 
         const QModelIndex start = mSortFilterProxyModel->index(0, 0);
         if (!start.isValid())
         {
-            InvalidateFindMatchCache();
+            ClearFindMatches();
             mFindRecord->SetMatchInfo(0, 0);
             return;
         }
@@ -9418,11 +9339,10 @@ void MainWindow::UpdateFindMatchCount(const QString &text, bool wildcards, bool 
     mFindRecord->SetMatchInfo(currentOneBased, total, findCacheOpt->overflowed);
 }
 
-void MainWindow::InvalidateFindMatchCache()
+void MainWindow::ClearFindMatches()
 {
     mSession->ResetFindMatchCache();
-    // Drop rail ticks alongside the cache so a stale find selection
-    // can't strand ticks on rows the current filter rejects.
+    // Drop the ticks as well, so none stays on a row that the current filter hides.
     if (mOverviewRailModel != nullptr)
     {
         mOverviewRailModel->SetMatchProxyRows({});
@@ -9480,9 +9400,9 @@ void MainWindow::PushFindMatchesToOverviewRail()
     mOverviewRailModel->SetMatchProxyRows(cache.sortedRows);
 }
 
-void MainWindow::OnFindCacheInvalidated()
+void MainWindow::OnFindMatchesOutdated()
 {
-    InvalidateFindMatchCache();
+    ClearFindMatches();
     if (mFindRecord != nullptr && IsFindBarVisible())
     {
         mFindRecord->BumpMatchCountDebounce();
@@ -11408,10 +11328,10 @@ void MainWindow::SetColumnVisible(int logicalIndex, bool visible)
         mTableView->sortByColumn(-1, Qt::AscendingOrder);
     }
     // `MatchRow` honours `Column::visible`, but visibility flips
-    // don't emit any of the signals `OnFindCacheInvalidated` listens
+    // don't emit any of the signals the session listens
     // to. Invalidate explicitly so the indicator can't strand a
     // count that still includes hits from hidden columns.
-    OnFindCacheInvalidated();
+    mSession->InvalidateFindMatches();
     // Hide/show doesn't change a leaf's column keys, so this sync
     // is usually a model-side no-op. Kept for symmetry with
     // `ApplyColumnVisibility`.
@@ -11434,7 +11354,7 @@ void MainWindow::ApplyColumnVisibility()
     // Visibility may have changed without a signal -- this is also
     // called from header-recovery and configuration-load paths. Drop
     // the find cache for the same reason as `SetColumnVisible`.
-    OnFindCacheInvalidated();
+    mSession->InvalidateFindMatches();
     // See `SetColumnVisible`: usually a no-op, kept for symmetry
     // across column-shape signal points.
     SyncColumnFilterIndicators();
