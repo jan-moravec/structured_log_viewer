@@ -667,8 +667,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         }
     });
 
-    // Parse-errors dock replaces the old `QMessageBox::warning`
-    // popups. Hidden until the first error of a session.
+    // Hidden until the first error of a session.
     mParseErrorsDock = new ParseErrorsDock(this);
     addDockWidget(Qt::BottomDockWidgetArea, mParseErrorsDock);
     mParseErrorsDock->hide();
@@ -5182,7 +5181,7 @@ void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow
     // has rebound. Restore while hidden: `restoreState` on a
     // visible QMainWindow can leave dangling dock-layout items
     // that crash on the next `setGeometry`. Empty blobs leave
-    // chrome to `RestoreWindowChrome` so QSettings is not applied
+    // chrome to `RestoreWindowChrome` so the saved layout is not applied
     // after a competing default `tabifyDockWidget`.
     if (!window.geometry.isEmpty() || !window.dockState.isEmpty())
     {
@@ -5382,9 +5381,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         return;
     }
 
-    // Persist geometry/dock layout before tear-down. Best-effort: a
-    // QSettings write failure is silently swallowed alongside the
-    // auto-save failures below.
+    // Persist geometry/dock layout before tear-down.
     SaveWindowChrome();
 
     // Ask all workers to stop at the same time, so that waiting for them below is short.

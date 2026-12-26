@@ -261,7 +261,8 @@ void SessionLoader::ContinueLiveTail(loglib::LogConfiguration configuration, con
     // The oldest file comes first, so the last one is the file that was followed.
     const QString file = FilesOf(*source).constLast();
     const bool addRotated = source->followRotationSiblings && mSession.ShouldAutoDetectRotationHistory();
-    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/true);
+    // A stream has no end after which the rows could be sorted.
+    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/false);
 
     // Without this check, the newest rotated file would be followed in place of a missing one.
     const bool exists = QFileInfo::exists(file);

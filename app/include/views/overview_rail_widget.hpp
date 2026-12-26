@@ -176,9 +176,7 @@ private:
     /// during a drag scrub).
     bool mDragging = false;
 
-    /// Active width preset (default matches Preferences /
-    /// `QSettings` default so a brand-new widget agrees with a
-    /// first-launch MainWindow before settings load).
+    /** @brief The width that the preference asks for. */
     OverviewRailWidthMode mWidthMode = OverviewRailWidthMode::Medium;
 
     /// Last DPI-fluent width computed by `sizeHint()`. `mutable`

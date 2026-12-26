@@ -13,7 +13,7 @@ namespace shortcut_catalog
 {
 namespace
 {
-/// Strips `&` accelerator markers while preserving `&&` (literal `&`).
+/** Removes the marks for access keys. A doubled ampersand stands for a real one and becomes one. */
 QString CleanAccelerators(const QString &raw)
 {
     if (!raw.contains(QLatin1Char('&')))
@@ -28,7 +28,6 @@ QString CleanAccelerators(const QString &raw)
     return out;
 }
 
-/// True for actions that should appear in the catalog.
 bool IsListable(const QAction *action)
 {
     if (action == nullptr || action->isSeparator())
@@ -42,7 +41,6 @@ bool IsListable(const QAction *action)
     return !action->text().isEmpty();
 }
 
-/// Appends an entry for @p action with its cleaned label and shortcut.
 void AppendEntry(Group &group, const QAction *action)
 {
     Entry entry;
@@ -85,7 +83,6 @@ QList<Group> Build(const QMainWindow *root)
 
     if (const auto *bar = root->menuBar(); bar != nullptr)
     {
-        // Menu-bar order is the user-facing order (File, Edit, View, ...).
         for (const QAction *menuAction : bar->actions())
         {
             const QMenu *menu = menuAction->menu();
@@ -111,9 +108,8 @@ QList<Group> Build(const QMainWindow *root)
         }
     }
 
-    // Orphan actions added directly via `addAction()` (anchor hotkeys,
-    // Record Details toggle, ...). We walk `root->actions()` instead of
-    // `findChildren` to skip actions owned by child dialogs.
+    // Some actions belong to the window and to no menu, such as the ones that set an anchor. Searching all children
+    // would also find the actions of dialogs.
     Group other;
     other.title = QCoreApplication::translate("shortcut_catalog", "Other");
     for (const QAction *action : root->actions())

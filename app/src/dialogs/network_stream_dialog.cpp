@@ -366,7 +366,7 @@ void NetworkStreamDialog::OnProtocolChanged()
         // leave a stale `true` here if the user disabled TLS on TCP
         // before switching to UDP, which would then re-enable TLS on
         // the next UDP -> TCP roundtrip and (worse) persist that
-        // stale `true` to QSettings via `RememberInputs`. Forcing the
+        // stale `true` for the next use of the dialog. Forcing the
         // checkbox off keeps the UDP view tidy regardless.
         mTcpTlsEnableRemembered = mTlsEnable->isChecked();
         mTlsEnable->setChecked(false);
@@ -483,7 +483,7 @@ void NetworkStreamDialog::Accepted()
     // Front-load every validation that would otherwise surface as a
     // post-accept exception inside `MainWindow::OpenNetworkStream`
     // (where the dialog has already been dismissed and the bad config
-    // persisted to QSettings). Each failure pops a warning and
+    // remembered). Each failure pops a warning and
     // returns; the dialog stays open so the user can fix the field.
     if (mFormat->currentData().toInt() == static_cast<int>(Format::Regex))
     {

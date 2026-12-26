@@ -448,7 +448,7 @@ private slots:
     }
 
     /// `SetBucketCount(0)` -- the mechanism
-    /// `MainWindow::SetOverviewRailVisible(false)` uses to stop
+    /// `LogSessionView::SetOverviewRailVisible(false)` uses to stop
     /// paying rebuild cost while the rail is hidden -- must make
     /// subsequent proxy signals cheap. Assert `BucketCount()` is
     /// zero after the drop; the `RebuildInternal` short-circuit
@@ -1557,7 +1557,7 @@ private slots:
     /// zero preferred height (rail grows vertically to fit the
     /// hosting margin). `minimumSizeHint` never exceeds it.
     /// Default width mode is Medium (the shipped Preferences /
-    /// `QSettings` default).
+    /// saved default).
     static void TestWidgetSizeHintIsDpiFluent()
     {
         LogModel model;
@@ -2119,7 +2119,7 @@ private slots:
     /// ticks into fresh buckets so the widget doesn't paint a
     /// blank match band. Pins the "hide, keep find results,
     /// reveal, ticks restored" cycle used by
-    /// `MainWindow::SetOverviewRailVisible`.
+    /// `LogSessionView::SetOverviewRailVisible`.
     static void TestHideAndShowRestoresMatchTicks()
     {
         LogModel model;

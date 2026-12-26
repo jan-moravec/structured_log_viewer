@@ -107,7 +107,7 @@ public:
     /**
      * @brief Chooses whether the constructor applies persisted window chrome.
      *
-     * `FromSettings` restores `QSettings` geometry and dock state after
+     * `FromSettings` restores saved geometry and dock state after
      * docks and toolbars exist. `Deferred` leaves that to
      * `RestoreWindowChrome` or `ApplyWorkspaceWindow` so a later restore
      * does not run `QMainWindow::restoreState` twice.
@@ -530,7 +530,7 @@ public:
     void ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, std::uint64_t generation = 0);
 
     /**
-     * @brief Restores window geometry and dock layout from `QSettings`.
+     * @brief Restores window geometry and dock layout of the window that was closed last.
      *
      * Must run after every dock and toolbar has its `objectName`. Empty
      * blobs leave the default tabified dock arrangement. Call before the
@@ -948,7 +948,7 @@ public:
     /**
      * @brief Drive the post-dialog body of `OpenLogStream` with @p filePath.
      * Lets tests exercise the live-tail open path without a real
-     * modal `QFileDialog`.
+     * file dialog.
      * @param filePath The `filePath` value.
      */
     void OpenLogStreamForTest(const QString &filePath);
@@ -1759,7 +1759,7 @@ private:
     void ShowShortcutsDialog();
 
     /**
-     * @brief Persists window geometry and dock layout to `QSettings`.
+     * @brief Persists window geometry and dock layout for the next start.
      */
     void SaveWindowChrome() const;
 
@@ -2145,8 +2145,7 @@ private:
     QPointer<FindDock> mFindDock;
     QPointer<FindRecordWidget> mFindRecord;
     /**
-     * @brief Dockable replacement for the old `QMessageBox::warning`
-     * parse-error popups. Hidden by default; auto-raised on the
+     * @brief Dock that lists the parse errors. Hidden by default; auto-raised on the
      * first error of a session.
      */
     QPointer<ParseErrorsDock> mParseErrorsDock;

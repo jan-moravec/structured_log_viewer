@@ -471,6 +471,7 @@ private slots:
         saved.view.highlightRules.push_back(
             {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
         );
+        saved.view.sort = {.columnKeys = {"n"}, .direction = loglib::SortDirection::Descending};
         before.Loader()->ResetForNewSource();
 
         // The log was rotated while the program did not run.
@@ -483,6 +484,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
         QVERIFY(session.IsLiveTailSession());
         QCOMPARE(Numbers(session), QList<int>({1, 2}));
+        QCOMPARE(session.FilterProxy()->SortColumn(), 0);
+        QCOMPARE(session.FilterProxy()->SortOrder(), Qt::DescendingOrder);
         QCOMPARE(session.View().highlightRules, saved.view.highlightRules);
         QCOMPARE(SourceFiles(session).constLast(), QString::fromStdString(saved.source->locators.back().path));
 

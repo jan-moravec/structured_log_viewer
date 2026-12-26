@@ -44,7 +44,7 @@ struct ExportChoices
     bool includeHidden = false;
 };
 
-/** @param defaults Used for everything that is not saved. */
+/** @brief The saved values, with those of defaults for everything that is not saved. */
 [[nodiscard]] ExportChoices LoadExportChoices(const ExportChoices &defaults);
 void SaveExportChoices(const ExportChoices &choices);
 
@@ -58,7 +58,8 @@ struct BundleChoices
     QString folder;
 };
 
-/** @param defaults Used for everything that is not saved. The numbers may still be out of range. */
+/** @brief The saved values, with those of defaults for everything that is not saved. The numbers may be out of range.
+ */
 [[nodiscard]] BundleChoices LoadBundleChoices(const BundleChoices &defaults);
 void SaveBundleChoices(const BundleChoices &choices);
 
@@ -88,7 +89,7 @@ struct NetworkInputs
     bool requireClientCertificate = false;
 };
 
-/** @param defaults Used for everything that is not saved. */
+/** @brief The saved values, with those of defaults for everything that is not saved. */
 [[nodiscard]] NetworkInputs LoadNetworkInputs(const NetworkInputs &defaults);
 void SaveNetworkInputs(const NetworkInputs &inputs);
 

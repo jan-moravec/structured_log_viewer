@@ -185,11 +185,11 @@ The permanent status-bar label reflects the current state of the live tail:
 
 Stream Mode keeps at most `N` lines in memory; older lines are evicted in FIFO order so the resident set stays bounded across long-running tails. The default cap is **10 000 lines**. To change it, open **Settings → Preferences…** → **Streaming** → **Stream retention (lines)** (range 1 000 .. 1 000 000).
 
-The setting is persisted via `QSettings` and applies to future sessions and to the open tabs of the window: lowering the cap on a running stream FIFO-trims existing rows immediately; lowering it while paused trims the paused buffer first (visible rows are preserved, per the pause-suspends-eviction rule). Raising the cap takes effect from the next batch onward — already-evicted lines are not pulled back.
+The setting is persisted via `QSettings` and applies to future sessions and to the open tabs of all windows: lowering the cap on a running stream FIFO-trims existing rows immediately; lowering it while paused trims the paused buffer first (visible rows are preserved, per the pause-suspends-eviction rule). Raising the cap takes effect from the next batch onward — already-evicted lines are not pulled back.
 
 ### Newest lines first
 
-By default new lines are appended to the *bottom* of the table, which matches how most terminal log viewers behave. **Settings → Preferences… → Streaming → Show newest lines first** flips the orientation: the most-recently-arrived line is shown at row 0, older lines below it. **Follow newest** then keeps the top of the view pinned to the latest line. The setting is persisted via `QSettings`, applies to all subsequent sessions, and can be toggled while a stream is active.
+By default new lines are appended to the *bottom* of the table, which matches how most terminal log viewers behave. **Settings → Preferences… → Streaming → Show newest lines first** flips the orientation: the most-recently-arrived line is shown at row 0, older lines below it. **Follow newest** then keeps the top of the view pinned to the latest line. The setting is persisted via `QSettings` and applies to all open and future streams.
 
 > Alternating row colours are disabled in newest-first mode because Qt's CSS-based striping is keyed off the visual row index, which would flicker every time a new line shifts the rows down.
 
@@ -604,7 +604,7 @@ In [Stream Mode](#stream-mode-live-tail) and [Network Stream Mode](#network-stre
 
 The **Overview Rail** is a thin vertical strip along the right edge of the log table. It condenses the whole proxy-filtered stream into ~one row of pixels per bucket, so you can see where matches, anchors, and clusters of high-severity rows sit without scrolling.
 
-The rail is on by default; toggle it from **View → Overview Rail** (`Ctrl+Shift+R`) or the toolbar's rail icon. The preference is window-wide: every tab in that window shows or hides the rail together, including tabs opened after the toggle. Visibility is persisted in `QSettings` so a re-opened window restores your preference.
+The rail is on by default; toggle it from **View → Overview Rail** (`Ctrl+Shift+R`) or the toolbar's rail icon. The preference is application-wide: every tab of every window shows or hides the rail together, including tabs opened after the toggle. It is saved for the next launch.
 
 Width is DPI-fluent (anchored to the system scrollbar extent) and selectable in **Settings → Preferences** as **Narrow**, **Medium** (default), or **Wide**. Medium is about 1.5× the compact Narrow strip; Wide is 2× — useful when stacked severity bands need more room on Hi-DPI displays.
 
@@ -806,7 +806,7 @@ Close Tab, Close Window, quit, **New Session**, and a destructive file replace s
 - **File → New Window** (`Ctrl+Shift+N`) opens another window with its own ordered tab strip.
 - On the next launch, the application restores saved windows, tab order, and the selected tab. Up to 25 windows restore immediately; any extras stay deferred and are kept across a later normal quit so they can restore on a following launch.
 - File-backed sessions reopen from their saved session when the files are still available.
-- A saved live-tail tab restores as a static file session from that path. It does not start tailing. Use **File → Open Log Stream…** if you need to follow the file again.
+- A tab that follows a file with **File → Open Log Stream…** follows it again, with the filters, sort and highlight rules it had, even if the tail was stopped before you quit. This does not depend on whether you chose **Save** or **Discard** when you quit. The file is read again as it is now: if it was rotated in between, its rotated files are loaded first, and lines that are in none of these files are gone. If the file no longer exists, the tab reports that and stays empty, and the next launch tries again. Such a tab does not appear in Recent Sessions.
 - Network and stdin entries restore as empty tabs that keep their last automatic name. Open the network stream again from **File → Open Network Stream…**; relaunch with `-` or `--stdin` to attach standard input again.
 - A tab that fails to reopen does not stop restoration of the remaining tabs or windows.
 
@@ -840,7 +840,7 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 - **Active theme** — see [Themes](#themes) above.
 - **Show level icons** — render themed glyphs in the level column instead of the raw level text.
 - **High contrast levels** — use the theme's loud row tints for Warn / Error / Fatal.
-- **Overview rail width** — pick the width preset for the [Overview Rail](#match-overview-rail): *Narrow*, *Medium* (default), or *Wide*. All three scale with the system scrollbar / DPI. Applied live and persisted on **Ok**.
+- **Overview rail width** — pick the width preset for the [Overview Rail](#match-overview-rail): *Narrow*, *Medium* (default), or *Wide*. All three scale with the system scrollbar / DPI.
 
 **Streaming** — applied transactionally on **Ok**.
 
@@ -856,7 +856,7 @@ Open **Settings → Preferences…** to change application-wide settings. The di
 - **Restore last session on launch** — when on, the most recent auto-saved [session](#sessions-and-recent-sessions) is reopened automatically on startup. Skipped for command-line files, `-` / `--stdin`, and new-instance launches.
 - **Maximum Recent Sessions entries** — cap on how many entries appear in **File → Recent Sessions**. Older entries are evicted as new sessions are saved.
 
-Click **Ok** to persist (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to revert to the last saved values. The previous configuration is automatically restored the next time you launch the application.
+Changes apply to every tab of every open window. Click **Ok** to keep them (stored via `QSettings` under the organization `jan-moravec` / application `StructuredLogViewer`), or **Cancel** to return to the values from before you opened the dialog. The previous configuration is automatically restored the next time you launch the application.
 
 > Preferences are disabled while a stream is active because the parser holds an immutable snapshot of the configuration. Stop the stream to edit them.
 
