@@ -66,6 +66,34 @@ namespace
     return global.templateDir ? *global.templateDir : loglib::UserRegexTemplateDirectory();
 }
 
+/**
+ * Finds the file of a user template by its slug, which is the file name without .json. The name as typed wins.
+ * Otherwise any letter case matches, also in the extension, because slp formats lists such a file too.
+ */
+[[nodiscard]] std::optional<std::filesystem::path> FindTemplateFile(
+    const std::filesystem::path &directory, const std::string &slug
+)
+{
+    std::error_code ec;
+    std::filesystem::path exact = directory / (slug + ".json");
+    if (std::filesystem::is_regular_file(exact, ec))
+    {
+        return exact;
+    }
+    std::optional<std::filesystem::path> found;
+    std::filesystem::directory_iterator entry(directory, ec);
+    for (; !ec && entry != std::filesystem::directory_iterator{}; entry.increment(ec))
+    {
+        const std::filesystem::path &path = entry->path();
+        if (EqualsIgnoreCase(path.stem().string(), slug) && EqualsIgnoreCase(path.extension().string(), ".json") &&
+            (!found || path < *found))
+        {
+            found = path;
+        }
+    }
+    return found;
+}
+
 /** @brief The regex format named by `--regex` or `--regex-template`, with the continuation mode of a template. */
 [[nodiscard]] std::expected<loglib::FormatSpec, Failure> ResolveRegexPattern(
     const GlobalOptions &global, const InputOptions &input, const loglib::RegexTemplateCatalog &catalog
@@ -98,10 +126,9 @@ namespace
     const std::filesystem::path templateDir = TemplateDirectory(global);
     if (!templateDir.empty())
     {
-        const std::filesystem::path candidate = templateDir / (slug + ".json");
-        const std::ifstream file(candidate, std::ios::binary);
-        if (file)
+        if (const auto candidate = FindTemplateFile(templateDir, slug))
         {
+            const std::ifstream file(*candidate, std::ios::binary);
             std::ostringstream buffer;
             buffer << file.rdbuf();
             try
@@ -117,7 +144,7 @@ namespace
             {
                 return std::unexpected(LoadFail(
                     ExitCode::Usage,
-                    std::format("could not parse regex template '{}': {}", candidate.string(), ex.what())
+                    std::format("could not parse regex template '{}': {}", candidate->string(), ex.what())
                 ));
             }
         }
