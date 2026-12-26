@@ -1,3 +1,4 @@
+#include "no_color_unset.hpp"
 #include "slp_process.hpp"
 
 #include <loglib/input/tcp_server_producer.hpp>
@@ -10,7 +11,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -21,6 +21,7 @@
 #include <vector>
 
 using slp::test::FixturesDir;
+using slp::test::NoColorUnset;
 using slp::test::RunSlp;
 using slp::test::RunSlpWithStdin;
 using slp::test::ScratchRoot;
@@ -65,64 +66,6 @@ constexpr auto LONG_WAIT = milliseconds(30000);
 {
     return text.contains(needle);
 }
-
-/** @brief Removes `NO_COLOR` from the environment so `--color always` is honored, then restores it. */
-class NoColorUnset
-{
-public:
-    NoColorUnset()
-    {
-#ifdef _WIN32
-        char *value = nullptr;
-        std::size_t length = 0;
-        if (_dupenv_s(&value, &length, "NO_COLOR") == 0 && value != nullptr)
-        {
-            mSaved = value;
-            // NOLINTNEXTLINE(cppcoreguidelines-no-malloc): `_dupenv_s` allocates with `malloc`.
-            std::free(value);
-        }
-#else
-        // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test setup.
-        if (const char *value = std::getenv("NO_COLOR"); value != nullptr)
-        {
-            mSaved = value;
-        }
-#endif
-        Set(nullptr);
-    }
-
-    ~NoColorUnset()
-    {
-        Set(mSaved ? mSaved->c_str() : nullptr);
-    }
-
-    NoColorUnset(const NoColorUnset &) = delete;
-    NoColorUnset &operator=(const NoColorUnset &) = delete;
-    NoColorUnset(NoColorUnset &&) = delete;
-    NoColorUnset &operator=(NoColorUnset &&) = delete;
-
-private:
-    static void Set(const char *value)
-    {
-#ifdef _WIN32
-        // An empty value removes the variable from the process environment.
-        (void)_putenv_s("NO_COLOR", value != nullptr ? value : "");
-#else
-        if (value != nullptr)
-        {
-            // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test setup.
-            (void)setenv("NO_COLOR", value, 1);
-        }
-        else
-        {
-            // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test setup.
-            (void)unsetenv("NO_COLOR");
-        }
-#endif
-    }
-
-    std::optional<std::string> mSaved;
-};
 
 /** @brief A loopback port that was free a moment ago. */
 template <class Producer> [[nodiscard]] std::uint16_t FreePort()
@@ -628,3 +571,51 @@ TEST_CASE("slp tail refuses a bad --since before it opens the source", "[cli][ta
         CHECK(accepted.exitCode == 0);
     }
 }
+
+TEST_CASE("slp tail stops at --max-rows within a batch", "[cli][tail][e2e]")
+{
+    const auto two = RunSlpWithStdin(TailArgs({"--max-rows", "2", "-"}), FourRows());
+    CHECK(two.exitCode == 0);
+    CHECK(CountLines(two.out) == 2);
+
+    const auto none = RunSlpWithStdin(TailArgs({"--max-rows", "0", "-"}), "");
+    CHECK(none.exitCode == 0);
+    CHECK(none.out.empty());
+}
+
+TEST_CASE("slp tail reads a followed file from its start without a retention limit", "[cli][tail][e2e]")
+{
+    const auto source = ScratchRoot() / "unbounded.jsonl";
+    std::ofstream(source, std::ios::binary | std::ios::trunc) << FourRows();
+    const auto result = RunSlp(TailArgs({"--retention", "0", "--max-rows", "4", "--for", "20s", source.string()}));
+    INFO(result.err);
+    CHECK(result.exitCode == 0);
+    CHECK(CountLines(result.out) == 4);
+}
+
+TEST_CASE("slp tail text output leaves out empty values and colors known levels only", "[cli][tail][e2e]")
+{
+    const NoColorUnset noColor;
+    const auto result = RunSlpWithStdin(
+        TailArgs({"--output-format", "text", "--color", "always", "-"}),
+        "{\"level\":\"error\",\"msg\":\"a\",\"k\":\"v w\"}\n{\"level\":\"odd\",\"msg\":\"b\"}\n"
+    );
+    INFO(result.err);
+    CHECK(result.exitCode == 0);
+    CHECK(result.out == "\033[31merror\033[0m a k=\"v w\"\nodd b\n");
+}
+
+#ifdef __linux__
+TEST_CASE("slp reports a full disk as exit 5", "[cli][tail][e2e]")
+{
+    const auto tail = RunSlpWithStdin(TailArgs({"-o", "/dev/full", "-"}), FourRows());
+    INFO(tail.err);
+    CHECK(tail.exitCode == 5);
+    CHECK(Contains(tail.err, "slp tail: "));
+
+    const auto query = RunSlp(
+        {"query", "--template-dir", EmptyTemplates(), "-o", "/dev/full", (FixturesDir() / "two_lines.jsonl").string()}
+    );
+    CHECK(query.exitCode == 5);
+}
+#endif

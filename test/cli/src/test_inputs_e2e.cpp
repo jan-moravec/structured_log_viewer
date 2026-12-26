@@ -212,6 +212,34 @@ TEST_CASE("slp says when no parser recognizes a source", "[cli][e2e][inputs]")
     CHECK(RunSlp(Args("query", {(FixturesDir() / "two_lines.jsonl").string()})).err.empty());
 }
 
+TEST_CASE("slp says why it cannot open a source", "[cli][e2e][inputs]")
+{
+    const std::string directory = (ScratchRoot() / "a_directory").string();
+    std::filesystem::create_directories(directory);
+    const std::string gzip = WriteLog("corrupt.jsonl.gz", "\x1f\x8b\x08 not gzip after all");
+    const std::string bundle = WriteLog("corrupt.slvbundle", "not a bundle");
+    for (const auto &[path, reason] :
+         {std::pair{directory, "is a directory"}, {gzip, "corrupt.jsonl.gz"}, {bundle, "bundle"}})
+    {
+        INFO(path);
+        const CommandResult query = RunSlp(Args("query", {path}));
+        INFO(query.err);
+        CHECK(query.exitCode == 3);
+        CHECK(query.out.empty());
+        CHECK(query.err.contains(reason));
+    }
+    for (const char *command : {"stats", "schema", "validate", "query"})
+    {
+        const CommandResult missing = RunSlp(Args(command, {(ScratchRoot() / "no_such_file.log").string()}));
+        INFO(command);
+        CHECK(missing.exitCode == 3);
+        CHECK(missing.err.contains("does not exist"));
+    }
+    const CommandResult tail = RunSlp(Args("tail", {"--for", "20s", directory}));
+    CHECK(tail.exitCode == 3);
+    CHECK(tail.err.contains("is a directory"));
+}
+
 #ifndef _WIN32
 TEST_CASE("slp refuses a named pipe without reading from it", "[cli][e2e][inputs]")
 {

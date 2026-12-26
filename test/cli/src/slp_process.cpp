@@ -177,7 +177,9 @@ namespace
     return command;
 }
 
-[[nodiscard]] CommandResult RunSlpImpl(const std::vector<std::string> &args, HANDLE stdinHandle)
+[[nodiscard]] CommandResult RunSlpImpl(
+    const std::vector<std::string> &args, HANDLE stdinHandle, HANDLE stdoutHandle = nullptr
+)
 {
     const std::filesystem::path outPath = UniqueTempPath(L"slpo");
     const std::filesystem::path errPath = UniqueTempPath(L"slpe");
@@ -213,7 +215,7 @@ namespace
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdInput = stdinHandle;
-    startup.hStdOutput = outFile;
+    startup.hStdOutput = stdoutHandle != nullptr ? stdoutHandle : outFile;
     startup.hStdError = errFile;
 
     PROCESS_INFORMATION process{};
@@ -248,7 +250,7 @@ namespace
     return {mutablePattern};
 }
 
-[[nodiscard]] CommandResult RunSlpImpl(const std::vector<std::string> &args, int stdinFd)
+[[nodiscard]] CommandResult RunSlpImpl(const std::vector<std::string> &args, int stdinFd, int stdoutFd = -1)
 {
     const std::filesystem::path outPath = UniqueTempPath("slpo");
     const std::filesystem::path errPath = UniqueTempPath("slpe");
@@ -282,7 +284,7 @@ namespace
             dup2(stdinFd, STDIN_FILENO);
             close(stdinFd);
         }
-        dup2(outFd, STDOUT_FILENO);
+        dup2(stdoutFd >= 0 ? stdoutFd : outFd, STDOUT_FILENO);
         dup2(errFd, STDERR_FILENO);
         close(outFd);
         close(errFd);
@@ -311,6 +313,20 @@ namespace
 CommandResult RunSlp(const std::vector<std::string> &args)
 {
     return RunSlpImpl(args, GetStdHandle(STD_INPUT_HANDLE));
+}
+
+CommandResult RunSlpIntoClosedPipe(const std::vector<std::string> &args)
+{
+    SECURITY_ATTRIBUTES security{};
+    security.nLength = sizeof(security);
+    security.bInheritHandle = TRUE;
+    HANDLE readPipe = nullptr;
+    HANDLE writePipe = nullptr;
+    REQUIRE(CreatePipe(&readPipe, &writePipe, &security, 0));
+    CloseHandle(readPipe);
+    CommandResult result = RunSlpImpl(args, GetStdHandle(STD_INPUT_HANDLE), writePipe);
+    CloseHandle(writePipe);
+    return result;
 }
 
 CommandResult RunSlpWithStdin(
@@ -405,6 +421,16 @@ CommandResult RunSlp(const std::vector<std::string> &args)
     return RunSlpImpl(args, -1);
 }
 
+CommandResult RunSlpIntoClosedPipe(const std::vector<std::string> &args)
+{
+    int pipefds[2] = {-1, -1};
+    REQUIRE(::pipe(pipefds) == 0);
+    close(pipefds[0]);
+    CommandResult result = RunSlpImpl(args, -1, pipefds[1]);
+    close(pipefds[1]);
+    return result;
+}
+
 CommandResult RunSlpWithStdin(
     const std::vector<std::string> &args, std::string_view stdinBytes, std::chrono::milliseconds delay
 )
@@ -479,17 +505,21 @@ struct SlpChild::Impl
     std::filesystem::path errPath;
 #ifdef _WIN32
     PROCESS_INFORMATION process{};
+    /** The writing end of standard input when it stays open, otherwise null. */
+    HANDLE stdinWriter = nullptr;
     bool exited = false;
     int exitCode = -1;
 #else
     pid_t pid = -1;
+    /** The writing end of standard input when it stays open, otherwise -1. */
+    int stdinWriter = -1;
     bool exited = false;
     int exitCode = -1;
 #endif
 };
 
 #ifdef _WIN32
-SlpChild::SlpChild(const std::vector<std::string> &args)
+SlpChild::SlpChild(const std::vector<std::string> &args, ChildInput input)
     : mImpl(std::make_unique<Impl>())
 {
     mImpl->outPath = UniqueTempPath(L"slpo");
@@ -504,7 +534,16 @@ SlpChild::SlpChild(const std::vector<std::string> &args)
             path.wstring().c_str(), access, share, &security, disposition, FILE_ATTRIBUTE_NORMAL, nullptr
         );
     };
-    HANDLE nul = open(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING);
+    HANDLE nul = nullptr;
+    if (input == ChildInput::KeptOpen)
+    {
+        REQUIRE(CreatePipe(&nul, &mImpl->stdinWriter, &security, 0));
+        REQUIRE(SetHandleInformation(mImpl->stdinWriter, HANDLE_FLAG_INHERIT, 0));
+    }
+    else
+    {
+        nul = open(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING);
+    }
     HANDLE outFile = open(mImpl->outPath, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS);
     HANDLE errFile = open(mImpl->errPath, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS);
     REQUIRE(nul != INVALID_HANDLE_VALUE);
@@ -540,6 +579,10 @@ SlpChild::~SlpChild()
     }
     CloseHandle(mImpl->process.hThread);
     CloseHandle(mImpl->process.hProcess);
+    if (mImpl->stdinWriter != nullptr)
+    {
+        CloseHandle(mImpl->stdinWriter);
+    }
     std::error_code ec;
     std::filesystem::remove(mImpl->outPath, ec);
     std::filesystem::remove(mImpl->errPath, ec);
@@ -568,7 +611,7 @@ std::optional<int> SlpChild::Wait(std::chrono::milliseconds timeout)
     return mImpl->exitCode;
 }
 #else
-SlpChild::SlpChild(const std::vector<std::string> &args)
+SlpChild::SlpChild(const std::vector<std::string> &args, ChildInput input)
     : mImpl(std::make_unique<Impl>())
 {
     mImpl->outPath = UniqueTempPath("slpo");
@@ -586,12 +629,22 @@ SlpChild::SlpChild(const std::vector<std::string> &args)
     }
     argv.push_back(nullptr);
 
+    int stdinPipe[2] = {-1, -1};
+    if (input == ChildInput::KeptOpen)
+    {
+        REQUIRE(::pipe(stdinPipe) == 0);
+    }
+
     mImpl->pid = fork();
     REQUIRE(mImpl->pid >= 0);
     if (mImpl->pid == 0)
     {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): POSIX `open` takes a variadic mode.
-        const int inFd = ::open("/dev/null", O_RDONLY);
+        const int inFd = stdinPipe[0] >= 0 ? stdinPipe[0] : ::open("/dev/null", O_RDONLY);
+        if (stdinPipe[1] >= 0)
+        {
+            close(stdinPipe[1]);
+        }
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): POSIX `open` takes a variadic mode.
         const int outFd = ::open(mImpl->outPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): POSIX `open` takes a variadic mode.
@@ -609,6 +662,11 @@ SlpChild::SlpChild(const std::vector<std::string> &args)
         execv(argv[0], argv.data());
         _exit(127);
     }
+    if (stdinPipe[0] >= 0)
+    {
+        close(stdinPipe[0]);
+    }
+    mImpl->stdinWriter = stdinPipe[1];
 }
 
 SlpChild::~SlpChild()
@@ -618,6 +676,10 @@ SlpChild::~SlpChild()
         ::kill(mImpl->pid, SIGKILL);
         int status = 0;
         waitpid(mImpl->pid, &status, 0);
+    }
+    if (mImpl->stdinWriter >= 0)
+    {
+        close(mImpl->stdinWriter);
     }
     std::error_code ec;
     std::filesystem::remove(mImpl->outPath, ec);

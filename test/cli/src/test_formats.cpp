@@ -123,3 +123,26 @@ TEST_CASE("formats --show finds a template in any letter case and suggests close
     CHECK(close.err.contains("closest matches are apache_combined"));
     CHECK(show("syslog").err.contains("syslog_rfc3164, "));
 }
+
+TEST_CASE("formats --user skips files that are not templates and warns about broken ones", "[cli][formats]")
+{
+    const test_common::TempDir dir("formats_broken");
+    (void)dir.Write("broken.json", "{");
+    (void)dir.Write("notes.txt", "text");
+    (void)dir.Write("good.json", R"({"name":"Good","pattern":"^(?<message>x)$","description":"first\nsecond"})");
+    const auto parsed = Parse({"slp", "--template-dir", dir.Path().string(), "formats", "--user"});
+    REQUIRE(parsed.has_value());
+    const slp::test::Captured rendered = RenderFormats(*parsed);
+    CHECK(rendered.exitCode == 0);
+    CHECK(rendered.out.contains("good  Good"));
+    CHECK(rendered.out.contains("first  priority"));
+    CHECK_FALSE(rendered.out.contains("notes"));
+    CHECK(rendered.err.contains("skipped template 'broken.json'"));
+
+    // A directory that does not exist holds no templates.
+    const auto missing = Parse({"slp", "--template-dir", (dir.Path() / "none").string(), "formats", "--user"});
+    REQUIRE(missing.has_value());
+    const slp::test::Captured none = RenderFormats(*missing);
+    CHECK(none.exitCode == 0);
+    CHECK_FALSE(none.out.contains("User regex templates"));
+}

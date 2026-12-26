@@ -246,3 +246,57 @@ TEST_CASE("slp query writes the count to --output under the rules of any output"
     CHECK(refused.exitCode == 5);
     CHECK(refused.err.contains("already exists"));
 }
+
+TEST_CASE("slp query writes the raw lines as a snapshot", "[cli][e2e][query]")
+{
+    const auto result =
+        RunSlp({"query", "--template-dir", EmptyTemplates(), "-t", "snapshot", "--no-header", TwoLines()});
+    CHECK(result.exitCode == 0);
+    CHECK(result.out == ReadFile(TwoLines()));
+    CHECK(result.err.contains("'--no-header' has no effect"));
+}
+
+TEST_CASE("slp query --strict exits 4 after it wrote the rows", "[cli][e2e][query]")
+{
+    const auto result =
+        RunSlpWithStdin({"query", "--template-dir", EmptyTemplates(), "--strict", "-"}, "{\"a\":1}\n{ bad\n");
+    CHECK(result.exitCode == 4);
+    CHECK(result.out == "{\"a\":1}\n");
+}
+
+TEST_CASE("slp query names the columns there are when a flag names another one", "[cli][e2e][query]")
+{
+    const auto run = [](const std::vector<std::string> &flags, std::string_view rows) {
+        std::vector<std::string> args = {"query", "--tz", "UTC", "--template-dir", EmptyTemplates()};
+        args.insert(args.end(), flags.begin(), flags.end());
+        args.emplace_back("-");
+        return RunSlpWithStdin(args, rows);
+    };
+    const std::string rows = "{\"Level\":\"info\",\"msg\":\"a\"}\n";
+    CHECK(
+        run({"--columns", "nope"}, rows).err.contains("unresolvable column 'nope'; available columns are Level, msg.")
+    );
+    CHECK(run({"--sort", "nope:desc"}, rows).err.contains("unresolvable sort column 'nope'"));
+    CHECK(run({"--since", "2024-01-01"}, rows).err.contains("need a time column; available columns are Level, msg."));
+
+    // A name in another letter case still finds its column.
+    const auto found = run({"--columns", "LEVEL", "--json-visible-only"}, rows);
+    CHECK(found.exitCode == 0);
+    CHECK(found.out == "{\"Level\":\"info\"}\n");
+}
+
+TEST_CASE("slp query refuses time bounds it cannot use", "[cli][e2e][query]")
+{
+    const auto run = [](const std::vector<std::string> &flags) {
+        std::vector<std::string> args = {"query", "--tz", "UTC", "--template-dir", EmptyTemplates()};
+        args.insert(args.end(), flags.begin(), flags.end());
+        args.push_back(TwoLines());
+        return RunSlp(args);
+    };
+    const auto never = run({"--until", "never"});
+    CHECK(never.exitCode == 2);
+    CHECK(never.err.contains("'--until' could not parse the time 'never'"));
+    const auto reversed = run({"--since", "2025-01-01", "--until", "2024-01-01"});
+    CHECK(reversed.exitCode == 2);
+    CHECK(reversed.err.contains("must not be earlier"));
+}
