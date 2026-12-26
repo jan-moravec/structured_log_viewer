@@ -461,6 +461,64 @@ private slots:
         QVERIFY(!session.CurrentSource().has_value());
     }
 
+    void TestASavedLiveTailIsFollowedAgain()
+    {
+        const QString log = Write(QStringLiteral("app.log"), Lines(1, 1));
+        LogSession before(TestSettings());
+        before.Loader()->OpenLiveTail(log);
+        QTRY_COMPARE_WITH_TIMEOUT(before.Model()->rowCount(), 1, TIMEOUT_MS);
+        loglib::LogConfiguration saved = before.BuildConfiguration();
+        saved.view.highlightRules.push_back(
+            {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
+        before.Loader()->ResetForNewSource();
+
+        // The log was rotated while the program did not run.
+        QVERIFY(QFile::rename(log, log + QStringLiteral(".1")));
+        QVERIFY(!Write(QStringLiteral("app.log"), Lines(2, 1)).isEmpty());
+
+        LogSession session(TestSettings());
+        session.Loader()->ContinueLiveTail(saved, QStringLiteral("saved.json"));
+        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 2, TIMEOUT_MS);
+        QVERIFY(session.IsLiveTailSession());
+        QCOMPARE(Numbers(session), QList<int>({1, 2}));
+        QCOMPARE(session.View().highlightRules, saved.view.highlightRules);
+        QCOMPARE(SourceFiles(session).constLast(), QString::fromStdString(saved.source->locators.back().path));
+
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::Append));
+        QVERIFY(file.write(Lines(3, 1)) > 0);
+        file.close();
+        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 3, TIMEOUT_MS);
+    }
+
+    void TestASavedLiveTailWithoutItsFileKeepsItsView()
+    {
+        const QString log = Write(QStringLiteral("app.log"), Lines(1, 1));
+        LogSession before(TestSettings());
+        before.Loader()->OpenLiveTail(log);
+        loglib::LogConfiguration saved = before.BuildConfiguration();
+        saved.view.highlightRules.push_back(
+            {.name = "kept", .condition = {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}}
+        );
+        before.Loader()->ResetForNewSource();
+        // The rotated file must not take the place of the missing one.
+        QVERIFY(QFile::rename(log, log + QStringLiteral(".1")));
+
+        LogSession session(TestSettings());
+        const Reports reports(session);
+        session.Loader()->ContinueLiveTail(saved, QStringLiteral("saved.json"));
+        QVERIFY(IsDone(session));
+        QCOMPARE(reports.titles, QStringList{QStringLiteral("Error Opening Log Stream")});
+        QCOMPARE(session.Model()->rowCount(), 0);
+
+        // The next restart tries again.
+        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        QCOMPARE(SourceFiles(session), QStringList{QString::fromStdString(saved.source->locators.front().path)});
+        QCOMPARE(session.BuildConfiguration().view.highlightRules, saved.view.highlightRules);
+    }
+
     void TestTheRetentionReachesOnlyAStream()
     {
         constexpr int ROWS = static_cast<int>(loglib::MIN_RETENTION_LINES) + 50;

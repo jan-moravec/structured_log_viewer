@@ -121,8 +121,25 @@ public:
      */
     void OpenLiveTail(const QString &file, RotatedHistory history = RotatedHistory::Add);
 
+    /**
+     * @brief Follows the file of a saved live tail again, with the saved view.
+     *
+     * The file may have been rotated since then, so its rotated files are looked up again if the session allows it. If
+     * the file cannot be opened, the error is reported, and the session keeps its view and its source. Saving it for
+     * another restart then tries again.
+     *
+     * @param path Where the session is saved, for messages.
+     */
+    void ContinueLiveTail(loglib::LogConfiguration configuration, const QString &path);
+
     /** @brief Shows an opened stream in place of everything that is open. */
     void OpenLiveStream(LiveStream stream);
+
+    /** @brief The file that is followed as soon as its rotated files are loaded. Otherwise empty. */
+    [[nodiscard]] const QString &FileToFollow() const noexcept
+    {
+        return mFileToFollow;
+    }
 
     /** @brief The files that the user asked for before their rotated files were added. Empty if none were added. */
     [[nodiscard]] const QStringList &FilesBeforeRotation() const noexcept
@@ -216,6 +233,15 @@ private:
 
     /** @brief Resets the session and gives it a configuration. */
     void StartWithConfiguration(loglib::LogConfiguration configuration, const QString &path, bool rowsFollow);
+
+    /**
+     * @brief Follows a file in a session without rows.
+     *
+     * @param addRotated Whether to load its rotated files first.
+     * @param rememberRotated Whether opening the saved session later should look for rotated files, too.
+     * @return False if the file could not be opened, which is reported. The source of the session is unchanged then.
+     */
+    bool FollowFile(const QString &file, bool addRotated, bool rememberRotated);
 
     /** @brief Tells that rotated files were added, and remembers how to undo it. */
     void RememberRotatedFiles(QStringList original, bool wasLiveTail);

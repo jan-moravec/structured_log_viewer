@@ -243,6 +243,28 @@ QString SessionHistoryManager::WriteSnapshot(const loglib::LogConfiguration &con
     return WriteSnapshotAndPublish(configuration, reuseUuid, /*publishOpenWindow=*/false);
 }
 
+QString SessionHistoryManager::WriteUnlistedSnapshot(const loglib::LogConfiguration &configuration)
+{
+    const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    // Another program that starts now must not take the file for a leftover before the workspace has copied it.
+    const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
+    const QString jsonPath = PathForUuid(uuid);
+    if (!crossProc.locked || jsonPath.isEmpty())
+    {
+        return {};
+    }
+    try
+    {
+        loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(jsonPath), loglib::SaveScope::Full);
+    }
+    catch (const std::exception &e)
+    {
+        logapp::LogWarning() << "WriteUnlistedSnapshot failed:" << e.what();
+        return {};
+    }
+    return uuid;
+}
+
 QString SessionHistoryManager::WriteSnapshotAndPublish(
     const loglib::LogConfiguration &configuration, const QString &reuseUuid, bool publishOpenWindow, bool *publishedOut
 )

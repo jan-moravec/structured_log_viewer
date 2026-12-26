@@ -93,6 +93,15 @@ public:
     QString WriteSnapshot(const loglib::LogConfiguration &configuration, const QString &reuseUuid = QString());
 
     /**
+     * @brief Saves a session that must not appear in the list, only to restore it after a quit.
+     *
+     * The workspace copies the file when it is published. CleanupOrphanFiles deletes the original at the next start.
+     *
+     * @return The new id of the session, or an empty string if saving failed.
+     */
+    [[nodiscard]] QString WriteUnlistedSnapshot(const loglib::LogConfiguration &configuration);
+
+    /**
      * @brief Saves a session and moves it to the top of the list.
      *
      * @param reuseUuid The id of a session that was saved before and is saved again. Empty for a new one.

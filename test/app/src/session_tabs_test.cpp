@@ -2435,7 +2435,7 @@ private slots:
     // Autosave walks hosted sessions in place. It must not activate
     // tabs or rebind shared docks.
 
-    static void TestAutoSaveAllHostedSessionsPreservesActiveTabIndex()
+    static void TestSavingForRestartPreservesActiveTabIndex()
     {
         TestWindow window;
         window.AddNewTabForTest(/*makeActive=*/false);
@@ -2453,7 +2453,7 @@ private slots:
         LogSession *const active = window.activeSession();
 
         QSignalSpy tabChanged(window.TabWidgetForTest(), &QTabWidget::currentChanged);
-        window.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+        window.SaveSessionsForRestart();
 
         QCOMPARE(window.TabWidgetForTest()->currentIndex(), 1);
         QCOMPARE(tabChanged.count(), 0);
@@ -3418,7 +3418,7 @@ private slots:
         source.activeSession()->SetCurrentSource(stdinSource);
 
         source.ActivateTabForTest(0);
-        source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+        source.SaveSessionsForRestart();
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{5});
         QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::File);
@@ -3429,7 +3429,7 @@ private slots:
 
         TestWindow peer(nullptr, &manager);
         LoadFileIntoActiveTab(peer, peerPath);
-        peer.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+        peer.SaveSessionsForRestart();
         logapp::persistence::WorkspaceWindow capturedPeer = peer.CaptureWorkspaceWindow();
         QCOMPARE(capturedPeer.tabs.size(), std::size_t{1});
         QCOMPARE(capturedPeer.tabs[0].sourceMode, SessionSourceMode::File);
@@ -3477,7 +3477,7 @@ private slots:
         LogSession *restoredTail = restored.SessionAtTab(2);
         QVERIFY(restoredTail != nullptr);
         QTRY_VERIFY_WITH_TIMEOUT(restoredTail->Model() != nullptr && restoredTail->Model()->rowCount() > 0, 60000);
-        QVERIFY(!restoredTail->IsLiveTailSession());
+        QVERIFY(restoredTail->IsLiveTailSession());
         QVERIFY(restoredTail->CurrentSource().has_value());
         QCOMPARE(restoredTail->CurrentSource()->kind, loglib::SourceDescriptor::Kind::File);
 
@@ -3521,7 +3521,7 @@ private slots:
         LoadFileIntoActiveTab(window, firstPath);
         window.AddNewTabForTest(/*makeActive=*/true);
         LoadFileIntoActiveTab(window, secondPath);
-        window.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+        window.SaveSessionsForRestart();
 
         const logapp::persistence::WorkspaceWindow beforeClose = window.CaptureWorkspaceWindow();
         QCOMPARE(beforeClose.tabs.size(), std::size_t{2});
@@ -3550,6 +3550,64 @@ private slots:
             "republish the closed window into openWindowsAtQuit"
         );
         QVERIFY(window.activeSession()->RestorableSessionUuid().isEmpty());
+    }
+
+    static void TestALiveTailContinuesAfterAQuit()
+    {
+        const ScopedWorkspaceTestPaths paths;
+        SessionHistoryManager manager(
+            TestSettings(),
+            logapp::persistence::WorkspacePersistence::DefaultWorkspaceDir(),
+            std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        const QTemporaryDir logs;
+        QVERIFY(logs.isValid());
+        const QString path = WriteJsonlFixture(logs.filePath(QStringLiteral("tail.jsonl")), 4);
+        QVERIFY(!path.isEmpty());
+
+        logapp::persistence::Workspace workspace;
+        workspace.schemaVersion = logapp::persistence::WorkspacePersistence::SCHEMA_VERSION;
+        loglib::SessionView view;
+        {
+            TestWindow window(nullptr, &manager);
+            window.OpenLogStreamForTest(path);
+            LogSession *session = window.activeSession();
+            QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
+            window.AddLogFilterForTest(
+                QUuid::createUuid().toString(), {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}
+            );
+            view = session->View();
+            connect(
+                &window,
+                &MainWindow::windowClosed,
+                &window,
+                [&workspace](const logapp::persistence::WorkspaceWindow &closed) {
+                    workspace.windows.push_back(closed);
+                }
+            );
+            QVERIFY(window.close());
+        }
+        QCOMPARE(workspace.windows.size(), std::size_t{1});
+        QCOMPARE(workspace.windows[0].tabs[0].sourceMode, SessionSourceMode::LiveTailFile);
+        QVERIFY(logapp::persistence::WorkspacePersistence::Publish(workspace));
+        QVERIFY2(manager.List().isEmpty(), "a live tail must not appear in Recent Sessions");
+        // The next start deletes the file that the history does not list.
+        const QString unlisted = manager.PathForUuid(workspace.windows[0].tabs[0].sessionUuid);
+        QVERIFY(QFileInfo::exists(unlisted));
+        QVERIFY(manager.CleanupOrphanFiles().deletedCount >= 1);
+        QVERIFY(!QFileInfo::exists(unlisted));
+
+        const logapp::persistence::Workspace published = logapp::persistence::WorkspacePersistence::Read();
+        TestWindow restored(nullptr, &manager);
+        restored.ApplyWorkspaceWindow(published.windows[0], published.generation);
+        const LogSession *session = restored.activeSession();
+        QVERIFY(session->IsLiveTailSession());
+        QCOMPARE(session->View().expression, view.expression);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
+
+        QVERIFY(AppendText(path, "{\"n\":5}\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+        QVERIFY(manager.List().isEmpty());
     }
 
     static void TestQuitRestoresTheWindowsItClosed()
@@ -3657,7 +3715,7 @@ private slots:
         source.AddNewTabForTest(/*makeActive=*/true);
         LoadFileIntoActiveTab(source, sibling);
 
-        source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+        source.SaveSessionsForRestart();
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{2});
         QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::MultiFile);
@@ -3835,7 +3893,7 @@ private slots:
             connect(session->Model(), &LogModel::streamingFinished, &window, [&] {
                 if (saved.empty())
                 {
-                    window.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+                    window.SaveSessionsForRestart();
                     saved = loglib::LoadConfiguration(
                                 logapp::QStringToFsPath(manager.PathForUuid(session->RestorableSessionUuid()))
                     )

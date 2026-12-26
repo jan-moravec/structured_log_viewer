@@ -353,6 +353,32 @@ LogSession::~LogSession()
     mAnchors = nullptr;
 }
 
+bool LogSession::SaveForRestart()
+{
+    if (!IsFileTail())
+    {
+        return SaveSnapshot(/*publishOpenWindow=*/false);
+    }
+    if (!CanPersistRestorableSnapshot())
+    {
+        return true;
+    }
+    // Not under the id that the session may have, because the history lists that one.
+    const QString uuid = mHistoryManager->WriteUnlistedSnapshot(BuildConfiguration());
+    if (uuid.isEmpty())
+    {
+        return false;
+    }
+    SetAutoSaveUuid(uuid);
+    return true;
+}
+
+bool LogSession::IsFileTail() const noexcept
+{
+    const bool isFile = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::File;
+    return isFile && (EffectiveTerminalMode() == Mode::LiveTail || !mLoader->FileToFollow().isEmpty());
+}
+
 SessionCloseDecision LogSession::CloseDecision() const noexcept
 {
     if (!HasUnsavedChanges())
@@ -385,7 +411,7 @@ SessionSourceMode LogSession::SourceMode() const noexcept
     case loglib::SourceDescriptor::Kind::File:
         break;
     }
-    if (IsLiveTailSession())
+    if (IsFileTail())
     {
         return SessionSourceMode::LiveTailFile;
     }
@@ -910,7 +936,12 @@ loglib::LogConfiguration LogSession::BuildConfiguration()
     loglib::SourceDescriptor source = *mCurrentSource;
     if (source.kind == loglib::SourceDescriptor::Kind::File)
     {
-        for (const QString &file : mLoader->WaitingFiles())
+        QStringList waiting = mLoader->WaitingFiles();
+        if (!mLoader->FileToFollow().isEmpty())
+        {
+            waiting.append(mLoader->FileToFollow());
+        }
+        for (const QString &file : std::as_const(waiting))
         {
             if (!loglib::ContainsPathKey(source, logapp::PathKeyOf(file)))
             {
@@ -962,6 +993,13 @@ void LogSession::SetMode(Mode mode)
     {
         ApplyDisplayOrder();
     }
+    emit presentationChanged();
+}
+
+void LogSession::MarkAsStoppedLiveTail()
+{
+    mMode = Mode::Idle;
+    mLastTerminalMode = Mode::LiveTail;
     emit presentationChanged();
 }
 

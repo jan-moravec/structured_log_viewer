@@ -2776,7 +2776,7 @@ void MainWindow::OpenSessionFromJson(const QString &uuid, const QString &jsonPat
     OpenParsedSession(uuid, std::move(parsed), informIfNonFile, jsonPath);
 }
 
-QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString &jsonPath)
+QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString &jsonPath, bool wasLiveTail)
 {
     if (mSession == nullptr)
     {
@@ -2797,7 +2797,14 @@ QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString 
         return QString::fromUtf8(e.what());
     }
 
-    mSession->Loader()->OpenSession(std::move(parsed), jsonPath, uuid);
+    if (wasLiveTail)
+    {
+        mSession->Loader()->ContinueLiveTail(std::move(parsed), jsonPath);
+    }
+    else
+    {
+        mSession->Loader()->OpenSession(std::move(parsed), jsonPath, uuid);
+    }
     return {};
 }
 
@@ -5005,11 +5012,11 @@ QStringList MainWindow::RestorableHostedSessionUuids() const
     return result;
 }
 
-void MainWindow::AutoSaveAllHostedSessions(bool publishOpenWindow)
+void MainWindow::SaveSessionsForRestart()
 {
     for (LogSession *session : hostedSessions())
     {
-        (void)AutoSaveSessionSnapshot(session, publishOpenWindow);
+        (void)session->SaveForRestart();
     }
 }
 
@@ -5143,7 +5150,8 @@ void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow
         mTabWidget->setCurrentIndex(static_cast<int>(i));
         try
         {
-            const QString problem = RestoreHostedTabFromJson(tab.sessionUuid, jsonPath);
+            const QString problem =
+                RestoreHostedTabFromJson(tab.sessionUuid, jsonPath, tab.sourceMode == SessionSourceMode::LiveTailFile);
             if (!problem.isEmpty())
             {
                 restoreProblems.append(tr("Tab %1: %2").arg(static_cast<int>(i) + 1).arg(problem));
@@ -5386,18 +5394,15 @@ void MainWindow::closeEvent(QCloseEvent *event)
         session->Exporter()->RequestStop();
     }
 
-    // Flush restorable static sessions into Recent Sessions, then
-    // detach. Live-tail and non-file sources stay out of recents;
-    // quit persistence uses `CanPersistRestorableSnapshot()` instead.
+    // Save what the next start can restore. A followed file stays out of
+    // Recent Sessions, and streams without a file are not saved at all.
     // Capture the workspace *before* detaching identity, because a
     // quit restores the tabs by their UUIDs.
-    //
-    // Do not publish closing tabs into the open-window index.
     for (LogSession *session : hostedSessions())
     {
-        if (session != nullptr && session->ShouldAutoSaveAfterStreaming(session->EffectiveTerminalMode()))
+        if (session->IsFileTail() || session->ShouldAutoSaveAfterStreaming(session->EffectiveTerminalMode()))
         {
-            AutoSaveSessionSnapshot(session, /*publishOpenWindow=*/false);
+            (void)session->SaveForRestart();
         }
     }
     const logapp::persistence::WorkspaceWindow snapshot = CaptureWorkspaceWindow();

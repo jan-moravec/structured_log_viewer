@@ -499,14 +499,8 @@ public:
      */
     [[nodiscard]] QStringList RestorableHostedSessionUuids() const;
 
-    /**
-     * @brief Auto-saves every hosted session.
-     * @param publishOpenWindow Whether each saved UUID is published for launch restoration.
-     *
-     * Writes each hosted session in place without activating tabs or
-     * rebinding shared docks.
-     */
-    void AutoSaveAllHostedSessions(bool publishOpenWindow);
+    /** @brief Saves all tabs so that the next start of the program can restore them. Neither tabs nor docks change. */
+    void SaveSessionsForRestart();
 
     /**
      * @brief Captures geometry, dock state, tab order, and per-tab restore metadata.
@@ -1117,9 +1111,10 @@ private slots:
      *
      * @param uuid Session UUID to pin after a successful load.
      * @param jsonPath Snapshot path to read.
+     * @param wasLiveTail Whether to follow the file of the session again. Such a session gets no UUID.
      * @return An empty string on success, otherwise a diagnostic.
      */
-    [[nodiscard]] QString RestoreHostedTabFromJson(const QString &uuid, const QString &jsonPath);
+    [[nodiscard]] QString RestoreHostedTabFromJson(const QString &uuid, const QString &jsonPath, bool wasLiveTail);
 
     /**
      * @brief Applies a parsed session configuration to the active tab.

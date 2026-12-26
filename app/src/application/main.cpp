@@ -412,7 +412,7 @@ private:
         const std::vector<MainWindow *> openWindows = windows.OpenWindows();
         for (MainWindow *window : openWindows)
         {
-            window->AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+            window->SaveSessionsForRestart();
             const QString windowUuid = window->activeSession()->RestorableSessionUuid();
             if (!windowUuid.isEmpty())
             {

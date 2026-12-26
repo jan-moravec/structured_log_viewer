@@ -306,6 +306,16 @@ public:
      */
     [[nodiscard]] bool SaveSnapshot(bool publishOpenWindow);
 
+    /**
+     * @brief Saves this session when the program ends, so that the next start can restore it.
+     *
+     * A followed file is saved without an entry in the history. Everything else is saved as by SaveSnapshot.
+     */
+    [[nodiscard]] bool SaveForRestart();
+
+    /** @brief Whether this session follows a file, will do so after its rotated files, or did so until it stopped. */
+    [[nodiscard]] bool IsFileTail() const noexcept;
+
     /** @brief Saves this session under an id that the history already has, and restores it at the next start. */
     void ContinueAutoSave(const QString &uuid);
 
@@ -327,6 +337,9 @@ public:
     {
         return (mMode != Mode::Idle) ? mMode : mLastTerminalMode;
     }
+
+    /** @brief Makes the session count as a stopped live tail, although its file could not be followed. */
+    void MarkAsStoppedLiveTail();
 
     /** @brief Whether rows are arriving or may still arrive. */
     [[nodiscard]] bool IsSessionActive() const noexcept

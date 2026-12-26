@@ -247,7 +247,36 @@ void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
     // The source of the session can turn the rotated files off, so ask before it is gone.
     const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
     LeaveCurrentSource(QFileInfo(file).fileName());
+    (void)FollowFile(file, addRotated, history == RotatedHistory::Add && mSession.ShouldAutoDetectRotationHistory());
+}
 
+void SessionLoader::ContinueLiveTail(loglib::LogConfiguration configuration, const QString &path)
+{
+    const loglib::SourceDescriptor *source = FileSourceOf(configuration.source);
+    if (source == nullptr || source->locators.empty())
+    {
+        OpenSession(std::move(configuration), path, {});
+        return;
+    }
+    // The oldest file comes first, so the last one is the file that was followed.
+    const QString file = FilesOf(*source).constLast();
+    const bool addRotated = source->followRotationSiblings && mSession.ShouldAutoDetectRotationHistory();
+    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/true);
+
+    // Without this check, the newest rotated file would be followed in place of a missing one.
+    const bool exists = QFileInfo::exists(file);
+    if (!exists)
+    {
+        mSession.ReportFailedTail(file, std::runtime_error("the file does not exist"));
+    }
+    if (!exists || !FollowFile(file, addRotated, addRotated))
+    {
+        mSession.MarkAsStoppedLiveTail();
+    }
+}
+
+bool SessionLoader::FollowFile(const QString &file, bool addRotated, bool rememberRotated)
+{
     RotatedFiles expanded{.files = {logapp::CanonicalDisplayPath(file)}, .addedCount = 0, .primary = {}};
     if (addRotated)
     {
@@ -265,15 +294,24 @@ void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
         catch (const std::exception &e)
         {
             mSession.ReportFailedTail(current, e);
-            return;
+            return false;
         }
-        stream.source.followRotationSiblings =
-            history == RotatedHistory::Add && mSession.ShouldAutoDetectRotationHistory();
+        stream.source.followRotationSiblings = rememberRotated;
         mSession.SetCurrentSource(stream.source);
         StartLiveStream(std::move(stream));
-        return;
+        return true;
     }
 
+    if (std::optional<loglib::SourceDescriptor> source = mSession.CurrentSource(); source.has_value())
+    {
+        // A saved session names its files from the start, so that it can be saved again while they load.
+        source->locators.clear();
+        for (const QString &name : expanded.files + QStringList{current})
+        {
+            source->locators.push_back({.path = name.toStdString(), .key = logapp::PathKeyOf(name)});
+        }
+        mSession.SetCurrentSource(std::move(source));
+    }
     mWaitingFiles = expanded.files;
     mFileToFollow = current;
     RememberRotatedFiles({file}, /*wasLiveTail=*/true);
@@ -289,6 +327,7 @@ void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
                  "expansion.")
                   .arg(QFileInfo(current).fileName())
     );
+    return true;
 }
 
 void SessionLoader::OpenLiveStream(LiveStream stream)
