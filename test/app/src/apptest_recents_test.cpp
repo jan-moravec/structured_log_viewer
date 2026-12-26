@@ -235,7 +235,7 @@ private slots:
         QCOMPARE(list.front().label, QStringLiteral("TCP 127.0.0.1:5170"));
     }
 
-    // Capacity eviction trims the index to MAX_ENTRIES and deletes the
+    // Capacity eviction trims the index to DEFAULT_MAX_RECENT_SESSIONS and deletes the
     // matching per-uuid JSON file.
     void TestSessionHistoryEvictsOldestPastCapacity()
     {
@@ -269,7 +269,7 @@ private slots:
         QCOMPARE(list.size(), AppSettings::DEFAULT_MAX_RECENT_SESSIONS);
 
         // The newest writes survive (writtenUuids are in chronological
-        // order; the last MAX_ENTRIES uuids should be in the list).
+        // order; the last DEFAULT_MAX_RECENT_SESSIONS uuids should be in the list).
         for (int i = capacityPlus - AppSettings::DEFAULT_MAX_RECENT_SESSIONS; i < capacityPlus; ++i)
         {
             QVERIFY2(
@@ -1255,8 +1255,8 @@ private slots:
         QCOMPARE(afterBytes, seedBytes);
     }
 
-    // `MaxEntries` / `SetMaxEntries` round-trip and default fallback
-    // (absent key -> `MAX_ENTRIES`).
+    // The preference round-trips, and an absent key gives
+    // DEFAULT_MAX_RECENT_SESSIONS.
     void TestMaxEntriesPreferenceRoundTrip()
     {
         QSettings settings;
@@ -1283,7 +1283,7 @@ private slots:
     }
 
     // Out-of-range values clamp into
-    // `[MAX_ENTRIES_LOWER_BOUND, MAX_ENTRIES_UPPER_BOUND]`.
+    // [LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS].
     void TestMaxEntriesClampedToValidRange()
     {
         const QSettings settings;

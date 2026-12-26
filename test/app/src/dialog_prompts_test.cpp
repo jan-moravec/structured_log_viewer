@@ -6,10 +6,13 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QLabel>
+#include <QList>
 #include <QMessageBox>
 #include <QObject>
 #include <QPushButton>
 #include <QString>
+#include <QStringList>
 #include <QTest>
 #include <QTimer>
 #include <Qt>
@@ -132,6 +135,29 @@ private slots:
         (void)DialogPrompts().Ask(nullptr, question);
         QCOMPARE(buttons, 2);
         QCOMPARE(explanation, question.explanation);
+    }
+
+    /** The explanation can be the name of a file, and an image in it could make Windows sign in to another computer. */
+    static void TestNoTextOfAQuestionIsShownAsHtml()
+    {
+        UserPrompts::Question question = SaveQuestion();
+        question.explanation = QStringLiteral("<b>app</b>.log");
+        QStringList shown;
+        QList<Qt::TextFormat> formats;
+        OnNextMessageBox([&](const QMessageBox &box) {
+            for (const QLabel *label : box.findChildren<QLabel *>())
+            {
+                if (!label->text().isEmpty())
+                {
+                    shown.append(label->text());
+                    formats.append(label->textFormat());
+                }
+            }
+        });
+        (void)DialogPrompts().Ask(nullptr, question);
+        QVERIFY(shown.contains(question.text));
+        QVERIFY(shown.contains(question.explanation));
+        QCOMPARE(formats, QList<Qt::TextFormat>(formats.size(), Qt::PlainText));
     }
 };
 
