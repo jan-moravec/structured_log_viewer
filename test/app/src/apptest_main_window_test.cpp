@@ -24,7 +24,6 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/regex_template_registry.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -182,12 +181,12 @@ private slots:
         constexpr QSize ICON_SIZE{32, 32};
         auto *editor = mWindow->findChild<PreferencesEditor *>();
         QVERIFY(editor != nullptr);
-        mTheme->SetActiveSelection(QStringLiteral("Dark"));
+        TestSettings().SetTheme(QStringLiteral("Dark"));
         editor->show();
         QVERIFY(editor->windowHandle() != nullptr);
         const QImage dark = editor->windowHandle()->icon().pixmap(ICON_SIZE).toImage();
         QCOMPARE(dark, mWindow->windowHandle()->icon().pixmap(ICON_SIZE).toImage());
-        mTheme->SetActiveSelection(QStringLiteral("Light"));
+        TestSettings().SetTheme(QStringLiteral("Light"));
         const QImage light = editor->windowHandle()->icon().pixmap(ICON_SIZE).toImage();
         editor->hide();
         QCOMPARE(light, mWindow->windowHandle()->icon().pixmap(ICON_SIZE).toImage());
@@ -1289,7 +1288,7 @@ private slots:
     // repaints that row.
     void TestLogModelAnchorOverlay()
     {
-        ThemeControl theme;
+        ThemeControl theme(TestSettings());
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -2023,7 +2022,7 @@ private slots:
     // `dataChanged` so the view repaints every visible row.
     void TestLogModelAnchorBulkRefresh()
     {
-        ThemeControl theme;
+        ThemeControl theme(TestSettings());
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -2068,7 +2067,7 @@ private slots:
     // survivors stay put.
     void TestAnchorsAreDroppedOnFifoEviction()
     {
-        ThemeControl theme;
+        ThemeControl theme(TestSettings());
         AnchorManager anchors;
         LogModel model(nullptr, &theme, &anchors);
 
@@ -5853,7 +5852,7 @@ private slots:
     // dock may still reach the window.
     void TestDocksDoNotCallAWindowThatIsBeingDestroyed()
     {
-        auto window = std::make_unique<MainWindow>();
+        auto window = std::make_unique<TestWindow>();
         window->show();
         const auto docks = window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
         QVERIFY(!docks.isEmpty());

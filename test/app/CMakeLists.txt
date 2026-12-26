@@ -17,7 +17,7 @@ qt_add_resources(RESOURCES
 )
 # Shared fixtures and the AppTestBase QtTest base class for the GUI test executables. Every executable that drives a
 # MainWindow links it.
-qt_add_library(apptest_support STATIC src/apptest_support.cpp include/apptest_support.hpp)
+qt_add_library(apptest_support STATIC src/apptest_support.cpp include/apptest_support.hpp include/test_window.hpp)
 target_include_directories(apptest_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/lib/include)
 target_link_libraries(
     apptest_support
@@ -126,7 +126,7 @@ add_test(NAME apptest_queue COMMAND apptest_queue WORKING_DIRECTORY $<TARGET_FIL
 qt_add_resources(THEME_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
 qt_add_executable(apptest_theme src/test_theme_control.cpp ${THEME_RESOURCES})
 
-target_link_libraries(apptest_theme PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_theme PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 
 target_include_directories(apptest_theme PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -137,7 +137,7 @@ add_test(NAME apptest_theme COMMAND apptest_theme WORKING_DIRECTORY $<TARGET_FIL
 # other GUI test executables. Runs the same offscreen QPA pattern.
 qt_add_executable(apptest_histogram src/test_histogram_dock.cpp)
 
-target_link_libraries(apptest_histogram PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_histogram PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 
 target_include_directories(apptest_histogram PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -155,7 +155,7 @@ add_test(NAME apptest_histogram COMMAND apptest_histogram WORKING_DIRECTORY $<TA
 qt_add_resources(RAIL_TEST_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
 qt_add_executable(apptest_overview_rail src/test_overview_rail.cpp ${RAIL_TEST_RESOURCES})
 
-target_link_libraries(apptest_overview_rail PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_overview_rail PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 
 target_include_directories(apptest_overview_rail PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -197,7 +197,7 @@ add_test(
 
 qt_add_executable(apptest_session_history_lock src/test_session_history_lock.cpp)
 
-target_link_libraries(apptest_session_history_lock PRIVATE Qt6::Test logapp)
+target_link_libraries(apptest_session_history_lock PRIVATE Qt6::Test logapp apptest_support)
 
 target_include_directories(apptest_session_history_lock PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 
@@ -215,7 +215,7 @@ add_test(
 # authoritative coverage venue for its concern instead of extending
 # the `apptest_*` executables.
 qt_add_executable(apptest_log_session_lifecycle src/log_session_lifecycle_test.cpp)
-target_link_libraries(apptest_log_session_lifecycle PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_log_session_lifecycle PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_log_session_lifecycle PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(
     NAME apptest_log_session_lifecycle
@@ -224,20 +224,20 @@ add_test(
 )
 
 qt_add_executable(apptest_log_session src/log_session_test.cpp)
-target_link_libraries(apptest_log_session PRIVATE Qt6::Test Qt6::Widgets logapp test_common)
+target_link_libraries(apptest_log_session PRIVATE Qt6::Test Qt6::Widgets logapp test_common apptest_support)
 target_include_directories(apptest_log_session PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(NAME apptest_log_session COMMAND apptest_log_session WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session>)
 
 # The loading and the export of a session, without a window.
 foreach(AREA input_files session_loader session_exporter)
     qt_add_executable(apptest_${AREA} src/${AREA}_test.cpp)
-    target_link_libraries(apptest_${AREA} PRIVATE Qt6::Test logapp test_common ZLIB::ZLIB)
+    target_link_libraries(apptest_${AREA} PRIVATE Qt6::Test logapp test_common apptest_support ZLIB::ZLIB)
     target_include_directories(apptest_${AREA} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_test(NAME apptest_${AREA} COMMAND apptest_${AREA} WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${AREA}>)
 endforeach()
 
 qt_add_executable(apptest_log_session_view src/log_session_view_test.cpp)
-target_link_libraries(apptest_log_session_view PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_log_session_view PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_log_session_view PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(
     NAME apptest_log_session_view
@@ -245,8 +245,17 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session_view>
 )
 
+qt_add_executable(apptest_app_settings src/app_settings_test.cpp)
+target_link_libraries(apptest_app_settings PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_app_settings PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_app_settings
+    COMMAND apptest_app_settings
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_app_settings>
+)
+
 qt_add_executable(apptest_progress_presenter src/progress_presenter_test.cpp)
-target_link_libraries(apptest_progress_presenter PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_progress_presenter PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_progress_presenter PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(
     NAME apptest_progress_presenter
@@ -264,7 +273,7 @@ add_test(
 )
 
 qt_add_executable(apptest_session_tabs src/session_tabs_test.cpp)
-target_link_libraries(apptest_session_tabs PRIVATE Qt6::Test Qt6::Widgets logapp ZLIB::ZLIB)
+target_link_libraries(apptest_session_tabs PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support ZLIB::ZLIB)
 target_include_directories(apptest_session_tabs PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(
     NAME apptest_session_tabs
@@ -304,7 +313,7 @@ if(SLV_BUILD_CLI)
     # (tasks-slp-cli 11.6). MainWindow needs the built-in themes from resources.qrc.
     qt_add_resources(SESSION_ROUNDTRIP_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../../resources/resources.qrc)
     qt_add_executable(apptest_cli_session_roundtrip src/test_cli_session_roundtrip.cpp ${SESSION_ROUNDTRIP_RESOURCES})
-    target_link_libraries(apptest_cli_session_roundtrip PRIVATE Qt6::Test Qt6::Widgets logapp)
+    target_link_libraries(apptest_cli_session_roundtrip PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
     target_include_directories(apptest_cli_session_roundtrip PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
     add_dependencies(apptest_cli_session_roundtrip slp)
     target_compile_definitions(

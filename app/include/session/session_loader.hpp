@@ -139,9 +139,6 @@ public:
     /** @brief Opens only the files that the user asked for, without the rotated ones. */
     void UndoRotatedFiles();
 
-    /** @brief Changes how many rows a live stream keeps. Files that are still loading are not cut. */
-    void SetRetention(std::size_t rows);
-
     /** @brief Whether a worker opens a file, which for a compressed file includes unpacking it. */
     [[nodiscard]] bool IsOpeningFile() const noexcept
     {
@@ -257,7 +254,7 @@ private:
     void FollowWaitingFile();
 
     /** @brief Starts a live stream. The session already describes its source. */
-    void StartLiveStream(LiveStream stream, std::size_t retention);
+    void StartLiveStream(LiveStream stream);
 
     /** @brief Settles the session after the last source ended. */
     void Finish(StreamingResult result);
@@ -275,9 +272,8 @@ private:
     std::size_t mReportedErrors = 0;
     QString mBundleWithView;
 
-    // The file to follow after the waiting files, and how many rows to keep then.
+    // The file to follow after the waiting files.
     QString mFileToFollow;
-    std::size_t mRetention = 0;
 
     QStringList mFilesBeforeRotation;
     bool mWasLiveTailBeforeRotation = false;

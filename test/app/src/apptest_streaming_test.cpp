@@ -21,7 +21,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
-#include "settings/streaming_control.hpp"
+#include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -482,7 +482,7 @@ private slots:
     {
         // Local variable name avoids the `MainWindowTest::window`
         // member-shadow C4458 warning under MSVC.
-        const MainWindow mainWindow;
+        const TestWindow mainWindow;
         const auto *action = mainWindow.findChild<QAction *>(QStringLiteral("actionOpenNetworkStream"));
         QVERIFY2(action != nullptr, "actionOpenNetworkStream must be reachable via objectName");
         // Ctrl+Shift+N was reassigned to File -> New Window; the
@@ -1166,7 +1166,7 @@ private slots:
         // Reset the view to "at tail" (top) so the next user-initiated
         // event can flip the edge tracking. We bypass the user-input
         // gate by re-seeding via `SetTailEdge`, which is the production
-        // path the `MainWindow` takes when `ApplyDisplayOrder`
+        // path the view takes when `ApplyDisplayOrder`
         // re-orients the view.
         scrollBar->setValue(scrollBar->minimum());
         QCoreApplication::processEvents();
@@ -1281,7 +1281,7 @@ private slots:
         // Reverse the proxy and orient the table view's tail edge so
         // the preservation hook (which only fires for `TailEdge::Top`)
         // is in the right configuration. Mirrors what
-        // `MainWindow::ApplyDisplayOrder` does in production.
+        // `LogSession::ApplyDisplayOrder` does in production.
         rowOrderProxy->SetReversed(true);
         tableView->SetTailEdge(LogTableView::TailEdge::Top);
 
@@ -2164,32 +2164,29 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
 
-        const bool originalNewestFirst = StreamingControl::IsNewestFirst();
+        const bool originalNewestFirst = TestSettings().StreamNewestFirst();
         auto restoreNewestFirst = qScopeGuard([this, originalNewestFirst]() {
-            StreamingControl::SetNewestFirst(originalNewestFirst);
+            TestSettings().SetStreamNewestFirst(originalNewestFirst);
             mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Idle);
         });
 
         // Stage a stream-mode session so `ApplyDisplayOrder` consults
-        // `IsNewestFirst()` (and not `IsStaticNewestFirst()`).
+        // `StreamNewestFirst()` (and not `FileNewestFirst()`).
         static_cast<void>(BeginSyntheticStreamSession(*model));
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
 
-        StreamingControl::SetNewestFirst(false);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetStreamNewestFirst(false);
         QVERIFY2(
             !tableView->alternatingRowColors(),
             "log table must keep alternating row colours off regardless of display order"
         );
 
-        StreamingControl::SetNewestFirst(true);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetStreamNewestFirst(true);
         QVERIFY2(
             !tableView->alternatingRowColors(), "log table must keep alternating row colours off in newest-first mode"
         );
 
-        StreamingControl::SetNewestFirst(false);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetStreamNewestFirst(false);
         QVERIFY2(
             !tableView->alternatingRowColors(),
             "log table must keep alternating row colours off after toggling newest-first back"
@@ -2300,7 +2297,7 @@ private slots:
 
     // Static-mode parallel of `testAlternatingRowColoursDisabledInNewestFirstMode`:
     // when the active session is static the apply path must read the
-    // **static** preference (`StreamingControl::IsStaticNewestFirst`),
+    // **static** preference (`AppSettings::FileNewestFirst`),
     // not the stream-mode one. Toggling only the stream-mode flag must
     // be a no-op while a static session is active.
     void TestStaticNewestFirstReversesProxyOrder()
@@ -2312,11 +2309,11 @@ private slots:
         QVERIFY(tableView != nullptr);
         QVERIFY(model != nullptr);
 
-        const bool originalStream = StreamingControl::IsNewestFirst();
-        const bool originalStatic = StreamingControl::IsStaticNewestFirst();
+        const bool originalStream = TestSettings().StreamNewestFirst();
+        const bool originalStatic = TestSettings().FileNewestFirst();
         auto restore = qScopeGuard([this, originalStream, originalStatic]() {
-            StreamingControl::SetNewestFirst(originalStream);
-            StreamingControl::SetStaticNewestFirst(originalStatic);
+            TestSettings().SetStreamNewestFirst(originalStream);
+            TestSettings().SetFileNewestFirst(originalStatic);
             mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Idle);
         });
 
@@ -2327,21 +2324,18 @@ private slots:
         // the stream flag ON and the static flag OFF, the proxy
         // stays in the identity orientation. Alternation stays off
         // (per-level theme colours own the row partitioning).
-        StreamingControl::SetNewestFirst(true);
-        StreamingControl::SetStaticNewestFirst(false);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetStreamNewestFirst(true);
+        TestSettings().SetFileNewestFirst(false);
         QVERIFY2(!rowOrderProxy->IsReversed(), "static session must ignore the stream-mode newest-first flag");
         QVERIFY(!tableView->alternatingRowColors());
 
         // Flipping the static-mode flag drives the same proxy reversal
         // as the stream-mode flag does for live-tail sessions.
-        StreamingControl::SetStaticNewestFirst(true);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetFileNewestFirst(true);
         QVERIFY(rowOrderProxy->IsReversed());
         QVERIFY(!tableView->alternatingRowColors());
 
-        StreamingControl::SetStaticNewestFirst(false);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetFileNewestFirst(false);
         QVERIFY(!rowOrderProxy->IsReversed());
         QVERIFY(!tableView->alternatingRowColors());
 
@@ -2510,21 +2504,20 @@ private slots:
         QVERIFY(rowOrderProxy != nullptr);
         QVERIFY(model != nullptr);
 
-        const bool originalStream = StreamingControl::IsNewestFirst();
-        const bool originalStatic = StreamingControl::IsStaticNewestFirst();
+        const bool originalStream = TestSettings().StreamNewestFirst();
+        const bool originalStatic = TestSettings().FileNewestFirst();
         auto restore = qScopeGuard([this, originalStream, originalStatic]() {
-            StreamingControl::SetNewestFirst(originalStream);
-            StreamingControl::SetStaticNewestFirst(originalStatic);
+            TestSettings().SetStreamNewestFirst(originalStream);
+            TestSettings().SetFileNewestFirst(originalStatic);
             mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Idle);
         });
 
         // Both ON: every session orientation should land reversed.
-        StreamingControl::SetNewestFirst(true);
-        StreamingControl::SetStaticNewestFirst(true);
+        TestSettings().SetStreamNewestFirst(true);
+        TestSettings().SetFileNewestFirst(true);
 
         BeginSyntheticStaticSession(*model);
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Static);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY(rowOrderProxy->IsReversed());
 
         // End the static session and start a stream one; the proxy
@@ -2532,14 +2525,12 @@ private slots:
         model->EndStreaming(false);
         static_cast<void>(BeginSyntheticStreamSession(*model));
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY(rowOrderProxy->IsReversed());
 
         // Asymmetric: only the static-mode flag is ON. The proxy must
         // de-reverse for the stream session (still active) and only
         // re-reverse once we transition back to a static session.
-        StreamingControl::SetNewestFirst(false);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
+        TestSettings().SetStreamNewestFirst(false);
         QVERIFY2(
             !rowOrderProxy->IsReversed(), "stream session must follow the stream-mode flag, not the static-mode one"
         );
@@ -2547,7 +2538,6 @@ private slots:
         model->EndStreaming(false);
         BeginSyntheticStaticSession(*model);
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Static);
-        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(
             rowOrderProxy->IsReversed(),
             "static session must follow the static-mode flag even when the stream-mode flag is OFF"

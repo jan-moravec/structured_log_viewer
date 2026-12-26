@@ -23,6 +23,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
+#include "window/window_services.hpp"
 
 #include <jspdlog/jspdlog.h>
 
@@ -173,59 +174,13 @@ public:
     };
 
     /**
-     * @brief No-history, no-theme constructor: auto-save / Recent
-     * Sessions / restore-on-launch are all no-ops, and the table
-     * renders without per-level styling. Used by
-     * `MainWindow mainWindow;` test sites that don't exercise
-     * the theme system; pair the test fixture with a real
-     * `ThemeControl` via the themed overload for theme-aware
-     * assertions.
-     * @param parent The optional Qt parent.
+     * @brief Creates a window with one empty tab.
+     * @param services What this window shares with the others. The windows that it opens get the same.
+     * @param chromeRestore Whether to restore the size and the docks of the last window at once. The start of the
+     * program defers it until the tabs exist.
      */
-    MainWindow(QWidget *parent = nullptr);
-
-    /**
-     * @brief Themed, no-history constructor for test fixtures and
-     * ad-hoc instances that need a live theme but don't care
-     * about session history.
-     * @param theme The `theme` value.
-     * @param parent The optional Qt parent.
-     */
-    MainWindow(ThemeControl *theme, QWidget *parent = nullptr);
-
-    /**
-     * @brief Production constructor. The theme controller, history
-     * manager and regex-template registry are owned by `main()`;
-     * the window keeps non-owning pointers and writes snapshots
-     * through the history manager on streaming completion /
-     * close. Any of `theme` / `regexTemplateRegistry` may be
-     * nullptr in tests; theme code paths fall back to defaults,
-     * and the network-stream dialog falls back to the library's
-     * built-in template catalog.
-     *
-     * No separate `(theme, history, parent)` overload exists on
-     * purpose: it would make `MainWindow(theme, history, nullptr)`
-     * test calls ambiguous with this one. Tests that don't need a
-     * registry keep their 3-arg shape and resolve here with
-     * `parent` defaulted.
-     * @param theme The `theme` value.
-     * @param historyManager The `historyManager` value.
-     * @param regexTemplateRegistry The `regexTemplateRegistry` value.
-     * @param parent The optional Qt parent.
-     * @param chromeRestore Whether to restore `QSettings` chrome in the
-     * constructor. Workspace launch uses `Deferred` and applies chrome
-     * after tabs exist, before the first `show()`.
-     * @param loggers The program's diagnostics loggers. The window logs its
-     * own events with app, and its sessions bind their identity to both. The
-     * default writes nothing.
-     */
-    MainWindow(
-        ThemeControl *theme,
-        SessionHistoryManager *historyManager,
-        RegexTemplateRegistry *regexTemplateRegistry,
-        QWidget *parent = nullptr,
-        ChromeRestore chromeRestore = ChromeRestore::FromSettings,
-        DiagnosticsLoggers loggers = {}
+    explicit MainWindow(
+        WindowServices services, ChromeRestore chromeRestore = ChromeRestore::FromSettings, QWidget *parent = nullptr
     );
 
     ~MainWindow();
@@ -271,7 +226,7 @@ public:
      * restore-on-launch flow).
      *
      * `mAutoSaveUuid` is pinned only when the stem parses as a
-     * `QUuid` AND @p jsonPath lives in `mHistoryManager->SessionsDir()`.
+     * `QUuid` AND @p jsonPath lives in `SessionHistoryManager::SessionsDir()`.
      * For external / non-uuid JSONs the configuration loads but the
      * pin is skipped: pinning would let the next AutoSave write a
      * managed copy under that stem and silently fork the user's
@@ -539,12 +494,6 @@ public:
     void AggregateWindowModified();
 
     /**
-     * @brief Applies the global rotation-history preference to every hosted session.
-     * @param enabled The new global preference value.
-     */
-    void BroadcastRotationHistoryPreference(bool enabled);
-
-    /**
      * @brief Collects restorable session identifiers from all hosted tabs.
      * @return Restorable UUIDs in tab order; non-restorable sessions are omitted.
      */
@@ -650,7 +599,7 @@ private:
      */
     void InstallPerTabPersistentConnections(LogSession *session);
 
-    /** @brief Gives a new session the time zone and the preferences that every model of the window shares. */
+    /** @brief Gives a new session the time zone and the templates of the window. */
     void PrepareSession(LogSession *session);
 
 public:
@@ -689,17 +638,6 @@ public:
 
     /** @brief Fits the visible columns of a tab to their content. */
     static void FitColumns(LogSessionView *view);
-
-    /**
-     * @brief Single sync point for newest-first display: picks the right
-     * `StreamingControl` flag for the active session mode and
-     * propagates it to the proxy, table view, and row colours.
-     * Idempotent.
-     */
-    void ApplyDisplayOrder(LogSession *session);
-
-    /** @brief Applies the display order preferences to every tab. */
-    void ApplyDisplayOrderToAllTabs();
 
     /**
      * @brief Test-only direct accessor for the live filter proxy. Tests
@@ -761,21 +699,6 @@ public:
      * run after a load or reorder.
      */
     void ApplyColumnVisibility();
-
-    /**
-     * @brief Install (or detach) the icon-pill delegate on the current
-     * first `Type::Level` column. Idempotent; detaches from the
-     * previous column when the level column has moved, and
-     * detaches entirely when no level column exists. Safe on the
-     * streaming hot path (at most two `setItemDelegateForColumn`
-     * calls).
-     *
-     * View column index == source column index here because both
-     * proxies (`LogFilterModel`, `RowOrderProxyModel`) pass
-     * `columnCount` through 1:1. A column-reordering proxy
-     * would have to remap.
-     */
-    void ApplyLevelCellDelegate();
 
     /**
      * @brief Restore the header so visual == logical for every section.
@@ -900,16 +823,6 @@ public:
      * @param bucketIndex The `bucketIndex` value.
      */
     void JumpToFirstRowInBucket(std::size_t bucketIndex);
-
-    /**
-     * @brief Attach or detach every hosted tab's overview rail,
-     * persist visibility to `QSettings("ui/showOverviewRail")`,
-     * and mirror the state onto `mActionToggleOverviewRail`.
-     * Idempotent so the load-time seed and the user toggle share
-     * one code path.
-     * @param visible The new visibility state.
-     */
-    void SetOverviewRailVisible(bool visible);
 
     /**
      * @brief Install a `Type::Time` filter on
@@ -1443,18 +1356,10 @@ private slots:
     void OnFindMatchesOutdated();
 
     /**
-     * @brief Applies shared table policies, delegates, and overview-rail
-     * visibility to a session view.
+     * @brief Applies the shared style sheets and table policies to a session view.
      * @param view The view to configure; `nullptr` is ignored.
      */
     void ApplyTableChromeToView(LogSessionView *view);
-
-    /**
-     * @brief Applies the window overview-rail width and visibility to one view.
-     * @param view The view to configure; `nullptr` is ignored.
-     * @param visible Whether that view's rail should be attached.
-     */
-    void ApplyOverviewRailToView(LogSessionView *view, bool visible);
 
     /** @brief Shows the filters of the active session in the menu, the status bar and the column headers. */
     void ShowFiltersOfActiveSession();
@@ -1868,7 +1773,7 @@ private:
     void SyncRotationHistoryActions();
 
     /**
-     * @brief Persist the preference and mirror it to the current source.
+     * @brief Saves the preference and applies it to every tab of this window.
      * @param enabled The new enabled state.
      */
     void OnRotationHistoryPrefToggled(bool enabled);
@@ -1957,34 +1862,6 @@ private:
      * @brief Rebuilds the window title from the current session state.
      */
     void UpdateWindowTitle();
-
-    /**
-     * @brief Last-used dialog directory, or the platform `Documents` location
-     * on first run. Persisted in `QSettings` under `ui/lastOpenDir`.
-     * @return The result described above.
-     */
-    [[nodiscard]] QString DefaultOpenDir() const;
-
-    /**
-     * @brief Persists the directory of @p path as the last-used dialog dir.
-     * @param path The path to use.
-     */
-    void RememberLastOpenDir(const QString &path);
-
-    /**
-     * @brief Last-used export directory (`ui/lastExportDir`), kept
-     * separate from `ui/lastOpenDir` so a one-off export to a
-     * shared drive doesn't retarget the next `File -> Open...`
-     * dialog. Falls back to `DefaultOpenDir()` on first use.
-     * @return The result described above.
-     */
-    [[nodiscard]] QString DefaultExportDir() const;
-
-    /**
-     * @brief Persists the directory of @p path under `ui/lastExportDir`.
-     * @param path The path to use.
-     */
-    void RememberLastExportDir(const QString &path);
 
     /**
      * @brief Appends shortcut text to each action's tooltip and mirrors the
@@ -2164,11 +2041,6 @@ private:
     void ScrollToNewestRowIfFollowing();
 
     /**
-     * @brief Re-apply the persisted retention cap to every tab, except to files that are still loading.
-     */
-    void ApplyStreamingRetention();
-
-    /**
      * @brief Connect the current selection model to the Record Details refresh
      * slot. Must be re-called after any `setModel` on the table view --
      * Qt destroys the old selection model and severs prior connections.
@@ -2340,13 +2212,6 @@ private:
     LogTableView *mTableView = nullptr;
     LogModel *mModel = nullptr;
     /**
-     * @brief Icon-pill delegate for the level column. Owned via Qt
-     * parentage; `nullptr` in the no-theme test fixture path
-     * (icon mode is skipped there).
-     */
-    class LevelCellDelegate *mLevelCellDelegate = nullptr;
-
-    /**
      * @brief Dockable find bar (owned via `QMainWindow` parentage).
      * `mFindRecord` is the hosted widget. `QPointer` on both so
      * model / proxy signals that fire during shutdown find them
@@ -2412,7 +2277,7 @@ private:
      * (`Settings -> Regex templates...`). Created lazily on first
      * menu activation and reused across show/hide so in-flight
      * edits survive a close-reopen. Parented to `this` (Qt-owned).
-     * Stays null when `mRegexTemplateRegistry` is null (the menu
+     * Stays null when there is no template registry (the menu
      * action is disabled in that case).
      */
     RegexTemplatesEditor *mRegexTemplatesEditor = nullptr;
@@ -2425,12 +2290,8 @@ private:
      * signals from the rule set are in flight.
      */
     QPointer<HighlightRulesEditor> mHighlightRulesEditor;
-    /**
-     * @brief Non-owning. Lives in `main()` (or the test fixture).
-     * `nullptr` for no-argument construction; theme code paths
-     * in this class check before dereferencing.
-     */
-    ThemeControl *mTheme;
+    /** @brief What this window shares with the others. */
+    WindowServices mServices;
 
     /// The zone this window and its sessions show times in. It is passed to the models, parser options and editors.
     loglib::TimeZoneContext mTimeZone = LoadSystemTimeZone();
@@ -2718,24 +2579,6 @@ private:
      * @brief 1 Hz timer that refreshes the live-tail elapsed-time display.
      */
     QTimer *mLiveTailTickTimer = nullptr;
-
-    /**
-     * @brief Non-owning. Provided by `main()` for the production window;
-     * `nullptr` for ad-hoc / test-only instances, in which case
-     * auto-save / Recent Sessions / restore-on-launch are no-ops.
-     */
-    SessionHistoryManager *mHistoryManager = nullptr;
-
-    /** @brief The program's diagnostics loggers, which each hosted session binds its identity to. */
-    DiagnosticsLoggers mLoggers;
-
-    /**
-     * @brief Non-owning. Provided by `main()` so `OpenNetworkStream` can
-     * pass it to `NetworkStreamDialog`. `nullptr` for ad-hoc
-     * instances, in which case the dialog uses the library's
-     * built-in template catalog only.
-     */
-    RegexTemplateRegistry *mRegexTemplateRegistry = nullptr;
 
     /** @brief Tells the user how an export ended. */
     void ShowExportResult(LogSession *session, const ExportResult &result);

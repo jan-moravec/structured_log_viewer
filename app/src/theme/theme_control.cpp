@@ -1,5 +1,6 @@
 #include "theme/theme_control.hpp"
 
+#include "settings/app_settings.hpp"
 #include "theme/dark_outline_style.hpp"
 #include "theme/icon_loader.hpp"
 
@@ -19,7 +20,6 @@
 #include <QLatin1String>
 #include <QPalette>
 #include <QSaveFile>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QString>
 #include <QStringList>
@@ -40,8 +40,6 @@
 
 namespace
 {
-
-constexpr char SETTINGS_KEY_ACTIVE[] = "theme/active";
 
 /// Fallback anchor palette used when the active theme's slot is
 /// empty. Eight saturated, hue-distinct entries; readable on both
@@ -384,28 +382,12 @@ std::optional<loglib::Theme> ParseFileToTheme(const QString &path)
 
 } // namespace
 
-ThemeControl::ThemeControl(QObject *parent)
-    : QObject(parent)
+ThemeControl::ThemeControl(const AppSettings &settings, QObject *parent)
+    : QObject(parent), mSettings(settings), mHighContrast(settings.HighContrastLevels())
 {
-    // Seed the high-contrast pref before `LoadConfiguration`
-    // builds the first style cache. The pref is owned by
-    // `MainWindow`; we just mirror it here.
-    const QSettings settings;
-    mHighContrast = settings.value(QStringLiteral("ui/highContrastLevels"), false).toBool();
     LoadConfiguration();
-}
-
-QString ThemeControl::PersistedSelection() const
-{
-    const QSettings settings;
-    const QVariant raw = settings.value(QLatin1String(SETTINGS_KEY_ACTIVE));
-    return raw.isValid() ? raw.toString() : QString();
-}
-
-void ThemeControl::SaveConfiguration() const
-{
-    QSettings settings;
-    settings.setValue(QLatin1String(SETTINGS_KEY_ACTIVE), mActiveSelection);
+    connect(&mSettings, &AppSettings::themeChanged, this, &ThemeControl::SetActiveSelection);
+    connect(&mSettings, &AppSettings::highContrastLevelsChanged, this, &ThemeControl::SetHighContrast);
 }
 
 void ThemeControl::Reevaluate()
@@ -448,6 +430,8 @@ void ThemeControl::OnPlatformColorSchemeChanged(Qt::ColorScheme scheme)
 void ThemeControl::ReloadAll()
 {
     DiscoverThemes();
+    // The chosen theme may be back after it was missing.
+    mActiveSelection = mSettings.Theme();
     ResolveAndApplyActive(/*emitWhenUnchanged=*/true);
 }
 
@@ -829,7 +813,7 @@ void ThemeControl::LoadConfiguration()
     }
 
     DiscoverThemes();
-    mActiveSelection = PersistedSelection();
+    mActiveSelection = mSettings.Theme();
     ResolveAndApplyActive(/*emitWhenUnchanged=*/false);
 }
 
@@ -936,8 +920,8 @@ void ThemeControl::ResolveAndApplyActive(bool emitWhenUnchanged)
         {
             // Stale selection (theme deleted, settings copied
             // across machines, etc.): coerce in-memory state to
-            // Auto. We don't touch `QSettings` -- only user-driven
-            // saves persist.
+            // Auto. The preference stays, because only the user
+            // changes it.
             qInfo("Theme selection %s no longer exists; reverting to Auto.", qUtf8Printable(mActiveSelection));
             mActiveSelection.clear();
         }

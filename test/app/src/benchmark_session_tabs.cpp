@@ -44,6 +44,8 @@
 #include <span>
 #include <vector>
 
+using namespace apptest_support;
+
 namespace
 {
 
@@ -164,7 +166,7 @@ private slots:
         const QString path = temp.filePath(QStringLiteral("tabs.jsonl"));
         WriteJsonlFixture(path, ROW_COUNT);
 
-        MainWindow window;
+        TestWindow window;
         window.SetSuppressDialogsForTest(true);
         LoadFileIntoActiveTab(window, path);
         window.AddNewTabForTest(/*makeActive=*/true);

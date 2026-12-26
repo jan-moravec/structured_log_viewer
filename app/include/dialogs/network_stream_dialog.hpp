@@ -20,8 +20,8 @@ struct RegexTemplate;
 /// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
 /// pick a protocol (TCP or UDP), a bind address + port, and (TCP-only,
 /// only when the binary is built with TLS support) optional TLS cert /
-/// key paths. Settings round-trip through `QSettings` so the next
-/// invocation defaults to the previous values.
+/// key paths. The next dialog begins with the inputs of
+/// the last one.
 ///
 /// The dialog is intentionally programmatically constructed (not from
 /// a `.ui` file): the layout is small, gating the TLS group on a
@@ -61,8 +61,8 @@ private slots:
     void Accepted();
 
 private:
-    void LoadFromSettings();
-    void SaveToSettings() const;
+    void ShowLastInputs();
+    void RememberInputs() const;
     /// Shows a template's pattern, continuation mode and header anchor.
     void ShowTemplate(const loglib::RegexTemplate &tmpl);
 

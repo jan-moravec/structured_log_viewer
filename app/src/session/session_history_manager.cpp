@@ -1,5 +1,6 @@
 #include "session/session_history_manager.hpp"
 
+#include "settings/app_settings.hpp"
 #include "support/log_warning.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -30,10 +31,8 @@ namespace
 constexpr char SETTINGS_SIZE_KEY[] = "recentSessions/size";
 constexpr char SETTINGS_ENTRIES_GROUP[] = "recentSessions/entries";
 constexpr char SETTINGS_LAST_UUID_KEY[] = "recentSessions/lastSessionUuid";
-constexpr char SETTINGS_RESTORE_LAST_KEY[] = "recentSessions/restoreLastSessionOnLaunch";
 constexpr char SETTINGS_OPEN_WINDOWS_KEY[] = "recentSessions/openWindowsAtQuit";
 constexpr char SETTINGS_VERSION_KEY[] = "recentSessions/version";
-constexpr char SETTINGS_MAX_ENTRIES_KEY[] = "recentSessions/maxEntries";
 
 /** Increase it when the stored list changes in a way that old entries have to be converted. */
 constexpr int CURRENT_RECENTS_VERSION = 1;
@@ -220,50 +219,13 @@ QDir SessionHistoryManager::DefaultSessionsDir()
     return QDir(base).filePath(QStringLiteral("sessions"));
 }
 
-bool SessionHistoryManager::RestoreLastSessionOnLaunch()
-{
-    const QSettings settings;
-    return settings.value(QLatin1String(SETTINGS_RESTORE_LAST_KEY), true).toBool();
-}
-
-void SessionHistoryManager::SetRestoreLastSessionOnLaunch(bool enabled)
-{
-    QSettings settings;
-    settings.setValue(QLatin1String(SETTINGS_RESTORE_LAST_KEY), enabled);
-    settings.sync();
-    SyncWarnIfNeeded(settings, "SetRestoreLastSessionOnLaunch");
-}
-
-int SessionHistoryManager::MaxEntries()
-{
-    const QSettings settings;
-    const QVariant raw = settings.value(QLatin1String(SETTINGS_MAX_ENTRIES_KEY));
-    if (!raw.isValid())
-    {
-        return MAX_ENTRIES;
-    }
-    bool ok = false;
-    const int value = raw.toInt(&ok);
-    if (!ok)
-    {
-        return MAX_ENTRIES;
-    }
-    return std::clamp(value, MAX_ENTRIES_LOWER_BOUND, MAX_ENTRIES_UPPER_BOUND);
-}
-
-void SessionHistoryManager::SetMaxEntries(int maxEntries)
-{
-    QSettings settings;
-    const int clamped = std::clamp(maxEntries, MAX_ENTRIES_LOWER_BOUND, MAX_ENTRIES_UPPER_BOUND);
-    settings.setValue(QLatin1String(SETTINGS_MAX_ENTRIES_KEY), clamped);
-    settings.sync();
-    SyncWarnIfNeeded(settings, "SetMaxEntries");
-}
-
 SessionHistoryManager::SessionHistoryManager(
-    const QDir &sessionsDir, std::unique_ptr<IRecentsIndexStorage> indexStorage, QObject *parent
+    const AppSettings &settings,
+    const QDir &sessionsDir,
+    std::unique_ptr<IRecentsIndexStorage> indexStorage,
+    QObject *parent
 )
-    : QObject(parent), mSessionsDir(sessionsDir), mIndexStorage(std::move(indexStorage))
+    : QObject(parent), mSettings(settings), mSessionsDir(sessionsDir), mIndexStorage(std::move(indexStorage))
 {
     Q_ASSERT(mIndexStorage != nullptr);
 }
@@ -654,7 +616,7 @@ void SessionHistoryManager::RemoveUuidFileLocked(const QString &uuid) const
 QStringList SessionHistoryManager::EvictLocked(QList<RecentSessionEntry> &entries)
 {
     QStringList evictedUuids;
-    const int cap = MaxEntries();
+    const int cap = mSettings.MaxRecentSessions();
     while (entries.size() > cap)
     {
         const RecentSessionEntry evicted = entries.takeLast();
@@ -876,8 +838,7 @@ QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
 {
     const QSettings settings;
     int size = settings.value(QLatin1String(SETTINGS_SIZE_KEY), 0).toInt();
-    constexpr int CORRUPT_PROFILE_CAP =
-        SessionHistoryManager::MAX_ENTRIES_UPPER_BOUND * CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER;
+    constexpr int CORRUPT_PROFILE_CAP = AppSettings::HIGHEST_MAX_RECENT_SESSIONS * CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER;
     if (size < 0)
     {
         size = 0;

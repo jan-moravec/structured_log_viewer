@@ -5,6 +5,7 @@
 #include "application/window_registry.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/workspace_persistence.hpp"
+#include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/log_warning.hpp"
@@ -28,7 +29,6 @@
 #include <QObject>
 #include <QPointer>
 #include <QProcessEnvironment>
-#include <QSettings>
 #include <QStatusBar>
 #include <QString>
 #include <QStringList>
@@ -152,24 +152,12 @@ private:
     FileOpenEventFilter fileOpenFilter;
     qApp->installEventFilter(&fileOpenFilter);
 
-    // Windows hold non-owning pointers, so shared controllers outlive them.
-    ThemeControl themeControl;
+    // Windows hold non-owning pointers, so shared objects outlive them.
+    AppSettings settings;
+    ThemeControl themeControl(settings);
 
     // One process-wide registry keeps every window on the same template catalog.
     RegexTemplateRegistry regexTemplateRegistry;
-    // Remove obsolete appearance keys only when they are present.
-    {
-        QSettings settings;
-        if (settings.contains(QStringLiteral("appearance/style")))
-        {
-            settings.remove(QStringLiteral("appearance/style"));
-        }
-        if (settings.contains(QStringLiteral("appearance/font")))
-        {
-            settings.remove(QStringLiteral("appearance/font"));
-        }
-    }
-
     const logapp::ParsedCli parsed =
         logapp::ParseCli(QCoreApplication::arguments(), QProcessEnvironment::systemEnvironment());
     QStringList cliFiles = parsed.files;
@@ -218,7 +206,7 @@ private:
 
     // Windows use this manager during close and quit callbacks.
     SessionHistoryManager historyManager(
-        SessionHistoryManager::DefaultSessionsDir(), std::make_unique<QSettingsRecentsIndexStorage>()
+        settings, SessionHistoryManager::DefaultSessionsDir(), std::make_unique<QSettingsRecentsIndexStorage>()
     );
 
     // Reconcile snapshots that were written without an index update.
@@ -226,9 +214,15 @@ private:
 
     // The windows use the objects above, so the registry must be destroyed before them.
     WindowRegistry windows;
+    const WindowServices services{
+        .settings = settings,
+        .theme = &themeControl,
+        .history = &historyManager,
+        .templates = &regexTemplateRegistry,
+        .loggers = loggers,
+    };
     const auto createWindow = [&](MainWindow::ChromeRestore chromeRestore) {
-        auto *window =
-            new MainWindow(&themeControl, &historyManager, &regexTemplateRegistry, nullptr, chromeRestore, loggers);
+        auto *window = new MainWindow(services, chromeRestore);
         windows.Add(window);
         return window;
     };
@@ -258,7 +252,7 @@ private:
     }
 
     // Explicit launch inputs take precedence over workspace restoration.
-    const bool restoreEnabled = SessionHistoryManager::RestoreLastSessionOnLaunch();
+    const bool restoreEnabled = settings.RestoreLastSession();
     bool primaryChromeApplied = false;
     if (cliFiles.isEmpty() && restoreEnabled && !allowNewInstance && !readStdin)
     {

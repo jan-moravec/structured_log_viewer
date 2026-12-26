@@ -20,6 +20,8 @@
 #include <memory>
 #include <optional>
 
+class AppSettings;
+
 /**
  * @brief One entry of the Recent Sessions menu.
  *
@@ -66,22 +68,19 @@ class SessionHistoryManager : public QObject
 {
     Q_OBJECT
 public:
+    /**
+     * @brief Reads the saved list of recent sessions.
+     * @param settings Tells how many sessions to keep. Not owned, and must outlive this object.
+     */
     SessionHistoryManager(
-        const QDir &sessionsDir, std::unique_ptr<IRecentsIndexStorage> indexStorage, QObject *parent = nullptr
+        const AppSettings &settings,
+        const QDir &sessionsDir,
+        std::unique_ptr<IRecentsIndexStorage> indexStorage,
+        QObject *parent = nullptr
     );
     ~SessionHistoryManager() override;
 
     Q_DISABLE_COPY_MOVE(SessionHistoryManager)
-
-    /** @brief The number of recent sessions unless the user chose another one. */
-    static constexpr int MAX_ENTRIES = 25;
-
-    static constexpr int MAX_ENTRIES_LOWER_BOUND = 1;
-    static constexpr int MAX_ENTRIES_UPPER_BOUND = 200;
-
-    /** @brief The number of recent sessions from the preferences. */
-    [[nodiscard]] static int MaxEntries();
-    static void SetMaxEntries(int maxEntries);
 
     /**
      * @brief The recent sessions, starting with the newest.
@@ -150,10 +149,6 @@ public:
      * It is the file name, with the number of further files if there are any. A stream is named by its address.
      */
     [[nodiscard]] static QString BuildLabel(const loglib::LogConfiguration &configuration);
-
-    /** @brief The preference to bring back the open sessions at the next start. It is on by default. */
-    static bool RestoreLastSessionOnLaunch();
-    static void SetRestoreLastSessionOnLaunch(bool enabled);
 
     /**
      * @brief The ids of the sessions that are marked as open.
@@ -226,6 +221,7 @@ private:
      */
     [[nodiscard]] QStringList EvictLocked(QList<RecentSessionEntry> &entries);
 
+    const AppSettings &mSettings;
     QDir mSessionsDir;
     std::unique_ptr<IRecentsIndexStorage> mIndexStorage;
     mutable QMutex mMutex;

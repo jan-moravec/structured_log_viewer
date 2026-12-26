@@ -24,7 +24,6 @@
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
 #include "settings/regex_template_registry.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -5219,7 +5218,9 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
 
         // Case A: NetworkStream. The uuid is pinned (manual rebind
         // can still rewrite in place) but fan-restore must skip it.
@@ -5240,7 +5241,7 @@ private slots:
             });
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             wired->RestoreLastSessionFromPath(jsonPath);
             QCoreApplication::processEvents();
 
@@ -5267,7 +5268,7 @@ private slots:
             // Intentionally no `SetSource`.
             loglib::SaveConfiguration(builder, jsonPath.toStdString(), loglib::SaveScope::Full);
 
-            auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             wired->RestoreLastSessionFromPath(jsonPath);
             QCoreApplication::processEvents();
 
@@ -5277,7 +5278,7 @@ private slots:
 
         // Case C: no session pinned -- trivially empty.
         {
-            auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+            auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
             QVERIFY(wired->ActiveSessionUuid().isEmpty());
             QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }

@@ -22,8 +22,9 @@
 #include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
-#include "settings/streaming_control.hpp"
+#include "settings/remembered_state.hpp"
 #include "support/log_warning.hpp"
 #include "support/menu_text.hpp"
 #include "support/qstring_path.hpp"
@@ -31,7 +32,6 @@
 #include "support/uuid_utils.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
-#include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
 #include "window/progress_presenter.hpp"
 
@@ -83,7 +83,6 @@
 #include <QPlainTextEdit>
 #include <QPointF>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QStandardPaths>
@@ -219,31 +218,11 @@ bool SavesColumnsOnly(const LogSession &session)
 
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent)
-    : MainWindow(nullptr, nullptr, nullptr, parent)
-{
-}
-
-MainWindow::MainWindow(ThemeControl *theme, QWidget *parent)
-    : MainWindow(theme, nullptr, nullptr, parent)
-{
-}
-
-MainWindow::MainWindow(
-    ThemeControl *theme,
-    SessionHistoryManager *historyManager,
-    RegexTemplateRegistry *regexTemplateRegistry,
-    QWidget *parent,
-    ChromeRestore chromeRestore,
-    DiagnosticsLoggers loggers
-)
+MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWidget *parent)
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
       mProgress(new ProgressPresenter(this)),
-      mTheme(theme),
-      mHistoryManager(historyManager),
-      mLoggers(std::move(loggers)),
-      mRegexTemplateRegistry(regexTemplateRegistry)
+      mServices(std::move(services))
 {
 #ifdef LOGAPP_BUILD_TESTING
     // Offscreen Qt cannot complete modal close or save dialogs.
@@ -257,7 +236,7 @@ MainWindow::MainWindow(
     setAcceptDrops(true);
 
     // The active session owns the model objects; the shell keeps non-owning aliases.
-    mSession = new LogSession(mTheme, mHistoryManager, this, mLoggers);
+    mSession = new LogSession(mServices.settings, mServices.theme, mServices.history, this, mServices.loggers);
     PrepareSession(mSession);
     // Seed model aliases before constructing the view that supplies widget aliases.
     SetActiveSessionAliases(mSession, /*view=*/nullptr);
@@ -269,7 +248,7 @@ MainWindow::MainWindow(
 
     // Preserve platform content margins while each tab page owns its zero-margin view layout.
     // `addTab` establishes Qt ownership for the initially unparented view.
-    mSessionView = new LogSessionView(mSession, mTheme);
+    mSessionView = new LogSessionView(mSession, mServices.theme);
     mTabWidget = new QTabWidget(ui->centralWidget);
     mTabWidget->setTabsClosable(true);
     mTabWidget->setMovable(true);
@@ -352,7 +331,7 @@ MainWindow::MainWindow(
 
     // LogSessionView owns intrinsic table setup; the shell adds only shared UI wiring.
 
-    mAnchorsDock = new AnchorsDock(mTheme, this);
+    mAnchorsDock = new AnchorsDock(mServices.theme, this);
     addDockWidget(Qt::RightDockWidgetArea, mAnchorsDock);
     mAnchorsDock->hide();
     connect(mAnchorsDock, &AnchorsDock::jumpToAnchorRequested, this, [this](int sourceRow) {
@@ -369,7 +348,7 @@ MainWindow::MainWindow(
     // Bottom docking avoids competing with the right-side detail stack.
     // Same lifecycle as the anchors dock: hidden by default, toggled
     // from View / toolbar / Ctrl+H.
-    mHistogramDock = new HistogramDock(mTheme, this);
+    mHistogramDock = new HistogramDock(mServices.theme, this);
     addDockWidget(Qt::BottomDockWidgetArea, mHistogramDock);
     mHistogramDock->hide();
     connect(mHistogramDock, &HistogramDock::bucketClicked, this, &MainWindow::JumpToFirstRowInBucket);
@@ -391,9 +370,9 @@ MainWindow::MainWindow(
     // OS-driven theme refreshes. Skipped in the no-theme test
     // fixture path; theme-dependent assertions wire the themed
     // overload of `MainWindow`.
-    if (mTheme != nullptr)
+    if (mServices.theme != nullptr)
     {
-        connect(mTheme, &ThemeControl::themeChanged, this, &MainWindow::OnThemeChanged);
+        connect(mServices.theme, &ThemeControl::themeChanged, this, &MainWindow::OnThemeChanged);
     }
 
     ApplyTableStyleSheet();
@@ -408,14 +387,11 @@ MainWindow::MainWindow(
     // Qt "ambiguous shortcut overload" warning at runtime.
     mActionToggleOverviewRail->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     addAction(mActionToggleOverviewRail);
-    connect(mActionToggleOverviewRail, &QAction::toggled, this, &MainWindow::SetOverviewRailVisible);
-
-    // Without a theme controller, retain Qt's standard text delegate.
-    if (mTheme != nullptr)
-    {
-        mLevelCellDelegate = new LevelCellDelegate(mTheme, this);
-        ApplyLevelCellDelegate();
-    }
+    mActionToggleOverviewRail->setChecked(mServices.settings.ShowOverviewRail());
+    connect(mActionToggleOverviewRail, &QAction::toggled, &mServices.settings, &AppSettings::SetShowOverviewRail);
+    connect(
+        &mServices.settings, &AppSettings::showOverviewRailChanged, mActionToggleOverviewRail, &QAction::setChecked
+    );
 
     mTableView->resizeColumnsToContents();
 
@@ -430,7 +406,7 @@ MainWindow::MainWindow(
     connect(ui->actionNewWindow, &QAction::triggered, this, &MainWindow::NewWindow);
     // Disabled without a manager; `NewWindow` would no-op anyway,
     // but the menu state makes the affordance visible.
-    ui->actionNewWindow->setEnabled(mHistoryManager != nullptr);
+    ui->actionNewWindow->setEnabled(mServices.history != nullptr);
     connect(ui->actionOpen, &QAction::triggered, this, &MainWindow::OpenFiles);
 
     // Programmatic actions keep tab commands together without changing the UI form.
@@ -525,12 +501,12 @@ MainWindow::MainWindow(
         // Prompt first so cancellation does not leave an empty tab.
         const bool forceReplace = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
         const QStringList files =
-            QFileDialog::getOpenFileNames(this, tr("Select Log Files"), DefaultOpenDir(), OpenLogsFilter());
+            QFileDialog::getOpenFileNames(this, tr("Select Log Files"), remembered::OpenFolder(), OpenLogsFilter());
         if (files.isEmpty())
         {
             return;
         }
-        RememberLastOpenDir(files.first());
+        remembered::RememberOpenFolderOf(files.first());
         AddNewTab(/*makeActive=*/true);
         DispatchMixedOpenInput(files, forceReplace ? OpenMode::Replace : OpenMode::Append);
     });
@@ -769,7 +745,7 @@ MainWindow::MainWindow(
     // The dock owns its own `modelReset -> Clear` wiring, so reuse
     // outside `MainWindow` stays correct.
 
-    mPreferencesEditor = new PreferencesEditor(mTheme, this);
+    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.theme, this);
     connect(ui->actionPreferences, &QAction::triggered, this, [this]() {
         mPreferencesEditor->UpdateFields();
         mPreferencesEditor->show();
@@ -806,12 +782,12 @@ MainWindow::MainWindow(
     // Built lazily so the widget tree only materialises on first
     // visit. Disabled without a registry (test fixtures / ad-hoc
     // instances) since the editor exists to mutate one.
-    if (mRegexTemplateRegistry != nullptr)
+    if (mServices.templates != nullptr)
     {
         connect(ui->actionRegexTemplates, &QAction::triggered, this, [this]() {
             if (mRegexTemplatesEditor == nullptr)
             {
-                mRegexTemplatesEditor = new RegexTemplatesEditor(mRegexTemplateRegistry, this);
+                mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, this);
             }
             else
             {
@@ -838,64 +814,6 @@ MainWindow::MainWindow(
     // updates the runtime cache and the persistent mirror in one
     // atomic slot.
     connect(ui->actionHighlightRules, &QAction::triggered, this, &MainWindow::OpenHighlightRulesEditor);
-    connect(mPreferencesEditor, &PreferencesEditor::streamingRetentionChanged, this, [this](qulonglong) {
-        ApplyStreamingRetention();
-    });
-    // Mode-aware slot reads the per-mode `StreamingControl` accessor;
-    // off-mode toggles are no-ops.
-    connect(mPreferencesEditor, &PreferencesEditor::streamingDisplayOrderChanged, this, [this](bool) {
-        ApplyDisplayOrderToAllTabs();
-    });
-    connect(mPreferencesEditor, &PreferencesEditor::staticDisplayOrderChanged, this, [this](bool) {
-        ApplyDisplayOrderToAllTabs();
-    });
-    // Level-icons toggle: `SetShowLevelIcons` already emits a
-    // scoped `dataChanged`; `ApplyLevelCellDelegate` then
-    // attaches/detaches the delegate on the right column.
-    connect(mPreferencesEditor, &PreferencesEditor::showLevelIconsChanged, this, [this](bool on) {
-        for (const auto &tab : mTabs)
-        {
-            if (tab == nullptr || tab->session == nullptr || tab->view == nullptr)
-            {
-                continue;
-            }
-            tab->session->Model()->SetShowLevelIcons(on);
-            tab->view->ApplyLevelCellDelegate(mLevelCellDelegate);
-        }
-    });
-
-    // High-contrast toggle: `SetHighContrast` rebuilds the style
-    // cache and emits `themeChanged()`, reusing the normal
-    // theme-swap repaint chain.
-    connect(mPreferencesEditor, &PreferencesEditor::highContrastLevelsChanged, this, [this](bool on) {
-        if (mTheme == nullptr)
-        {
-            return;
-        }
-        mTheme->SetHighContrast(on);
-    });
-
-    // Overview-rail width preset (live preview from Preferences).
-    // Refresh the table's reserved margin after applying so the
-    // viewport tracks the new sizeHint.
-    connect(mPreferencesEditor, &PreferencesEditor::overviewRailWidthChanged, this, [this](OverviewRailWidthMode mode) {
-        for (const auto &tab : mTabs)
-        {
-            if (tab == nullptr || tab->view == nullptr)
-            {
-                continue;
-            }
-            OverviewRailWidget *rail = tab->view->OverviewRail();
-            if (rail != nullptr)
-            {
-                rail->SetWidthMode(mode);
-            }
-            if (LogTableView *table = tab->view->TableView(); table != nullptr)
-            {
-                table->RefreshOverviewRailMargin();
-            }
-        }
-    });
 
     // Anchor hotkeys (programmatic so the .ui isn't bloated):
     //   Ctrl+1..8     anchor selection at colour N
@@ -1047,29 +965,6 @@ MainWindow::MainWindow(
         }
         mParseErrorsDock->raise();
     });
-
-    // Pull persisted streaming preferences on startup.
-    StreamingControl::LoadConfiguration();
-    ApplyStreamingRetention();
-    ApplyDisplayOrder(mSession);
-
-    // Seed the overview rail from the persisted preference (default
-    // on). Routing through `SetOverviewRailVisible` keeps the
-    // QAction, attach state, and settings write in one place. Width
-    // mode is applied before attach so the first `ResolvedRailWidth`
-    // sees the scaled sizeHint.
-    if (mActionToggleOverviewRail != nullptr)
-    {
-        const QSettings settings;
-        if (mOverviewRailWidget != nullptr)
-        {
-            mOverviewRailWidget->SetWidthMode(ParseOverviewRailWidthMode(
-                settings.value(QStringLiteral("ui/overviewRailWidth"), QStringLiteral("medium")).toString()
-            ));
-        }
-        const bool showOverviewRail = settings.value(QStringLiteral("ui/showOverviewRail"), true).toBool();
-        SetOverviewRailVisible(showOverviewRail);
-    }
 
     // Run after every action is wired so they can all be decorated in one pass.
     FinaliseActionMetadata();
@@ -1248,7 +1143,7 @@ LogSessionView *MainWindow::LogSessionViewForSession(const LogSession *session) 
 SessionBindContext MainWindow::activeSessionBindContext() const
 {
     // The factory maps missing teardown-time aliases to an unbound context.
-    return SessionBindContext::FromSessionAndView(mSession, mSessionView, mTheme);
+    return SessionBindContext::FromSessionAndView(mSession, mSessionView, mServices.theme);
 }
 
 void MainWindow::CaptureHighlightRulesEditorDraft()
@@ -1298,8 +1193,9 @@ void MainWindow::OpenHighlightRulesEditor()
     }
     if (mHighlightRulesEditor.isNull())
     {
-        mHighlightRulesEditor =
-            new HighlightRulesEditor(mSession->View().highlightRules, mModel->Layout().Columns(), mTheme, this);
+        mHighlightRulesEditor = new HighlightRulesEditor(
+            mSession->View().highlightRules, mModel->Layout().Columns(), mServices.theme, this
+        );
         mHighlightRulesEditor->setWindowFlag(Qt::Window, true);
         connect(
             mHighlightRulesEditor.data(),
@@ -1480,10 +1376,8 @@ LogSessionView *MainWindow::ViewAtTab(int index) const noexcept
 
 void MainWindow::PrepareSession(LogSession *session)
 {
-    LogModel *const model = session->Model();
-    model->SetTimeZone(mTimeZone);
-    model->SetShowLevelIcons(QSettings().value(QStringLiteral("ui/showLevelIcons"), true).toBool());
-    session->Loader()->SetTemplates(mRegexTemplateRegistry);
+    session->Model()->SetTimeZone(mTimeZone);
+    session->Loader()->SetTemplates(mServices.templates);
 }
 
 SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
@@ -1498,9 +1392,9 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
     // shape as the ctor's initial `mSession` construction. The view
     // is parented to nullptr because `QTabWidget::addTab` reparents
     // it onto the strip's internal stacked widget in one step.
-    auto *session = new LogSession(mTheme, mHistoryManager, this, mLoggers, id);
+    auto *session = new LogSession(mServices.settings, mServices.theme, mServices.history, this, mServices.loggers, id);
     PrepareSession(session);
-    auto *view = new LogSessionView(session, mTheme);
+    auto *view = new LogSessionView(session, mServices.theme);
 
     // Shell-owned table chrome parity with the initial tab (H4 fix).
     // Also runs the theme stylesheet + level-icon delegate seed so
@@ -1598,8 +1492,6 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
             mParseErrorsDock->ResetSessionState();
         }
     });
-    connections +=
-        connect(loader, &SessionLoader::loadingStarted, this, [this, session] { ApplyDisplayOrder(session); });
     connections += connect(loader, &SessionLoader::loadingFinished, this, [this, session, view] {
         FitColumns(view);
         if (session == mSession)
@@ -1640,36 +1532,6 @@ void MainWindow::ApplyTableChromeToView(LogSessionView *view)
         header->setStyleSheet(mLastHeaderStyleSheet);
     }
     table->setStyleSheet(mLastBodyStyleSheet);
-    // Level cell delegate: attach now so new tabs render the
-    // level-icon column correctly from the first paint. The
-    // scoped bag reapplies on `modelReset` / `columnsInserted` /
-    // `columnsRemoved` / `enumColumnsChanged` while this view is
-    // active. Skipped in the no-theme test fixture where
-    // `mLevelCellDelegate` is null.
-    if (mLevelCellDelegate != nullptr)
-    {
-        view->ApplyLevelCellDelegate(mLevelCellDelegate);
-    }
-    const bool railVisible = (mActionToggleOverviewRail != nullptr)
-                                 ? mActionToggleOverviewRail->isChecked()
-                                 : QSettings().value(QStringLiteral("ui/showOverviewRail"), true).toBool();
-    ApplyOverviewRailToView(view, railVisible);
-}
-
-void MainWindow::ApplyOverviewRailToView(LogSessionView *view, bool visible)
-{
-    if (view == nullptr)
-    {
-        return;
-    }
-    if (OverviewRailWidget *rail = view->OverviewRail(); rail != nullptr)
-    {
-        const QSettings settings;
-        rail->SetWidthMode(ParseOverviewRailWidthMode(
-            settings.value(QStringLiteral("ui/overviewRailWidth"), QStringLiteral("medium")).toString()
-        ));
-    }
-    view->SetOverviewRailVisible(visible);
 }
 
 void MainWindow::RebuildFiltersMenu()
@@ -1931,10 +1793,6 @@ void MainWindow::OnActiveTabChanged(int newIndex)
     UpdateDiagnosticsStatus();
     ShowFiltersOfActiveSession();
     ApplyColumnVisibility();
-    if (mLevelCellDelegate != nullptr && newView != nullptr)
-    {
-        newView->ApplyLevelCellDelegate(mLevelCellDelegate);
-    }
     SyncConfigurationUi(newSession);
     mProgress->SetActiveSession(newSession);
     // Rows that arrived while the tab was hidden did not scroll its table.
@@ -2207,6 +2065,12 @@ void MainWindow::InstallActiveSessionConnections()
 
     // --- State of the session that the status bar and the menus show -----
     // The session follows its model first, so its values are up to date here.
+    mSessionConnections += connect(mSession, &LogSession::displayOrderApplied, this, [this] {
+        if (mModel->IsStreamingActive())
+        {
+            ScrollToNewestRowIfFollowing();
+        }
+    });
     mSessionConnections +=
         connect(mSession, &LogSession::rotationFlashChanged, this, &MainWindow::UpdateStreamingStatus);
     mSessionConnections +=
@@ -2227,27 +2091,6 @@ void MainWindow::InstallActiveSessionConnections()
             }
         });
     mSessionConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &MainWindow::ApplyColumnVisibility);
-    if (mTheme != nullptr)
-    {
-        mSessionConnections +=
-            connect(mModel, &QAbstractItemModel::modelReset, this, &MainWindow::ApplyLevelCellDelegate);
-        mSessionConnections +=
-            connect(mModel, &QAbstractItemModel::columnsInserted, this, &MainWindow::ApplyLevelCellDelegate);
-        mSessionConnections +=
-            connect(mModel, &QAbstractItemModel::columnsRemoved, this, &MainWindow::ApplyLevelCellDelegate);
-        mSessionConnections += connect(
-            mModel, &LogModel::enumColumnsChanged, this, [this](EnumColumnsChangeReason reason, int /*columnIndex*/) {
-                if (reason == EnumColumnsChangeReason::Grew)
-                {
-                    return;
-                }
-                ApplyLevelCellDelegate();
-                // The row colours follow the level column. The rows
-                // themselves did not change, so nothing else repaints.
-                mTableView->viewport()->update();
-            }
-        );
-    }
 
     // --- View / rail / progress ----------------------------------------
     mSessionConnections += connect(
@@ -2423,17 +2266,6 @@ void MainWindow::AggregateWindowModified()
 // Fan-out mutation of hosted-session state reads as a window mutation semantically even though every mutation flows
 // through a non-owning pointer; keep non-const so the intent stays honest.
 // NOLINTNEXTLINE(readability-make-member-function-const)
-void MainWindow::BroadcastRotationHistoryPreference(bool enabled)
-{
-    for (LogSession *session : hostedSessions())
-    {
-        if (session != nullptr)
-        {
-            session->ApplyRotationHistoryPreference(enabled);
-        }
-    }
-}
-
 bool MainWindow::InitializeTimezoneDatabase()
 {
     // Idempotent: first successful call wins; subsequent calls are
@@ -2666,7 +2498,7 @@ bool MainWindow::event(QEvent *event)
         // Skip during our own apply -- `OnThemeChanged` handles
         // the QSS re-apply once at the end. No-theme test path
         // also skips (nothing to re-evaluate).
-        if (mTheme == nullptr || mTheme->IsApplyingTheme())
+        if (mServices.theme == nullptr || mServices.theme->IsApplyingTheme())
         {
             break;
         }
@@ -2674,9 +2506,9 @@ bool MainWindow::event(QEvent *event)
         // is unchanged (Force mode, or same kind on Auto),
         // `OnThemeChanged` won't fire -- refresh the QSS manually
         // so palette-derived colours follow.
-        const QString priorName = QString::fromStdString(mTheme->Active().name);
-        mTheme->Reevaluate();
-        const QString currentName = QString::fromStdString(mTheme->Active().name);
+        const QString priorName = QString::fromStdString(mServices.theme->Active().name);
+        mServices.theme->Reevaluate();
+        const QString currentName = QString::fromStdString(mServices.theme->Active().name);
         if (priorName == currentName)
         {
             ApplyTableStyleSheet();
@@ -2684,7 +2516,7 @@ bool MainWindow::event(QEvent *event)
         break;
     }
     case QEvent::StyleChange:
-        if (mTheme != nullptr && mTheme->IsApplyingTheme())
+        if (mServices.theme != nullptr && mServices.theme->IsApplyingTheme())
         {
             break;
         }
@@ -2748,15 +2580,14 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 
 void MainWindow::NewWindow()
 {
-    if (mHistoryManager == nullptr)
+    if (mServices.history == nullptr)
     {
         // No-history mode (test fixture / ad-hoc instance).
         return;
     }
 
     // Top-level peer with `WA_DeleteOnClose` so Qt owns lifetime.
-    auto *child =
-        new MainWindow(mTheme, mHistoryManager, mRegexTemplateRegistry, nullptr, ChromeRestore::FromSettings, mLoggers);
+    auto *child = new MainWindow(mServices);
     child->setAttribute(Qt::WA_DeleteOnClose);
     emit windowOpened(child);
     child->show();
@@ -2773,14 +2604,14 @@ void MainWindow::RebuildRecentSessionsMenu()
 
     ui->menuRecentSessions->clear();
 
-    if (mHistoryManager == nullptr)
+    if (mServices.history == nullptr)
     {
         QAction *placeholder = ui->menuRecentSessions->addAction(QStringLiteral("(history unavailable)"));
         placeholder->setEnabled(false);
         return;
     }
 
-    const QList<RecentSessionEntry> entries = mHistoryManager->List();
+    const QList<RecentSessionEntry> entries = mServices.history->List();
     if (entries.isEmpty())
     {
         QAction *placeholder = ui->menuRecentSessions->addAction(QStringLiteral("(no recent sessions)"));
@@ -2828,9 +2659,9 @@ void MainWindow::RebuildRecentSessionsMenu()
     // deletes these QActions and severs the connections; no manual
     // cleanup needed.
     connect(clearAction, &QAction::triggered, this, [this]() {
-        if (mHistoryManager != nullptr)
+        if (mServices.history != nullptr)
         {
-            mHistoryManager->Clear();
+            mServices.history->Clear();
             // "Clear history" wipes the store, not live sessions;
             // sibling windows will re-populate on their next save.
             mSession->DetachAutoSaveUuid();
@@ -2887,19 +2718,19 @@ void MainWindow::RestoreLastSessionFromPath(const QString &jsonPath)
     // Only a file of the history has an id. Any other file is opened like a session that the user saved.
     const QFileInfo info(jsonPath);
     const QString stem = info.completeBaseName();
-    const bool isFromHistory = mHistoryManager != nullptr && !QUuid::fromString(stem).isNull() &&
-                               info.absoluteDir() == QDir(mHistoryManager->SessionsDir());
+    const bool isFromHistory = mServices.history != nullptr && !QUuid::fromString(stem).isNull() &&
+                               info.absoluteDir() == QDir(mServices.history->SessionsDir());
     mSession->Loader()->OpenSession(std::move(*session), jsonPath, isFromHistory ? stem : QString{});
 }
 
 void MainWindow::OpenRecentSession(const QString &uuid)
 {
-    if (mHistoryManager == nullptr || uuid.isEmpty())
+    if (mServices.history == nullptr || uuid.isEmpty())
     {
         return;
     }
 
-    const QString jsonPath = mHistoryManager->PathForUuid(uuid);
+    const QString jsonPath = mServices.history->PathForUuid(uuid);
     if (!QFileInfo::exists(jsonPath))
     {
         // Entry evicted (or backing JSON unlinked by a sibling)
@@ -2914,7 +2745,7 @@ void MainWindow::OpenRecentSession(const QString &uuid)
                 QStringLiteral("The JSON for this recent session has been removed. Dropping it from the list.")
             );
         }
-        mHistoryManager->Remove(uuid);
+        mServices.history->Remove(uuid);
         return;
     }
 
@@ -2938,7 +2769,7 @@ void MainWindow::OpenRecentSession(const QString &uuid)
         }
         if (logapp::LooksLikeUuid(uuid))
         {
-            mHistoryManager->Remove(uuid);
+            mServices.history->Remove(uuid);
         }
         return;
     }
@@ -3028,12 +2859,12 @@ void MainWindow::OpenFiles()
     const bool forceReplace = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
 
     const QStringList files =
-        QFileDialog::getOpenFileNames(this, tr("Select Log Files"), DefaultOpenDir(), OpenLogsFilter());
+        QFileDialog::getOpenFileNames(this, tr("Select Log Files"), remembered::OpenFolder(), OpenLogsFilter());
     if (files.isEmpty())
     {
         return;
     }
-    RememberLastOpenDir(files.first());
+    remembered::RememberOpenFolderOf(files.first());
 
     DispatchMixedOpenInput(files, forceReplace ? OpenMode::Replace : OpenMode::Append);
 }
@@ -3069,20 +2900,13 @@ void MainWindow::SetRotationHistoryLaunchOverride(bool disable)
 
 void MainWindow::OnRotationHistoryPrefToggled(bool enabled)
 {
-    QSettings settings;
-    // Avoid redundant backend writes and resulting change notifications.
-    const bool previousStored = settings.value(QStringLiteral("ui/autoDetectRotatedHistory"), true).toBool();
-    if (previousStored != enabled)
+    mServices.settings.SetAutoDetectRotatedHistory(enabled);
+    // A tab can differ from the preference, because of the command line or because it was restored without its rotated
+    // files. Then the preference may not change at all, but the user still wants the tabs to follow the new choice.
+    for (LogSession *session : hostedSessions())
     {
-        settings.setValue(QStringLiteral("ui/autoDetectRotatedHistory"), enabled);
+        session->ApplyRotationHistoryPreference(enabled);
     }
-
-    // Fan the preference change to every hosted session. Each session drops its CLI
-    // opt-out latch and mirrors the value into its source
-    // descriptor. Previously this only touched `mSession`, which
-    // meant a background tab kept its stale preference on multi-tab
-    // windows.
-    BroadcastRotationHistoryPreference(enabled);
     SyncRotationHistoryActions();
 }
 
@@ -3420,7 +3244,7 @@ void MainWindow::ExportFilteredRows()
         static_cast<std::size_t>(filteredCount),
         selectionCount,
         defaultStem,
-        DefaultExportDir(),
+        remembered::ExportFolder(),
         mSession->IsLiveTailSession(),
         this
     );
@@ -3552,7 +3376,7 @@ void MainWindow::ExportSessionBundle()
             QStringLiteral("session-%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-hhmmss")));
     }
 
-    SessionBundleDialog dialog(rowCount, defaultStem, DefaultExportDir(), mSession->IsLiveTailSession(), this);
+    SessionBundleDialog dialog(rowCount, defaultStem, remembered::ExportFolder(), mSession->IsLiveTailSession(), this);
     if (dialog.exec() != QDialog::Accepted)
     {
         return;
@@ -3626,7 +3450,7 @@ void MainWindow::ShowExportResult(LogSession *session, const ExportResult &resul
         STATUS_BAR_MESSAGE_TIMEOUT_MS
     );
     // Only a folder that could be written to is worth offering again.
-    RememberLastExportDir(result.destination);
+    remembered::RememberExportFolderOf(result.destination);
 }
 
 void MainWindow::ShowFailure(LogSession *session, const QString &title, const QString &message)
@@ -3647,14 +3471,14 @@ void MainWindow::OpenLogStream()
     const QString file = QFileDialog::getOpenFileName(
         this,
         tr("Open Log Stream..."),
-        DefaultOpenDir(),
+        remembered::OpenFolder(),
         tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)")
     );
     if (file.isEmpty())
     {
         return;
     }
-    RememberLastOpenDir(file);
+    remembered::RememberOpenFolderOf(file);
     // A stream that replaced the open log without asking would be a nasty surprise.
     EnsureFreshActiveTab();
     mSession->Loader()->OpenLiveTail(file);
@@ -3702,7 +3526,7 @@ void MainWindow::OpenStdinStream()
 
 void MainWindow::OpenNetworkStream()
 {
-    NetworkStreamDialog dialog(mRegexTemplateRegistry, this);
+    NetworkStreamDialog dialog(mServices.templates, this);
     if (dialog.exec() != QDialog::Accepted)
     {
         return;
@@ -3733,12 +3557,12 @@ bool MainWindow::OpenLiveStream(
     LiveStream stream;
     try
     {
-        stream = open(mLoggers.loglib.with({loglib::field::SESSION, id.value()}));
+        stream = open(mServices.loggers.loglib.with({loglib::field::SESSION, id.value()}));
     }
     catch (const std::exception &e)
     {
         const QString message = errorText + QStringLiteral(": ") + QString::fromUtf8(e.what());
-        mLoggers.app.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
+        mServices.loggers.app.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
         mSession->ReportErrors(errorTitle, MessagesAsParseErrors({message.toStdString()}));
         return false;
     }
@@ -3802,8 +3626,6 @@ void MainWindow::ShowShortcutsDialog()
 
 namespace
 {
-constexpr auto SETTINGS_GEOMETRY_KEY = "ui/mainWindow/geometry";
-constexpr auto SETTINGS_STATE_KEY = "ui/mainWindow/state";
 
 // Keep file source names compact while preserving stream labels.
 QString CurrentSourceLabel(const std::optional<loglib::SourceDescriptor> &source, const QString &streamingName)
@@ -3831,18 +3653,13 @@ QString CurrentSourceLabel(const std::optional<loglib::SourceDescriptor> &source
 
 void MainWindow::SaveWindowChrome() const
 {
-    QSettings settings;
-    settings.setValue(QString::fromLatin1(SETTINGS_GEOMETRY_KEY), saveGeometry());
-    settings.setValue(QString::fromLatin1(SETTINGS_STATE_KEY), saveState());
+    remembered::SaveWindowChrome({.geometry = saveGeometry(), .dockState = saveState()});
 }
 
 void MainWindow::RestoreWindowChrome()
 {
-    const QSettings settings;
-    ApplyWindowChrome(
-        settings.value(QString::fromLatin1(SETTINGS_GEOMETRY_KEY)).toByteArray(),
-        settings.value(QString::fromLatin1(SETTINGS_STATE_KEY)).toByteArray()
-    );
+    const auto [geometry, dockState] = remembered::LoadWindowChrome();
+    ApplyWindowChrome(geometry, dockState);
 }
 
 void MainWindow::ApplyDefaultDockArrangement()
@@ -3964,64 +3781,6 @@ void MainWindow::UpdateWindowTitle()
     {
         setWindowFilePath(QString());
     }
-}
-
-QString MainWindow::DefaultOpenDir() const
-{
-    const QSettings settings;
-    // Non-const so the early return can move; see clang-tidy
-    // `performance-no-automatic-move`.
-    QString remembered = settings.value(QStringLiteral("ui/lastOpenDir")).toString();
-    if (!remembered.isEmpty() && QFileInfo(remembered).isDir())
-    {
-        return remembered;
-    }
-    // Documents is the platform's idiomatic landing zone for ad-hoc opens,
-    // matching Notepad / Console.app / VS Code defaults.
-    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-}
-
-void MainWindow::RememberLastOpenDir(const QString &path)
-{
-    if (path.isEmpty())
-    {
-        return;
-    }
-    const QString dir = QFileInfo(path).absolutePath();
-    if (dir.isEmpty())
-    {
-        return;
-    }
-    QSettings settings;
-    settings.setValue(QStringLiteral("ui/lastOpenDir"), dir);
-}
-
-QString MainWindow::DefaultExportDir() const
-{
-    const QSettings settings;
-    QString remembered = settings.value(QStringLiteral("ui/lastExportDir")).toString();
-    if (!remembered.isEmpty() && QFileInfo(remembered).isDir())
-    {
-        return remembered;
-    }
-    // First-run fallback: seed from the shared "last dialog dir"
-    // (one-way -- only exports update `ui/lastExportDir`).
-    return DefaultOpenDir();
-}
-
-void MainWindow::RememberLastExportDir(const QString &path)
-{
-    if (path.isEmpty())
-    {
-        return;
-    }
-    const QString dir = QFileInfo(path).absolutePath();
-    if (dir.isEmpty())
-    {
-        return;
-    }
-    QSettings settings;
-    settings.setValue(QStringLiteral("ui/lastExportDir"), dir);
 }
 
 void MainWindow::FinaliseActionMetadata()
@@ -5151,14 +4910,6 @@ void MainWindow::ScrollToNewestRowIfFollowing()
     }
 }
 
-void MainWindow::ApplyStreamingRetention()
-{
-    for (const LogSession *session : hostedSessions())
-    {
-        session->Loader()->SetRetention(StreamingControl::RetentionLines());
-    }
-}
-
 #ifdef LOGAPP_BUILD_TESTING
 void MainWindow::SetSessionModeForTest(TestSessionMode mode)
 {
@@ -5241,50 +4992,6 @@ MainWindow::MixedInputDispatch MainWindow::OpenMixedFilesForTest(const QStringLi
     return DispatchMixedOpenInput(files, logMode).outcome;
 }
 #endif
-
-void MainWindow::ApplyDisplayOrderToAllTabs()
-{
-    for (const auto &tab : mTabs)
-    {
-        if (tab != nullptr)
-        {
-            ApplyDisplayOrder(tab->session.data());
-        }
-    }
-}
-
-void MainWindow::ApplyDisplayOrder(LogSession *session)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    const LogSessionView *const view = LogSessionViewForSession(session);
-    RowOrderProxyModel *rowOrder = session->RowOrderProxy();
-    const LogModel *model = session->Model();
-    LogTableView *table = view != nullptr ? view->TableView() : nullptr;
-    if (rowOrder == nullptr || table == nullptr || model == nullptr)
-    {
-        return;
-    }
-
-    // Static -> static-mode preference; everything else -> stream-mode.
-    const bool newestFirst = (session->SessionMode() == SessionMode::Static) ? StreamingControl::IsStaticNewestFirst()
-                                                                             : StreamingControl::IsNewestFirst();
-
-    rowOrder->SetReversed(newestFirst);
-
-    table->SetTailEdge(newestFirst ? LogTableView::TailEdge::Top : LogTableView::TailEdge::Bottom);
-
-    // Alternation is permanently off here -- per-level theme
-    // colours already partition rows, and toggling it per
-    // direction used to flicker on newest-first batches.
-
-    if (model->IsStreamingActive() && session == mSession)
-    {
-        ScrollToNewestRowIfFollowing();
-    }
-}
 
 void MainWindow::ShowParseErrors(
     LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
@@ -5457,7 +5164,7 @@ void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow
         QString jsonPath = logapp::persistence::WorkspacePersistence::SessionSnapshotPath(generation, tab.sessionUuid);
         if (jsonPath.isEmpty() || !QFileInfo::exists(jsonPath))
         {
-            jsonPath = (mHistoryManager != nullptr) ? mHistoryManager->PathForUuid(tab.sessionUuid) : QString{};
+            jsonPath = (mServices.history != nullptr) ? mServices.history->PathForUuid(tab.sessionUuid) : QString{};
         }
         if (jsonPath.isEmpty() || !QFileInfo::exists(jsonPath))
         {
@@ -5774,13 +5481,13 @@ void MainWindow::closeEvent(QCloseEvent *event)
 void MainWindow::SaveConfiguration()
 {
     const QString file = QFileDialog::getSaveFileName(
-        this, tr("Save Configuration"), DefaultOpenDir(), tr("JSON (*.json);;All Files (*)")
+        this, tr("Save Configuration"), remembered::OpenFolder(), tr("JSON (*.json);;All Files (*)")
     );
     if (file.isEmpty())
     {
         return;
     }
-    RememberLastOpenDir(file);
+    remembered::RememberOpenFolderOf(file);
     try
     {
         DoSaveConfiguration(file, loglib::SaveScope::Columns);
@@ -5829,13 +5536,14 @@ bool MainWindow::SaveSession()
         }
     }
 
-    const QString file =
-        QFileDialog::getSaveFileName(this, tr("Save Session"), DefaultOpenDir(), tr("JSON (*.json);;All Files (*)"));
+    const QString file = QFileDialog::getSaveFileName(
+        this, tr("Save Session"), remembered::OpenFolder(), tr("JSON (*.json);;All Files (*)")
+    );
     if (file.isEmpty())
     {
         return false;
     }
-    RememberLastOpenDir(file);
+    remembered::RememberOpenFolderOf(file);
     try
     {
         DoSaveConfiguration(file, effectiveScope);
@@ -5876,13 +5584,13 @@ void MainWindow::DoSaveConfiguration(const QString &path, loglib::SaveScope scop
 void MainWindow::LoadConfiguration()
 {
     const QString file = QFileDialog::getOpenFileName(
-        this, tr("Load Configuration"), DefaultOpenDir(), tr("JSON (*.json);;All Files (*)")
+        this, tr("Load Configuration"), remembered::OpenFolder(), tr("JSON (*.json);;All Files (*)")
     );
     if (file.isEmpty())
     {
         return;
     }
-    RememberLastOpenDir(file);
+    remembered::RememberOpenFolderOf(file);
     LoadConfigurationOrSession(file);
 }
 
@@ -6555,45 +6263,6 @@ void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
     mSessionView->SelectSourceRow(sourceRow);
 }
 
-void MainWindow::SetOverviewRailVisible(bool visible)
-{
-    // Persist immediately so the next launch honours the current
-    // preference. Guarded to skip the redundant write on the
-    // load-time seed (replaying the persisted value verbatim) —
-    // avoids a Windows registry write on every window construction.
-    QSettings settings;
-    if (settings.value(QStringLiteral("ui/showOverviewRail"), true).toBool() != visible)
-    {
-        settings.setValue(QStringLiteral("ui/showOverviewRail"), visible);
-    }
-
-    // Mirror the QAction check state for programmatic callers;
-    // block the signal so this doesn't re-enter us.
-    if (mActionToggleOverviewRail != nullptr && mActionToggleOverviewRail->isChecked() != visible)
-    {
-        const QSignalBlocker blocker(mActionToggleOverviewRail);
-        mActionToggleOverviewRail->setChecked(visible);
-    }
-
-    for (const auto &tab : mTabs)
-    {
-        if (tab != nullptr)
-        {
-            ApplyOverviewRailToView(tab->view.data(), visible);
-        }
-    }
-
-    if (visible && IsFindBarVisible())
-    {
-        // Re-push match ticks only while find is visible — same
-        // contract as the find-dock hide handlers. Same-H hide→show
-        // restores via durable model state; a height change (or a
-        // scan that ran while the rail was hidden) needs the
-        // re-bucket / rescan path in `PushFindMatchesToOverviewRail`.
-        PushFindMatchesToOverviewRail();
-    }
-}
-
 void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 toEpochMicros)
 {
     if (mHistogramDock == nullptr || mModel == nullptr)
@@ -6756,7 +6425,7 @@ void MainWindow::AddFilter(
         return;
     }
 
-    auto *filterEditor = new FilterEditor(*mModel, filterId, mTheme, this);
+    auto *filterEditor = new FilterEditor(*mModel, filterId, mServices.theme, this);
     // Without explicit cleanup, every Add / Edit click leaks a
     // `FilterEditor` (parented to `this`) until window teardown.
     // `WA_DeleteOnClose` handles the X-button; `accept()` /
@@ -7295,12 +6964,6 @@ void MainWindow::OnThemeChanged()
     // toggle that pins the same OS scheme). Also drops the model's
     // cached funnel pixmap so the header decoration re-renders.
     RefreshThemedIcons();
-
-    // A theme switch can flip icon mode on/off; reapply so the
-    // delegate is attached/detached on the right column. Explicit
-    // detach in text mode avoids routing every paint through the
-    // delegate's self-gate.
-    ApplyLevelCellDelegate();
 }
 
 void MainWindow::ApplyThemedWindowIcon()
@@ -7308,7 +6971,8 @@ void MainWindow::ApplyThemedWindowIcon()
     // Drive the icon off `ThemeKind` (not the OS palette) so the
     // icon matches the theme even in Force mode. No-theme test
     // path defaults to the light-OS icon.
-    const loglib::ThemeKind kind = (mTheme != nullptr) ? mTheme->Active().kind : loglib::ThemeKind::Light;
+    const loglib::ThemeKind kind =
+        (mServices.theme != nullptr) ? mServices.theme->Active().kind : loglib::ThemeKind::Light;
     const QString iconPath =
         (kind == loglib::ThemeKind::Light) ? QStringLiteral(":/icon-black.png") : QStringLiteral(":/icon-white.png");
     // Set for the application, because a dialog that is already open does not follow the icon of its parent.
@@ -7325,8 +6989,9 @@ void MainWindow::ApplyTableStyleSheet()
     // the family used by the raw-JSON pane. Skipped when the theme pins
     // `app.fontFamily` so the user's choice wins end-to-end.
     QString bodyRule;
-    const bool themeOverridesFont =
-        mTheme != nullptr && mTheme->Active().app.fontFamily.has_value() && !mTheme->Active().app.fontFamily->empty();
+    const bool themeOverridesFont = mServices.theme != nullptr &&
+                                    mServices.theme->Active().app.fontFamily.has_value() &&
+                                    !mServices.theme->Active().app.fontFamily->empty();
     if (!themeOverridesFont)
     {
         const QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -7346,9 +7011,9 @@ void MainWindow::ApplyTableStyleSheet()
     }
 
     QString headerRule = QStringLiteral("QHeaderView::section { padding: 8px; font-weight: bold;");
-    if (mTheme != nullptr)
+    if (mServices.theme != nullptr)
     {
-        const loglib::Theme &theme = mTheme->Active();
+        const loglib::Theme &theme = mServices.theme->Active();
         if (theme.table.headerBackground.has_value() && !theme.table.headerBackground->empty())
         {
             headerRule +=
@@ -7523,10 +7188,6 @@ void MainWindow::OnSourceColumnsMoved(
     // Syncing earlier could flash the funnel on the wrong column
     // while hidden flags are still mid-flight.
     ApplyColumnVisibility();
-
-    // Cheap when nothing changed -- early-out on
-    // `mInstalledLevelDelegateColumn == newColumn`.
-    ApplyLevelCellDelegate();
 }
 
 void MainWindow::ResetHeaderToIdentity()
@@ -7922,7 +7583,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
 
 void MainWindow::AppendAnchorActionsToRowMenu(QMenu *menu, int sourceRow)
 {
-    if (menu == nullptr || mAnchors == nullptr || mTheme == nullptr || mModel == nullptr)
+    if (menu == nullptr || mAnchors == nullptr || mServices.theme == nullptr || mModel == nullptr)
     {
         return;
     }
@@ -7948,8 +7609,8 @@ void MainWindow::AppendAnchorActionsToRowMenu(QMenu *menu, int sourceRow)
     constexpr qreal SWATCH_PAINT_INSET = 0.5;
     constexpr qreal SWATCH_CORNER_RADIUS = 3.0;
     auto makeSwatchIcon = [this, swatchPx](int colorIndex) -> QIcon {
-        const QBrush bg = mTheme->AnchorBrushFor(static_cast<std::uint8_t>(colorIndex), Qt::BackgroundRole);
-        const QBrush fg = mTheme->AnchorBrushFor(static_cast<std::uint8_t>(colorIndex), Qt::ForegroundRole);
+        const QBrush bg = mServices.theme->AnchorBrushFor(static_cast<std::uint8_t>(colorIndex), Qt::BackgroundRole);
+        const QBrush fg = mServices.theme->AnchorBrushFor(static_cast<std::uint8_t>(colorIndex), Qt::ForegroundRole);
         QPixmap pix(swatchPx, swatchPx);
         pix.fill(Qt::transparent);
         QPainter painter(&pix);
@@ -8215,21 +7876,6 @@ void MainWindow::ApplyColumnVisibility()
     // See `SetColumnVisible`: usually a no-op, kept for symmetry
     // across column-shape signal points.
     SyncColumnFilterIndicators();
-}
-
-void MainWindow::ApplyLevelCellDelegate()
-{
-    // Delegate level-cell presentation to `LogSessionView`.
-    // The shell keeps ownership of `mLevelCellDelegate` (per-window
-    // resource, tied to the theme) and passes it into the view so
-    // the view can install/detach it against its table without
-    // reaching back into the shell. `mInstalledLevelDelegateColumn`
-    // migrated to the view alongside.
-    if (mSessionView == nullptr)
-    {
-        return;
-    }
-    mSessionView->ApplyLevelCellDelegate(mLevelCellDelegate);
 }
 
 void MainWindow::RebuildViewMenu()

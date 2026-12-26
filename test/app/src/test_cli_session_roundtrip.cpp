@@ -2,6 +2,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
 #include "support/uuid_utils.hpp"
+#include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
 #include "window/main_window.hpp"
@@ -32,6 +33,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+using namespace apptest_support;
 
 #ifndef SLP_EXECUTABLE
 #error "SLP_EXECUTABLE must be defined to the built slp binary"
@@ -162,8 +165,8 @@ private slots:
     void init()
     {
         QSettings().clear();
-        mTheme.reset(new ThemeControl());
-        mWindow = new MainWindow(mTheme.data());
+        mTheme.reset(new ThemeControl(TestSettings()));
+        mWindow = new TestWindow(mTheme.data());
         mWindow->SetSuppressDialogsForTest(true);
     }
 

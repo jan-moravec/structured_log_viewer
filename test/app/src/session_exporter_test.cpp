@@ -4,6 +4,7 @@
 #include "session/log_session.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
+#include "test_window.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
@@ -17,6 +18,8 @@
 #include <memory>
 #include <optional>
 #include <utility>
+
+using namespace apptest_support;
 
 namespace
 {
@@ -55,6 +58,11 @@ private:
     }
 
 private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
     void init()
     {
         mDir.emplace();
@@ -66,7 +74,7 @@ private slots:
             file.write("{\"n\":" + QByteArray::number(i) + "}\n");
         }
         file.close();
-        mSession = std::make_unique<LogSession>();
+        mSession = std::make_unique<LogSession>(TestSettings());
         const QSignalSpy finished(mSession->Loader(), &SessionLoader::loadingFinished);
         mSession->Loader()->OpenFiles({file.fileName()});
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, TIMEOUT_MS);

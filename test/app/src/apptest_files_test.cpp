@@ -22,7 +22,6 @@
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
-#include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -2781,8 +2780,10 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
 
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
+        SessionHistoryManager manager(
+            TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
 
         // Stage 1: open a static session and let it auto-save.
         // Drain `changed` before the assertion window.

@@ -50,6 +50,21 @@ void UseTestProfile()
     QSettings().clear();
 }
 
+AppSettings &TestSettings()
+{
+    static AppSettings settings;
+    return settings;
+}
+
+TestWindow::TestWindow(
+    ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
+)
+    : MainWindow(
+          {.settings = TestSettings(), .theme = theme, .history = history, .templates = templates}, chromeRestore
+      )
+{
+}
+
 void AppTestBase::initTestCase()
 {
     UseTestProfile();
@@ -75,8 +90,8 @@ void AppTestBase::init()
     // A fresh `ThemeControl` per test mirrors the production `main()` flow: the dependency is constructed after
     // `QApplication` and outlives the window. The themed `MainWindow` overload threads the pointer down into
     // `LogModel`, so theme-aware assertions see real brushes.
-    mTheme.reset(new ThemeControl());
-    mWindow = new MainWindow(mTheme.data());
+    mTheme.reset(new ThemeControl(TestSettings()));
+    mWindow = new TestWindow(mTheme.data());
 }
 
 int AppTestBase::StreamFixtureForColumnTests()

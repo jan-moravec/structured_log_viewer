@@ -16,6 +16,7 @@
 #include "models/log_model.hpp"
 #include "session/session_history_manager.hpp"
 #include "support/qstring_path.hpp"
+#include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "window/main_window.hpp"
 
@@ -63,13 +64,6 @@ namespace apptest_support
 
 /** @brief Binds a dock to a model that belongs to no session. */
 [[nodiscard]] SessionBindContext BindContextForModel(LogModel *model);
-
-/**
- * @brief Keeps the settings and files of this executable apart from those of the user and of other test executables.
- *
- * Also clears what an earlier run saved. Call it before the first window or theme is created.
- */
-void UseTestProfile();
 
 /// Saves the columns of @p model as a configuration file.
 void SaveLayoutForTest(const LogModel &model, const std::string &path);
@@ -525,7 +519,7 @@ protected:
     // so moc doesn't expose it as a test method.
     static void AssertTimestampFixture(StreamingRun &run, qint64 expectedFirstUtcUs, int rowCount);
 
-    MainWindow *mWindow{};
+    TestWindow *mWindow{};
     QScopedPointer<ThemeControl> mTheme;
 };
 

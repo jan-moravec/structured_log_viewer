@@ -1,0 +1,233 @@
+#include "settings/app_settings.hpp"
+
+#include <QSettings>
+#include <QVariant>
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace
+{
+constexpr char KEY_RETENTION_LINES[] = "streaming/retentionLines";
+constexpr char KEY_STREAM_NEWEST_FIRST[] = "streaming/newestFirst";
+constexpr char KEY_FILE_NEWEST_FIRST[] = "static/newestFirst";
+constexpr char KEY_THEME[] = "theme/active";
+constexpr char KEY_SHOW_LEVEL_ICONS[] = "ui/showLevelIcons";
+constexpr char KEY_HIGH_CONTRAST_LEVELS[] = "ui/highContrastLevels";
+constexpr char KEY_SHOW_OVERVIEW_RAIL[] = "ui/showOverviewRail";
+constexpr char KEY_OVERVIEW_RAIL_WIDTH[] = "ui/overviewRailWidth";
+constexpr char KEY_AUTO_DETECT_ROTATED_HISTORY[] = "ui/autoDetectRotatedHistory";
+constexpr char KEY_RESTORE_LAST_SESSION[] = "recentSessions/restoreLastSessionOnLaunch";
+constexpr char KEY_MAX_RECENT_SESSIONS[] = "recentSessions/maxEntries";
+
+/** The saved names of the widths. */
+constexpr std::array<std::pair<OverviewRailWidthMode, const char *>, 3> RAIL_WIDTH_NAMES{{
+    {OverviewRailWidthMode::Narrow, "narrow"},
+    {OverviewRailWidthMode::Medium, "medium"},
+    {OverviewRailWidthMode::Wide, "wide"},
+}};
+
+[[nodiscard]] bool ReadBool(const char *key, bool defaultValue)
+{
+    const QSettings settings;
+    return settings.value(QLatin1String(key), defaultValue).toBool();
+}
+
+void Write(const char *key, const QVariant &value)
+{
+    QSettings settings;
+    settings.setValue(QLatin1String(key), value);
+}
+} // namespace
+
+AppSettings::AppSettings(QObject *parent)
+    : QObject(parent)
+{
+    // Saved by an old version. Nothing reads them.
+    QSettings settings;
+    settings.remove(QStringLiteral("appearance"));
+}
+
+std::size_t AppSettings::RetentionLines() const
+{
+    const QSettings settings;
+    bool ok = false;
+    const qulonglong lines = settings.value(QLatin1String(KEY_RETENTION_LINES)).toULongLong(&ok);
+    if (!ok || lines < loglib::MIN_RETENTION_LINES || lines > loglib::MAX_RETENTION_LINES)
+    {
+        return loglib::DEFAULT_RETENTION_LINES;
+    }
+    return static_cast<std::size_t>(lines);
+}
+
+void AppSettings::SetRetentionLines(std::size_t lines)
+{
+    const std::size_t allowed = std::clamp(lines, loglib::MIN_RETENTION_LINES, loglib::MAX_RETENTION_LINES);
+    if (allowed == RetentionLines())
+    {
+        return;
+    }
+    Write(KEY_RETENTION_LINES, static_cast<qulonglong>(allowed));
+    emit retentionLinesChanged(allowed);
+}
+
+bool AppSettings::StreamNewestFirst() const
+{
+    return ReadBool(KEY_STREAM_NEWEST_FIRST, false);
+}
+
+void AppSettings::SetStreamNewestFirst(bool newestFirst)
+{
+    if (newestFirst == StreamNewestFirst())
+    {
+        return;
+    }
+    Write(KEY_STREAM_NEWEST_FIRST, newestFirst);
+    emit streamNewestFirstChanged(newestFirst);
+}
+
+bool AppSettings::FileNewestFirst() const
+{
+    return ReadBool(KEY_FILE_NEWEST_FIRST, false);
+}
+
+void AppSettings::SetFileNewestFirst(bool newestFirst)
+{
+    if (newestFirst == FileNewestFirst())
+    {
+        return;
+    }
+    Write(KEY_FILE_NEWEST_FIRST, newestFirst);
+    emit fileNewestFirstChanged(newestFirst);
+}
+
+QString AppSettings::Theme() const
+{
+    const QSettings settings;
+    return settings.value(QLatin1String(KEY_THEME)).toString();
+}
+
+void AppSettings::SetTheme(const QString &name)
+{
+    if (name == Theme())
+    {
+        return;
+    }
+    Write(KEY_THEME, name);
+    emit themeChanged(name);
+}
+
+bool AppSettings::ShowLevelIcons() const
+{
+    return ReadBool(KEY_SHOW_LEVEL_ICONS, true);
+}
+
+void AppSettings::SetShowLevelIcons(bool show)
+{
+    if (show == ShowLevelIcons())
+    {
+        return;
+    }
+    Write(KEY_SHOW_LEVEL_ICONS, show);
+    emit showLevelIconsChanged(show);
+}
+
+bool AppSettings::HighContrastLevels() const
+{
+    return ReadBool(KEY_HIGH_CONTRAST_LEVELS, false);
+}
+
+void AppSettings::SetHighContrastLevels(bool highContrast)
+{
+    if (highContrast == HighContrastLevels())
+    {
+        return;
+    }
+    Write(KEY_HIGH_CONTRAST_LEVELS, highContrast);
+    emit highContrastLevelsChanged(highContrast);
+}
+
+bool AppSettings::ShowOverviewRail() const
+{
+    return ReadBool(KEY_SHOW_OVERVIEW_RAIL, true);
+}
+
+void AppSettings::SetShowOverviewRail(bool show)
+{
+    if (show == ShowOverviewRail())
+    {
+        return;
+    }
+    Write(KEY_SHOW_OVERVIEW_RAIL, show);
+    emit showOverviewRailChanged(show);
+}
+
+OverviewRailWidthMode AppSettings::OverviewRailWidth() const
+{
+    const QSettings settings;
+    const QString saved = settings.value(QLatin1String(KEY_OVERVIEW_RAIL_WIDTH)).toString();
+    const auto *const it = std::ranges::find_if(RAIL_WIDTH_NAMES, [&saved](const auto &entry) {
+        return saved.compare(QLatin1String(entry.second), Qt::CaseInsensitive) == 0;
+    });
+    return it != RAIL_WIDTH_NAMES.end() ? it->first : OverviewRailWidthMode::Medium;
+}
+
+void AppSettings::SetOverviewRailWidth(OverviewRailWidthMode width)
+{
+    if (width == OverviewRailWidth())
+    {
+        return;
+    }
+    const auto *const it = std::ranges::find(RAIL_WIDTH_NAMES, width, [](const auto &entry) { return entry.first; });
+    Q_ASSERT(it != RAIL_WIDTH_NAMES.end());
+    Write(KEY_OVERVIEW_RAIL_WIDTH, QLatin1String(it->second));
+    emit overviewRailWidthChanged(width);
+}
+
+bool AppSettings::AutoDetectRotatedHistory() const
+{
+    return ReadBool(KEY_AUTO_DETECT_ROTATED_HISTORY, true);
+}
+
+void AppSettings::SetAutoDetectRotatedHistory(bool detect)
+{
+    if (detect == AutoDetectRotatedHistory())
+    {
+        return;
+    }
+    Write(KEY_AUTO_DETECT_ROTATED_HISTORY, detect);
+    emit autoDetectRotatedHistoryChanged(detect);
+}
+
+bool AppSettings::RestoreLastSession() const
+{
+    return ReadBool(KEY_RESTORE_LAST_SESSION, true);
+}
+
+void AppSettings::SetRestoreLastSession(bool restore)
+{
+    if (restore != RestoreLastSession())
+    {
+        Write(KEY_RESTORE_LAST_SESSION, restore);
+    }
+}
+
+int AppSettings::MaxRecentSessions() const
+{
+    const QSettings settings;
+    bool ok = false;
+    const int count = settings.value(QLatin1String(KEY_MAX_RECENT_SESSIONS)).toInt(&ok);
+    return ok ? std::clamp(count, LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS)
+              : DEFAULT_MAX_RECENT_SESSIONS;
+}
+
+void AppSettings::SetMaxRecentSessions(int count)
+{
+    const int allowed = std::clamp(count, LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS);
+    if (allowed == MaxRecentSessions())
+    {
+        return;
+    }
+    Write(KEY_MAX_RECENT_SESSIONS, allowed);
+}

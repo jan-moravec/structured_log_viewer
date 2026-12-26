@@ -10,6 +10,7 @@
 #include "models/histogram_model.hpp"
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "test_window.hpp"
 #include "views/histogram_widget.hpp"
 #include "window/main_window.hpp"
 
@@ -46,6 +47,8 @@
 #include <span>
 #include <string>
 #include <utility>
+
+using namespace apptest_support;
 
 namespace
 {
@@ -724,7 +727,7 @@ private slots:
     static void TestMainWindowInstallsHistogramTimeRangeFilter()
     {
         QSettings().clear();
-        MainWindow window;
+        TestWindow window;
         const HistogramFixture fixture(30, /*stepSeconds=*/1);
         OpenFixtureInMainWindow(window, fixture);
 
@@ -767,7 +770,7 @@ private slots:
     static void TestMainWindowJumpToFirstRowInBucket()
     {
         QSettings().clear();
-        MainWindow window;
+        TestWindow window;
         const HistogramFixture fixture(10, /*stepSeconds=*/1);
         OpenFixtureInMainWindow(window, fixture);
 
