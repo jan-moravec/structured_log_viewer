@@ -223,6 +223,16 @@ TEST_CASE("A file smaller than a batch is parsed without passing its end", "[par
     REQUIRE(sink.batches.front().lines.size() == 1);
 }
 
+TEST_CASE("A thread count above the limit counts as the limit", "[parser_pipeline]")
+{
+    ParserOptions options;
+    options.threads = MAX_PARSE_THREADS;
+    CHECK(loglib::internal::ResolvePipelineSettings(options, 0).effectiveThreads == MAX_PARSE_THREADS);
+    // The thread pool aborts the process at counts this high.
+    options.threads = 100000;
+    CHECK(loglib::internal::ResolvePipelineSettings(options, 0).effectiveThreads == MAX_PARSE_THREADS);
+}
+
 TEST_CASE("Only the parts of the default batches follow the file size", "[parser_pipeline]")
 {
     constexpr size_t KIB = 1024;

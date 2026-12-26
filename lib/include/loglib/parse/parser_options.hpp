@@ -26,6 +26,9 @@ namespace loglib
 /** @brief Thread cap used when ParserOptions::threads is 0, applied on top of the hardware concurrency. */
 inline constexpr unsigned int DEFAULT_MAX_PARSE_THREADS = 16;
 
+/** @brief The most threads a parse uses. A larger ParserOptions::threads counts as this value. */
+inline constexpr unsigned int MAX_PARSE_THREADS = 1024;
+
 /** @brief Batch size of the file pipeline used when ParserOptions::batchSizeBytes is 0. */
 inline constexpr std::size_t DEFAULT_PARSE_BATCH_BYTES = std::size_t{1024} * 1024;
 
@@ -64,7 +67,7 @@ struct ParserOptions
 
     /**
      * @brief The most worker threads the static-file pipeline uses. Zero means the smaller of the hardware thread
-     * count and DEFAULT_MAX_PARSE_THREADS.
+     * count and DEFAULT_MAX_PARSE_THREADS. A value above MAX_PARSE_THREADS counts as that.
      */
     unsigned int threads = 0;
 

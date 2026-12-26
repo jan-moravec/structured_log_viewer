@@ -7,6 +7,7 @@
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/core/version.hpp>
+#include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/support/user_paths.hpp>
 
@@ -304,7 +305,11 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
         "--threads",
         global.threads,
         std::format(
-            "Number of parser threads forwarded to the library. 0 selects the library default. The default is {}.",
+            "Number of parser threads forwarded to the library. 0 selects the library default. More than {} count as "
+            "{}. The "
+            "default is {}.",
+            loglib::MAX_PARSE_THREADS,
+            loglib::MAX_PARSE_THREADS,
             global.threads
         )
     );
