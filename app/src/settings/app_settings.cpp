@@ -169,10 +169,14 @@ OverviewRailWidthMode AppSettings::OverviewRailWidth() const
 {
     const QSettings settings;
     const QString saved = settings.value(QLatin1String(KEY_OVERVIEW_RAIL_WIDTH)).toString();
-    const auto *const it = std::ranges::find_if(RAIL_WIDTH_NAMES, [&saved](const auto &entry) {
-        return saved.compare(QLatin1String(entry.second), Qt::CaseInsensitive) == 0;
-    });
-    return it != RAIL_WIDTH_NAMES.end() ? it->first : OverviewRailWidthMode::Medium;
+    for (const auto &[width, name] : RAIL_WIDTH_NAMES)
+    {
+        if (saved.compare(QLatin1String(name), Qt::CaseInsensitive) == 0)
+        {
+            return width;
+        }
+    }
+    return OverviewRailWidthMode::Medium;
 }
 
 void AppSettings::SetOverviewRailWidth(OverviewRailWidthMode width)
@@ -181,9 +185,13 @@ void AppSettings::SetOverviewRailWidth(OverviewRailWidthMode width)
     {
         return;
     }
-    const auto *const it = std::ranges::find(RAIL_WIDTH_NAMES, width, [](const auto &entry) { return entry.first; });
-    Q_ASSERT(it != RAIL_WIDTH_NAMES.end());
-    Write(KEY_OVERVIEW_RAIL_WIDTH, QLatin1String(it->second));
+    for (const auto &[candidate, name] : RAIL_WIDTH_NAMES)
+    {
+        if (candidate == width)
+        {
+            Write(KEY_OVERVIEW_RAIL_WIDTH, QLatin1String(name));
+        }
+    }
     emit overviewRailWidthChanged(width);
 }
 

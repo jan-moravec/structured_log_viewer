@@ -17,6 +17,7 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -403,7 +404,9 @@ private slots:
         session.Loader()->OpenLiveTail(log);
         TestSettings().SetRetentionLines(LIMIT);
         QTRY_VERIFY_WITH_TIMEOUT(session.IsLiveTailSession(), TIMEOUT_MS);
-        QVERIFY(reports.HasStatus(QStringLiteral("exceeds the stream retention cap (1,000)")));
+        // The system locale decides how the number is written.
+        const QString limit = QLocale().toString(static_cast<qulonglong>(loglib::MIN_RETENTION_LINES));
+        QVERIFY(reports.HasStatus(QStringLiteral("exceeds the stream retention cap (%1)").arg(limit)));
         QTRY_COMPARE_WITH_TIMEOUT(Numbers(session).constLast(), LIMIT + 1, TIMEOUT_MS);
         QCOMPARE(session.Model()->rowCount(), LIMIT);
     }

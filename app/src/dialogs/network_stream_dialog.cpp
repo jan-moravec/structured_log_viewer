@@ -46,16 +46,26 @@ constexpr std::array<std::pair<NetworkStreamConfig::Format, const char *>, 5> FO
 /** An unknown name means that the format is detected. */
 [[nodiscard]] NetworkStreamConfig::Format FormatNamed(const QString &name)
 {
-    const auto *const it = std::ranges::find_if(FORMAT_NAMES, [&name](const auto &entry) {
-        return name.compare(QLatin1String(entry.second), Qt::CaseInsensitive) == 0;
-    });
-    return it == FORMAT_NAMES.end() ? NetworkStreamConfig::Format::AutoDetect : it->first;
+    for (const auto &[format, savedName] : FORMAT_NAMES)
+    {
+        if (name.compare(QLatin1String(savedName), Qt::CaseInsensitive) == 0)
+        {
+            return format;
+        }
+    }
+    return NetworkStreamConfig::Format::AutoDetect;
 }
 
 [[nodiscard]] QString NameOf(NetworkStreamConfig::Format format)
 {
-    const auto *const it = std::ranges::find(FORMAT_NAMES, format, [](const auto &entry) { return entry.first; });
-    return QString::fromLatin1(it == FORMAT_NAMES.end() ? "auto" : it->second);
+    for (const auto &[candidate, savedName] : FORMAT_NAMES)
+    {
+        if (candidate == format)
+        {
+            return QString::fromLatin1(savedName);
+        }
+    }
+    Q_UNREACHABLE_RETURN({});
 }
 
 /// Sentinel combobox userData that means "use the custom-pattern
