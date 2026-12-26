@@ -144,9 +144,10 @@ private:
  * @brief Reads text as a number for a range bound. Returns nullopt if it is not one, and the range parser then tries
  * an ISO timestamp.
  *
- * It uses strtod because some standard libraries do not implement from_chars for doubles. strtod accepts more than the
- * query grammar allows, so leading spaces and hexadecimal prefixes are rejected first. That keeps forms such as col >
- * 42, col = -1.5 and col IN [1e3..2e3] valid and nothing else.
+ * The decimal separator is a dot under every locale. It uses CLocaleStrtod because some standard libraries do not
+ * implement from_chars for doubles. CLocaleStrtod accepts more than the query grammar allows, so leading spaces and
+ * hexadecimal prefixes are rejected first. That keeps forms such as col > 42, col = -1.5 and col IN [1e3..2e3] valid
+ * and nothing else.
  */
 [[nodiscard]] std::optional<double> ParseDouble(std::string_view text);
 

@@ -1,5 +1,6 @@
 #include "loglib/query/internal/query_lexer.hpp"
 
+#include "loglib/core/internal/c_locale_strtod.hpp"
 #include "loglib/time/time_zone_context.hpp"
 
 #include <algorithm>
@@ -8,7 +9,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <expected>
 #include <optional>
 #include <string>
@@ -543,14 +543,16 @@ std::optional<double> ParseDouble(std::string_view text)
     {
         return std::nullopt;
     }
-    // strtod accepts leading whitespace, hexadecimal prefixes and the text before an embedded null. None of them is a
-    // number in the query grammar.
+    // CLocaleStrtod accepts leading whitespace, hexadecimal prefixes and the text before an embedded null. None of them
+    // is a number in the query grammar.
     const auto firstChar = static_cast<unsigned char>(text.front());
     if (std::isspace(firstChar) != 0)
     {
         return std::nullopt;
     }
-    if (text.size() >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
+    // The prefix may follow a sign, as in -0x10.
+    const std::string_view unsignedText = text.substr(text.front() == '+' || text.front() == '-' ? 1 : 0);
+    if (unsignedText.starts_with("0x") || unsignedText.starts_with("0X"))
     {
         return std::nullopt;
     }
@@ -558,11 +560,11 @@ std::optional<double> ParseDouble(std::string_view text)
     {
         return std::nullopt;
     }
-    // strtod needs a null-terminated buffer, so copy the text. Bounds are short.
+    // CLocaleStrtod needs a null-terminated buffer, so copy the text. Bounds are short.
     const std::string nulTerminated(text);
     const char *first = nulTerminated.c_str();
     char *end = nullptr;
-    const double value = std::strtod(first, &end);
+    const double value = CLocaleStrtod(first, &end);
     if (end == nullptr || end != first + nulTerminated.size())
     {
         return std::nullopt;

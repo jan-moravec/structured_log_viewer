@@ -29,6 +29,7 @@ set(LOGLIB_UNIT_CONFIG_TESTS
 )
 
 set(LOGLIB_UNIT_CORE_TESTS
+    "unit/core/test_c_locale_strtod.cpp"
     "unit/core/test_enum_dictionary.cpp"
     "unit/core/test_error.cpp"
     "unit/core/test_file_busy_retry.cpp"
