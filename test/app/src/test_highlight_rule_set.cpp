@@ -10,9 +10,9 @@
 // and empty-needle rejection. Also hosts a focused regression
 // test for the shared `CompileFilter` path (`filter_compile`).
 
-#include "highlight_rule_set.hpp"
-#include "log_model.hpp"
-#include "qt_streaming_log_sink.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
 #include <loglib/query/filter_compile.hpp>
 
 #include <loglib/config/filter_expression.hpp>

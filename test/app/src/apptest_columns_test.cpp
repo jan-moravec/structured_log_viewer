@@ -1,38 +1,38 @@
-#include "advanced_filter_editor.hpp"
-#include "anchor_manager.hpp"
-#include "anchors_dock.hpp"
+#include "application/cli_parser.hpp"
+#include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
-#include "cli_parser.hpp"
-#include "column_editor.hpp"
-#include "columns_manager_dialog.hpp"
-#include "configuration_diagnostics_dialog.hpp"
-#include "filter_editor.hpp"
-#include "find_dock.hpp"
-#include "find_record_widget.hpp"
-#include "highlight_rule_set.hpp"
-#include "histogram_model.hpp"
-#include "jump_to_tail_pill.hpp"
-#include "level_cell_delegate.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "overview_rail_model.hpp"
-#include "parse_errors_dock.hpp"
-#include "preferences_editor.hpp"
-#include "qstring_path.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "record_detail_dock.hpp"
-#include "record_detail_widget.hpp"
-#include "record_detail_window.hpp"
-#include "row_order_proxy_model.hpp"
-#include "session_bundle_dialog.hpp"
-#include "session_history_manager.hpp"
-#include "single_instance_guard.hpp"
-#include "streaming_control.hpp"
-#include "theme_control.hpp"
-#include "uuid_utils.hpp"
+#include "dialogs/advanced_filter_editor.hpp"
+#include "dialogs/column_editor.hpp"
+#include "dialogs/columns_manager_dialog.hpp"
+#include "dialogs/configuration_diagnostics_dialog.hpp"
+#include "dialogs/filter_editor.hpp"
+#include "dialogs/preferences_editor.hpp"
+#include "dialogs/record_detail_window.hpp"
+#include "dialogs/session_bundle_dialog.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/histogram_model.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/overview_rail_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
+#include "session/session_history_manager.hpp"
+#include "settings/streaming_control.hpp"
+#include "support/qstring_path.hpp"
+#include "support/uuid_utils.hpp"
+#include "theme/theme_control.hpp"
+#include "views/find_record_widget.hpp"
+#include "views/jump_to_tail_pill.hpp"
+#include "views/level_cell_delegate.hpp"
+#include "views/log_table_view.hpp"
+#include "views/record_detail_widget.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -442,18 +442,18 @@ private slots:
         // "%Y-%m-%d %H:%M:%S".
         const std::vector<std::string> columnFormats{"%Y/%m/%d %H:%M:%S"};
         const auto parsed =
-            MainWindow::ParseGotoTimestampInput(QStringLiteral("2024/04/28 12:34:56"), columnFormats, kNow);
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024/04/28 12:34:56"), columnFormats, kNow);
         QVERIFY(parsed.has_value());
         QVERIFY(parsed->micros > 0);
         QVERIFY2(parsed->isNaive, "column format has no %z, result must be flagged naive");
 
         // ISO fallback works even with no column formats.
-        const auto isoT = MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56"), {}, kNow);
+        const auto isoT = LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56"), {}, kNow);
         QVERIFY(isoT.has_value());
         QVERIFY(isoT->micros > 0);
         QVERIFY2(isoT->isNaive, "ISO fallback lacks %z, result must be flagged naive");
 
-        const auto isoSpace = MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28 12:34:56"), {}, kNow);
+        const auto isoSpace = LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28 12:34:56"), {}, kNow);
         QVERIFY(isoSpace.has_value());
         QCOMPARE(isoT->micros, isoSpace->micros);
 
@@ -461,7 +461,7 @@ private slots:
         // slot must not double-shift.
         const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
         const auto zoned =
-            MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56+02:00"), zonedFormats, kNow);
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:34:56+02:00"), zonedFormats, kNow);
         QVERIFY(zoned.has_value());
         QVERIFY2(!zoned->isNaive, "format contains %Ez, result must NOT be flagged naive");
     }
@@ -484,7 +484,7 @@ private slots:
         QVERIFY(!loglib::FirstTimeColumnIndex(model->Layout()).has_value());
 
         mWindow->statusBar()->clearMessage();
-        mWindow->ExecuteGotoTimestampForTest(
+        mWindow->activeSessionView()->ExecuteGotoTimestamp(
             QStringLiteral("2024-04-28T10:00:02+00:00"), std::chrono::system_clock::now()
         );
         QCoreApplication::processEvents();
@@ -4489,7 +4489,7 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        const ColumnsManagerDialog dialog(model, mWindow);
+        const ColumnsManagerDialog dialog(model);
 
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
@@ -4510,13 +4510,7 @@ private slots:
         );
     }
 
-    // Toggling the Visible checkbox in the manager must propagate
-    // all the way to the live `Column::visible` flag and to the
-    // header (i.e. go through `MainWindow::SetColumnVisible`, not
-    // straight to the lib mutator). Doing the round-trip in the
-    // test avoids the bug where the manager flipped only its own
-    // table-widget state while the underlying header still showed
-    // the column.
+    // The dialog only asks for the change. The window makes it, so the header and the menus follow.
     void TestColumnsManagerVisibilityToggleHidesColumn()
     {
         const int levelCol = StreamFixtureForColumnTests();
@@ -4526,8 +4520,11 @@ private slots:
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
         QVERIFY(model->Layout().Columns()[static_cast<size_t>(msgCol)].visible);
 
-        const ColumnsManagerDialog dialog(model, mWindow);
-        auto *table = dialog.findChild<QTableWidget *>();
+        mWindow->ShowColumnsManager();
+        const ColumnsManagerDialog *dialog = mWindow->ColumnsManagerDialogForTest();
+        QVERIFY(dialog != nullptr);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        auto *table = dialog->findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
 
         constexpr int VISIBLE_COL = 4;
@@ -4571,7 +4568,7 @@ private slots:
             model->Layout().Columns()[1].keys.empty() ? std::string{} : model->Layout().Columns()[1].keys[0];
         QVERIFY2(!firstKeys.empty() && !secondKeys.empty(), "fixture columns must carry stable keys");
 
-        ColumnsManagerDialog dialog(model, mWindow);
+        ColumnsManagerDialog dialog(model);
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
@@ -4591,6 +4588,94 @@ private slots:
         QCOMPARE(table->currentRow(), 1);
     }
 
+    void TestColumnsManagerAsksToEditTheSelectedColumn()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        ColumnsManagerDialog dialog(mWindow->Model());
+        const QSignalSpy editSpy(&dialog, &ColumnsManagerDialog::columnEditRequested);
+        auto *table = dialog.findChild<QTableWidget *>();
+        QVERIFY(table != nullptr);
+
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        table->clearSelection();
+        dialog.EditSelected();
+        QCOMPARE(editSpy.count(), 0);
+
+        table->selectRow(1);
+        dialog.EditSelected();
+        QCOMPARE(editSpy, QList<QVariantList>{{1}});
+    }
+
+    // The dialog only asks for the edit, so the window has to open the editor for the selected column.
+    void TestColumnsManagerEditOpensTheColumnEditor()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        const LogModel *model = mWindow->Model();
+        const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
+        QVERIFY(msgCol >= 0);
+
+        mWindow->ShowColumnsManager();
+        ColumnsManagerDialog *dialog = mWindow->ColumnsManagerDialogForTest();
+        QVERIFY(dialog != nullptr);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        auto *table = dialog->findChild<QTableWidget *>();
+        QVERIFY(table != nullptr);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        table->selectRow(msgCol);
+
+        // The editor blocks EditSelected until it closes, so a timer renames the column and clicks OK.
+        bool edited = false;
+        QTimer::singleShot(0, dialog, [&edited] {
+            auto *editor = qobject_cast<ColumnEditor *>(QApplication::activeModalWidget());
+            if (editor == nullptr)
+            {
+                return;
+            }
+            auto *header = editor->findChild<QLineEdit *>();
+            const auto *buttons = editor->findChild<QDialogButtonBox *>();
+            if (header == nullptr || buttons == nullptr)
+            {
+                editor->reject();
+                return;
+            }
+            edited = header->text() == QStringLiteral("msg");
+            header->setText(QStringLiteral("Message"));
+            buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        dialog->EditSelected();
+
+        QVERIFY2(edited, "the editor must open for the selected column");
+        QCOMPARE(model->headerData(msgCol, Qt::Horizontal).toString(), QStringLiteral("Message"));
+    }
+
+    void TestColumnEditorOffersEveryTypeByName()
+    {
+        QVERIFY(StreamFixtureForColumnTests() >= 0);
+        const ColumnEditor editor(mWindow->Model(), 0);
+        const auto *combo = editor.findChild<QComboBox *>();
+        QVERIFY(combo != nullptr);
+
+        QStringList names;
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
+        for (int i = 0; i < combo->count(); ++i)
+        {
+            names.append(combo->itemText(i));
+        }
+        const QStringList expected{
+            QStringLiteral("Auto-detect"),
+            QStringLiteral("Any value (no type check)"),
+            QStringLiteral("String"),
+            QStringLiteral("Boolean"),
+            QStringLiteral("Integer"),
+            QStringLiteral("Floating-point"),
+            QStringLiteral("Number"),
+            QStringLiteral("Time"),
+            QStringLiteral("Enumeration"),
+            QStringLiteral("Level"),
+        };
+        QCOMPARE(names, expected);
+    }
+
     // Edge case: Move up on the top row, Move down on the bottom
     // row. Either would push the index out of [0, columnCount());
     // the dialog must clamp instead of asserting or wrapping.
@@ -4602,7 +4687,7 @@ private slots:
         const auto initialColumns = model->Layout().Columns();
         QVERIFY2(initialColumns.size() >= 2, "fixture must yield at least two columns");
 
-        ColumnsManagerDialog dialog(model, mWindow);
+        ColumnsManagerDialog dialog(model);
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
 
@@ -4641,7 +4726,7 @@ private slots:
         auto *model = mWindow->Model();
         QVERIFY2(model->Layout().Columns().size() >= 2, "fixture must yield at least two columns");
 
-        ColumnsManagerDialog dialog(model, mWindow);
+        ColumnsManagerDialog dialog(model);
         dialog.show();
         auto *table = dialog.findChild<QTableWidget *>();
         QVERIFY(table != nullptr);
@@ -6146,7 +6231,8 @@ private slots:
         QCOMPARE(run.model->rowCount(), 2);
         QVERIFY(run.model->columnCount() >= 3);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);

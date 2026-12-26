@@ -2,8 +2,8 @@
 // `QApplication` is alive and the production palette / style code
 // path runs under test.
 
-#include "dark_outline_style.hpp"
-#include "theme_control.hpp"
+#include "theme/dark_outline_style.hpp"
+#include "theme/theme_control.hpp"
 
 #include <loglib/support/theme.hpp>
 

@@ -1,13 +1,13 @@
 // Tests for `LogSessionView` behavior and ownership of its table
 // and overview-rail subtree.
 
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "log_session_view.hpp"
-#include "log_table_view.hpp"
-#include "overview_rail_model.hpp"
-#include "overview_rail_widget.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/overview_rail_model.hpp"
+#include "session/log_session.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
+#include "views/overview_rail_widget.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 

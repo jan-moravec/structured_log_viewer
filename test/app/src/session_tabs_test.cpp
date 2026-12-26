@@ -1,33 +1,33 @@
 // Multi-source tab lifecycle and shell-routing tests.
 
-#include "anchor_manager.hpp"
-#include "anchors_dock.hpp"
-#include "column_editor.hpp"
-#include "columns_manager_dialog.hpp"
-#include "configuration_diagnostics_dialog.hpp"
-#include "filter_editor.hpp"
-#include "find_dock.hpp"
-#include "highlight_rule_set.hpp"
-#include "highlight_rules_editor.hpp"
-#include "histogram_dock.hpp"
-#include "histogram_model.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "log_session_presentation.hpp"
-#include "log_session_view.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "preferences_editor.hpp"
-#include "qstring_path.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "row_order_proxy_model.hpp"
-#include "session_history_manager.hpp"
-#include "shortcut_catalog.hpp"
-#include "streaming_control.hpp"
-#include "theme_control.hpp"
-#include "window_registry.hpp"
-#include "workspace_persistence.hpp"
+#include "application/window_registry.hpp"
+#include "dialogs/column_editor.hpp"
+#include "dialogs/columns_manager_dialog.hpp"
+#include "dialogs/configuration_diagnostics_dialog.hpp"
+#include "dialogs/filter_editor.hpp"
+#include "dialogs/highlight_rules_editor.hpp"
+#include "dialogs/preferences_editor.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/histogram_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/histogram_model.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
+#include "session/log_session_presentation.hpp"
+#include "session/session_history_manager.hpp"
+#include "session/workspace_persistence.hpp"
+#include "settings/shortcut_catalog.hpp"
+#include "settings/streaming_control.hpp"
+#include "support/qstring_path.hpp"
+#include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -2641,8 +2641,8 @@ private slots:
         auto *histogram = window.findChild<HistogramDock *>();
         auto *findDock = window.findChild<FindDock *>();
         QVERIFY(histogram != nullptr && findDock != nullptr);
-        LogSession *const boundHistogram = histogram->boundSessionForTest();
-        LogSession *const boundFind = findDock->boundSessionForTest();
+        LogSession *const boundHistogram = histogram->BoundSession();
+        LogSession *const boundFind = findDock->BoundSession();
         LogSession *const active = window.activeSession();
 
         QSignalSpy tabChanged(window.TabWidgetForTest(), &QTabWidget::currentChanged);
@@ -2651,8 +2651,8 @@ private slots:
         QCOMPARE(window.TabWidgetForTest()->currentIndex(), 1);
         QCOMPARE(tabChanged.count(), 0);
         QCOMPARE(window.activeSession(), active);
-        QCOMPARE(histogram->boundSessionForTest(), boundHistogram);
-        QCOMPARE(findDock->boundSessionForTest(), boundFind);
+        QCOMPARE(histogram->BoundSession(), boundHistogram);
+        QCOMPARE(findDock->BoundSession(), boundFind);
     }
 
     static void TestTabSwitchPreservesSessionRowsFiltersAndSources()
@@ -2730,19 +2730,19 @@ private slots:
         LoadFileIntoActiveTab(window, pathB);
 
         auto *histogram = window.findChild<HistogramDock *>();
-        QVERIFY(histogram != nullptr && histogram->ModelForTest() != nullptr);
+        QVERIFY(histogram != nullptr && histogram->Model() != nullptr);
         histogram->hide();
         QVERIFY(!histogram->isVisible());
 
-        QSignalSpy bucketsChanged(histogram->ModelForTest(), &HistogramModel::bucketsChanged);
+        QSignalSpy bucketsChanged(histogram->Model(), &HistogramModel::bucketsChanged);
         window.ActivateTabForTest(0);
-        QVERIFY(histogram->ModelForTest()->IsDeferredBindPending());
+        QVERIFY(histogram->Model()->IsDeferredBindPending());
         QCOMPARE(bucketsChanged.count(), 0);
 
         window.ActivateTabForTest(1);
-        QVERIFY(histogram->ModelForTest()->IsDeferredBindPending());
+        QVERIFY(histogram->Model()->IsDeferredBindPending());
         QCOMPARE(bucketsChanged.count(), 0);
-        QCOMPARE(histogram->boundSessionForTest(), window.SessionAtTab(1));
+        QCOMPARE(histogram->BoundSession(), window.SessionAtTab(1));
     }
 
     // `RestorableActiveSessionUuid` returns one UUID per window,
@@ -5158,15 +5158,15 @@ private slots:
         window.SetSuppressDialogsForTest(true);
         LoadFileIntoActiveTab(window, log);
 
-        window.ExecuteGotoLineForTest(QStringLiteral("99"));
+        window.activeSessionView()->ExecuteGotoLine(QStringLiteral("99"));
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
-        window.ExecuteGotoLineForTest(QStringLiteral("2"));
+        window.activeSessionView()->ExecuteGotoLine(QStringLiteral("2"));
         QCOMPARE(window.statusBar()->currentMessage(), QString());
 
         const auto now = std::chrono::system_clock::now();
-        window.ExecuteGotoTimestampForTest(QStringLiteral("nonsense"), now);
+        window.activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("nonsense"), now);
         QVERIFY(!window.statusBar()->currentMessage().isEmpty());
-        window.ExecuteGotoTimestampForTest(QStringLiteral("2026-01-02T03:04:05Z"), now);
+        window.activeSessionView()->ExecuteGotoTimestamp(QStringLiteral("2026-01-02T03:04:05Z"), now);
         QCOMPARE(window.statusBar()->currentMessage(), QString());
     }
 

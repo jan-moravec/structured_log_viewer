@@ -1,35 +1,35 @@
-#include "advanced_filter_editor.hpp"
-#include "anchor_manager.hpp"
-#include "anchors_dock.hpp"
+#include "application/cli_parser.hpp"
+#include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
-#include "cli_parser.hpp"
-#include "column_editor.hpp"
-#include "columns_manager_dialog.hpp"
-#include "configuration_diagnostics_dialog.hpp"
-#include "filter_editor.hpp"
-#include "find_dock.hpp"
-#include "find_record_widget.hpp"
-#include "highlight_rule_set.hpp"
-#include "jump_to_tail_pill.hpp"
-#include "level_cell_delegate.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "parse_errors_dock.hpp"
-#include "preferences_editor.hpp"
-#include "qstring_path.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "record_detail_dock.hpp"
-#include "record_detail_widget.hpp"
-#include "record_detail_window.hpp"
-#include "row_order_proxy_model.hpp"
-#include "session_bundle_dialog.hpp"
-#include "session_history_manager.hpp"
-#include "single_instance_guard.hpp"
-#include "streaming_control.hpp"
-#include "theme_control.hpp"
-#include "uuid_utils.hpp"
+#include "dialogs/advanced_filter_editor.hpp"
+#include "dialogs/column_editor.hpp"
+#include "dialogs/columns_manager_dialog.hpp"
+#include "dialogs/configuration_diagnostics_dialog.hpp"
+#include "dialogs/filter_editor.hpp"
+#include "dialogs/preferences_editor.hpp"
+#include "dialogs/record_detail_window.hpp"
+#include "dialogs/session_bundle_dialog.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/session_history_manager.hpp"
+#include "settings/streaming_control.hpp"
+#include "support/qstring_path.hpp"
+#include "support/uuid_utils.hpp"
+#include "theme/theme_control.hpp"
+#include "views/find_record_widget.hpp"
+#include "views/jump_to_tail_pill.hpp"
+#include "views/level_cell_delegate.hpp"
+#include "views/log_table_view.hpp"
+#include "views/record_detail_widget.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -1777,7 +1777,7 @@ private slots:
         const int valueBefore = vbar->value();
         QCOMPARE(valueBefore, 0);
 
-        mWindow->JumpToNewestRowForTest();
+        mWindow->activeSessionView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
         // Pre-fix: stays at 0 (source-newest mapping was
@@ -2142,7 +2142,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 0);
 
-        mWindow->JumpToNewestRowForTest();
+        mWindow->activeSessionView()->JumpToNewestRow();
         QCoreApplication::processEvents();
 
         QCOMPARE(tableView->PendingNewRowsForTest(), 0);
@@ -2228,21 +2228,21 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
-        mWindow->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
         // Wrap to row 0.
-        mWindow->JumpToAnchor(/*forward=*/true);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/true);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 0);
 
         // Step back to row 2.
-        mWindow->JumpToAnchor(/*forward=*/false);
+        mWindow->activeSessionView()->JumpToAnchor(/*forward=*/false);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 
@@ -2277,19 +2277,19 @@ private slots:
         const auto *table = &model->Table();
         const auto midMicros = loglib::AsEpochMicroseconds(table->ValueAt(1, static_cast<std::size_t>(timeCol)));
         QVERIFY(midMicros.has_value());
-        QCOMPARE(mWindow->FindFirstRowAtOrAfter(timeCol, *midMicros), 1);
+        QCOMPARE(mWindow->activeSession()->FindFirstRowAtOrAfterTimestamp(timeCol, *midMicros), 1);
 
         // And `SelectSourceRow` must land the view on the reversed
         // proxy position (source row 1 in a 3-row reversed view
         // is proxy row `3 - 1 - 1 == 1`; middle stays middle).
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
-        mWindow->SelectSourceRow(1);
+        mWindow->activeSessionView()->SelectSourceRow(1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 1);
 
         // Source row 0 (earliest) -> reversed proxy row 2 (bottom).
-        mWindow->SelectSourceRow(0);
+        mWindow->activeSessionView()->SelectSourceRow(0);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 2);
 

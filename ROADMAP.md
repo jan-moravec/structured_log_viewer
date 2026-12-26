@@ -110,7 +110,7 @@ Each of the ten items below either closes a competitor-gap reviewers and first-t
 
 **Acceptance bar.** On a 1 M-row JSONL file the strip rebuilds in `< 50 ms` after the parse finishes. Live-tail updates the strip at the existing 100 ms batch cadence without dropping frames. Click-to-jump lands the table on a row whose timestamp falls inside the clicked bucket.
 
-**Touches.** `app`: `app/include/histogram_dock.hpp` + `.cpp`, hook into `MainWindow::WireDockToggle`. `loglib`: nothing — the level mapping and time column already exist.
+**Touches.** `app`: `app/include/docks/histogram_dock.hpp` + `.cpp`, hook into `MainWindow::WireDockToggle`. `loglib`: nothing — the level mapping and time column already exist.
 
 ### 3. ~~User-defined highlight rules~~
 
@@ -128,7 +128,7 @@ Each of the ten items below either closes a competitor-gap reviewers and first-t
 
 **Acceptance bar.** 10 active highlight rules on a 1 M-row file do not regress the scroll-frame budget by more than 5 %. Saved configurations from before the feature lands (no `highlightRules` field) round-trip without warnings.
 
-**Touches.** `loglib`: extend `LogConfiguration` with a `highlightRules` vector + Glaze meta. `app`: `app/include/highlight_rules_editor.hpp` + `.cpp`, `LogFilterModel::data` hook, `MainWindow::ApplyTableStyleSheet` to skip the alt-row tint when a row carries a custom brush.
+**Touches.** `loglib`: extend `LogConfiguration` with a `highlightRules` vector + Glaze meta. `app`: `app/include/dialogs/highlight_rules_editor.hpp` + `.cpp`, `LogFilterModel::data` hook, `MainWindow::ApplyTableStyleSheet` to skip the alt-row tint when a row carries a custom brush.
 
 ### 4. Bookmark notes on anchors
 

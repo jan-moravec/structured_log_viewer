@@ -1,6 +1,6 @@
 // Tests for how `SessionHistoryManager` acquires its recents lock file.
 
-#include "session_history_manager.hpp"
+#include "session/session_history_manager.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 

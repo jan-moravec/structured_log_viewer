@@ -10,13 +10,14 @@
  */
 #pragma once
 
-#include "advanced_filter_editor.hpp"
 #include "apptest_wait.hpp"
-#include "log_model.hpp"
-#include "main_window.hpp"
-#include "qstring_path.hpp"
-#include "session_history_manager.hpp"
-#include "theme_control.hpp"
+#include "dialogs/advanced_filter_editor.hpp"
+#include "docks/session_bind_context.hpp"
+#include "models/log_model.hpp"
+#include "session/session_history_manager.hpp"
+#include "support/qstring_path.hpp"
+#include "theme/theme_control.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -59,6 +60,9 @@ namespace apptest_support
 /// The zone the computer is set to, loaded from the staged tzdata on first use. Tests give it to the models and windows
 /// they build, as the application does.
 [[nodiscard]] const loglib::TimeZoneContext &TestTimeZone();
+
+/** @brief Binds a dock to a model that belongs to no session. */
+[[nodiscard]] SessionBindContext BindContextForModel(LogModel *model);
 
 /**
  * @brief Keeps the settings and files of this executable apart from those of the user and of other test executables.

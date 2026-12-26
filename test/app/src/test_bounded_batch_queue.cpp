@@ -3,7 +3,7 @@
 // cover the queue in isolation; the end-to-end wiring through
 // `QtStreamingLogSink` is covered in `apptest_streaming_test.cpp`.
 
-#include "bounded_batch_queue.hpp"
+#include "models/bounded_batch_queue.hpp"
 
 #include <loglib/parse/parse_sink.hpp>
 

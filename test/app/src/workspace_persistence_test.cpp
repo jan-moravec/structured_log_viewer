@@ -4,9 +4,9 @@
 // `QStandardPaths::setTestModeEnabled(true)` so the production
 // user-scope `AppDataLocation` is not touched.
 
-#include "log_session_presentation.hpp"
-#include "session_history_manager.hpp"
-#include "workspace_persistence.hpp"
+#include "session/log_session_presentation.hpp"
+#include "session/session_history_manager.hpp"
+#include "session/workspace_persistence.hpp"
 
 #include <QByteArray>
 #include <QDir>

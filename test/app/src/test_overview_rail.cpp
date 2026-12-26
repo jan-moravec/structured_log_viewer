@@ -8,18 +8,18 @@
 // `apptest_theme`) so the concern is runnable in isolation via
 // `apptest_overview_rail`.
 
-#include "anchor_manager.hpp"
-#include "find_dock.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session_view.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "overview_rail_model.hpp"
-#include "overview_rail_widget.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "row_order_proxy_model.hpp"
-#include "theme_control.hpp"
+#include "docks/find_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/overview_rail_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
+#include "views/overview_rail_widget.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/log_level.hpp>
@@ -286,7 +286,7 @@ private slots:
         StreamJsonPathInto(model, fixture.Path());
 
         rail.RebuildNow();
-        const int levelColumn = rail.LevelColumnIndexForTest();
+        const int levelColumn = rail.LevelColumnIndex();
         QVERIFY(levelColumn >= 0);
 
         const auto checkAgainstProxyWalk = [&](int expectedRows) {
@@ -2106,12 +2106,12 @@ private slots:
         QCOMPARE(selection->selectedRows().size(), 3);
 
         // Drag scrub to row 20 -- selection should survive.
-        window.ScrollToProxyRow(20, /*replaceSelection=*/false);
+        window.activeSessionView()->ScrollToProxyRow(20, /*replaceSelection=*/false);
         QCOMPARE(selection->selectedRows().size(), 3);
 
         // Fresh click at row 25 -- selection is replaced with
         // just that row (matches `SelectSourceRow` semantics).
-        window.ScrollToProxyRow(25, /*replaceSelection=*/true);
+        window.activeSessionView()->ScrollToProxyRow(25, /*replaceSelection=*/true);
         QCOMPARE(selection->selectedRows().size(), 1);
         QCOMPARE(selection->selectedRows().front().row(), 25);
     }
@@ -3209,14 +3209,14 @@ private slots:
 
         // Scrub path (replaceSelection == false) must also
         // disengage — exploring via drag is still browsing.
-        window.ScrollToProxyRow(5, /*replaceSelection=*/false);
+        window.activeSessionView()->ScrollToProxyRow(5, /*replaceSelection=*/false);
         QVERIFY2(
             !followAction->isChecked(),
             "rail scrub must disengage Follow newest so live-tail cannot yank the viewport back"
         );
 
         followAction->setChecked(true);
-        window.ScrollToProxyRow(10, /*replaceSelection=*/true);
+        window.activeSessionView()->ScrollToProxyRow(10, /*replaceSelection=*/true);
         QVERIFY2(
             !followAction->isChecked(),
             "rail click must disengage Follow newest so live-tail cannot yank the viewport back"

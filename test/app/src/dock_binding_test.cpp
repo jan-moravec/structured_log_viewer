@@ -1,23 +1,23 @@
 // Binding and rebinding tests for session-aware docks.
 
-#include "anchor_manager.hpp"
-#include "anchors_dock.hpp"
 #include "apptest_wait.hpp"
-#include "find_dock.hpp"
-#include "find_record_widget.hpp"
-#include "highlight_rule_set.hpp"
-#include "histogram_dock.hpp"
-#include "histogram_model.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "log_session_view.hpp"
-#include "log_table_view.hpp"
-#include "parse_errors_dock.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "record_detail_dock.hpp"
-#include "row_order_proxy_model.hpp"
-#include "session_bind_context.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/histogram_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
+#include "docks/session_bind_context.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/histogram_model.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
+#include "views/find_record_widget.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
 
 #include <loglib/core/file_line_source.hpp>
 #include <loglib/core/stop_token.hpp>
@@ -334,7 +334,7 @@ private slots:
 
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
+        QCOMPARE(dock.BoundSession(), sessionA.get());
         QCOMPARE(dock.Count(), 0);
 
         const std::vector<std::string> firstBatch{"a1", "a2"};
@@ -345,7 +345,7 @@ private slots:
 
         // Switch to session B: A's state saves; B's (empty) state loads.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionB.get());
+        QCOMPARE(dock.BoundSession(), sessionB.get());
         QCOMPARE(dock.Count(), 0);
         QCOMPARE(sessionA->ParseErrorLog().batches.size(), static_cast<size_t>(2));
         QCOMPARE(sessionA->ParseErrorLog().batches[0].title, QStringLiteral("A#1"));
@@ -358,7 +358,7 @@ private slots:
         QCOMPARE(dock.Count(), 1);
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
+        QCOMPARE(dock.BoundSession(), sessionA.get());
         QCOMPARE(dock.Count(), 3);
         QCOMPARE(sessionB->ParseErrorLog().batches.size(), static_cast<size_t>(1));
         QCOMPARE(sessionB->ParseErrorLog().batches[0].title, QStringLiteral("B#1"));
@@ -375,7 +375,7 @@ private slots:
         QCOMPARE(dock.Count(), 2);
 
         dock.Unbind();
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(dock.Count(), 0);
         QCOMPARE(session->ParseErrorLog().batches.size(), static_cast<size_t>(1));
         QCOMPARE(session->ParseErrorLog().batches[0].errors.size(), static_cast<size_t>(2));
@@ -411,7 +411,7 @@ private slots:
         QCOMPARE(dock.Count(), 1);
 
         dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(dock.Count(), 0);
         QCOMPARE(session->ParseErrorLog().batches.size(), static_cast<size_t>(1));
     }
@@ -430,14 +430,14 @@ private slots:
         QVERIFY(bar != nullptr);
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
+        QCOMPARE(dock.BoundSession(), sessionA.get());
         bar->RestoreQueryState(QStringLiteral("error"), /*wildcards=*/false, /*regex=*/true);
         QCOMPARE(bar->queryText(), QStringLiteral("error"));
         QVERIFY(bar->queryRegex());
         QVERIFY(!bar->queryWildcards());
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionB.get());
+        QCOMPARE(dock.BoundSession(), sessionB.get());
         QCOMPARE(bar->queryText(), QString{});
         QVERIFY(!bar->queryRegex());
         QVERIFY(!bar->queryWildcards());
@@ -465,7 +465,7 @@ private slots:
         bar->RestoreQueryState(QStringLiteral("stack"), /*wildcards=*/true, /*regex=*/false);
 
         dock.Unbind();
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(bar->queryText(), QString{});
         QCOMPARE(session->FindQuery().query, QStringLiteral("stack"));
         QVERIFY(session->FindQuery().wildcards);
@@ -483,7 +483,7 @@ private slots:
         bar->RestoreQueryState(QStringLiteral("q"), /*wildcards=*/false, /*regex=*/false);
 
         dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(bar->queryText(), QString{});
         QCOMPARE(session->FindQuery().query, QStringLiteral("q"));
     }
@@ -504,14 +504,14 @@ private slots:
         auto sessionB = std::make_unique<LogSession>();
         auto viewB = std::make_unique<LogSessionView>(sessionB.get());
 
-        AnchorsDock dock(sessionA->Anchors(), sessionA->Model(), /*theme=*/nullptr);
+        AnchorsDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
+        QCOMPARE(dock.BoundSession(), sessionA.get());
 
         // Rebind to session B; the dock's aliases must swap to B's
         // pointers and A's anchor-manager subscriptions must drop.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionB.get());
+        QCOMPARE(dock.BoundSession(), sessionB.get());
 
         // Prove the subscription bag was dropped: emit
         // `anchorsReset` on session A. The dock's ctor-installed
@@ -533,7 +533,7 @@ private slots:
         // re-installed against A would race the swap).
         sessionA->Anchors()->ClearAll();
         QCOMPARE(dock.anchorsForTest(), sessionB->Anchors());
-        QCOMPARE(dock.boundSessionForTest(), sessionB.get());
+        QCOMPARE(dock.BoundSession(), sessionB.get());
     }
 
     static void TestAnchorsDockUnbindNullsPointersAndClearsTree()
@@ -541,14 +541,14 @@ private slots:
         auto session = std::make_unique<LogSession>();
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        AnchorsDock dock(session->Anchors(), session->Model(), /*theme=*/nullptr);
+        AnchorsDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
         QCOMPARE(dock.anchorsForTest(), session->Anchors());
 
         dock.Unbind();
         // Session pointer + guarded alias both null.
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(dock.anchorsForTest(), nullptr);
         // Post-unbind: signals from the (still-alive) session's
         // anchor manager MUST NOT re-populate the tree or bring
@@ -556,7 +556,7 @@ private slots:
         // `anchorsReset` on the disconnected session is the
         // strongest observable proxy.
         session->Anchors()->ClearAll();
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(dock.anchorsForTest(), nullptr);
     }
 
@@ -565,12 +565,12 @@ private slots:
         auto session = std::make_unique<LogSession>();
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        AnchorsDock dock(session->Anchors(), session->Model(), /*theme=*/nullptr);
+        AnchorsDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
 
         dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
     }
 
     // HistogramDock and HistogramModel binding behavior:
@@ -594,9 +594,9 @@ private slots:
         auto sessionB = std::make_unique<LogSession>();
         auto viewB = std::make_unique<LogSessionView>(sessionB.get());
 
-        HistogramDock dock(sessionA->Model(), /*theme=*/nullptr, sessionA->Anchors());
+        HistogramDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
+        QCOMPARE(dock.BoundSession(), sessionA.get());
 
         // Rebind to session B; a subsequent modelReset on A must
         // NOT reach the histogram model (subscription bag dropped).
@@ -604,10 +604,10 @@ private slots:
         // via the fresh `OnModelReset` inside `BindSources`; cancel that
         // emit BEFORE clearing the spy so it doesn't count toward the
         // post-rebind observation below.
-        QSignalSpy bucketsSpy(dock.ModelForTest(), &HistogramModel::bucketsChanged);
+        QSignalSpy bucketsSpy(dock.Model(), &HistogramModel::bucketsChanged);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionB.get());
-        dock.ModelForTest()->CancelPendingEmit();
+        QCOMPARE(dock.BoundSession(), sessionB.get());
+        dock.Model()->CancelPendingEmit();
         bucketsSpy.clear();
 
         // Poke session A's model; the histogram (now bound to B)
@@ -628,11 +628,11 @@ private slots:
         auto sessionB = std::make_unique<LogSession>();
         auto viewB = std::make_unique<LogSessionView>(sessionB.get());
 
-        HistogramDock dock(sessionA->Model(), /*theme=*/nullptr, sessionA->Anchors());
+        HistogramDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
 
         // Pin a non-default rung on session A.
-        dock.ModelForTest()->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
+        dock.Model()->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
 
         // Rebind to session B: A's pin must save; B's (empty)
         // state loads so the model falls back to auto-pick.
@@ -646,9 +646,9 @@ private slots:
 
         // Pin a different rung on B, then rebind back to A: A's
         // stored pin re-applies via SetBucketSize.
-        dock.ModelForTest()->SetBucketSize(loglib::HistogramBucketSize::OneHour);
+        dock.Model()->SetBucketSize(loglib::HistogramBucketSize::OneHour);
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.ModelForTest()->Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
+        QCOMPARE(dock.Model()->Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
         QVERIFY(sessionB->HistogramState().bucketSizePinned);
         QCOMPARE(
             static_cast<loglib::HistogramBucketSize>(sessionB->HistogramState().bucketSize.value()),
@@ -661,16 +661,16 @@ private slots:
         auto session = std::make_unique<LogSession>();
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        HistogramDock dock(session->Model(), /*theme=*/nullptr, session->Anchors());
+        HistogramDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
 
         // Unbind's `BindSources(nullptr, nullptr)` -> `OnModelReset()` queues an emit. Cancel it before the "poke
         // the outgoing source" observation below, so the count starts at zero.
-        QSignalSpy bucketsSpy(dock.ModelForTest(), &HistogramModel::bucketsChanged);
+        QSignalSpy bucketsSpy(dock.Model(), &HistogramModel::bucketsChanged);
         dock.Unbind();
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
-        dock.ModelForTest()->CancelPendingEmit();
+        QCOMPARE(dock.BoundSession(), nullptr);
+        dock.Model()->CancelPendingEmit();
         bucketsSpy.clear();
         session->Model()->Reset();
         // Absence: wait past the 50 ms coalesce window and check that the outgoing model's reset produced no emit.
@@ -722,9 +722,9 @@ private slots:
         sessionA->MutableRecordDetailPin().everPinned = true;
         sessionA->MutableRecordDetailPin().pinnedSourceRow = -1;
 
-        RecordDetailDock dock(sessionA->Model(), sessionA->Anchors());
+        RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
+        QCOMPARE(dock.BoundSession(), sessionA.get());
 
         // Rebind to session B; session B has default pin state
         // (everPinned=false, pinnedSourceRow=-1). The Bind sequence
@@ -732,7 +732,7 @@ private slots:
         // BEFORE swapping the model pointer, else session B could
         // observe leaked state from session A.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionB.get());
+        QCOMPARE(dock.BoundSession(), sessionB.get());
         // Post-swap: dock is bound to session B whose pin is
         // empty. `CurrentSourceRow()` MUST be -1 (persistent index
         // reset). Session A's saved pin should still carry the
@@ -759,12 +759,12 @@ private slots:
         session->MutableRecordDetailPin().everPinned = true;
         session->MutableRecordDetailPin().pinnedSourceRow = -1;
 
-        RecordDetailDock dock(session->Model(), session->Anchors());
+        RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
 
         // `everPinned=true` + `pinnedSourceRow=-1` restores as the
         // "evicted" placeholder path; CurrentSourceRow stays -1.
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
         QCOMPARE(dock.CurrentSourceRow(), -1);
     }
 
@@ -773,12 +773,12 @@ private slots:
         auto session = std::make_unique<LogSession>();
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        RecordDetailDock dock(session->Model(), session->Anchors());
+        RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
 
         dock.Unbind();
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(dock.CurrentSourceRow(), -1);
         // Post-unbind, dropping session A must not reach into the
         // dock's now-null model alias. Prove by observing that
@@ -793,12 +793,12 @@ private slots:
         auto session = std::make_unique<LogSession>();
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        RecordDetailDock dock(session->Model(), session->Anchors());
+        RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
 
         dock.Bind(SessionBindContext::MakeUnbound());
-        QCOMPARE(dock.boundSessionForTest(), nullptr);
+        QCOMPARE(dock.BoundSession(), nullptr);
         QCOMPARE(dock.CurrentSourceRow(), -1);
     }
 
@@ -814,7 +814,7 @@ private slots:
 
         FindDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
 
         // Seed a query so a re-Bind that re-runs restore would
         // observably re-issue the debounce arm; the same-session
@@ -832,7 +832,7 @@ private slots:
         // The short-circuit returned early: no debounce arm, no
         // MatchCountRequested emit synchronously.
         QCOMPARE(spy.count(), 0);
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
         QCOMPARE(widget->queryText(), QStringLiteral("needle"));
     }
 
@@ -841,19 +841,19 @@ private slots:
         auto session = std::make_unique<LogSession>();
         auto view = std::make_unique<LogSessionView>(session.get());
 
-        HistogramDock dock(session->Model(), /*theme=*/nullptr, session->Anchors());
+        HistogramDock dock(/*theme=*/nullptr);
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
         // Pin a rung so the same-session short-circuit is
         // observable via the pin latch surviving the second Bind
         // (a full BindSources cycle would clear the pin).
-        auto *model = dock.ModelForTest();
+        auto *model = dock.Model();
         QVERIFY(model != nullptr);
         model->SetBucketSize(loglib::HistogramBucketSize::TenMinutes);
         QVERIFY(model->IsBucketSizePinned());
 
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
         // Pin latch survived: proves BindSources did not run.
         QVERIFY(model->IsBucketSizePinned());
         QCOMPARE(model->Index().BucketSize(), loglib::HistogramBucketSize::TenMinutes);
@@ -877,9 +877,9 @@ private slots:
         session->MutableRecordDetailPin().everPinned = true;
         session->MutableRecordDetailPin().pinnedSourceRow = -1;
 
-        RecordDetailDock dock(session->Model(), session->Anchors());
+        RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
 
         // Second Bind is a same-session no-op. If the short-circuit
         // were absent, the second Bind would call
@@ -892,7 +892,7 @@ private slots:
         // CurrentSourceRow stays -1 (no populated model needed for
         // this branch).
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
-        QCOMPARE(dock.boundSessionForTest(), session.get());
+        QCOMPARE(dock.BoundSession(), session.get());
         QCOMPARE(dock.CurrentSourceRow(), -1);
     }
 
@@ -908,13 +908,13 @@ private slots:
         JsonRowsFixture fixtureA;
         fixtureA.PopulateModel(*sessionA->Model(), 30);
 
-        HistogramDock dock(sessionA->Model(), /*theme=*/nullptr, sessionA->Anchors());
+        HistogramDock dock(/*theme=*/nullptr);
         // Force visibility so BindSources runs Rebuild + auto-pick
         // eagerly (the deferred hidden path skips both).
         dock.show();
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionA.get());
-        auto *model = dock.ModelForTest();
+        QCOMPARE(dock.BoundSession(), sessionA.get());
+        auto *model = dock.Model();
         QVERIFY(model != nullptr);
         // Auto-picker chose a rung; the pin latch stays false
         // because the user did not call `SetBucketSize`.
@@ -933,9 +933,7 @@ private slots:
 
     static void TestHistogramDockHiddenBindDefersRebuild()
     {
-        // Use two sessions: an empty one for the dock's ctor
-        // (so the initial `OnModelReset` inside `HistogramModel`
-        // sees zero rows), and a populated one for the Bind.
+        // Use two sessions: an empty one for the first Bind, and a populated one for the second.
         // Binding to the populated session while hidden must NOT
         // walk its 20 rows into the bucket index -- the deferred
         // path skips the Rebuild until `PumpDeferredBind`.
@@ -947,20 +945,17 @@ private slots:
         fixture.PopulateModel(*sessionPopulated->Model(), 20);
         QCOMPARE(sessionPopulated->Model()->rowCount(), 20);
 
-        // Construct dock against the empty session; ctor runs an
-        // OnModelReset over zero rows so the bucket index starts
-        // empty. Parentless top-level so `isVisible()` is false.
-        HistogramDock dock(sessionEmpty->Model(), /*theme=*/nullptr, sessionEmpty->Anchors());
+        // A dock without a parent is a hidden top-level widget, and it has no session yet.
+        HistogramDock dock(/*theme=*/nullptr);
         QVERIFY(!dock.isVisible());
-        auto *model = dock.ModelForTest();
+        auto *model = dock.Model();
         QVERIFY(model != nullptr);
-        // Baseline: empty session -> empty bucket index.
         QVERIFY(model->Index().Buckets().empty());
 
         // Bind first to the empty session (so the same-session
         // early-return doesn't trigger on the second Bind below).
         dock.Bind(SessionBindContext::FromSessionAndView(sessionEmpty.get(), viewEmpty.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionEmpty.get());
+        QCOMPARE(dock.BoundSession(), sessionEmpty.get());
 
         // Bind (hidden) to the populated session. Deferred path:
         // BindSources swaps sources, refreshes column indices,
@@ -968,7 +963,7 @@ private slots:
         // stays empty even though `sessionPopulated`'s model has
         // 20 rows.
         dock.Bind(SessionBindContext::FromSessionAndView(sessionPopulated.get(), viewPopulated.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionPopulated.get());
+        QCOMPARE(dock.BoundSession(), sessionPopulated.get());
         QVERIFY(model->Index().Buckets().empty());
         // Column indices were still refreshed so the accessor is
         // honest for gate-open decisions in the shell.
@@ -1003,7 +998,7 @@ private slots:
 
         ParseErrorsDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(sessionActive.get(), viewActive.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionActive.get());
+        QCOMPARE(dock.BoundSession(), sessionActive.get());
 
         // Batch attributed to the background session: visible list
         // stays empty; the background session's log carries the
@@ -1034,7 +1029,7 @@ private slots:
         // populates the visible list with the buffered batch.
         auto viewBackground = std::make_unique<LogSessionView>(sessionBackground.get());
         dock.Bind(SessionBindContext::FromSessionAndView(sessionBackground.get(), viewBackground.get()));
-        QCOMPARE(dock.boundSessionForTest(), sessionBackground.get());
+        QCOMPARE(dock.BoundSession(), sessionBackground.get());
         QCOMPARE(dock.Count(), 3);
     }
 
@@ -1072,7 +1067,7 @@ private slots:
         session->MutableRecordDetailPin().pinnedSourceRow = -1;
         session->MutableRecordDetailPin().everPinned = true;
 
-        RecordDetailDock dock(session->Model(), session->Anchors());
+        RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
 
         // Rebind (unbind) forces SaveStateIntoBoundSession.

@@ -8,18 +8,18 @@
 // p50/p95 on every run. Do not disable this test if a machine misses
 // 100 ms; record the hardware class from the WARN line instead.
 
-#include "anchor_manager.hpp"
-#include "anchors_dock.hpp"
 #include "apptest_support.hpp"
-#include "find_dock.hpp"
-#include "histogram_dock.hpp"
-#include "histogram_model.hpp"
-#include "log_model.hpp"
-#include "log_session.hpp"
-#include "main_window.hpp"
-#include "parse_errors_dock.hpp"
-#include "qstring_path.hpp"
-#include "record_detail_dock.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/histogram_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/histogram_model.hpp"
+#include "models/log_model.hpp"
+#include "session/log_session.hpp"
+#include "support/qstring_path.hpp"
+#include "window/main_window.hpp"
 
 #include <test_common/log_format.hpp>
 #include <test_common/log_generator.hpp>
@@ -193,11 +193,10 @@ private slots:
         QTRY_VERIFY(parseErrors->isVisible());
         QTRY_VERIFY(recordDetail->isVisible());
         QVERIFY2(
-            histogram->ModelForTest()->HasTimeColumn(),
-            "fixture must promote a time column so histogram rebuilds on switch"
+            histogram->Model()->HasTimeColumn(), "fixture must promote a time column so histogram rebuilds on switch"
         );
-        QTRY_VERIFY(!histogram->ModelForTest()->IsDeferredBindPending());
-        QVERIFY(!histogram->ModelForTest()->Index().Empty());
+        QTRY_VERIFY(!histogram->Model()->IsDeferredBindPending());
+        QVERIFY(!histogram->Model()->Index().Empty());
 
         const QString hardware = HardwareClass();
         WarnLine(QStringLiteral("[session_tabs] hardware: %1").arg(hardware));

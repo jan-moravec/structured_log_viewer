@@ -1,38 +1,38 @@
-#include "advanced_filter_editor.hpp"
-#include "anchor_manager.hpp"
-#include "anchors_dock.hpp"
+#include "application/cli_parser.hpp"
+#include "application/single_instance_guard.hpp"
 #include "apptest_support.hpp"
-#include "cli_parser.hpp"
-#include "column_editor.hpp"
-#include "columns_manager_dialog.hpp"
-#include "configuration_diagnostics_dialog.hpp"
-#include "filter_editor.hpp"
-#include "find_dock.hpp"
-#include "find_record_widget.hpp"
-#include "highlight_rule_set.hpp"
-#include "jump_to_tail_pill.hpp"
-#include "level_cell_delegate.hpp"
-#include "log_filter_model.hpp"
-#include "log_model.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "overview_rail_model.hpp"
-#include "parse_errors_dock.hpp"
-#include "preferences_editor.hpp"
-#include "qstring_path.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "record_detail_dock.hpp"
-#include "record_detail_widget.hpp"
-#include "record_detail_window.hpp"
-#include "regex_template_registry.hpp"
-#include "regex_templates_editor.hpp"
-#include "row_order_proxy_model.hpp"
-#include "session_bundle_dialog.hpp"
-#include "session_history_manager.hpp"
-#include "single_instance_guard.hpp"
-#include "streaming_control.hpp"
-#include "theme_control.hpp"
-#include "uuid_utils.hpp"
+#include "dialogs/advanced_filter_editor.hpp"
+#include "dialogs/column_editor.hpp"
+#include "dialogs/columns_manager_dialog.hpp"
+#include "dialogs/configuration_diagnostics_dialog.hpp"
+#include "dialogs/filter_editor.hpp"
+#include "dialogs/preferences_editor.hpp"
+#include "dialogs/record_detail_window.hpp"
+#include "dialogs/regex_templates_editor.hpp"
+#include "dialogs/session_bundle_dialog.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
+#include "models/anchor_manager.hpp"
+#include "models/highlight_rule_set.hpp"
+#include "models/log_filter_model.hpp"
+#include "models/log_model.hpp"
+#include "models/overview_rail_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "models/row_order_proxy_model.hpp"
+#include "session/session_history_manager.hpp"
+#include "settings/regex_template_registry.hpp"
+#include "settings/streaming_control.hpp"
+#include "support/qstring_path.hpp"
+#include "support/uuid_utils.hpp"
+#include "theme/theme_control.hpp"
+#include "views/find_record_widget.hpp"
+#include "views/jump_to_tail_pill.hpp"
+#include "views/level_cell_delegate.hpp"
+#include "views/log_table_view.hpp"
+#include "views/record_detail_widget.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -1656,14 +1656,14 @@ private slots:
         view->selectionModel()->clearSelection();
         view->setCurrentIndex(QModelIndex{});
 
-        mWindow->SelectSourceRow(/*sourceRow=*/3);
+        mWindow->activeSessionView()->SelectSourceRow(/*sourceRow=*/3);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
         QCOMPARE(view->selectionModel()->selectedRows().count(), 1);
         QCOMPARE(view->selectionModel()->selectedRows().first().row(), 3);
 
         // Negative rows no-op.
-        mWindow->SelectSourceRow(/*sourceRow=*/-1);
+        mWindow->activeSessionView()->SelectSourceRow(/*sourceRow=*/-1);
         QCoreApplication::processEvents();
         QCOMPARE(view->currentIndex().row(), 3);
 
@@ -1679,7 +1679,8 @@ private slots:
         const std::chrono::system_clock::time_point kNow =
             std::chrono::system_clock::time_point{std::chrono::microseconds{1'700'000'000'000'000LL}};
 
-        const auto naiveParse = MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00"), {}, kNow);
+        const auto naiveParse =
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00"), {}, kNow);
         QVERIFY(naiveParse.has_value());
         QVERIFY(naiveParse->isNaive);
 
@@ -1697,7 +1698,7 @@ private slots:
         // Zoned input must NOT shift (double-shift regression pin).
         const std::vector<std::string> zonedFormats{"%FT%T%Ez"};
         const auto zonedParse =
-            MainWindow::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00+00:00"), zonedFormats, kNow);
+            LogSessionView::ParseGotoTimestampInput(QStringLiteral("2024-04-28T12:00:00+00:00"), zonedFormats, kNow);
         QVERIFY(zonedParse.has_value());
         QVERIFY(!zonedParse->isNaive);
     }
@@ -5099,7 +5100,8 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         QCOMPARE(dock.CurrentSourceRow(), -1);
 
         dock.ShowSourceRow(0);
@@ -5401,7 +5403,8 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 100, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 100);
 
-        RecordDetailDock dock(&model);
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see the namespace
         // note above for why we don't `dock.show()` here).
         emit dock.visibilityChanged(true);
@@ -5465,7 +5468,8 @@ private slots:
         model.AppendBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 50, /*declareNewKey=*/true));
         QCOMPARE(model.rowCount(), 50);
 
-        RecordDetailDock dock(&model);
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(&model));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         // No `ShowSourceRow` -> `mEverPinned` stays false.
@@ -5501,7 +5505,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
@@ -5609,7 +5614,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Pin row 0 while visible (see namespace note for signal use).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
@@ -5677,7 +5683,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0); // pin row 0
@@ -5785,7 +5792,8 @@ private slots:
         const int kColumn = ColumnByHeader(*run.model, QStringLiteral("k"));
         QVERIFY(kColumn >= 0);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(0);
@@ -5821,7 +5829,8 @@ private slots:
         const StreamingRun run = RunStreaming(fixture.Path());
         QCOMPARE(run.model->rowCount(), 2);
 
-        RecordDetailDock dock(run.model.get());
+        RecordDetailDock dock;
+        dock.Bind(apptest_support::BindContextForModel(run.model.get()));
         // Drive the visibility gate via the signal (see namespace note).
         emit dock.visibilityChanged(true);
         dock.ShowSourceRow(1);

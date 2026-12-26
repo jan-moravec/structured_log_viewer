@@ -1,7 +1,7 @@
 // Tests for session lifecycle defaults and close preconditions.
 
-#include "log_session.hpp"
-#include "log_session_presentation.hpp"
+#include "session/log_session.hpp"
+#include "session/log_session_presentation.hpp"
 
 #include <QObject>
 #include <QTest>
@@ -32,10 +32,9 @@ private slots:
         QCOMPARE(snapshot.statusSummary, QStringLiteral("Idle"));
     }
 
-    static void TestPreCheckCloseIsClearOnAFreshSession()
+    static void TestFreshSessionClosesSilently()
     {
         const LogSession session;
-        QCOMPARE(session.PreCheckClose(), std::uint32_t{0});
         QCOMPARE(session.CloseDecision(), SessionCloseDecision::Silent);
     }
 };

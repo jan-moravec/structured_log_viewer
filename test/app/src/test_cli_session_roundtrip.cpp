@@ -1,9 +1,9 @@
-#include "log_model.hpp"
-#include "log_table_view.hpp"
-#include "main_window.hpp"
-#include "qt_streaming_log_sink.hpp"
-#include "theme_control.hpp"
-#include "uuid_utils.hpp"
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "support/uuid_utils.hpp"
+#include "theme/theme_control.hpp"
+#include "views/log_table_view.hpp"
+#include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>
