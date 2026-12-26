@@ -22,6 +22,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
@@ -512,7 +513,9 @@ private slots:
 
         // Applying the same file again as a lone configuration shows its warning too.
         dock->ResetSessionState();
-        QVERIFY(mWindow->TryLoadAsConfigurationForTest(configPath));
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(configPath)), configPath
+        );
         QCoreApplication::processEvents();
         QCOMPARE(dock->Count(), 1);
     }
@@ -2193,7 +2196,9 @@ private slots:
 
         // The single-file open path; `DoLoadConfiguration` does the
         // same reset, so both entry points share the contract.
-        QVERIFY2(mWindow->TryLoadAsConfigurationForTest(savedPath), "TryLoadAsConfiguration must succeed");
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(savedPath)), savedPath
+        );
         QCoreApplication::processEvents();
 
         QVERIFY2(

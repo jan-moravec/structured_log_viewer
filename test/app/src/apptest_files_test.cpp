@@ -21,6 +21,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -117,6 +118,7 @@
 #include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -503,6 +505,22 @@ private slots:
         QCoreApplication::processEvents();
 
         QCOMPARE(model->rowCount(), 5);
+    }
+
+    /** A dropped link that is not a file has an empty name. */
+    void TestDroppingNoFileKeepsTheRows()
+    {
+        const QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("a.jsonl")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("{\"n\":1}\n") > 0);
+        file.close();
+        mWindow->OpenFilesForTest({file.fileName()}, MainWindow::OpenMode::Append);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->Model()->IsStreamingActive(), 60000);
+
+        (void)mWindow->OpenMixedFilesForTest({QString{}}, MainWindow::OpenMode::Replace);
+        QCOMPARE(mWindow->Model()->rowCount(), 1);
     }
 
     // A caller-listed rotation family is normalized to oldest-first order.
@@ -925,42 +943,6 @@ private slots:
 #endif
     }
 
-    // A new file stream clears stale sibling-prefix promotion state.
-    void TestOpenLogStreamFromPathClearsStalePendingLiveTail()
-    {
-        auto *model = mWindow->Model();
-        QVERIFY(model != nullptr);
-
-        const QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString fakeStalePrimary = dir.filePath(QStringLiteral("stale-primary.log"));
-        const QString freshLog = dir.filePath(QStringLiteral("fresh.log"));
-        const auto write = [](const QString &p, const QString &content) {
-            std::ofstream stream(p.toStdString(), std::ios::binary);
-            QVERIFY2(stream.is_open(), "fixture write must succeed");
-            stream << content.toStdString();
-        };
-        write(
-            freshLog,
-            R"({"msg":"fresh"})"
-            "\n"
-        );
-
-        // Seed the unresolved state that a cancelled sibling drain can leave.
-        mWindow->SeedPendingLiveTailForTest(fakeStalePrimary, /*retention=*/128);
-        QVERIFY(mWindow->HasPendingLiveTailForTest());
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-        mWindow->OpenLogStreamForTest(freshLog);
-
-        QVERIFY2(!mWindow->HasPendingLiveTailForTest(), "destructive open must scrub stale pending live-tail state");
-
-        // A live tail never finishes by itself; leave no worker for the next slot.
-        model->StopAndKeepRows();
-        QCoreApplication::processEvents();
-    }
-
     // Replace reopens ignore the outgoing session's deduplication keys.
     void TestReplaceReopenOfSameRotationFamilyStreamsAllFiles()
     {
@@ -1105,13 +1087,16 @@ private slots:
 
         QVERIFY(PumpUntilStreamingActive(model));
         QCOMPARE(mWindow->SessionModeForTest(), MainWindow::TestSessionMode::Static);
-        QVERIFY(mWindow->HasPendingLiveTailForTest());
+        QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         model->StopAndKeepRows();
         QCoreApplication::processEvents();
 
         QCOMPARE(mWindow->SessionModeForTest(), MainWindow::TestSessionMode::LiveTail);
-        QVERIFY2(!mWindow->HasPendingLiveTailForTest(), "pending live-tail slots must be consumed by the promotion");
+        QVERIFY2(
+            mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
+            "pending live-tail slots must be consumed by the promotion"
+        );
         const auto &source = mWindow->CurrentSourceForTest();
         QVERIFY(source.has_value());
         const std::string primaryKey = logapp::PathKeyOf(primaryPath);
@@ -1161,7 +1146,7 @@ private slots:
 
         QVERIFY(PumpUntilStreamingActive(model));
         QCOMPARE(mWindow->SessionModeForTest(), MainWindow::TestSessionMode::Static);
-        QVERIFY(mWindow->HasPendingLiveTailForTest());
+        QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         // Do not pump GUI events; worker completion must remain queued for Stop. The worker's completion is
         // only visible through the event queue this test must leave alone, so time is the only signal here. The
@@ -1173,7 +1158,8 @@ private slots:
 
         QCOMPARE(mWindow->SessionModeForTest(), MainWindow::TestSessionMode::LiveTail);
         QVERIFY2(
-            !mWindow->HasPendingLiveTailForTest(), "pending live-tail slots must be consumed by the deferred promotion"
+            mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
+            "pending live-tail slots must be consumed by the deferred promotion"
         );
         QVERIFY2(
             model->IsStreamingActive(),
@@ -1234,7 +1220,7 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(model->rowCount(), 3);
 
-        const QStringList captured = mWindow->LastRotationExpansionOriginalInputsForTest();
+        const QStringList captured = mWindow->activeSession()->Loader()->FilesBeforeRotation();
         QCOMPARE(captured.size(), 2);
         QCOMPARE(captured[0], primaryPath);
         QCOMPARE(captured[1], otherPath);
@@ -1259,12 +1245,12 @@ private slots:
         QVERIFY2(hasKey(otherKey), "undo must resurrect the other.log primary");
         QVERIFY2(!hasKey(siblingKey), "undo must not re-attach the sibling this time");
 
-        QVERIFY(mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty());
+        QVERIFY(mWindow->activeSession()->Loader()->FilesBeforeRotation().isEmpty());
         QVERIFY(!mWindow->IsUndoRotationExpansionEnabledForTest());
     }
 
-    // Rescue-path live-tail promotion disables configuration UI first.
-    void TestRescueBranchLiveTailDisablesConfigurationUi()
+    // A tail that starts because its rotated file could not be opened disables the configuration UI too.
+    void TestTailAfterAFailedRotatedFileDisablesConfigurationUi()
     {
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
@@ -1274,30 +1260,24 @@ private slots:
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString primaryPath = dir.filePath(QStringLiteral("app.log"));
-        {
-            std::ofstream stream(primaryPath.toStdString(), std::ios::binary);
-            QVERIFY2(stream.is_open(), "fixture write must succeed");
-            stream << R"({"msg":"p"})"
-                      "\n";
-        }
+        WriteBinaryForTest(primaryPath, QByteArrayLiteral("{\"msg\":\"p\"}\n"));
+        WriteBinaryForTest(dir.filePath(QStringLiteral("app.log.1")), QByteArrayLiteral("no known format\n"));
 
-        QVERIFY2(header->sectionsMovable(), "precondition: header drag must be armed before the rescue");
+        QVERIFY2(header->sectionsMovable(), "precondition: header drag must be armed before the tail");
         QCOMPARE(header->contextMenuPolicy(), Qt::CustomContextMenu);
 
-        // Trigger the otherwise timing-dependent rescue branch directly.
-        mWindow->TriggerRescueLiveTailForTest(primaryPath, /*retention=*/0);
+        mWindow->OpenLogStreamForTest(primaryPath);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->SessionModeForTest(), MainWindow::TestSessionMode::LiveTail, 60000);
         QCoreApplication::processEvents();
 
-        QVERIFY2(
-            !header->sectionsMovable(), "rescue-branch live tail must disable header drag before arming the parser"
-        );
+        QVERIFY2(!header->sectionsMovable(), "a live tail must disable header drag");
         QCOMPARE(header->contextMenuPolicy(), Qt::NoContextMenu);
 
         mWindow->NewSessionForTest();
         QCoreApplication::processEvents();
     }
 
-    // Loading a configuration clears rotation Undo and pending promotion state.
+    // Loading a configuration clears rotation Undo.
     void TestApplyLoadedConfigurationClearsRotationExpansionState()
     {
         auto *model = mWindow->Model();
@@ -1332,11 +1312,7 @@ private slots:
         }
         QCoreApplication::processEvents();
         QVERIFY(mWindow->IsUndoRotationExpansionEnabledForTest());
-        QCOMPARE(mWindow->LastRotationExpansionOriginalInputsForTest().size(), 1);
-
-        // Seed the second class of outgoing state cleared by a load.
-        mWindow->SeedPendingLiveTailForTest(primaryPath, /*retention=*/64);
-        QVERIFY(mWindow->HasPendingLiveTailForTest());
+        QCOMPARE(mWindow->activeSession()->Loader()->FilesBeforeRotation().size(), 1);
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
@@ -1351,12 +1327,8 @@ private slots:
             "loading a config must disable Undo Rotated History Expansion"
         );
         QVERIFY2(
-            mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty(),
+            mWindow->activeSession()->Loader()->FilesBeforeRotation().isEmpty(),
             "loading a config must clear the stored original-inputs list"
-        );
-        QVERIFY2(
-            !mWindow->HasPendingLiveTailForTest(),
-            "loading a config must scrub any half-drained sibling-prefix live-tail state"
         );
     }
 
@@ -1402,7 +1374,7 @@ private slots:
             "Undo action must stay disabled when nothing was auto-discovered"
         );
         QVERIFY2(
-            mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty(),
+            mWindow->activeSession()->Loader()->FilesBeforeRotation().isEmpty(),
             "originals list must stay empty when nothing was auto-discovered"
         );
     }
@@ -1533,22 +1505,24 @@ private slots:
 
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString stalePrimary = dir.filePath(QStringLiteral("stale.log"));
-        // Seed both outgoing bookkeeping surfaces.
-        mWindow->SeedPendingLiveTailForTest(stalePrimary, /*retention=*/64);
-        mWindow->SeedLastRotationExpansionForTest(
-            /*originalInputs=*/QStringList{stalePrimary}, /*wasLiveTail=*/true
-        );
-        QVERIFY(mWindow->HasPendingLiveTailForTest());
-        QVERIFY(!mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty());
+        const QString primaryPath = dir.filePath(QStringLiteral("app.log"));
+        WriteBinaryForTest(primaryPath, QByteArrayLiteral("{\"msg\":\"p\"}\n"));
+        WriteBinaryForTest(dir.filePath(QStringLiteral("app.log.1")), QByteArrayLiteral("{\"msg\":\"g1\"}\n"));
+        // The rotated file is still being opened when standard input arrives.
+        mWindow->OpenLogStreamForTest(primaryPath);
+        QVERIFY(!mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
+        QVERIFY(!mWindow->activeSession()->Loader()->FilesBeforeRotation().isEmpty());
 
         const test_common::Pipe pipe;
         const test_common::StdinRedirect redirect(pipe);
         mWindow->OpenStdinStream();
 
-        QVERIFY2(!mWindow->HasPendingLiveTailForTest(), "OpenStdinStream must scrub stale pending live-tail state");
         QVERIFY2(
-            mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty(),
+            mWindow->activeSession()->Loader()->WaitingFiles().isEmpty(),
+            "OpenStdinStream must scrub stale pending live-tail state"
+        );
+        QVERIFY2(
+            mWindow->activeSession()->Loader()->FilesBeforeRotation().isEmpty(),
             "OpenStdinStream must scrub outgoing Undo-rotation affordance"
         );
 
@@ -1713,7 +1687,7 @@ private slots:
 
         QCOMPARE(mWindow->SessionModeForTest(), MainWindow::TestSessionMode::LiveTail);
         QVERIFY(!mWindow->IsUndoRotationExpansionEnabledForTest());
-        QVERIFY(!mWindow->HasPendingLiveTailForTest());
+        QVERIFY(mWindow->activeSession()->Loader()->WaitingFiles().isEmpty());
 
         mWindow->NewSessionForTest();
         QCoreApplication::processEvents();
@@ -2099,7 +2073,7 @@ private slots:
         // any events pump). Same precondition as the Append-during-
         // decompression regression; fixture size ensures it holds.
         QVERIFY2(
-            mWindow->IsDecompressionInFlightForTest(),
+            mWindow->activeSession()->Loader()->IsOpeningFile(),
             "gzip open must arm the async decompression worker synchronously; without this precondition the "
             "append-during-decompression regression below is silently vacuous"
         );
@@ -2176,7 +2150,7 @@ private slots:
         // (deterministic timing).
         mWindow->OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
         QVERIFY2(
-            mWindow->IsDecompressionInFlightForTest(),
+            mWindow->activeSession()->Loader()->IsOpeningFile(),
             "test precondition: gzip decompression must be in flight before the append call lands"
         );
 
@@ -2190,7 +2164,7 @@ private slots:
         // finished / cancel slots clear the flag, and neither runs
         // synchronously here.
         QVERIFY2(
-            mWindow->IsDecompressionInFlightForTest(),
+            mWindow->activeSession()->Loader()->IsOpeningFile(),
             "Append during in-flight decompression must not cancel the pending worker; the guard should defer "
             "the append into mPendingOpenFiles and leave the decompression running"
         );
@@ -2350,16 +2324,16 @@ private slots:
 
         mWindow->OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
         QVERIFY2(
-            mWindow->IsDecompressionInFlightForTest(),
+            mWindow->activeSession()->Loader()->IsOpeningFile(),
             "precondition: decompression worker must be armed synchronously so the cancel has a target"
         );
 
         // Trip the stop token. Worker unwinds on its next
         // `ObservePoll`; finished slot posts the toast, returns idle.
-        mWindow->RequestDecompressionCancelForTest();
+        mWindow->activeSession()->Loader()->RequestStop();
 
         // Pump until the flag clears (10 s headroom).
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->IsDecompressionInFlightForTest(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Loader()->IsOpeningFile(), 60000);
 
         // Cancel must NOT surface as `streamingFinished`: nothing
         // ever armed the model watcher. A non-zero count means the
@@ -2400,14 +2374,13 @@ private slots:
         mWindow->OpenFilesForTest({gzipPath}, MainWindow::OpenMode::Replace);
         LogSession *session = mWindow->activeSession();
         QVERIFY(session != nullptr);
-        QVERIFY(session->DecompressionWatcherPtr() != nullptr);
 
         // This blocks without handling events, so the window does not know yet that the worker is done.
-        session->DecompressionWatcherPtr()->waitForFinished();
-        QVERIFY(session->IsDecompressionInFlight());
-        mWindow->RequestDecompressionCancelForTest();
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(60000));
+        QVERIFY(session->Loader()->IsOpeningFile());
+        mWindow->activeSession()->Loader()->RequestStop();
 
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Loader()->IsOpeningFile(), 60000);
         QCOMPARE(finishedSpy.count(), 0);
         QCOMPARE(model->rowCount(), 0);
         QVERIFY(!model->IsStreamingActive());
@@ -2454,24 +2427,27 @@ private slots:
             test_common::WaitUntil(
                 [session] {
                     QCoreApplication::processEvents();
-                    return session->DecompressionBytesIn() > 0 || !session->IsDecompressionInFlight();
+                    return session->Loader()->BytesRead() > 0 || !session->Loader()->IsOpeningFile();
                 },
                 std::chrono::milliseconds{60000},
                 std::chrono::milliseconds{1}
             )
         );
-        QVERIFY2(mWindow->IsDecompressionInFlightForTest(), "the open must still be running when the cancel arrives");
-        QVERIFY(session->DecompressionBytesIn() < session->DecompressionTotalBytesIn());
+        QVERIFY2(
+            mWindow->activeSession()->Loader()->IsOpeningFile(),
+            "the open must still be running when the cancel arrives"
+        );
+        QVERIFY(session->Loader()->BytesRead() < session->Loader()->BytesTotal());
 
-        mWindow->RequestDecompressionCancelForTest();
+        mWindow->activeSession()->Loader()->RequestStop();
         QVERIFY(test_common::WaitUntil([this] {
             QCoreApplication::processEvents();
-            return !mWindow->IsDecompressionInFlightForTest();
+            return !mWindow->activeSession()->Loader()->IsOpeningFile();
         }));
 
         QCOMPARE(finishedSpy.count(), 0);
         QCOMPARE(model->rowCount(), 0);
-        QVERIFY(session->PendingOpenErrors().empty());
+        QVERIFY(!session->Loader()->HasOpenErrors());
         QVERIFY(mWindow->statusBar()->currentMessage().contains(QStringLiteral("cancelled")));
 
         const TempJsonFile followUp({QStringLiteral(R"({"idx": 0, "msg": "after-mid-cancel"})")});
@@ -2501,7 +2477,7 @@ private slots:
         mWindow->OpenFilesForTest({bundlePath}, MainWindow::OpenMode::Replace);
         QVERIFY(test_common::WaitUntil([this, dock] {
             QCoreApplication::processEvents();
-            return !mWindow->IsDecompressionInFlightForTest() && dock->Count() > 0;
+            return !mWindow->activeSession()->Loader()->IsOpeningFile() && dock->Count() > 0;
         }));
 
         QCOMPARE(model->rowCount(), 0);
@@ -2584,7 +2560,7 @@ private slots:
         // Drive events until the chained decompression fails and the
         // pipeline settles. `IsStreamingActive` clears when
         // `good.log` finishes, so also gate on the decompression flag.
-        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->IsDecompressionInFlightForTest(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->activeSession()->Loader()->IsOpeningFile(), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(!model->IsStreamingActive(), 60000);
         QCoreApplication::processEvents();
 

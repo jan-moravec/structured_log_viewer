@@ -402,45 +402,6 @@ private slots:
     // Operation generations identify stale poll callbacks and bump
     // only on an in-flight rising edge.
 
-    static void TestDecompressionGenerationBumpsOnRisingEdge()
-    {
-        auto session = std::make_unique<LogSession>();
-        const auto initial = session->DecompressionGeneration();
-        session->BeginDecompression({}, 0);
-        QVERIFY(session->DecompressionGeneration() > initial);
-        const auto afterFirst = session->DecompressionGeneration();
-        session->EndDecompression();
-        QCOMPARE(session->DecompressionGeneration(), afterFirst);
-        session->BeginDecompression({}, 0);
-        QVERIFY(session->DecompressionGeneration() > afterFirst);
-    }
-
-    static void TestExportGenerationBumpsOnRisingEdge()
-    {
-        auto session = std::make_unique<LogSession>();
-        const auto initial = session->ExportGeneration();
-        session->BeginExport({});
-        QVERIFY(session->ExportGeneration() > initial);
-        const auto afterFirst = session->ExportGeneration();
-        session->EndExport();
-        QCOMPARE(session->ExportGeneration(), afterFirst);
-        session->BeginExport({});
-        QVERIFY(session->ExportGeneration() > afterFirst);
-    }
-
-    static void TestGenerationCountersAreIndependent()
-    {
-        // Decompression and export generations are independent.
-        auto session = std::make_unique<LogSession>();
-        const auto decompInitial = session->DecompressionGeneration();
-        const auto exportInitial = session->ExportGeneration();
-        session->BeginDecompression({}, 0);
-        QCOMPARE(session->ExportGeneration(), exportInitial);
-        session->BeginExport({});
-        QVERIFY(session->DecompressionGeneration() > decompInitial);
-        QVERIFY(session->ExportGeneration() > exportInitial);
-    }
-
     static void TestViewSubtreeSurvivesShellDestruction()
     {
         // Ownership contract: everything the view constructs is a

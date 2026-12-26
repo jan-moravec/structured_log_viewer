@@ -136,8 +136,7 @@ struct ParsedCli
     }
 
     // Store display-form paths (case preserved on Windows); the dedup
-    // key is computed later by `StreamNextPendingFile` when the path
-    // lands on a `Source`.
+    // key is computed when the file is loaded.
     for (const QString &positional : parser.positionalArguments())
     {
         if (positional.isEmpty())

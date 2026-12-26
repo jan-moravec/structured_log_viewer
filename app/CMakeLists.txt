@@ -18,8 +18,8 @@ set(PROJECT_SOURCES
     include/application/window_registry.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
-    src/window/session_operation_controller.cpp
-    include/window/session_operation_controller.hpp
+    src/window/progress_presenter.cpp
+    include/window/progress_presenter.hpp
     src/dialogs/advanced_filter_editor.cpp
     include/dialogs/advanced_filter_editor.hpp
     src/dialogs/advanced_filter_highlighter.cpp
@@ -80,12 +80,20 @@ set(PROJECT_SOURCES
     include/views/record_detail_widget.hpp
     src/session/filter_validation.cpp
     include/session/filter_validation.hpp
+    src/session/input_files.cpp
+    include/session/input_files.hpp
+    src/session/live_stream.cpp
+    include/session/live_stream.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
     src/session/log_session_presentation.cpp
     include/session/log_session_presentation.hpp
+    src/session/session_exporter.cpp
+    include/session/session_exporter.hpp
     src/session/session_history_manager.cpp
     include/session/session_history_manager.hpp
+    src/session/session_loader.cpp
+    include/session/session_loader.hpp
     src/session/workspace_persistence.cpp
     include/session/workspace_persistence.hpp
     src/models/anchor_manager.cpp
@@ -124,6 +132,7 @@ set(PROJECT_SOURCES
     include/support/log_warning.hpp
     include/support/menu_text.hpp
     include/support/qstring_path.hpp
+    include/support/readable_amount.hpp
     include/support/scoped_connections.hpp
     include/support/uuid_utils.hpp
 )

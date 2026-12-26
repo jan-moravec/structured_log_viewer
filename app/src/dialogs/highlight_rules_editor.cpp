@@ -578,12 +578,12 @@ void HighlightRulesEditor::SetColumns(std::vector<loglib::Column> columns)
 
 void HighlightRulesEditor::SetRules(std::vector<loglib::HighlightRule> rules)
 {
-    // No `ConfirmDiscardEdits` prompt: this is called from
-    // `ApplyLoadedConfiguration` after the runtime + config have
-    // already been replaced. Prompting could leave Save writing a
-    // stale buffer over the freshly-loaded config. Any dirty
-    // buffer is lost -- we surface a status-bar hint so it isn't
-    // silent. The close-event still guards manual dismissal.
+    // No `ConfirmDiscardEdits` prompt: `MainWindow` calls this after the
+    // runtime + config have already been replaced. Prompting could
+    // leave Save writing a stale buffer over the freshly-loaded
+    // config. Any dirty buffer is lost -- we surface a status-bar
+    // hint so it isn't silent. The close-event still guards manual
+    // dismissal.
     const bool discardedDirtyBuffer = IsDirty();
     mLocalRules = std::move(rules);
     mBaseline = mLocalRules;

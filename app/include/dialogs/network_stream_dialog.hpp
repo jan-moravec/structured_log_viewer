@@ -1,12 +1,9 @@
 #pragma once
 
-#include <loglib/config/source_descriptor.hpp>
+#include "session/live_stream.hpp"
 
 #include <QDialog>
 #include <QString>
-
-#include <cstdint>
-#include <optional>
 
 class QCheckBox;
 class QComboBox;
@@ -36,59 +33,11 @@ class NetworkStreamDialog : public QDialog
     Q_OBJECT
 
 public:
-    enum class Protocol
-    {
-        Tcp,
-        Udp,
-    };
-
-    /// Wire format on the socket. `AutoDetect` (the default) chooses
-    /// from the initial bytes. Manual formats handle ambiguous input
-    /// or pin a specific regex template.
-    ///
-    /// The choice round-trips through `QSettings` so the next
-    /// session defaults to the previous pick.
-    enum class Format
-    {
-        AutoDetect,
-        Json,
-        Logfmt,
-        Csv,
-        /// PCRE2 regex. Requires picking a built-in template from
-        /// the registry or providing a custom `(?<Name>...)` pattern.
-        Regex,
-    };
-
-    /// The regex the user chose, as one value: a template's pattern with its
-    /// continuation settings, or a custom pattern with the settings the user
-    /// entered next to it. Only meaningful when `format == Regex`.
-    struct RegexChoice
-    {
-        QString pattern;
-        loglib::ContinuationMode continuationMode = loglib::ContinuationMode::None;
-        /// Pattern of the first line of a record; used with `UntilNextHeader`.
-        /// Empty means the pattern itself.
-        QString headerAnchor;
-    };
-
-    /// Resolved configuration; populated only after the dialog is
-    /// `accept()`ed. Inspect via the public getters below.
-    struct Config
-    {
-        Protocol protocol = Protocol::Tcp;
-        Format format = Format::AutoDetect;
-        /// Only populated when `format == Regex`.
-        RegexChoice regex;
-        QString bindAddress;
-        uint16_t port = 0;
-        size_t maxConcurrentClients = 16; // TCP-only
-
-        bool tlsEnabled = false;
-        QString tlsCertChainPath;
-        QString tlsPrivateKeyPath;
-        QString tlsCaBundlePath;
-        bool tlsRequireClientCertificate = false;
-    };
+    /** @brief The choices, which are those of the stream that is opened with them. */
+    using Config = NetworkStreamConfig;
+    using Protocol = Config::Protocol;
+    using Format = Config::Format;
+    using RegexChoice = Config::RegexChoice;
 
     /// @p registry feeds the regex template picker (built-ins ∪
     /// user templates), snapshotted at construction — later
