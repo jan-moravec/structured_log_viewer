@@ -239,11 +239,11 @@ MainWindow::MainWindow(
 )
     : QMainWindow(parent),
       ui(new Ui::MainWindow),
+      mProgress(new ProgressPresenter(this)),
       mTheme(theme),
       mHistoryManager(historyManager),
       mLoggers(std::move(loggers)),
-      mRegexTemplateRegistry(regexTemplateRegistry),
-      mProgress(new ProgressPresenter(this))
+      mRegexTemplateRegistry(regexTemplateRegistry)
 {
 #ifdef LOGAPP_BUILD_TESTING
     // Offscreen Qt cannot complete modal close or save dialogs.
@@ -3260,6 +3260,11 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
 
 bool MainWindow::OpenLogs(const QStringList &files, OpenMode mode)
 {
+    // Dropping something that is not a file must not empty the tab.
+    if (files.isEmpty())
+    {
+        return true;
+    }
     if (mode == OpenMode::Append && !mSession->IsLiveTailSession())
     {
         mSession->Loader()->OpenFiles(files);
@@ -3558,7 +3563,6 @@ void MainWindow::ExportSessionBundle()
         return;
     }
 
-    // The bundle stores the view.
     mSession->Exporter()->ExportBundle(config.destination, config.compressionLevel, config.totalWorkers);
 }
 
@@ -3685,7 +3689,7 @@ void MainWindow::OpenStdinStream()
         reusesTab,
         [](const jspdlog::json_logger &logger) { return OpenStandardInput(logger); },
         tr("Error Opening Standard Input"),
-        tr("Failed to attach to stdin: %1")
+        tr("Failed to attach to stdin")
     );
     if (opened)
     {
@@ -3712,7 +3716,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
         ActiveTabIsEmpty(),
         [&](const jspdlog::json_logger &logger) { return OpenNetworkListener(cfg, maxQueueBytes, logger); },
         tr("Error Opening Network Stream"),
-        tr("Failed to start network listener on %1:%2: %3").arg(cfg.bindAddress).arg(cfg.port)
+        tr("Failed to start network listener on %1:%2").arg(cfg.bindAddress, QString::number(cfg.port))
     );
 }
 
@@ -3733,7 +3737,7 @@ bool MainWindow::OpenLiveStream(
     }
     catch (const std::exception &e)
     {
-        const QString message = errorText.arg(QString::fromLocal8Bit(e.what()));
+        const QString message = errorText + QStringLiteral(": ") + QString::fromUtf8(e.what());
         mLoggers.app.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
         mSession->ReportErrors(errorTitle, MessagesAsParseErrors({message.toStdString()}));
         return false;
@@ -6462,7 +6466,7 @@ std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QStr
     {
         if (!AreDialogsSuppressed())
         {
-            QMessageBox::warning(this, tr("Error Parsing Configuration"), QString::fromLocal8Bit(e.what()));
+            QMessageBox::warning(this, tr("Error Parsing Configuration"), QString::fromUtf8(e.what()));
         }
         return std::nullopt;
     }

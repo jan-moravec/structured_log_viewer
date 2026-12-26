@@ -507,6 +507,22 @@ private slots:
         QCOMPARE(model->rowCount(), 5);
     }
 
+    /** A dropped link that is not a file has an empty name. */
+    void TestDroppingNoFileKeepsTheRows()
+    {
+        const QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("a.jsonl")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("{\"n\":1}\n") > 0);
+        file.close();
+        mWindow->OpenFilesForTest({file.fileName()}, MainWindow::OpenMode::Append);
+        QTRY_COMPARE_WITH_TIMEOUT(mWindow->Model()->rowCount(), 1, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!mWindow->Model()->IsStreamingActive(), 60000);
+
+        (void)mWindow->OpenMixedFilesForTest({QString{}}, MainWindow::OpenMode::Replace);
+        QCOMPARE(mWindow->Model()->rowCount(), 1);
+    }
+
     // A caller-listed rotation family is normalized to oldest-first order.
     void TestMultiFileDropSmartSortsRotationFamily()
     {

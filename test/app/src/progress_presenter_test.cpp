@@ -2,10 +2,13 @@
 
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 #include "support/readable_amount.hpp"
 #include "views/log_session_view.hpp"
 #include "window/progress_presenter.hpp"
+
+#include <loglib/output/exports/row_exporter.hpp>
 
 #include <QFile>
 #include <QProgressBar>
@@ -21,6 +24,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace
 {
@@ -167,6 +171,24 @@ private slots:
         const PausedWorkers paused;
         mFirst->session.Loader()->OpenFiles({mLog});
         QTRY_VERIFY_WITH_TIMEOUT(IsDialogShown(), TIMEOUT_MS);
+    }
+
+    /** The name of a downloaded file often has an encoded slash. */
+    void TestAPercentSignInAFileNameIsShown()
+    {
+        mFirst->session.Loader()->OpenFiles({mLog});
+        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.Loader()->IsOpeningFile(), TIMEOUT_MS);
+        QTRY_VERIFY_WITH_TIMEOUT(!mFirst->session.IsSessionActive(), TIMEOUT_MS);
+
+        const PausedWorkers paused;
+        loglib::ExportRequest request;
+        request.format = loglib::ExportFormat::JsonLines;
+        request.rows = {0, 1};
+        mFirst->session.Exporter()->ExportRows(
+            std::move(request), mDir->filePath(QStringLiteral("a%2Fb.jsonl")), QStringLiteral("JSON Lines")
+        );
+        QTRY_VERIFY_WITH_TIMEOUT(IsDialogShown(), TIMEOUT_MS);
+        QCOMPARE(Dialog()->labelText(), QStringLiteral("Exporting a%2Fb.jsonl\n0 of 2 rows"));
     }
 
     void TestTheStripStaysWhenTheDialogIsTurnedOff()

@@ -1814,7 +1814,7 @@ private:
      * @param reusesTab Whether the active tab has nothing to lose.
      * @param open Opens the source with the logger of its session. It throws if that fails.
      * @param errorTitle Heading of the error if it fails.
-     * @param errorText Text of the error, with one placeholder for the reason.
+     * @param errorText Text of the error. The reason is added after it.
      * @return Whether the source could be opened.
      */
     bool OpenLiveStream(

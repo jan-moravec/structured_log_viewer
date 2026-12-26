@@ -7,6 +7,7 @@
 #include "views/log_session_view.hpp"
 
 #include <QFileInfo>
+#include <QLocale>
 #include <QProgressDialog>
 #include <QWidget>
 
@@ -93,9 +94,11 @@ std::optional<ProgressPresenter::Operation> ProgressPresenter::DescribeOperation
             return Operation{.title = tr("Exporting"), .label = tr("Exporting %1\nPreparing\u2026").arg(name)};
         }
         const qint64 written = exporter.RowsWritten();
+        // All arguments go in at once, because the name of a file can contain a percent sign and a digit.
+        const QLocale locale;
         return Operation{
             .title = tr("Exporting"),
-            .label = tr("Exporting %1\n%L2 of %L3 rows").arg(name).arg(written).arg(total),
+            .label = tr("Exporting %1\n%2 of %3 rows").arg(name, locale.toString(written), locale.toString(total)),
             .percent = PercentOf(written, total),
         };
     }

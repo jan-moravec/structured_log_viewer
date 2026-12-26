@@ -10,6 +10,7 @@
 #include "docks/anchors_dock.hpp"
 #include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
@@ -59,6 +60,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -3898,6 +3900,28 @@ private slots:
         );
         QCOMPARE(window.TabCount(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+    }
+
+    /** The zone of an IPv6 address follows a percent sign, which must not be taken for a placeholder. */
+    static void TestAFailedListenerNamesItsAddress()
+    {
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.StartNetworkStreamForTest(
+            {
+                .protocol = NetworkStreamDialog::Protocol::Udp,
+                .bindAddress = QStringLiteral("no address%1"),
+                .port = 5141,
+            },
+            1024
+        );
+        QCOMPARE(window.TabCount(), 1);
+        const auto *dock = window.findChild<ParseErrorsDock *>();
+        QVERIFY(dock != nullptr);
+        QCOMPARE(dock->Count(), 1);
+        const auto *list = dock->findChild<QListWidget *>();
+        QVERIFY(list != nullptr);
+        QCOMPARE(list->findItems(QStringLiteral(" on no address%1:5141: "), Qt::MatchContains).size(), 1);
     }
 
     /** Quitting while files load must save the one that is opening, not only those before and after it. */

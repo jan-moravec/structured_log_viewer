@@ -221,6 +221,8 @@ void SessionLoader::StartWithConfiguration(loglib::LogConfiguration configuratio
 
 void SessionLoader::ApplyConfiguration(loglib::LogConfiguration configuration, const QString &path)
 {
+    // The export reads the columns that are replaced now.
+    mSession.Exporter()->Cancel();
     // The entry in the history belongs to the view that is replaced now.
     mSession.DetachAutoSaveUuid();
     mFilesBeforeRotation.clear();
@@ -547,6 +549,8 @@ void SessionLoader::ParseFile(const QString &path, loglib::OpenedFile opened)
     mSession.SetStreamingFileName(QFileInfo(path).fileName());
     if (isFirst)
     {
+        // The model forgets the errors of an earlier file without rows when it begins again.
+        mReportedErrors = 0;
         mSession.SetFileSource(format, std::move(displayPath), std::move(key));
         mSession.SetMode(LogSession::Mode::Static);
         mSession.ResetStreamingProgress();
@@ -696,6 +700,8 @@ void SessionLoader::StartLiveStream(LiveStream stream, std::size_t retention)
     mSession.SetMode(LogSession::Mode::LiveTail);
     if (!addsToRows)
     {
+        // The model begins again, without the errors of rotated files that had no rows.
+        mReportedErrors = 0;
         mSession.ResetStreamingProgress();
     }
     mSession.StartLiveTailElapsedTimer();

@@ -5,6 +5,7 @@
 #include "session/session_exporter.hpp"
 #include "session/session_loader.hpp"
 
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
 
 #include <QFile>
@@ -169,6 +170,17 @@ private slots:
         QCOMPARE(changes.count(), 2);
         QTRY_COMPARE_WITH_TIMEOUT(mSession->Model()->rowCount(), ROWS, TIMEOUT_MS);
         QVERIFY(!mResult.has_value());
+    }
+
+    void TestAConfigurationEndsTheExport()
+    {
+        // The worker reads the columns, so they must not change while it runs.
+        mSession->Exporter()->ExportRows(AllRows(), Path("out.jsonl"), QStringLiteral("JSON Lines"));
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "number", .keys = {"n"}});
+        mSession->Loader()->ApplyConfiguration(configuration, QStringLiteral("view.json"));
+        QVERIFY(!mSession->Exporter()->IsRunning());
+        QCOMPARE(mSession->Model()->rowCount(), ROWS);
     }
 };
 

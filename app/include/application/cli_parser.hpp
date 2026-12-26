@@ -136,8 +136,7 @@ struct ParsedCli
     }
 
     // Store display-form paths (case preserved on Windows); the dedup
-    // key is computed when the file is
-    // loaded.
+    // key is computed when the file is loaded.
     for (const QString &positional : parser.positionalArguments())
     {
         if (positional.isEmpty())

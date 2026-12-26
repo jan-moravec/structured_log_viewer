@@ -218,6 +218,20 @@ private slots:
         QCOMPARE(reports.errorCount, std::size_t{1});
     }
 
+    void TestErrorsAreReportedAfterAFileWithoutRows()
+    {
+        LogSession session;
+        const Reports reports(session);
+        session.Loader()->OpenFiles({Write(QStringLiteral("empty.jsonl"), "{broken\n")});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 1, TIMEOUT_MS);
+        QCOMPARE(reports.errorCount, std::size_t{1});
+
+        session.Loader()->OpenFiles({Write(QStringLiteral("next.jsonl"), Lines(0, 1) + "{broken\n")});
+        QTRY_COMPARE_WITH_TIMEOUT(reports.finished.count(), 2, TIMEOUT_MS);
+        QCOMPARE(reports.errorCount, std::size_t{2});
+        QVERIFY(reports.titles.back().contains(QStringLiteral("next.jsonl")));
+    }
+
     void TestCancelWhileAFileIsUnpackedSkipsOnlyThatFile()
     {
         LogSession session;
