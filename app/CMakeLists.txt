@@ -125,6 +125,9 @@ set(PROJECT_SOURCES
     include/settings/app_settings.hpp
     src/settings/remembered_state.cpp
     include/settings/remembered_state.hpp
+    include/support/user_prompts.hpp
+    src/dialogs/dialog_prompts.cpp
+    include/dialogs/dialog_prompts.hpp
     src/settings/regex_template_registry.cpp
     include/settings/regex_template_registry.hpp
     src/settings/shortcut_catalog.cpp

@@ -254,6 +254,15 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_app_settings>
 )
 
+qt_add_executable(apptest_dialog_prompts src/dialog_prompts_test.cpp)
+target_link_libraries(apptest_dialog_prompts PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_dialog_prompts PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_dialog_prompts
+    COMMAND apptest_dialog_prompts
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_dialog_prompts>
+)
+
 qt_add_executable(apptest_progress_presenter src/progress_presenter_test.cpp)
 target_link_libraries(apptest_progress_presenter PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_progress_presenter PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

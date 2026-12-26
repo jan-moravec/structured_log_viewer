@@ -566,8 +566,7 @@ public:
      * proceed. Restorable file-backed sessions autosave silently. Other
      * dirty sessions offer Save, Discard, and Cancel. A failed autosave
      * or explicit save keeps the session, including its autosave
-     * identity, and reports an error. Tests that suppress dialogs treat
-     * a prompt as Discard unless a queued prompt choice is pending.
+     * identity, and reports an error.
      *
      * @param closing The session being closed or replaced; `nullptr` proceeds.
      * @return `true` to continue, or `false` when the user cancels or save fails.
@@ -869,38 +868,6 @@ public:
     void LoadConfigurationOrSessionForTest(const QString &path);
 
     /**
-     * @brief When true, skip modal dialogs and only record test counters.
-     *
-     * Offscreen Qt (`QT_QPA_PLATFORM=offscreen`) enables this in the
-     * constructor. Close-prompt tests still consume queued choices first.
-     * @param suppress The `suppress` value.
-     */
-    void SetSuppressDialogsForTest(bool suppress);
-
-    /**
-     * @brief Answer consumed by the next close-decision prompt in tests.
-     */
-    enum class ClosePromptChoiceForTest : std::uint8_t
-    {
-        Discard,
-        Cancel,
-    };
-
-    /**
-     * @brief Queues the next close-prompt answer for tests.
-     *
-     * Each prompt in `PrepareSessionClose` consumes one queued choice.
-     * When the queue is empty, suppressed dialogs still treat a prompt
-     * as Discard.
-     *
-     * @param choice The answer to consume for the next prompt.
-     */
-    void QueueClosePromptChoiceForTest(ClosePromptChoiceForTest choice)
-    {
-        mClosePromptChoicesForTest.push_back(choice);
-    }
-
-    /**
      * @brief Forces the next close-decision autosave attempt to fail.
      *
      * Consumed once by `AutoSaveSessionSnapshot` after the helper
@@ -912,22 +879,6 @@ public:
     {
         mFailNextAutoSaveForTest = fail;
     }
-
-    /**
-     * @brief Returns whether modal dialogs are suppressed for tests.
-     * @return The current suppression state.
-     */
-    [[nodiscard]] bool SuppressDialogsForTest() const noexcept
-    {
-        return mSuppressDialogsForTest;
-    }
-
-    /**
-     * @brief Filters dropped on the most recent
-     * `LoadConfigurationFromPathForTest` call. Reset on each load.
-     * @return The result described above.
-     */
-    [[nodiscard]] int LastDroppedFilterCountForTest() const;
 
     /**
      * @brief Installs a simple-mode filter on the active session, including the Filters menu.
@@ -1025,26 +976,8 @@ public:
         return mActionUndoRotationExpansion != nullptr && mActionUndoRotationExpansion->isEnabled();
     }
 
-    /**
-     * @brief Starts a new session while suppressing confirmation dialogs.
-     *
-     * The previous suppression state is restored before returning.
-     */
+    /** @brief Starts a new session as File, New Session does. */
     void NewSessionForTest()
-    {
-        const bool previous = SuppressDialogsForTest();
-        SetSuppressDialogsForTest(true);
-        NewSession();
-        SetSuppressDialogsForTest(previous);
-    }
-
-    /**
-     * @brief Forwards `NewSession` without changing dialog suppression.
-     *
-     * Use this when a queued close-prompt choice or a forced autosave
-     * failure should drive the close decision.
-     */
-    void InvokeNewSessionForTest()
     {
         NewSession();
     }
@@ -1813,9 +1746,6 @@ private:
     void SyncConfigurationUi(const LogSession *session);
 
     void UpdateStreamingStatus();
-
-    /** @brief Tests whether a test asked for no dialogs. Always false in a build without tests. */
-    [[nodiscard]] bool AreDialogsSuppressed() const noexcept;
 
     /**
      * @brief Posts a status message for the session currently aliased as active.
@@ -2591,12 +2521,6 @@ private:
     bool mApplyingSectionMove = false;
 
 #ifdef LOGAPP_BUILD_TESTING
-    /**
-     * @brief Skip modal dialogs so a headless QtTest thread is not blocked.
-     */
-    bool mSuppressDialogsForTest = false;
-    int mLastDroppedFilterCountForTest = 0;
-    std::vector<ClosePromptChoiceForTest> mClosePromptChoicesForTest;
     bool mFailNextAutoSaveForTest = false;
 #endif
 };

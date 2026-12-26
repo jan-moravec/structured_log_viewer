@@ -56,11 +56,72 @@ AppSettings &TestSettings()
     return settings;
 }
 
+void RecordingPrompts::Clear()
+{
+    mMessages.clear();
+    mQuestions.clear();
+    mFileChoices.clear();
+    mAnswers.clear();
+    mFiles.clear();
+}
+
+void RecordingPrompts::AnswerNext(Answer answer)
+{
+    mAnswers.append(answer);
+}
+
+void RecordingPrompts::ChooseNext(const QStringList &files)
+{
+    mFiles.append(files);
+}
+
+void RecordingPrompts::Show(QWidget * /*parent*/, Severity severity, const QString &title, const QString &text)
+{
+    mMessages.append({.severity = severity, .title = title, .text = text});
+}
+
+UserPrompts::Answer RecordingPrompts::Ask(QWidget * /*parent*/, const Question &question)
+{
+    mQuestions.append(question);
+    if (!mAnswers.isEmpty())
+    {
+        return mAnswers.takeFirst();
+    }
+    return question.discard.isEmpty() ? Answer::Cancel : Answer::Discard;
+}
+
+QStringList RecordingPrompts::ChooseFilesToOpen(QWidget * /*parent*/, const FileChoice &choice)
+{
+    mFileChoices.append(choice);
+    return mFiles.isEmpty() ? QStringList() : mFiles.takeFirst();
+}
+
+QString RecordingPrompts::ChooseFileToOpen(QWidget *parent, const FileChoice &choice)
+{
+    return ChooseFilesToOpen(parent, choice).value(0);
+}
+
+QString RecordingPrompts::ChooseFileToSave(QWidget *parent, const FileChoice &choice)
+{
+    return ChooseFilesToOpen(parent, choice).value(0);
+}
+
+RecordingPrompts &TestPrompts()
+{
+    static RecordingPrompts prompts;
+    return prompts;
+}
+
 TestWindow::TestWindow(
     ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
 )
     : MainWindow(
-          {.settings = TestSettings(), .theme = theme, .history = history, .templates = templates}, chromeRestore
+          {.settings = TestSettings(),
+           .prompts = TestPrompts(),
+           .theme = theme,
+           .history = history,
+           .templates = templates},
+          chromeRestore
       )
 {
 }
@@ -87,6 +148,7 @@ void AppTestBase::init()
 {
     // Wipe the dedicated test QSettings so recents, open-windows and restore-last values never bleed across tests.
     QSettings().clear();
+    TestPrompts().Clear();
     // A fresh `ThemeControl` per test mirrors the production `main()` flow: the dependency is constructed after
     // `QApplication` and outlives the window. The themed `MainWindow` overload threads the pointer down into
     // `LogModel`, so theme-aware assertions see real brushes.

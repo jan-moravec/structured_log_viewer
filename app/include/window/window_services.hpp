@@ -12,11 +12,13 @@ class AppSettings;
 class RegexTemplateRegistry;
 class SessionHistoryManager;
 class ThemeControl;
+class UserPrompts;
 
 /** @brief The shared objects. None of them is owned, and all must outlive the windows. */
 struct WindowServices
 {
     AppSettings &settings;
+    UserPrompts &prompts;
 
     /** @brief Without it, the windows use the colors of the system. */
     ThemeControl *theme = nullptr;

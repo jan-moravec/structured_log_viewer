@@ -2257,7 +2257,6 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY2(!clearAction->isEnabled(), "precondition: action starts disabled with no simple filters");
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 

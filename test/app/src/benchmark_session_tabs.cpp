@@ -167,7 +167,6 @@ private slots:
         WriteJsonlFixture(path, ROW_COUNT);
 
         TestWindow window;
-        window.SetSuppressDialogsForTest(true);
         LoadFileIntoActiveTab(window, path);
         window.AddNewTabForTest(/*makeActive=*/true);
         LoadFileIntoActiveTab(window, path);

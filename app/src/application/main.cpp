@@ -3,12 +3,14 @@
 #include "application/cli_parser.hpp"
 #include "application/single_instance_guard.hpp"
 #include "application/window_registry.hpp"
+#include "dialogs/dialog_prompts.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/log_warning.hpp"
+#include "support/user_prompts.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
 
@@ -25,7 +27,6 @@
 #include <QEvent>
 #include <QFileInfo>
 #include <QFileOpenEvent>
-#include <QMessageBox>
 #include <QObject>
 #include <QPointer>
 #include <QProcessEnvironment>
@@ -154,6 +155,7 @@ private:
 
     // Windows hold non-owning pointers, so shared objects outlive them.
     AppSettings settings;
+    DialogPrompts prompts;
     ThemeControl themeControl(settings);
 
     // One process-wide registry keeps every window on the same template catalog.
@@ -216,6 +218,7 @@ private:
     WindowRegistry windows;
     const WindowServices services{
         .settings = settings,
+        .prompts = prompts,
         .theme = &themeControl,
         .history = &historyManager,
         .templates = &regexTemplateRegistry,
@@ -293,16 +296,18 @@ private:
                 }
                 catch (const std::exception &e)
                 {
-                    QMessageBox::warning(
+                    prompts.Show(
                         target,
+                        UserPrompts::Severity::Warning,
                         QObject::tr("Could Not Restore Session"),
                         QObject::tr("The previous window could not be restored:\n%1").arg(QString::fromUtf8(e.what()))
                     );
                 }
                 catch (...)
                 {
-                    QMessageBox::warning(
+                    prompts.Show(
                         target,
+                        UserPrompts::Severity::Warning,
                         QObject::tr("Could Not Restore Session"),
                         QObject::tr("The previous window could not be restored.")
                     );

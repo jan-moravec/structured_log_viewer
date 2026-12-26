@@ -2040,7 +2040,6 @@ private slots:
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
         // Skip the potential progress dialog on slow runners.
-        mWindow->SetSuppressDialogsForTest(true);
 
         // 500 lines: well below `DECOMPRESSION_DIALOG_DEFER_MS` on
         // any runner but still large enough that decompression is
@@ -2112,7 +2111,6 @@ private slots:
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         // Same 500-line gzip fixture as the happy-path test above.
         QStringList gzipLines;
@@ -2210,7 +2208,6 @@ private slots:
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         // Uncompressed fixture large enough that its parse is still
         // running when the Append lands (same precondition as
@@ -2291,14 +2288,12 @@ private slots:
     //   - no rows in the model;
     //   - a subsequent open still works.
     //
-    // Uses `RequestDecompressionCancelForTest` because the
-    // production `QProgressDialog::canceled` wiring is unreachable
-    // under `SetSuppressDialogsForTest`.
+    // Uses `RequestDecompressionCancelForTest` because the dialog
+    // with the Cancel button appears only after a delay.
     void TestCancelDecompressionUnwindsCleanly()
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         // Big enough that the worker is usually still running when
         // the cancel lands. The result is the same if it is not.
@@ -2361,7 +2356,6 @@ private slots:
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         const QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -2391,7 +2385,6 @@ private slots:
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         // Text that does not compress well, so the compressed file is read over many chunks.
         QByteArray uncompressed;
@@ -2461,7 +2454,6 @@ private slots:
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY(dock != nullptr);
@@ -2508,7 +2500,6 @@ private slots:
     {
         auto *model = mWindow->Model();
         QVERIFY(model != nullptr);
-        mWindow->SetSuppressDialogsForTest(true);
 
         auto *dock = mWindow->findChild<ParseErrorsDock *>();
         QVERIFY2(dock != nullptr, "MainWindow must own a ParseErrorsDock");

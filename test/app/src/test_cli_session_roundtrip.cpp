@@ -167,7 +167,6 @@ private slots:
         QSettings().clear();
         mTheme.reset(new ThemeControl(TestSettings()));
         mWindow = new TestWindow(mTheme.data());
-        mWindow->SetSuppressDialogsForTest(true);
     }
 
     void cleanup()
@@ -208,7 +207,7 @@ private slots:
         mWindow->LoadConfigurationFromPathForTest(session);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 0);
+        QVERIFY(TestPrompts().Messages().isEmpty());
         QCOMPARE(mWindow->Filters().size(), static_cast<std::size_t>(1));
         QCOMPARE(mWindow->Filters().begin()->second.columnKeys, (std::vector<std::string>{"msg"}));
 

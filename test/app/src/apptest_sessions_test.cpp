@@ -349,11 +349,10 @@ private slots:
         // Suppress the modal so the test thread does not block.
         // No drops are expected here, but the load path always
         // checks before showing.
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 0);
+        QVERIFY(TestPrompts().Messages().isEmpty());
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
         const auto &revived = mWindow->Filters().begin()->second;
         QVERIFY(std::holds_alternative<loglib::TextCondition>(revived.test));
@@ -417,11 +416,10 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 0);
+        QVERIFY(TestPrompts().Messages().isEmpty());
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
 
         // Verify both types survived. UUIDs are regenerated on load
@@ -493,11 +491,13 @@ private slots:
         const QString path = tempDir.filePath(QStringLiteral("mixed-filters.json"));
         loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Full);
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(path);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 1);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(
+            TestPrompts().Messages().constFirst().text.startsWith(QStringLiteral("1 saved filter(s) were dropped"))
+        );
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
         const auto &surviving = mWindow->Filters().begin()->second;
         QVERIFY(std::holds_alternative<loglib::EnumerationCondition>(surviving.test));
@@ -573,7 +573,6 @@ private slots:
         // Stronger pin: round-trip through Load and save again. The
         // load rebuilds `mFilters` with fresh UUIDs, so the iteration
         // order is guaranteed different -- yet the bytes must match.
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(pathA);
         QCoreApplication::processEvents();
         const QString pathRoundTrip = savedDir.filePath(QStringLiteral("save-c.json"));
@@ -636,7 +635,6 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(loglib::AcceptsEverything(mWindow->activeSession()->View().expression));
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 
@@ -734,7 +732,6 @@ private slots:
         tableView->sortByColumn(-1, Qt::AscendingOrder);
         QCoreApplication::processEvents();
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(sessionPath);
         QCoreApplication::processEvents();
 
@@ -792,7 +789,6 @@ private slots:
         // too (regression for the symmetric bug where Load -> Save
         // dropped a loaded source because the runtime mirror was
         // never seeded from disk).
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(sessionPath);
         QCoreApplication::processEvents();
 
@@ -2171,7 +2167,6 @@ private slots:
         }
         const TempJsonFile log({QStringLiteral(R"({"msg": "ignored"})")});
 
-        wired->SetSuppressDialogsForTest(true);
         const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -2239,7 +2234,6 @@ private slots:
 
         const TempJsonFile log({QStringLiteral(R"({"msg": "real"})")});
 
-        wired->SetSuppressDialogsForTest(true);
         const QSignalSpy finishedSpy(wired->Model(), &LogModel::streamingFinished);
         QVERIFY(finishedSpy.isValid());
 
@@ -2459,7 +2453,6 @@ private slots:
             TestSettings(), QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
         );
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        wired->SetSuppressDialogsForTest(true);
 
         auto restore = qScopeGuard([&wired]() { wired->SetSessionModeForTest(MainWindow::TestSessionMode::Idle); });
         wired->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
@@ -3206,7 +3199,6 @@ private slots:
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
         // Suppress the non-File source modal so the offscreen
         // runner doesn't hang.
-        wired->SetSuppressDialogsForTest(true);
 
         wired->OpenRecentSessionForTest(uuid);
         QCoreApplication::processEvents();
@@ -3252,7 +3244,6 @@ private slots:
         }
 
         auto wired = std::make_unique<TestWindow>(mTheme.data(), &manager);
-        wired->SetSuppressDialogsForTest(true);
         wired->OpenRecentSessionForTest(uuid);
         QCoreApplication::processEvents();
 

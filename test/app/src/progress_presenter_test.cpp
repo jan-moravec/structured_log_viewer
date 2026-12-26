@@ -193,18 +193,6 @@ private slots:
         QCOMPARE(Dialog()->labelText(), QStringLiteral("Exporting a%2Fb.jsonl\n0 of 2 rows"));
     }
 
-    void TestTheStripStaysWhenTheDialogIsTurnedOff()
-    {
-        const PausedWorkers paused;
-        mFirst->session.Loader()->OpenFiles({mLog});
-        QTRY_VERIFY_WITH_TIMEOUT(IsDialogShown(), TIMEOUT_MS);
-        mPresenter->SetDialogEnabled(false);
-        QVERIFY(!IsDialogShown());
-        const auto *bar = mFirst->view.findChild<QProgressBar *>();
-        QVERIFY(bar != nullptr);
-        QVERIFY(bar->isVisibleTo(&mFirst->view));
-    }
-
     void TestARemovedSessionIsNotShown()
     {
         const PausedWorkers paused;

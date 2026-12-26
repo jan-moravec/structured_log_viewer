@@ -2855,7 +2855,6 @@ private slots:
         const QString path = tempDir.filePath(QStringLiteral("with-filter.json"));
         loglib::SaveConfiguration(configuration, path.toStdString(), loglib::SaveScope::Full);
         model->Reset();
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(path);
         QCoreApplication::processEvents();
 
@@ -3388,11 +3387,10 @@ private slots:
         mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
-        mWindow->SetSuppressDialogsForTest(true);
         mWindow->LoadConfigurationFromPathForTest(savedPath);
         QCoreApplication::processEvents();
 
-        QCOMPARE(mWindow->LastDroppedFilterCountForTest(), 0);
+        QVERIFY(TestPrompts().Messages().isEmpty());
         QVERIFY2(
             findEnumStringLeaf(mWindow->activeSession()->View().expression),
             "a String leaf on an enum column must survive Save/Load instead of being dropped"

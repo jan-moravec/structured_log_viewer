@@ -29,6 +29,7 @@
 #include "support/menu_text.hpp"
 #include "support/qstring_path.hpp"
 #include "support/readable_amount.hpp"
+#include "support/user_prompts.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
@@ -62,7 +63,6 @@
 #include <QDir>
 #include <QDropEvent>
 #include <QEvent>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
@@ -76,7 +76,6 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
@@ -224,13 +223,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
       mProgress(new ProgressPresenter(this)),
       mServices(std::move(services))
 {
-#ifdef LOGAPP_BUILD_TESTING
-    // Offscreen Qt cannot complete modal close or save dialogs.
-    if (qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen"))
-    {
-        SetSuppressDialogsForTest(true);
-    }
-#endif
     ui->setupUi(this);
     ApplyThemedWindowIcon();
     setAcceptDrops(true);
@@ -500,8 +492,9 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     connect(mActionOpenInNewTab, &QAction::triggered, this, [this]() {
         // Prompt first so cancellation does not leave an empty tab.
         const bool forceReplace = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
-        const QStringList files =
-            QFileDialog::getOpenFileNames(this, tr("Select Log Files"), remembered::OpenFolder(), OpenLogsFilter());
+        const QStringList files = mServices.prompts.ChooseFilesToOpen(
+            this, {.title = tr("Select Log Files"), .folder = remembered::OpenFolder(), .filter = OpenLogsFilter()}
+        );
         if (files.isEmpty())
         {
             return;
@@ -1602,13 +1595,7 @@ void MainWindow::ApplyPendingPresentation(LogSession *session)
     {
         return;
     }
-#ifdef LOGAPP_BUILD_TESTING
-    if (mSuppressDialogsForTest)
-    {
-        return;
-    }
-#endif
-    QMessageBox::warning(this, pending.failureTitle, pending.failureMessage);
+    mServices.prompts.Show(this, UserPrompts::Severity::Warning, pending.failureTitle, pending.failureMessage);
 }
 
 SessionInstanceId MainWindow::AddNewTabForTest(bool makeActive)
@@ -2735,16 +2722,12 @@ void MainWindow::OpenRecentSession(const QString &uuid)
     {
         // Entry evicted (or backing JSON unlinked by a sibling)
         // between menu rebuild and click. Drop the dangling entry.
-#ifdef LOGAPP_BUILD_TESTING
-        if (!mSuppressDialogsForTest)
-#endif
-        {
-            QMessageBox::warning(
-                this,
-                QStringLiteral("Recent Session Unavailable"),
-                QStringLiteral("The JSON for this recent session has been removed. Dropping it from the list.")
-            );
-        }
+        mServices.prompts.Show(
+            this,
+            UserPrompts::Severity::Warning,
+            QStringLiteral("Recent Session Unavailable"),
+            QStringLiteral("The JSON for this recent session has been removed. Dropping it from the list.")
+        );
         mServices.history->Remove(uuid);
         return;
     }
@@ -2756,17 +2739,13 @@ void MainWindow::OpenRecentSession(const QString &uuid)
     }
     catch (const std::exception &e)
     {
-#ifdef LOGAPP_BUILD_TESTING
-        if (!mSuppressDialogsForTest)
-#endif
-        {
-            QMessageBox::warning(
-                this,
-                QStringLiteral("Cannot Open Recent Session"),
-                QStringLiteral("Failed to parse '%1':\n%2\n\nDropping this entry from Recent Sessions.")
-                    .arg(jsonPath, QString::fromStdString(e.what()))
-            );
-        }
+        mServices.prompts.Show(
+            this,
+            UserPrompts::Severity::Warning,
+            QStringLiteral("Cannot Open Recent Session"),
+            QStringLiteral("Failed to parse '%1':\n%2\n\nDropping this entry from Recent Sessions.")
+                .arg(jsonPath, QString::fromStdString(e.what()))
+        );
         if (logapp::LooksLikeUuid(uuid))
         {
             mServices.history->Remove(uuid);
@@ -2858,8 +2837,9 @@ void MainWindow::OpenFiles()
     // what the user held on menu activation.
     const bool forceReplace = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
 
-    const QStringList files =
-        QFileDialog::getOpenFileNames(this, tr("Select Log Files"), remembered::OpenFolder(), OpenLogsFilter());
+    const QStringList files = mServices.prompts.ChooseFilesToOpen(
+        this, {.title = tr("Select Log Files"), .folder = remembered::OpenFolder(), .filter = OpenLogsFilter()}
+    );
     if (files.isEmpty())
     {
         return;
@@ -2962,28 +2942,19 @@ bool MainWindow::ConfirmNetworkFiles(const loglib::SourceDescriptor &source)
     {
         return true;
     }
-#ifdef LOGAPP_BUILD_TESTING
-    if (mSuppressDialogsForTest)
-    {
-        return false;
-    }
-#endif
     // Windows signs in to the other computer as soon as a file there is opened, so a session file that someone else
     // sent must not do that on its own.
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::Question);
-    box.setWindowTitle(tr("Open Session"));
-    box.setText(tr("This session opens files from another computer. Open them?"));
-    box.setInformativeText(files.first());
-    if (files.size() > 1)
-    {
-        box.setDetailedText(files.join(QLatin1Char('\n')));
-    }
-    box.setTextFormat(Qt::PlainText);
-    const QPushButton *const openButton = box.addButton(tr("Open"), QMessageBox::AcceptRole);
-    box.setDefaultButton(box.addButton(QMessageBox::Cancel));
-    box.exec();
-    return box.clickedButton() == openButton;
+    const UserPrompts::Answer answer = mServices.prompts.Ask(
+        this,
+        {
+            .title = tr("Open Session"),
+            .text = tr("This session opens files from another computer. Open them?"),
+            .explanation = files.first(),
+            .details = files.size() > 1 ? files.join(QLatin1Char('\n')) : QString(),
+            .accept = tr("Open"),
+        }
+    );
+    return answer == UserPrompts::Answer::Accept;
 }
 
 void MainWindow::ReplaceTabWithSession(
@@ -2992,22 +2963,24 @@ void MainWindow::ReplaceTabWithSession(
 {
     const bool wasStream = loglib::HasLocators(session.source) && FileSourceOf(session.source) == nullptr;
     mSession->Loader()->OpenSession(std::move(session), path, uuid);
-    if (!wasStream || !informIfNonFile || AreDialogsSuppressed())
+    if (!wasStream || !informIfNonFile)
     {
         return;
     }
     if (SavesColumnsOnly(*mSession))
     {
-        QMessageBox::information(
+        mServices.prompts.Show(
             this,
+            UserPrompts::Severity::Information,
             tr("Standard Input Session"),
             tr("This saved session includes a stdin source; the columns and filters have been restored, but stdin "
                "cannot be reopened. Relaunch with `-` or `--stdin` to read from a new pipe.")
         );
         return;
     }
-    QMessageBox::information(
+    mServices.prompts.Show(
         this,
+        UserPrompts::Severity::Information,
         tr("Network Stream Session"),
         tr("This session was a network stream; the columns and filters have been restored, but the producer must be "
            "re-bound manually via 'Open Network Stream...'.")
@@ -3021,18 +2994,16 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
     if (input.configurations.size() > 1)
     {
         // Applying only one of them would silently ignore the others.
-        if (!AreDialogsSuppressed())
-        {
-            QMessageBox::warning(
-                this,
-                tr("Multiple Configurations Selected"),
-                tr("Found %n configuration file(s) in the input. Drop or open exactly one configuration "
-                   "file alongside your log files.\n\nConfigurations:\n%1",
-                   nullptr,
-                   static_cast<int>(input.configurations.size()))
-                    .arg(input.configurations.join(QChar('\n')))
-            );
-        }
+        mServices.prompts.Show(
+            this,
+            UserPrompts::Severity::Warning,
+            tr("Multiple Configurations Selected"),
+            tr("Found %n configuration file(s) in the input. Drop or open exactly one configuration "
+               "file alongside your log files.\n\nConfigurations:\n%1",
+               nullptr,
+               static_cast<int>(input.configurations.size()))
+                .arg(input.configurations.join(QChar('\n')))
+        );
         return {.outcome = MixedInputDispatch::RejectedMultiConfig, .appliedConfigPath = {}};
     }
     if (input.configurations.isEmpty())
@@ -3101,15 +3072,6 @@ bool MainWindow::OpenLogs(const QStringList &files, OpenMode mode)
     }
     mSession->Loader()->ReplaceWithFiles(files);
     return true;
-}
-
-bool MainWindow::AreDialogsSuppressed() const noexcept
-{
-#ifdef LOGAPP_BUILD_TESTING
-    return mSuppressDialogsForTest;
-#else
-    return false;
-#endif
 }
 
 std::vector<int> MainWindow::CollectExportSourceRows(bool selectionOnly) const
@@ -3189,7 +3151,9 @@ void MainWindow::ExportFilteredRows()
     }
     if (mModel->rowCount() == 0)
     {
-        QMessageBox::information(this, tr("Export Filtered Rows"), tr("No rows are currently loaded."));
+        mServices.prompts.Show(
+            this, UserPrompts::Severity::Information, tr("Export Filtered Rows"), tr("No rows are currently loaded.")
+        );
         return;
     }
 
@@ -3211,7 +3175,7 @@ void MainWindow::ExportFilteredRows()
         const QString detail = mSession->IsLiveTailSession()
                                    ? tr("Stop the live-tail session (Ctrl+Shift+X) before exporting.")
                                    : tr("Wait for the current file load to finish, then retry.");
-        QMessageBox::information(this, tr("Export Filtered Rows"), detail);
+        mServices.prompts.Show(this, UserPrompts::Severity::Information, tr("Export Filtered Rows"), detail);
         return;
     }
 
@@ -3261,7 +3225,12 @@ void MainWindow::ExportFilteredRows()
 
     if (qtSourceRows.empty())
     {
-        QMessageBox::information(this, tr("Export Filtered Rows"), tr("No rows match the current selection."));
+        mServices.prompts.Show(
+            this,
+            UserPrompts::Severity::Information,
+            tr("Export Filtered Rows"),
+            tr("No rows match the current selection.")
+        );
         return;
     }
 
@@ -3304,7 +3273,9 @@ void MainWindow::ExportSessionBundle()
 {
     if (mModel->rowCount() == 0)
     {
-        QMessageBox::information(this, tr("Export Session Bundle"), tr("No rows are currently loaded."));
+        mServices.prompts.Show(
+            this, UserPrompts::Severity::Information, tr("Export Session Bundle"), tr("No rows are currently loaded.")
+        );
         return;
     }
     if (mSession->Exporter()->IsRunning())
@@ -3316,8 +3287,11 @@ void MainWindow::ExportSessionBundle()
         // A load pass is still in-flight; there is nothing coherent
         // to snapshot yet. Ask the user to wait rather than force a
         // partial export.
-        QMessageBox::information(
-            this, tr("Export Session Bundle"), tr("Wait for the current file load to finish, then retry.")
+        mServices.prompts.Show(
+            this,
+            UserPrompts::Severity::Information,
+            tr("Export Session Bundle"),
+            tr("Wait for the current file load to finish, then retry.")
         );
         return;
     }
@@ -3326,28 +3300,29 @@ void MainWindow::ExportSessionBundle()
         if (!mSession->IsLiveTailSession())
         {
             // A one-shot file must finish loading before export.
-            QMessageBox::information(
-                this, tr("Export Session Bundle"), tr("Wait for the current file load to finish, then retry.")
+            mServices.prompts.Show(
+                this,
+                UserPrompts::Severity::Information,
+                tr("Export Session Bundle"),
+                tr("Wait for the current file load to finish, then retry.")
             );
             return;
         }
         // Stop the producer so queued batches cannot mutate the table.
-#ifdef LOGAPP_BUILD_TESTING
-        if (!mSuppressDialogsForTest)
-#endif
-        {
-            const auto response = QMessageBox::question(
-                this,
-                tr("Export Session Bundle"),
-                tr("Exporting a bundle will stop the live-tail session. Existing rows are captured "
-                   "in the bundle, but new lines from the tailed source are not preserved. Continue?"),
-                QMessageBox::Ok | QMessageBox::Cancel,
-                QMessageBox::Ok
-            );
-            if (response != QMessageBox::Ok)
+        const UserPrompts::Answer answer = mServices.prompts.Ask(
+            this,
             {
-                return;
+                .title = tr("Export Session Bundle"),
+                .text =
+                    tr("Exporting a bundle will stop the live-tail session. Existing rows are captured "
+                       "in the bundle, but new lines from the tailed source are not preserved. Continue?"),
+                .accept = tr("Export"),
+                .acceptIsDefault = true,
             }
+        );
+        if (answer != UserPrompts::Answer::Accept)
+        {
+            return;
         }
         StopStream();
     }
@@ -3460,19 +3435,19 @@ void MainWindow::ShowFailure(LogSession *session, const QString &title, const QS
         // A dialog about a tab that is not selected would be confusing.
         session->QueueFailureNotice(title, message);
     }
-    else if (!AreDialogsSuppressed())
+    else
     {
-        QMessageBox::warning(this, title, message);
+        mServices.prompts.Show(this, UserPrompts::Severity::Warning, title, message);
     }
 }
 
 void MainWindow::OpenLogStream()
 {
-    const QString file = QFileDialog::getOpenFileName(
+    const QString file = mServices.prompts.ChooseFileToOpen(
         this,
-        tr("Open Log Stream..."),
-        remembered::OpenFolder(),
-        tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)")
+        {.title = tr("Open Log Stream..."),
+         .folder = remembered::OpenFolder(),
+         .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)")}
     );
     if (file.isEmpty())
     {
@@ -4959,17 +4934,6 @@ void MainWindow::LoadConfigurationOrSessionForTest(const QString &path)
     LoadConfigurationOrSession(path);
 }
 
-void MainWindow::SetSuppressDialogsForTest(bool suppress)
-{
-    mSuppressDialogsForTest = suppress;
-    mProgress->SetDialogEnabled(!suppress);
-}
-
-int MainWindow::LastDroppedFilterCountForTest() const
-{
-    return mLastDroppedFilterCountForTest;
-}
-
 void MainWindow::SetCurrentSourceForTest(std::optional<loglib::SourceDescriptor> source)
 {
     mSession->SetCurrentSource(std::move(source));
@@ -5230,17 +5194,13 @@ void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow
 
     if (!restoreProblems.isEmpty())
     {
-#ifdef LOGAPP_BUILD_TESTING
-        if (!mSuppressDialogsForTest)
-#endif
-        {
-            QMessageBox::warning(
-                this,
-                tr("Could Not Restore All Tabs"),
-                tr("Some tabs from the previous session could not be reopened:\n\n%1")
-                    .arg(restoreProblems.join(QLatin1Char('\n')))
-            );
-        }
+        mServices.prompts.Show(
+            this,
+            UserPrompts::Severity::Warning,
+            tr("Could Not Restore All Tabs"),
+            tr("Some tabs from the previous session could not be reopened:\n\n%1")
+                .arg(restoreProblems.join(QLatin1Char('\n')))
+        );
     }
 }
 
@@ -5292,17 +5252,13 @@ bool MainWindow::PrepareSessionClose(LogSession *closing)
     {
         if (!AutoSaveSessionSnapshot(closing, /*publishOpenWindow=*/false))
         {
-#ifdef LOGAPP_BUILD_TESTING
-            if (!mSuppressDialogsForTest)
-#endif
-            {
-                QMessageBox::warning(
-                    this,
-                    tr("Could Not Save Session"),
-                    tr("The session could not be saved, so it was not closed. "
-                       "Check that the sessions folder is writable and try again.")
-                );
-            }
+            mServices.prompts.Show(
+                this,
+                UserPrompts::Severity::Warning,
+                tr("Could Not Save Session"),
+                tr("The session could not be saved, so it was not closed. "
+                   "Check that the sessions folder is writable and try again.")
+            );
             proceed = false;
             break;
         }
@@ -5310,20 +5266,6 @@ bool MainWindow::PrepareSessionClose(LogSession *closing)
         break;
     }
     case SessionCloseDecision::Prompt:
-#ifdef LOGAPP_BUILD_TESTING
-        if (!mClosePromptChoicesForTest.empty())
-        {
-            const ClosePromptChoiceForTest choice = mClosePromptChoicesForTest.front();
-            mClosePromptChoicesForTest.erase(mClosePromptChoicesForTest.begin());
-            proceed = choice == ClosePromptChoiceForTest::Discard;
-            break;
-        }
-        if (mSuppressDialogsForTest)
-        {
-            proceed = true;
-            break;
-        }
-#endif
         proceed = PromptSaveDiscardCancel(closing);
         break;
     }
@@ -5348,31 +5290,20 @@ bool MainWindow::PromptSaveDiscardCancel(LogSession *closing)
         label = tr("this session");
     }
 
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::Warning);
-    box.setWindowTitle(tr("Close Session"));
-    box.setText(tr("%1 has unsaved changes.").arg(label));
-    const QString informative = ClosePromptInformativeText(*closing);
-    if (!informative.isEmpty())
+    const UserPrompts::Answer answer = mServices.prompts.Ask(
+        this,
+        {
+            .severity = UserPrompts::Severity::Warning,
+            .title = tr("Close Session"),
+            .text = tr("%1 has unsaved changes.").arg(label),
+            .explanation = ClosePromptInformativeText(*closing),
+            .accept = tr("Save"),
+            .discard = tr("Discard"),
+        }
+    );
+    if (answer != UserPrompts::Answer::Accept)
     {
-        box.setInformativeText(informative);
-    }
-    const QPushButton *const saveBtn = box.addButton(tr("Save"), QMessageBox::AcceptRole);
-    const QPushButton *const discardBtn = box.addButton(tr("Discard"), QMessageBox::DestructiveRole);
-    QPushButton *const cancelBtn = box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(cancelBtn);
-    box.exec();
-    if (box.clickedButton() == cancelBtn)
-    {
-        return false;
-    }
-    if (box.clickedButton() == discardBtn)
-    {
-        return true;
-    }
-    if (box.clickedButton() != saveBtn)
-    {
-        return false;
+        return answer == UserPrompts::Answer::Discard;
     }
 
     const int previousIndex = (mTabWidget != nullptr) ? mTabWidget->currentIndex() : -1;
@@ -5480,8 +5411,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::SaveConfiguration()
 {
-    const QString file = QFileDialog::getSaveFileName(
-        this, tr("Save Configuration"), remembered::OpenFolder(), tr("JSON (*.json);;All Files (*)")
+    const QString file = mServices.prompts.ChooseFileToSave(
+        this,
+        {.title = tr("Save Configuration"),
+         .folder = remembered::OpenFolder(),
+         .filter = tr("JSON (*.json);;All Files (*)")}
     );
     if (file.isEmpty())
     {
@@ -5497,7 +5431,7 @@ void MainWindow::SaveConfiguration()
     }
     catch (std::exception &e)
     {
-        QMessageBox::warning(this, "Error Saving Configuration", e.what());
+        mServices.prompts.Show(this, UserPrompts::Severity::Warning, "Error Saving Configuration", e.what());
     }
 }
 
@@ -5511,33 +5445,28 @@ bool MainWindow::SaveSession()
     loglib::SaveScope effectiveScope = loglib::SaveScope::Full;
     if (SavesColumnsOnly(*mSession))
     {
-#ifdef LOGAPP_BUILD_TESTING
-        if (mSuppressDialogsForTest)
-        {
-            effectiveScope = loglib::SaveScope::Columns;
-        }
-        else
-#endif
-        {
-            const auto choice = QMessageBox::question(
-                this,
-                tr("Save Session (stdin)"),
-                tr("This session was read from standard input, which cannot be reopened later. "
-                   "The columns can still be saved so they apply to a future run."
-                   "\n\nSave the columns only?"),
-                QMessageBox::Save | QMessageBox::Cancel,
-                QMessageBox::Save
-            );
-            if (choice != QMessageBox::Save)
+        const UserPrompts::Answer answer = mServices.prompts.Ask(
+            this,
             {
-                return false;
+                .title = tr("Save Session (stdin)"),
+                .text =
+                    tr("This session was read from standard input, which cannot be reopened later. "
+                       "The columns can still be saved so they apply to a future run."
+                       "\n\nSave the columns only?"),
+                .accept = tr("Save"),
+                .acceptIsDefault = true,
             }
-            effectiveScope = loglib::SaveScope::Columns;
+        );
+        if (answer != UserPrompts::Answer::Accept)
+        {
+            return false;
         }
+        effectiveScope = loglib::SaveScope::Columns;
     }
 
-    const QString file = QFileDialog::getSaveFileName(
-        this, tr("Save Session"), remembered::OpenFolder(), tr("JSON (*.json);;All Files (*)")
+    const QString file = mServices.prompts.ChooseFileToSave(
+        this,
+        {.title = tr("Save Session"), .folder = remembered::OpenFolder(), .filter = tr("JSON (*.json);;All Files (*)")}
     );
     if (file.isEmpty())
     {
@@ -5556,7 +5485,7 @@ bool MainWindow::SaveSession()
     }
     catch (std::exception &e)
     {
-        QMessageBox::warning(this, "Error Saving Session", e.what());
+        mServices.prompts.Show(this, UserPrompts::Severity::Warning, "Error Saving Session", e.what());
         return false;
     }
 }
@@ -5583,8 +5512,11 @@ void MainWindow::DoSaveConfiguration(const QString &path, loglib::SaveScope scop
 
 void MainWindow::LoadConfiguration()
 {
-    const QString file = QFileDialog::getOpenFileName(
-        this, tr("Load Configuration"), remembered::OpenFolder(), tr("JSON (*.json);;All Files (*)")
+    const QString file = mServices.prompts.ChooseFileToOpen(
+        this,
+        {.title = tr("Load Configuration"),
+         .folder = remembered::OpenFolder(),
+         .filter = tr("JSON (*.json);;All Files (*)")}
     );
     if (file.isEmpty())
     {
@@ -6172,10 +6104,9 @@ std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QStr
     }
     catch (const std::exception &e)
     {
-        if (!AreDialogsSuppressed())
-        {
-            QMessageBox::warning(this, tr("Error Parsing Configuration"), QString::fromUtf8(e.what()));
-        }
+        mServices.prompts.Show(
+            this, UserPrompts::Severity::Warning, tr("Error Parsing Configuration"), QString::fromUtf8(e.what())
+        );
         return std::nullopt;
     }
 }
@@ -6191,9 +6122,6 @@ void MainWindow::ShowAppliedConfiguration(LogSession *session, const std::vector
         // The editor stored its old rules as changes when it got the new ones.
         session->ClearHighlightEditorDraft();
     }
-#ifdef LOGAPP_BUILD_TESTING
-    mLastDroppedFilterCountForTest = static_cast<int>(dropped.size());
-#endif
     if (!dropped.empty())
     {
         constexpr size_t MAX_SHOWN = 20;

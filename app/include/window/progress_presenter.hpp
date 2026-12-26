@@ -45,9 +45,6 @@ public:
     /** @brief Sets the session of the selected tab, which is the one that the dialog is about. */
     void SetActiveSession(const LogSession *session);
 
-    /** @brief Turns the dialog on or off. The strips in the tabs always show. */
-    void SetDialogEnabled(bool enabled);
-
 private:
     /** @brief What the display says about one operation. */
     struct Operation
@@ -87,7 +84,6 @@ private:
     const LogSession *mActiveSession = nullptr;
     // The workers only store their progress, so it has to be read from time to time.
     QTimer mPollTimer;
-    bool mDialogEnabled = true;
     // Created when it is shown for the first time.
     QProgressDialog *mDialog = nullptr;
 };

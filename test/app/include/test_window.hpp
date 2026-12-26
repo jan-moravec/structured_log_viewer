@@ -1,13 +1,19 @@
 /**
- * @brief The main window and the settings that tests use in place of those of the program.
+ * @brief The main window, the settings and the prompts that tests use in place of those of the program.
  *
  * The program creates its settings and other shared objects in main and passes them to the windows. This header does
- * the same for a test, so that a test needs one line for a window or a session.
+ * the same for a test, so that a test needs one line for a window or a session. In place of the dialogs, a test gets an
+ * object that records them and gives prepared answers.
  */
 #pragma once
 
 #include "settings/app_settings.hpp"
+#include "support/user_prompts.hpp"
 #include "window/main_window.hpp"
+
+#include <QList>
+#include <QString>
+#include <QStringList>
 
 class RegexTemplateRegistry;
 class SessionHistoryManager;
@@ -30,7 +36,61 @@ void UseTestProfile();
  */
 [[nodiscard]] AppSettings &TestSettings();
 
-/** @brief A main window with the preferences of the test program. */
+/**
+ * @brief Records what a window shows to the user, and answers at once.
+ *
+ * Prepare the answers before the action that asks for them. A question without a prepared answer is discarded if it
+ * offers that, and cancelled otherwise. A file choice without a prepared answer is cancelled.
+ */
+class RecordingPrompts final : public UserPrompts
+{
+public:
+    struct Message
+    {
+        Severity severity = Severity::Information;
+        QString title;
+        QString text;
+    };
+
+    /** @brief Forgets what was recorded and prepared. */
+    void Clear();
+
+    void AnswerNext(Answer answer);
+    void ChooseNext(const QStringList &files);
+
+    [[nodiscard]] const QList<Message> &Messages() const noexcept
+    {
+        return mMessages;
+    }
+
+    [[nodiscard]] const QList<Question> &Questions() const noexcept
+    {
+        return mQuestions;
+    }
+
+    [[nodiscard]] const QList<FileChoice> &FileChoices() const noexcept
+    {
+        return mFileChoices;
+    }
+
+    void Show(QWidget *parent, Severity severity, const QString &title, const QString &text) override;
+    [[nodiscard]] Answer Ask(QWidget *parent, const Question &question) override;
+    [[nodiscard]] QStringList ChooseFilesToOpen(QWidget *parent, const FileChoice &choice) override;
+    [[nodiscard]] QString ChooseFileToOpen(QWidget *parent, const FileChoice &choice) override;
+    [[nodiscard]] QString ChooseFileToSave(QWidget *parent, const FileChoice &choice) override;
+
+private:
+    QList<Message> mMessages;
+    QList<Question> mQuestions;
+    QList<FileChoice> mFileChoices;
+    QList<Answer> mAnswers;
+    QList<QStringList> mFiles;
+};
+
+/** @brief The prompts of all test windows. Clear them before each test. */
+[[nodiscard]] RecordingPrompts &TestPrompts();
+
+/** @brief A main window with the preferences and the prompts of the test program. */
 class TestWindow : public MainWindow
 {
 public:

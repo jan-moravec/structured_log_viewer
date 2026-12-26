@@ -155,7 +155,6 @@ private slots:
         for (int run = 0; run <= RUNS; ++run)
         {
             TestWindow window;
-            window.SetSuppressDialogsForTest(true);
             window.resize(1600, 900);
             window.show();
             QTRY_VERIFY(window.isVisible());
