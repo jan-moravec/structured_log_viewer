@@ -128,6 +128,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
     mTcpRadio = new QRadioButton(tr("TCP"), protoBox);
     mTcpRadio->setObjectName(QStringLiteral("networkTcpRadio"));
     mUdpRadio = new QRadioButton(tr("UDP"), protoBox);
+    mUdpRadio->setObjectName(QStringLiteral("networkUdpRadio"));
     mTcpRadio->setChecked(true);
     protoLayout->addWidget(mTcpRadio);
     protoLayout->addWidget(mUdpRadio);

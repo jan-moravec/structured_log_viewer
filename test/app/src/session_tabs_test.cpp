@@ -49,6 +49,8 @@
 #include <QByteArray>
 #include <QColor>
 #include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QDropEvent>
@@ -296,6 +298,35 @@ QStringList FilterMenuTitles(const MainWindow &window)
         }
     }
     return titles;
+}
+
+/** Chooses a command from the menus of the window. */
+void Trigger(const MainWindow &window, const char *action)
+{
+    auto *command = window.findChild<QAction *>(QLatin1String(action));
+    QVERIFY2(command != nullptr, action);
+    command->trigger();
+}
+
+/** Accepts the next dialog that asks where to save. The dialog blocks its caller, so call this first. */
+void AcceptNextDialogWith(const QString &destination)
+{
+    QTimer::singleShot(0, qApp, [destination] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog != nullptr);
+        auto *edit = dialog->findChild<QLineEdit *>(QString(), Qt::FindDirectChildrenOnly);
+        const auto *buttons = dialog->findChild<QDialogButtonBox *>();
+        if (edit != nullptr && buttons != nullptr)
+        {
+            edit->setText(destination);
+            buttons->button(QDialogButtonBox::Ok)->click();
+        }
+        if (dialog->isVisible())
+        {
+            dialog->reject();
+            QFAIL("the dialog did not accept the destination");
+        }
+    });
 }
 
 void AddContainsFilter(MainWindow &window, const QString &token)
@@ -4673,6 +4704,204 @@ private slots:
         );
         QCOMPARE(TestPrompts().Questions().constLast().explanation, path);
         QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
+    }
+
+    static void TestFilesAreOpenedFromTheMenu()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+
+        TestWindow window;
+        Trigger(window, "actionOpen");
+        QCOMPARE(TestPrompts().FileChoices().size(), 1);
+        QVERIFY(!window.activeSession()->CurrentSource().has_value());
+
+        TestPrompts().ChooseNext({log});
+        Trigger(window, "actionOpen");
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
+
+        // The next choice starts in the folder of the last one.
+        Trigger(window, "actionOpenLogStream");
+        QCOMPARE(QDir(TestPrompts().FileChoices().constLast().folder), QDir(dir.path()));
+        QCOMPARE(window.TabCount(), 1);
+    }
+
+    static void TestAStreamFromTheMenuKeepsTheOpenLog()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+        const QString followed = WriteJsonlFixture(dir.filePath(QStringLiteral("followed.jsonl")), 3);
+
+        TestWindow window;
+        LoadFileIntoActiveTab(window, log);
+        TestPrompts().ChooseNext({followed});
+        Trigger(window, "actionOpenLogStream");
+        QCOMPARE(window.TabCount(), 2);
+        QVERIFY(window.activeSession()->IsLiveTailSession());
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 3, 60000);
+        QCOMPARE(window.SessionAtTab(0)->Model()->rowCount(), 5);
+    }
+
+    static void TestASessionIsSavedAndLoadedFromTheMenu()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+        const QString session = dir.filePath(QStringLiteral("session.json"));
+        const QString columns = dir.filePath(QStringLiteral("columns.json"));
+
+        TestWindow window;
+        LoadFileIntoActiveTab(window, log);
+        window.activeSession()->MarkFiltersDirty();
+        Trigger(window, "actionSaveSession");
+        QVERIFY2(window.activeSession()->IsFiltersDirty(), "nothing was saved, because no file was chosen");
+
+        TestPrompts().ChooseNext({session});
+        Trigger(window, "actionSaveSession");
+        QVERIFY(!window.activeSession()->IsFiltersDirty());
+        TestPrompts().ChooseNext({columns});
+        Trigger(window, "actionSaveConfiguration");
+        QVERIFY(loglib::LoadConfiguration(logapp::QStringToFsPath(session)).source.has_value());
+        QVERIFY(!loglib::LoadConfiguration(logapp::QStringToFsPath(columns)).source.has_value());
+
+        window.NewSessionForTest();
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 0);
+        TestPrompts().ChooseNext({session});
+        Trigger(window, "actionLoadConfiguration");
+        QTRY_COMPARE_WITH_TIMEOUT(window.activeSession()->Model()->rowCount(), 5, 60000);
+        QVERIFY(TestPrompts().Messages().isEmpty());
+    }
+
+    static void TestAFailedSaveIsReportedAndKeepsTheChanges()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("no such folder/session.json"));
+
+        TestWindow window;
+        LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
+        window.activeSession()->MarkFiltersDirty();
+        for (const char *action : {"actionSaveSession", "actionSaveConfiguration"})
+        {
+            TestPrompts().Clear();
+            TestPrompts().ChooseNext({path});
+            Trigger(window, action);
+            QCOMPARE(TestPrompts().Messages().size(), 1);
+            QCOMPARE(TestPrompts().Messages().constFirst().severity, UserPrompts::Severity::Warning);
+        }
+        QVERIFY(window.activeSession()->IsFiltersDirty());
+    }
+
+    /** Standard input cannot be read again, so a file that names it would be useless. */
+    static void TestSavingAStandardInputSessionAsksFirst()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("session.json"));
+
+        TestWindow window;
+        LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
+        window.activeSession()->SetCurrentSource(
+            loglib::SourceDescriptor{
+                .kind = loglib::SourceDescriptor::Kind::Stdin,
+                .format = loglib::FormatSpec(),
+                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+            }
+        );
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        Trigger(window, "actionSaveSession");
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+        QVERIFY(TestPrompts().FileChoices().isEmpty());
+
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
+        TestPrompts().ChooseNext({path});
+        Trigger(window, "actionSaveSession");
+        const loglib::LogConfiguration saved = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
+        QCOMPARE(saved.columns.size(), static_cast<std::size_t>(1));
+        QVERIFY(!saved.source.has_value());
+    }
+
+    static void TestABrokenRecentSessionLeavesTheList()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        SessionHistoryManager history(
+            TestSettings(), QDir(dir.path()), std::make_unique<InMemoryRecentsIndexStorage>()
+        );
+        loglib::LogConfiguration configuration;
+        configuration.columns.push_back({.header = "n", .keys = {"n"}});
+        const QString missing = history.WriteSnapshot(configuration);
+        const QString damaged = history.WriteSnapshot(configuration);
+        QCOMPARE(history.List().size(), 2);
+        QVERIFY(QFile::remove(history.PathForUuid(missing)));
+        QVERIFY(QFile::resize(history.PathForUuid(damaged), 5));
+
+        TestWindow window(nullptr, &history);
+        window.OpenRecentSessionForTest(missing);
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        window.OpenRecentSessionForTest(damaged);
+        QCOMPARE(TestPrompts().Messages().size(), 2);
+        QVERIFY(TestPrompts().Messages().constLast().text.contains(damaged));
+        QVERIFY(history.List().isEmpty());
+        QCOMPARE(window.TabCount(), 1);
+        QCOMPARE(window.activeSession()->Model()->columnCount(), 0);
+    }
+
+    static void TestRowsAndBundlesAreExportedFromTheMenu()
+    {
+        const QTemporaryDir logs;
+        const QTemporaryDir exports;
+        QVERIFY(logs.isValid() && exports.isValid());
+        const QString rows = exports.filePath(QStringLiteral("rows.jsonl"));
+        const QString bundle = exports.filePath(QStringLiteral("all.slvbundle"));
+
+        TestWindow window;
+        LoadFileIntoActiveTab(window, WriteJsonlFixture(logs.filePath(QStringLiteral("log.jsonl")), 5));
+        const SessionExporter *exporter = window.activeSession()->Exporter();
+
+        AcceptNextDialogWith(rows);
+        Trigger(window, "actionExportFilteredRows");
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(rows) && !exporter->IsRunning(), 60000);
+        QFile file(rows);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().count('\n'), 5);
+
+        AcceptNextDialogWith(bundle);
+        Trigger(window, "actionExportSessionBundle");
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(bundle) && !exporter->IsRunning(), 60000);
+        QVERIFY(TestPrompts().Messages().isEmpty());
+
+        window.NewSessionForTest();
+        LoadFileIntoActiveTab(window, bundle);
+        QCOMPARE(window.activeSession()->Model()->rowCount(), 5);
+    }
+
+    static void TestAnExportThatCannotStartSaysWhy()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5);
+
+        TestWindow window;
+        Trigger(window, "actionExportFilteredRows");
+        Trigger(window, "actionExportSessionBundle");
+        QCOMPARE(TestPrompts().Messages().size(), 2);
+
+        TestPrompts().ChooseNext({log});
+        Trigger(window, "actionOpenLogStream");
+        const LogSession *session = window.activeSession();
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+        Trigger(window, "actionExportFilteredRows");
+        QCOMPARE(TestPrompts().Messages().size(), 3);
+        QVERIFY(TestPrompts().Messages().constLast().text.contains(QStringLiteral("Stop the live-tail session")));
+
+        // A bundle stops the tail, so that needs a yes.
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        Trigger(window, "actionExportSessionBundle");
+        QCOMPARE(TestPrompts().Questions().size(), 1);
+        QVERIFY(session->Model()->IsStreamingActive());
     }
 
     static void TestDamagedSessionKeepsTheTab()

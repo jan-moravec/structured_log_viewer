@@ -615,6 +615,28 @@ private slots:
 #endif
     }
 
+    /** A user who opens the same stream every day should not have to type it again. */
+    void TestNetworkDialogRemembersTheLastStream()
+    {
+        {
+            NetworkStreamDialog dialog;
+            auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
+            auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
+            auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
+            const auto *buttons = dialog.findChild<QDialogButtonBox *>();
+            QVERIFY(udp != nullptr && format != nullptr && bind != nullptr && buttons != nullptr);
+            udp->setChecked(true);
+            format->setCurrentIndex(format->findData(static_cast<int>(NetworkStreamDialog::Format::Logfmt)));
+            bind->setText(QStringLiteral("127.0.0.1"));
+            buttons->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        }
+        const NetworkStreamDialog::Config next = NetworkStreamDialog().Configuration();
+        QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
+        QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
+        QCOMPARE(next.bindAddress, QStringLiteral("127.0.0.1"));
+    }
+
     // A template file with a broken pattern is left out of the registry, but a save under its name would still replace
     // the file, so the editor must know to ask first.
     void TestSkippedRegexTemplateFileCountsAsReplaced()
