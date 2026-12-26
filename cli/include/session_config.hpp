@@ -106,6 +106,19 @@ struct EffectiveSession
 );
 
 /**
+ * @brief Refuses save files that would destroy something, before any source is loaded.
+ *
+ * A save file that is also a source is always refused, because it would replace the log. Another existing file is only
+ * replaced with --force, as the output file of slp query is.
+ *
+ * @param command Subcommand name for the message.
+ * @return A usage failure for a source, an output failure for an existing file, or nothing.
+ */
+[[nodiscard]] std::optional<Failure> CheckSaveTargets(
+    const SaveTargets &targets, const InputOptions &input, bool force, std::string_view command
+);
+
+/**
  * @brief Writes `--save-session` and `--save-columns` when requested.
  *
  * The session file gets `SaveScope::Full` with `source` set to the

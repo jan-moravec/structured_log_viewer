@@ -156,6 +156,10 @@ ExitCode RunQuery(
     const QueryOptions &options, const GlobalOptions &global, Console &console, const RuntimeContext &runtime
 )
 {
+    if (auto failure = CheckSaveTargets(options.save, options.input, options.force, QueryOptions::NAME))
+    {
+        return console.Report(*failure);
+    }
     const auto parseStarted = std::chrono::steady_clock::now();
     auto loaded = LoadTable(global, options.input, console, runtime);
     if (!loaded)

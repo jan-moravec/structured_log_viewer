@@ -601,7 +601,11 @@ void AddQuery(CLI::App &root, CommandParser &command)
         query.jsonVisibleOnly,
         "Honor --columns in JSON Lines. The default is to emit every field of each row."
     );
-    app.add_flag("--force", query.force, "Overwrite an existing --output file. The default is to refuse and exit 5.");
+    app.add_flag(
+        "--force",
+        query.force,
+        "Overwrite an existing --output, --save-session, or --save-columns file. The default is to refuse and exit 5."
+    );
     app.add_flag(
         "--count",
         query.count,

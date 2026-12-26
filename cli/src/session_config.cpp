@@ -13,6 +13,7 @@
 #include <exception>
 #include <format>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace slp
@@ -319,6 +320,43 @@ std::expected<EffectiveSession, Failure> ApplySessionConfiguration(
         session.configuration.view.sort.direction = session.sort->direction;
     }
     return session;
+}
+
+std::optional<Failure> CheckSaveTargets(
+    const SaveTargets &targets, const InputOptions &input, bool force, std::string_view command
+)
+{
+    const auto check = [&](const std::optional<std::filesystem::path> &target,
+                           std::string_view flag) -> std::optional<Failure> {
+        std::error_code ec;
+        if (!target || !std::filesystem::exists(*target, ec))
+        {
+            return std::nullopt;
+        }
+        const bool isSource = std::ranges::any_of(input.sources, [&](const SourceSpec &source) {
+            return !source.path.empty() && std::filesystem::equivalent(source.path, *target, ec);
+        });
+        if (isSource)
+        {
+            return SessionFail(
+                command, std::format("'{}' names the source '{}', which it would replace.", flag, target->string())
+            );
+        }
+        if (!force)
+        {
+            return MakeFailure(
+                ExitCode::Output,
+                command,
+                std::format("'{}' file '{}' already exists; pass --force to overwrite.", flag, target->string())
+            );
+        }
+        return std::nullopt;
+    };
+    if (auto failure = check(targets.session, "--save-session"))
+    {
+        return failure;
+    }
+    return check(targets.columns, "--save-columns");
 }
 
 std::optional<Failure> SaveSessionFiles(
