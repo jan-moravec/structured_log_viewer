@@ -77,12 +77,11 @@ enum class CancelStep
 /**
  * @brief Installs SIGINT, SIGTERM, and Windows CTRL_C_EVENT handlers.
  *
- * Handlers share @p source. A second signal restores the console
- * code page and terminates with exit code 130. On POSIX, SIGPIPE is
- * ignored so a closed pipe surfaces as `BrokenPipe` instead of
- * killing the process.
+ * The handlers request the stop on a copy that shares the state of the source, so the source may be destroyed while
+ * they stay installed. Call it once. A second signal restores the console code page and terminates with exit code 130.
+ * On POSIX, SIGPIPE is ignored so a closed pipe surfaces as `BrokenPipe` instead of killing the process.
  */
-void InstallSignalHandlers(loglib::StopSource &source);
+void InstallSignalHandlers(const loglib::StopSource &source);
 
 /** @brief Absolute path of the running executable. */
 [[nodiscard]] std::filesystem::path CurrentExecutable();
