@@ -178,6 +178,15 @@ TEST_CASE("slp refuses data that is not UTF-8 text and says what it holds", "[cl
     CHECK(piped.exitCode == 3);
     CHECK(piped.err.contains("gzip"));
 
+    for (const std::string &data : {gzip, utf16})
+    {
+        const CommandResult pipedTail = RunSlpWithStdin(Args("tail", {"-"}), data);
+        INFO(pipedTail.err);
+        CHECK(pipedTail.exitCode == 3);
+        CHECK(pipedTail.out.empty());
+        CHECK(pipedTail.err.starts_with("slp tail: source '-': holds "));
+    }
+
     const CommandResult tailGzip = RunSlp(Args("tail", {"--for", "20s", gzipPath}));
     CHECK(tailGzip.exitCode == 3);
     CHECK(tailGzip.err.contains("gzip"));

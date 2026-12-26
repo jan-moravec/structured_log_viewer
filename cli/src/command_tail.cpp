@@ -610,29 +610,18 @@ private:
     bool mDone = false;
 };
 
-/**
- * @brief A producer that passes everything through and reports each line that opens like a TLS handshake record.
- *
- * A TLS client opens its connection with one handshake record, so each report stands for one TLS peer. The check looks
- * at the first three bytes of every line: record type 0x16 and protocol version 3.0 to 3.4. The callback runs on the
- * thread that reads.
- */
-class TlsHandshakeNotice final : public loglib::BytesProducer
+/** A producer that passes everything through to the one it owns. The classes below override what they change. */
+class ForwardingProducer : public loglib::BytesProducer
 {
 public:
-    TlsHandshakeNotice(std::unique_ptr<loglib::BytesProducer> inner, std::function<void()> onHandshake)
-        : mInner(std::move(inner)), mOnHandshake(std::move(onHandshake))
+    explicit ForwardingProducer(std::unique_ptr<loglib::BytesProducer> inner)
+        : mInner(std::move(inner))
     {
     }
 
     std::size_t Read(std::span<char> buffer) override
     {
-        const std::size_t count = mInner->Read(buffer);
-        for (const char character : buffer.first(count))
-        {
-            Step(static_cast<unsigned char>(character));
-        }
-        return count;
+        return mInner->Read(buffer);
     }
 
     void WaitForBytes(std::chrono::milliseconds timeout) override
@@ -668,6 +657,77 @@ public:
     [[nodiscard]] std::size_t DroppedByteCount() const noexcept override
     {
         return mInner->DroppedByteCount();
+    }
+
+private:
+    std::unique_ptr<loglib::BytesProducer> mInner;
+};
+
+/**
+ * Ends a stream that starts with data that cannot be parsed as text, such as compressed data, before the parser sees
+ * it. The reason is read after the parse, on the thread that reads.
+ */
+class UnreadableDataGuard final : public ForwardingProducer
+{
+public:
+    using ForwardingProducer::ForwardingProducer;
+
+    std::size_t Read(std::span<char> buffer) override
+    {
+        // Longer than every signature that UnreadableDataReason knows.
+        constexpr std::size_t HEAD_BYTES = 16;
+        if (mReason)
+        {
+            return 0;
+        }
+        const std::size_t count = ForwardingProducer::Read(buffer);
+        if (mHead.size() < HEAD_BYTES)
+        {
+            mHead.append(buffer.data(), std::min(count, HEAD_BYTES - mHead.size()));
+            mReason = UnreadableDataReason(mHead);
+        }
+        return mReason ? 0 : count;
+    }
+
+    [[nodiscard]] bool IsClosed() const noexcept override
+    {
+        return mReason.has_value() || ForwardingProducer::IsClosed();
+    }
+
+    /** Why the stream was refused, or nothing when it was not. */
+    [[nodiscard]] const std::optional<std::string> &Reason() const noexcept
+    {
+        return mReason;
+    }
+
+private:
+    std::string mHead;
+    std::optional<std::string> mReason;
+};
+
+/**
+ * A producer that passes everything through and reports each line that opens like a TLS handshake record.
+ *
+ * A TLS client opens its connection with one handshake record, so each report stands for one TLS peer. The check looks
+ * at the first three bytes of every line: record type 0x16 and protocol version 3.0 to 3.4. The callback runs on the
+ * thread that reads.
+ */
+class TlsHandshakeNotice final : public ForwardingProducer
+{
+public:
+    TlsHandshakeNotice(std::unique_ptr<loglib::BytesProducer> inner, std::function<void()> onHandshake)
+        : ForwardingProducer(std::move(inner)), mOnHandshake(std::move(onHandshake))
+    {
+    }
+
+    std::size_t Read(std::span<char> buffer) override
+    {
+        const std::size_t count = ForwardingProducer::Read(buffer);
+        for (const char character : buffer.first(count))
+        {
+            Step(static_cast<unsigned char>(character));
+        }
+        return count;
     }
 
 private:
@@ -710,7 +770,6 @@ private:
         }
     }
 
-    std::unique_ptr<loglib::BytesProducer> mInner;
     std::function<void()> mOnHandshake;
     Match mMatch = Match::LineStart;
 };
@@ -933,6 +992,14 @@ ExitCode RunTail(
                 );
             });
     }
+    // The first bytes of standard input are not known before the parse reads them.
+    const UnreadableDataGuard *guard = nullptr;
+    if (spec.kind == SourceKind::Stdin)
+    {
+        auto guarded = std::make_unique<UnreadableDataGuard>(std::move(live->producer));
+        guard = guarded.get();
+        live->producer = std::move(guarded);
+    }
     // The producer stays here for the whole parse; the table keeps only the lines.
     auto source = std::make_unique<loglib::StreamLineSource>(live->displayName);
     loglib::StreamLineSource *rawSource = source.get();
@@ -969,6 +1036,10 @@ ExitCode RunTail(
                 },
             }
         ));
+    }
+    if (guard != nullptr && guard->Reason())
+    {
+        return console.Report(console.Fail(ExitCode::Input, std::format("source '-': {}", *guard->Reason())));
     }
     sink.Finish();
 
