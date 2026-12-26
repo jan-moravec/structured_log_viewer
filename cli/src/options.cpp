@@ -305,9 +305,8 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
         "--threads",
         global.threads,
         std::format(
-            "Number of parser threads forwarded to the library. 0 selects the library default. More than {} count as "
-            "{}. The "
-            "default is {}.",
+            "Number of parser threads forwarded to the library. 0 selects the library default. More than {} "
+            "count as {}. The default is {}.",
             loglib::MAX_PARSE_THREADS,
             loglib::MAX_PARSE_THREADS,
             global.threads
@@ -609,9 +608,8 @@ void AddQuery(CLI::App &root, CommandParser &command)
     app.add_flag(
         "--count",
         query.count,
-        "Write the matching row count to --output and no rows. Ignores --output-format, --columns, --limit, --offset, "
-        "and "
-        "--last. The default is to print rows."
+        "Write the matching row count to --output and no rows. Ignores --output-format, --columns, --limit, "
+        "--offset, and --last. The default is to print rows."
     );
     app.add_flag(
         "--allow-empty", query.allowEmpty, "Exit 0 when no row matches. The default is to exit 1 on an empty result."
