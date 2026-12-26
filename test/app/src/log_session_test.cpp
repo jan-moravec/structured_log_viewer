@@ -1861,7 +1861,7 @@ private slots:
         session.AddSourceFile("C:/logs/app.log", "C:/logs/app.log");
         QVERIFY2(!session.CurrentSource().has_value(), "a file joins a source, it does not start one");
 
-        session.SetFileSource({}, "C:/logs/app.log", "C:/logs/app.log");
+        session.SetFileSource(loglib::FormatSpec(), "C:/logs/app.log", "C:/logs/app.log");
         QCOMPARE(spy.count(), 1);
         QCOMPARE(session.CurrentSource()->followRotationSiblings, session.ShouldAutoDetectRotationHistory());
         const std::string sibling = logapp::CanonicalDisplayPath(QStringLiteral("app.log.1")).toStdString();

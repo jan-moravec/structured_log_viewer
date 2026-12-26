@@ -6262,8 +6262,8 @@ void MainWindow::OpenStdinStream()
     mSession->SetCurrentSource(
         loglib::SourceDescriptor{
             .kind = loglib::SourceDescriptor::Kind::Stdin,
-            .format = FormatSpec{},
-            .locators = {{.path = displayName, .key = displayName}}
+            .format = FormatSpec(),
+            .locators = {{.path = displayName, .key = displayName}},
         }
     );
     mSession->SetMode(SessionMode::LiveTail);
@@ -6459,7 +6459,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
                         },
                     .continuation = dialogContinuation,
                 },
-            .locators = {{.path = displayName, .key = displayName}}
+            .locators = {{.path = displayName, .key = displayName}},
         }
     );
     mSession->SetMode(SessionMode::LiveTail);
