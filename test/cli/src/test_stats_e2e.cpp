@@ -44,6 +44,7 @@ TEST_CASE("slp stats text by level lists canonical counts", "[cli][e2e][stats]")
     REQUIRE(result.out.contains("Info"));
     REQUIRE(result.out.contains("Error"));
     REQUIRE(result.out.contains("total: 2"));
+    CHECK(result.out.contains("span: 2024-01-01"));
 }
 
 TEST_CASE("slp stats by time reports buckets", "[cli][e2e][stats]")
@@ -75,6 +76,43 @@ TEST_CASE("slp stats by column reports top values", "[cli][e2e][stats]")
     REQUIRE(result.exitCode == 0);
     REQUIRE(result.out.contains("cardinality: 1"));
     REQUIRE(result.out.contains("auth"));
+    CHECK(result.out.contains("span: 2024-01-01"));
+}
+
+TEST_CASE("slp stats names the time span only when the rows have times", "[cli][e2e][stats]")
+{
+    struct Case
+    {
+        const char *rows;
+        const char *span;
+    };
+    for (const Case &example : {
+             Case{
+                 .rows = "{\"level\":\"info\",\"msg\":\"a\"}\n{\"level\":\"error\",\"msg\":\"b\"}\n",
+                 .span = "span: none (2 row(s))",
+             },
+             Case{
+                 .rows = "{\"timestamp\":\"2024-01-01T00:00:05Z\",\"level\":\"info\",\"msg\":\"a\"}\n"
+                         "{\"level\":\"info\",\"msg\":\"b\"}\n"
+                         "{\"timestamp\":\"2024-01-01T00:00:01Z\",\"level\":\"error\",\"msg\":\"c\"}\n",
+                 .span = "span: 2024-01-01 00:00:01.000 .. 2024-01-01 00:00:05.000 (3 row(s))",
+             },
+         })
+    {
+        const auto byLevel =
+            RunSlpWithStdin({"stats", "--tz", "UTC", "--template-dir", EmptyTemplates(), "-"}, example.rows);
+        INFO("stdout:\n" << byLevel.out);
+        CHECK(byLevel.exitCode == 0);
+        CHECK(byLevel.out.contains(example.span));
+
+        const auto byColumn = RunSlpWithStdin(
+            {"stats", "--by", "column", "--column", "msg", "--tz", "UTC", "--template-dir", EmptyTemplates(), "-"},
+            example.rows
+        );
+        INFO("stdout:\n" << byColumn.out);
+        CHECK(byColumn.exitCode == 0);
+        CHECK(byColumn.out.contains(example.span));
+    }
 }
 
 TEST_CASE("slp stats exits 1 when --filter matches nothing", "[cli][e2e][stats]")
