@@ -89,7 +89,7 @@ constexpr std::size_t MAX_ENUM_VALUES_LISTED = 64;
 }
 
 [[nodiscard]] SchemaColumn DescribeColumn(
-    const loglib::LogTable &table, std::size_t columnIndex, std::uint64_t sampleLimit
+    const loglib::LogTable &table, std::size_t columnIndex, std::uint64_t sampleLimit, const RuntimeContext &runtime
 )
 {
     const loglib::Column &column = table.Layout().Columns()[columnIndex];
@@ -110,6 +110,7 @@ constexpr std::size_t MAX_ENUM_VALUES_LISTED = 64;
     std::string buffer;
     for (std::size_t row = 0; row < table.RowCount(); ++row)
     {
+        runtime.ThrowIfStopped();
         if (!IsPresent(table.ValueAt(row, columnIndex)))
         {
             continue;
@@ -134,12 +135,14 @@ constexpr std::size_t MAX_ENUM_VALUES_LISTED = 64;
     return described;
 }
 
-[[nodiscard]] SchemaReport DescribeTable(const loglib::LogTable &table, std::uint64_t sampleLimit)
+[[nodiscard]] SchemaReport DescribeTable(
+    const loglib::LogTable &table, std::uint64_t sampleLimit, const RuntimeContext &runtime
+)
 {
     SchemaReport report;
     for (std::size_t column = 0; column < table.ColumnCount(); ++column)
     {
-        report.columns.push_back(DescribeColumn(table, column, sampleLimit));
+        report.columns.push_back(DescribeColumn(table, column, sampleLimit, runtime));
     }
     return report;
 }
@@ -191,7 +194,7 @@ ExitCode RunSchema(
     {
         return console.Report(console.Fail(ExitCode::Input, "source produced no columns"));
     }
-    const SchemaReport report = DescribeTable(loaded->table, options.sample);
+    const SchemaReport report = DescribeTable(loaded->table, options.sample, runtime);
     return console.Print(options.outputFormat == ReportFormat::Json ? WriteJsonReport(report) : RenderText(report));
 }
 

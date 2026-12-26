@@ -1,6 +1,7 @@
 #include "load_table.hpp"
 
 #include "console.hpp"
+#include "platform.hpp"
 #include "session_config.hpp"
 #include "text_util.hpp"
 
@@ -65,6 +66,43 @@ namespace
     return global.templateDir ? *global.templateDir : loglib::UserRegexTemplateDirectory();
 }
 
+/**
+ * Finds the file of a user template by its slug, which is the file name without .json. Any letter case matches, also in
+ * the extension, because slp formats lists such a file too. The spelling as typed wins, then the first path in order,
+ * which is what slp formats --show picks.
+ */
+[[nodiscard]] std::optional<std::filesystem::path> FindTemplateFile(
+    const std::filesystem::path &directory, const std::string &slug
+)
+{
+    std::error_code ec;
+    std::filesystem::path exact = directory / (slug + ".json");
+    if (std::filesystem::is_regular_file(exact, ec))
+    {
+        return exact;
+    }
+    // The flag is false for the spelling as typed, so that it sorts first.
+    std::optional<std::pair<bool, std::filesystem::path>> found;
+    std::filesystem::directory_iterator entry(directory, ec);
+    for (; !ec && entry != std::filesystem::directory_iterator{}; entry.increment(ec))
+    {
+        const std::filesystem::path &path = entry->path();
+        const std::string stem = path.stem().string();
+        std::error_code statusError;
+        if (!EqualsIgnoreCase(stem, slug) || !EqualsIgnoreCase(path.extension().string(), ".json") ||
+            !entry->is_regular_file(statusError))
+        {
+            continue;
+        }
+        std::pair candidate{stem != slug, path};
+        if (!found || candidate < *found)
+        {
+            found = std::move(candidate);
+        }
+    }
+    return found ? std::optional(std::move(found->second)) : std::nullopt;
+}
+
 /** @brief The regex format named by `--regex` or `--regex-template`, with the continuation mode of a template. */
 [[nodiscard]] std::expected<loglib::FormatSpec, Failure> ResolveRegexPattern(
     const GlobalOptions &global, const InputOptions &input, const loglib::RegexTemplateCatalog &catalog
@@ -97,10 +135,9 @@ namespace
     const std::filesystem::path templateDir = TemplateDirectory(global);
     if (!templateDir.empty())
     {
-        const std::filesystem::path candidate = templateDir / (slug + ".json");
-        const std::ifstream file(candidate, std::ios::binary);
-        if (file)
+        if (const auto candidate = FindTemplateFile(templateDir, slug))
         {
+            const std::ifstream file(*candidate, std::ios::binary);
             std::ostringstream buffer;
             buffer << file.rdbuf();
             try
@@ -116,7 +153,7 @@ namespace
             {
                 return std::unexpected(LoadFail(
                     ExitCode::Usage,
-                    std::format("could not parse regex template '{}': {}", candidate.string(), ex.what())
+                    std::format("could not parse regex template '{}': {}", candidate->string(), ex.what())
                 ));
             }
         }
@@ -313,6 +350,10 @@ private:
         if (std::filesystem::is_directory(displayPath, ec))
         {
             return OpenFailure(displayPath, "is a directory");
+        }
+        if (IsDeviceOrPipe(displayPath))
+        {
+            return OpenFailure(displayPath, DEVICE_OR_PIPE_REASON);
         }
 
         try

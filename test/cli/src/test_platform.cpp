@@ -5,6 +5,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <atomic>
+#include <csignal>
 
 TEST_CASE("the first cancel signal stops and the second terminates", "[cli][platform]")
 {
@@ -14,6 +15,23 @@ TEST_CASE("the first cancel signal stops and the second terminates", "[cli][plat
     CHECK(source.StopRequested());
     CHECK(slp::AdvanceCancel(source, signals) == slp::CancelStep::Terminate);
 }
+
+#ifndef _WIN32
+TEST_CASE("a signal that arrives after the stop source is gone still finds its state", "[cli][platform]")
+{
+    loglib::StopToken token;
+    {
+        const loglib::StopSource source;
+        token = source.GetToken();
+        slp::InstallSignalHandlers(source);
+    }
+    CHECK_FALSE(token.StopRequested());
+    REQUIRE(std::raise(SIGINT) == 0);
+    CHECK(token.StopRequested());
+    (void)std::signal(SIGINT, SIG_DFL);
+    (void)std::signal(SIGTERM, SIG_DFL);
+}
+#endif
 
 TEST_CASE("UTC suppresses the missing-tzdata warning", "[cli][platform]")
 {
@@ -44,11 +62,11 @@ TEST_CASE("an unknown IANA zone is a usage error when tzdata is present", "[cli]
 TEST_CASE("the null device is not a file to replace", "[cli][platform]")
 {
 #ifdef _WIN32
-    CHECK(slp::IsOutputDevice("NUL"));
+    CHECK(slp::IsDeviceOrPipe("NUL"));
 #else
-    CHECK(slp::IsOutputDevice("/dev/null"));
+    CHECK(slp::IsDeviceOrPipe("/dev/null"));
 #endif
-    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable()));
-    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable().parent_path()));
-    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable().parent_path() / "no_such_file"));
+    CHECK_FALSE(slp::IsDeviceOrPipe(slp::CurrentExecutable()));
+    CHECK_FALSE(slp::IsDeviceOrPipe(slp::CurrentExecutable().parent_path()));
+    CHECK_FALSE(slp::IsDeviceOrPipe(slp::CurrentExecutable().parent_path() / "no_such_file"));
 }

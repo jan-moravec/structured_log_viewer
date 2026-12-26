@@ -39,6 +39,9 @@ struct CommandResult
 /** @brief Spawns `slp` with @p args and captures both streams. */
 [[nodiscard]] CommandResult RunSlp(const std::vector<std::string> &args);
 
+/** @brief Spawns slp with a standard output whose reader has gone away, as head leaves it after its last line. */
+[[nodiscard]] CommandResult RunSlpIntoClosedPipe(const std::vector<std::string> &args);
+
 /**
  * @brief Spawns slp with the arguments, feeds the bytes to its standard input, and captures both output streams.
  *
@@ -50,18 +53,27 @@ struct CommandResult
     std::chrono::milliseconds delay = std::chrono::milliseconds::zero()
 );
 
+/** @brief What a running child gets as its standard input. */
+enum class ChildInput
+{
+    /** @brief The input ends at once. */
+    Empty,
+    /** @brief The input stays open without a byte until the child object is destroyed, so slp waits for data. */
+    KeptOpen,
+};
+
 /**
  * @brief A running `slp` child whose output is read while it runs.
  *
- * Standard input is empty. Both output streams are captured in temporary
+ * Both output streams are captured in temporary
  * files that the destructor removes. A child still running at
  * destruction is killed.
  */
 class SlpChild
 {
 public:
-    /** @brief Starts `slp` with @p args. */
-    explicit SlpChild(const std::vector<std::string> &args);
+    /** @brief Starts slp with the arguments. */
+    explicit SlpChild(const std::vector<std::string> &args, ChildInput input = ChildInput::Empty);
     ~SlpChild();
 
     SlpChild(const SlpChild &) = delete;

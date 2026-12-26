@@ -167,6 +167,7 @@ ExitCode RunValidate(
         return console.Report(loaded.error());
     }
     const ValidateReport report = Assess(*loaded, options.maxErrors);
+    runtime.ThrowIfStopped();
     if (const ExitCode written = console.Print(
             options.outputFormat == ReportFormat::Json ? WriteJsonReport(report) : RenderText(report, *loaded)
         );

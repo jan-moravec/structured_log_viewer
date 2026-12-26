@@ -4,6 +4,7 @@ add_executable(
     slp_tests
     src/slp_process.cpp
     src/test_bundle_e2e.cpp
+    src/test_cancellation.cpp
     src/test_console.cpp
     src/test_options.cpp
     src/test_formats.cpp
@@ -11,9 +12,11 @@ add_executable(
     src/test_logging_e2e.cpp
     src/test_platform.cpp
     src/test_output_failure_e2e.cpp
+    src/test_process_e2e.cpp
     src/test_query_e2e.cpp
     src/test_query_golden.cpp
     src/test_query_sources_e2e.cpp
+    src/test_regex_e2e.cpp
     src/test_schema_validate_e2e.cpp
     src/test_session_config.cpp
     src/test_stats_e2e.cpp

@@ -402,8 +402,11 @@ private:
     [[nodiscard]] QString WriteSeed(bool pinMsgToString, bool withRule) const
     {
         const QString probePath = mDir.filePath(QStringLiteral("probe.json"));
-        const auto probe =
-            RunSlp(QueryArgs(mLogPath, {QStringLiteral("--save-columns"), probePath, QStringLiteral("--count")}));
+        // Every test writes its own seed, so the file of the test before is still there.
+        const auto probe = RunSlp(QueryArgs(
+            mLogPath,
+            {QStringLiteral("--force"), QStringLiteral("--save-columns"), probePath, QStringLiteral("--count")}
+        ));
         if (probe.exitCode != 0)
         {
             qWarning() << probe.err;

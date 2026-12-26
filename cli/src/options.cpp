@@ -7,6 +7,7 @@
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/stream_line_source.hpp>
 #include <loglib/core/version.hpp>
+#include <loglib/parse/parser_options.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/support/user_paths.hpp>
 
@@ -304,7 +305,10 @@ void AddGlobalFlags(CLI::App &app, GlobalOptions &global)
         "--threads",
         global.threads,
         std::format(
-            "Number of parser threads forwarded to the library. 0 selects the library default. The default is {}.",
+            "Number of parser threads forwarded to the library. 0 selects the library default. More than {} "
+            "count as {}. The default is {}.",
+            loglib::MAX_PARSE_THREADS,
+            loglib::MAX_PARSE_THREADS,
             global.threads
         )
     );
@@ -596,12 +600,16 @@ void AddQuery(CLI::App &root, CommandParser &command)
         query.jsonVisibleOnly,
         "Honor --columns in JSON Lines. The default is to emit every field of each row."
     );
-    app.add_flag("--force", query.force, "Overwrite an existing --output file. The default is to refuse and exit 5.");
+    app.add_flag(
+        "--force",
+        query.force,
+        "Overwrite an existing --output, --save-session, or --save-columns file. The default is to refuse and exit 5."
+    );
     app.add_flag(
         "--count",
         query.count,
-        "Print the matching row count and no rows. Ignores --output-format, --columns, --limit, --offset, and "
-        "--last. The default is to print rows."
+        "Write the matching row count to --output and no rows. Ignores --output-format, --columns, --limit, "
+        "--offset, and --last. The default is to print rows."
     );
     app.add_flag(
         "--allow-empty", query.allowEmpty, "Exit 0 when no row matches. The default is to exit 1 on an empty result."

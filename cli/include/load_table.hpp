@@ -54,6 +54,10 @@ struct LoadedTable
  */
 [[nodiscard]] std::optional<std::string> UnreadableDataReason(std::string_view head);
 
+/** @brief Why a device or a pipe is refused as a source, and what to do instead. */
+inline constexpr std::string_view DEVICE_OR_PIPE_REASON =
+    "is a pipe or a device and not a file; pipe the data into slp and name the source -";
+
 /** @brief Lower-case name of @p format, as `--format` spells it. */
 [[nodiscard]] std::string_view FormatName(loglib::LogFormat format) noexcept;
 

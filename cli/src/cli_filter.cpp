@@ -2,6 +2,7 @@
 
 #include "text_util.hpp"
 
+#include <loglib/config/column.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/log_level.hpp>
 #include <loglib/query/filter_compile.hpp>
@@ -35,6 +36,20 @@ namespace
     };
     failure.text.push_back('\n');
     return failure;
+}
+
+/** The failure for a time that --since or --until cannot read. */
+[[nodiscard]] Failure TimeFailure(std::string_view command, std::string_view flag, std::string_view text)
+{
+    return FilterFail(
+        command,
+        std::format(
+            "'{}' could not parse the time '{}'. Use a date, an ISO time such as 2024-05-01T14:00:00Z, now, or a "
+            "relative time such as -30m or -2h.",
+            flag,
+            text
+        )
+    );
 }
 
 } // namespace
@@ -153,6 +168,12 @@ std::optional<Failure> CheckFilterSyntax(
             return FilterFail(command, std::format("--filter: {}.", problems.front()));
         }
     }
+    // Without a configuration every time column reads the default formats, so no column can make a bad time valid.
+    if (filter.since &&
+        !loglib::ParseTimeInput(*filter.since, loglib::DefaultTimeParseFormats(), std::chrono::system_clock::now()))
+    {
+        return TimeFailure(command, "--since", *filter.since);
+    }
     return std::nullopt;
 }
 
@@ -196,15 +217,7 @@ std::expected<loglib::FilterExpression, Failure> BuildRowFilter(
             const auto parsed = loglib::ParseTimeInput(text, timeColumn.parseFormats, now);
             if (!parsed)
             {
-                return std::unexpected(FilterFail(
-                    command,
-                    std::format(
-                        "'{}' could not parse the time '{}'. Use a date, an ISO time such as "
-                        "2024-05-01T14:00:00Z, now, or a relative time such as -30m or -2h.",
-                        flag,
-                        text
-                    )
-                ));
+                return std::unexpected(TimeFailure(command, flag, text));
             }
             std::int64_t micros = parsed->microseconds;
             if (parsed->isNaive)

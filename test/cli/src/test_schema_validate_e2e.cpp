@@ -16,6 +16,7 @@
 using slp::test::FixturesDir;
 using slp::test::RequireGolden;
 using slp::test::RunSlp;
+using slp::test::RunSlpWithStdin;
 using slp::test::ScratchRoot;
 
 namespace
@@ -258,4 +259,38 @@ TEST_CASE("slp validate counts the same lines for a file and for standard input"
     {
         CheckSameLineCount("lines3bad.jsonl", "{\"a\":1}\nnot json\n{\"a\":3}\n", 3);
     }
+}
+
+TEST_CASE("slp schema names the type of every column", "[cli][e2e][schema]")
+{
+    const auto result = RunSlpWithStdin(
+        {"schema", "--tz", "UTC", "--template-dir", EmptyTemplates(), "--sample", "1", "-"},
+        "{\"s\":\"x1\",\"b\":true,\"i\":1,\"f\":1.5,\"n\":1,\"ts\":\"2024-01-01T00:00:00Z\"}\n"
+        "{\"s\":\"x2\",\"b\":false,\"i\":2,\"f\":2.5,\"n\":2.5,\"ts\":\"2024-01-01T00:00:01Z\"}\n"
+        "{\"s\":\"x3\"}\n"
+    );
+    INFO(result.out);
+    CHECK(result.exitCode == 0);
+    for (const char *type : {"string", "boolean", "integer", "floating", "number", "time"})
+    {
+        INFO(type);
+        CHECK(result.out.contains(std::string("  ") + type + " "));
+    }
+    CHECK(result.out.contains("x1"));
+    CHECK_FALSE(result.out.contains("true, false"));
+}
+
+TEST_CASE("slp validate text lists errors up to --max-errors", "[cli][e2e][validate]")
+{
+    const std::string rows = "{\"a\":1}\n{ bad\n{ worse\n{ worst\n";
+    const auto some = RunSlpWithStdin({"validate", "--template-dir", EmptyTemplates(), "--max-errors", "1", "-"}, rows);
+    INFO(some.out);
+    CHECK(some.exitCode == 4);
+    CHECK(some.out.contains("errors: 3\nerrorRatePercent: 75\n"));
+    CHECK(some.out.contains("... 2 more error(s) omitted\n"));
+
+    const auto allowed =
+        RunSlpWithStdin({"validate", "--template-dir", EmptyTemplates(), "--max-error-rate", "75", "-"}, rows);
+    CHECK(allowed.exitCode == 0);
+    CHECK_FALSE(allowed.out.contains("omitted"));
 }

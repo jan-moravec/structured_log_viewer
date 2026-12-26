@@ -1,16 +1,32 @@
 #include "slp_process.hpp"
 
+#include <test_common/temp_dir.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using slp::test::FixturesDir;
 using slp::test::RunSlp;
 using slp::test::RunSlpWithStdin;
+using slp::test::ScratchRoot;
+using test_common::ReadFile;
 
 namespace
 {
+
+[[nodiscard]] std::string EmptyTemplates()
+{
+    return (FixturesDir() / "empty_templates").string();
+}
+
+[[nodiscard]] std::string TwoLines()
+{
+    return (FixturesDir() / "two_lines.jsonl").string();
+}
 
 /** The msg values of five numbered rows, one per second, that slp query prints with the extra arguments. */
 [[nodiscard]] std::string NumbersFrom(const std::vector<std::string> &extra)
@@ -205,4 +221,82 @@ TEST_CASE("slp query writes to the null device without replacing it", "[cli][e2e
     const std::string device = "/dev/null";
 #endif
     CHECK(NumbersFrom({"-o", device}).empty());
+}
+
+TEST_CASE("slp query writes the count to --output under the rules of any output", "[cli][e2e][query]")
+{
+    const auto output = ScratchRoot() / "count.txt";
+    std::filesystem::remove(output);
+    const std::vector<std::string> args = {
+        "query",
+        "--template-dir",
+        EmptyTemplates(),
+        "--count",
+        "-o",
+        output.string(),
+        TwoLines(),
+    };
+    const auto written = RunSlp(args);
+    INFO(written.err);
+    CHECK(written.exitCode == 0);
+    CHECK(written.out.empty());
+    CHECK(ReadFile(output) == "2\n");
+
+    const auto refused = RunSlp(args);
+    CHECK(refused.exitCode == 5);
+    CHECK(refused.err.contains("already exists"));
+}
+
+TEST_CASE("slp query writes the raw lines as a snapshot", "[cli][e2e][query]")
+{
+    const auto result =
+        RunSlp({"query", "--template-dir", EmptyTemplates(), "-t", "snapshot", "--no-header", TwoLines()});
+    CHECK(result.exitCode == 0);
+    CHECK(result.out == ReadFile(TwoLines()));
+    CHECK(result.err.contains("'--no-header' has no effect"));
+}
+
+TEST_CASE("slp query --strict exits 4 after it wrote the rows", "[cli][e2e][query]")
+{
+    const auto result =
+        RunSlpWithStdin({"query", "--template-dir", EmptyTemplates(), "--strict", "-"}, "{\"a\":1}\n{ bad\n");
+    CHECK(result.exitCode == 4);
+    CHECK(result.out == "{\"a\":1}\n");
+}
+
+TEST_CASE("slp query names the columns there are when a flag names another one", "[cli][e2e][query]")
+{
+    const auto run = [](const std::vector<std::string> &flags, std::string_view rows) {
+        std::vector<std::string> args = {"query", "--tz", "UTC", "--template-dir", EmptyTemplates()};
+        args.insert(args.end(), flags.begin(), flags.end());
+        args.emplace_back("-");
+        return RunSlpWithStdin(args, rows);
+    };
+    const std::string rows = "{\"Level\":\"info\",\"msg\":\"a\"}\n";
+    CHECK(
+        run({"--columns", "nope"}, rows).err.contains("unresolvable column 'nope'; available columns are Level, msg.")
+    );
+    CHECK(run({"--sort", "nope:desc"}, rows).err.contains("unresolvable sort column 'nope'"));
+    CHECK(run({"--since", "2024-01-01"}, rows).err.contains("need a time column; available columns are Level, msg."));
+
+    // A name in another letter case still finds its column.
+    const auto found = run({"--columns", "LEVEL", "--json-visible-only"}, rows);
+    CHECK(found.exitCode == 0);
+    CHECK(found.out == "{\"Level\":\"info\"}\n");
+}
+
+TEST_CASE("slp query refuses time bounds it cannot use", "[cli][e2e][query]")
+{
+    const auto run = [](const std::vector<std::string> &flags) {
+        std::vector<std::string> args = {"query", "--tz", "UTC", "--template-dir", EmptyTemplates()};
+        args.insert(args.end(), flags.begin(), flags.end());
+        args.push_back(TwoLines());
+        return RunSlp(args);
+    };
+    const auto never = run({"--until", "never"});
+    CHECK(never.exitCode == 2);
+    CHECK(never.err.contains("'--until' could not parse the time 'never'"));
+    const auto reversed = run({"--since", "2025-01-01", "--until", "2024-01-01"});
+    CHECK(reversed.exitCode == 2);
+    CHECK(reversed.err.contains("must not be earlier"));
 }
