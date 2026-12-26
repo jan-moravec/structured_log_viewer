@@ -719,8 +719,7 @@ private slots:
         // the restore path takes the `EvictedPlaceholder` branch,
         // which sets `mEverPinned=true` on the dock without
         // requiring a populated model.
-        sessionA->MutableRecordDetailPin().everPinned = true;
-        sessionA->MutableRecordDetailPin().pinnedSourceRow = -1;
+        sessionA->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
 
         RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
@@ -756,8 +755,7 @@ private slots:
         // clamps to `rowCount()`, so a stored non-negative row
         // with an empty model degrades to the "no row picked"
         // placeholder -- pin the `everPinned` latch instead).
-        session->MutableRecordDetailPin().everPinned = true;
-        session->MutableRecordDetailPin().pinnedSourceRow = -1;
+        session->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
 
         RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -874,8 +872,7 @@ private slots:
         // summary label would be updated). Instead we assert the
         // boundSession pointer is preserved (proxy for "we didn't
         // tear down and rebind").
-        session->MutableRecordDetailPin().everPinned = true;
-        session->MutableRecordDetailPin().pinnedSourceRow = -1;
+        session->SetRecordDetailPin({.pinnedSourceRow = -1, .everPinned = true});
 
         RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -1062,10 +1059,9 @@ private slots:
         // Seed the pin's stable key; empty model means the key
         // does not resolve on Restore, but the round-trip of
         // Save-Restore should preserve the stored fields.
-        session->MutableRecordDetailPin().keyLocator = "/tmp/foo.jsonl";
-        session->MutableRecordDetailPin().keyLineId = 12345;
-        session->MutableRecordDetailPin().pinnedSourceRow = -1;
-        session->MutableRecordDetailPin().everPinned = true;
+        session->SetRecordDetailPin(
+            {.pinnedSourceRow = -1, .everPinned = true, .keyLocator = "/tmp/foo.jsonl", .keyLineId = 12345}
+        );
 
         RecordDetailDock dock;
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
@@ -1131,9 +1127,7 @@ private slots:
         // Seed a selection state directly (no live tree populated
         // in this fixture; the anchors dock save-side write on
         // Bind out is the invariant we're pinning).
-        SessionAnchorsSelection &sel = session->MutableAnchorsSelection();
-        sel.keyLocator = "/var/log/app.log";
-        sel.keyLineId = 42;
+        session->SetAnchorsSelection({.keyLocator = "/var/log/app.log", .keyLineId = 42});
 
         // Round-trip via a copy.
         const auto snapshot = session->AnchorsSelection();
@@ -1141,8 +1135,7 @@ private slots:
         QCOMPARE(snapshot.keyLineId, std::uint64_t{42});
 
         // Mutate + reset -> defaults.
-        sel.keyLocator.clear();
-        sel.keyLineId = 0;
+        session->SetAnchorsSelection({});
         QVERIFY(session->AnchorsSelection().keyLocator.empty());
         QCOMPARE(session->AnchorsSelection().keyLineId, std::uint64_t{0});
     }

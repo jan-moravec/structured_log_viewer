@@ -1279,7 +1279,7 @@ public:
     void SimulateSupersededBundleDecompressionForTest()
     {
         mSession->SetApplyEmbeddedBundleConfigForPath(QStringLiteral("simulated-bundle.slvbundle"));
-        mSession->SetDecompressionInFlight(true);
+        mSession->BeginDecompression(QStringLiteral("simulated-bundle.slvbundle"), 0);
         CancelInFlightDecompression();
     }
 
@@ -1295,7 +1295,7 @@ public:
     {
         if (mSession->IsDecompressionInFlight())
         {
-            mSession->MutableDecompressionStopSource().RequestStop();
+            mSession->RequestOperationStop();
         }
     }
 
@@ -2134,6 +2134,13 @@ private:
      * Re-enables only that session's view and leaves sibling decompressions running.
      */
     void CancelInFlightDecompressionFor(LogSession *origin);
+
+    /**
+     * @brief Removes the progress overlay of an open or export from its tab.
+     *
+     * @param wasInFlight Whether an operation was running, which had disabled the content of the tab.
+     */
+    void EndOperationDisplay(const LogSession *session, bool wasInFlight);
 
     /**
      * @brief Runs the `OnStreamingFinished` teardown when the queue drains

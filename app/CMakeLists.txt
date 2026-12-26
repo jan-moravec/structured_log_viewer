@@ -82,6 +82,7 @@ set(PROJECT_SOURCES
     include/session/filter_validation.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
+    src/session/log_session_presentation.cpp
     include/session/log_session_presentation.hpp
     src/session/session_history_manager.cpp
     include/session/session_history_manager.hpp

@@ -245,6 +245,9 @@ struct SessionParseErrorBatch
  */
 struct SessionParseErrorLog
 {
+    /** @brief Number of errors kept for a session. Older ones are dropped and only counted. */
+    static constexpr int MAX_ERRORS = 1000;
+
     /** @brief Batches accumulated since the last reset, in insertion order. */
     std::vector<SessionParseErrorBatch> batches;
 
@@ -253,6 +256,9 @@ struct SessionParseErrorLog
 
     /** @brief Whether the dock has already handled its first-batch behavior. */
     bool hasSeenFirstBatch = false;
+
+    /** @brief Adds a batch and drops the oldest errors beyond the limit. */
+    void Append(SessionParseErrorBatch batch);
 };
 
 /**

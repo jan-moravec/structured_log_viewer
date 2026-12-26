@@ -2454,14 +2454,14 @@ private slots:
             test_common::WaitUntil(
                 [session] {
                     QCoreApplication::processEvents();
-                    return session->DecompressionBytesIn().loadRelaxed() > 0 || !session->IsDecompressionInFlight();
+                    return session->DecompressionBytesIn() > 0 || !session->IsDecompressionInFlight();
                 },
                 std::chrono::milliseconds{60000},
                 std::chrono::milliseconds{1}
             )
         );
         QVERIFY2(mWindow->IsDecompressionInFlightForTest(), "the open must still be running when the cancel arrives");
-        QVERIFY(session->DecompressionBytesIn().loadRelaxed() < session->DecompressionTotalBytesIn().loadRelaxed());
+        QVERIFY(session->DecompressionBytesIn() < session->DecompressionTotalBytesIn());
 
         mWindow->RequestDecompressionCancelForTest();
         QVERIFY(test_common::WaitUntil([this] {

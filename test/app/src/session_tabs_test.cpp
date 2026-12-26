@@ -1874,7 +1874,7 @@ private slots:
         loglib::SourceDescriptor src;
         src.kind = loglib::SourceDescriptor::Kind::File;
         src.locators = {{.path = std::string{"/tmp/pretend.log"}, .key = std::string{"/tmp/pretend.log"}}};
-        originalSession->MutableCurrentSource() = src;
+        originalSession->SetCurrentSource(src);
 
         window.EnsureFreshActiveTab();
 
@@ -1914,12 +1914,12 @@ private slots:
             {.path = std::string{"/tmp/a.log"}, .key = std::string{"/tmp/a.log"}},
             {.path = std::string{"/tmp/a.log.1"}, .key = std::string{"/tmp/a.log.1"}},
         };
-        sessionA->MutableCurrentSource() = srcA;
+        sessionA->SetCurrentSource(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/tmp/b.log"}, .key = std::string{"/tmp/b.log"}}};
-        sessionB->MutableCurrentSource() = srcB;
+        sessionB->SetCurrentSource(srcB);
 
         QVERIFY(sessionA->CurrentSource().has_value());
         QVERIFY(sessionB->CurrentSource().has_value());
@@ -2035,8 +2035,8 @@ private slots:
         );
 
         // Independent original-path + embedded-config intent.
-        sessionA->SetDecompressionOriginalPath(QStringLiteral("/tmp/a.log.zst"));
-        sessionB->SetDecompressionOriginalPath(QStringLiteral("/tmp/b.log.zst"));
+        sessionA->BeginDecompression(QStringLiteral("/tmp/a.log.zst"), 0);
+        sessionB->BeginDecompression(QStringLiteral("/tmp/b.log.zst"), 0);
         QCOMPARE(sessionA->DecompressionOriginalPath(), QStringLiteral("/tmp/a.log.zst"));
         QCOMPARE(sessionB->DecompressionOriginalPath(), QStringLiteral("/tmp/b.log.zst"));
 
@@ -2065,7 +2065,7 @@ private slots:
         QVERIFY(!sessionA->DecompressionStopSource().StopRequested());
         QVERIFY(!sessionB->DecompressionStopSource().StopRequested());
 
-        sessionA->MutableDecompressionStopSource().RequestStop();
+        sessionA->RequestOperationStop();
 
         QVERIFY(sessionA->DecompressionStopSource().StopRequested());
         QVERIFY2(
@@ -2210,13 +2210,13 @@ private slots:
         srcA.kind = loglib::SourceDescriptor::Kind::File;
         srcA.locators = {{.path = std::string{"/var/log/a.log"}, .key = std::string{"/var/log/a.log"}}};
         srcA.followRotationSiblings = true;
-        tailA->MutableCurrentSource() = srcA;
+        tailA->SetCurrentSource(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/var/log/b.log"}, .key = std::string{"/var/log/b.log"}}};
         srcB.followRotationSiblings = false;
-        tailB->MutableCurrentSource() = srcB;
+        tailB->SetCurrentSource(srcB);
 
         QVERIFY(tailA->CurrentSource().has_value());
         QVERIFY(tailB->CurrentSource().has_value());
@@ -2298,10 +2298,8 @@ private slots:
         // synchronous failure branch (records an open error and
         // drains the queue) rather than dispatching a real
         // decompression / parse worker in a headless test.
-        sessionA->MutablePendingOpenFiles().append(
-            QStringLiteral("/nonexistent/definitely-not-a-real-path/queued.log")
-        );
-        QVERIFY(!sessionA->MutablePendingOpenFiles().isEmpty());
+        sessionA->AppendPendingOpenFiles({QStringLiteral("/nonexistent/definitely-not-a-real-path/queued.log")});
+        QVERIFY(!sessionA->PendingOpenFiles().isEmpty());
 
         LogModel *modelA = sessionA->Model();
         QVERIFY(modelA != nullptr);
@@ -2309,16 +2307,16 @@ private slots:
 
         // The queue drains after files are processed or their
         // synchronous open failures are captured in the origin's
-        // `MutablePendingOpenErrors()`.
+        // open errors.
         QVERIFY2(
-            sessionA->MutablePendingOpenFiles().isEmpty(),
+            sessionA->PendingOpenFiles().isEmpty(),
             "Background streaming completion must drain the origin's pending-file queue "
             "so multi-file loads do not stall when the user switches tabs mid-load."
         );
         // Active tab was not perturbed by the background
         // completion.
         QCOMPARE(window.activeSession(), sessionB);
-        QVERIFY(sessionB->MutablePendingOpenFiles().isEmpty());
+        QVERIFY(sessionB->PendingOpenFiles().isEmpty());
     }
 
     // Persistent connections live on each WindowTab, not the active-session bag.
@@ -2371,8 +2369,8 @@ private slots:
 
         sessionA->SetMode(LogSession::Mode::Static);
         sessionA->SetSourceWaiting(true);
-        sessionA->MutablePendingOpenFiles().append(
-            QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")
+        sessionA->AppendPendingOpenFiles(
+            {QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")}
         );
         LogModel *modelA = sessionA->Model();
         QVERIFY(modelA != nullptr);
@@ -2387,15 +2385,15 @@ private slots:
 
         // Simulate a queued completion arriving after close. The hosted-registry
         // check and disconnected per-tab subscriptions must both ignore it.
-        sessionA->MutablePendingOpenFiles().append(
-            QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")
+        sessionA->AppendPendingOpenFiles(
+            {QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")}
         );
         sessionA->SetMode(LogSession::Mode::Static);
         sessionA->SetSourceWaiting(true);
         emit modelA->streamingFinished(StreamingResult::Success);
 
         QVERIFY2(
-            !sessionA->MutablePendingOpenFiles().isEmpty(),
+            !sessionA->PendingOpenFiles().isEmpty(),
             "A queued completion after close must not run StreamNextPendingFile on the "
             "unhosted session."
         );
@@ -2406,7 +2404,7 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(sessionB->SessionMode(), modeB);
         QCOMPARE(sessionB->IsSourceWaiting(), waitingB);
-        QVERIFY(sessionB->MutablePendingOpenFiles().isEmpty());
+        QVERIFY(sessionB->PendingOpenFiles().isEmpty());
         QCOMPARE(modelB->rowCount(), rowsB);
         QVERIFY(!modelB->IsStreamingActive());
         QCOMPARE(viewB->IsContentEnabled(), viewBEnabled);
@@ -2496,8 +2494,7 @@ private slots:
             {.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}},
             {.path = std::string{"C:/logs/app.log.1"}, .key = std::string{"C:/logs/app.log.1"}},
         };
-        session->MutableCurrentSource() = fileSource;
-        session->NotifyPresentationChanged();
+        session->SetCurrentSource(fileSource);
         const auto captured = window.CaptureWorkspaceWindow();
         QVERIFY(!captured.tabs.empty());
         QCOMPARE(captured.tabs.front().label, QStringLiteral("app.log + 1 more"));
@@ -2517,8 +2514,7 @@ private slots:
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session->MutableCurrentSource() = fileSource;
-        session->NotifyPresentationChanged();
+        session->SetCurrentSource(fileSource);
         window.RenameTabForTest(0, QStringLiteral("Incident 42"));
         QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Incident 42"));
         QCOMPARE(session->CustomTabLabel(), QStringLiteral("Incident 42"));
@@ -3618,13 +3614,13 @@ private slots:
         loglib::SourceDescriptor network;
         network.kind = loglib::SourceDescriptor::Kind::NetworkStream;
         network.locators = {{.path = std::string{"tcp://127.0.0.1:5514"}, .key = std::string{"tcp://127.0.0.1:5514"}}};
-        source.activeSession()->MutableCurrentSource() = network;
+        source.activeSession()->SetCurrentSource(network);
 
         source.AddNewTabForTest(/*makeActive=*/true);
         loglib::SourceDescriptor stdinSource;
         stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
         stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-        source.activeSession()->MutableCurrentSource() = stdinSource;
+        source.activeSession()->SetCurrentSource(stdinSource);
 
         source.ActivateTabForTest(0);
         source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);

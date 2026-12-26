@@ -295,18 +295,7 @@ LogSession::~LogSession()
 {
     // Qt requires each watched future to finish before its watcher is destroyed.
     DrainDecompressionWatcher();
-    if (mExportWatcher != nullptr)
-    {
-        // Teardown cannot report worker exceptions to the UI.
-        try
-        {
-            mExportWatcher->waitForFinished();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch)
-        {
-            // Preserve the destructor's no-throw contract.
-        }
-    }
+    DrainExportWatcher();
 
     // Destroy dependents first so model back-pointers remain valid.
     delete mSortFilterProxyModel;
@@ -1120,16 +1109,62 @@ void LogSession::ResetCurrentSource()
     emit presentationChanged();
 }
 
-void LogSession::NotifyPresentationChanged()
+void LogSession::SetFileSource(loglib::FormatSpec format, std::string path, std::string key)
 {
-    // Public trigger for callers that edited state through a raw
-    // mutable accessor (`MutableCurrentSource()`, mutable atomics,
-    // mutable stop sources, ...) and need the presentation
-    // subscribers to refresh. Fires the signal unconditionally --
-    // this is an escape hatch, not a diff-guarded setter, so it
-    // never suppresses the emit. See the `MutableCurrentSource()`
-    // docstring for the "prefer a setter or `MutateCurrentSource`"
-    // guidance.
+    loglib::SourceDescriptor source{
+        .kind = loglib::SourceDescriptor::Kind::File,
+        .format = std::move(format),
+        .locators = {{.path = std::move(path), .key = std::move(key)}},
+    };
+    source.followRotationSiblings = ShouldAutoDetectRotationHistory();
+    SetCurrentSource(std::move(source));
+}
+
+void LogSession::AddSourceFile(const std::string &path, const std::string &key)
+{
+    if (!mCurrentSource.has_value() || mCurrentSource->kind != loglib::SourceDescriptor::Kind::File ||
+        loglib::ContainsPathKey(*mCurrentSource, key))
+    {
+        return;
+    }
+    loglib::AppendLocator(*mCurrentSource, path);
+    emit presentationChanged();
+}
+
+void LogSession::ApplyRotationHistoryPreference(bool enabled)
+{
+    mDisableRotationHistoryOverride = false;
+    if (mCurrentSource.has_value())
+    {
+        mCurrentSource->followRotationSiblings = enabled;
+    }
+}
+
+void LogSession::SetPaused(bool paused)
+{
+    if (mModel == nullptr || !mModel->IsStreamingActive())
+    {
+        return;
+    }
+    if (paused)
+    {
+        mModel->Sink()->Pause();
+    }
+    else
+    {
+        mModel->Sink()->Resume();
+    }
+    emit presentationChanged();
+}
+
+void LogSession::StopStreaming()
+{
+    if (mModel == nullptr || !mModel->IsStreamingActive())
+    {
+        return;
+    }
+    mModel->StopAndKeepRows();
+    // The model can report the end before the paused rows are flushed, so the pause is over only now.
     emit presentationChanged();
 }
 
@@ -1138,9 +1173,29 @@ void LogSession::SetPendingOpenFiles(QStringList files)
     mPendingOpenFiles = std::move(files);
 }
 
+void LogSession::AppendPendingOpenFiles(QStringList files)
+{
+    mPendingOpenFiles.append(std::move(files));
+}
+
+QString LogSession::TakeNextPendingOpenFile()
+{
+    return mPendingOpenFiles.takeFirst();
+}
+
 void LogSession::ClearPendingOpenFiles()
 {
     mPendingOpenFiles.clear();
+}
+
+void LogSession::AddPendingOpenError(std::string error)
+{
+    mPendingOpenErrors.push_back(std::move(error));
+}
+
+std::vector<std::string> LogSession::TakePendingOpenErrors() noexcept
+{
+    return std::exchange(mPendingOpenErrors, {});
 }
 
 void LogSession::ClearPendingOpenErrors() noexcept
@@ -1162,26 +1217,50 @@ void LogSession::ResetParseErrorLog() noexcept
     mParseErrorLog.hasSeenFirstBatch = false;
 }
 
-void LogSession::ResetFindQuery() noexcept
+void LogSession::SetParseErrorLog(SessionParseErrorLog log) noexcept
 {
-    mFindQuery.query.clear();
-    mFindQuery.wildcards = false;
-    mFindQuery.regex = false;
+    mParseErrorLog = std::move(log);
 }
 
-void LogSession::ResetHistogramState() noexcept
+void LogSession::AppendParseErrors(QString title, QString source, const std::vector<loglib::ParseError> &errors)
 {
-    mHistogramState.bucketSizePinned = false;
-    mHistogramState.bucketSize.reset();
+    if (errors.empty())
+    {
+        return;
+    }
+    mParseErrorLog.Append({.title = std::move(title), .source = std::move(source), .errors = errors});
+    mParseErrorLog.hasSeenFirstBatch = true;
 }
 
-void LogSession::ResetRecordDetailPin() noexcept
+void LogSession::ClearParseErrors() noexcept
 {
-    // Clear the stable key so a later bind cannot restore a stale record.
-    mRecordDetailPin.pinnedSourceRow = -1;
-    mRecordDetailPin.everPinned = false;
-    mRecordDetailPin.keyLocator.clear();
-    mRecordDetailPin.keyLineId = 0;
+    mParseErrorLog.batches.clear();
+    mParseErrorLog.droppedCount = 0;
+}
+
+void LogSession::SetFindQuery(SessionFindQueryState query) noexcept
+{
+    mFindQuery = std::move(query);
+}
+
+void LogSession::SetFindMatchCache(FindMatchCache cache) noexcept
+{
+    mFindMatchCache = std::move(cache);
+}
+
+void LogSession::SetHistogramState(SessionHistogramState state) noexcept
+{
+    mHistogramState = state;
+}
+
+void LogSession::SetRecordDetailPin(SessionRecordDetailPin pin) noexcept
+{
+    mRecordDetailPin = std::move(pin);
+}
+
+void LogSession::SetAnchorsSelection(SessionAnchorsSelection selection) noexcept
+{
+    mAnchorsSelection = std::move(selection);
 }
 
 void LogSession::SetPendingLiveTailPromotion(QString primary, std::size_t retention)
@@ -1376,29 +1455,54 @@ void LogSession::ClearApplyEmbeddedBundleConfig()
     emit presentationChanged();
 }
 
-void LogSession::SetDecompressionInFlight(bool inFlight)
+void LogSession::BeginDecompression(QString originalPath, qint64 totalBytes)
 {
-    if (mDecompressionInFlight == inFlight)
+    mDecompressionStopSource = loglib::StopSource{};
+    ReportDecompressionProgress(0, totalBytes);
+    mDecompressionOriginalPath = std::move(originalPath);
+    mDecompressionStartedAt = std::chrono::steady_clock::now();
+    ++mDecompressionGeneration;
+    mDecompressionInFlight = true;
+    emit presentationChanged();
+}
+
+void LogSession::EndDecompression()
+{
+    mDecompressionOriginalPath.clear();
+    if (!mDecompressionInFlight)
     {
         return;
     }
-    // Let pollers reject updates from a completed operation generation.
-    // The wraparound branch is defensive: 2^64 begins would need
-    // ~584 years at 1 GHz -- but wrapping past zero would collide
-    // with a not-yet-armed timer, so skip zero on wrap.
-    if (inFlight)
-    {
-        ++mDecompressionGeneration;
-        if (mDecompressionGeneration == 0)
-        {
-            mDecompressionGeneration = 1;
-        }
-    }
-    mDecompressionInFlight = inFlight;
-    // Flips the `Compressed` source-mode projection (under Static),
-    // the `Decompressing` op bit, `mutationsAllowed`, and
-    // `confirmBeforeClose` on the snapshot.
+    mDecompressionInFlight = false;
     emit presentationChanged();
+}
+
+bool LogSession::CancelDecompression()
+{
+    const bool wasInFlight = mDecompressionInFlight;
+    // Ending first makes the finish handler ignore this worker.
+    EndDecompression();
+    if (wasInFlight)
+    {
+        ClearApplyEmbeddedBundleConfig();
+    }
+    mDecompressionStopSource.RequestStop();
+    DrainDecompressionWatcher();
+    return wasInFlight;
+}
+
+void LogSession::ReportDecompressionProgress(qint64 bytesIn, qint64 totalBytes) noexcept
+{
+    // Relaxed: the display only needs a recent value.
+    mDecompressionBytesIn.storeRelaxed(bytesIn);
+    mDecompressionTotalBytesIn.storeRelaxed(totalBytes);
+}
+
+void LogSession::RequestOperationStop() noexcept
+{
+    // Every operation starts with a fresh stop source, so a request to an idle one is lost.
+    mDecompressionStopSource.RequestStop();
+    mExportStopSource.RequestStop();
 }
 
 LogSession::DecompressionWatcher *LogSession::EnsureDecompressionWatcher()
@@ -1441,68 +1545,59 @@ LogSession::ExportWatcher *LogSession::EnsureExportWatcher()
     return mExportWatcher;
 }
 
-void LogSession::SetDecompressionOriginalPath(QString path)
+void LogSession::DrainExportWatcher() noexcept
 {
-    mDecompressionOriginalPath = std::move(path);
-}
-
-void LogSession::SetDecompressionStartedAt(std::chrono::steady_clock::time_point startedAt) noexcept
-{
-    mDecompressionStartedAt = startedAt;
-}
-
-void LogSession::ClearDecompressionScratchPaths() noexcept
-{
-    mDecompressionOriginalPath.clear();
-}
-
-void LogSession::SetExportInFlight(bool inFlight)
-{
-    if (mExportInFlight == inFlight)
+    if (mExportWatcher == nullptr)
     {
         return;
     }
-    if (inFlight)
+    try
     {
-        ++mExportGeneration;
-        if (mExportGeneration == 0)
-        {
-            mExportGeneration = 1;
-        }
+        mExportWatcher->waitForFinished();
     }
-    mExportInFlight = inFlight;
-    // Flips the `Exporting` op bit, `mutationsAllowed`, and
-    // `confirmBeforeClose` on the snapshot.
+    catch (...) // NOLINT(bugprone-empty-catch)
+    {
+        // Whoever cancels an export is not interested in how it failed.
+    }
+    mExportWatcher->setFuture(QFuture<void>{});
+}
+
+void LogSession::BeginExport(ExportDetails details)
+{
+    mExportStopSource = loglib::StopSource{};
+    ReportExportProgress(0);
+    mExport = std::move(details);
+    mExportStartedAt = std::chrono::steady_clock::now();
+    ++mExportGeneration;
+    mExportInFlight = true;
     emit presentationChanged();
 }
 
-void LogSession::SetExportIsBundle(bool isBundle) noexcept
+void LogSession::EndExport()
 {
-    // Label selector only -- does not enter the snapshot's
-    // source-mode / operations projection today. Kept `noexcept`
-    // and signal-free so it can be flipped from hot paths.
-    mExportIsBundle = isBundle;
+    mExport = {};
+    if (!mExportInFlight)
+    {
+        return;
+    }
+    mExportInFlight = false;
+    emit presentationChanged();
 }
 
-void LogSession::SetExportDestinationPath(QString path)
+bool LogSession::CancelExport()
 {
-    mExportDestinationPath = std::move(path);
+    const bool wasInFlight = mExportInFlight;
+    // Ending first makes the finish handler ignore this worker.
+    EndExport();
+    mExportStopSource.RequestStop();
+    DrainExportWatcher();
+    return wasInFlight;
 }
 
-void LogSession::SetExportFormatLabel(QString label)
+void LogSession::ReportExportProgress(qint64 rowsWritten) noexcept
 {
-    mExportFormatLabel = std::move(label);
-}
-
-void LogSession::SetExportStartedAt(std::chrono::steady_clock::time_point startedAt) noexcept
-{
-    mExportStartedAt = startedAt;
-}
-
-void LogSession::ClearExportScratchState() noexcept
-{
-    mExportDestinationPath.clear();
-    mExportFormatLabel.clear();
+    // Relaxed: the display only needs a recent value.
+    mExportRowsWritten.storeRelaxed(rowsWritten);
 }
 
 int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const

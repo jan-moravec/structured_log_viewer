@@ -644,18 +644,6 @@ public:
     }
 
     /**
-     * @brief Returns the mutable source descriptor.
-     *
-     * Direct mutation does not emit `presentationChanged()`.
-     *
-     * @return The mutable optional source descriptor.
-     */
-    [[nodiscard]] std::optional<loglib::SourceDescriptor> &MutableCurrentSource() noexcept
-    {
-        return mCurrentSource;
-    }
-
-    /**
      * @brief Replaces the current source descriptor.
      *
      * Value-bearing writes emit `presentationChanged()` because source
@@ -674,22 +662,35 @@ public:
     void ResetCurrentSource();
 
     /**
-     * @brief Mutates the source descriptor and emits a presentation update.
+     * @brief Makes a newly opened file the source of this session.
      *
-     * The signal is emitted unconditionally after the callback returns.
+     * Whether its rotated siblings are followed comes from the preference and from the command line, see
+     * ShouldAutoDetectRotationHistory.
      *
-     * @param fn Callable receiving the mutable optional source descriptor.
+     * @param path Path as the user sees it.
+     * @param key Path key that detects a file opened twice.
      */
-    template <typename Fn> void MutateCurrentSource(Fn &&fn)
-    {
-        std::forward<Fn>(fn)(mCurrentSource);
-        emit presentationChanged();
-    }
+    void SetFileSource(loglib::FormatSpec format, std::string path, std::string key);
 
     /**
-     * @brief Emits `presentationChanged()` unconditionally.
+     * @brief Adds one more file to the source, unless it is already part of it.
+     *
+     * Does nothing when the source is not a set of files.
      */
-    void NotifyPresentationChanged();
+    void AddSourceFile(const std::string &path, const std::string &key);
+
+    /**
+     * @brief Takes over the preference to follow rotated siblings after the user changed it.
+     *
+     * This also ends the opt-out from the command line, because the user made a newer choice.
+     */
+    void ApplyRotationHistoryPreference(bool enabled);
+
+    /** @brief Pauses or resumes the running stream. Does nothing when there is none. */
+    void SetPaused(bool paused);
+
+    /** @brief Ends the running stream and keeps the rows it delivered. Does nothing when there is none. */
+    void StopStreaming();
 
     /**
      * @brief Returns files waiting to be opened.
@@ -701,22 +702,14 @@ public:
         return mPendingOpenFiles;
     }
 
-    /**
-     * @brief Returns the mutable pending-file queue.
-     *
-     * @return The FIFO file queue.
-     */
-    [[nodiscard]] QStringList &MutablePendingOpenFiles() noexcept
-    {
-        return mPendingOpenFiles;
-    }
-
-    /**
-     * @brief Replaces the pending-file queue.
-     *
-     * @param files New FIFO file queue.
-     */
+    /** @brief Replaces the files waiting to be opened. */
     void SetPendingOpenFiles(QStringList files);
+
+    /** @brief Queues more files behind those already waiting. */
+    void AppendPendingOpenFiles(QStringList files);
+
+    /** @brief Takes the next waiting file off the queue. The queue must not be empty. */
+    [[nodiscard]] QString TakeNextPendingOpenFile();
 
     /**
      * @brief Clears the pending-file queue.
@@ -733,15 +726,11 @@ public:
         return mPendingOpenErrors;
     }
 
-    /**
-     * @brief Returns mutable open and parse errors.
-     *
-     * @return The mutable error list.
-     */
-    [[nodiscard]] std::vector<std::string> &MutablePendingOpenErrors() noexcept
-    {
-        return mPendingOpenErrors;
-    }
+    /** @brief Remembers why a file could not be opened, so all failures of one open are shown together. */
+    void AddPendingOpenError(std::string error);
+
+    /** @brief Hands out the collected open errors and forgets them. */
+    [[nodiscard]] std::vector<std::string> TakePendingOpenErrors() noexcept;
 
     /**
      * @brief Clears accumulated open and parse errors.
@@ -763,15 +752,23 @@ public:
         return mParseErrorLog;
     }
 
+    /** @brief Stores what the parse errors dock shows for this session, so it can show it again later. */
+    void SetParseErrorLog(SessionParseErrorLog log) noexcept;
+
     /**
-     * @brief Returns mutable parse-error presentation state.
+     * @brief Adds a batch of errors while the parse errors dock shows another session.
      *
-     * @return The mutable parse-error log.
+     * @param title Heading of the batch.
+     * @param source Path of the file the errors belong to, or empty.
      */
-    [[nodiscard]] SessionParseErrorLog &MutableParseErrorLog() noexcept
-    {
-        return mParseErrorLog;
-    }
+    void AppendParseErrors(QString title, QString source, const std::vector<loglib::ParseError> &errors);
+
+    /**
+     * @brief Forgets the stored errors after the user cleared them.
+     *
+     * The dock still counts as shown once, so the next error does not raise it again.
+     */
+    void ClearParseErrors() noexcept;
 
     /**
      * @brief Clears parse-error batches, dropped count, and first-batch state.
@@ -843,20 +840,8 @@ public:
         return mFindQuery;
     }
 
-    /**
-     * @brief Returns the mutable find query.
-     *
-     * @return The mutable query state.
-     */
-    [[nodiscard]] SessionFindQueryState &MutableFindQuery() noexcept
-    {
-        return mFindQuery;
-    }
-
-    /**
-     * @brief Resets the stored query text and matcher toggles.
-     */
-    void ResetFindQuery() noexcept;
+    /** @brief Stores the query of the find bar, so it returns with the tab. */
+    void SetFindQuery(SessionFindQueryState query) noexcept;
 
     /**
      * @brief Returns stored histogram presentation state.
@@ -868,20 +853,8 @@ public:
         return mHistogramState;
     }
 
-    /**
-     * @brief Returns mutable histogram presentation state.
-     *
-     * @return The mutable histogram state.
-     */
-    [[nodiscard]] SessionHistogramState &MutableHistogramState() noexcept
-    {
-        return mHistogramState;
-    }
-
-    /**
-     * @brief Clears the pinned histogram bucket size.
-     */
-    void ResetHistogramState() noexcept;
+    /** @brief Stores the bucket size the user chose, so it returns with the tab. */
+    void SetHistogramState(SessionHistogramState state) noexcept;
 
     /**
      * @brief Returns the stored record-detail pin.
@@ -893,20 +866,8 @@ public:
         return mRecordDetailPin;
     }
 
-    /**
-     * @brief Returns the mutable record-detail pin.
-     *
-     * @return The mutable pin state.
-     */
-    [[nodiscard]] SessionRecordDetailPin &MutableRecordDetailPin() noexcept
-    {
-        return mRecordDetailPin;
-    }
-
-    /**
-     * @brief Clears the stored row, stable key, and pin-history latch.
-     */
-    void ResetRecordDetailPin() noexcept;
+    /** @brief Stores the record the detail dock shows, so it returns with the tab. */
+    void SetRecordDetailPin(SessionRecordDetailPin pin) noexcept;
 
     /**
      * @brief Returns the stored anchor selection.
@@ -918,15 +879,8 @@ public:
         return mAnchorsSelection;
     }
 
-    /**
-     * @brief Returns the mutable anchor selection.
-     *
-     * @return The mutable selection state.
-     */
-    [[nodiscard]] SessionAnchorsSelection &MutableAnchorsSelection() noexcept
-    {
-        return mAnchorsSelection;
-    }
+    /** @brief Stores the anchor selected in the anchors dock, so it returns with the tab. */
+    void SetAnchorsSelection(SessionAnchorsSelection selection) noexcept;
 
     /**
      * @brief Returns the file to tail after a historical prefix loads.
@@ -1187,6 +1141,9 @@ public:
      */
     void DrainDecompressionWatcher() noexcept;
 
+    /** @brief Waits for the export worker and discards how it ended. */
+    void DrainExportWatcher() noexcept;
+
     /**
      * @brief Returns the export watcher if allocated.
      *
@@ -1272,14 +1229,42 @@ public:
     }
 
     /**
-     * @brief Sets decompression activity.
+     * @brief Marks the start of opening a file on a worker and clears the progress and stop request of the last one.
      *
-     * A false-to-true transition advances the generation. Real changes emit
-     * `presentationChanged()`.
-     *
-     * @param inFlight Whether decompression is active.
+     * @param originalPath File the user opened.
+     * @param totalBytes Size of the file, or 0 when it is not known.
      */
-    void SetDecompressionInFlight(bool inFlight);
+    void BeginDecompression(QString originalPath, qint64 totalBytes);
+
+    /**
+     * @brief Marks the end of opening a file and forgets its path.
+     *
+     * The start time and the stop request stay readable for the report that follows.
+     */
+    void EndDecompression();
+
+    /**
+     * @brief Stops opening a file and waits for the worker.
+     *
+     * An embedded configuration that waited for this file is given up too.
+     *
+     * @return Whether a file was being opened.
+     */
+    bool CancelDecompression();
+
+    /**
+     * @brief Publishes how far the worker has read. Safe to call from the worker.
+     *
+     * @param totalBytes Size of the file, or 0 when it is not known.
+     */
+    void ReportDecompressionProgress(qint64 bytesIn, qint64 totalBytes) noexcept;
+
+    /**
+     * @brief Asks the running open or export to stop and returns at once.
+     *
+     * The operation then finishes as cancelled. Does nothing when no operation is running.
+     */
+    void RequestOperationStop() noexcept;
 
     /**
      * @brief Returns the current decompression operation generation.
@@ -1304,13 +1289,6 @@ public:
     }
 
     /**
-     * @brief Sets the path being decompressed.
-     *
-     * @param path Source path.
-     */
-    void SetDecompressionOriginalPath(QString path);
-
-    /**
      * @brief Returns the decompression start time.
      *
      * @return The monotonic start time.
@@ -1321,33 +1299,11 @@ public:
     }
 
     /**
-     * @brief Sets the decompression start time.
-     *
-     * @param startedAt Monotonic start time.
-     */
-    void SetDecompressionStartedAt(std::chrono::steady_clock::time_point startedAt) noexcept;
-
-    /**
-     * @brief Clears the path of the file being opened.
-     */
-    void ClearDecompressionScratchPaths() noexcept;
-
-    /**
      * @brief Returns the decompression cooperative-stop source.
      *
      * @return The read-only stop source.
      */
     [[nodiscard]] const loglib::StopSource &DecompressionStopSource() const noexcept
-    {
-        return mDecompressionStopSource;
-    }
-
-    /**
-     * @brief Returns the mutable decompression cooperative-stop source.
-     *
-     * @return The mutable stop source.
-     */
-    [[nodiscard]] loglib::StopSource &MutableDecompressionStopSource() noexcept
     {
         return mDecompressionStopSource;
     }
@@ -1362,94 +1318,28 @@ public:
         return mExportStopSource;
     }
 
-    /**
-     * @brief Returns the mutable export cooperative-stop source.
-     *
-     * @return The mutable stop source.
-     */
-    [[nodiscard]] loglib::StopSource &MutableExportStopSource() noexcept
+    /** @brief Returns how many bytes of the file the worker has read. */
+    [[nodiscard]] qint64 DecompressionBytesIn() const noexcept
     {
-        return mExportStopSource;
+        return mDecompressionBytesIn.loadRelaxed();
     }
 
-    /**
-     * @brief Returns the decompressed-input byte counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &DecompressionBytesIn() const noexcept
+    /** @brief Returns the size of the file being opened, or 0 when it is not known. */
+    [[nodiscard]] qint64 DecompressionTotalBytesIn() const noexcept
     {
-        return mDecompressionBytesIn;
+        return mDecompressionTotalBytesIn.loadRelaxed();
     }
 
-    /**
-     * @brief Returns the mutable decompressed-input byte counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableDecompressionBytesIn() noexcept
+    /** @brief Returns how many rows the running or last export has written. */
+    [[nodiscard]] qint64 ExportRowsWritten() const noexcept
     {
-        return mDecompressionBytesIn;
+        return mExportRowsWritten.loadRelaxed();
     }
 
-    /**
-     * @brief Returns the total compressed-input byte counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &DecompressionTotalBytesIn() const noexcept
+    /** @brief Returns how many rows the running or last export has to write. */
+    [[nodiscard]] qint64 ExportRowsTotal() const noexcept
     {
-        return mDecompressionTotalBytesIn;
-    }
-
-    /**
-     * @brief Returns the mutable total compressed-input byte counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableDecompressionTotalBytesIn() noexcept
-    {
-        return mDecompressionTotalBytesIn;
-    }
-
-    /**
-     * @brief Returns the exported-row progress counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &ExportRowsWritten() const noexcept
-    {
-        return mExportRowsWritten;
-    }
-
-    /**
-     * @brief Returns the mutable exported-row progress counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableExportRowsWritten() noexcept
-    {
-        return mExportRowsWritten;
-    }
-
-    /**
-     * @brief Returns the total export-row counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &ExportRowsTotal() const noexcept
-    {
-        return mExportRowsTotal;
-    }
-
-    /**
-     * @brief Returns the mutable total export-row counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableExportRowsTotal() noexcept
-    {
-        return mExportRowsTotal;
+        return mExport.totalRows;
     }
 
     /** @brief Maximum number of exact row matches retained in the find cache. */
@@ -1486,15 +1376,8 @@ public:
         return mFindMatchCache;
     }
 
-    /**
-     * @brief Returns the mutable find-match cache.
-     *
-     * @return The optional mutable cache.
-     */
-    [[nodiscard]] std::optional<FindMatchCache> &MutableFindMatchCacheState() noexcept
-    {
-        return mFindMatchCache;
-    }
+    /** @brief Stores the matches of the current find query. */
+    void SetFindMatchCache(FindMatchCache cache) noexcept;
 
     /**
      * @brief Clears the find-match cache.
@@ -1524,15 +1407,41 @@ public:
         return mExportGeneration;
     }
 
+    /** @brief What the shell shows about an export while it runs and when it ends. */
+    struct ExportDetails
+    {
+        /** @brief File that is written. */
+        QString destinationPath;
+
+        /** @brief Name of the format for the message at the end. */
+        QString formatLabel;
+
+        /** @brief Number of rows to write. */
+        qint64 totalRows = 0;
+
+        /** @brief Whether this is a session bundle, which has its own messages. */
+        bool isBundle = false;
+    };
+
+    /** @brief Marks the start of an export and clears the progress and stop request of the last one. */
+    void BeginExport(ExportDetails details);
+
     /**
-     * @brief Sets export activity.
+     * @brief Marks the end of the export and forgets its details.
      *
-     * A false-to-true transition advances the generation. Real changes emit
-     * `presentationChanged()`.
-     *
-     * @param inFlight Whether export is active.
+     * The start time and the row counts stay readable for the report that follows.
      */
-    void SetExportInFlight(bool inFlight);
+    void EndExport();
+
+    /**
+     * @brief Stops the export and waits for the worker.
+     *
+     * @return Whether an export was running.
+     */
+    bool CancelExport();
+
+    /** @brief Publishes how many rows are written. Safe to call from the worker. */
+    void ReportExportProgress(qint64 rowsWritten) noexcept;
 
     /**
      * @brief Tests whether the active export is a session bundle.
@@ -1541,17 +1450,8 @@ public:
      */
     [[nodiscard]] bool IsExportBundle() const noexcept
     {
-        return mExportIsBundle;
+        return mExport.isBundle;
     }
-
-    /**
-     * @brief Sets whether the active export is a session bundle.
-     *
-     * This label selector does not emit presentation signals.
-     *
-     * @param isBundle Whether the export is a bundle.
-     */
-    void SetExportIsBundle(bool isBundle) noexcept;
 
     /**
      * @brief Returns the active export destination.
@@ -1560,15 +1460,8 @@ public:
      */
     [[nodiscard]] const QString &ExportDestinationPath() const noexcept
     {
-        return mExportDestinationPath;
+        return mExport.destinationPath;
     }
-
-    /**
-     * @brief Sets the active export destination.
-     *
-     * @param path Destination path.
-     */
-    void SetExportDestinationPath(QString path);
 
     /**
      * @brief Returns the human-readable export format.
@@ -1577,15 +1470,8 @@ public:
      */
     [[nodiscard]] const QString &ExportFormatLabel() const noexcept
     {
-        return mExportFormatLabel;
+        return mExport.formatLabel;
     }
-
-    /**
-     * @brief Sets the human-readable export format.
-     *
-     * @param label Format label.
-     */
-    void SetExportFormatLabel(QString label);
 
     /**
      * @brief Returns the export start time.
@@ -1596,18 +1482,6 @@ public:
     {
         return mExportStartedAt;
     }
-
-    /**
-     * @brief Sets the export start time.
-     *
-     * @param startedAt Monotonic start time.
-     */
-    void SetExportStartedAt(std::chrono::steady_clock::time_point startedAt) noexcept;
-
-    /**
-     * @brief Clears the export destination and format label.
-     */
-    void ClearExportScratchState() noexcept;
 
     /**
      * @brief Resets all streaming counters, waiting state, and display name.
@@ -1810,9 +1684,7 @@ private:
     // Export operation identity and labels.
     bool mExportInFlight = false;
     std::uint64_t mExportGeneration = 0;
-    bool mExportIsBundle = false;
-    QString mExportDestinationPath;
-    QString mExportFormatLabel;
+    ExportDetails mExport;
     std::chrono::steady_clock::time_point mExportStartedAt;
 
     // Cooperative cancellation sources for active workers.
@@ -1823,7 +1695,6 @@ private:
     QAtomicInteger<qint64> mDecompressionBytesIn = 0;
     QAtomicInteger<qint64> mDecompressionTotalBytesIn = 0;
     QAtomicInteger<qint64> mExportRowsWritten = 0;
-    QAtomicInteger<qint64> mExportRowsTotal = 0;
 
     // Derived match cache, invalidated by row-set changes.
     std::optional<FindMatchCache> mFindMatchCache;

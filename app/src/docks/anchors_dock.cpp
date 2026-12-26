@@ -398,17 +398,13 @@ void AnchorsDock::Bind(const SessionBindContext &context)
     // Save the outgoing current anchor by stable key for later restore.
     if (outgoing != nullptr && mTree != nullptr)
     {
-        SessionAnchorsSelection &selection = outgoing->MutableAnchorsSelection();
+        SessionAnchorsSelection selection;
         if (const QTreeWidgetItem *current = mTree->currentItem(); current != nullptr)
         {
             selection.keyLocator = current->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString();
             selection.keyLineId = current->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong();
         }
-        else
-        {
-            selection.keyLocator.clear();
-            selection.keyLineId = 0;
-        }
+        outgoing->SetAnchorsSelection(std::move(selection));
     }
 
     // Disconnect before swapping aliases.
