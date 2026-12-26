@@ -224,7 +224,7 @@ add_test(
 )
 
 qt_add_executable(apptest_log_session src/log_session_test.cpp)
-target_link_libraries(apptest_log_session PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_link_libraries(apptest_log_session PRIVATE Qt6::Test Qt6::Widgets logapp test_common)
 target_include_directories(apptest_log_session PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
 add_test(NAME apptest_log_session COMMAND apptest_log_session WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session>)
 

@@ -796,7 +796,7 @@ Close Tab, Close Window, quit, **New Session**, and a destructive file replace s
 
 - A clean tab closes or resets silently.
 - A dirty restorable file-backed tab autosaves silently. The snapshot is used for Recent Sessions and the next launch. If that write fails, the tab stays open and an error explains that the session could not be saved.
-- Any other dirty tab — untitled, live-tail, network, stdin, or a tab with an unsaved Highlight Rules draft — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and a reusable file source). It does not include retained rows or reconnect a live producer. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
+- Any other dirty tab — untitled, live-tail, network, stdin, or a tab with an unsaved Highlight Rules draft — asks **Save** / **Discard** / **Cancel**. The prompt names the tab. **Save** writes a session JSON (columns, filters, highlights, and a reusable file source). It does not include retained rows or reconnect a live producer. For a stdin tab, **Save** writes the columns only. Session Bundle export stays on **File → Export Session Bundle…**; it is not a close-prompt option.
 - **Cancel** leaves workers running. On Close Window or quit, **Cancel** aborts the whole operation, including later tabs that were not prompted yet.
 - After **Save** or **Discard**, that tab's workers are cancelled and drained. Sibling tabs keep their work.
 - A failed **Save** keeps the tab open with an actionable error.

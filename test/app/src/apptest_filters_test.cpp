@@ -20,6 +20,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/streaming_control.hpp"
@@ -1571,6 +1572,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -1642,6 +1644,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, reloadedLevelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -2238,18 +2241,15 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->MutableView().expression = loglib::MakeOr(std::move(orChildren));
+        mWindow->activeSession()->SetFilterExpression(loglib::MakeOr(std::move(orChildren)));
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("advanced-only.json"));
         mWindow->SaveConfigurationToPathForTest(savedPath);
 
-        // Wipe the runtime expression so the load is the only source
-        // of truth. Setting it through the manager leaves the action
-        // in its pristine disabled state, which is exactly the
-        // pre-load condition that used to survive the load.
-        mWindow->activeSession()->MutableView().expression = loglib::FilterExpression{};
+        // Remove the filter, so that only the load can bring it back.
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QVERIFY2(!clearAction->isEnabled(), "precondition: action starts disabled with no simple filters");
 
@@ -2302,15 +2302,14 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->MutableView().expression = advancedTree;
+        mWindow->activeSession()->SetFilterExpression(advancedTree);
 
-        // A simple-mode leaf submission funnels through `AddLogFilter`
-        // -> `SyncSessionView`. The Advanced tree
-        // must still be reachable in the resulting configuration.
+        // A filter from the filter editor must keep the advanced tree.
         QMetaObject::invokeMethod(
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("simple-after-advanced")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m2")),
@@ -2531,9 +2530,7 @@ private slots:
         // the Or child stays on the expression -- the action / button
         // must not react as if all filters are gone.
         const QString simpleLeafId = QString::fromStdString(mWindow->Filters().begin()->first);
-        QMetaObject::invokeMethod(
-            mWindow, "ClearFilter", Qt::DirectConnection, Q_ARG(QString, simpleLeafId), Q_ARG(bool, false)
-        );
+        mWindow->activeSession()->RemoveFilter(simpleLeafId.toStdString());
         QCoreApplication::processEvents();
 
         QVERIFY2(mWindow->Filters().empty(), "simple leaf must be gone after ClearFilter");
@@ -2580,14 +2577,14 @@ private slots:
                 }
             )
         );
-        mWindow->activeSession()->MutableView().expression = advancedTree;
+        mWindow->activeSession()->SetFilterExpression(advancedTree);
         QCoreApplication::processEvents();
         QVERIFY2(
             !loglib::AcceptsEverything(mWindow->activeSession()->View().expression),
             "precondition: Advanced tree must be live before ClearAllFilters"
         );
 
-        QMetaObject::invokeMethod(mWindow, "ClearAllFilters", Qt::DirectConnection);
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
         QVERIFY2(
@@ -2649,6 +2646,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, filterId),
             Q_ARG(int, msgCol),
             Q_ARG(QString, needle),
@@ -2686,6 +2684,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-zebra")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("zebra")),
@@ -2695,6 +2694,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-apple")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("apple")),
@@ -2726,6 +2726,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-temporary")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
@@ -2735,7 +2736,7 @@ private slots:
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
 
-        QMetaObject::invokeMethod(mWindow, "ClearAllFilters", Qt::DirectConnection);
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
         QVERIFY2(mWindow->Filters().empty(), "ClearAllFilters must drain mFilters");
@@ -2771,6 +2772,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-coexist")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m7")),
@@ -2825,6 +2827,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-palette")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m2")),
@@ -3111,6 +3114,7 @@ private slots:
                 mWindow,
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, column),
                 Q_ARG(QString, QStringLiteral("*[invalid")),
@@ -3202,6 +3206,7 @@ private slots:
                     mWindow,
                     "FilterSubmitted",
                     Qt::DirectConnection,
+                    Q_ARG(LogSession *, mWindow->activeSession()),
                     Q_ARG(QString, filterId),
                     Q_ARG(int, msgCol),
                     Q_ARG(QString, pattern),
@@ -3213,10 +3218,7 @@ private slots:
         };
 
         const auto clearFilter = [&](const QString &filterId) {
-            QVERIFY2(
-                QMetaObject::invokeMethod(mWindow, "ClearFilter", Qt::DirectConnection, Q_ARG(QString, filterId)),
-                "ClearFilter slot must be invocable via meta-object"
-            );
+            mWindow->activeSession()->RemoveFilter(filterId.toStdString());
             QCoreApplication::processEvents();
             QCOMPARE(filterModel->rowCount(), 2);
         };
@@ -3381,6 +3383,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -3966,7 +3969,7 @@ private slots:
     // proxy scan even when the find dock was hidden (a debounce
     // armed while the bar was visible can still fire after the
     // user dismisses it). The slot now bails on hidden, matching
-    // the gates on `OnFindCacheInvalidated` and `FindRecords`.
+    // the gates on `OnFindMatchesOutdated` and `FindRecords`.
     void TestUpdateFindMatchCountSkipsWorkWhenDockHidden()
     {
         auto *findRecord = mWindow->findChild<FindRecordWidget *>();
@@ -4166,6 +4169,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, levelFilterInfo),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -4177,6 +4181,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, levelFilterWarn),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("warn")})
@@ -4188,6 +4193,7 @@ private slots:
                 mWindow,
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, msgFilter),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("m1")),
@@ -4258,6 +4264,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, keepId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -4269,6 +4276,7 @@ private slots:
                 mWindow,
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, dropId),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("noise")),
@@ -4805,6 +4813,7 @@ private slots:
                 mWindow,
                 "FilterNumericRangeSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, valueCol),
                 Q_ARG(std::optional<double>, std::optional<double>{20.0}),
@@ -4860,6 +4869,7 @@ private slots:
                 mWindow,
                 "FilterBooleanSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, flagCol),
                 Q_ARG(bool, true),
@@ -5172,6 +5182,7 @@ private slots:
                 mWindow,
                 "FilterNumericRangeSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, valueCol),
                 Q_ARG(std::optional<double>, std::optional<double>(MIN_VALUE)),
@@ -5229,7 +5240,10 @@ private slots:
             QCoreApplication::processEvents();
 
             QCOMPARE(wired->ActiveSessionUuid(), uuid);
-            QVERIFY2(wired->RestorableActiveSessionUuid().isEmpty(), "fan-restore must skip NetworkStream sessions");
+            QVERIFY2(
+                wired->activeSession()->RestorableSessionUuid().isEmpty(),
+                "fan-restore must skip NetworkStream sessions"
+            );
         }
 
         // Case B: source-less config. Restorable -- the user
@@ -5253,14 +5267,14 @@ private slots:
             QCoreApplication::processEvents();
 
             QCOMPARE(wired->ActiveSessionUuid(), uuid);
-            QCOMPARE(wired->RestorableActiveSessionUuid(), uuid);
+            QCOMPARE(wired->activeSession()->RestorableSessionUuid(), uuid);
         }
 
         // Case C: no session pinned -- trivially empty.
         {
             auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
             QVERIFY(wired->ActiveSessionUuid().isEmpty());
-            QVERIFY(wired->RestorableActiveSessionUuid().isEmpty());
+            QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }
     }
 };

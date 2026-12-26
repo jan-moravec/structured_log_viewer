@@ -31,7 +31,7 @@ class ParseErrorsDock : public QDockWidget
 
 public:
     /** @brief Maximum number of errors retained in the visible list. */
-    static constexpr int MAX_DISPLAYED_ERRORS = 1000;
+    static constexpr int MAX_DISPLAYED_ERRORS = SessionParseErrorLog::MAX_ERRORS;
 
     explicit ParseErrorsDock(QWidget *parent = nullptr);
 
@@ -119,7 +119,7 @@ public:
      */
     [[nodiscard]] int DroppedCount() const noexcept
     {
-        return mDroppedCount;
+        return mLog.droppedCount;
     }
 
 signals:
@@ -164,31 +164,8 @@ private:
     /** @brief Appends the dropped-count footer when needed. */
     void RebuildOverflowFooter();
 
-    /**
-     * @brief Appends the retained portion of a batch to the shadow log.
-     * @param title Batch heading.
-     * @param source Path of the source the lines belong to, or empty.
-     * @param errors Original error messages.
-     * @param errorsBegin Index of the first retained error.
-     */
-    void MirrorAppendIntoShadow(
-        const QString &title, const QString &source, const std::vector<loglib::ParseError> &errors, size_t errorsBegin
-    );
-    void TrimShadowToCap();
+    /** @brief Fills the empty list with the errors a session kept while another one was shown. */
     void ReplayLogIntoVisibleList(const SessionParseErrorLog &log);
-
-    /**
-     * @brief Appends a capped batch directly to a session's stored log.
-     * @param session Session whose log should receive the batch.
-     * @param title Batch heading.
-     * @param source Path of the source the lines belong to, or empty.
-     * @param errors Error messages.
-     *
-     * Visible dock state is not changed.
-     */
-    void AppendErrorsIntoSessionLog(
-        LogSession *session, const QString &title, const QString &source, const std::vector<loglib::ParseError> &errors
-    );
 
     QListWidget *mList = nullptr;
     QLabel *mSummary = nullptr;
@@ -196,18 +173,10 @@ private:
 
     // Running tally of error rows in `mList` so `Count()` stays O(1).
     int mErrorCount = 0;
-    // Cumulative evictions since the last `ClearErrors()`.
-    int mDroppedCount = 0;
-    // First-batch latch; cleared only by `ResetSessionState`. Decoupled
-    // from the counts so the in-dock Clear button does not re-arm the
-    // automatic reveal.
-    bool mHasSeenFirstBatch = false;
-
     // Currently bound session, or null while unbound.
     QPointer<LogSession> mBoundSession;
 
-    // Batches received since the last clear or reset, in insertion
-    // order. Bind and Unbind transfer this state without rebuilding it
-    // from the rendered list.
-    std::vector<SessionParseErrorBatch> mBatchShadow;
+    // What the list shows, in the form a session keeps it. Binding moves it to the session and back, so the rendered
+    // list never has to be read.
+    SessionParseErrorLog mLog;
 };

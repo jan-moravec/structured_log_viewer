@@ -236,14 +236,12 @@ void RecordDetailDock::SaveStateIntoBoundSession()
     {
         return;
     }
-    auto &pin = mBoundSession->MutableRecordDetailPin();
+    SessionRecordDetailPin pin;
     const int currentRow = CurrentSourceRow();
     pin.pinnedSourceRow = currentRow;
     pin.everPinned = mEverPinned;
     // Persist a stable identity so leading-row eviction cannot retarget
     // the saved numeric row to a different record.
-    pin.keyLocator.clear();
-    pin.keyLineId = 0;
     if (currentRow >= 0 && mModel != nullptr)
     {
         if (const auto key = mModel->AnchorKeyForRow(currentRow); key.has_value())
@@ -252,6 +250,7 @@ void RecordDetailDock::SaveStateIntoBoundSession()
             pin.keyLineId = key->lineId;
         }
     }
+    mBoundSession->SetRecordDetailPin(std::move(pin));
 }
 
 void RecordDetailDock::RestoreStateFromSession(LogSession *session)

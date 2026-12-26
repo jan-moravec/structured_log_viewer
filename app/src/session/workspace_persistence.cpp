@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MIT
-
 #include "session/workspace_persistence.hpp"
 
 #include "session/session_history_manager.hpp"
@@ -32,15 +30,14 @@ namespace
 
 constexpr int FILE_BUSY_TIMEOUT_MS = 1000;
 
-/// Runs @p attempt until it succeeds or @p deadline expires.
-///
-/// On Windows, file scanners, indexers, and sync clients briefly open
-/// files that were just written, which makes copies and
-/// `QSaveFile::commit` fail. `QSaveFile` cannot commit twice, so
-/// @p attempt redoes the whole write. Qt does not report the cause, so
-/// every failure is retried; a batch of files shares one @p deadline to
-/// keep a lasting failure from adding a wait per file. Other platforms
-/// make one attempt.
+/**
+ * Repeats an attempt to write a file until it succeeds or the time is up.
+ *
+ * On Windows, virus scanners and similar programs briefly open files that were just written, and copying or replacing
+ * them fails until they are done. Qt does not report the cause, so every failure is repeated. The attempt has to redo
+ * the whole write, because a QSaveFile cannot be committed twice. Share one deadline between several files, so that a
+ * lasting failure does not add up. Other platforms try once.
+ */
 template <typename Attempt>
 bool RetryWhileFileBusy([[maybe_unused]] const QDeadlineTimer &deadline, const Attempt &attempt)
 {
@@ -78,7 +75,6 @@ constexpr const char *KEY_CUSTOM_LABEL = "customLabel";
 constexpr const char *KEY_SOURCE_MODE = "sourceMode";
 constexpr const char *KEY_RESTORE_POLICY = "restorePolicy";
 
-// Preserve empty strings while bounding persisted identifiers.
 QString ClampString(const QString &value, std::size_t maxLen)
 {
     if (std::cmp_less_equal(value.size(), maxLen))
@@ -88,7 +84,7 @@ QString ClampString(const QString &value, std::size_t maxLen)
     return value.left(static_cast<int>(maxLen));
 }
 
-// Saved Qt state is indivisible; drop oversized blobs instead of truncating them.
+/** Drops a value that is too long, because a part of a saved window state is useless. */
 QByteArray ClampBytes(const QByteArray &value, std::size_t maxLen)
 {
     if (std::cmp_less_equal(value.size(), maxLen))
@@ -153,14 +149,14 @@ WorkspaceTab TabFromJson(const QJsonObject &obj)
     tab.label = ClampString(obj.value(QLatin1String(KEY_LABEL)).toString(), WorkspacePersistence::MAX_TAB_LABEL_LENGTH);
     tab.customLabel =
         ClampString(obj.value(QLatin1String(KEY_CUSTOM_LABEL)).toString(), WorkspacePersistence::MAX_TAB_LABEL_LENGTH);
-    const int modeInt = obj.value(QLatin1String(KEY_SOURCE_MODE)).toInt(static_cast<int>(SourceMode::Empty));
-    if (modeInt < 0 || modeInt > static_cast<int>(SourceMode::ConfigOnly))
+    const int modeInt = obj.value(QLatin1String(KEY_SOURCE_MODE)).toInt(static_cast<int>(SessionSourceMode::Empty));
+    if (modeInt < 0 || modeInt > static_cast<int>(SessionSourceMode::ConfigOnly))
     {
-        tab.sourceMode = SourceMode::Empty;
+        tab.sourceMode = SessionSourceMode::Empty;
     }
     else
     {
-        tab.sourceMode = static_cast<SourceMode>(modeInt);
+        tab.sourceMode = static_cast<SessionSourceMode>(modeInt);
     }
     const int policyInt = obj.value(QLatin1String(KEY_RESTORE_POLICY)).toInt(static_cast<int>(RestorePolicy::Restore));
     tab.restorePolicy =
@@ -168,7 +164,7 @@ WorkspaceTab TabFromJson(const QJsonObject &obj)
     return tab;
 }
 
-// A null UUID marks a rejected window; valid decoded UUIDs are non-null.
+/** Stands for a window that could not be read. Its id is null, as for a window without an id. */
 [[nodiscard]] inline WorkspaceWindow InvalidWindow()
 {
     WorkspaceWindow w;
@@ -184,11 +180,9 @@ WorkspaceTab TabFromJson(const QJsonObject &obj)
 WorkspaceWindow WindowFromJson(const QJsonObject &obj)
 {
     WorkspaceWindow window;
-    // Assign an empty non-null value before decoding so it cannot match the rejection sentinel.
-    window.windowUuid = QString(QLatin1String(""));
     window.windowUuid =
         ClampString(obj.value(QLatin1String(KEY_WINDOW_UUID)).toString(), WorkspacePersistence::MAX_UUID_LENGTH);
-    // Bound encoded text before decoding so malformed input cannot allocate an oversized buffer.
+    // Check the length first, so that a damaged file cannot make the program allocate a huge buffer.
     const auto maxGeoB64Chars =
         ((((static_cast<qsizetype>(WorkspacePersistence::MAX_GEOMETRY_BYTES) * 4) + 2) / 3) + 4);
     const auto maxDockB64Chars =
@@ -197,7 +191,6 @@ WorkspaceWindow WindowFromJson(const QJsonObject &obj)
     const QString dockStr = obj.value(QLatin1String(KEY_DOCK_STATE)).toString();
     if (geoStr.size() > maxGeoB64Chars || dockStr.size() > maxDockB64Chars)
     {
-        // Reject the window rather than decoding or truncating invalid saved state.
         return InvalidWindow();
     }
     const QByteArray geoB64 = geoStr.toLatin1();
@@ -206,13 +199,12 @@ WorkspaceWindow WindowFromJson(const QJsonObject &obj)
     window.dockState = ClampBytes(QByteArray::fromBase64(dockB64), WorkspacePersistence::MAX_DOCK_STATE_BYTES);
     window.activeTabIndex = obj.value(QLatin1String(KEY_ACTIVE_TAB_INDEX)).toInt(0);
     const QJsonArray tabsArr = obj.value(QLatin1String(KEY_TABS)).toArray();
-    // Read-side count violations reject the workspace instead of silently losing tabs.
+    // A file from this program never has more tabs, so do not trust the rest of it.
     if (std::cmp_greater(tabsArr.size(), WorkspacePersistence::MAX_TABS_PER_WINDOW))
     {
         return InvalidWindow();
     }
-    // Reserve no more than the accepted bound.
-    window.tabs.reserve(std::min(static_cast<std::size_t>(tabsArr.size()), WorkspacePersistence::MAX_TABS_PER_WINDOW));
+    window.tabs.reserve(static_cast<std::size_t>(tabsArr.size()));
     for (int i = 0; i < tabsArr.size() && window.tabs.size() < WorkspacePersistence::MAX_TABS_PER_WINDOW; ++i)
     {
         if (!tabsArr.at(i).isObject())
@@ -223,7 +215,6 @@ WorkspaceWindow WindowFromJson(const QJsonObject &obj)
     }
     if (window.activeTabIndex < 0 || std::cmp_greater_equal(window.activeTabIndex, window.tabs.size()))
     {
-        // Empty strips and invalid indices both use the first-slot default.
         window.activeTabIndex = 0;
     }
     return window;
@@ -240,14 +231,13 @@ Workspace WorkspaceFromDoc(const QJsonDocument &doc)
     const std::uint32_t version = static_cast<std::uint32_t>(root.value(QLatin1String(KEY_SCHEMA_VERSION)).toInt(0));
     if (version != WorkspacePersistence::SCHEMA_VERSION)
     {
-        // Preserve incompatible files on disk while treating them as absent.
         return workspace;
     }
     workspace.schemaVersion = version;
     const QJsonValue generationValue = root.value(QLatin1String(KEY_GENERATION));
     workspace.generation = generationValue.isDouble() ? static_cast<std::uint64_t>(generationValue.toInteger()) : 0;
     const QJsonArray windowsArr = root.value(QLatin1String(KEY_WINDOWS)).toArray();
-    // Read-side count violations reject the workspace instead of silently losing windows.
+    // A file from this program never has more windows, so do not trust the rest of it.
     if (std::cmp_greater(windowsArr.size(), WorkspacePersistence::MAX_WINDOWS))
     {
         return Workspace{};
@@ -262,7 +252,7 @@ Workspace WorkspaceFromDoc(const QJsonDocument &doc)
         WorkspaceWindow window = WindowFromJson(windowsArr.at(i).toObject());
         if (IsInvalidWindow(window))
         {
-            // One rejected window invalidates the complete snapshot.
+            // One bad window makes the whole file doubtful.
             return Workspace{};
         }
         workspace.windows.push_back(std::move(window));
@@ -289,7 +279,6 @@ Workspace WorkspaceFromDoc(const QJsonDocument &doc)
 
 QDir WorkspacePersistence::DefaultWorkspaceDir()
 {
-    // Workspace and session history share an application-data directory, not a transaction.
     return SessionHistoryManager::DefaultSessionsDir();
 }
 
@@ -322,7 +311,6 @@ void WorkspacePersistence::Sanitize(Workspace &workspace)
         }
         if (window.activeTabIndex < 0 || std::cmp_greater_equal(window.activeTabIndex, window.tabs.size()))
         {
-            // Empty strips and invalid indices both use the first-slot default.
             window.activeTabIndex = 0;
         }
     }
@@ -372,7 +360,6 @@ Workspace WorkspacePersistence::Take()
     Workspace ws = Read();
     if (!ws.windows.empty() || !ws.mruOrder.isEmpty())
     {
-        // Replace the consumed snapshot with a valid empty document.
         Workspace empty;
         empty.schemaVersion = SCHEMA_VERSION;
         if (!Write(std::move(empty)))
@@ -389,7 +376,6 @@ bool WorkspacePersistence::Write(Workspace workspace)
 {
     if (!SessionHistoryManager::IsPublishingEnabled())
     {
-        // Non-publishing instances must not replace the primary instance's workspace.
         return false;
     }
     Sanitize(workspace);

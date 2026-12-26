@@ -1,5 +1,16 @@
+/**
+ * @brief One opened log with everything that belongs to it.
+ *
+ * LogSession owns the models of a log and all of its state: the source, the filters, the unsaved changes, the counts
+ * for the status bar and the workers that open and export files. A tab shows one session, but the session works the
+ * same while another tab is selected.
+ *
+ * It knows nothing about widgets. The window calls its functions and follows its signals. LogSessionView in the views
+ * folder is the widget for a session, and SessionHistoryManager saves sessions between runs of the program.
+ */
 #pragma once
 
+#include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
 #include "support/diagnostics_loggers.hpp"
 
@@ -30,30 +41,28 @@
 #include <utility>
 #include <vector>
 
+enum class EnumColumnsChangeReason : int;
 class AnchorManager;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
-class RegexTemplateRegistry;
 class RowOrderProxyModel;
 class SessionHistoryManager;
 class ThemeControl;
 
 /**
- * @brief Owns the non-visual state and resources of one log session.
+ * @brief The state of one opened log, without the widgets that show it.
  *
- * The session owns its models, asynchronous-operation watchers, filters,
- * persistence identity, and presentation state. Service pointers passed to
- * the constructor are non-owning.
+ * A change goes through a function of this class, which applies it, marks the session as changed if the user would lose
+ * something, and emits the signals. The session also follows its own model, so its counts and filters are right in a
+ * tab that is not selected.
  */
 class LogSession : public QObject
 {
     Q_OBJECT
 
 public:
-    /**
-     * @brief Defines the session's current streaming mode.
-     */
+    /** @brief Whether rows are arriving, and from what. */
     enum class Mode : int
     {
         Idle,
@@ -62,26 +71,21 @@ public:
     };
 
     /**
-     * @brief Constructs a session and its model hierarchy.
+     * @brief Creates an empty session with its models.
      *
-     * @param theme Non-owning theme service; may be null.
-     * @param historyManager Non-owning persistence service; may be null.
-     * @param regexTemplateRegistry Non-owning regex-template service; may be null.
-     * @param parent Optional Qt owner.
+     * @param theme Gives the model its colors. Not owned, and may be null.
+     * @param historyManager Saves the session. Not owned, must outlive the session, and may be null.
      * @param loggers The program's diagnostics loggers. The session binds its identity to both.
      * @param id Identity of the session. An invalid value takes the next one.
      */
     explicit LogSession(
         ThemeControl *theme = nullptr,
         SessionHistoryManager *historyManager = nullptr,
-        RegexTemplateRegistry *regexTemplateRegistry = nullptr,
         QObject *parent = nullptr,
         const DiagnosticsLoggers &loggers = {},
         SessionInstanceId id = {}
     );
-    /**
-     * @brief Waits for active watchers and destroys owned models safely.
-     */
+    /** @brief Waits for running workers and then deletes the models. */
     ~LogSession() override;
 
     LogSession(const LogSession &) = delete;
@@ -90,245 +94,142 @@ public:
     LogSession &operator=(LogSession &&) = delete;
 
     /**
-     * @brief Classifies how the shell should close or replace this session.
+     * @brief Tells whether this session may be closed or replaced without asking the user.
      *
-     * Clean sessions are `Silent`. A dirty highlight-editor draft is
-     * `Prompt` because the draft is not part of session autosave.
-     * Other dirty sessions whose source can be autosaved through
-     * `ShouldAutoSaveAfterStreaming()` are `Autosave`. Every remaining
-     * dirty session is `Prompt`.
-     *
-     * @return The close decision for the current dirty state and source.
+     * Unsaved filters of a session that is saved on its own do not need a question. Changes in the open highlight rules
+     * editor always do, because the saved session does not contain them.
      */
     [[nodiscard]] SessionCloseDecision CloseDecision() const noexcept;
 
+    /** @brief The kind of source, which a saved workspace needs to know what it can open again. */
+    [[nodiscard]] SessionSourceMode SourceMode() const noexcept;
+
     /**
-     * @brief Builds the current shell presentation state.
+     * @brief Collects everything that a tab title, its tooltip and the window title show about this session.
      *
-     * Tab `shortLabel` prefers a user-assigned custom name, then
-     * `SessionHistoryManager::BuildLabel` for a file source, then the
-     * streaming display name, then any other locator, then a
-     * workspace-restored fallback name.
-     *
-     * @return A value snapshot of source, operation, label, count, and close state.
+     * The title of the tab is the first of these that is set: the name the user gave, the name of the opened file, the
+     * name of the stream, and the name from a restored workspace.
      */
     [[nodiscard]] SessionPresentationSnapshot PresentationSnapshot() const;
 
     /**
-     * @brief Returns whether nothing is open in this session.
+     * @brief Whether nothing is open in this session.
      *
      * A log without a single valid row still counts as open. A tab restored without its stream does not, and neither
      * does a source that a loaded configuration names but that was not opened, even though both give the tab a name.
      */
     [[nodiscard]] bool IsBlank() const;
 
-    /**
-     * @brief Returns the non-owning theme service.
-     *
-     * @return The service, or null.
-     */
-    [[nodiscard]] ThemeControl *Theme() const noexcept;
-    /**
-     * @brief Returns the non-owning history service.
-     *
-     * @return The service, or null.
-     */
-    [[nodiscard]] SessionHistoryManager *HistoryManager() const noexcept;
-    /**
-     * @brief Returns the non-owning regex-template service.
-     *
-     * @return The service, or null.
-     */
-    [[nodiscard]] RegexTemplateRegistry *RegexTemplates() const noexcept;
-
-    /**
-     * @brief Returns the owned anchor manager.
-     *
-     * @return A non-null manager.
-     */
     [[nodiscard]] AnchorManager *Anchors() const noexcept;
-    /**
-     * @brief Returns the owned highlight rules.
-     *
-     * @return A non-null rule set.
-     */
     [[nodiscard]] HighlightRuleSet *Highlights() const noexcept;
-    /**
-     * @brief Returns the owned source model.
-     *
-     * @return A non-null model.
-     */
     [[nodiscard]] LogModel *Model() const noexcept;
-    /**
-     * @brief Returns the owned row-order proxy.
-     *
-     * @return A non-null proxy.
-     */
+    /** @brief The proxy between the model and the filter, which can show the newest rows first. */
     [[nodiscard]] RowOrderProxyModel *RowOrderProxy() const noexcept;
-    /**
-     * @brief Returns the owned filter and sort proxy.
-     *
-     * @return A non-null proxy.
-     */
+    /** @brief The model that the table shows, with the filters and the sort applied. */
     [[nodiscard]] LogFilterModel *FilterProxy() const noexcept;
 
-    /**
-     * @brief Tests whether filter state has unsaved changes.
-     *
-     * Highlight-editor drafts are not included; see `HasUnsavedChanges()`.
-     *
-     * @return The filter dirty marker.
-     */
+    /** @brief Whether the filters or highlight rules have unsaved changes. See also HasUnsavedChanges. */
     [[nodiscard]] bool IsFiltersDirty() const noexcept
     {
         return mFiltersDirty;
     }
 
-    /**
-     * @brief Tests whether a captured highlight-editor draft differs from its baseline.
-     *
-     * @return `true` when a draft is stored and `HighlightRulesEditorDraft::isDirty()`.
-     */
+    /** @brief Whether the highlight rules editor holds changes that were not applied yet. */
     [[nodiscard]] bool HasDirtyHighlightEditorDraft() const noexcept
     {
         return mHighlightEditorDraft.has_value() && mHighlightEditorDraft->isDirty();
     }
 
-    /**
-     * @brief Tests whether closing must preserve unsaved filter or highlight-editor state.
-     *
-     * @return `true` when filters are dirty or the highlight-editor draft is dirty.
-     */
+    /** @brief Whether closing this session would lose changes to the filters or the highlight rules. */
     [[nodiscard]] bool HasUnsavedChanges() const noexcept
     {
         return mFiltersDirty || HasDirtyHighlightEditorDraft();
     }
 
     /**
-     * @brief Replaces the stored Highlight Rules editor draft.
+     * @brief Keeps the content of the highlight rules editor while another tab is selected.
      *
-     * Emits `filtersDirtyChanged` and `presentationChanged()` when
-     * `HasUnsavedChanges()` transitions.
-     *
-     * @param draft Captured editor state, or `std::nullopt` to clear it.
+     * A draft with changes counts as an unsaved change. Pass nullopt when the editor closes.
      */
     void SetHighlightEditorDraft(std::optional<HighlightRulesEditorDraft> draft);
 
-    /**
-     * @brief Clears the stored Highlight Rules editor draft.
-     *
-     * Equivalent to `SetHighlightEditorDraft(std::nullopt)`.
-     */
     void ClearHighlightEditorDraft();
 
-    /**
-     * @brief Returns the stored Highlight Rules editor draft.
-     *
-     * @return The draft, or `std::nullopt` when the editor has not captured one.
-     */
     [[nodiscard]] const std::optional<HighlightRulesEditorDraft> &HighlightEditorDraft() const noexcept
     {
         return mHighlightEditorDraft;
     }
 
-    /**
-     * @brief Tests whether a configuration load is suppressing dirty transitions.
-     *
-     * @return `true` while configuration loading is active.
-     */
-    [[nodiscard]] bool IsLoadingConfiguration() const noexcept
-    {
-        return mLoadingConfiguration;
-    }
-
-    /**
-     * @brief Marks filter state dirty unless a configuration load is active.
-     *
-     * Emits `filtersDirtyChanged(true)` and `presentationChanged()` only on
-     * a false-to-true transition.
-     */
+    /** @brief Records that the user changed the filters or the highlight rules, so that closing asks to save them. */
     void MarkFiltersDirty();
 
-    /**
-     * @brief Clears the filter dirty marker.
-     *
-     * Emits `filtersDirtyChanged(false)` and `presentationChanged()` only on
-     * a true-to-false transition.
-     */
+    /** @brief Records that the filters and highlight rules are saved. */
     void ClearFiltersDirty();
 
-    /**
-     * @brief Enables or disables dirty-state suppression during configuration loading.
-     *
-     * @param loading Whether configuration loading is active.
-     */
-    void SetLoadingConfiguration(bool loading) noexcept;
-
-    /**
-     * @brief Tests whether a loaded sort is waiting for streaming completion.
-     *
-     * @return The deferred-sort latch.
-     */
+    /** @brief Whether the sort of a loaded configuration still waits until all rows are there. */
     [[nodiscard]] bool HasPendingApplySortFromConfig() const noexcept
     {
         return mPendingApplySortFromConfig;
     }
 
     /**
-     * @brief Sets the deferred-sort latch.
-     *
-     * @param pending Whether the loaded sort remains pending.
+     * @brief Makes the sort of the view wait for the rows, or ends the wait. Sorting once at the end is much faster.
      */
     void SetPendingApplySortFromConfig(bool pending) noexcept;
 
-    /**
-     * @brief Returns simple-mode leaves keyed by filter UUID.
-     *
-     * @return The read-only leaf map.
-     */
+    /** @brief The filters of the Filters menu by their id. SimpleLeafOrder has their order. */
     [[nodiscard]] const std::unordered_map<std::string, loglib::FilterCondition> &SimpleLeaves() const noexcept
     {
         return mSimpleLeaves;
     }
 
-    /**
-     * @brief Returns mutable simple-mode leaves.
-     *
-     * Callers must keep `SimpleLeafOrder()` synchronized.
-     *
-     * @return The mutable leaf map.
-     */
-    [[nodiscard]] std::unordered_map<std::string, loglib::FilterCondition> &MutableSimpleLeaves() noexcept
-    {
-        return mSimpleLeaves;
-    }
-
-    /**
-     * @brief Returns simple-mode leaf identifiers in display order.
-     *
-     * @return The read-only order vector.
-     */
     [[nodiscard]] const std::vector<std::string> &SimpleLeafOrder() const noexcept
     {
         return mSimpleLeafOrder;
     }
 
     /**
-     * @brief Returns mutable simple-mode leaf display order.
+     * @brief Adds a filter to the Filters menu, or replaces the one with the same id. A replaced filter moves to the
+     * end.
      *
-     * Callers must keep `SimpleLeaves()` synchronized.
-     *
-     * @return The mutable order vector.
+     * Like the other functions that change the filters, it compiles and applies them, marks the session as changed and
+     * emits filtersChanged.
      */
-    [[nodiscard]] std::vector<std::string> &MutableSimpleLeafOrder() noexcept
-    {
-        return mSimpleLeafOrder;
-    }
+    void SetFilter(const std::string &id, loglib::FilterCondition condition);
+
+    /** @brief Removes one filter of the Filters menu. An unknown id removes nothing. */
+    void RemoveFilter(const std::string &id);
+
+    /** @brief Removes every filter, also the ones that only the advanced editor can show. */
+    void ClearFilters();
+
+    /** @brief Like ClearFilters, but does not count as a change by the user. Call it before a new source opens. */
+    void ResetFilters();
 
     /**
-     * @brief Clears simple-mode filter leaves and their display order.
+     * @brief Replaces every filter with an expression from the advanced editor.
+     *
+     * The conditions that the filter editor can show go to the Filters menu. The rest of the expression is kept as it
+     * is.
      */
-    void ResetSimpleFilterState() noexcept;
+    void SetFilterExpression(loglib::FilterExpression expression);
+
+    /**
+     * @brief Applies the filters of a view that SetView installed, once the columns are in place.
+     *
+     * The session counts as saved afterwards. Returns the filters that were dropped because they do not fit the
+     * columns.
+     */
+    [[nodiscard]] std::vector<FilterValidationFailure> RestoreFilters();
+
+    /**
+     * @brief Replaces the highlight rules because the user edited them, and marks the session as changed. Highlights
+     * tells how many of them match no column.
+     */
+    void SetHighlightRules(std::vector<loglib::HighlightRule> rules);
+
+    /** @brief Applies the highlight rules of a view that SetView installed, once the columns are in place. */
+    void RestoreHighlightRules();
 
     /**
      * @brief The filter, sort, highlight rules and anchors of this session. Everything in it refers to columns by keys.
@@ -338,148 +239,59 @@ public:
         return mView;
     }
 
-    /** @brief The writable view. Callers that change it also mark the session dirty when the user did. */
-    [[nodiscard]] loglib::SessionView &MutableView() noexcept
-    {
-        return mView;
-    }
-
     /**
-     * @brief The configuration of this session: the columns of the model, the view, and the given source.
+     * @brief Installs the view of a loaded configuration. Nothing in it takes effect yet.
      *
-     * Call MirrorSortToConfiguration, MirrorAnchorsToConfiguration and RebuildFilterExpressionFromSimpleLeaves first,
-     * so the view matches what the user sees.
+     * Its parts need the columns of the same configuration, so load those next. Then call RestoreFilters and
+     * RestoreHighlightRules, and apply the sort and the anchors.
      */
-    [[nodiscard]] loglib::LogConfiguration BuildConfiguration(std::optional<loglib::SourceDescriptor> source) const;
+    void SetView(loglib::SessionView view);
 
-    /**
-     * @brief Rebuilds the view expression from simple filter leaves.
-     *
-     * Simple leaves retain display order. Existing advanced `Or` and `Not`
-     * subtrees are preserved, and missing ordered leaf identifiers are skipped.
-     */
-    void RebuildFilterExpressionFromSimpleLeaves();
+    /** @brief Copies the current sort and anchors into the view, so that View matches what the user sees. */
+    void UpdateView();
 
-    /**
-     * @brief Mirrors the active proxy sort into the view.
-     *
-     * A transient unsorted proxy does not overwrite a deferred loaded sort.
-     */
-    void MirrorSortToConfiguration();
+    /** @brief The configuration of this session: the columns of the model, the updated view, and the given source. */
+    [[nodiscard]] loglib::LogConfiguration BuildConfiguration(std::optional<loglib::SourceDescriptor> source);
 
-    /**
-     * @brief Mirrors current anchors into the view.
-     *
-     * Leaves out the anchors of a stream, also of a file that is followed: their line numbers count from where the
-     * stream started, so after reopening the session they would mark other lines.
-     */
-    void MirrorAnchorsToConfiguration();
-
-    /**
-     * @brief Returns the current session mode.
-     *
-     * @return The current mode.
-     */
     [[nodiscard]] Mode SessionMode() const noexcept
     {
         return mMode;
     }
 
-    /**
-     * @brief Returns the active mode most recently followed by `Idle`.
-     *
-     * @return The last terminal mode.
-     */
+    /** @brief The mode that ended last. Idle if nothing was opened yet. */
     [[nodiscard]] Mode LastTerminalMode() const noexcept
     {
         return mLastTerminalMode;
     }
 
     /**
-     * @brief Returns the live mode, or the last terminal mode when idle.
-     *
-     * Close and recents-flush gates use this so a finished live-tail
-     * still classifies as live-tail after `SessionMode()` returns `Idle`.
-     *
-     * @return `SessionMode()` when not idle, otherwise `LastTerminalMode()`.
+     * @brief The current mode, or the one that ended last. A stopped live tail still counts as a live tail this way.
      */
     [[nodiscard]] Mode EffectiveTerminalMode() const noexcept
     {
         return (mMode != Mode::Idle) ? mMode : mLastTerminalMode;
     }
 
-    /**
-     * @brief Tests whether the session mode is not `Idle`.
-     *
-     * @return `true` for static or live-tail mode.
-     */
+    /** @brief Whether rows are arriving or may still arrive. */
     [[nodiscard]] bool IsSessionActive() const noexcept
     {
         return mMode != Mode::Idle;
     }
 
-    /**
-     * @brief Tests whether the session is live tailing.
-     *
-     * @return `true` in `LiveTail` mode.
-     */
+    /** @brief Whether a live source is running. False after it stopped, see EffectiveTerminalMode. */
     [[nodiscard]] bool IsLiveTailSession() const noexcept
     {
         return mMode == Mode::LiveTail;
     }
 
-    /**
-     * @brief Sets the current session mode.
-     *
-     * Entering `Idle` records the previous active mode. A real change emits
-     * `presentationChanged()`.
-     *
-     * @param mode New session mode.
-     */
+    /** @brief Changes the mode. Going to Idle remembers the mode that ended. */
     void SetMode(Mode mode);
 
-    /**
-     * @brief Resets both current and last terminal modes to `Idle`.
-     *
-     * Emits `presentationChanged()` once when either value changes.
-     */
+    /** @brief Goes back to Idle and also forgets the mode that ended, as if nothing had been opened. */
     void ResetMode();
 
     /**
-     * @brief Tests whether enum-dependent filters are being rebuilt.
-     *
-     * @return The rebuild re-entrancy latch.
-     */
-    [[nodiscard]] bool IsApplyingEnumRebuild() const noexcept
-    {
-        return mApplyingEnumRebuild;
-    }
-
-    /**
-     * @brief Sets the enum-filter rebuild re-entrancy latch.
-     *
-     * @param applying Whether a rebuild is active.
-     */
-    void SetApplyingEnumRebuild(bool applying) noexcept;
-
-    /**
-     * @brief Tests whether the filter was compiled while one of its columns did not exist.
-     *
-     * Such a condition matches differently once the column arrives, so the filter has to be compiled again then.
-     */
-    [[nodiscard]] bool FilterMissesColumns() const noexcept
-    {
-        return mFilterMissesColumns;
-    }
-
-    /** @brief Records whether the filter that was just compiled misses a column. */
-    void SetFilterMissesColumns(bool misses) noexcept
-    {
-        mFilterMissesColumns = misses;
-    }
-
-    /**
-     * @brief Tests whether the view of a live stream scrolls to new rows.
+     * @brief Whether the view of a live stream scrolls to new rows.
      *
      * Each session has its own value, so scrolling back in one tab does not stop another tab from following.
      */
@@ -495,376 +307,209 @@ public:
     }
 
     /**
-     * @brief Tests whether a destructive session switch is active.
-     *
-     * @return The session-switch guard.
+     * @brief Whether a new source is replacing the current one, so that the end of the current one needs no handling.
      */
     [[nodiscard]] bool IsSessionSwitchInProgress() const noexcept
     {
         return mSessionSwitchInProgress;
     }
 
-    /**
-     * @brief Sets the destructive session-switch guard.
-     *
-     * @param inProgress Whether a session switch is active.
-     */
     void SetSessionSwitchInProgress(bool inProgress) noexcept;
 
-    /**
-     * @brief Returns the retained line count for streaming status.
-     *
-     * @return The retained line count.
-     */
+    /** @brief The number of rows, as the model reported it last. */
     [[nodiscard]] qsizetype StreamingLineCount() const noexcept
     {
         return mStreamingLineCount;
     }
 
-    /**
-     * @brief Sets the retained line count used by streaming status.
-     *
-     * @param count New line count.
-     */
     void SetStreamingLineCount(qsizetype count) noexcept;
 
-    /**
-     * @brief Returns the retained parse-error count.
-     *
-     * @return The parse-error count.
-     */
+    /** @brief The number of parse errors, as the model reported it last. */
     [[nodiscard]] qsizetype StreamingErrorCount() const noexcept
     {
         return mStreamingErrorCount;
     }
 
-    /**
-     * @brief Sets the retained parse-error count.
-     *
-     * Emits `presentationChanged()` on a real change.
-     *
-     * @param count New error count.
-     */
     void SetStreamingErrorCount(qsizetype count);
 
-    /**
-     * @brief Returns the consumed-error high-water mark.
-     *
-     * @return The index after the last consumed streaming error.
-     */
+    /** @brief How many errors of the model the parse errors dock already received. The next batch starts after them. */
     [[nodiscard]] std::size_t StreamingErrorsCut() const noexcept
     {
         return mStreamingErrorsCut;
     }
 
-    /**
-     * @brief Sets the consumed-error high-water mark.
-     *
-     * Emits `presentationChanged()` on a real change.
-     *
-     * @param cut New high-water mark.
-     */
-    void SetStreamingErrorsCut(std::size_t cut);
+    void SetStreamingErrorsCut(std::size_t cut) noexcept;
 
-    /**
-     * @brief Tests whether the first non-empty streaming batch arrived.
-     *
-     * @return The first-batch latch.
-     */
+    /** @brief Whether the current source has delivered a row. Until then, a static file counts as being parsed. */
     [[nodiscard]] bool FirstStreamingBatchSeen() const noexcept
     {
         return mFirstStreamingBatchSeen;
     }
 
-    /**
-     * @brief Sets the first-batch latch.
-     *
-     * Emits `presentationChanged()` on a real change.
-     *
-     * @param seen Whether a non-empty batch has arrived.
-     */
     void SetFirstStreamingBatchSeen(bool seen);
 
-    /**
-     * @brief Tests whether the current source is waiting for input.
-     *
-     * @return The source-waiting latch.
-     */
+    /** @brief Whether the source is currently not available, for example because a followed file was deleted. */
     [[nodiscard]] bool IsSourceWaiting() const noexcept
     {
         return mSourceWaiting;
     }
 
-    /**
-     * @brief Sets the source-waiting latch.
-     *
-     * Emits `presentationChanged()` on a real change.
-     *
-     * @param waiting Whether the source is waiting for input.
-     */
     void SetSourceWaiting(bool waiting);
 
-    /**
-     * @brief Tests whether the rotation status flash is active.
-     *
-     * @return `true` until the session-owned timeout expires.
-     */
+    /** @brief Whether the status should mention that the followed file was just rotated. */
     [[nodiscard]] bool IsRotationFlashActive() const noexcept
     {
         return mRotationFlashActive;
     }
 
-    /**
-     * @brief Starts or refreshes the rotation status flash.
-     *
-     * The rising edge emits `rotationFlashChanged(true)`. Repeated calls
-     * extend the deadline without repeating that rising-edge signal.
-     */
+    /** @brief Starts the notice about a rotation, or shows it longer if it is already on. */
     void TriggerRotationFlash();
 
-    /** @brief Duration of the rotation status flash in milliseconds. */
+    /** @brief How long the notice about a rotation stays. */
     static constexpr int ROTATION_FLASH_DURATION_MS = 3000;
 
-    /**
-     * @brief Returns the current streaming display name.
-     *
-     * @return The display name.
-     */
+    /** @brief The name of the source for the user, such as a path or an address. */
     [[nodiscard]] const QString &StreamingFileName() const noexcept
     {
         return mStreamingFileName;
     }
 
-    /**
-     * @brief Sets the current streaming display name.
-     *
-     * Emits `presentationChanged()` on a real change.
-     *
-     * @param fileName New display name.
-     */
     void SetStreamingFileName(QString fileName);
 
-    /**
-     * @brief Clears the streaming display name.
-     *
-     * Emits `presentationChanged()` when the name was non-empty.
-     */
     void ClearStreamingFileName();
 
-    /**
-     * @brief Sets a fallback tab label used when no source display name is available.
-     *
-     * Workspace restore stores the last automatic session name here so
-     * empty placeholder tabs keep that title. A bound source or streaming
-     * display name takes precedence. Emits `presentationChanged()` on a
-     * real change.
-     *
-     * @param label Display label, or empty to clear.
-     */
+    /** @brief Sets the title for a tab without a source, such as one restored from a workspace whose stream is gone. */
     void SetFallbackTabLabel(QString label);
 
     /**
-     * @brief Returns the fallback tab label.
-     * @return The label, which may be empty.
-     */
-    [[nodiscard]] const QString &FallbackTabLabel() const noexcept
-    {
-        return mFallbackTabLabel;
-    }
-
-    /**
-     * @brief Sets a user-assigned tab title that overrides automatic naming.
+     * @brief Sets the title the user gave this tab. An empty one brings the automatic title back.
      *
-     * An empty label restores automatic naming. The value is truncated
-     * to `MAX_TAB_LABEL_LENGTH`. Emits `presentationChanged()` on a real
-     * change.
-     *
-     * @param label Display title, or empty to clear.
+     * A title longer than MAX_TAB_LABEL_LENGTH is cut.
      */
     void SetCustomTabLabel(QString label);
 
-    /**
-     * @brief Returns the user-assigned tab title.
-     * @return The custom title, which may be empty.
-     */
     [[nodiscard]] const QString &CustomTabLabel() const noexcept
     {
         return mCustomTabLabel;
     }
 
-    /** @brief Maximum UTF-16 code-unit count for a custom tab title. */
+    /** @brief The longest title a user can give a tab. */
     static constexpr int MAX_TAB_LABEL_LENGTH = 256;
 
-    /**
-     * @brief Returns the current source descriptor.
-     *
-     * @return The optional source descriptor.
-     */
+    /** @brief What is open, and how to open it again. Not set for an empty tab. */
     [[nodiscard]] const std::optional<loglib::SourceDescriptor> &CurrentSource() const noexcept
     {
         return mCurrentSource;
     }
 
-    /**
-     * @brief Returns the mutable source descriptor.
-     *
-     * Direct mutation does not emit `presentationChanged()`.
-     *
-     * @return The mutable optional source descriptor.
-     */
-    [[nodiscard]] std::optional<loglib::SourceDescriptor> &MutableCurrentSource() noexcept
-    {
-        return mCurrentSource;
-    }
-
-    /**
-     * @brief Replaces the current source descriptor.
-     *
-     * Value-bearing writes emit `presentationChanged()` because source
-     * descriptors do not provide equality comparison.
-     *
-     * @param source New source descriptor.
-     */
     void SetCurrentSource(std::optional<loglib::SourceDescriptor> source);
 
-    /**
-     * @brief Clears the current source descriptor.
-     *
-     * Also clears the fallback tab label. Emits `presentationChanged()`
-     * when a source was present.
-     */
+    /** @brief Forgets the source, and the fallback title with it. */
     void ResetCurrentSource();
 
     /**
-     * @brief Mutates the source descriptor and emits a presentation update.
+     * @brief Makes a newly opened file the source of this session.
      *
-     * The signal is emitted unconditionally after the callback returns.
+     * Whether its rotated siblings are followed comes from the preference and from the command line, see
+     * ShouldAutoDetectRotationHistory.
      *
-     * @param fn Callable receiving the mutable optional source descriptor.
+     * @param path Path as the user sees it.
+     * @param key Path key that detects a file opened twice.
      */
-    template <typename Fn> void MutateCurrentSource(Fn &&fn)
-    {
-        std::forward<Fn>(fn)(mCurrentSource);
-        emit presentationChanged();
-    }
+    void SetFileSource(loglib::FormatSpec format, std::string path, std::string key);
 
     /**
-     * @brief Emits `presentationChanged()` unconditionally.
+     * @brief Adds one more file to the source, unless it is already part of it.
+     *
+     * Does nothing when the source is not a set of files.
      */
-    void NotifyPresentationChanged();
+    void AddSourceFile(const std::string &path, const std::string &key);
 
     /**
-     * @brief Returns files waiting to be opened.
+     * @brief Takes over the preference to follow rotated siblings after the user changed it.
      *
-     * @return The read-only FIFO file queue.
+     * This also ends the opt-out from the command line, because the user made a newer choice.
      */
+    void ApplyRotationHistoryPreference(bool enabled);
+
+    /** @brief Pauses or resumes the running stream. Does nothing when there is none. */
+    void SetPaused(bool paused);
+
+    /** @brief Ends the running stream and keeps the rows it delivered. Does nothing when there is none. */
+    void StopStreaming();
+
+    /** @brief Files that are opened one after another into this session and are still waiting. */
     [[nodiscard]] const QStringList &PendingOpenFiles() const noexcept
     {
         return mPendingOpenFiles;
     }
 
-    /**
-     * @brief Returns the mutable pending-file queue.
-     *
-     * @return The FIFO file queue.
-     */
-    [[nodiscard]] QStringList &MutablePendingOpenFiles() noexcept
-    {
-        return mPendingOpenFiles;
-    }
-
-    /**
-     * @brief Replaces the pending-file queue.
-     *
-     * @param files New FIFO file queue.
-     */
     void SetPendingOpenFiles(QStringList files);
 
-    /**
-     * @brief Clears the pending-file queue.
-     */
+    /** @brief Queues more files behind those already waiting. */
+    void AppendPendingOpenFiles(QStringList files);
+
+    /** @brief Takes the next waiting file off the queue. The queue must not be empty. */
+    [[nodiscard]] QString TakeNextPendingOpenFile();
+
     void ClearPendingOpenFiles();
 
-    /**
-     * @brief Returns open and parse errors accumulated for the queue.
-     *
-     * @return The read-only error list.
-     */
     [[nodiscard]] const std::vector<std::string> &PendingOpenErrors() const noexcept
     {
         return mPendingOpenErrors;
     }
 
-    /**
-     * @brief Returns mutable open and parse errors.
-     *
-     * @return The mutable error list.
-     */
-    [[nodiscard]] std::vector<std::string> &MutablePendingOpenErrors() noexcept
-    {
-        return mPendingOpenErrors;
-    }
+    /** @brief Remembers why a file could not be opened, so all failures of one open are shown together. */
+    void AddPendingOpenError(std::string error);
 
-    /**
-     * @brief Clears accumulated open and parse errors.
-     */
+    /** @brief Hands out the collected open errors and forgets them. */
+    [[nodiscard]] std::vector<std::string> TakePendingOpenErrors() noexcept;
+
     void ClearPendingOpenErrors() noexcept;
 
-    /**
-     * @brief Clears pending files and the pending open errors.
-     */
+    /** @brief Forgets both the waiting files and the collected open errors. */
     void ClearPendingOpenQueues() noexcept;
 
-    /**
-     * @brief Returns stored parse-error presentation state.
-     *
-     * @return The read-only parse-error log.
-     */
+    /** @brief The errors for the parse errors dock, while it shows another session. */
     [[nodiscard]] const SessionParseErrorLog &ParseErrorLog() const noexcept
     {
         return mParseErrorLog;
     }
 
-    /**
-     * @brief Returns mutable parse-error presentation state.
-     *
-     * @return The mutable parse-error log.
-     */
-    [[nodiscard]] SessionParseErrorLog &MutableParseErrorLog() noexcept
-    {
-        return mParseErrorLog;
-    }
+    /** @brief Stores what the parse errors dock shows for this session, so it can show it again later. */
+    void SetParseErrorLog(SessionParseErrorLog log) noexcept;
 
     /**
-     * @brief Clears parse-error batches, dropped count, and first-batch state.
+     * @brief Adds a batch of errors while the parse errors dock shows another session.
+     *
+     * @param title Heading of the batch.
+     * @param source Path of the file the errors belong to, or empty.
      */
+    void AppendParseErrors(QString title, QString source, const std::vector<loglib::ParseError> &errors);
+
+    /**
+     * @brief Forgets the stored errors after the user cleared them.
+     *
+     * The dock still counts as shown once, so the next error does not raise it again.
+     */
+    void ClearParseErrors() noexcept;
+
+    /** @brief Forgets the stored errors for a new source. The dock may come to the front again for its first error. */
     void ResetParseErrorLog() noexcept;
 
-    /**
-     * @brief Returns UI work queued for the next time this tab is selected.
-     * @return The pending presentation payload.
-     */
     [[nodiscard]] const SessionPendingPresentation &PendingPresentation() const noexcept
     {
         return mPendingPresentation;
     }
 
-    /**
-     * @brief Queues a status-bar message for the next time this tab is selected.
-     * @param message Status text to show.
-     * @param timeoutMs Display timeout in milliseconds.
-     */
+    /** @brief Keeps a status bar message until this tab is selected. A newer message replaces it. */
     void QueueStatusMessage(QString message, int timeoutMs) noexcept
     {
         mPendingPresentation.statusMessage = std::move(message);
         mPendingPresentation.statusTimeoutMs = timeoutMs;
     }
 
-    /**
-     * @brief Queues a failure dialog for the next time this tab is selected.
-     * @param title Dialog title.
-     * @param message Dialog body.
-     */
+    /** @brief Keeps an error dialog until this tab is selected. The tab shows that something failed until then. */
     void QueueFailureNotice(QString title, QString message) noexcept
     {
         mPendingPresentation.failureTitle = std::move(title);
@@ -872,18 +517,13 @@ public:
         emit presentationChanged();
     }
 
-    /**
-     * @brief Requests that the parse-errors dock raise when this tab is selected.
-     */
+    /** @brief Brings the parse errors dock to the front when this tab is selected. */
     void QueueParseErrorsRaise() noexcept
     {
         mPendingPresentation.raiseParseErrors = true;
     }
 
-    /**
-     * @brief Takes and clears queued UI work for this session.
-     * @return The pending payload, which may be empty.
-     */
+    /** @brief Hands out what waited for this tab to be selected, and forgets it. */
     [[nodiscard]] SessionPendingPresentation TakePendingPresentation() noexcept
     {
         SessionPendingPresentation taken = std::move(mPendingPresentation);
@@ -895,310 +535,149 @@ public:
         return taken;
     }
 
-    /**
-     * @brief Returns the stored find query.
-     *
-     * @return The read-only query state.
-     */
     [[nodiscard]] const SessionFindQueryState &FindQuery() const noexcept
     {
         return mFindQuery;
     }
 
-    /**
-     * @brief Returns the mutable find query.
-     *
-     * @return The mutable query state.
-     */
-    [[nodiscard]] SessionFindQueryState &MutableFindQuery() noexcept
-    {
-        return mFindQuery;
-    }
+    /** @brief Stores the query of the find bar, so it returns with the tab. */
+    void SetFindQuery(SessionFindQueryState query) noexcept;
 
-    /**
-     * @brief Resets the stored query text and matcher toggles.
-     */
-    void ResetFindQuery() noexcept;
-
-    /**
-     * @brief Returns stored histogram presentation state.
-     *
-     * @return The read-only histogram state.
-     */
     [[nodiscard]] const SessionHistogramState &HistogramState() const noexcept
     {
         return mHistogramState;
     }
 
-    /**
-     * @brief Returns mutable histogram presentation state.
-     *
-     * @return The mutable histogram state.
-     */
-    [[nodiscard]] SessionHistogramState &MutableHistogramState() noexcept
-    {
-        return mHistogramState;
-    }
+    /** @brief Stores the bucket size the user chose, so it returns with the tab. */
+    void SetHistogramState(SessionHistogramState state) noexcept;
 
-    /**
-     * @brief Clears the pinned histogram bucket size.
-     */
-    void ResetHistogramState() noexcept;
-
-    /**
-     * @brief Returns the stored record-detail pin.
-     *
-     * @return The read-only pin state.
-     */
     [[nodiscard]] const SessionRecordDetailPin &RecordDetailPin() const noexcept
     {
         return mRecordDetailPin;
     }
 
-    /**
-     * @brief Returns the mutable record-detail pin.
-     *
-     * @return The mutable pin state.
-     */
-    [[nodiscard]] SessionRecordDetailPin &MutableRecordDetailPin() noexcept
-    {
-        return mRecordDetailPin;
-    }
+    /** @brief Stores the record the detail dock shows, so it returns with the tab. */
+    void SetRecordDetailPin(SessionRecordDetailPin pin) noexcept;
 
-    /**
-     * @brief Clears the stored row, stable key, and pin-history latch.
-     */
-    void ResetRecordDetailPin() noexcept;
-
-    /**
-     * @brief Returns the stored anchor selection.
-     *
-     * @return The read-only selection state.
-     */
     [[nodiscard]] const SessionAnchorsSelection &AnchorsSelection() const noexcept
     {
         return mAnchorsSelection;
     }
 
-    /**
-     * @brief Returns the mutable anchor selection.
-     *
-     * @return The mutable selection state.
-     */
-    [[nodiscard]] SessionAnchorsSelection &MutableAnchorsSelection() noexcept
-    {
-        return mAnchorsSelection;
-    }
+    /** @brief Stores the anchor selected in the anchors dock, so it returns with the tab. */
+    void SetAnchorsSelection(SessionAnchorsSelection selection) noexcept;
 
-    /**
-     * @brief Returns the file to tail after a historical prefix loads.
-     *
-     * @return The pending primary path.
-     */
+    /** @brief The file to follow once its rotated siblings are loaded. Empty if there is none. */
     [[nodiscard]] const QString &PendingLiveTailPrimary() const noexcept
     {
         return mPendingLiveTailPrimary;
     }
 
-    /**
-     * @brief Returns the retention cap for pending live-tail promotion.
-     *
-     * @return The pending retention cap.
-     */
+    /** @brief The row limit for that live tail. */
     [[nodiscard]] std::size_t PendingLiveTailRetention() const noexcept
     {
         return mPendingLiveTailRetention;
     }
 
-    /**
-     * @brief Tests whether live-tail promotion state is present.
-     *
-     * @return `true` when a primary path or retention cap is stored.
-     */
+    /** @brief Whether a live tail starts after the files that are loading now. */
     [[nodiscard]] bool HasPendingLiveTailPromotion() const noexcept
     {
         return !mPendingLiveTailPrimary.isEmpty() || mPendingLiveTailRetention != 0;
     }
 
     /**
-     * @brief Stores live-tail promotion state.
+     * @brief Remembers to follow a file after its rotated siblings are loaded.
      *
-     * @param primary File to tail after the prefix completes.
-     * @param retention Retention cap to apply.
+     * @param primary The file to follow.
+     * @param retention The row limit of the live tail.
      */
     void SetPendingLiveTailPromotion(QString primary, std::size_t retention);
 
-    /**
-     * @brief Clears live-tail promotion state.
-     */
     void ClearPendingLiveTailPromotion() noexcept;
 
-    /**
-     * @brief Tests whether rotation-history detection is overridden off.
-     *
-     * @return The override state.
-     */
+    /** @brief Whether the command line turned off following rotated siblings, whatever the preference says. */
     [[nodiscard]] bool DisableRotationHistoryOverride() const noexcept
     {
         return mDisableRotationHistoryOverride;
     }
 
-    /**
-     * @brief Sets the rotation-history override.
-     *
-     * @param disable Whether automatic rotation history is disabled.
-     */
     void SetDisableRotationHistoryOverride(bool disable) noexcept;
 
-    /**
-     * @brief Returns inputs from the last rotation expansion.
-     *
-     * @return The original input list.
-     */
+    /** @brief The files the user asked for before their rotated siblings were added, so that this can be undone. */
     [[nodiscard]] const QStringList &LastRotationExpansionOriginalInputs() const noexcept
     {
         return mLastRotationExpansionOriginalInputs;
     }
 
-    /**
-     * @brief Tests whether the last rotation expansion began as live tail.
-     *
-     * @return The stored live-tail flag.
-     */
+    /** @brief Whether undoing has to start a live tail again. */
     [[nodiscard]] bool LastRotationExpansionWasLiveTail() const noexcept
     {
         return mLastRotationExpansionWasLiveTail;
     }
 
-    /**
-     * @brief Stores undo state for a rotation expansion.
-     *
-     * @param originalInputs Inputs supplied before expansion.
-     * @param wasLiveTail Whether the expansion began as live tail.
-     */
     void SetLastRotationExpansion(QStringList originalInputs, bool wasLiveTail);
 
-    /**
-     * @brief Consumes and clears pending live-tail promotion state.
-     *
-     * @return The stored primary path and retention cap.
-     */
+    /** @brief Hands out the file to follow and its row limit, and forgets them. */
     [[nodiscard]] std::pair<QString, std::size_t> TakePendingLiveTailPromotion() noexcept;
 
-    /**
-     * @brief Clears rotation-expansion undo state.
-     */
     void ClearRotationExpansionUndoState() noexcept;
 
-    /**
-     * @brief Returns the persistence identity used for autosave.
-     *
-     * @return The UUID, or an empty string before identity assignment.
-     */
+    /** @brief The id under which the history stores this session. Empty until it is saved for the first time. */
     [[nodiscard]] const QString &AutoSaveUuid() const noexcept
     {
         return mAutoSaveUuid;
     }
 
-    /**
-     * @brief Tests whether the UUID is published for process restoration.
-     *
-     * @return The publication latch.
-     */
+    /** @brief Whether the id is in the list of sessions to restore at the next start, see SessionHistoryManager. */
     [[nodiscard]] bool IsAutoSaveUuidPublished() const noexcept
     {
         return mAutoSaveUuidPublished;
     }
 
-    /**
-     * @brief Sets the autosave persistence identity.
-     *
-     * @param uuid New persistence UUID.
-     */
     void SetAutoSaveUuid(QString uuid);
 
-    /**
-     * @brief Sets whether the autosave UUID is published.
-     *
-     * @param published New publication state.
-     */
     void SetAutoSaveUuidPublished(bool published) noexcept;
 
-    /**
-     * @brief Clears the autosave UUID and publication latch.
-     */
     void ClearAutoSaveUuid() noexcept;
 
-    /**
-     * @brief Detaches the session from its published persistence identity.
-     *
-     * Removes a published UUID from the process-shared set, then clears the
-     * local UUID and publication latch. An empty UUID is a no-op.
-     */
+    /** @brief Separates this session from its entry in the history, so that it is not restored at the next start. */
     void DetachAutoSaveUuid();
 
     /**
-     * @brief Returns the UUID suitable for process restoration.
+     * @brief The id for restoring this session at the next start, or an empty string if that is not possible.
      *
-     * A UUID is returned for a source-less configuration or a file source with
-     * locators. Stream sources and empty file descriptors are not restorable.
-     *
-     * @return The restorable UUID, or an empty string.
+     * Files can be restored, and so can a configuration without a source. A stream cannot.
      */
     [[nodiscard]] QString RestorableSessionUuid() const noexcept;
 
     /**
-     * @brief Tests whether a completed stream should be autosaved.
+     * @brief Whether a session that ended in this mode is saved on its own instead of asking the user.
      *
-     * A reproducible file source classifies as autosave. Live-tail
-     * completions are excluded so close stays a prompt even though
-     * quit can persist a static reopen snapshot. Writing the snapshot
-     * still requires `CanPersistRestorableSnapshot()`.
-     *
-     * @param justFinishedMode Mode of the completed stream.
-     * @return `true` when a snapshot should be persisted.
+     * Only files that were read once qualify. A followed file can be restored after quitting, but closing its tab still
+     * asks, because its rows may be gone.
      */
     [[nodiscard]] bool ShouldAutoSaveAfterStreaming(Mode justFinishedMode) const noexcept;
 
     /**
-     * @brief Tests whether a session snapshot can be written for later restore.
+     * @brief Whether this session can be saved for a later restore.
      *
-     * File-backed sessions, including live-tail, persist when a history
-     * service and locators are present. Configuration-only sessions persist
-     * when an autosave UUID is already pinned. Network and stdin sources
-     * do not.
-     *
-     * @return `true` when a restorable snapshot can be written.
+     * That needs a history and a file as the source, which may also be a followed one. Without a source, the session
+     * must have been saved before.
      */
     [[nodiscard]] bool CanPersistRestorableSnapshot() const noexcept;
 
-    /**
-     * @brief Tests the effective rotation-history setting before source policy.
-     *
-     * @return `true` when settings enable detection and no override disables it.
-     */
+    /** @brief Whether the preference and the command line allow to look for rotated siblings of a file. */
     [[nodiscard]] bool ShouldAutoDetectRotationHistory() const;
 
-    /**
-     * @brief Tests whether rotation history should be followed for this source.
-     *
-     * @return `true` when global and source-specific policy allow it.
-     */
+    /** @brief Like ShouldAutoDetectRotationHistory, but the source of this session can also turn it off. */
     [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
 
-    /**
-     * @brief Returns the monotonic live-tail elapsed timer.
-     *
-     * @return The session-owned timer.
-     */
+    /** @brief Runs since the live tail started. */
     [[nodiscard]] const QElapsedTimer &LiveTailElapsedTimer() const noexcept
     {
         return mLiveTailElapsedTimer;
     }
 
-    /**
-     * @brief Restarts the live-tail elapsed timer.
-     */
     void StartLiveTailElapsedTimer() noexcept
     {
         mLiveTailElapsedTimer.start();
@@ -1223,489 +702,280 @@ public:
     using DecompressionWatcher = QFutureWatcher<OpenResult>;
     using ExportWatcher = QFutureWatcher<void>;
 
-    /**
-     * @brief Returns the decompression watcher if allocated.
-     *
-     * @return The session-owned watcher, or null.
-     */
+    /** @brief Null until EnsureDecompressionWatcher creates it. */
     [[nodiscard]] DecompressionWatcher *DecompressionWatcherPtr() const noexcept
     {
         return mDecompressionWatcher;
     }
 
     /**
-     * @brief Returns the session-owned decompression watcher, allocating it if needed.
-     *
-     * @return A non-null watcher parented to this session.
+     * @brief Watches the worker that opens a file. The first call creates it, and the caller then connects its signals.
      */
     [[nodiscard]] DecompressionWatcher *EnsureDecompressionWatcher();
 
-    /**
-     * @brief Waits for the decompression worker and consumes its stored result.
-     *
-     * Cancellation stores `OperationCancelled` in the future. Retrieving
-     * that result prevents `std::terminate` when the watcher is reset or
-     * destroyed.
-     */
+    /** @brief Waits for the worker that opens a file and discards its result. */
     void DrainDecompressionWatcher() noexcept;
 
-    /**
-     * @brief Returns the export watcher if allocated.
-     *
-     * @return The session-owned watcher, or null.
-     */
+    /** @brief Waits for the export worker and discards how it ended. */
+    void DrainExportWatcher() noexcept;
+
+    /** @brief Null until EnsureExportWatcher creates it. */
     [[nodiscard]] ExportWatcher *ExportWatcherPtr() const noexcept
     {
         return mExportWatcher;
     }
 
-    /**
-     * @brief Returns the session-owned export watcher, allocating it if needed.
-     *
-     * @return A non-null watcher parented to this session.
-     */
+    /** @brief Watches the export worker. The first call creates it, and the caller then connects its signals. */
     [[nodiscard]] ExportWatcher *EnsureExportWatcher();
 
     /**
-     * @brief Finds a visible source row at or after a timestamp.
+     * @brief Finds the visible row to jump to for a point in time.
      *
-     * Monotonic unsorted sources use binary search; other cases scan visible
-     * rows in the ordering needed by the active proxies.
+     * Without a user sort this is the earliest row at or after the time, and with one the first such row in the order
+     * on screen. Rows without a timestamp are skipped.
      *
-     * @param timeCol Source-model timestamp column.
-     * @param targetMicros Target epoch timestamp in microseconds.
-     * @return The matching source-row index, or `-1` when none is available.
+     * @param timeCol Column with the timestamps.
+     * @param targetMicros Microseconds since the epoch.
+     * @return Row of the source model, or -1 if there is none.
      */
     [[nodiscard]] int FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const;
 
-    /**
-     * @brief Finds a configured column whose keys exactly match.
-     *
-     * @param keys Column-key sequence to match.
-     * @return The column index, or `-1` for empty keys or no match.
-     */
+    /** @brief The column with exactly these keys, or -1. */
     [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
 
-    /**
-     * @brief Returns the bundle path authorized to apply embedded configuration.
-     *
-     * @return The authorized path, or an empty string when disabled.
-     */
+    /** @brief The session bundle whose own configuration is used when it opens. Empty for any other file. */
     [[nodiscard]] const QString &ApplyEmbeddedBundleConfigForPath() const noexcept
     {
         return mApplyEmbeddedBundleConfigForPath;
     }
 
-    /**
-     * @brief Tests whether embedded bundle configuration is authorized.
-     *
-     * @return `true` when an authorized bundle path is stored.
-     */
     [[nodiscard]] bool ShouldApplyEmbeddedBundleConfig() const noexcept
     {
         return !mApplyEmbeddedBundleConfigForPath.isEmpty();
     }
 
-    /**
-     * @brief Sets the bundle path authorized to apply embedded configuration.
-     *
-     * Emits `presentationChanged()` only when authorization changes between
-     * enabled and disabled.
-     *
-     * @param bundlePath Bundle path to authorize; empty disables the gate.
-     */
-    void SetApplyEmbeddedBundleConfigForPath(QString bundlePath);
+    void SetApplyEmbeddedBundleConfigForPath(QString bundlePath) noexcept;
 
-    /**
-     * @brief Disables embedded bundle configuration application.
-     *
-     * Emits `presentationChanged()` when authorization was enabled.
-     */
-    void ClearApplyEmbeddedBundleConfig();
+    void ClearApplyEmbeddedBundleConfig() noexcept;
 
-    /**
-     * @brief Tests whether decompression is active.
-     *
-     * @return The decompression in-flight latch.
-     */
+    /** @brief Whether a worker is opening a file, which for a compressed file includes unpacking it. */
     [[nodiscard]] bool IsDecompressionInFlight() const noexcept
     {
         return mDecompressionInFlight;
     }
 
     /**
-     * @brief Sets decompression activity.
+     * @brief Marks the start of opening a file on a worker and clears the progress and stop request of the last one.
      *
-     * A false-to-true transition advances the generation. Real changes emit
-     * `presentationChanged()`.
-     *
-     * @param inFlight Whether decompression is active.
+     * @param originalPath File the user opened.
+     * @param totalBytes Size of the file, or 0 when it is not known.
      */
-    void SetDecompressionInFlight(bool inFlight);
+    void BeginDecompression(QString originalPath, qint64 totalBytes);
 
     /**
-     * @brief Returns the current decompression operation generation.
+     * @brief Marks the end of opening a file and forgets its path.
      *
-     * Pollers use this value to reject updates from an older operation.
-     *
-     * @return The monotonic generation counter.
+     * The start time and the stop request stay readable for the report that follows.
      */
+    void EndDecompression();
+
+    /**
+     * @brief Stops opening a file and waits for the worker.
+     *
+     * An embedded configuration that waited for this file is given up too.
+     *
+     * @return Whether a file was being opened.
+     */
+    bool CancelDecompression();
+
+    /**
+     * @brief Publishes how far the worker has read. Safe to call from the worker.
+     *
+     * @param totalBytes Size of the file, or 0 when it is not known.
+     */
+    void ReportDecompressionProgress(qint64 bytesIn, qint64 totalBytes) noexcept;
+
+    /**
+     * @brief Asks the running open or export to stop and returns at once.
+     *
+     * The operation then finishes as cancelled. Does nothing when no operation is running.
+     */
+    void RequestOperationStop() noexcept;
+
+    /** @brief Counts the opened files, so that a late report of an earlier one can be recognized. */
     [[nodiscard]] std::uint64_t DecompressionGeneration() const noexcept
     {
         return mDecompressionGeneration;
     }
 
-    /**
-     * @brief Returns the path being decompressed.
-     *
-     * @return The source path.
-     */
     [[nodiscard]] const QString &DecompressionOriginalPath() const noexcept
     {
         return mDecompressionOriginalPath;
     }
 
-    /**
-     * @brief Sets the path being decompressed.
-     *
-     * @param path Source path.
-     */
-    void SetDecompressionOriginalPath(QString path);
-
-    /**
-     * @brief Returns the decompression start time.
-     *
-     * @return The monotonic start time.
-     */
     [[nodiscard]] std::chrono::steady_clock::time_point DecompressionStartedAt() const noexcept
     {
         return mDecompressionStartedAt;
     }
 
-    /**
-     * @brief Sets the decompression start time.
-     *
-     * @param startedAt Monotonic start time.
-     */
-    void SetDecompressionStartedAt(std::chrono::steady_clock::time_point startedAt) noexcept;
-
-    /**
-     * @brief Clears the path of the file being opened.
-     */
-    void ClearDecompressionScratchPaths() noexcept;
-
-    /**
-     * @brief Returns the decompression cooperative-stop source.
-     *
-     * @return The read-only stop source.
-     */
     [[nodiscard]] const loglib::StopSource &DecompressionStopSource() const noexcept
     {
         return mDecompressionStopSource;
     }
 
-    /**
-     * @brief Returns the mutable decompression cooperative-stop source.
-     *
-     * @return The mutable stop source.
-     */
-    [[nodiscard]] loglib::StopSource &MutableDecompressionStopSource() noexcept
-    {
-        return mDecompressionStopSource;
-    }
-
-    /**
-     * @brief Returns the export cooperative-stop source.
-     *
-     * @return The read-only stop source.
-     */
     [[nodiscard]] const loglib::StopSource &ExportStopSource() const noexcept
     {
         return mExportStopSource;
     }
 
-    /**
-     * @brief Returns the mutable export cooperative-stop source.
-     *
-     * @return The mutable stop source.
-     */
-    [[nodiscard]] loglib::StopSource &MutableExportStopSource() noexcept
+    /** @brief How many bytes of the file the worker has read. */
+    [[nodiscard]] qint64 DecompressionBytesIn() const noexcept
     {
-        return mExportStopSource;
+        return mDecompressionBytesIn.loadRelaxed();
     }
 
-    /**
-     * @brief Returns the decompressed-input byte counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &DecompressionBytesIn() const noexcept
+    /** @brief The size of the file being opened, or 0 when it is not known. */
+    [[nodiscard]] qint64 DecompressionTotalBytesIn() const noexcept
     {
-        return mDecompressionBytesIn;
+        return mDecompressionTotalBytesIn.loadRelaxed();
     }
 
-    /**
-     * @brief Returns the mutable decompressed-input byte counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableDecompressionBytesIn() noexcept
+    /** @brief How many rows the running or last export has written. */
+    [[nodiscard]] qint64 ExportRowsWritten() const noexcept
     {
-        return mDecompressionBytesIn;
+        return mExportRowsWritten.loadRelaxed();
     }
 
-    /**
-     * @brief Returns the total compressed-input byte counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &DecompressionTotalBytesIn() const noexcept
+    /** @brief How many rows the running export has to write. */
+    [[nodiscard]] qint64 ExportRowsTotal() const noexcept
     {
-        return mDecompressionTotalBytesIn;
+        return mExport.totalRows;
     }
 
-    /**
-     * @brief Returns the mutable total compressed-input byte counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableDecompressionTotalBytesIn() noexcept
-    {
-        return mDecompressionTotalBytesIn;
-    }
-
-    /**
-     * @brief Returns the exported-row progress counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &ExportRowsWritten() const noexcept
-    {
-        return mExportRowsWritten;
-    }
-
-    /**
-     * @brief Returns the mutable exported-row progress counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableExportRowsWritten() noexcept
-    {
-        return mExportRowsWritten;
-    }
-
-    /**
-     * @brief Returns the total export-row counter.
-     *
-     * @return The read-only atomic counter.
-     */
-    [[nodiscard]] const QAtomicInteger<qint64> &ExportRowsTotal() const noexcept
-    {
-        return mExportRowsTotal;
-    }
-
-    /**
-     * @brief Returns the mutable total export-row counter.
-     *
-     * @return The mutable atomic counter.
-     */
-    [[nodiscard]] QAtomicInteger<qint64> &MutableExportRowsTotal() noexcept
-    {
-        return mExportRowsTotal;
-    }
-
-    /** @brief Maximum number of exact row matches retained in the find cache. */
+    /** @brief How many matching rows are kept to tell the position of the current match. */
     static constexpr int MAX_FIND_MATCH_COUNT = 10000;
 
-    /**
-     * @brief Caches find matches and overview-rail density for one query.
-     */
+    /** @brief The result of one search, kept so that stepping through the matches does not search again. */
     struct FindMatchCache
     {
-        /** @brief Query text. */
         QString needle;
-        /** @brief Whether wildcard matching was used. */
         bool wildcards = false;
-        /** @brief Whether regular-expression matching was used. */
         bool regularExpressions = false;
-        /** @brief Whether exact row storage reached its limit. */
+        /** @brief Whether sortedRows is incomplete or the search stopped before the last row. */
         bool overflowed = false;
-        /** @brief Sorted, deduplicated source rows. */
+        /** @brief Rows of the source model that match, in ascending order. */
         std::vector<int> sortedRows;
-        /** @brief Exact count, or a lower bound when `overflowed` is true. */
+        /** @brief The number of matches. There may be more if overflowed is set. */
         uint32_t totalMatches = 0;
-        /** @brief Match density by overview bucket. */
+        /** @brief The number of matches in each bucket of the overview rail. */
         std::vector<uint32_t> bucketCounts;
     };
 
-    /**
-     * @brief Returns the current find-match cache.
-     *
-     * @return The optional read-only cache.
-     */
     [[nodiscard]] const std::optional<FindMatchCache> &FindMatchCacheState() const noexcept
     {
         return mFindMatchCache;
     }
 
-    /**
-     * @brief Returns the mutable find-match cache.
-     *
-     * @return The optional mutable cache.
-     */
-    [[nodiscard]] std::optional<FindMatchCache> &MutableFindMatchCacheState() noexcept
-    {
-        return mFindMatchCache;
-    }
+    void SetFindMatchCache(FindMatchCache cache) noexcept;
 
     /**
-     * @brief Clears the find-match cache.
+     * @brief Drops the find matches because the rows changed, and asks for a new search.
+     *
+     * The session does this itself when its model or its filter changes. Call it after a change that neither of them
+     * reports, such as hiding a column.
      */
+    void InvalidateFindMatches();
+
+    /** @brief Drops the find matches without asking for a new search. */
     void ResetFindMatchCache() noexcept
     {
         mFindMatchCache.reset();
     }
 
-    /**
-     * @brief Tests whether export is active.
-     *
-     * @return The export in-flight latch.
-     */
     [[nodiscard]] bool IsExportInFlight() const noexcept
     {
         return mExportInFlight;
     }
 
-    /**
-     * @brief Returns the current export operation generation.
-     *
-     * @return The monotonic generation counter.
-     */
+    /** @brief Counts the exports, so that a late report of an earlier one can be recognized. */
     [[nodiscard]] std::uint64_t ExportGeneration() const noexcept
     {
         return mExportGeneration;
     }
 
-    /**
-     * @brief Sets export activity.
-     *
-     * A false-to-true transition advances the generation. Real changes emit
-     * `presentationChanged()`.
-     *
-     * @param inFlight Whether export is active.
-     */
-    void SetExportInFlight(bool inFlight);
+    /** @brief What the window shows about an export while it runs and when it ends. */
+    struct ExportDetails
+    {
+        QString destinationPath;
+
+        /** @brief Name of the format for the message at the end. */
+        QString formatLabel;
+
+        qint64 totalRows = 0;
+
+        /** @brief Whether this is a session bundle, which has its own messages. */
+        bool isBundle = false;
+    };
+
+    /** @brief Marks the start of an export and clears the progress and stop request of the last one. */
+    void BeginExport(ExportDetails details);
 
     /**
-     * @brief Tests whether the active export is a session bundle.
+     * @brief Marks the end of the export and forgets its details.
      *
-     * @return The bundle-export selector.
+     * The start time and the number of written rows stay readable for the report that follows.
      */
+    void EndExport();
+
+    /**
+     * @brief Stops the export and waits for the worker.
+     *
+     * @return Whether an export was running.
+     */
+    bool CancelExport();
+
+    /** @brief Publishes how many rows are written. Safe to call from the worker. */
+    void ReportExportProgress(qint64 rowsWritten) noexcept;
+
     [[nodiscard]] bool IsExportBundle() const noexcept
     {
-        return mExportIsBundle;
+        return mExport.isBundle;
     }
 
-    /**
-     * @brief Sets whether the active export is a session bundle.
-     *
-     * This label selector does not emit presentation signals.
-     *
-     * @param isBundle Whether the export is a bundle.
-     */
-    void SetExportIsBundle(bool isBundle) noexcept;
-
-    /**
-     * @brief Returns the active export destination.
-     *
-     * @return The destination path.
-     */
     [[nodiscard]] const QString &ExportDestinationPath() const noexcept
     {
-        return mExportDestinationPath;
+        return mExport.destinationPath;
     }
 
-    /**
-     * @brief Sets the active export destination.
-     *
-     * @param path Destination path.
-     */
-    void SetExportDestinationPath(QString path);
-
-    /**
-     * @brief Returns the human-readable export format.
-     *
-     * @return The format label.
-     */
     [[nodiscard]] const QString &ExportFormatLabel() const noexcept
     {
-        return mExportFormatLabel;
+        return mExport.formatLabel;
     }
 
-    /**
-     * @brief Sets the human-readable export format.
-     *
-     * @param label Format label.
-     */
-    void SetExportFormatLabel(QString label);
-
-    /**
-     * @brief Returns the export start time.
-     *
-     * @return The monotonic start time.
-     */
     [[nodiscard]] std::chrono::steady_clock::time_point ExportStartedAt() const noexcept
     {
         return mExportStartedAt;
     }
 
-    /**
-     * @brief Sets the export start time.
-     *
-     * @param startedAt Monotonic start time.
-     */
-    void SetExportStartedAt(std::chrono::steady_clock::time_point startedAt) noexcept;
-
-    /**
-     * @brief Clears the export destination and format label.
-     */
-    void ClearExportScratchState() noexcept;
-
-    /**
-     * @brief Resets all streaming counters, waiting state, and display name.
-     *
-     * Emits one `presentationChanged()` signal when tracked state changes.
-     */
+    /** @brief Forgets the counts, the status and the name of the last source, before another one opens. */
     void ResetStreamingCountersAndFileName();
 
-    /**
-     * @brief Resets the progress of a new stream: line and error counts, the first batch, and following new rows.
-     *
-     * Emits one `presentationChanged()` signal when tracked state changes.
-     */
+    /** @brief Resets the counts for a new stream and follows its new rows. The name of the source stays. */
     void ResetStreamingProgress();
 
-    /**
-     * @brief Returns this session's process identity.
-     *
-     * @return The immutable instance identity.
-     */
+    /** @brief Identifies this session while the program runs. The id in the history is AutoSaveUuid. */
     [[nodiscard]] SessionInstanceId InstanceId() const noexcept
     {
         return mInstanceId;
     }
 
-    /**
-     * @brief The diagnostics logger for this session's loglib calls, with the session's identity bound.
-     */
+    /** @brief The diagnostics logger for this session's loglib calls, with the session's identity bound. */
     [[nodiscard]] const jspdlog::json_logger &Logger() const noexcept
     {
         return mLogger;
     }
 
-    /**
-     * @brief The program's own diagnostics logger for this session, with the session's identity bound.
-     */
+    /** @brief The program's own diagnostics logger for this session, with the session's identity bound. */
     [[nodiscard]] const jspdlog::json_logger &AppLogger() const noexcept
     {
         return mAppLogger;
@@ -1713,107 +983,102 @@ public:
 
 signals:
     /**
-     * @brief Signals that presentation state may have changed.
+     * @brief What a tab shows may have changed: its title, what the session is doing, or the mark for unsaved changes.
      *
-     * Most mutators emit only on a real change. Explicit notification,
-     * callback-based source mutation, and value-bearing source replacement
-     * emit unconditionally by contract. Model row signals remain authoritative
-     * for row-set changes.
+     * It is not emitted for the number of rows, because the model reports that itself.
      */
     void presentationChanged();
 
-    /**
-     * @brief Signals a filter dirty-state transition.
-     *
-     * @param dirty New dirty state.
-     */
+    /** @brief HasUnsavedChanges may have changed. */
     void filtersDirtyChanged(bool dirty);
 
-    /**
-     * @brief Signals a rotation-flash state transition.
-     *
-     * @param active New flash state.
-     */
+    /** @brief The notice about a rotation came or went. */
     void rotationFlashChanged(bool active);
 
-private:
-    // Raw pointers rather than `QPointer` because these services are
-    // owned by the application coordinator and outlive every
-    // `LogSession`. Using raw pointers here also keeps the header
-    // free of the service definitions (see accessor note above).
-    ThemeControl *mTheme = nullptr;
-    SessionHistoryManager *mHistoryManager = nullptr;
-    RegexTemplateRegistry *mRegexTemplateRegistry = nullptr;
+    /** @brief The set of filters changed. A menu that lists them has to be built again. */
+    void filtersChanged();
 
-    // Owned via Qt parentage — each of the five is constructed as a
-    // child of `this` in the ctor (see accessor block above for the
-    // required lifetime order). Raw pointers not `QPointer` because
-    // the parent-child destruction chain guarantees the members are
-    // torn down before `LogSession` itself.
+    /** @brief The rows changed since the last search, so the number of matches has to be determined again. */
+    void findMatchesOutdated();
+
+    /** @brief A live stream brought its first rows, so the widths of the columns can be fitted to them. */
+    void firstLiveRowsArrived();
+
+private:
+    /** @brief Follows the model, so that the state of the session is right whether or not a tab shows it. */
+    void ConnectModel();
+
+    /** @brief Takes over the number of rows, and notices the first rows of a live stream. */
+    void OnLineCountChanged(qsizetype count);
+
+    /** @brief Keeps the enumeration filters and the sort in step with a dictionary that changed. */
+    void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
+
+    /** @brief Adds a condition to the ones the Filters menu lists, under a new id. */
+    void AppendSimpleLeaf(loglib::FilterCondition condition);
+
+    /** @brief Removes a condition from the ones the Filters menu lists. */
+    void EraseSimpleLeaf(const std::string &id);
+
+    /** @brief Builds the expression of the view from the simple leaves and the given other parts, and applies it. */
+    void InstallExpression(std::vector<loglib::FilterExpression> advanced);
+
+    /** @brief Compiles the expression of the view for the current columns and hands it to the filter model. */
+    void CompileExpression();
+
+    /** @brief Not owned. Null in a window without a history, and the session is then never saved on its own. */
+    SessionHistoryManager *mHistoryManager = nullptr;
+
+    // The models refer to each other, so the destructor deletes them in the reverse order.
     AnchorManager *mAnchors = nullptr;
     HighlightRuleSet *mHighlights = nullptr;
     LogModel *mModel = nullptr;
     RowOrderProxyModel *mRowOrderProxyModel = nullptr;
     LogFilterModel *mSortFilterProxyModel = nullptr;
 
-    // Unsaved filter-state marker.
     bool mFiltersDirty = false;
 
-    // Suppresses dirty transitions during configuration loading.
-    bool mLoadingConfiguration = false;
-
-    // Keeps a loaded sort pending until streaming completes.
     bool mPendingApplySortFromConfig = false;
 
-    // Simple-mode leaves and their stable display order.
+    // The filters of the Filters menu by id, and the order in which it lists them.
     std::unordered_map<std::string, loglib::FilterCondition> mSimpleLeaves;
     std::vector<std::string> mSimpleLeafOrder;
 
-    // Prevents nested enum-dependent filter rebuilds.
+    // Set while the filter follows a dictionary, so that a nested signal does not see a half-updated filter.
     bool mApplyingEnumRebuild = false;
+    // The filter was compiled while one of its columns did not exist, so it has to be compiled again for new columns.
     bool mFilterMissesColumns = false;
     bool mFollowsNewest = true;
 
-    // Current and most recently completed session modes.
     Mode mMode = Mode::Idle;
     Mode mLastTerminalMode = Mode::Idle;
 
-    // Prevents completion handling from re-entering a destructive switch.
     bool mSessionSwitchInProgress = false;
 
-    // Streaming status counters and latches.
     qsizetype mStreamingLineCount = 0;
     qsizetype mStreamingErrorCount = 0;
     std::size_t mStreamingErrorsCut = 0;
     bool mFirstStreamingBatchSeen = false;
     bool mSourceWaiting = false;
 
-    // Rotation flash is isolated to this session.
     bool mRotationFlashActive = false;
 
-    // Invalidates earlier flash timers when the deadline is refreshed.
+    // Counts the rotations, so that only the timer of the last one ends the flash.
     std::uint64_t mRotationFlashGeneration = 0;
 
-    // User-facing source label.
     QString mStreamingFileName;
 
-    // Last automatic session name when no live source label exists.
     QString mFallbackTabLabel;
 
-    // User-assigned tab title; empty means automatic naming.
     QString mCustomTabLabel;
 
-    // Source represented by the current model contents.
     std::optional<loglib::SourceDescriptor> mCurrentSource;
 
-    // Filter, sort, highlight rules and anchors of the session.
     loglib::SessionView mView;
 
-    // Pending open queue and categorized errors.
     QStringList mPendingOpenFiles;
     std::vector<std::string> mPendingOpenErrors;
 
-    // Session-specific dock state.
     SessionParseErrorLog mParseErrorLog;
     SessionPendingPresentation mPendingPresentation;
     SessionFindQueryState mFindQuery;
@@ -1822,53 +1087,41 @@ private:
     SessionRecordDetailPin mRecordDetailPin;
     SessionAnchorsSelection mAnchorsSelection;
 
-    // Live-tail promotion state.
     QString mPendingLiveTailPrimary;
     std::size_t mPendingLiveTailRetention = 0;
 
-    // Rotation-history policy and undo state.
     bool mDisableRotationHistoryOverride = false;
     QStringList mLastRotationExpansionOriginalInputs;
     bool mLastRotationExpansionWasLiveTail = false;
 
-    // Persistence identity and process-publication state.
     QString mAutoSaveUuid;
     bool mAutoSaveUuidPublished = false;
 
-    // Authorizes embedded configuration for one bundle path.
     QString mApplyEmbeddedBundleConfigForPath;
 
-    // Decompression operation identity and labels.
     bool mDecompressionInFlight = false;
     std::uint64_t mDecompressionGeneration = 0;
     QString mDecompressionOriginalPath;
     std::chrono::steady_clock::time_point mDecompressionStartedAt;
 
-    // Export operation identity and labels.
     bool mExportInFlight = false;
     std::uint64_t mExportGeneration = 0;
-    bool mExportIsBundle = false;
-    QString mExportDestinationPath;
-    QString mExportFormatLabel;
+    ExportDetails mExport;
     std::chrono::steady_clock::time_point mExportStartedAt;
 
-    // Cooperative cancellation sources for active workers.
     loglib::StopSource mDecompressionStopSource;
     loglib::StopSource mExportStopSource;
 
-    // Worker-written progress counters polled by the UI thread.
+    // The workers write these, and the window reads them from time to time.
     QAtomicInteger<qint64> mDecompressionBytesIn = 0;
     QAtomicInteger<qint64> mDecompressionTotalBytesIn = 0;
     QAtomicInteger<qint64> mExportRowsWritten = 0;
-    QAtomicInteger<qint64> mExportRowsTotal = 0;
 
-    // Derived match cache, invalidated by row-set changes.
     std::optional<FindMatchCache> mFindMatchCache;
 
-    // Monotonic clock for live-tail status.
     QElapsedTimer mLiveTailElapsedTimer;
 
-    // Lazily allocated watchers parented to this session.
+    // Created on first use, with this session as the parent.
     DecompressionWatcher *mDecompressionWatcher = nullptr;
     ExportWatcher *mExportWatcher = nullptr;
 
