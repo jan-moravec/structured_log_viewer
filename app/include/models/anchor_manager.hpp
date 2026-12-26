@@ -171,8 +171,10 @@ public:
     [[nodiscard]] std::vector<loglib::AnchorEntry> Entries() const;
 
     /**
-     * @brief Like Entries, but with the anchors of streams that have no locator. For tests and diagnostics, never for
-     * saving.
+     * @brief Like Entries, but with the anchors of streams that have no locator.
+     *
+     * Do not save them as they are, because their line ids mean something else in the next session. The histogram uses
+     * them, and so does the export of a session bundle, which gives every row a new line id.
      */
     [[nodiscard]] std::vector<loglib::AnchorEntry> EntriesIncludingRuntimeOnly() const;
 

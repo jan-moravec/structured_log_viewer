@@ -147,7 +147,7 @@ signals:
     /** @brief The find matches changed. */
     void matchesChanged();
 
-    /** @brief The anchor colors of a bucket changed. */
+    /** @brief The number of anchor colors in all buckets changed. Follow bucketsChanged to see every anchor change. */
     void anchorBucketsChanged();
 
 private:

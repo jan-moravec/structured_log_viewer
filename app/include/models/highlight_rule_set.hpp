@@ -81,7 +81,9 @@ public:
     [[nodiscard]] std::optional<std::size_t> LastMatchFor(std::size_t sourceRow) const noexcept;
 
     /**
-     * @brief The number of rules that have no effect because their column is missing or their condition is incomplete.
+     * @brief The number of rules that have no effect.
+     *
+     * Such a rule is turned off, its column is missing, or its condition is incomplete or does not fit the column.
      */
     [[nodiscard]] std::size_t InactiveCount() const noexcept;
 
@@ -91,7 +93,7 @@ public:
     /** @brief Whether at least one rule can match, even if no row was checked yet. */
     [[nodiscard]] bool HasActiveRules() const noexcept;
 
-    /** @brief The column of each rule, or -1 for a rule without effect. For tests. */
+    /** @brief The column of each rule, or -1 if the log does not have it. For tests. */
     [[nodiscard]] const std::vector<int> &ResolvedColumnsForTest() const noexcept;
 
 signals:
@@ -107,7 +109,8 @@ private:
     /**
      * @brief Compiles one rule.
      *
-     * @return Nothing if the condition is incomplete or does not fit the column.
+     * @return Nothing if the rule is turned off, has no column or no table, or if its condition is incomplete or does
+     * not fit the column.
      */
     static std::optional<CompiledRule> CompileRule(
         const loglib::HighlightRule &rule, int resolvedColumn, const loglib::LogTable *table

@@ -24,8 +24,8 @@ loglib::StopToken QtStreamingLogSink::Arm()
         const std::scoped_lock lock(mPausedMutex);
         mPausedBatches.clear();
     }
-    // The previous worker has ended by now, because DropPendingBatches comes before every Arm. Nothing else uses the
-    // queue.
+    // The previous worker has ended by now, because LogModel starts a parse only after the one before has finished or
+    // was stopped. Nothing else uses the queue.
     mPending.Reset();
     mDrainScheduled.store(false, std::memory_order_release);
     mOnFinishedCalled.store(false, std::memory_order_release);

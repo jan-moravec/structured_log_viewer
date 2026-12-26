@@ -86,6 +86,11 @@ enum class EnumColumnsChangeReason : int
     Demoted = 2,
 };
 
+/**
+ * @brief Shows a LogTable to Qt and fills it from a parse.
+ *
+ * Use it on the GUI thread. The parse worker reaches it only through the sink, apart from StreamKeys.
+ */
 class LogModel : public QAbstractTableModel, public RowBatchReceiver
 {
     Q_OBJECT
@@ -125,9 +130,10 @@ public:
     [[nodiscard]] const loglib::TimeZoneContext &TimeZone() const noexcept;
 
     /**
-     * @brief The key of a row for AnchorManager, or nullopt if the row does not exist or has no source.
+     * @brief The key of a row for AnchorManager, or nullopt if the row does not exist.
      *
-     * Painting calls it, so it does not throw. The locators are worked out when a source is added.
+     * The locator is empty for a source without a path. Painting calls this, so it does not throw. It gives nullopt if
+     * memory runs out. The locators are worked out when a source is added.
      */
     [[nodiscard]] std::optional<AnchorManager::Key> AnchorKeyForRow(int row) const noexcept;
 
@@ -286,8 +292,9 @@ public:
      * @brief Limits how many rows a live tail keeps. Zero means no limit.
      *
      * A running stream drops its oldest rows at once if there are too many. A paused stream trims its buffer, so that
-     * the shown and the buffered rows together fit. Without a stream the value is kept for the next one. A live tail
-     * that starts with zero uses the limit from the preferences.
+     * the shown and the buffered rows together fit. Without a stream the value is only stored, and most parses replace
+     * it when they start. BeginStreaming uses the limit from the preferences for a live tail, and files have no limit.
+     * Only a live tail that starts with AppendStreaming keeps the value.
      */
     void SetRetentionCap(size_t cap);
 

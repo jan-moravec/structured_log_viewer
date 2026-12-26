@@ -1691,9 +1691,8 @@ MainWindow::~MainWindow()
 
 std::vector<LogSession *> MainWindow::hostedSessions() const
 {
-    // Walk `mTabs` so callers that need every hosted session
-    // (window-modified aggregation, global-preference broadcast) see all tabs, not just the active
-    // Fall back to the active alias during construction and narrow test setup.
+    // Callers such as the modified mark of the window and new preferences concern every tab, not just the active one.
+    // Fall back to the active session while the window is being built, when there are no tabs yet.
     std::vector<LogSession *> sessions;
     if (!mTabs.empty())
     {
@@ -12558,7 +12557,6 @@ bool MainWindow::SubmitAnchorNoteForRowForTest(int sourceRow, const QString &not
     mAnchors->SetAnchorNote(*key, note.toStdString());
     return true;
 }
-
 #endif
 
 void MainWindow::EditAnchorNoteOnCurrentRow()

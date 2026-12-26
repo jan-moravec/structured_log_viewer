@@ -704,7 +704,7 @@ void HistogramModel::OnAnchorChanged(const AnchorManager::Key &key)
     SyncAnchorBucketVectorSize();
 
     // Resolve the changed key to its bucket. Falls back to a full
-    // rebuild when the key can't be localised (rare: remove after
+    // rebuild when the key can't be localized (rare: remove after
     // retention eviction).
     std::optional<std::size_t> targetBucket;
     if (mLogModel != nullptr && mTimeColumnIndex >= 0)

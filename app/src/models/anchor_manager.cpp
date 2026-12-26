@@ -253,7 +253,7 @@ std::size_t AnchorManager::Replace(const std::vector<loglib::AnchorEntry> &entri
         }
         Key key{.locator = entry.pathKey, .lineId = entry.lineId};
         clampedByKey.insert_or_assign(key, clamped);
-        // Sanitise on load so hand-edited JSON can't smuggle
+        // Sanitize on load so hand-edited JSON can't smuggle
         // multi-line notes past the one-line invariant.
         mAnchors.insert_or_assign(std::move(key), Value{.colorIndex = colorIndex, .note = SanitiseNote(entry.note)});
     }

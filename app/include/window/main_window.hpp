@@ -63,7 +63,6 @@ class BytesProducer;
 #include <QVBoxLayout>
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>

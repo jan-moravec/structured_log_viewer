@@ -32,9 +32,9 @@ class RowBatchReceiver;
  * behind it, so the parser runs at the pace of the GUI and the queue does not grow without limit. RequestStop stops the
  * parse and wakes a blocked worker, so it returns at once.
  *
- * While a live tail is paused, the batches go to a separate buffer instead of the queue, and Resume
- * hands them over as one. The buffer is bounded by the retention cap, so a source that keeps writing during a long
- * pause does not use up the memory.
+ * While a live tail is paused, the batches go to a separate buffer instead of the queue, and Resume hands them over as
+ * one. The buffer is bounded by the retention cap, so a source that keeps writing during a long pause does not use up
+ * the memory.
  */
 class QtStreamingLogSink : public QObject, public loglib::ParseSink
 {
@@ -51,7 +51,9 @@ public:
     static constexpr std::size_t PENDING_CAPACITY_DEFAULT = 64;
 
     /**
-     * @brief Creates a sink for a receiver, which must outlive it.
+     * @brief Creates a sink for a receiver.
+     *
+     * Before the receiver goes away, end the worker and call DropPendingBatches, as the destructor of LogModel does.
      *
      * Only tests pass a pendingCapacity. A small one lets them block the worker with a few batches.
      */

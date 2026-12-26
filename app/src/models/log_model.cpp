@@ -1292,7 +1292,7 @@ void LogModel::RefreshAllHighlightRows()
     {
         return;
     }
-    // Include FontRole: rules can bold / italicise, so a rule
+    // Include FontRole: rules can bold / italicize, so a rule
     // change needs to repaint the font layer too. Anchor-only
     // refreshes stick to Background + Foreground.
     emit dataChanged(index(0, 0), index(rows - 1, cols - 1), {Qt::BackgroundRole, Qt::ForegroundRole, Qt::FontRole});
@@ -1306,7 +1306,7 @@ void LogModel::RefreshAllRowStyles()
     {
         return;
     }
-    // FontRole rides along: themes can bold/italicise per level.
+    // FontRole rides along: themes can bold/italicize per level.
     // DecorationRole too: a theme flip can swap or add/remove
     // level-cell icons.
     emit dataChanged(
@@ -1660,7 +1660,7 @@ QVariant LogModel::data(const QModelIndex &index, int role) const
                 }
                 else if constexpr (std::is_same_v<T, std::string_view>)
                 {
-                    // Materialise: view aliases mmap and may outlive it.
+                    // Materialize: view aliases mmap and may outlive it.
                     return QVariant(ConvertToSingleLineCompactQString(std::string(arg)));
                 }
                 else if constexpr (std::is_same_v<T, int64_t>)

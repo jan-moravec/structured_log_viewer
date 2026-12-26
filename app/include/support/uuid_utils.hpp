@@ -1,8 +1,8 @@
 /**
  * @brief Checks and keys for session ids and file paths.
  *
- * Sessions are saved in files named after their id, and files are compared by the path key of loglib. These functions
- * are the one place where the app checks an id and builds a key.
+ * Sessions are saved in files named after their id, and files are compared by the path key of loglib. Use these
+ * functions for ids and paths that come from outside, so that they are treated the same way everywhere.
  */
 #pragma once
 

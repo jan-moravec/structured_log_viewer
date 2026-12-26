@@ -31,8 +31,8 @@ class QTimer;
 /**
  * @brief Keeps a time histogram of a LogModel.
  *
- * New rows are counted at once, but bucketsChanged is emitted only every few milliseconds, so that a fast stream does
- * not repaint all the time.
+ * New rows are counted at once, but bucketsChanged waits for a moment and then covers all of them, so that a fast
+ * stream does not repaint all the time.
  */
 class HistogramModel : public QObject
 {
