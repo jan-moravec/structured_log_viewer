@@ -217,6 +217,7 @@ ExitCode RunQuery(
     const bool empty = options.count ? matches == 0 : rows.empty();
     if (options.count)
     {
+        runtime.ThrowIfStopped();
         if (auto failure = WriteOutput(options, console, [matches](loglib::ExportSink &sink) {
                 sink.Write(std::to_string(matches) + '\n');
             }))

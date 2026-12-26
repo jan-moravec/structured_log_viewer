@@ -4,6 +4,7 @@ add_executable(
     slp_tests
     src/slp_process.cpp
     src/test_bundle_e2e.cpp
+    src/test_cancellation.cpp
     src/test_console.cpp
     src/test_options.cpp
     src/test_formats.cpp

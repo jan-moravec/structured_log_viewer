@@ -5,6 +5,7 @@
 
 #include <jspdlog/jspdlog.h>
 
+#include <loglib/core/error.hpp>
 #include <loglib/core/stop_token.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
@@ -27,6 +28,19 @@ struct RuntimeContext
     loglib::TimeZoneContext timeZone;
     /** @brief Logger for every loglib call of the command. The default writes nothing. */
     jspdlog::json_logger logger;
+
+    /**
+     * @brief Throws loglib::OperationCancelled once a stop was requested, which main turns into exit code 130.
+     *
+     * Call it in loops over all rows and before a report is printed. It only reads a flag, so it may run for each row.
+     */
+    void ThrowIfStopped() const
+    {
+        if (stop.StopRequested())
+        {
+            throw loglib::OperationCancelled();
+        }
+    }
 };
 
 /**
