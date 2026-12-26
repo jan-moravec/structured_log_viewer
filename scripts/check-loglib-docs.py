@@ -36,7 +36,7 @@ TEST_ROOTS = [
     ROOT / "test" / "fuzz",
 ]
 # Folders of the app whose comments follow the rules.
-APP_FOLDERS = ["models", "support"]
+APP_FOLDERS = ["models", "session", "support"]
 APP_ROOTS = [ROOT / "app" / kind / folder for folder in APP_FOLDERS for kind in ("include", "src")]
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 DOC_RE = re.compile(r"/\*\*(?!/).*?\*/", re.S)

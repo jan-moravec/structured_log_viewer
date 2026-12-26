@@ -79,19 +79,14 @@ void HistogramDock::SaveStateIntoBoundSession()
     {
         return;
     }
-    auto &state = mBoundSession->MutableHistogramState();
-    // Persist only an explicit user pin; automatic choices must be
-    // recalculated against the session's current range.
+    // Store only a size the user chose. An automatic one is computed again from the range of the session.
+    SessionHistogramState state;
     if (mModel->IsBucketSizePinned())
     {
         state.bucketSizePinned = true;
         state.bucketSize = static_cast<std::uint8_t>(mModel->Index().BucketSize());
     }
-    else
-    {
-        state.bucketSizePinned = false;
-        state.bucketSize.reset();
-    }
+    mBoundSession->SetHistogramState(state);
 }
 
 void HistogramDock::RestoreStateFromSession(LogSession *session)

@@ -82,10 +82,25 @@ tabs or rebind docks.
 
 ## Session state and shell controls
 
-State that changes while a stream runs (line and error counts, source status,
-rotation, first batch, and the filter after a column arrives or moves) is
-recorded through each tab's persistent connections, so background tabs stay
-correct.
+`LogSession` follows its own model. It takes over the line and error counts, the
+source status and a rotation, and it adapts the filter when a column arrives or
+moves. This works the same in every tab, selected or not.
+
+The window changes a session only through its functions. The one model signal
+that makes it do so is `streamingFinished`, because the window opens the next
+file and saves the session. Otherwise it follows the signals of the session and
+shows the new state:
+
+- `presentationChanged` for the title of the tab
+- `filtersDirtyChanged` for the mark of unsaved changes
+- `filtersChanged` for the Filters menu
+- `findMatchesOutdated` for the find bar
+- `rotationFlashChanged` for the status bar
+- `firstLiveRowsArrived` for the column widths
+
+`presentationChanged`, `filtersDirtyChanged` and `firstLiveRowsArrived` are
+connected for every tab. `InstallActiveSessionConnections` connects the others,
+which matter only for the selected tab.
 
 Pause, Follow newest and the configuration actions exist once per window.
 `UpdateStreamToolbarVisibility` and `SyncConfigurationUi` derive them from the

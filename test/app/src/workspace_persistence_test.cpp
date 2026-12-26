@@ -18,7 +18,6 @@
 #include <QUuid>
 
 using logapp::persistence::RestorePolicy;
-using logapp::persistence::SourceMode;
 using logapp::persistence::Workspace;
 using logapp::persistence::WorkspacePersistence;
 using logapp::persistence::WorkspaceTab;
@@ -67,7 +66,7 @@ WorkspaceWindow MakeWindow(const QString &uuid, std::size_t tabCount, int active
         WorkspaceTab tab;
         tab.sessionUuid = uuid + QStringLiteral("-tab-%1").arg(i);
         tab.label = QStringLiteral("tab-%1.log").arg(i);
-        tab.sourceMode = (i % 2 == 0) ? SourceMode::File : SourceMode::LiveTailFile;
+        tab.sourceMode = (i % 2 == 0) ? SessionSourceMode::File : SessionSourceMode::LiveTailFile;
         tab.restorePolicy = RestorePolicy::Restore;
         window.tabs.push_back(std::move(tab));
     }
@@ -94,33 +93,19 @@ class WorkspacePersistenceTest : public QObject
     Q_OBJECT
 
 private slots:
-    static void TestSessionSourceModeEnumIsStable()
-    {
-        // These numeric values are persisted. Keep existing values
-        // stable and append new source modes after the current range.
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Idle), static_cast<std::uint8_t>(0));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::StaticFile), static_cast<std::uint8_t>(1));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::LiveTail), static_cast<std::uint8_t>(2));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Stdin), static_cast<std::uint8_t>(3));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Network), static_cast<std::uint8_t>(4));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Bundle), static_cast<std::uint8_t>(5));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Compressed), static_cast<std::uint8_t>(6));
-        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::MultiFile), static_cast<std::uint8_t>(7));
-    }
-
     static void TestWorkspaceSchemaSourceModeEnumIsStable()
     {
         // Numeric values persist to disk; renumbering requires a
         // `kSchemaVersion` bump.
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::Empty), static_cast<std::uint8_t>(0));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::File), static_cast<std::uint8_t>(1));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::MultiFile), static_cast<std::uint8_t>(2));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::Compressed), static_cast<std::uint8_t>(3));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::Bundle), static_cast<std::uint8_t>(4));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::LiveTailFile), static_cast<std::uint8_t>(5));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::Network), static_cast<std::uint8_t>(6));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::Stdin), static_cast<std::uint8_t>(7));
-        QCOMPARE(static_cast<std::uint8_t>(SourceMode::ConfigOnly), static_cast<std::uint8_t>(8));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Empty), static_cast<std::uint8_t>(0));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::File), static_cast<std::uint8_t>(1));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::MultiFile), static_cast<std::uint8_t>(2));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Compressed), static_cast<std::uint8_t>(3));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Bundle), static_cast<std::uint8_t>(4));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::LiveTailFile), static_cast<std::uint8_t>(5));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Network), static_cast<std::uint8_t>(6));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::Stdin), static_cast<std::uint8_t>(7));
+        QCOMPARE(static_cast<std::uint8_t>(SessionSourceMode::ConfigOnly), static_cast<std::uint8_t>(8));
     }
 
     static void TestReadReturnsEmptyWhenFileMissing()
@@ -151,8 +136,8 @@ private slots:
         QCOMPARE(loaded.windows[0].tabs[0].sessionUuid, QStringLiteral("win-1-tab-0"));
         QCOMPARE(loaded.windows[0].tabs[0].label, QStringLiteral("tab-0.log"));
         QVERIFY(loaded.windows[0].tabs[0].customLabel.isEmpty());
-        QCOMPARE(loaded.windows[0].tabs[0].sourceMode, SourceMode::File);
-        QCOMPARE(loaded.windows[0].tabs[1].sourceMode, SourceMode::LiveTailFile);
+        QCOMPARE(loaded.windows[0].tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(loaded.windows[0].tabs[1].sourceMode, SessionSourceMode::LiveTailFile);
         QCOMPARE(loaded.windows[0].activeTabIndex, 1);
         QCOMPARE(loaded.mruOrder, QStringList{QStringLiteral("win-1")});
     }
@@ -583,7 +568,7 @@ private slots:
         window.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         WorkspaceTab tab;
         tab.sessionUuid = uuid;
-        tab.sourceMode = SourceMode::File;
+        tab.sourceMode = SessionSourceMode::File;
         window.tabs.push_back(tab);
         src.windows.push_back(window);
 
@@ -606,7 +591,7 @@ private slots:
         window.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         WorkspaceTab tab;
         tab.sessionUuid = missing;
-        tab.sourceMode = SourceMode::File;
+        tab.sourceMode = SessionSourceMode::File;
         window.tabs.push_back(tab);
         src.windows.push_back(window);
 
@@ -630,7 +615,7 @@ private slots:
         window.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         WorkspaceTab tab;
         tab.sessionUuid = uuid1;
-        tab.sourceMode = SourceMode::File;
+        tab.sourceMode = SessionSourceMode::File;
         window.tabs.push_back(tab);
         first.windows.push_back(window);
         QVERIFY(WorkspacePersistence::Publish(first));
@@ -662,7 +647,7 @@ private slots:
         window.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         WorkspaceTab tab;
         tab.sessionUuid = uuid1;
-        tab.sourceMode = SourceMode::File;
+        tab.sourceMode = SessionSourceMode::File;
         window.tabs.push_back(tab);
         first.windows.push_back(window);
         QVERIFY(WorkspacePersistence::Publish(first));

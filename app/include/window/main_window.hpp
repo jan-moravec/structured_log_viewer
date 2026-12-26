@@ -529,11 +529,7 @@ public:
      */
     [[nodiscard]] class ConfigurationDiagnosticsDialog *ConfigurationDiagnosticsDialogForTest() const noexcept;
 
-    /**
-     * @brief Informative text shown for a Save / Discard / Cancel close prompt.
-     * @param session Session whose source and dirty flags shape the copy.
-     * @return Localized explanatory text that does not mention session-bundle export.
-     */
+    /** @brief Gives tests the text of ClosePromptInformativeText without showing the prompt. */
     [[nodiscard]] static QString ClosePromptInformativeTextForTest(const LogSession &session);
 
     /**
@@ -564,17 +560,6 @@ public:
      * @param enabled The new global preference value.
      */
     void BroadcastRotationHistoryPreference(bool enabled);
-
-    /**
-     * @brief Like `ActiveSessionUuid`, but returns empty when the current
-     * session cannot be fan-restored on next launch (no source,
-     * network stream, ...). `main()`'s `aboutToQuit` handler uses
-     * this to avoid publishing non-restorable uuids into
-     * `openWindowsAtQuit` (which would otherwise loop the user on
-     * the "Network Stream Session" info popup every launch).
-     * @return The result described above.
-     */
-    [[nodiscard]] QString RestorableActiveSessionUuid() const noexcept;
 
     /**
      * @brief Collects restorable session identifiers from all hosted tabs.
@@ -666,9 +651,9 @@ public:
     [[nodiscard]] bool PromptSaveDiscardCancel(LogSession *closing);
 
     /**
-     * @brief Builds the close-prompt informative text for @p session.
-     * @param session Session whose source and dirty flags shape the copy.
-     * @return Localized explanatory text.
+     * @brief Returns the text that tells the user what Save keeps and what is lost when a session is closed.
+     *
+     * It is empty for a session that can be saved without asking.
      */
     [[nodiscard]] static QString ClosePromptInformativeText(const LogSession &session);
 
@@ -684,13 +669,6 @@ private:
 
     /** @brief Gives a new session the time zone and the preferences that every model of the window shares. */
     void PrepareSession(LogSession *session);
-
-    /**
-     * @brief Records the row count of a live or loading session, and updates what shows it.
-     *
-     * Fits the columns after the first rows of a live stream, also in a background tab.
-     */
-    void OnLineCountChanged(LogSession *session, qsizetype count);
 
     /**
      * @brief Completes streaming work against the session that started it.
@@ -740,7 +718,6 @@ public:
      * @param publishOpenWindow The `publishOpenWindow` value.
      * @return `true` when a snapshot was written or none was required.
      */
-    bool AutoSaveSessionSnapshot(bool publishOpenWindow = true);
     bool AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWindow);
 
     void UpdateUi();
@@ -754,8 +731,7 @@ public:
      * propagates it to the proxy, table view, and row colours.
      * Idempotent.
      */
-    void ApplyDisplayOrder();
-    void ApplyDisplayOrder(LogSession *session, LogSessionView *view);
+    void ApplyDisplayOrder(LogSession *session);
 
     /** @brief Applies the display order preferences to every tab. */
     void ApplyDisplayOrderToAllTabs();
@@ -1090,7 +1066,7 @@ public:
      */
     void AddLogFilterForTest(const QString &filterId, const loglib::FilterCondition &filter)
     {
-        AddLogFilter(filterId, filter);
+        mSession->SetFilter(filterId.toStdString(), filter);
     }
 
     /**
@@ -1286,8 +1262,8 @@ public:
     void SimulateSupersededBundleDecompressionForTest()
     {
         mSession->SetApplyEmbeddedBundleConfigForPath(QStringLiteral("simulated-bundle.slvbundle"));
-        mSession->SetDecompressionInFlight(true);
-        CancelInFlightDecompression();
+        mSession->BeginDecompression(QStringLiteral("simulated-bundle.slvbundle"), 0);
+        CancelInFlightDecompression(mSession);
     }
 
     /**
@@ -1302,7 +1278,7 @@ public:
     {
         if (mSession->IsDecompressionInFlight())
         {
-            mSession->MutableDecompressionStopSource().RequestStop();
+            mSession->RequestOperationStop();
         }
     }
 
@@ -1351,7 +1327,7 @@ public:
      */
     void CommitAdvancedFilterForTest(loglib::FilterExpression expression)
     {
-        ApplyAdvancedFilterResult(std::move(expression));
+        mSession->SetFilterExpression(std::move(expression));
     }
 #endif
 
@@ -1606,11 +1582,8 @@ private slots:
      */
     void UpdateFindMatchCount(const QString &text, bool wildcards, bool regularExpressions);
 
-    /**
-     * @brief Drop the cached match-row list. Wired to model resets and
-     * proxy layout changes so a stale cache cannot survive.
-     */
-    void InvalidateFindMatchCache();
+    /** @brief Forgets the find matches of the selected tab and removes their ticks from the overview rail. */
+    void ClearFindMatches();
 
     /**
      * @brief Projects the active find cache onto the overview rail.
@@ -1621,19 +1594,11 @@ private slots:
     void PushFindMatchesToOverviewRail();
 
     /**
-     * @brief Centralised invalidate + debounced re-request. Wired to every
-     * model / proxy signal that can change the match set; a sync
-     * re-scan per signal would melt under streaming.
+     * @brief Removes the outdated matches and searches again after a pause.
+     *
+     * The pause matters while streaming, where every batch makes the matches outdated.
      */
-    void OnFindCacheInvalidated();
-
-    /**
-     * @brief Updates filter state and sort order after an enum column changes.
-     * @param session The session the column belongs to, which may be in a background tab.
-     * @param reason The kind of enum-column transition.
-     * @param columnIndex The affected logical column index.
-     */
-    void OnEnumColumnsChangedApplyFilterRebuild(LogSession *session, EnumColumnsChangeReason reason, int columnIndex);
+    void OnFindMatchesOutdated();
 
     /**
      * @brief Applies shared table policies, delegates, and overview-rail
@@ -1649,10 +1614,19 @@ private slots:
      */
     void ApplyOverviewRailToView(LogSessionView *view, bool visible);
 
+    /** @brief Shows the filters of the active session in the menu, the status bar and the column headers. */
+    void ShowFiltersOfActiveSession();
+
+    /** @brief Builds one entry of the Filters menu for each filter that the filter editor can show. */
+    void RebuildFiltersMenu();
+
     /**
-     * @brief Rebuilds the Filters menu from the active session without changing filters.
+     * @brief Turns Clear All Filters on while any filter is active, also one that only the advanced editor can show.
      */
-    void RebuildFilterMenuFromActiveSession();
+    void SyncClearAllFiltersEnabled();
+
+    /** @brief Applies the filters of a loaded view, and tells the user which ones do not fit the columns. */
+    void RestoreFilters(LogSession *session);
 
     /**
      * @brief Applies and clears UI work queued while this session was backgrounded.
@@ -1681,29 +1655,7 @@ private slots:
         bool openEditor = true,
         int initialColumn = -1
     );
-    void ClearAllFilters();
 
-    /**
-     * @brief Clears the filters for a new source. Unlike ClearAllFilters, it leaves the session clean, because a
-     * freshly opened source has nothing to save.
-     */
-    void ResetFiltersForNewSource();
-    /**
-     * @brief Open the modal Advanced Filter editor seeded with the
-     * current `LogConfiguration::expression`. On accept, dispatches
-     * to `ApplyAdvancedFilterResult`.
-     */
-    void OpenAdvancedFilter();
-
-    /**
-     * @brief Post-dialog body of `OpenAdvancedFilter`. Extracts top-level
-     * Leaves back into `mSimpleLeaves` (mirroring load) so a mixed
-     * tree like `svc:x AND NOT lvl:info` still shows a Filters-menu
-     * entry per representable leaf; the non-Leaf remainder stays
-     * on the expression. Exposed via `CommitAdvancedFilterForTest`.
-     * @param result The operation result.
-     */
-    void ApplyAdvancedFilterResult(loglib::FilterExpression result);
     /**
      * @brief Drop the active column sort via
      * `mTableView->sortByColumn(-1, ...)` so proxy, header, and
@@ -1712,47 +1664,45 @@ private slots:
      * header right-click).
      */
     void ClearSort();
+
+    /** @brief Opens the editor for the whole filter expression, and applies the result when the user accepts it. */
+    void OpenAdvancedFilter();
+
     /**
-     * @brief Remove a single filter rule. Pass `deferSync = true` when the
-     * caller (e.g. a submit slot) immediately re-adds the filter
-     * so the mirror + rule rebuild only run once.
-     * @param filterID The `filterID` value.
-     * @param deferSync The `deferSync` value.
+     * @brief Builds a filter from what a filter editor submitted and gives it to the session.
+     *
+     * This and the functions below refuse a value that would hide every row. They explain that in the status bar and
+     * remove the filter. The row is the position of the column. A null session is ignored.
      */
-    void ClearFilter(const QString &filterID, bool deferSync = false);
-    void FilterSubmitted(const QString &filterID, int row, const QString &filterString, int matchType);
-    /**
-     * @brief Slot for `FilterEditor::FilterTimeStampSubmitted`. `std::nullopt`
-     * on a bound leaves that side unbounded (the predicate substitutes
-     * INT64 sentinels at construction); both-nullopt is rejected.
-     * @param filterID The `filterID` value.
-     * @param row The row index.
-     * @param beginTimeStamp The `beginTimeStamp` value.
-     * @param endTimeStamp The `endTimeStamp` value.
-     */
+    void FilterSubmitted(
+        LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
+    );
+
+    /** @brief Builds a filter for a time range. A bound without a value leaves that side open. */
     void FilterTimeStampSubmitted(
-        const QString &filterID, int row, std::optional<qint64> beginTimeStamp, std::optional<qint64> endTimeStamp
+        LogSession *session,
+        const QString &filterID,
+        int row,
+        std::optional<qint64> beginTimeStamp,
+        std::optional<qint64> endTimeStamp
     );
-    void FilterEnumSubmitted(const QString &filterID, int row, const QStringList &selectedValues);
-    /**
-     * @brief Slot for `FilterEditor::FilterNumericRangeSubmitted`. Either bound
-     * may be `std::nullopt` to leave that side unbounded.
-     * @param filterID The `filterID` value.
-     * @param row The row index.
-     * @param minValue The `minValue` value.
-     * @param maxValue The `maxValue` value.
-     */
+
+    /** @brief Builds a filter for the selected values of an enumeration or a level. */
+    void FilterEnumSubmitted(LogSession *session, const QString &filterID, int row, const QStringList &selectedValues);
+
+    /** @brief Builds a filter for a number range. A bound without a value leaves that side open. */
     void FilterNumericRangeSubmitted(
-        const QString &filterID, int row, std::optional<double> minValue, std::optional<double> maxValue
+        LogSession *session,
+        const QString &filterID,
+        int row,
+        std::optional<double> minValue,
+        std::optional<double> maxValue
     );
-    /**
-     * @brief Slot for `FilterEditor::FilterBooleanSubmitted`.
-     * @param filterID The `filterID` value.
-     * @param row The row index.
-     * @param includeTrue The `includeTrue` value.
-     * @param includeFalse The `includeFalse` value.
-     */
-    void FilterBooleanSubmitted(const QString &filterID, int row, bool includeTrue, bool includeFalse);
+
+    /** @brief Builds a filter for a boolean column. */
+    void FilterBooleanSubmitted(
+        LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
+    );
 
     /**
      * @brief Pause / resume on the bridging sink. Bound to `actionPauseStream`.
@@ -2151,19 +2101,19 @@ private:
     void TeardownDecompressionProgress();
 
     /**
-     * @brief Cancels the selected tab's decompression, if any.
-     *
-     * Safe when no decompression is running.
-     */
-    void CancelInFlightDecompression();
-
-    /**
      * @brief Cancels and drains a decompression on one session.
      * @param origin Session whose decompression should stop; ignored when null.
      *
      * Re-enables only that session's view and leaves sibling decompressions running.
      */
-    void CancelInFlightDecompressionFor(LogSession *origin);
+    void CancelInFlightDecompression(LogSession *origin);
+
+    /**
+     * @brief Removes the progress overlay of an open or export from its tab.
+     *
+     * @param wasInFlight Whether an operation was running, which had disabled the content of the tab.
+     */
+    void EndOperationDisplay(const LogSession *session, bool wasInFlight);
 
     /**
      * @brief Runs the `OnStreamingFinished` teardown when the queue drains
@@ -2219,48 +2169,14 @@ private:
     void ShowDroppedFiltersDialog(int droppedCount, const QString &message, LogSession *origin = nullptr);
 
     /**
-     * @brief Add @p filter to `mSimpleLeaves` and build its menu entry.
-     * Bulk callers pass `deferSync = true` and run one trailing
-     * mirror + `UpdateFilters` after the loop.
-     * @param id The `id` value.
-     * @param filter The `filter` value.
-     * @param deferSync The `deferSync` value.
-     */
-    void AddLogFilter(const QString &id, const loglib::FilterCondition &filter, bool deferSync = false);
-    void AddLogFilter(LogSession *session, const QString &id, const loglib::FilterCondition &filter, bool deferSync);
-
-    /**
      * @brief Applies what a filter editor submits to the session it was opened for.
      *
      * The editor stays open while the user looks at another tab, so the active session can be a different one.
      */
     void ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id);
 
-    void ClearFilter(LogSession *session, const QString &filterID, bool deferSync);
-    void FilterSubmitted(
-        LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
-    );
-    void FilterTimeStampSubmitted(
-        LogSession *session,
-        const QString &filterID,
-        int row,
-        std::optional<qint64> beginTimeStamp,
-        std::optional<qint64> endTimeStamp
-    );
-    void FilterEnumSubmitted(LogSession *session, const QString &filterID, int row, const QStringList &selectedValues);
-    void FilterNumericRangeSubmitted(
-        LogSession *session,
-        const QString &filterID,
-        int row,
-        std::optional<double> minValue,
-        std::optional<double> maxValue
-    );
-    void FilterBooleanSubmitted(
-        LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
-    );
-
-    /** @brief Applies the highlight rules stored in the view of a session, and shows them in its open rules editor. */
-    void ApplyHighlightRulesOfView(LogSession *session);
+    /** @brief Applies the highlight rules of a loaded view, and shows them in the rules editor of the session. */
+    void RestoreHighlightRules(LogSession *session);
 
     /**
      * @brief Display title for @p filter (e.g. `info, warn` for enum,
@@ -2270,44 +2186,6 @@ private:
      * @return The result described above.
      */
     [[nodiscard]] QString BuildFilterTitle(const loglib::FilterCondition &filter) const;
-
-    /**
-     * @brief Recompile `LogConfiguration::expression` against the
-     * current column layout and install it on the proxy. Called
-     * after every mutation and on column/enum-column changes.
-     */
-    void UpdateFilters();
-    void UpdateFilters(LogSession *session);
-
-    /**
-     * @brief True iff the window is worth auto-saving after a stream
-     * completes: history manager attached, `File`-kind source with at
-     * least one locator, and a static (re-openable) session. Live-tail
-     * completions are excluded so close still prompts. Quit persistence
-     * uses `LogSession::CanPersistRestorableSnapshot()` instead.
-     * @param justFinishedMode The `justFinishedMode` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool ShouldAutoSaveSession(SessionMode justFinishedMode) const;
-    [[nodiscard]] bool ShouldAutoSaveSession(const LogSession *session, SessionMode justFinishedMode) const;
-
-    /**
-     * @brief Drop `mAutoSaveUuid` from the persisted open-windows set and
-     * clear the field. Called from every state-discarding path so
-     * the next AutoSave produces a fresh entry instead of
-     * overwriting the previous session's JSON.
-     */
-    void DetachAutoSaveUuid();
-
-    /**
-     * @brief Snapshot `mSimpleLeaves` (ordered by `mSimpleLeafOrder`),
-     * the proxy sort and the anchors into the session view.
-     * Simple-mode leaves become the top-level `And` children;
-     * pre-existing non-Leaf siblings (Advanced-editor output) are
-     * preserved.
-     */
-    void SyncSessionView();
-    void SyncSessionView(LogSession *session);
 
     /**
      * @brief Syncs the view of @p session and returns what a configuration
@@ -2329,32 +2207,12 @@ private:
     /**
      * @brief Attach the pending live tail after its static prefix drains.
      */
-    void ContinueLiveTailAfterPrefix();
     void ContinueLiveTailAfterPrefix(LogSession *origin);
-
-    /**
-     * @brief Global rotation-history preference after applying the CLI
-     * override. Session-level gating is handled separately.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool ShouldAutoDetectRotationHistory() const;
-
-    /**
-     * @brief Rotation-history preference after global, CLI, and session gates.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
 
     /**
      * @brief Clear expansion-undo state at a destructive session boundary.
      */
     void ClearRotationExpansionUndoState() noexcept;
-
-    /**
-     * @brief Clear a pending historical-prefix promotion so it cannot
-     * attach to a later session.
-     */
-    void ClearPendingLiveTailPromotion() noexcept;
 
     /**
      * @brief Controls whether expansion consults the current source's
@@ -2460,33 +2318,6 @@ private:
      */
     void ShowConfigurationWarnings(LogSession *session, const QString &configPath);
 
-    /**
-     * @brief Re-validate every saved filter against the freshly-loaded
-     * columns and revive survivors via `AddLogFilter`. Shared by
-     * `DoLoadConfiguration` and `TryLoadAsConfiguration`.
-     */
-    void RebuildFiltersFromConfiguration();
-    void RebuildFiltersFromConfiguration(LogSession *session);
-
-    /**
-     * @brief Drop simple-mode leaves, per-filter menu entries, and the
-     * "Clear All Filters" gate. Does *not* touch
-     * `LogConfiguration::expression`, mark dirty, or refresh the
-     * mirror/indicators -- callers handle those (bulk load runs one
-     * mirror at the end; `ClearAllFilters` runs its own refresh).
-     * Split out so `ClearAllFilters` can additionally reset the
-     * expression tree while the load path preserves it.
-     */
-    void ResetSimpleFilterState();
-    void ResetSimpleFilterState(LogSession *session);
-
-    /**
-     * @brief Gate "Clear All Filters" on
-     * `LogConfiguration::expression` (not `mSimpleLeaves`) so an
-     * Advanced-only tree still enables the escape hatch. Must run
-     * after `SyncSessionView`.
-     */
-    void SyncClearAllFiltersEnabled();
     void ApplyTableStyleSheet();
 
     /**
@@ -2503,23 +2334,12 @@ private:
     void OnThemeChanged();
 
     /**
-     * @brief True iff every selected string in @p filter resolves to an id
-     * in the canonical dictionary. Gates whether an
-     * `enumColumnsChanged` tick triggers a filter-rule rebuild.
-     * @param model The model whose columns the filter names.
-     * @param filter The `filter` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] static bool EnumFilterFullyResolved(const LogModel &model, const loglib::FilterCondition &filter);
-
-    /**
      * @brief Applies and clears a deferred configuration sort when still valid.
      *
      * User sorting, an invalid column, or a clear latch causes no change. Deferral
      * avoids sorted per-row insertion while streaming the restored source.
      */
-    void ApplyDeferredSortFromConfig();
-    void ApplyDeferredSortFromConfig(LogSession *session, LogSessionView *view);
+    void ApplyDeferredSortFromConfig(LogSession *session);
 
     /**
      * @brief Locks the header of a session while it runs, and the configuration actions if it is the active one.
@@ -2578,14 +2398,6 @@ private:
      * @brief Rebuilds the window title from the current session state.
      */
     void UpdateWindowTitle();
-
-    /**
-     * @brief Marks the active session's filters dirty.
-     *
-     * Configuration loading suppresses the change; successful transitions refresh
-     * the title through `filtersDirtyChanged`.
-     */
-    void MarkFiltersDirty();
 
     /**
      * @brief Last-used dialog directory, or the platform `Documents` location
@@ -3056,9 +2868,6 @@ private:
      */
     class LevelCellDelegate *mLevelCellDelegate = nullptr;
 
-    // `LogSessionView` owns the installed-column state and enforces the
-    // detach-before-reinstall-on-a-new-column invariant now; the
-    // shell just forwards through `ApplyLevelCellDelegate`.
     /**
      * @brief Dockable find bar (owned via `QMainWindow` parentage).
      * `mFindRecord` is the hosted widget. `QPointer` on both so
@@ -3112,14 +2921,6 @@ private:
      */
     QPushButton *mParseErrorsStatusButton = nullptr;
 
-    /**
-     * @brief Cap on `sortedRows` (the vector powering the "*i* of *N*"
-     * binary search). Past this many hits the scan may early-exit
-     * once the rail's presence fold is settled, keeping the GUI
-     * bounded on huge tables with a common needle. When
-     * `overflowed` is set, `totalMatches` is a lower bound and
-     * the position lookup degrades for match `#10 001` or later.
-     */
     // Keep the short shell-local spelling for the session-owned cap.
     static constexpr int MAX_FIND_MATCH_COUNT = LogSession::MAX_FIND_MATCH_COUNT;
 
@@ -3246,15 +3047,6 @@ private:
     QAction *mActionJumpPrevAnchor = nullptr;
     QAction *mActionEditRowAnchorNote = nullptr;
     QAction *mActionClearAllAnchors = nullptr;
-    /**
-     * @brief Simple-mode leaves and their display order now live on
-     * `mSession`; MainWindow methods reach them
-     * through `mSession->SimpleLeaves()` /
-     * `mSession->MutableSimpleLeaves()` /
-     * `mSession->SimpleLeafOrder()` /
-     * `mSession->MutableSimpleLeafOrder()`. The public `Filters()`
-     * accessor keeps its shape for tests.
-     */
 
     /**
      * @brief Status-bar label shown while a streaming session is active.
@@ -3444,41 +3236,10 @@ private:
      */
     QPointer<class ShortcutsDialog> mShortcutsDialog;
 
-    // Note: the wall-clock ``QElapsedTimer`` since the active
-    // live-tail session started lives on `mSession`; see
-    // `LogSession::LiveTailElapsedTimer`. The 1 Hz UI tick timer
-    // below stays on the shell because rendering is a view concern.
-
     /**
      * @brief 1 Hz timer that refreshes the live-tail elapsed-time display.
      */
     QTimer *mLiveTailTickTimer = nullptr;
-
-    /**
-     * @brief The "filters dirty" marker (`[*]` in the window title) and the
-     * re-entrancy gate the configuration-load path uses to coalesce
-     * per-filter mutations live on `mSession`. The
-     * window subscribes to `LogSession::filtersDirtyChanged` and
-     * projects the value into `setWindowModified` from
-     * `UpdateWindowTitle`.
-     */
-
-    /**
-     * @brief The filename of the active stream lives on `mSession`.
-     * Reach it through `mSession->StreamingFileName()`
-     * / `mSession->SetStreamingFileName()` /
-     * `mSession->ClearStreamingFileName()`.
-     */
-
-    /**
-     * @brief Source descriptor lives on `mSession`. Reach it
-     * through `mSession->CurrentSource()` /
-     * `mSession->MutableCurrentSource()` /
-     * `mSession->SetCurrentSource()` /
-     * `mSession->ResetCurrentSource()`. Mirrored into
-     * `LogConfiguration::source` before a `SaveScope::Full` save by
-     * `SyncSessionView`.
-     */
 
     /**
      * @brief Non-owning. Provided by `main()` for the production window;
@@ -3498,51 +3259,6 @@ private:
      */
     RegexTemplateRegistry *mRegexTemplateRegistry = nullptr;
 
-    // Note: `mAutoSaveUuid` (recents-entry uuid pinned to this
-    // session) and `mAutoSaveUuidPublished` (publish latch mirror
-    // for the process-shared `openWindowsAtQuit` set) live on
-    // `mSession`; see `LogSession::AutoSaveUuid` and
-    // `LogSession::IsAutoSaveUuidPublished`.
-
-    // Note: `mPendingOpenFiles` (the FIFO of queued static files
-    // populated by `StartStreamingOpenQueue`) lives on `mSession`;
-    // see `LogSession::PendingOpenFiles`.
-    //
-    // Note: `mPendingLiveTailPrimary` / `mPendingLiveTailRetention`
-    // (the static-prefix-to-live-tail promotion pair),
-    // `mDisableRotationHistoryOverride` (per-window CLI opt-out),
-    // and `mLastRotationExpansion{OriginalInputs,WasLiveTail}` (undo
-    // capture) all live on `mSession`; see
-    // `LogSession::PendingLiveTailPrimary`,
-    // `LogSession::DisableRotationHistoryOverride`, and
-    // `LogSession::LastRotationExpansionOriginalInputs`.
-    //
-    // Note: `mPendingOpenErrors` (open errors accumulated
-    // during a multi-file drain, drained under
-    // `tr("Error Opening File")`) lives on `mSession`; see
-    // `LogSession::PendingOpenErrors`.
-
-    /**
-     * @brief QFutureWatcher for the current async open. Its result is a
-     * `std::shared_ptr<loglib::OpenedFile>` whose source is handed to the model.
-     */
-    // The QFutureWatcher lives on `mSession`;
-    // see `LogSession::DecompressionWatcherPtr`. The shell still owns
-    // the connection to `OnDecompressionFinished` because the slot
-    // body operates on widgets.
-
-    // Note: `mDecompressionInFlight` (latch guarding the finished
-    // slot against stale queued callouts) and `mDecompressionStopSource`
-    // (cooperative-cancel source refreshed per open) live on
-    // `mSession`; see `LogSession::IsDecompressionInFlight` and
-    // `LogSession::DecompressionStopSource`.
-
-    // Note: the decompression progress atomics (bytes-in and total
-    // compressed size) live on `mSession`; see
-    // `LogSession::DecompressionBytesIn` and
-    // `LogSession::DecompressionTotalBytesIn`. The `mDecompressionPollTimer`
-    // still lives here because rendering is a shell concern.
-
     /**
      * @brief 200 ms timer that pumps decompression atomics into per-tab
      * progress strips and the optional window summary.
@@ -3558,33 +3274,6 @@ private:
      */
     QPointer<QProgressDialog> mDecompressionProgressDialog;
 
-    // Note: `mDecompressionOriginalPath` (user-facing path being
-    // opened) and
-    // `mDecompressionStartedAt` (wall-clock start for the completion
-    // toast) all live on `mSession`; see
-    // `LogSession::DecompressionOriginalPath`.
-
-    // --------------------------- Filtered-row export -----------------
-    // Async orchestration for `File -> Export Filtered Rows...`.
-    // Fresh `StopSource` per run, session-owned `QFutureWatcher<void>`,
-    // per-tab progress strip, optional window summary dialog, and a
-    // `QTimer` that polls export atomics on every hosted session.
-
-    // The export QFutureWatcher lives on `mSession`; see
-    // `LogSession::ExportWatcherPtr`. The shell still
-    // owns the connection to `OnExportFinished` because the slot
-    // body operates on widgets.
-
-    // Note: `mExportInFlight` (finished-slot guard) and
-    // `mExportStopSource` (cooperative-cancel source refreshed per
-    // export) live on `mSession`; see `LogSession::IsExportInFlight`
-    // and `LogSession::ExportStopSource`.
-
-    // Note: the export progress atomics (rows written / rows total)
-    // live on `mSession`; see `LogSession::ExportRowsWritten` and
-    // `LogSession::ExportRowsTotal`. The `mExportPollTimer` still
-    // lives here because rendering is a shell concern.
-
     /**
      * @brief 200 ms poll timer that pumps export atomics into per-tab
      * progress strips and the optional window summary.
@@ -3599,15 +3288,6 @@ private:
      * destruction.
      */
     QPointer<QProgressDialog> mExportProgressDialog;
-
-    // Note: `mExportDestinationPath` (user-facing destination),
-    // `mExportFormatLabel` (human-readable format label), and
-    // `mExportStartedAt` (wall-clock start for the toast) all live
-    // on `mSession`; see `LogSession::ExportDestinationPath`.
-
-    // Note: `mApplyEmbeddedBundleConfigForPath` (bundle path allowed
-    // to apply embedded configuration) lives on `mSession`; see
-    // `LogSession::ApplyEmbeddedBundleConfigForPath`.
 
     /**
      * @brief Kick off the async export worker. Models on
@@ -3666,64 +3346,12 @@ private:
     void OnExportFinishedFor(LogSession *origin);
 
     /**
-     * @brief Cancels the selected tab's export, if any.
-     *
-     * Safe when no export is running.
-     */
-    void CancelInFlightExport();
-
-    /**
      * @brief Cancels and drains an export on one session.
      * @param origin Session whose export should stop; ignored when null.
      *
      * Re-enables only that session's view and leaves sibling exports running.
      */
-    void CancelInFlightExportFor(LogSession *origin);
-
-    // --------------------------- Session mode ------------------------
-
-    /**
-     * @brief `SessionMode` aliases `LogSession::Mode`. The current and
-     * last terminal modes live on `mSession` and are
-     * reached through `mSession->SessionMode()` /
-     * `mSession->LastTerminalMode()` / `mSession->SetMode()`.
-     * @return The result described above.
-     */
-
-    // Note: `mExportIsBundle` (bundle vs. plain-export label
-    // selector) lives on `mSession`; see `LogSession::IsExportBundle`.
-
-    [[nodiscard]] bool IsSessionActive() const noexcept
-    {
-        return mSession->IsSessionActive();
-    }
-    [[nodiscard]] bool IsLiveTailSession() const noexcept
-    {
-        return mSession->IsLiveTailSession();
-    }
-
-    /**
-     * @brief Streaming progress counters (`mStreamingLineCount`,
-     * `mStreamingErrorCount`, `mStreamingErrorsCut`,
-     * `mFirstStreamingBatchSeen`) and the `SourceStatus::Waiting`
-     * latch (`mSourceWaiting`) live on `mSession`. Reach
-     * them through `mSession->StreamingLineCount()` /
-     * `SetStreamingLineCount()`, `StreamingErrorCount()` /
-     * `SetStreamingErrorCount()`, `StreamingErrorsCut()` /
-     * `SetStreamingErrorsCut()`, `FirstStreamingBatchSeen()` /
-     * `SetFirstStreamingBatchSeen()`, and `IsSourceWaiting()` /
-     * `SetSourceWaiting()`. `mSession->ResetStreamingProgress()`
-     * covers the per-file start pattern (`line = error = 0;
-     * firstBatchSeen = false`); `ResetStreamingCountersAndFileName()`
-     * clears every field including the file name.
-     */
-
-    // The rotation flash state and timer are session-owned so one tab never projects
-    // its flash onto another; the timer that clears it is
-    // receiver-bound to the
-    // session so teardown safely cancels the pending clear. See
-    // `LogSession::TriggerRotationFlash()` /
-    // `IsRotationFlashActive()`.
+    void CancelInFlightExport(LogSession *origin);
 
     /**
      * @brief Re-entrancy guard for `OnHeaderSectionMoved`: the slot
@@ -3731,31 +3359,6 @@ private:
      * we swallow that volley.
      */
     bool mApplyingSectionMove = false;
-
-    /**
-     * @brief Re-entrancy guard for `enumColumnsChanged -> UpdateFilters`
-     * lives on `mSession`. Reach it through
-     * `mSession->IsApplyingEnumRebuild()` /
-     * `mSession->SetApplyingEnumRebuild()`.
-     */
-
-    // Sticky Goto inputs live on `LogSessionView` because they are
-    // view state; the shell's session-switch path clears
-    // both through `mSessionView->ClearGotoStickyInputs()`.
-
-    /**
-     * @brief The pending-apply-sort-from-config latch lives on `mSession`.
-     * MainWindow call sites use
-     * `mSession->HasPendingApplySortFromConfig()` /
-     * `mSession->SetPendingApplySortFromConfig()`.
-     */
-
-    /**
-     * @brief Latch held by the `SessionSwitchScope` RAII helper across a
-     * destructive `mModel->Reset()` lives on `mSession`. Reach it through
-     * `mSession->IsSessionSwitchInProgress()` /
-     * `mSession->SetSessionSwitchInProgress()`.
-     */
 
 #ifdef LOGAPP_BUILD_TESTING
     /**

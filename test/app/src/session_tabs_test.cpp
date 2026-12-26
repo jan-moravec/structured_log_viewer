@@ -774,7 +774,7 @@ private slots:
         snapshot.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         snapshot.tabs.resize(1);
         snapshot.tabs[0].label = QStringLiteral("tcp://127.0.0.1:9000");
-        snapshot.tabs[0].sourceMode = logapp::persistence::SourceMode::Network;
+        snapshot.tabs[0].sourceMode = SessionSourceMode::Network;
 
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
@@ -1067,6 +1067,33 @@ private slots:
                 !text.contains(QStringLiteral("slvbundle"), Qt::CaseInsensitive),
             qPrintable(text)
         );
+    }
+
+    static void TestClosePromptSaysWhatSaveKeeps()
+    {
+        LogSession network;
+        network.SetCurrentSource(
+            loglib::SourceDescriptor{
+                .kind = loglib::SourceDescriptor::Kind::NetworkStream,
+                .format = loglib::FormatSpec(),
+                .locators = {{.path = "tcp://127.0.0.1:5170", .key = "tcp://127.0.0.1:5170"}},
+            }
+        );
+        const QString networkText = MainWindow::ClosePromptInformativeTextForTest(network);
+        QVERIFY2(networkText.contains(QStringLiteral("columns, filters, and highlights")), qPrintable(networkText));
+
+        // Saving a stdin session writes the columns and nothing else.
+        LogSession standardInput;
+        standardInput.SetCurrentSource(
+            loglib::SourceDescriptor{
+                .kind = loglib::SourceDescriptor::Kind::Stdin,
+                .format = loglib::FormatSpec(),
+                .locators = {{.path = "<stdin>", .key = "<stdin>"}},
+            }
+        );
+        const QString stdinText = MainWindow::ClosePromptInformativeTextForTest(standardInput);
+        QVERIFY2(stdinText.contains(QStringLiteral("the columns only")), qPrintable(stdinText));
+        QVERIFY2(!stdinText.contains(QStringLiteral("session settings")), qPrintable(stdinText));
     }
 
     static void TestFileBackedDirtyTabAutosavesOnClose()
@@ -1833,7 +1860,7 @@ private slots:
         // The single-tab equivalent must not exceed the plural
         // helper for the ACTIVE tab -- either both empty (bare
         // window) or singular <= plural (once sources bind).
-        const QString activeUuid = window.RestorableActiveSessionUuid();
+        const QString activeUuid = window.activeSession()->RestorableSessionUuid();
         if (!activeUuid.isEmpty())
         {
             QVERIFY(uuids.contains(activeUuid));
@@ -1874,7 +1901,7 @@ private slots:
         loglib::SourceDescriptor src;
         src.kind = loglib::SourceDescriptor::Kind::File;
         src.locators = {{.path = std::string{"/tmp/pretend.log"}, .key = std::string{"/tmp/pretend.log"}}};
-        originalSession->MutableCurrentSource() = src;
+        originalSession->SetCurrentSource(src);
 
         window.EnsureFreshActiveTab();
 
@@ -1914,12 +1941,12 @@ private slots:
             {.path = std::string{"/tmp/a.log"}, .key = std::string{"/tmp/a.log"}},
             {.path = std::string{"/tmp/a.log.1"}, .key = std::string{"/tmp/a.log.1"}},
         };
-        sessionA->MutableCurrentSource() = srcA;
+        sessionA->SetCurrentSource(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/tmp/b.log"}, .key = std::string{"/tmp/b.log"}}};
-        sessionB->MutableCurrentSource() = srcB;
+        sessionB->SetCurrentSource(srcB);
 
         QVERIFY(sessionA->CurrentSource().has_value());
         QVERIFY(sessionB->CurrentSource().has_value());
@@ -1968,16 +1995,8 @@ private slots:
             return;
         }
 
-        // Seed session A with one leaf and session B with a
-        // different one. Access via the mutable accessors; the
-        // shell would normally funnel through `AddLogFilter` but
-        // this pin is about the ownership boundary, not the shell
-        // route.
-        sessionA->MutableSimpleLeafOrder().emplace_back("leaf-A");
-        sessionA->MutableSimpleLeaves()[std::string{"leaf-A"}] = loglib::FilterCondition{};
-
-        sessionB->MutableSimpleLeafOrder().emplace_back("leaf-B");
-        sessionB->MutableSimpleLeaves()[std::string{"leaf-B"}] = loglib::FilterCondition{};
+        sessionA->SetFilter("leaf-A", loglib::FilterCondition{});
+        sessionB->SetFilter("leaf-B", loglib::FilterCondition{});
 
         QCOMPARE(sessionA->SimpleLeafOrder().size(), std::size_t{1});
         QCOMPARE(sessionB->SimpleLeafOrder().size(), std::size_t{1});
@@ -2043,8 +2062,8 @@ private slots:
         );
 
         // Independent original-path + embedded-config intent.
-        sessionA->SetDecompressionOriginalPath(QStringLiteral("/tmp/a.log.zst"));
-        sessionB->SetDecompressionOriginalPath(QStringLiteral("/tmp/b.log.zst"));
+        sessionA->BeginDecompression(QStringLiteral("/tmp/a.log.zst"), 0);
+        sessionB->BeginDecompression(QStringLiteral("/tmp/b.log.zst"), 0);
         QCOMPARE(sessionA->DecompressionOriginalPath(), QStringLiteral("/tmp/a.log.zst"));
         QCOMPARE(sessionB->DecompressionOriginalPath(), QStringLiteral("/tmp/b.log.zst"));
 
@@ -2073,7 +2092,7 @@ private slots:
         QVERIFY(!sessionA->DecompressionStopSource().StopRequested());
         QVERIFY(!sessionB->DecompressionStopSource().StopRequested());
 
-        sessionA->MutableDecompressionStopSource().RequestStop();
+        sessionA->RequestOperationStop();
 
         QVERIFY(sessionA->DecompressionStopSource().StopRequested());
         QVERIFY2(
@@ -2218,13 +2237,13 @@ private slots:
         srcA.kind = loglib::SourceDescriptor::Kind::File;
         srcA.locators = {{.path = std::string{"/var/log/a.log"}, .key = std::string{"/var/log/a.log"}}};
         srcA.followRotationSiblings = true;
-        tailA->MutableCurrentSource() = srcA;
+        tailA->SetCurrentSource(srcA);
 
         loglib::SourceDescriptor srcB;
         srcB.kind = loglib::SourceDescriptor::Kind::File;
         srcB.locators = {{.path = std::string{"/var/log/b.log"}, .key = std::string{"/var/log/b.log"}}};
         srcB.followRotationSiblings = false;
-        tailB->MutableCurrentSource() = srcB;
+        tailB->SetCurrentSource(srcB);
 
         QVERIFY(tailA->CurrentSource().has_value());
         QVERIFY(tailB->CurrentSource().has_value());
@@ -2306,10 +2325,8 @@ private slots:
         // synchronous failure branch (records an open error and
         // drains the queue) rather than dispatching a real
         // decompression / parse worker in a headless test.
-        sessionA->MutablePendingOpenFiles().append(
-            QStringLiteral("/nonexistent/definitely-not-a-real-path/queued.log")
-        );
-        QVERIFY(!sessionA->MutablePendingOpenFiles().isEmpty());
+        sessionA->AppendPendingOpenFiles({QStringLiteral("/nonexistent/definitely-not-a-real-path/queued.log")});
+        QVERIFY(!sessionA->PendingOpenFiles().isEmpty());
 
         LogModel *modelA = sessionA->Model();
         QVERIFY(modelA != nullptr);
@@ -2317,16 +2334,16 @@ private slots:
 
         // The queue drains after files are processed or their
         // synchronous open failures are captured in the origin's
-        // `MutablePendingOpenErrors()`.
+        // open errors.
         QVERIFY2(
-            sessionA->MutablePendingOpenFiles().isEmpty(),
+            sessionA->PendingOpenFiles().isEmpty(),
             "Background streaming completion must drain the origin's pending-file queue "
             "so multi-file loads do not stall when the user switches tabs mid-load."
         );
         // Active tab was not perturbed by the background
         // completion.
         QCOMPARE(window.activeSession(), sessionB);
-        QVERIFY(sessionB->MutablePendingOpenFiles().isEmpty());
+        QVERIFY(sessionB->PendingOpenFiles().isEmpty());
     }
 
     // Persistent connections live on each WindowTab, not the active-session bag.
@@ -2379,8 +2396,8 @@ private slots:
 
         sessionA->SetMode(LogSession::Mode::Static);
         sessionA->SetSourceWaiting(true);
-        sessionA->MutablePendingOpenFiles().append(
-            QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")
+        sessionA->AppendPendingOpenFiles(
+            {QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")}
         );
         LogModel *modelA = sessionA->Model();
         QVERIFY(modelA != nullptr);
@@ -2395,15 +2412,15 @@ private slots:
 
         // Simulate a queued completion arriving after close. The hosted-registry
         // check and disconnected per-tab subscriptions must both ignore it.
-        sessionA->MutablePendingOpenFiles().append(
-            QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")
+        sessionA->AppendPendingOpenFiles(
+            {QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")}
         );
         sessionA->SetMode(LogSession::Mode::Static);
         sessionA->SetSourceWaiting(true);
         emit modelA->streamingFinished(StreamingResult::Success);
 
         QVERIFY2(
-            !sessionA->MutablePendingOpenFiles().isEmpty(),
+            !sessionA->PendingOpenFiles().isEmpty(),
             "A queued completion after close must not run StreamNextPendingFile on the "
             "unhosted session."
         );
@@ -2414,7 +2431,7 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(sessionB->SessionMode(), modeB);
         QCOMPARE(sessionB->IsSourceWaiting(), waitingB);
-        QVERIFY(sessionB->MutablePendingOpenFiles().isEmpty());
+        QVERIFY(sessionB->PendingOpenFiles().isEmpty());
         QCOMPARE(modelB->rowCount(), rowsB);
         QVERIFY(!modelB->IsStreamingActive());
         QCOMPARE(viewB->IsContentEnabled(), viewBEnabled);
@@ -2456,13 +2473,11 @@ private slots:
         QCOMPARE(window.LogSessionForDecompressionWatcher(nullptr), nullptr);
     }
 
-    // `SourceModeFor` (private to `main_window.cpp`, indirectly exercised via
-    // `CaptureWorkspaceWindow`) must emit `ConfigOnly` when a
+    // `CaptureWorkspaceWindow` must emit `ConfigOnly` when a
     // session has a pinned autosave uuid but no bound source.
 
     static void TestCaptureWorkspaceEmitsConfigOnlyForPinnedUuidWithNoSource()
     {
-        using logapp::persistence::SourceMode;
         MainWindow window;
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
@@ -2473,18 +2488,18 @@ private slots:
         // Session with no source and no pinned uuid -> Empty.
         const auto empty = window.CaptureWorkspaceWindow();
         QVERIFY(!empty.tabs.empty());
-        QCOMPARE(empty.tabs.front().sourceMode, SourceMode::Empty);
+        QCOMPARE(empty.tabs.front().sourceMode, SessionSourceMode::Empty);
         QVERIFY(empty.tabs.front().label.isEmpty());
 
         // Pin a uuid (mirrors what `OpenRecentSession` /
         // `AutoSaveSessionSnapshot` do after loading a
         // columns-only configuration). RestorableSessionUuid()
-        // returns the uuid, so `SourceModeFor` must emit
+        // returns the uuid, so the capture must emit
         // ConfigOnly.
         session->SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
         const auto configOnly = window.CaptureWorkspaceWindow();
         QVERIFY(!configOnly.tabs.empty());
-        QCOMPARE(configOnly.tabs.front().sourceMode, SourceMode::ConfigOnly);
+        QCOMPARE(configOnly.tabs.front().sourceMode, SessionSourceMode::ConfigOnly);
         QCOMPARE(configOnly.tabs.front().sessionUuid, session->RestorableSessionUuid());
     }
 
@@ -2504,8 +2519,7 @@ private slots:
             {.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}},
             {.path = std::string{"C:/logs/app.log.1"}, .key = std::string{"C:/logs/app.log.1"}},
         };
-        session->MutableCurrentSource() = fileSource;
-        session->NotifyPresentationChanged();
+        session->SetCurrentSource(fileSource);
         const auto captured = window.CaptureWorkspaceWindow();
         QVERIFY(!captured.tabs.empty());
         QCOMPARE(captured.tabs.front().label, QStringLiteral("app.log + 1 more"));
@@ -2525,8 +2539,7 @@ private slots:
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session->MutableCurrentSource() = fileSource;
-        session->NotifyPresentationChanged();
+        session->SetCurrentSource(fileSource);
         window.RenameTabForTest(0, QStringLiteral("Incident 42"));
         QCOMPARE(window.TabWidgetForTest()->tabText(0), QStringLiteral("Incident 42"));
         QCOMPARE(session->CustomTabLabel(), QStringLiteral("Incident 42"));
@@ -2548,7 +2561,7 @@ private slots:
         snapshot.tabs.resize(1);
         snapshot.tabs[0].label = QStringLiteral("app.log");
         snapshot.tabs[0].customLabel = QStringLiteral("Incident 42");
-        snapshot.tabs[0].sourceMode = logapp::persistence::SourceMode::File;
+        snapshot.tabs[0].sourceMode = SessionSourceMode::File;
 
         MainWindow restored;
         restored.SetSuppressDialogsForTest(true);
@@ -2769,7 +2782,7 @@ private slots:
         }
 
         window.ActivateTabForTest(1);
-        QCOMPARE(window.RestorableActiveSessionUuid(), QStringLiteral("uuid-tab-1"));
+        QCOMPARE(window.activeSession()->RestorableSessionUuid(), QStringLiteral("uuid-tab-1"));
 
         // The grouped workspace record uses every hosted tab's UUID.
         QCOMPARE(window.RestorableHostedSessionUuids().size(), 3);
@@ -3626,23 +3639,23 @@ private slots:
         loglib::SourceDescriptor network;
         network.kind = loglib::SourceDescriptor::Kind::NetworkStream;
         network.locators = {{.path = std::string{"tcp://127.0.0.1:5514"}, .key = std::string{"tcp://127.0.0.1:5514"}}};
-        source.activeSession()->MutableCurrentSource() = network;
+        source.activeSession()->SetCurrentSource(network);
 
         source.AddNewTabForTest(/*makeActive=*/true);
         loglib::SourceDescriptor stdinSource;
         stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
         stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-        source.activeSession()->MutableCurrentSource() = stdinSource;
+        source.activeSession()->SetCurrentSource(stdinSource);
 
         source.ActivateTabForTest(0);
         source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{5});
-        QCOMPARE(captured.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
-        QCOMPARE(captured.tabs[1].sourceMode, logapp::persistence::SourceMode::ConfigOnly);
-        QCOMPARE(captured.tabs[2].sourceMode, logapp::persistence::SourceMode::LiveTailFile);
-        QCOMPARE(captured.tabs[3].sourceMode, logapp::persistence::SourceMode::Network);
-        QCOMPARE(captured.tabs[4].sourceMode, logapp::persistence::SourceMode::Stdin);
+        QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(captured.tabs[1].sourceMode, SessionSourceMode::ConfigOnly);
+        QCOMPARE(captured.tabs[2].sourceMode, SessionSourceMode::LiveTailFile);
+        QCOMPARE(captured.tabs[3].sourceMode, SessionSourceMode::Network);
+        QCOMPARE(captured.tabs[4].sourceMode, SessionSourceMode::Stdin);
 
         MainWindow peer(nullptr, &manager, nullptr);
         peer.SetSuppressDialogsForTest(true);
@@ -3650,11 +3663,11 @@ private slots:
         peer.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
         logapp::persistence::WorkspaceWindow capturedPeer = peer.CaptureWorkspaceWindow();
         QCOMPARE(capturedPeer.tabs.size(), std::size_t{1});
-        QCOMPARE(capturedPeer.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(capturedPeer.tabs[0].sourceMode, SessionSourceMode::File);
 
         logapp::persistence::WorkspaceTab corrupt;
         corrupt.sessionUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        corrupt.sourceMode = logapp::persistence::SourceMode::File;
+        corrupt.sourceMode = SessionSourceMode::File;
         captured.tabs.push_back(corrupt);
         captured.activeTabIndex = 0;
 
@@ -3747,8 +3760,8 @@ private slots:
         QCOMPARE(beforeClose.tabs.size(), std::size_t{2});
         QVERIFY(!beforeClose.tabs[0].sessionUuid.isEmpty());
         QVERIFY(!beforeClose.tabs[1].sessionUuid.isEmpty());
-        QCOMPARE(beforeClose.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
-        QCOMPARE(beforeClose.tabs[1].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(beforeClose.tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(beforeClose.tabs[1].sourceMode, SessionSourceMode::File);
 
         logapp::persistence::WorkspaceWindow forQuit;
         connect(&window, &MainWindow::windowClosed, &window, [&](const logapp::persistence::WorkspaceWindow &closed) {
@@ -3760,8 +3773,8 @@ private slots:
         QCOMPARE(forQuit.tabs.size(), std::size_t{2});
         QCOMPARE(forQuit.tabs[0].sessionUuid, beforeClose.tabs[0].sessionUuid);
         QCOMPARE(forQuit.tabs[1].sessionUuid, beforeClose.tabs[1].sessionUuid);
-        QCOMPARE(forQuit.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
-        QCOMPARE(forQuit.tabs[1].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(forQuit.tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(forQuit.tabs[1].sourceMode, SessionSourceMode::File);
 
         const logapp::persistence::WorkspaceWindow afterWipe = window.CaptureWorkspaceWindow();
         QVERIFY2(
@@ -3769,7 +3782,7 @@ private slots:
             "closeEvent still detaches restorable identity so aboutToQuit does not "
             "republish the closed window into openWindowsAtQuit"
         );
-        QVERIFY(window.RestorableActiveSessionUuid().isEmpty());
+        QVERIFY(window.activeSession()->RestorableSessionUuid().isEmpty());
     }
 
     static void TestQuitRestoresTheWindowsItClosed()
@@ -3880,8 +3893,8 @@ private slots:
         source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{2});
-        QCOMPARE(captured.tabs[0].sourceMode, logapp::persistence::SourceMode::MultiFile);
-        QCOMPARE(captured.tabs[1].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::MultiFile);
+        QCOMPARE(captured.tabs[1].sourceMode, SessionSourceMode::File);
         QVERIFY(!captured.tabs[0].sessionUuid.isEmpty());
         QVERIFY(!captured.tabs[1].sessionUuid.isEmpty());
 
@@ -3924,8 +3937,8 @@ private slots:
         window.tabs[0].label = QStringLiteral("app.log");
         window.tabs[1].label = QStringLiteral("tcp://127.0.0.1:9000");
         window.tabs[2].label = QStringLiteral("<stdin>");
-        window.tabs[1].sourceMode = logapp::persistence::SourceMode::Network;
-        window.tabs[2].sourceMode = logapp::persistence::SourceMode::Stdin;
+        window.tabs[1].sourceMode = SessionSourceMode::Network;
+        window.tabs[2].sourceMode = SessionSourceMode::Stdin;
 
         MainWindow chromeSource;
         chromeSource.SetSuppressDialogsForTest(true);
@@ -4510,9 +4523,9 @@ private slots:
         rule.condition.test = loglib::NumberCondition{.min = 3.0, .max = 3.0};
         loglib::HighlightRule inactive = rule;
         inactive.condition.columnKeys = {"missing"};
-        session->MutableView().highlightRules = {rule, inactive};
+        session->SetHighlightRules({rule, inactive});
         window.SaveConfigurationToPathForTest(configuration);
-        session->MutableView().highlightRules.clear();
+        session->SetHighlightRules({});
         QVERIFY(session->Highlights()->Rules().empty());
         window.OpenHighlightRulesEditorForTest();
         HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();

@@ -1,5 +1,6 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/log_session.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_table_view.hpp"
@@ -288,6 +289,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("roundtrip-filter")),
             Q_ARG(int, msgColumn),
             Q_ARG(QString, QStringLiteral("l")),

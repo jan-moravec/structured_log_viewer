@@ -414,7 +414,7 @@ private:
         for (MainWindow *window : openWindows)
         {
             window->AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
-            const QString windowUuid = window->RestorableActiveSessionUuid();
+            const QString windowUuid = window->activeSession()->RestorableSessionUuid();
             if (!windowUuid.isEmpty())
             {
                 restorable.append(windowUuid);

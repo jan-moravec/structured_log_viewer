@@ -172,13 +172,13 @@ void ParseErrorsDock::AppendParseErrorsForSession(
     const LogSession *bound = mBoundSession.data();
     if (originating != nullptr && originating != bound)
     {
-        AppendErrorsIntoSessionLog(originating, effectiveTitle, source, errors);
+        originating->AppendParseErrors(effectiveTitle, source, errors);
         return;
     }
 
     const QIcon warningIcon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
 
-    const bool firstBatchOfSession = !mHasSeenFirstBatch;
+    const bool firstBatchOfSession = !mLog.hasSeenFirstBatch;
 
     // Snapshot scroll position so we only re-pin to the tail if the
     // user was already there. Otherwise the new batch lands silently
@@ -204,11 +204,10 @@ void ParseErrorsDock::AppendParseErrorsForSession(
     if (errors.size() > static_cast<size_t>(MAX_DISPLAYED_ERRORS))
     {
         errorsBegin = errors.size() - static_cast<size_t>(MAX_DISPLAYED_ERRORS);
-        mDroppedCount += static_cast<int>(errorsBegin);
     }
 
-    // Mirror the trimmed batch so bind/unbind need not parse list items.
-    MirrorAppendIntoShadow(effectiveTitle, source, errors, errorsBegin);
+    // The log counts the errors that fall off, for the list below as well.
+    mLog.Append({.title = effectiveTitle, .source = source, .errors = errors});
 
     // Group header (disabled so arrow keys step over it).
     auto *headerItem = new QListWidgetItem(effectiveTitle);
@@ -227,9 +226,8 @@ void ParseErrorsDock::AppendParseErrorsForSession(
     }
 
     TrimToCap();
-    TrimShadowToCap();
     // Rebuild the footer here (not inside `TrimToCap`) because a batch
-    // sized exactly at the cap pre-trims (bumping `mDroppedCount`)
+    // sized exactly at the cap pre-trims (counted by the log)
     // without ever pushing `TrimToCap` past its no-op guard.
     RebuildOverflowFooter();
 
@@ -242,56 +240,47 @@ void ParseErrorsDock::AppendParseErrorsForSession(
     {
         // Latch before emitting to guard against a re-entrant
         // `AppendErrors` from a connected slot.
-        mHasSeenFirstBatch = true;
+        mLog.hasSeenFirstBatch = true;
         emit firstBatchArrived();
     }
 }
 
 void ParseErrorsDock::ClearErrors()
 {
-    if (mList->count() == 0 && mErrorCount == 0 && mDroppedCount == 0)
+    if (mList->count() == 0 && mErrorCount == 0 && mLog.droppedCount == 0)
     {
         return;
     }
     mList->clear();
-    mBatchShadow.clear();
     mErrorCount = 0;
-    mDroppedCount = 0;
-    // `mHasSeenFirstBatch` deliberately NOT reset: re-arming the
-    // auto-raise after a user-initiated Clear is the bug we're
-    // guarding against. Use `ResetSessionState` for that.
-    // Mirror the clear into the bound session so a subsequent
-    // rebind does not restore the just-cleared entries.
-    if (LogSession *session = mBoundSession.data(); session != nullptr)
+    // The first batch stays marked as seen, so the next error does not raise the dock the user just emptied.
+    mLog.batches.clear();
+    mLog.droppedCount = 0;
+    // The bound session forgets them too, otherwise they would return with the tab.
+    if (mBoundSession != nullptr)
     {
-        SessionParseErrorLog &log = session->MutableParseErrorLog();
-        log.batches.clear();
-        log.droppedCount = 0;
-        // `hasSeenFirstBatch` stays; same rationale as the local field.
+        mBoundSession->ClearParseErrors();
     }
     RefreshSummary();
 }
 
 void ParseErrorsDock::ResetSessionState()
 {
-    // Skip the work in the pristine post-construction state to avoid
-    // a spurious `countChanged` emit on every session boundary in
-    // idle apps.
-    const bool boundSessionHasLog =
-        mBoundSession.data() != nullptr &&
-        (!mBoundSession->ParseErrorLog().batches.empty() || mBoundSession->ParseErrorLog().droppedCount > 0 ||
-         mBoundSession->ParseErrorLog().hasSeenFirstBatch);
-    if (mList->count() == 0 && mErrorCount == 0 && mDroppedCount == 0 && !mHasSeenFirstBatch && !boundSessionHasLog)
+    LogSession *const session = mBoundSession.data();
+    const bool sessionLogIsEmpty =
+        session == nullptr || (session->ParseErrorLog().batches.empty() && session->ParseErrorLog().droppedCount == 0 &&
+                               !session->ParseErrorLog().hasSeenFirstBatch);
+    // Every new session starts here, so an empty dock must not report changed counts each time.
+    if (mList->count() == 0 && mErrorCount == 0 && mLog.droppedCount == 0 && !mLog.hasSeenFirstBatch &&
+        sessionLogIsEmpty)
     {
         return;
     }
     mList->clear();
-    mBatchShadow.clear();
+    mLog = {};
     mErrorCount = 0;
-    mDroppedCount = 0;
-    mHasSeenFirstBatch = false;
-    // Reset the bound backing log so cleared batches cannot reappear.
-    if (LogSession *session = mBoundSession.data(); session != nullptr)
+    // The stored errors go too, otherwise they would return with the tab.
+    if (session != nullptr)
     {
         session->ResetParseErrorLog();
     }
@@ -316,20 +305,15 @@ void ParseErrorsDock::Bind(const SessionBindContext &context)
     // a destroyed session's storage is gone).
     if (outgoing != nullptr)
     {
-        SessionParseErrorLog &log = outgoing->MutableParseErrorLog();
-        log.batches = mBatchShadow;
-        log.droppedCount = mDroppedCount;
-        log.hasSeenFirstBatch = mHasSeenFirstBatch;
+        outgoing->SetParseErrorLog(std::move(mLog));
     }
 
     // Clear the visible state before installing the new session's
     // pointer so any re-entrant slot triggered by `countChanged`
     // observes the unbound state.
     mList->clear();
-    mBatchShadow.clear();
+    mLog = {};
     mErrorCount = 0;
-    mDroppedCount = 0;
-    mHasSeenFirstBatch = false;
 
     mBoundSession = incoming;
 
@@ -352,17 +336,12 @@ void ParseErrorsDock::Unbind()
     // state.
     if (LogSession *session = mBoundSession.data(); session != nullptr)
     {
-        SessionParseErrorLog &log = session->MutableParseErrorLog();
-        log.batches = std::move(mBatchShadow);
-        log.droppedCount = mDroppedCount;
-        log.hasSeenFirstBatch = mHasSeenFirstBatch;
+        session->SetParseErrorLog(std::move(mLog));
     }
     mBoundSession = nullptr;
-    mBatchShadow.clear();
+    mLog = {};
     mList->clear();
     mErrorCount = 0;
-    mDroppedCount = 0;
-    mHasSeenFirstBatch = false;
     RefreshSummary();
 }
 
@@ -371,146 +350,12 @@ LogSession *ParseErrorsDock::BoundSession() const noexcept
     return mBoundSession.data();
 }
 
-void ParseErrorsDock::MirrorAppendIntoShadow(
-    const QString &title, const QString &source, const std::vector<loglib::ParseError> &errors, size_t errorsBegin
-)
-{
-    SessionParseErrorBatch batch;
-    batch.title = title;
-    batch.source = source;
-    batch.errors.reserve(errors.size() - errorsBegin);
-    for (size_t i = errorsBegin; i < errors.size(); ++i)
-    {
-        batch.errors.push_back(errors[i]);
-    }
-    mBatchShadow.push_back(std::move(batch));
-}
-
-void ParseErrorsDock::AppendErrorsIntoSessionLog(
-    LogSession *session, const QString &title, const QString &source, const std::vector<loglib::ParseError> &errors
-)
-{
-    if (session == nullptr || errors.empty())
-    {
-        return;
-    }
-    SessionParseErrorLog &log = session->MutableParseErrorLog();
-
-    // Pre-trim a pathologically large batch so the resulting log
-    // doesn't blow through `MAX_DISPLAYED_ERRORS` in a single
-    // append. Matches the pre-trim in the visible path so a
-    // subsequent Bind sees a log with the same shape.
-    size_t errorsBegin = 0;
-    if (errors.size() > static_cast<size_t>(MAX_DISPLAYED_ERRORS))
-    {
-        errorsBegin = errors.size() - static_cast<size_t>(MAX_DISPLAYED_ERRORS);
-        log.droppedCount += static_cast<int>(errorsBegin);
-    }
-
-    SessionParseErrorBatch batch;
-    batch.title = title;
-    batch.source = source;
-    batch.errors.reserve(errors.size() - errorsBegin);
-    for (size_t i = errorsBegin; i < errors.size(); ++i)
-    {
-        batch.errors.push_back(errors[i]);
-    }
-    log.batches.push_back(std::move(batch));
-
-    // FIFO evict from the head until the total is back under the
-    // cap. Mirrors `TrimShadowToCap` / `TrimToCap` semantics; the
-    // visible-path Bump on `mDroppedCount` is instead written to
-    // `log.droppedCount` directly.
-    int totalErrors = 0;
-    for (const auto &b : log.batches)
-    {
-        totalErrors += static_cast<int>(b.errors.size());
-    }
-    while (totalErrors > MAX_DISPLAYED_ERRORS && !log.batches.empty())
-    {
-        auto &head = log.batches.front();
-        const int available = static_cast<int>(head.errors.size());
-        const int excess = totalErrors - MAX_DISPLAYED_ERRORS;
-        if (excess >= available)
-        {
-            totalErrors -= available;
-            log.droppedCount += available;
-            log.batches.erase(log.batches.begin());
-        }
-        else
-        {
-            head.errors.erase(head.errors.begin(), head.errors.begin() + excess);
-            log.droppedCount += excess;
-            totalErrors -= excess;
-        }
-    }
-    // Drop any leading empty batches to match the visible path's
-    // orphan-header compaction.
-    while (!log.batches.empty() && log.batches.front().errors.empty())
-    {
-        log.batches.erase(log.batches.begin());
-    }
-
-    // First-batch latch: mirror the visible path so the eventual
-    // Bind's replay does not re-raise the dock for a background
-    // session that has already had its first batch appended.
-    log.hasSeenFirstBatch = true;
-}
-
-void ParseErrorsDock::TrimShadowToCap()
-{
-    // Mirror `TrimToCap`'s FIFO eviction: drop entries from the
-    // head of the shadow until the total shadowed error count is
-    // back under `MAX_DISPLAYED_ERRORS`. Empty batches are dropped
-    // outright so a fully-evicted batch does not leave an orphaned
-    // header behind on rebind. `mDroppedCount` is already updated
-    // by the sibling call in `TrimToCap` -- do not touch it here.
-    int totalErrors = 0;
-    for (const auto &batch : mBatchShadow)
-    {
-        totalErrors += static_cast<int>(batch.errors.size());
-    }
-    while (totalErrors > MAX_DISPLAYED_ERRORS && !mBatchShadow.empty())
-    {
-        auto &head = mBatchShadow.front();
-        const int available = static_cast<int>(head.errors.size());
-        const int excess = totalErrors - MAX_DISPLAYED_ERRORS;
-        if (excess >= available)
-        {
-            totalErrors -= available;
-            mBatchShadow.erase(mBatchShadow.begin());
-        }
-        else
-        {
-            head.errors.erase(head.errors.begin(), head.errors.begin() + excess);
-            totalErrors -= excess;
-        }
-    }
-    // Drop any leading batches whose errors are now empty; the
-    // visible list's `TrimToCap` compact-orphan-headers pass does
-    // the equivalent for `mList`.
-    while (!mBatchShadow.empty() && mBatchShadow.front().errors.empty())
-    {
-        mBatchShadow.erase(mBatchShadow.begin());
-    }
-}
-
 void ParseErrorsDock::ReplayLogIntoVisibleList(const SessionParseErrorLog &log)
 {
-    // Seed the running counters + first-batch latch from the log
-    // BEFORE the item mint below so `RefreshSummary` (called by
-    // the caller after this returns) sees the correct totals in
-    // one shot. The trimmed-log semantics mean the replay does
-    // not need to re-run TrimToCap here: `AppendErrorsIntoSession
-    // Log` / `AppendErrors` already trimmed on the way in.
-    mDroppedCount = log.droppedCount;
-    mHasSeenFirstBatch = log.hasSeenFirstBatch;
+    // The log was limited when its errors arrived, so the list needs no trimming.
+    mLog = log;
     for (const auto &batch : log.batches)
     {
-        // Do NOT re-mirror through `AppendErrors` because that
-        // path would re-trigger `firstBatchArrived`, incorrectly
-        // re-arm the counters, and mutate `mDroppedCount` a
-        // second time. Inline the item-mint + shadow-append.
         const QIcon warningIcon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
         auto *headerItem = new QListWidgetItem(batch.title);
         QFont headerFont = headerItem->font();
@@ -525,7 +370,6 @@ void ParseErrorsDock::ReplayLogIntoVisibleList(const SessionParseErrorLog &log)
             mList->addItem(item);
             ++mErrorCount;
         }
-        mBatchShadow.push_back(batch);
     }
     // Restore the overflow footer if the incoming log carried a
     // dropped count.
@@ -565,7 +409,6 @@ void ParseErrorsDock::TrimToCap()
         if (item->flags().testFlag(Qt::ItemIsSelectable))
         {
             --mErrorCount;
-            ++mDroppedCount;
         }
         else if (!item->data(OVERFLOW_FOOTER_ROLE).toBool())
         {
@@ -615,14 +458,14 @@ void ParseErrorsDock::TrimToCap()
 
 void ParseErrorsDock::RebuildOverflowFooter()
 {
-    if (mDroppedCount <= 0)
+    if (mLog.droppedCount <= 0)
     {
         return;
     }
     // Caller must strip any prior footer first; assert catches a
     // future refactor that would otherwise stack duplicates.
     Q_ASSERT(mList->count() == 0 || !mList->item(mList->count() - 1)->data(OVERFLOW_FOOTER_ROLE).toBool());
-    auto *footer = new QListWidgetItem(tr("(\u2026 %Ln earlier error(s) dropped)", nullptr, mDroppedCount));
+    auto *footer = new QListWidgetItem(tr("(\u2026 %Ln earlier error(s) dropped)", nullptr, mLog.droppedCount));
     QFont footerFont = footer->font();
     footerFont.setItalic(true);
     footer->setFont(footerFont);
@@ -710,19 +553,19 @@ void ParseErrorsDock::RefreshSummary()
     {
         mSummary->setText(tr("No parse errors."));
     }
-    else if (mDroppedCount > 0)
+    else if (mLog.droppedCount > 0)
     {
         // Two independent counts -> can't use a single `%Ln` plural;
         // format both via QLocale for matching digit grouping.
         const QLocale locale = QLocale::system();
         mSummary->setText(tr("%1 error(s); %2 earlier dropped.")
                               .arg(locale.toString(static_cast<qlonglong>(mErrorCount)))
-                              .arg(locale.toString(static_cast<qlonglong>(mDroppedCount))));
+                              .arg(locale.toString(static_cast<qlonglong>(mLog.droppedCount))));
     }
     else
     {
         mSummary->setText(tr("%Ln error(s).", nullptr, mErrorCount));
     }
-    mClearButton->setEnabled(mErrorCount > 0 || mDroppedCount > 0);
-    emit countChanged(mErrorCount, mDroppedCount);
+    mClearButton->setEnabled(mErrorCount > 0 || mLog.droppedCount > 0);
+    emit countChanged(mErrorCount, mLog.droppedCount);
 }

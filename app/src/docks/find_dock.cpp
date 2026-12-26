@@ -82,10 +82,9 @@ void FindDock::Bind(const SessionBindContext &context)
     // outgoing session's store.
     if (outgoing != nullptr && mWidget != nullptr)
     {
-        SessionFindQueryState &state = outgoing->MutableFindQuery();
-        state.query = mWidget->queryText();
-        state.wildcards = mWidget->queryWildcards();
-        state.regex = mWidget->queryRegex();
+        outgoing->SetFindQuery(
+            {.query = mWidget->queryText(), .wildcards = mWidget->queryWildcards(), .regex = mWidget->queryRegex()}
+        );
     }
 
     // Cancel any in-flight debounce so the timer cannot fire a
@@ -121,10 +120,9 @@ void FindDock::Unbind()
     // want the empty state.
     if (LogSession *session = mBoundSession.data(); session != nullptr && mWidget != nullptr)
     {
-        SessionFindQueryState &state = session->MutableFindQuery();
-        state.query = mWidget->queryText();
-        state.wildcards = mWidget->queryWildcards();
-        state.regex = mWidget->queryRegex();
+        session->SetFindQuery(
+            {.query = mWidget->queryText(), .wildcards = mWidget->queryWildcards(), .regex = mWidget->queryRegex()}
+        );
     }
     if (mWidget != nullptr)
     {

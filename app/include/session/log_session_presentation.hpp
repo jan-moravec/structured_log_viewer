@@ -1,3 +1,10 @@
+/**
+ * @brief Small types that describe a session to the rest of the app.
+ *
+ * They are plain values without Qt widgets or models. Most of them keep the content of a dock for a tab that is not
+ * selected. LogSession stores them, the docks and the window read and write them, and WorkspacePersistence saves the
+ * kind of source.
+ */
 #pragma once
 
 #include <loglib/config/log_configuration.hpp>
@@ -13,76 +20,40 @@
 #include <vector>
 
 /**
- * @brief Identifies a `LogSession` instance within the process.
+ * @brief Tells sessions apart while the program runs.
  *
- * A generated identity is assigned once and is independent of the session's
- * persistence UUID. The default value is invalid.
+ * It is not saved. The id that finds a session again after a restart is the one of SessionHistoryManager.
  */
 class SessionInstanceId
 {
 public:
     using Value = std::uint64_t;
 
-    /**
-     * @brief Constructs an invalid session identity.
-     */
+    /** @brief Stands for no session. */
     SessionInstanceId() = default;
 
-    /**
-     * @brief Constructs an identity from its numeric value.
-     *
-     * @param value Numeric identity; zero represents an invalid identity.
-     */
+    /** @brief Wraps a number, where zero stands for no session. */
     constexpr explicit SessionInstanceId(Value value) noexcept
         : mValue(value)
     {
     }
 
-    /**
-     * @brief Returns the numeric identity.
-     *
-     * @return The stored numeric value.
-     */
     [[nodiscard]] constexpr Value value() const noexcept
     {
         return mValue;
     }
 
-    /**
-     * @brief Tests whether the identity refers to a session.
-     *
-     * @return `true` when the stored value is nonzero.
-     */
+    /** @brief Whether this stands for a session. */
     [[nodiscard]] constexpr bool isValid() const noexcept
     {
         return mValue != 0;
     }
 
-    /**
-     * @brief Compares two session identities for equality.
-     *
-     * @param lhs Left identity.
-     * @param rhs Right identity.
-     * @return `true` when both identities have the same value.
-     */
     friend constexpr bool operator==(SessionInstanceId lhs, SessionInstanceId rhs) noexcept = default;
 
-    /**
-     * @brief Orders two session identities by numeric value.
-     *
-     * @param lhs Left identity.
-     * @param rhs Right identity.
-     * @return The three-way comparison result.
-     */
     friend constexpr auto operator<=>(SessionInstanceId lhs, SessionInstanceId rhs) noexcept = default;
 
-    /**
-     * @brief Issues the next process-wide session identity.
-     *
-     * This function is thread-safe and never returns zero.
-     *
-     * @return A new monotonically increasing identity.
-     */
+    /** @brief Gives an identity that no session had before. Safe to call from any thread. */
     [[nodiscard]] static SessionInstanceId Next() noexcept;
 
 private:
@@ -90,141 +61,111 @@ private:
 };
 
 /**
- * @brief Classifies the source currently represented by a session.
+ * @brief Kind of source behind a session.
  *
- * The presentation snapshot selects one value. Stream source kinds take
- * precedence, followed by bundle, live-tail, multi-file, compressed, and
- * static-file classifications.
+ * A saved workspace stores the numbers. Keep them, and add new kinds at the end.
  */
 enum class SessionSourceMode : std::uint8_t
 {
-    /** @brief No source is bound. */
-    Idle,
-    /** @brief A static file source is bound. */
-    StaticFile,
-    /** @brief A live-tailed file is bound. */
-    LiveTail,
-    /** @brief Standard input is bound. */
-    Stdin,
-    /** @brief A network listener is bound. */
-    Network,
-    /** @brief A session bundle is being opened. */
-    Bundle,
-    /** @brief A compressed source is being opened. */
-    Compressed,
-    /** @brief Multiple files are bound. */
-    MultiFile,
+    /** @brief A new tab without a source. */
+    Empty = 0,
+
+    /** @brief One file that is read once. */
+    File = 1,
+
+    /** @brief Several files that are read one after another. */
+    MultiFile = 2,
+
+    /** @brief A file that is still being opened, for example unpacked. */
+    Compressed = 3,
+
+    /** @brief A session bundle that is still being opened and brings its own configuration. */
+    Bundle = 4,
+
+    /** @brief A file that is followed while it grows. */
+    LiveTailFile = 5,
+
+    /** @brief A TCP or UDP port. */
+    Network = 6,
+
+    /** @brief Standard input. */
+    Stdin = 7,
+
+    /** @brief A saved configuration without a source. */
+    ConfigOnly = 8,
 };
 
-/**
- * @brief Defines operation-state bits that may coexist within a session.
- */
+/** @brief What a session is doing. Several of these can be true at once, so they are bits. */
 enum class SessionOperationState : std::uint32_t
 {
-    /** @brief No operation is active. */
     Idle = 0,
-    /** @brief Static parsing has not delivered its first non-empty batch. */
+    /** @brief A file is being read and has not delivered a row yet. */
     Parsing = 1U << 0,
-    /** @brief A decompression worker is active. */
+    /** @brief A worker is opening a file. */
     Decompressing = 1U << 1,
-    /** @brief An export worker is active. */
     Exporting = 1U << 2,
-    /** @brief A live-tail or network producer is active. */
+    /** @brief A live source is running and available. */
     Ingesting = 1U << 3,
-    /** @brief The producer is paused. */
     Paused = 1U << 4,
-    /** @brief The source is waiting for input. */
+    /** @brief A followed file is not there at the moment. */
     SourceWaiting = 1U << 5,
-    /** @brief A stream source is awaiting reconnection. */
+    /** @brief The program that wrote to the standard input is gone. */
     Disconnected = 1U << 6,
-    /** @brief A queued operation failure is waiting to be presented. */
+    /** @brief Something failed and the user has not seen the message yet. */
     Failed = 1U << 7,
-    /** @brief A network listener is waiting for its first sender. */
+    /** @brief A port is open and nothing has connected yet. */
     Listening = 1U << 8,
 };
 
-/**
- * @brief Describes persistence-related session state for presentation.
- */
-struct SessionDirtyState
-{
-    /** @brief Whether unsaved filter or highlight-editor-draft changes are present. */
-    bool filtersDirty = false;
-    /** @brief Whether the source can be restored in place. */
-    bool restorableInPlace = false;
-    /** @brief Whether the source has no reproducible restore path. */
-    bool ephemeralUnreproducible = false;
-};
-
-/**
- * @brief Selects how the shell closes or replaces a dirty session.
- */
+/** @brief What has to happen before a session is closed or replaced. */
 enum class SessionCloseDecision : std::uint8_t
 {
-    /** @brief The session has no unsaved changes and closes without a prompt. */
+    /** @brief There is nothing to save. */
     Silent,
-    /** @brief A restorable file-backed session is autosaved without a prompt. */
+    /** @brief The session is saved without asking, because its files can be opened again. */
     Autosave,
-    /** @brief Unsaved changes that cannot be autosaved require Save, Discard, or Cancel. */
+    /** @brief The user has to choose between saving, discarding and keeping the tab open. */
     Prompt,
 };
 
 /**
- * @brief Stores uncommitted Highlight Rules editor state for one session.
+ * @brief The rules in the highlight rules editor that were not applied yet.
  *
- * `localRules` is the in-progress buffer. `baseline` is the last committed
- * snapshot used for dirty detection. `currentRow` is the selected list index,
- * or `-1` when the list is empty. Tab switches capture and restore this
- * value without committing rules.
+ * All tabs share one editor. When another tab is selected, its content is kept here, so that nothing is lost or applied
+ * by accident.
  */
 struct HighlightRulesEditorDraft
 {
-    /** @brief In-progress rule list, including unsaved form edits. */
+    /** @brief The rules as the user edited them. */
     std::vector<loglib::HighlightRule> localRules;
-    /** @brief Last committed rule list. */
+    /** @brief The rules when the editor last applied or loaded them. */
     std::vector<loglib::HighlightRule> baseline;
-    /** @brief Selected rule row, or `-1` when none. */
+    /** @brief The selected rule, or -1. */
     int currentRow = -1;
 
-    /**
-     * @brief Tests whether the in-progress list differs from the baseline.
-     *
-     * @return `true` when `localRules` and `baseline` are not equal.
-     */
     [[nodiscard]] bool isDirty() const
     {
         return localRules != baseline;
     }
 };
 
-/**
- * @brief Stores the find query and matcher options for a session.
- *
- * Match counts are derived from the query and model and are not stored here.
- */
+/** @brief What the find bar contains. */
 struct SessionFindQueryState
 {
-    /** @brief Last search text; may be empty. */
     QString query;
-    /** @brief Whether wildcard matching is enabled. */
     bool wildcards = false;
-    /** @brief Whether regular-expression matching is enabled. */
     bool regex = false;
 };
 
-/**
- * @brief Groups parse errors under a presentation title.
- */
+/** @brief Errors that the parse errors dock shows under one heading. */
 struct SessionParseErrorBatch
 {
-    /** @brief Group header. */
     QString title;
     /**
-     * @brief Path of the source the lines of the errors belong to, as LineSource reports it. Empty when the batch is
-     * not tied to one source, and a jump to a line then searches every source.
+     * @brief Path of the source the lines of the errors belong to, as LineSource reports it. Empty if there is no
+     * single one. A jump to a line then searches every source.
      */
     QString source;
-    /** @brief Error rows in insertion order. */
     std::vector<loglib::ParseError> errors;
 };
 
@@ -240,129 +181,92 @@ struct SessionParseErrorBatch
     return errors;
 }
 
-/**
- * @brief Stores parse-error presentation state for a session.
- */
+/** @brief The content of the parse errors dock for one session. */
 struct SessionParseErrorLog
 {
-    /** @brief Batches accumulated since the last reset, in insertion order. */
+    /** @brief Number of errors kept for a session. Older ones are dropped and only counted. */
+    static constexpr int MAX_ERRORS = 1000;
+
     std::vector<SessionParseErrorBatch> batches;
 
-    /** @brief Number of errors omitted because of the display cap. */
+    /** @brief How many errors were left out because of the limit. */
     int droppedCount = 0;
 
-    /** @brief Whether the dock has already handled its first-batch behavior. */
+    /** @brief Whether the dock already came to the front for the first error. It does so only once per source. */
     bool hasSeenFirstBatch = false;
+
+    /** @brief Adds a batch and drops the oldest errors beyond the limit. */
+    void Append(SessionParseErrorBatch batch);
 };
 
-/**
- * @brief Stores the user-selected histogram bucket size.
- *
- * The bucket size uses the underlying representation of
- * `loglib::HistogramBucketSize` to avoid a loglib dependency.
- */
+/** @brief The bucket size that the user chose in the histogram. */
 struct SessionHistogramState
 {
-    /** @brief Whether automatic bucket-size selection is disabled. */
+    /** @brief False if the histogram picks the size on its own. */
     bool bucketSizePinned = false;
 
-    /** @brief Last selected bucket-size value, when available. */
+    /** @brief A HistogramBucketSize as a number, so that this header does not need the histogram. */
     std::optional<std::uint8_t> bucketSize;
 };
 
-/**
- * @brief Stores the selected anchor's stable key.
- *
- * An empty locator and zero line identifier represent no selection.
- */
+/** @brief The anchor that is selected in the anchors dock. No locator and line 0 mean none. */
 struct SessionAnchorsSelection
 {
-    /** @brief Stable source locator. */
     std::string keyLocator;
-    /** @brief Stable source line identifier. */
     std::uint64_t keyLineId = 0;
 };
 
 /**
- * @brief Stores the record-detail pin for a session.
+ * @brief The record that the detail dock shows.
  *
- * A row of `-1` with `everPinned == false` means no record has been pinned.
- * A row of `-1` with `everPinned == true` means the pinned record was evicted.
+ * The key finds it again after rows were removed. A row of -1 means that there is none, and everPinned then tells
+ * whether the record is gone or was never chosen.
  */
 struct SessionRecordDetailPin
 {
-    /** @brief Fallback source row; `-1` means no current row. */
+    /** @brief The row in the source model, for a record without a key. */
     int pinnedSourceRow = -1;
-    /** @brief Whether a record has ever been pinned. */
     bool everPinned = false;
 
-    /** @brief Stable source locator; empty when no key is available. */
     std::string keyLocator;
-    /** @brief Stable source line identifier; zero when no key is available. */
     std::uint64_t keyLineId = 0;
 };
 
-/**
- * @brief Captures session state consumed by shell presentation.
- */
+/** @brief What a tab shows about its session. LogSession puts it together on request. */
 struct SessionPresentationSnapshot
 {
-    /** @brief Current source classification. */
-    SessionSourceMode mode = SessionSourceMode::Idle;
-    /** @brief Bitwise combination of `SessionOperationState` values. */
+    /** @brief The SessionOperationState bits. */
     std::uint32_t operations = 0;
-    /** @brief Persistence-related state. */
-    SessionDirtyState dirty;
 
-    /** @brief Elision-safe tab label without a path. */
+    /** @brief The title of the tab, without a path. Empty for a new tab. */
     QString shortLabel;
-    /** @brief Full source description for the tab tooltip. */
+    /** @brief The full path or address. */
     QString tooltip;
-    /** @brief Source label for the status bar and window title. */
+    /** @brief Like tooltip. The question before closing uses it to name the source. */
     QString sourceLabel;
-    /** @brief Localized source-status summary. */
+    /** @brief The most important operation in words. */
     QString statusSummary;
 
-    /** @brief Number of retained rows in the session model. */
+    /** @brief The number of rows, including the filtered ones. */
     qsizetype rowCount = 0;
-    /** @brief Number of rows after filtering and sorting. */
-    qsizetype visibleRows = 0;
-    /** @brief Parse-error count. */
     qsizetype errorCount = 0;
-    /** @brief Number of errors omitted by retention. */
-    qsizetype droppedErrors = 0;
-
-    /** @brief Whether session mutation commands are currently allowed. */
-    bool mutationsAllowed = true;
-
-    /** @brief Whether closing requires confirmation or worker handling. */
-    bool confirmBeforeClose = false;
 };
 
 /**
- * @brief Stores UI work produced by a background-tab completion.
+ * @brief Messages of a session whose tab was not selected.
  *
- * The shell applies and clears this payload when the originating tab
- * becomes selected. Session state and tab chrome update immediately;
- * shared window widgets do not.
+ * A dialog about a hidden tab would be confusing, so the window shows these when the user selects the tab.
  */
 struct SessionPendingPresentation
 {
-    /** @brief Status-bar text to show on activation; empty when none. */
     QString statusMessage;
-    /** @brief Display timeout for `statusMessage`, in milliseconds. */
     int statusTimeoutMs = 0;
-    /** @brief Modal failure title; empty when no dialog is queued. */
+    /** @brief The title of an error dialog. Empty if there is none. */
     QString failureTitle;
-    /** @brief Modal failure body; empty when no dialog is queued. */
     QString failureMessage;
-    /** @brief Whether to raise the parse-errors dock on activation. */
+    /** @brief Whether to bring the parse errors dock to the front. */
     bool raiseParseErrors = false;
 
-    /**
-     * @brief Tests whether any UI work is queued.
-     * @return `true` when every field is at its default.
-     */
     [[nodiscard]] bool isEmpty() const noexcept
     {
         return statusMessage.isEmpty() && failureTitle.isEmpty() && failureMessage.isEmpty() && !raiseParseErrors;

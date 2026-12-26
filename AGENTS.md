@@ -6,7 +6,8 @@ This file is the binding, agent-facing summary. Read it before running a build o
 
 Public and non-obvious C++ APIs use Doxygen comments. These rules apply to `lib/` headers, to the shared test code
 (`test/common`, `test/lib/support`, `test/lib/bench` and `test/fuzz`), to the unit tests (`test/lib/unit`) and to the
-`models` and `support` folders of the app now, and to the rest of the code when it is touched. Match the example below.
+`models`, `session` and `support` folders of the app now, and to the rest of the code when it is touched. Match the
+example below.
 
 1. Every header starts with a file comment, above `#pragma once`. It has a one-sentence `@brief` describing the header,
    then a body saying what the unit is, why it exists, what it connects to, and where it sits in the library.

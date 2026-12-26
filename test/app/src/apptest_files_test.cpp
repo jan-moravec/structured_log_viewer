@@ -19,6 +19,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
@@ -2453,14 +2454,14 @@ private slots:
             test_common::WaitUntil(
                 [session] {
                     QCoreApplication::processEvents();
-                    return session->DecompressionBytesIn().loadRelaxed() > 0 || !session->IsDecompressionInFlight();
+                    return session->DecompressionBytesIn() > 0 || !session->IsDecompressionInFlight();
                 },
                 std::chrono::milliseconds{60000},
                 std::chrono::milliseconds{1}
             )
         );
         QVERIFY2(mWindow->IsDecompressionInFlightForTest(), "the open must still be running when the cancel arrives");
-        QVERIFY(session->DecompressionBytesIn().loadRelaxed() < session->DecompressionTotalBytesIn().loadRelaxed());
+        QVERIFY(session->DecompressionBytesIn() < session->DecompressionTotalBytesIn());
 
         mWindow->RequestDecompressionCancelForTest();
         QVERIFY(test_common::WaitUntil([this] {
@@ -2741,6 +2742,7 @@ private slots:
                 mWindow,
                 "FilterBooleanSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, flagCol),
                 Q_ARG(bool, true),
@@ -2778,6 +2780,7 @@ private slots:
                 mWindow,
                 "FilterBooleanSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, falseOnlyId),
                 Q_ARG(int, flagCol),
                 Q_ARG(bool, false),

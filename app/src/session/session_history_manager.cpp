@@ -35,37 +35,27 @@ constexpr char SETTINGS_OPEN_WINDOWS_KEY[] = "recentSessions/openWindowsAtQuit";
 constexpr char SETTINGS_VERSION_KEY[] = "recentSessions/version";
 constexpr char SETTINGS_MAX_ENTRIES_KEY[] = "recentSessions/maxEntries";
 
-/// On-disk layout version. Bump when the recents index schema
-/// changes in a way that needs migration code.
+/** Increase it when the stored list changes in a way that old entries have to be converted. */
 constexpr int CURRENT_RECENTS_VERSION = 1;
 
-/// Upper bound on the entry count we trust from QSettings to guard
-/// against a corrupted profile claiming gigabytes of entries. We
-/// still evict past `MAX_ENTRIES` via `EvictLocked`.
+/**
+ * Keeps a damaged setting from claiming millions of entries. The list may be longer than the current limit, because it
+ * shrinks only when a session is saved.
+ */
 constexpr int CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER = 4;
 
-/// Per-launch cap on orphan deletions. Stops a pathological
-/// sessions directory (hundreds of orphans) from wedging startup
-/// on a slow filesystem; the rest is swept on subsequent launches.
+/** Keeps the start fast if the folder is full of leftover files. The next start deletes the rest. */
 constexpr int CLEANUP_DELETIONS_PER_LAUNCH = 5000;
 
-/// Once-per-process warning suppression for "could not acquire the
-/// recents lock". Logging every timeout would drown real faults in
-/// noise; the first failure is enough for triage.
+/** Set after the first warning about the lock, so that a lasting problem does not fill the log. */
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
 std::atomic<bool> g_recents_lock_warned{false};
 
-/// Process-wide kill switch for `openWindowsAtQuit` mutations.
-/// `true` (default) on the canonical primary; `false` on
-/// `--new-instance` peers so their auto-save / detach calls never
-/// touch the canonical primary's persisted restore set. See the
-/// header for the full rationale.
+/** See SetPublishingEnabled. */
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
 std::atomic<bool> g_publishing_enabled{true};
 
-/// Once-per-process warning when `QSettings::sync()` reports an
-/// error (read-only volume, ENOSPC, malformed profile). Same
-/// flag-and-skip pattern as `g_recents_lock_warned`.
+/** Set after the first warning about settings that cannot be written, for example on a full disk. */
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
 std::atomic<bool> g_settings_status_warned{false};
 void SyncWarnIfNeeded(QSettings &settings, const char *context)
@@ -83,24 +73,12 @@ void SyncWarnIfNeeded(QSettings &settings, const char *context)
                          << "; subsequent failures will be silent this process.";
 }
 
-/// Cross-process lock timeouts.
-///
-/// Runtime: covers GUI-thread mutators (`WriteSnapshot`, `Touch`,
-/// `AddOpenWindowUuid`, `RemoveOpenWindowUuid`, `CleanupOrphanFiles`).
-/// The timeout doubles as the worst-case GUI freeze under sibling
-/// contention; 1.5 s stays under the 2 s "UI feels wedged" threshold.
-/// A busy session file can add up to one second from
-/// `SaveConfiguration`.
-///
-/// Shutdown: covers user-initiated / shutdown mutators (`Remove`,
-/// `Clear`, `SetOpenWindowsAtQuit`). Not on an interactive path; a
-/// lost write across a launch / quit boundary is worse than a
-/// longer wait.
-///
-/// Policy: callers fail closed. On timeout the mutator returns
-/// without writing rather than racing the QSettings store (where
-/// `Write` clears + rewrites the entries sub-tree). Worst case is
-/// a dropped recents entry; previously-persisted state stays intact.
+/**
+ * How long to wait for the lock file.
+ *
+ * The short time is for changes while the user works, because the window does not react during the wait. The long one
+ * is for removing sessions, for the start and for quitting, where losing the change would be worse than waiting.
+ */
 constexpr int WRITE_LOCK_TIMEOUT_RUNTIME_MS = 1500;
 constexpr int WRITE_LOCK_TIMEOUT_SHUTDOWN_MS = 5000;
 
@@ -109,17 +87,12 @@ QString EntryKey(int index, const QString &field)
     return QStringLiteral("%1/%2/%3").arg(QLatin1String(SETTINGS_ENTRIES_GROUP)).arg(index).arg(field);
 }
 
-/// Try to acquire the cross-process recents lock. Callers must
-/// check `guard.locked` and bail when it is false: the lock is a
-/// strict gate, not a best-effort hint -- silently proceeding on
-/// timeout would race `Write`'s clear+rewrite of the entries
-/// sub-group and corrupt the index.
-///
-/// Side effect: materialises @p sessionsDir via `mkpath` so the
-/// lock file can be created in place.
-///
-/// Invariant: `locked == true` implies `lock != nullptr`. Move-from
-/// clears the source's `locked`.
+/**
+ * The lock file, if it was free in time.
+ *
+ * Check locked and change nothing if it is false. Writing the list replaces all of its entries, so two programs that
+ * write at once would mix them up.
+ */
 struct LockFileGuard
 {
     // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
@@ -139,9 +112,7 @@ struct LockFileGuard
     {
         if (this != &other)
         {
-            // Unlock the current lock before the `unique_ptr`
-            // reset destroys it; the cross-process recovery path
-            // needs explicit `unlock()`.
+            // Free the current lock before it is replaced.
             if (locked)
             {
                 lock->unlock();
@@ -161,7 +132,6 @@ struct LockFileGuard
     }
 };
 
-/// Read the persisted `openWindowsAtQuit` list.
 QStringList ReadOpenWindowsAtQuit()
 {
     const QSettings settings;
@@ -173,8 +143,6 @@ void WriteOpenWindowsAtQuit(const QStringList &uuids)
     QSettings settings;
     if (uuids.isEmpty())
     {
-        // Remove the key so a later read returns an empty list
-        // without us having to special-case it.
         settings.remove(QLatin1String(SETTINGS_OPEN_WINDOWS_KEY));
     }
     else
@@ -185,22 +153,20 @@ void WriteOpenWindowsAtQuit(const QStringList &uuids)
     SyncWarnIfNeeded(settings, "WriteOpenWindowsAtQuit");
 }
 
-/// Serialises read-modify-write of `openWindowsAtQuit` across the
-/// windows in this process. The cross-process `QLockFile` in the
-/// `Add` / `Remove` / `Set` paths handles inter-process races.
+/** Protects the list of open sessions within this process. The lock file does so between processes. */
 QMutex &OpenWindowsMutex()
 {
     static QMutex mutex;
     return mutex;
 }
 
-/// Acquires @p lock, waiting at most @p timeoutMs.
-///
-/// `QLockFile::tryLock` returns at once on `PermissionError`, ignoring
-/// its timeout. Windows reports that error while another process, such
-/// as a file scanner, keeps the previous lock file open during its
-/// deletion, so the refusal is retried until the timeout there. On
-/// other platforms the error is permanent and fails at once.
+/**
+ * Waits for a lock file, also where Qt gives up at once.
+ *
+ * On Windows, a virus scanner may keep the previous lock file open while it is being deleted. Qt reports that as a
+ * missing permission and does not wait, so try again until the time is up. On other platforms a missing permission is
+ * permanent.
+ */
 bool TryLockWithinTimeout(QLockFile &lock, int timeoutMs)
 {
 #ifdef Q_OS_WIN
@@ -223,22 +189,18 @@ bool TryLockWithinTimeout(QLockFile &lock, int timeoutMs)
 LockFileGuard AcquireRecentsLock(const QDir &sessionsDir, int timeoutMs)
 {
     LockFileGuard guard;
-    // The lock file lives in `sessionsDir`; ensure it exists before
-    // `tryLock`. `mkpath` is idempotent and concurrent-safe.
     if (!sessionsDir.exists() && !QDir(sessionsDir).mkpath(QStringLiteral(".")))
     {
         return guard;
     }
     guard.lock = std::make_unique<QLockFile>(sessionsDir.filePath(QStringLiteral("recents.lock")));
-    // 30 s recovery window for crashed-holder locks; live-holder
-    // contention still fails closed via the `tryLock` timeout below.
+    // After this time the lock of a program that crashed may be taken over.
     constexpr int STALE_LOCK_TIMEOUT_MS = 30 * 1000;
     guard.lock->setStaleLockTime(STALE_LOCK_TIMEOUT_MS);
     guard.locked = TryLockWithinTimeout(*guard.lock, timeoutMs);
     if (!guard.locked && !g_recents_lock_warned.exchange(true))
     {
-        // First failure only; error code disambiguates contention
-        // vs. filesystem refusal.
+        // The code tells whether the lock was busy or could not be created.
         logapp::LogWarning() << "SessionHistoryManager: failed to acquire recents lock after" << timeoutMs
                              << "ms (error code:" << static_cast<int>(guard.lock->error())
                              << "); subsequent timeouts will be silent this process.";
@@ -249,12 +211,10 @@ LockFileGuard AcquireRecentsLock(const QDir &sessionsDir, int timeoutMs)
 
 QDir SessionHistoryManager::DefaultSessionsDir()
 {
-    // One source of truth so the lock file is in the same place
-    // regardless of who computes it.
     QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (base.isEmpty())
     {
-        // Empty on exotic / portable setups; fall back to temp.
+        // Some systems have no such folder.
         base = QDir::tempPath();
     }
     return QDir(base).filePath(QStringLiteral("sessions"));
@@ -306,7 +266,6 @@ SessionHistoryManager::SessionHistoryManager(
     : QObject(parent), mSessionsDir(sessionsDir), mIndexStorage(std::move(indexStorage))
 {
     Q_ASSERT(mIndexStorage != nullptr);
-    // Directory created lazily on first write.
 }
 
 SessionHistoryManager::~SessionHistoryManager() = default;
@@ -326,8 +285,6 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
     const loglib::LogConfiguration &configuration, const QString &reuseUuid, bool publishOpenWindow, bool *publishedOut
 )
 {
-    // Default the out-flag to false. Only the narrow "snapshot
-    // succeeded AND publish landed" path flips it true.
     if (publishedOut != nullptr)
     {
         *publishedOut = false;
@@ -335,25 +292,19 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
     QString uuid = reuseUuid;
     if (uuid.isEmpty())
     {
-        // Strip braces so the uuid stem is filesystem-friendly.
         uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
     else if (!logapp::LooksLikeUuid(uuid))
     {
-        // Reject non-uuid `reuseUuid` before it reaches `PathForUuid`
-        // and escapes the managed pool.
+        // The id becomes a file name, so it must not contain a path.
         logapp::LogWarning() << "WriteSnapshot rejecting non-uuid reuseUuid:" << uuid;
         return {};
     }
 
-    // Release both locks before `emit changed()`; a slot
-    // re-entering a mutator on the same thread would deadlock on
-    // the non-reentrant `QLockFile`.
+    // Announce the change after both locks are free, so that a slot can change the list, too.
     bool changedFired = false;
     {
-        // Lock order: cross-process first, `mMutex` second. The
-        // file lock can block; holding `mMutex` across the wait
-        // would freeze every same-process reader.
+        // Wait for the lock file before taking the mutex. Otherwise, reading the list would have to wait as well.
         const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
         if (!crossProc.locked)
         {
@@ -365,12 +316,9 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
         const QString jsonPath = PathForUuid(uuid);
         if (jsonPath.isEmpty())
         {
-            // Defensive: stem was validated above.
             return {};
         }
 
-        // Envelope around serializer + storage calls: any failure
-        // leaves in-process state untouched.
         try
         {
             loglib::SaveConfiguration(configuration, logapp::QStringToFsPath(jsonPath), loglib::SaveScope::Full);
@@ -381,10 +329,7 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
             entry.uuid = uuid;
             entry.timestampMsEpoch = QDateTime::currentMSecsSinceEpoch();
 
-            // Fast path: if the entry is already at the head with
-            // unchanged metadata, skip the list rewrite. The JSON
-            // is refreshed already and the timestamp drift is
-            // invisible (menu re-reads on `aboutToShow`).
+            // Saving the first session again changes only its time, which is not worth writing the whole list.
             const auto it = std::find_if(entries.begin(), entries.end(), [&](const RecentSessionEntry &e) {
                 return e.uuid == uuid;
             });
@@ -392,7 +337,6 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
                                          it->primaryLocator == entry.primaryLocator && it->fileCount == entry.fileCount;
             if (inPlaceFastPath)
             {
-                // Only refresh `lastSessionUuid` if it drifted.
                 const std::optional<QString> currentLast = mIndexStorage->ReadLastUuid();
                 if (!currentLast.has_value() || *currentLast != uuid)
                 {
@@ -401,7 +345,6 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
             }
             else
             {
-                // Replace existing entry by uuid; otherwise push front.
                 if (it != entries.end())
                 {
                     entries.erase(it);
@@ -410,11 +353,8 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
 
                 const QStringList evictedUuids = EvictLocked(entries);
 
-                // Index write *first*, then unlink. A crash between
-                // the two leaves an orphan JSON that the next launch's
-                // `CleanupOrphanFiles` reaps. The reverse order would
-                // leave a dangling index entry pointing at a missing
-                // file -- a "Recent Session Unavailable" warning.
+                // Write the list before deleting files. After a crash in between there are files too many, which
+                // CleanupOrphanFiles deletes, and no entries without a file.
                 mIndexStorage->Write(entries);
                 mIndexStorage->WriteLastUuid(uuid);
 
@@ -424,8 +364,7 @@ QString SessionHistoryManager::WriteSnapshotAndPublish(
                 }
             }
 
-            // Fold the open-windows publish under the lock we
-            // already hold; halves the worst-case GUI freeze.
+            // The lock is taken already, so mark the session as open now.
             if (publishOpenWindow && IsPublishingEnabled())
             {
                 const QMutexLocker openWindowsLock(&OpenWindowsMutex());
@@ -464,8 +403,7 @@ bool SessionHistoryManager::Touch(const QString &uuid)
         return false;
     }
 
-    // Pre-check skips the lock wait when @p uuid was already
-    // evicted; the post-lock recheck is authoritative.
+    // Look before waiting for the lock. The entry can still disappear until then.
     {
         const QMutexLocker peekLock(&mMutex);
         const QList<RecentSessionEntry> peek = mIndexStorage->Read();
@@ -477,14 +415,9 @@ bool SessionHistoryManager::Touch(const QString &uuid)
         }
     }
 
-    // Cross-process lock first so the wait does not freeze
-    // `mMutex` (and every same-process reader).
     const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
     if (!crossProc.locked)
     {
-        // Fail closed: returning `false` gates the caller's
-        // `openWindowsAtQuit` publish so contended siblings
-        // cannot both publish the same uuid.
         return false;
     }
 
@@ -501,7 +434,7 @@ bool SessionHistoryManager::Touch(const QString &uuid)
             });
             if (it == entries.end())
             {
-                // Race: a sibling evicted between peek and lock.
+                // Another program removed the entry during the wait.
                 bumped = false;
             }
             else
@@ -512,8 +445,6 @@ bool SessionHistoryManager::Touch(const QString &uuid)
                 entries.prepend(refreshed);
 
                 mIndexStorage->Write(entries);
-                // Skip rewrite when `lastSessionUuid` already
-                // points here; multi-window restore rarely changes it.
                 const std::optional<QString> currentLast = mIndexStorage->ReadLastUuid();
                 if (!currentLast.has_value() || *currentLast != uuid)
                 {
@@ -547,8 +478,6 @@ void SessionHistoryManager::Remove(const QString &uuid)
 
     bool changedFired = false;
     {
-        // User-initiated: longer timeout so a transient sibling
-        // write doesn't make the menu action look broken.
         const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
         if (!crossProc.locked)
         {
@@ -570,15 +499,12 @@ void SessionHistoryManager::Remove(const QString &uuid)
 
             entries.erase(it);
 
-            // Write index first, unlink second: a crash between
-            // them leaves an orphan that `CleanupOrphanFiles`
-            // reaps. The reverse order leaves a dangling entry.
+            // As in WriteSnapshotAndPublish, the list goes first.
             mIndexStorage->Write(entries);
 
             const std::optional<QString> currentLast = mIndexStorage->ReadLastUuid();
             if (currentLast.has_value() && *currentLast == uuid)
             {
-                // Promote the newest survivor, or drop the pointer.
                 const std::optional<QString> next =
                     entries.isEmpty() ? std::optional<QString>{} : std::optional<QString>{entries.front().uuid};
                 mIndexStorage->WriteLastUuid(next);
@@ -605,8 +531,6 @@ void SessionHistoryManager::Clear()
 {
     bool changedFired = false;
     {
-        // User-initiated; shutdown-class timeout so the menu
-        // action survives contention.
         const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
         if (!crossProc.locked)
         {
@@ -618,8 +542,7 @@ void SessionHistoryManager::Clear()
         {
             const QList<RecentSessionEntry> entries = mIndexStorage->Read();
 
-            // Wipe index first, unlink second: matches the
-            // ordering in `Remove`.
+            // As in WriteSnapshotAndPublish, the list goes first.
             mIndexStorage->Write({});
             mIndexStorage->WriteLastUuid(std::nullopt);
 
@@ -653,8 +576,6 @@ std::optional<QString> SessionHistoryManager::LastSessionPath() const
     }
 
     QString path = PathForUuid(*uuid);
-    // Empty => non-uuid stem (corrupt profile). Missing file =>
-    // JSON deleted out from under us. Both -> "no last session".
     if (path.isEmpty() || !QFileInfo::exists(path))
     {
         return std::nullopt;
@@ -664,8 +585,6 @@ std::optional<QString> SessionHistoryManager::LastSessionPath() const
 
 QString SessionHistoryManager::PathForUuid(const QString &uuid) const
 {
-    // Refuse non-uuid stems so a corrupt profile cannot escape
-    // the sessions directory.
     if (!logapp::LooksLikeUuid(uuid))
     {
         return {};
@@ -675,17 +594,15 @@ QString SessionHistoryManager::PathForUuid(const QString &uuid) const
 
 QString SessionHistoryManager::BuildLabel(const loglib::LogConfiguration &configuration)
 {
-    // Keep this a pure function of `Source.{locators, kind}` --
-    // the fast-path comparator in `WriteSnapshotAndPublish`
-    // relies on those being the only inputs.
+    // WriteSnapshotAndPublish recognizes an unchanged entry by its label, so everything in the label must come from the
+    // source.
     if (!configuration.source.has_value() || configuration.source->locators.empty())
     {
         return QStringLiteral("(no source)");
     }
 
     const QString primary = QString::fromStdString(configuration.source->locators.front().path);
-    // Non-file locators are synthetic (URIs, `<stdin>`);
-    // `QFileInfo::fileName()` would mangle them.
+    // An address has no file name.
     QString primaryLabel;
     if (configuration.source->kind == loglib::SourceDescriptor::Kind::NetworkStream ||
         configuration.source->kind == loglib::SourceDescriptor::Kind::Stdin)
@@ -694,7 +611,6 @@ QString SessionHistoryManager::BuildLabel(const loglib::LogConfiguration &config
     }
     else
     {
-        // File: show just the filename.
         primaryLabel = QFileInfo(primary).fileName();
         if (primaryLabel.isEmpty())
         {
@@ -730,7 +646,7 @@ void SessionHistoryManager::RemoveUuidFileLocked(const QString &uuid) const
     }
     if (QFileInfo::exists(path))
     {
-        // Best-effort: a leftover file is harmless.
+        // If this fails, CleanupOrphanFiles tries again at the next start.
         QFile(path).remove();
     }
 }
@@ -738,8 +654,6 @@ void SessionHistoryManager::RemoveUuidFileLocked(const QString &uuid) const
 QStringList SessionHistoryManager::EvictLocked(QList<RecentSessionEntry> &entries)
 {
     QStringList evictedUuids;
-    // Read the cap once: Preferences edits take effect on the
-    // next write, never eagerly prune existing entries.
     const int cap = MaxEntries();
     while (entries.size() > cap)
     {
@@ -752,9 +666,6 @@ QStringList SessionHistoryManager::EvictLocked(QList<RecentSessionEntry> &entrie
 QStringList SessionHistoryManager::OpenWindowsAtQuitUnlocked()
 {
     const QMutexLocker lock(&OpenWindowsMutex());
-    // Read-only: skip the cross-process lock. A torn read is
-    // acceptable here; callers needing an authoritative snapshot
-    // use `TakeOpenWindowsAtQuit`.
     return ReadOpenWindowsAtQuit();
 }
 
@@ -762,10 +673,8 @@ void SessionHistoryManager::SetOpenWindowsAtQuit(const QStringList &uuids)
 {
     if (!IsPublishingEnabled())
     {
-        // `--new-instance` peer isolation. Mirrors Add / Remove.
         return;
     }
-    // Lock order: crossProc -> OpenWindowsMutex.
     const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
     if (!crossProc.locked)
     {
@@ -780,9 +689,7 @@ QStringList SessionHistoryManager::TakeOpenWindowsAtQuit()
     const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
     if (!crossProc.locked)
     {
-        // Fail closed: return empty AND skip the wipe so two
-        // contended siblings don't both restore the same uuids.
-        // Live siblings republish via `AddOpenWindowUuid`.
+        // Another program may be restoring these sessions right now.
         return {};
     }
     const QMutexLocker lock(&OpenWindowsMutex());
@@ -799,20 +706,17 @@ bool SessionHistoryManager::AddOpenWindowUuid(const QString &uuid)
     }
     if (!IsPublishingEnabled())
     {
-        // Peer isolation: `--new-instance` peers never publish.
         return false;
     }
     const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_RUNTIME_MS);
     if (!crossProc.locked)
     {
-        // Fail closed; next AutoSave / aboutToQuit retries.
         return false;
     }
     const QMutexLocker lock(&OpenWindowsMutex());
     QStringList uuids = ReadOpenWindowsAtQuit();
     if (uuids.contains(uuid))
     {
-        // Already published; keep the caller's latch in sync.
         return true;
     }
     uuids.append(uuid);
@@ -830,8 +734,6 @@ void SessionHistoryManager::AddOpenWindowUuids(const QStringList &uuids)
     {
         return;
     }
-    // One acquisition for N windows so the `aboutToQuit` fan
-    // does not stall on OS-quit.
     const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_SHUTDOWN_MS);
     if (!crossProc.locked)
     {
@@ -863,14 +765,12 @@ void SessionHistoryManager::RemoveOpenWindowUuid(const QString &uuid)
     }
     if (!IsPublishingEnabled())
     {
-        // Peer isolation: symmetrical to Add so a peer can't strip
-        // the canonical primary's own uuid from the set.
         return;
     }
     const LockFileGuard crossProc = AcquireRecentsLock(DefaultSessionsDir(), WRITE_LOCK_TIMEOUT_RUNTIME_MS);
     if (!crossProc.locked)
     {
-        // Fail closed; the next launch filters via `QFileInfo::exists`.
+        // The session is restored although it was closed, which does no harm.
         return;
     }
     const QMutexLocker lock(&OpenWindowsMutex());
@@ -900,12 +800,10 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
         return report;
     }
 
-    // Cross-process lock prevents misclassifying a sibling's
-    // in-flight JSON as an orphan.
+    // Without the lock, a file that another program has just written would look like a leftover.
     const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
     if (!crossProc.locked)
     {
-        // Survivors get swept next launch.
         return report;
     }
 
@@ -921,7 +819,7 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
             known.insert(entry.uuid);
         }
 
-        // `*.json` plus `*.json.<unique>.tmp` from a crash mid atomic-Save.
+        // The second pattern finds files that were not completed because of a crash.
         jsonFiles = mSessionsDir.entryList({QStringLiteral("*.json"), QStringLiteral("*.json.*.tmp")}, QDir::Files);
     }
     catch (const std::exception &e)
@@ -935,7 +833,6 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
     static const QString JSON_SUFFIX = QStringLiteral(".json");
     for (const QString &fileName : jsonFiles)
     {
-        // Cap deletions per launch; the rest waits.
         if (report.deletedCount >= CLEANUP_DELETIONS_PER_LAUNCH)
         {
             logapp::LogWarning() << "CleanupOrphanFiles: hit per-launch deletion cap of" << CLEANUP_DELETIONS_PER_LAUNCH
@@ -943,8 +840,8 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
             report.capped = true;
             break;
         }
-        // Classify by suffix; `completeBaseName` would collapse
-        // `<uuid>.json.<unique>.tmp` to `<uuid>.json.<unique>` and misclassify it.
+        // Both kinds of files start with the id. The complete base name of the second kind would contain more than
+        // that.
         QString stem;
         if (fileName.endsWith(TMP_SUFFIX))
         {
@@ -962,13 +859,11 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
         {
             continue;
         }
-        // Only delete uuid-shaped files; never wipe a user-dropped
-        // `notes.json`.
+        // The user may keep other files in this folder.
         if (!logapp::LooksLikeUuid(stem))
         {
             continue;
         }
-        // Best-effort; survivors wait one more launch.
         if (QFile(mSessionsDir.filePath(fileName)).remove())
         {
             ++report.deletedCount;
@@ -977,17 +872,10 @@ SessionHistoryManager::CleanupReport SessionHistoryManager::CleanupOrphanFiles()
     return report;
 }
 
-// -----------------------------------------------------------------------------
-// QSettingsRecentsIndexStorage
-// -----------------------------------------------------------------------------
-
 QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
 {
     const QSettings settings;
     int size = settings.value(QLatin1String(SETTINGS_SIZE_KEY), 0).toInt();
-    // Cap against a corrupt profile (`size = INT_MAX` would allocate
-    // gigabytes). Multiplier leaves room for a peer with a larger
-    // `MaxEntries` to round-trip.
     constexpr int CORRUPT_PROFILE_CAP =
         SessionHistoryManager::MAX_ENTRIES_UPPER_BOUND * CORRUPT_PROFILE_SIZE_CAP_MULTIPLIER;
     if (size < 0)
@@ -1011,8 +899,7 @@ QList<RecentSessionEntry> QSettingsRecentsIndexStorage::Read() const
         {
             continue;
         }
-        // Drop non-uuid stems so `"../foo"`-style values cannot
-        // reach `PathForUuid`.
+        // The id becomes a file name, so it must not contain a path.
         if (!logapp::LooksLikeUuid(entry.uuid))
         {
             logapp::LogWarning() << "QSettingsRecentsIndexStorage::Read: dropping malformed uuid at slot" << i << ":"
@@ -1032,16 +919,12 @@ void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entrie
 {
     QSettings settings;
 
-    // Wipe the entries sub-group so a shrinking list doesn't leave
-    // stale per-slot keys. `size` and `lastSessionUuid` are outside
-    // the group and survive.
+    // A shorter list would otherwise leave entries behind.
     settings.beginGroup(QLatin1String(SETTINGS_ENTRIES_GROUP));
     settings.remove(QString());
     settings.endGroup();
 
-    // Write slots + sync, then publish `size`. A crash between
-    // the two syncs keeps `size` at the old value (old list, not
-    // a half-written new one).
+    // Write the entries before their number. After a crash in between, the old number still counts.
     for (int i = 0; i < entries.size(); ++i)
     {
         const auto &e = entries[i];
@@ -1055,7 +938,6 @@ void QSettingsRecentsIndexStorage::Write(const QList<RecentSessionEntry> &entrie
     SyncWarnIfNeeded(settings, "Write entries");
 
     settings.setValue(QLatin1String(SETTINGS_SIZE_KEY), entries.size());
-    // Stamp the layout version for future migration detection.
     settings.setValue(QLatin1String(SETTINGS_VERSION_KEY), CURRENT_RECENTS_VERSION);
     settings.sync();
     SyncWarnIfNeeded(settings, "Write size");

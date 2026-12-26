@@ -406,12 +406,12 @@ private slots:
     {
         auto session = std::make_unique<LogSession>();
         const auto initial = session->DecompressionGeneration();
-        session->SetDecompressionInFlight(true);
+        session->BeginDecompression({}, 0);
         QVERIFY(session->DecompressionGeneration() > initial);
         const auto afterFirst = session->DecompressionGeneration();
-        session->SetDecompressionInFlight(false);
+        session->EndDecompression();
         QCOMPARE(session->DecompressionGeneration(), afterFirst);
-        session->SetDecompressionInFlight(true);
+        session->BeginDecompression({}, 0);
         QVERIFY(session->DecompressionGeneration() > afterFirst);
     }
 
@@ -419,12 +419,12 @@ private slots:
     {
         auto session = std::make_unique<LogSession>();
         const auto initial = session->ExportGeneration();
-        session->SetExportInFlight(true);
+        session->BeginExport({});
         QVERIFY(session->ExportGeneration() > initial);
         const auto afterFirst = session->ExportGeneration();
-        session->SetExportInFlight(false);
+        session->EndExport();
         QCOMPARE(session->ExportGeneration(), afterFirst);
-        session->SetExportInFlight(true);
+        session->BeginExport({});
         QVERIFY(session->ExportGeneration() > afterFirst);
     }
 
@@ -434,9 +434,9 @@ private slots:
         auto session = std::make_unique<LogSession>();
         const auto decompInitial = session->DecompressionGeneration();
         const auto exportInitial = session->ExportGeneration();
-        session->SetDecompressionInFlight(true);
+        session->BeginDecompression({}, 0);
         QCOMPARE(session->ExportGeneration(), exportInitial);
-        session->SetExportInFlight(true);
+        session->BeginExport({});
         QVERIFY(session->DecompressionGeneration() > decompInitial);
         QVERIFY(session->ExportGeneration() > exportInitial);
     }
