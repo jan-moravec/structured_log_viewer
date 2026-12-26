@@ -169,15 +169,10 @@ std::optional<Failure> CheckFilterSyntax(
         }
     }
     // Without a configuration every time column reads the default formats, so no column can make a bad time valid.
-    const std::vector<std::string> formats = loglib::DefaultTimeParseFormats();
-    const auto now = std::chrono::system_clock::now();
-    if (filter.since && !loglib::ParseTimeInput(*filter.since, formats, now))
+    if (filter.since &&
+        !loglib::ParseTimeInput(*filter.since, loglib::DefaultTimeParseFormats(), std::chrono::system_clock::now()))
     {
         return TimeFailure(command, "--since", *filter.since);
-    }
-    if (filter.until && !loglib::ParseTimeInput(*filter.until, formats, now))
-    {
-        return TimeFailure(command, "--until", *filter.until);
     }
     return std::nullopt;
 }

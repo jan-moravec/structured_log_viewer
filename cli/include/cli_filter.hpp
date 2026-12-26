@@ -46,10 +46,10 @@ namespace slp
 [[nodiscard]] bool IsPresent(const loglib::LogValue &value) noexcept;
 
 /**
- * @brief Checks the filter queries, their regular expressions and the time bounds without a table.
+ * @brief Checks the filter queries, their regular expressions and --since without a table.
  *
  * A live source calls it before it binds or opens anything. Later a bad flag would look like one whose column has not
- * appeared yet, and its rows would be held back.
+ * appeared yet, and its rows would be held back. A live source takes no --until, so that is not checked.
  *
  * @param command Subcommand name for error lines.
  * @return A usage failure for the first malformed flag.

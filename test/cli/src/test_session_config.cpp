@@ -697,4 +697,19 @@ TEST_CASE("slp query replaces an existing save file only with --force", "[cli][s
     args.insert(args.begin() + 1, "--force");
     CHECK(RunSlp(args).exitCode == 0);
     CHECK_FALSE(loglib::LoadConfiguration(target).columns.empty());
+
+    // Standard input is no file, so it never counts as the file to save to. The other flag has the same rule.
+    const std::vector<std::string> piped = {
+        "query",
+        "--template-dir",
+        EmptyTemplates(),
+        "--count",
+        "--save-columns",
+        target.string(),
+        "-",
+    };
+    const auto refusedPiped = slp::test::RunSlpWithStdin(piped, "{\"level\":\"info\"}\n");
+    INFO(refusedPiped.err);
+    CHECK(refusedPiped.exitCode == 5);
+    CHECK(refusedPiped.err.contains("'--save-columns' file"));
 }

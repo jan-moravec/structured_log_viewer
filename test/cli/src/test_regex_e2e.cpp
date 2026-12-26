@@ -92,6 +92,19 @@ TEST_CASE("slp finds a user template by its file name and by its name", "[cli][e
     }
 }
 
+TEST_CASE("slp takes the first of two user templates whose names differ only in letter case", "[cli][e2e][regex]")
+{
+    const test_common::TempDir dir("regex_case");
+    const auto log = dir.Write("plain.log", PLAIN_LOG);
+    // Capitals sort first. Where the file system ignores letter case, the second write replaces the first file.
+    (void)dir.Write("Twin.json", "{");
+    (void)dir.Write("TWIN.json", TEMPLATE);
+    const CommandResult query = Run("query", dir.Path(), {"--regex-template", "twin", "--count"}, log);
+    INFO(query.err);
+    CHECK(query.exitCode == 0);
+    CHECK(query.out == "3\n");
+}
+
 TEST_CASE("slp refuses a template it cannot use", "[cli][e2e][regex]")
 {
     const test_common::TempDir dir("regex_bad");
@@ -103,6 +116,10 @@ TEST_CASE("slp refuses a template it cannot use", "[cli][e2e][regex]")
         const CommandResult unknown = Run(command, dir.Path(), {"--regex-template", "nope"}, log);
         CHECK(unknown.exitCode == 2);
         CHECK(unknown.err.contains("unknown regex template slug 'nope'"));
+
+        const CommandResult noDirectory = Run(command, dir.Path() / "none", {"--regex-template", "nope"}, log);
+        CHECK(noDirectory.exitCode == 2);
+        CHECK(noDirectory.err.contains("unknown regex template slug 'nope'"));
 
         const CommandResult broken = Run(command, dir.Path(), {"--regex-template", "broken"}, log);
         CHECK(broken.exitCode == 2);

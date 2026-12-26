@@ -6,6 +6,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -122,6 +123,8 @@ TEST_CASE("formats --show finds a template in any letter case and suggests close
     CHECK(close.exitCode == 2);
     CHECK(close.err.contains("closest matches are apache_combined"));
     CHECK(show("syslog").err.contains("syslog_rfc3164, "));
+    // Every slug with this letter is close, and only the best five are named.
+    CHECK(std::ranges::count(show("a").err, ',') == 4);
 }
 
 TEST_CASE("formats --user skips files that are not templates and warns about broken ones", "[cli][formats]")

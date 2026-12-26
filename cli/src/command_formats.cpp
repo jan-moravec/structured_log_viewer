@@ -282,12 +282,7 @@ UserLoad LoadUser(const std::filesystem::path &directory, const std::vector<List
     }
     if (found != nullptr)
     {
-        std::string json = loglib::SerializeRegexTemplate(found->definition);
-        if (!json.ends_with('\n'))
-        {
-            json.push_back('\n');
-        }
-        return console.Print(json);
+        return console.Print(loglib::SerializeRegexTemplate(found->definition) + '\n');
     }
 
     std::vector<ListedTemplate> all = builtins;
