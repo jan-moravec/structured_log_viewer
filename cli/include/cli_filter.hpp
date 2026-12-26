@@ -46,12 +46,13 @@ namespace slp
 [[nodiscard]] bool IsPresent(const loglib::LogValue &value) noexcept;
 
 /**
- * @brief Checks the syntax and the regular expressions of the filter queries without a table.
+ * @brief Checks the filter queries, their regular expressions and the time bounds without a table.
  *
- * A live source calls it before it binds or opens anything.
+ * A live source calls it before it binds or opens anything. Later a bad flag would look like one whose column has not
+ * appeared yet, and its rows would be held back.
  *
  * @param command Subcommand name for error lines.
- * @return A usage failure for the first malformed query.
+ * @return A usage failure for the first malformed flag.
  */
 [[nodiscard]] std::optional<Failure> CheckFilterSyntax(
     const FilterOptions &filter, const loglib::TimeZoneContext &timeZone, std::string_view command

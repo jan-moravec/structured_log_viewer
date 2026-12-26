@@ -612,3 +612,19 @@ TEST_CASE("slp tail text output keeps a row on one line and off the terminal", "
     REQUIRE(result.exitCode == 0);
     CHECK(result.out == "a\\x1b[2Jb\\nc path=\"C:\\\\x y\\nz\" plain=p\n");
 }
+
+TEST_CASE("slp tail refuses a bad --since before it opens the source", "[cli][tail][e2e]")
+{
+    // The source does not exist, so exit code 2 and not 3 shows that the flag was checked first.
+    const auto refused = RunSlp(TailArgs({"--since", "yesterdya", (ScratchRoot() / "no_such_file.log").string()}));
+    INFO(refused.err);
+    CHECK(refused.exitCode == 2);
+    CHECK(Contains(refused.err, "'--since' could not parse the time 'yesterdya'"));
+
+    for (const char *since : {"-5m", "now", "2024-01-01", "01/Jan/2024:00:00:00 +0000"})
+    {
+        const auto accepted = RunSlpWithStdin(TailArgs({"--since", since, "-"}), Row("info", "alpha"));
+        INFO(since << ": " << accepted.err);
+        CHECK(accepted.exitCode == 0);
+    }
+}
