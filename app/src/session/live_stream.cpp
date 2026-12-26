@@ -46,7 +46,7 @@ namespace
         return {
             .format = loglib::LogFormat::Logfmt,
             .regex = loglib::RegexSettings(),
-            .continuation = loglib::ContinuationMode::Indented
+            .continuation = loglib::ContinuationMode::Indented,
         };
     case Format::Csv:
         return {.format = loglib::LogFormat::Csv, .regex = {}};
