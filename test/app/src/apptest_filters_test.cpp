@@ -5240,7 +5240,10 @@ private slots:
             QCoreApplication::processEvents();
 
             QCOMPARE(wired->ActiveSessionUuid(), uuid);
-            QVERIFY2(wired->RestorableActiveSessionUuid().isEmpty(), "fan-restore must skip NetworkStream sessions");
+            QVERIFY2(
+                wired->activeSession()->RestorableSessionUuid().isEmpty(),
+                "fan-restore must skip NetworkStream sessions"
+            );
         }
 
         // Case B: source-less config. Restorable -- the user
@@ -5264,14 +5267,14 @@ private slots:
             QCoreApplication::processEvents();
 
             QCOMPARE(wired->ActiveSessionUuid(), uuid);
-            QCOMPARE(wired->RestorableActiveSessionUuid(), uuid);
+            QCOMPARE(wired->activeSession()->RestorableSessionUuid(), uuid);
         }
 
         // Case C: no session pinned -- trivially empty.
         {
             auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
             QVERIFY(wired->ActiveSessionUuid().isEmpty());
-            QVERIFY(wired->RestorableActiveSessionUuid().isEmpty());
+            QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
         }
     }
 };

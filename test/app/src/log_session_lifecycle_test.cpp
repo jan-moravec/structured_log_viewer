@@ -16,7 +16,7 @@ private slots:
     {
         const LogSession session;
         const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
-        QCOMPARE(snapshot.mode, SessionSourceMode::Idle);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         QCOMPARE(snapshot.operations, 0U);
         QVERIFY(!snapshot.dirty.filtersDirty);
         QVERIFY(!snapshot.dirty.restorableInPlace);

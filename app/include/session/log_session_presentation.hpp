@@ -90,30 +90,38 @@ private:
 };
 
 /**
- * @brief Classifies the source currently represented by a session.
+ * @brief Kind of source behind a session.
  *
- * The presentation snapshot selects one value. Stream source kinds take
- * precedence, followed by bundle, live-tail, multi-file, compressed, and
- * static-file classifications.
+ * A saved workspace stores the numbers. Keep them, and add new kinds at the end.
  */
 enum class SessionSourceMode : std::uint8_t
 {
-    /** @brief No source is bound. */
-    Idle,
-    /** @brief A static file source is bound. */
-    StaticFile,
-    /** @brief A live-tailed file is bound. */
-    LiveTail,
-    /** @brief Standard input is bound. */
-    Stdin,
-    /** @brief A network listener is bound. */
-    Network,
-    /** @brief A session bundle is being opened. */
-    Bundle,
-    /** @brief A compressed source is being opened. */
-    Compressed,
-    /** @brief Multiple files are bound. */
-    MultiFile,
+    /** @brief A new tab without a source. */
+    Empty = 0,
+
+    /** @brief One file that is read once. */
+    File = 1,
+
+    /** @brief Several files that are read one after another. */
+    MultiFile = 2,
+
+    /** @brief A file that is still being opened, for example unpacked. */
+    Compressed = 3,
+
+    /** @brief A session bundle that is still being opened and brings its own configuration. */
+    Bundle = 4,
+
+    /** @brief A file that is followed while it grows. */
+    LiveTailFile = 5,
+
+    /** @brief A TCP or UDP port. */
+    Network = 6,
+
+    /** @brief Standard input. */
+    Stdin = 7,
+
+    /** @brief A saved configuration without a source. */
+    ConfigOnly = 8,
 };
 
 /**
@@ -313,8 +321,6 @@ struct SessionRecordDetailPin
  */
 struct SessionPresentationSnapshot
 {
-    /** @brief Current source classification. */
-    SessionSourceMode mode = SessionSourceMode::Idle;
     /** @brief Bitwise combination of `SessionOperationState` values. */
     std::uint32_t operations = 0;
     /** @brief Persistence-related state. */

@@ -153,14 +153,14 @@ WorkspaceTab TabFromJson(const QJsonObject &obj)
     tab.label = ClampString(obj.value(QLatin1String(KEY_LABEL)).toString(), WorkspacePersistence::MAX_TAB_LABEL_LENGTH);
     tab.customLabel =
         ClampString(obj.value(QLatin1String(KEY_CUSTOM_LABEL)).toString(), WorkspacePersistence::MAX_TAB_LABEL_LENGTH);
-    const int modeInt = obj.value(QLatin1String(KEY_SOURCE_MODE)).toInt(static_cast<int>(SourceMode::Empty));
-    if (modeInt < 0 || modeInt > static_cast<int>(SourceMode::ConfigOnly))
+    const int modeInt = obj.value(QLatin1String(KEY_SOURCE_MODE)).toInt(static_cast<int>(SessionSourceMode::Empty));
+    if (modeInt < 0 || modeInt > static_cast<int>(SessionSourceMode::ConfigOnly))
     {
-        tab.sourceMode = SourceMode::Empty;
+        tab.sourceMode = SessionSourceMode::Empty;
     }
     else
     {
-        tab.sourceMode = static_cast<SourceMode>(modeInt);
+        tab.sourceMode = static_cast<SessionSourceMode>(modeInt);
     }
     const int policyInt = obj.value(QLatin1String(KEY_RESTORE_POLICY)).toInt(static_cast<int>(RestorePolicy::Restore));
     tab.restorePolicy =

@@ -327,57 +327,35 @@ SessionCloseDecision LogSession::CloseDecision() const noexcept
     return SessionCloseDecision::Prompt;
 }
 
+SessionSourceMode LogSession::SourceMode() const noexcept
+{
+    if (!mCurrentSource.has_value())
+    {
+        return RestorableSessionUuid().isEmpty() ? SessionSourceMode::Empty : SessionSourceMode::ConfigOnly;
+    }
+    switch (mCurrentSource->kind)
+    {
+    case loglib::SourceDescriptor::Kind::Stdin:
+        return SessionSourceMode::Stdin;
+    case loglib::SourceDescriptor::Kind::NetworkStream:
+        return SessionSourceMode::Network;
+    case loglib::SourceDescriptor::Kind::File:
+        break;
+    }
+    if (IsLiveTailSession())
+    {
+        return SessionSourceMode::LiveTailFile;
+    }
+    if (mDecompressionInFlight)
+    {
+        return ShouldApplyEmbeddedBundleConfig() ? SessionSourceMode::Bundle : SessionSourceMode::Compressed;
+    }
+    return mCurrentSource->locators.size() > 1 ? SessionSourceMode::MultiFile : SessionSourceMode::File;
+}
+
 SessionPresentationSnapshot LogSession::PresentationSnapshot() const
 {
     SessionPresentationSnapshot snapshot;
-
-    // Project overlapping source properties into one presentation mode.
-    snapshot.mode = [&] {
-        // Stream source kinds override everything: neither Bundle nor
-        // MultiFile applies to a stdin / network producer.
-        if (mCurrentSource.has_value())
-        {
-            switch (mCurrentSource->kind)
-            {
-            case loglib::SourceDescriptor::Kind::Stdin:
-                return SessionSourceMode::Stdin;
-            case loglib::SourceDescriptor::Kind::NetworkStream:
-                return SessionSourceMode::Network;
-            case loglib::SourceDescriptor::Kind::File:
-                break;
-            }
-        }
-
-        switch (mMode)
-        {
-        case Mode::Idle:
-            return SessionSourceMode::Idle;
-        case Mode::LiveTail:
-            // Bundle beats LiveTail because the bundle badge is more
-            // distinctive; a live-tail bundle is exotic and the
-            // rendering still needs the bundle chrome.
-            if (ShouldApplyEmbeddedBundleConfig())
-            {
-                return SessionSourceMode::Bundle;
-            }
-            return SessionSourceMode::LiveTail;
-        case Mode::Static:
-            if (ShouldApplyEmbeddedBundleConfig())
-            {
-                return SessionSourceMode::Bundle;
-            }
-            if (mCurrentSource.has_value() && mCurrentSource->locators.size() > 1U)
-            {
-                return SessionSourceMode::MultiFile;
-            }
-            if (mDecompressionInFlight)
-            {
-                return SessionSourceMode::Compressed;
-            }
-            return SessionSourceMode::StaticFile;
-        }
-        return SessionSourceMode::Idle;
-    }();
 
     std::uint32_t ops = 0;
     if (mDecompressionInFlight)

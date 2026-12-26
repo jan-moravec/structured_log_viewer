@@ -2385,7 +2385,7 @@ private slots:
 
             wired->Model()->Table().SetColumnHeader(0, "Autosaved");
             wired->Model()->ReplaceLayout(wired->Model()->Layout());
-            wired->AutoSaveSessionSnapshot();
+            wired->AutoSaveSessionSnapshot(wired->activeSession(), /*publishOpenWindow=*/true);
             uuid = wired->ActiveSessionUuid();
             QVERIFY(!uuid.isEmpty());
         }
@@ -2657,7 +2657,7 @@ private slots:
             {
                 continue;
             }
-            const QString restorableUuid = mw->RestorableActiveSessionUuid();
+            const QString restorableUuid = mw->activeSession()->RestorableSessionUuid();
             if (!restorableUuid.isEmpty())
             {
                 capturedOnQuit.append(restorableUuid);
@@ -3017,8 +3017,8 @@ private slots:
             {
                 continue;
             }
-            mw->AutoSaveSessionSnapshot(/*publishOpenWindow=*/false);
-            const QString restorableUuid = mw->RestorableActiveSessionUuid();
+            mw->AutoSaveSessionSnapshot(mw->activeSession(), /*publishOpenWindow=*/false);
+            const QString restorableUuid = mw->activeSession()->RestorableSessionUuid();
             if (!restorableUuid.isEmpty())
             {
                 restorable.append(restorableUuid);
@@ -3131,7 +3131,7 @@ private slots:
         // Window owns the uuid (so a manual rebind updates the
         // same entry), but the restorability predicate hides it.
         QCOMPARE(wired->ActiveSessionUuid(), uuid);
-        QVERIFY(wired->RestorableActiveSessionUuid().isEmpty());
+        QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
         const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
         QVERIFY2(!openSet.contains(uuid), "NetworkStream uuid must not be published into openWindowsAtQuit on restore");
@@ -3168,7 +3168,7 @@ private slots:
         QCoreApplication::processEvents();
 
         QCOMPARE(wired->ActiveSessionUuid(), uuid);
-        QVERIFY(wired->RestorableActiveSessionUuid().isEmpty());
+        QVERIFY(wired->activeSession()->RestorableSessionUuid().isEmpty());
 
         const QStringList openSet = SessionHistoryManager::OpenWindowsAtQuitUnlocked();
         QVERIFY2(!openSet.contains(uuid), "NetworkStream uuid must not be published into openWindowsAtQuit on reopen");
@@ -3354,8 +3354,8 @@ private slots:
             {
                 continue;
             }
-            mw->AutoSaveSessionSnapshot(/*publishOpenWindow=*/false);
-            const QString uuid = mw->RestorableActiveSessionUuid();
+            mw->AutoSaveSessionSnapshot(mw->activeSession(), /*publishOpenWindow=*/false);
+            const QString uuid = mw->activeSession()->RestorableSessionUuid();
             if (!uuid.isEmpty())
             {
                 restorableUuids.append(uuid);

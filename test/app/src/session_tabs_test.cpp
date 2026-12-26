@@ -774,7 +774,7 @@ private slots:
         snapshot.windowUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
         snapshot.tabs.resize(1);
         snapshot.tabs[0].label = QStringLiteral("tcp://127.0.0.1:9000");
-        snapshot.tabs[0].sourceMode = logapp::persistence::SourceMode::Network;
+        snapshot.tabs[0].sourceMode = SessionSourceMode::Network;
 
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
@@ -1833,7 +1833,7 @@ private slots:
         // The single-tab equivalent must not exceed the plural
         // helper for the ACTIVE tab -- either both empty (bare
         // window) or singular <= plural (once sources bind).
-        const QString activeUuid = window.RestorableActiveSessionUuid();
+        const QString activeUuid = window.activeSession()->RestorableSessionUuid();
         if (!activeUuid.isEmpty())
         {
             QVERIFY(uuids.contains(activeUuid));
@@ -2446,13 +2446,11 @@ private slots:
         QCOMPARE(window.LogSessionForDecompressionWatcher(nullptr), nullptr);
     }
 
-    // `SourceModeFor` (private to `main_window.cpp`, indirectly exercised via
-    // `CaptureWorkspaceWindow`) must emit `ConfigOnly` when a
+    // `CaptureWorkspaceWindow` must emit `ConfigOnly` when a
     // session has a pinned autosave uuid but no bound source.
 
     static void TestCaptureWorkspaceEmitsConfigOnlyForPinnedUuidWithNoSource()
     {
-        using logapp::persistence::SourceMode;
         MainWindow window;
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
@@ -2463,18 +2461,18 @@ private slots:
         // Session with no source and no pinned uuid -> Empty.
         const auto empty = window.CaptureWorkspaceWindow();
         QVERIFY(!empty.tabs.empty());
-        QCOMPARE(empty.tabs.front().sourceMode, SourceMode::Empty);
+        QCOMPARE(empty.tabs.front().sourceMode, SessionSourceMode::Empty);
         QVERIFY(empty.tabs.front().label.isEmpty());
 
         // Pin a uuid (mirrors what `OpenRecentSession` /
         // `AutoSaveSessionSnapshot` do after loading a
         // columns-only configuration). RestorableSessionUuid()
-        // returns the uuid, so `SourceModeFor` must emit
+        // returns the uuid, so the capture must emit
         // ConfigOnly.
         session->SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
         const auto configOnly = window.CaptureWorkspaceWindow();
         QVERIFY(!configOnly.tabs.empty());
-        QCOMPARE(configOnly.tabs.front().sourceMode, SourceMode::ConfigOnly);
+        QCOMPARE(configOnly.tabs.front().sourceMode, SessionSourceMode::ConfigOnly);
         QCOMPARE(configOnly.tabs.front().sessionUuid, session->RestorableSessionUuid());
     }
 
@@ -2536,7 +2534,7 @@ private slots:
         snapshot.tabs.resize(1);
         snapshot.tabs[0].label = QStringLiteral("app.log");
         snapshot.tabs[0].customLabel = QStringLiteral("Incident 42");
-        snapshot.tabs[0].sourceMode = logapp::persistence::SourceMode::File;
+        snapshot.tabs[0].sourceMode = SessionSourceMode::File;
 
         MainWindow restored;
         restored.SetSuppressDialogsForTest(true);
@@ -2757,7 +2755,7 @@ private slots:
         }
 
         window.ActivateTabForTest(1);
-        QCOMPARE(window.RestorableActiveSessionUuid(), QStringLiteral("uuid-tab-1"));
+        QCOMPARE(window.activeSession()->RestorableSessionUuid(), QStringLiteral("uuid-tab-1"));
 
         // The grouped workspace record uses every hosted tab's UUID.
         QCOMPARE(window.RestorableHostedSessionUuids().size(), 3);
@@ -3626,11 +3624,11 @@ private slots:
         source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{5});
-        QCOMPARE(captured.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
-        QCOMPARE(captured.tabs[1].sourceMode, logapp::persistence::SourceMode::ConfigOnly);
-        QCOMPARE(captured.tabs[2].sourceMode, logapp::persistence::SourceMode::LiveTailFile);
-        QCOMPARE(captured.tabs[3].sourceMode, logapp::persistence::SourceMode::Network);
-        QCOMPARE(captured.tabs[4].sourceMode, logapp::persistence::SourceMode::Stdin);
+        QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(captured.tabs[1].sourceMode, SessionSourceMode::ConfigOnly);
+        QCOMPARE(captured.tabs[2].sourceMode, SessionSourceMode::LiveTailFile);
+        QCOMPARE(captured.tabs[3].sourceMode, SessionSourceMode::Network);
+        QCOMPARE(captured.tabs[4].sourceMode, SessionSourceMode::Stdin);
 
         MainWindow peer(nullptr, &manager, nullptr);
         peer.SetSuppressDialogsForTest(true);
@@ -3638,11 +3636,11 @@ private slots:
         peer.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
         logapp::persistence::WorkspaceWindow capturedPeer = peer.CaptureWorkspaceWindow();
         QCOMPARE(capturedPeer.tabs.size(), std::size_t{1});
-        QCOMPARE(capturedPeer.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(capturedPeer.tabs[0].sourceMode, SessionSourceMode::File);
 
         logapp::persistence::WorkspaceTab corrupt;
         corrupt.sessionUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        corrupt.sourceMode = logapp::persistence::SourceMode::File;
+        corrupt.sourceMode = SessionSourceMode::File;
         captured.tabs.push_back(corrupt);
         captured.activeTabIndex = 0;
 
@@ -3735,8 +3733,8 @@ private slots:
         QCOMPARE(beforeClose.tabs.size(), std::size_t{2});
         QVERIFY(!beforeClose.tabs[0].sessionUuid.isEmpty());
         QVERIFY(!beforeClose.tabs[1].sessionUuid.isEmpty());
-        QCOMPARE(beforeClose.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
-        QCOMPARE(beforeClose.tabs[1].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(beforeClose.tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(beforeClose.tabs[1].sourceMode, SessionSourceMode::File);
 
         logapp::persistence::WorkspaceWindow forQuit;
         connect(&window, &MainWindow::windowClosed, &window, [&](const logapp::persistence::WorkspaceWindow &closed) {
@@ -3748,8 +3746,8 @@ private slots:
         QCOMPARE(forQuit.tabs.size(), std::size_t{2});
         QCOMPARE(forQuit.tabs[0].sessionUuid, beforeClose.tabs[0].sessionUuid);
         QCOMPARE(forQuit.tabs[1].sessionUuid, beforeClose.tabs[1].sessionUuid);
-        QCOMPARE(forQuit.tabs[0].sourceMode, logapp::persistence::SourceMode::File);
-        QCOMPARE(forQuit.tabs[1].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(forQuit.tabs[0].sourceMode, SessionSourceMode::File);
+        QCOMPARE(forQuit.tabs[1].sourceMode, SessionSourceMode::File);
 
         const logapp::persistence::WorkspaceWindow afterWipe = window.CaptureWorkspaceWindow();
         QVERIFY2(
@@ -3757,7 +3755,7 @@ private slots:
             "closeEvent still detaches restorable identity so aboutToQuit does not "
             "republish the closed window into openWindowsAtQuit"
         );
-        QVERIFY(window.RestorableActiveSessionUuid().isEmpty());
+        QVERIFY(window.activeSession()->RestorableSessionUuid().isEmpty());
     }
 
     static void TestQuitRestoresTheWindowsItClosed()
@@ -3868,8 +3866,8 @@ private slots:
         source.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
         logapp::persistence::WorkspaceWindow captured = source.CaptureWorkspaceWindow();
         QCOMPARE(captured.tabs.size(), std::size_t{2});
-        QCOMPARE(captured.tabs[0].sourceMode, logapp::persistence::SourceMode::MultiFile);
-        QCOMPARE(captured.tabs[1].sourceMode, logapp::persistence::SourceMode::File);
+        QCOMPARE(captured.tabs[0].sourceMode, SessionSourceMode::MultiFile);
+        QCOMPARE(captured.tabs[1].sourceMode, SessionSourceMode::File);
         QVERIFY(!captured.tabs[0].sessionUuid.isEmpty());
         QVERIFY(!captured.tabs[1].sessionUuid.isEmpty());
 
@@ -3912,8 +3910,8 @@ private slots:
         window.tabs[0].label = QStringLiteral("app.log");
         window.tabs[1].label = QStringLiteral("tcp://127.0.0.1:9000");
         window.tabs[2].label = QStringLiteral("<stdin>");
-        window.tabs[1].sourceMode = logapp::persistence::SourceMode::Network;
-        window.tabs[2].sourceMode = logapp::persistence::SourceMode::Stdin;
+        window.tabs[1].sourceMode = SessionSourceMode::Network;
+        window.tabs[2].sourceMode = SessionSourceMode::Stdin;
 
         MainWindow chromeSource;
         chromeSource.SetSuppressDialogsForTest(true);

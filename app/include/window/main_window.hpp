@@ -566,17 +566,6 @@ public:
     void BroadcastRotationHistoryPreference(bool enabled);
 
     /**
-     * @brief Like `ActiveSessionUuid`, but returns empty when the current
-     * session cannot be fan-restored on next launch (no source,
-     * network stream, ...). `main()`'s `aboutToQuit` handler uses
-     * this to avoid publishing non-restorable uuids into
-     * `openWindowsAtQuit` (which would otherwise loop the user on
-     * the "Network Stream Session" info popup every launch).
-     * @return The result described above.
-     */
-    [[nodiscard]] QString RestorableActiveSessionUuid() const noexcept;
-
-    /**
      * @brief Collects restorable session identifiers from all hosted tabs.
      * @return Restorable UUIDs in tab order; non-restorable sessions are omitted.
      */
@@ -733,7 +722,6 @@ public:
      * @param publishOpenWindow The `publishOpenWindow` value.
      * @return `true` when a snapshot was written or none was required.
      */
-    bool AutoSaveSessionSnapshot(bool publishOpenWindow = true);
     bool AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWindow);
 
     void UpdateUi();
@@ -747,8 +735,7 @@ public:
      * propagates it to the proxy, table view, and row colours.
      * Idempotent.
      */
-    void ApplyDisplayOrder();
-    void ApplyDisplayOrder(LogSession *session, LogSessionView *view);
+    void ApplyDisplayOrder(LogSession *session);
 
     /** @brief Applies the display order preferences to every tab. */
     void ApplyDisplayOrderToAllTabs();
@@ -1280,7 +1267,7 @@ public:
     {
         mSession->SetApplyEmbeddedBundleConfigForPath(QStringLiteral("simulated-bundle.slvbundle"));
         mSession->BeginDecompression(QStringLiteral("simulated-bundle.slvbundle"), 0);
-        CancelInFlightDecompression();
+        CancelInFlightDecompression(mSession);
     }
 
     /**
@@ -2121,19 +2108,12 @@ private:
     void TeardownDecompressionProgress();
 
     /**
-     * @brief Cancels the selected tab's decompression, if any.
-     *
-     * Safe when no decompression is running.
-     */
-    void CancelInFlightDecompression();
-
-    /**
      * @brief Cancels and drains a decompression on one session.
      * @param origin Session whose decompression should stop; ignored when null.
      *
      * Re-enables only that session's view and leaves sibling decompressions running.
      */
-    void CancelInFlightDecompressionFor(LogSession *origin);
+    void CancelInFlightDecompression(LogSession *origin);
 
     /**
      * @brief Removes the progress overlay of an open or export from its tab.
@@ -2215,26 +2195,6 @@ private:
     [[nodiscard]] QString BuildFilterTitle(const loglib::FilterCondition &filter) const;
 
     /**
-     * @brief True iff the window is worth auto-saving after a stream
-     * completes: history manager attached, `File`-kind source with at
-     * least one locator, and a static (re-openable) session. Live-tail
-     * completions are excluded so close still prompts. Quit persistence
-     * uses `LogSession::CanPersistRestorableSnapshot()` instead.
-     * @param justFinishedMode The `justFinishedMode` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool ShouldAutoSaveSession(SessionMode justFinishedMode) const;
-    [[nodiscard]] bool ShouldAutoSaveSession(const LogSession *session, SessionMode justFinishedMode) const;
-
-    /**
-     * @brief Drop `mAutoSaveUuid` from the persisted open-windows set and
-     * clear the field. Called from every state-discarding path so
-     * the next AutoSave produces a fresh entry instead of
-     * overwriting the previous session's JSON.
-     */
-    void DetachAutoSaveUuid();
-
-    /**
      * @brief Syncs the view of @p session and returns what a configuration
      * file holds for it: the model columns, the view, and the source with
      * any files still queued to open.
@@ -2254,32 +2214,12 @@ private:
     /**
      * @brief Attach the pending live tail after its static prefix drains.
      */
-    void ContinueLiveTailAfterPrefix();
     void ContinueLiveTailAfterPrefix(LogSession *origin);
-
-    /**
-     * @brief Global rotation-history preference after applying the CLI
-     * override. Session-level gating is handled separately.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool ShouldAutoDetectRotationHistory() const;
-
-    /**
-     * @brief Rotation-history preference after global, CLI, and session gates.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
 
     /**
      * @brief Clear expansion-undo state at a destructive session boundary.
      */
     void ClearRotationExpansionUndoState() noexcept;
-
-    /**
-     * @brief Clear a pending historical-prefix promotion so it cannot
-     * attach to a later session.
-     */
-    void ClearPendingLiveTailPromotion() noexcept;
 
     /**
      * @brief Controls whether expansion consults the current source's
@@ -2406,8 +2346,7 @@ private:
      * User sorting, an invalid column, or a clear latch causes no change. Deferral
      * avoids sorted per-row insertion while streaming the restored source.
      */
-    void ApplyDeferredSortFromConfig();
-    void ApplyDeferredSortFromConfig(LogSession *session, LogSessionView *view);
+    void ApplyDeferredSortFromConfig(LogSession *session);
 
     /**
      * @brief Locks the header of a session while it runs, and the configuration actions if it is the active one.
@@ -3546,19 +3485,12 @@ private:
     void OnExportFinishedFor(LogSession *origin);
 
     /**
-     * @brief Cancels the selected tab's export, if any.
-     *
-     * Safe when no export is running.
-     */
-    void CancelInFlightExport();
-
-    /**
      * @brief Cancels and drains an export on one session.
      * @param origin Session whose export should stop; ignored when null.
      *
      * Re-enables only that session's view and leaves sibling exports running.
      */
-    void CancelInFlightExportFor(LogSession *origin);
+    void CancelInFlightExport(LogSession *origin);
 
     // --------------------------- Session mode ------------------------
 
@@ -3572,15 +3504,6 @@ private:
 
     // Note: `mExportIsBundle` (bundle vs. plain-export label
     // selector) lives on `mSession`; see `LogSession::IsExportBundle`.
-
-    [[nodiscard]] bool IsSessionActive() const noexcept
-    {
-        return mSession->IsSessionActive();
-    }
-    [[nodiscard]] bool IsLiveTailSession() const noexcept
-    {
-        return mSession->IsLiveTailSession();
-    }
 
     /**
      * @brief Streaming progress counters (`mStreamingLineCount`,

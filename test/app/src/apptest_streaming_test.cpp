@@ -2176,20 +2176,20 @@ private slots:
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
 
         StreamingControl::SetNewestFirst(false);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(
             !tableView->alternatingRowColors(),
             "log table must keep alternating row colours off regardless of display order"
         );
 
         StreamingControl::SetNewestFirst(true);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(
             !tableView->alternatingRowColors(), "log table must keep alternating row colours off in newest-first mode"
         );
 
         StreamingControl::SetNewestFirst(false);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(
             !tableView->alternatingRowColors(),
             "log table must keep alternating row colours off after toggling newest-first back"
@@ -2329,19 +2329,19 @@ private slots:
         // (per-level theme colours own the row partitioning).
         StreamingControl::SetNewestFirst(true);
         StreamingControl::SetStaticNewestFirst(false);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(!rowOrderProxy->IsReversed(), "static session must ignore the stream-mode newest-first flag");
         QVERIFY(!tableView->alternatingRowColors());
 
         // Flipping the static-mode flag drives the same proxy reversal
         // as the stream-mode flag does for live-tail sessions.
         StreamingControl::SetStaticNewestFirst(true);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY(rowOrderProxy->IsReversed());
         QVERIFY(!tableView->alternatingRowColors());
 
         StreamingControl::SetStaticNewestFirst(false);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY(!rowOrderProxy->IsReversed());
         QVERIFY(!tableView->alternatingRowColors());
 
@@ -2524,7 +2524,7 @@ private slots:
 
         BeginSyntheticStaticSession(*model);
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Static);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY(rowOrderProxy->IsReversed());
 
         // End the static session and start a stream one; the proxy
@@ -2532,14 +2532,14 @@ private slots:
         model->EndStreaming(false);
         static_cast<void>(BeginSyntheticStreamSession(*model));
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::LiveTail);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY(rowOrderProxy->IsReversed());
 
         // Asymmetric: only the static-mode flag is ON. The proxy must
         // de-reverse for the stream session (still active) and only
         // re-reverse once we transition back to a static session.
         StreamingControl::SetNewestFirst(false);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(
             !rowOrderProxy->IsReversed(), "stream session must follow the stream-mode flag, not the static-mode one"
         );
@@ -2547,7 +2547,7 @@ private slots:
         model->EndStreaming(false);
         BeginSyntheticStaticSession(*model);
         mWindow->SetSessionModeForTest(MainWindow::TestSessionMode::Static);
-        mWindow->ApplyDisplayOrder();
+        mWindow->ApplyDisplayOrder(mWindow->activeSession());
         QVERIFY2(
             rowOrderProxy->IsReversed(),
             "static session must follow the static-mode flag even when the stream-mode flag is OFF"

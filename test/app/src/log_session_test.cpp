@@ -813,7 +813,7 @@ private slots:
         LogSession session;
         {
             const auto empty = session.PresentationSnapshot();
-            QCOMPARE(empty.mode, SessionSourceMode::Idle);
+            QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
             QCOMPARE(empty.operations, std::uint32_t{0});
             QVERIFY(!empty.dirty.filtersDirty);
             QVERIFY(!empty.dirty.restorableInPlace);
@@ -848,7 +848,7 @@ private slots:
         session.MarkFiltersDirty();
         {
             const auto dirty = session.PresentationSnapshot();
-            QCOMPARE(dirty.mode, SessionSourceMode::StaticFile);
+            QCOMPARE(session.SourceMode(), SessionSourceMode::File);
             QCOMPARE(dirty.operations, std::uint32_t{0});
             QVERIFY(dirty.dirty.filtersDirty);
             QVERIFY(dirty.dirty.restorableInPlace);
@@ -869,7 +869,7 @@ private slots:
         session.BeginDecompression({}, 0);
         {
             const auto midDecomp = session.PresentationSnapshot();
-            QCOMPARE(midDecomp.mode, SessionSourceMode::Compressed);
+            QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
             QVERIFY((midDecomp.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) != 0U);
             QVERIFY(!midDecomp.mutationsAllowed);
             QVERIFY(midDecomp.confirmBeforeClose);
@@ -888,7 +888,7 @@ private slots:
         session.SetFirstStreamingBatchSeen(false);
         {
             const auto live = session.PresentationSnapshot();
-            QCOMPARE(live.mode, SessionSourceMode::LiveTail);
+            QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Parsing)) == 0U);
             QCOMPARE(live.statusSummary, QStringLiteral("Ingesting"));
@@ -905,7 +905,7 @@ private slots:
         session.SetMode(LogSession::Mode::Static);
         {
             const auto stdinSnap = session.PresentationSnapshot();
-            QCOMPARE(stdinSnap.mode, SessionSourceMode::Stdin);
+            QCOMPARE(session.SourceMode(), SessionSourceMode::Stdin);
             QVERIFY(stdinSnap.dirty.ephemeralUnreproducible);
         }
 
@@ -919,7 +919,7 @@ private slots:
         session.SetMode(LogSession::Mode::LiveTail);
         {
             const auto netSnap = session.PresentationSnapshot();
-            QCOMPARE(netSnap.mode, SessionSourceMode::Network);
+            QCOMPARE(session.SourceMode(), SessionSourceMode::Network);
             QVERIFY(netSnap.dirty.ephemeralUnreproducible);
             QVERIFY(!netSnap.dirty.restorableInPlace);
         }
@@ -974,102 +974,39 @@ private slots:
         session.SetSourceWaiting(false);
     }
 
-    static void TestPresentationSnapshotProjectsBundleMultiFileCompressed()
+    static void TestKindOfTheSource()
     {
-        // `SessionSourceMode` carries `Bundle`, `Compressed`, and
-        // `MultiFile` variants so tab
-        // chrome can pick the right badge without inspecting the
-        // descriptor. Pin the priority order: Stdin/Network >
-        // Bundle > LiveTail > MultiFile > Compressed > StaticFile.
         LogSession session;
-        loglib::SourceDescriptor fileSource;
-        fileSource.kind = loglib::SourceDescriptor::Kind::File;
-        fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
+        session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
+        QCOMPARE(session.SourceMode(), SessionSourceMode::ConfigOnly);
+
+        loglib::SourceDescriptor files;
+        files.kind = loglib::SourceDescriptor::Kind::File;
+        files.locators = {{.path = "C:/logs/app.log", .key = "C:/logs/app.log"}};
+        session.SetCurrentSource(files);
         session.SetMode(LogSession::Mode::Static);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::File);
 
-        // Multi-file static open (rotation history): mode == MultiFile.
-        loglib::SourceDescriptor multiSource = fileSource;
-        multiSource.locators = {
-            {.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}},
-            {.path = std::string{"C:/logs/app.log.1"}, .key = std::string{"C:/logs/app.log.1"}},
-            {.path = std::string{"C:/logs/app.log.2"}, .key = std::string{"C:/logs/app.log.2"}},
-        };
-        session.SetCurrentSource(multiSource);
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::MultiFile);
-        }
+        files.locators.push_back({.path = "C:/logs/app.log.1", .key = "C:/logs/app.log.1"});
+        session.SetCurrentSource(files);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::MultiFile);
 
-        // MultiFile beats plain Compressed (mode is single-valued;
-        // the `Decompressing` operation bit still surfaces the
-        // in-flight state separately for the progress indicator).
-        session.BeginDecompression({}, 0);
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::MultiFile);
-            QVERIFY((snap.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) != 0U);
-        }
-        session.EndDecompression();
-
-        // `Compressed` is transient: the badge holds only while the
-        // decompression worker is armed, then reverts to the
-        // underlying static classification.
-        session.SetCurrentSource(fileSource); // single-locator File
-        session.BeginDecompression({}, 0);
-        {
-            const auto midDecomp = session.PresentationSnapshot();
-            QCOMPARE(midDecomp.mode, SessionSourceMode::Compressed);
-        }
-        session.EndDecompression();
-        {
-            const auto afterDecomp = session.PresentationSnapshot();
-            QCOMPARE(afterDecomp.mode, SessionSourceMode::StaticFile);
-            QVERIFY((afterDecomp.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) == 0U);
-        }
-
-        // Bundle beats MultiFile (bundle affordance dominates).
+        // A file that is still being opened, on its own or from a bundle.
+        session.BeginDecompression(QStringLiteral("C:/logs/bundle.slvbundle"), 0);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
         session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("C:/logs/bundle.slvbundle"));
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::Bundle);
-        }
+        QCOMPARE(session.SourceMode(), SessionSourceMode::Bundle);
 
-        // Bundle beats LiveTail too.
+        // Following a file and the streams say more than how the file was opened.
         session.SetMode(LogSession::Mode::LiveTail);
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::Bundle);
-        }
-        session.ClearApplyEmbeddedBundleConfig();
-
-        // With bundle cleared, LiveTail wins over MultiFile.
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::LiveTail);
-        }
-
-        // Single-locator static + no worker + no bundle -> StaticFile.
-        session.SetMode(LogSession::Mode::Static);
-        session.SetCurrentSource(fileSource);
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::StaticFile);
-        }
-
-        // Stdin overrides bundle armed intent (stream source can't be
-        // a bundle in practice; the projection still respects the
-        // source-kind override).
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("C:/logs/bundle.slvbundle"));
-        loglib::SourceDescriptor stdinSource;
-        stdinSource.kind = loglib::SourceDescriptor::Kind::Stdin;
-        stdinSource.locators = {{.path = std::string{"<stdin>"}, .key = std::string{"<stdin>"}}};
-        session.SetCurrentSource(stdinSource);
-        {
-            const auto snap = session.PresentationSnapshot();
-            QCOMPARE(snap.mode, SessionSourceMode::Stdin);
-        }
-        session.ClearApplyEmbeddedBundleConfig();
+        QCOMPARE(session.SourceMode(), SessionSourceMode::LiveTailFile);
+        files.kind = loglib::SourceDescriptor::Kind::Stdin;
+        session.SetCurrentSource(files);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::Stdin);
+        files.kind = loglib::SourceDescriptor::Kind::NetworkStream;
+        session.SetCurrentSource(files);
+        QCOMPARE(session.SourceMode(), SessionSourceMode::Network);
     }
 
     static void TestPresentationSnapshotShortLabelFallsBackWhenPathIsBare()

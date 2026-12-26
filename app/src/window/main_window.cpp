@@ -1381,7 +1381,7 @@ MainWindow::MainWindow(
     // Pull persisted streaming preferences on startup.
     StreamingControl::LoadConfiguration();
     ApplyStreamingRetention();
-    ApplyDisplayOrder();
+    ApplyDisplayOrder(mSession);
 
     // Seed the overview rail from the persisted preference (default
     // on). Routing through `SetOverviewRailVisible` keeps the
@@ -1465,23 +1465,17 @@ MainWindow::~MainWindow()
 
     // Defensive backstop in case any destruction path skipped
     // `closeEvent` (it normally runs first). Idempotent and cheap.
-    DetachAutoSaveUuid();
+    mSession->DetachAutoSaveUuid();
 
     // Cancel + drain any in-flight decompression before its shared
     // state outlives us. The helper is a bounded blocking wait
     // (worker polls stop between 64 KiB chunks) and detaches the
     // future so the queued `finished` signal can't fire against a
     // half-destructed MainWindow.
-    CancelInFlightDecompression();
-    CancelInFlightExport();
     for (LogSession *session : hostedSessions())
     {
-        if (session == nullptr || session == mSession)
-        {
-            continue;
-        }
-        CancelInFlightDecompressionFor(session);
-        CancelInFlightExportFor(session);
+        CancelInFlightDecompression(session);
+        CancelInFlightExport(session);
     }
 
     if (mModel != nullptr)
@@ -2227,8 +2221,8 @@ void MainWindow::CloseTabAtIndex(int index)
 
     if (session != nullptr)
     {
-        CancelInFlightDecompressionFor(session);
-        CancelInFlightExportFor(session);
+        CancelInFlightDecompression(session);
+        CancelInFlightExport(session);
         if (LogModel *model = session->Model(); model != nullptr)
         {
             model->Reset();
@@ -2711,7 +2705,7 @@ void MainWindow::InstallActiveSessionConnections()
         }
     });
     mSessionConnections += connect(mTableView, &LogTableView::userScrolledToTail, this, [this]() {
-        if (!ui->actionFollowTail->isChecked() && IsLiveTailSession())
+        if (!ui->actionFollowTail->isChecked() && mSession->IsLiveTailSession())
         {
             ui->actionFollowTail->setChecked(true);
         }
@@ -2729,7 +2723,7 @@ void MainWindow::InstallActiveSessionConnections()
             mTableView->AcknowledgePendingNewRows();
         }
         mSessionView->JumpToNewestRow();
-        if (IsLiveTailSession() && !ui->actionFollowTail->isChecked())
+        if (mSession->IsLiveTailSession() && !ui->actionFollowTail->isChecked())
         {
             ui->actionFollowTail->setChecked(true);
         }
@@ -3259,7 +3253,7 @@ void MainWindow::RebuildRecentSessionsMenu()
             mHistoryManager->Clear();
             // "Clear history" wipes the store, not live sessions;
             // sibling windows will re-populate on their next save.
-            DetachAutoSaveUuid();
+            mSession->DetachAutoSaveUuid();
         }
     });
 }
@@ -3337,13 +3331,13 @@ void MainWindow::RestoreLastSessionFromPath(const QString &jsonPath)
             mSession->SetAutoSaveUuid(stem);
             // Gate the publish on (a) `Touch` succeeding (index
             // still owns the stem) and (b)
-            // `RestorableActiveSessionUuid()` non-empty (the
+            // `RestorableSessionUuid()` non-empty (the
             // session can actually be reopened on next launch -- a
             // non-restorable NetworkStream entry would create a restore
             // loop otherwise). The latch follows the bool return so
             // a contended / disabled publish doesn't claim a
             // publish that never happened.
-            if (mHistoryManager->Touch(stem) && !RestorableActiveSessionUuid().isEmpty())
+            if (mHistoryManager->Touch(stem) && !mSession->RestorableSessionUuid().isEmpty())
             {
                 if (SessionHistoryManager::AddOpenWindowUuid(stem))
                 {
@@ -3459,7 +3453,7 @@ QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString 
     }
 
     mSession->SetAutoSaveUuid(uuid);
-    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !RestorableActiveSessionUuid().isEmpty())
+    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty())
     {
         if (SessionHistoryManager::AddOpenWindowUuid(uuid))
         {
@@ -3508,7 +3502,7 @@ void MainWindow::OpenParsedSession(
     // snapshots would otherwise create a fan-restore loop). The
     // latch follows the bool return; see `RestoreLastSessionFromPath`.
     mSession->SetAutoSaveUuid(uuid);
-    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !RestorableActiveSessionUuid().isEmpty())
+    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty())
     {
         if (SessionHistoryManager::AddOpenWindowUuid(uuid))
         {
@@ -3526,7 +3520,7 @@ void MainWindow::StreamFromCurrentSourceOrSkip(bool informIfNonFile)
         // No source -- columns / filters are installed but there's
         // nothing to stream. Consume the deferred-sort latch so it
         // doesn't leak across the next session restore.
-        ApplyDeferredSortFromConfig();
+        ApplyDeferredSortFromConfig(mSession);
         return;
     }
 
@@ -3562,7 +3556,7 @@ void MainWindow::StreamFromCurrentSourceOrSkip(bool informIfNonFile)
         }
         // Non-File: no streaming either; consume the deferral so
         // the latch can't outlive this attempt.
-        ApplyDeferredSortFromConfig();
+        ApplyDeferredSortFromConfig(mSession);
         return;
     }
 
@@ -3594,8 +3588,8 @@ void MainWindow::NewSession()
     // Cancel export and decompression before `mModel->Reset()` so a
     // finishing worker cannot continue the open pipeline against a
     // cleared model. Safe to call when nothing is in flight.
-    CancelInFlightExport();
-    CancelInFlightDecompression();
+    CancelInFlightExport(mSession);
+    CancelInFlightDecompression(mSession);
 
     // Drop proxy state before the configuration wipe so no signal
     // handler can briefly evaluate against indices that become
@@ -3646,7 +3640,7 @@ void MainWindow::NewSession()
     // clear the queue at their seams for the same reason.
     mSession->ClearPendingOpenQueues();
     // Prevent pending tail and Undo state from crossing sessions.
-    ClearPendingLiveTailPromotion();
+    mSession->ClearPendingLiveTailPromotion();
     ClearRotationExpansionUndoState();
     // The effective preference no longer has a session-level gate.
     SyncRotationHistoryActionCheckedState();
@@ -3663,7 +3657,7 @@ void MainWindow::NewSession()
     // Drop the pinned uuid + open-windows membership so the next
     // AutoSave creates a fresh entry and a crash before then
     // doesn't re-restore the discarded session.
-    DetachAutoSaveUuid();
+    mSession->DetachAutoSaveUuid();
     UpdateStreamToolbarVisibility();
     UpdateStreamingStatus();
     UpdateWindowTitle();
@@ -3723,7 +3717,7 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         // Session boundary: drop the previous session's recents
         // pin so a later AutoSave cannot rewrite an unrelated
         // session's JSON under the stale uuid.
-        DetachAutoSaveUuid();
+        mSession->DetachAutoSaveUuid();
         // Replacing the columns emits no model signal; the reset
         // re-initialises the header and
         // pulls the loaded `visible` flags via the wired
@@ -3844,7 +3838,7 @@ void MainWindow::SyncRotationHistoryActionCheckedState()
         return;
     }
     const QSignalBlocker blocker(mActionAutoDetectRotationHistory);
-    mActionAutoDetectRotationHistory->setChecked(EffectiveAutoDetectRotationHistory());
+    mActionAutoDetectRotationHistory->setChecked(mSession->EffectiveAutoDetectRotationHistory());
 }
 
 void MainWindow::ClearRotationExpansionUndoState() noexcept
@@ -3854,11 +3848,6 @@ void MainWindow::ClearRotationExpansionUndoState() noexcept
     {
         mActionUndoRotationExpansion->setEnabled(false);
     }
-}
-
-void MainWindow::ClearPendingLiveTailPromotion() noexcept
-{
-    mSession->ClearPendingLiveTailPromotion();
 }
 
 void MainWindow::SetRotationHistoryLaunchOverride(bool disable)
@@ -3886,16 +3875,6 @@ void MainWindow::OnRotationHistoryPrefToggled(bool enabled)
     SyncRotationHistoryActionCheckedState();
 }
 
-bool MainWindow::ShouldAutoDetectRotationHistory() const
-{
-    return mSession->ShouldAutoDetectRotationHistory();
-}
-
-bool MainWindow::EffectiveAutoDetectRotationHistory() const
-{
-    return mSession->EffectiveAutoDetectRotationHistory();
-}
-
 QStringList MainWindow::ExpandLogPathsWithRotationSiblings(
     const QStringList &logPaths, int &addedOut, RotationSourceGating gating, QString *primaryOut
 ) const
@@ -3905,7 +3884,7 @@ QStringList MainWindow::ExpandLogPathsWithRotationSiblings(
     {
         primaryOut->clear();
     }
-    if (logPaths.isEmpty() || !ShouldAutoDetectRotationHistory())
+    if (logPaths.isEmpty() || !mSession->ShouldAutoDetectRotationHistory())
     {
         return logPaths;
     }
@@ -4155,7 +4134,7 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
         // the current source. Replacement ignores outgoing locator
         // keys; append retains both session opt-out and deduplication.
         const bool wantRotationHistoryForReplace =
-            (logMode != OpenMode::Replace) || EffectiveAutoDetectRotationHistory();
+            (logMode != OpenMode::Replace) || mSession->EffectiveAutoDetectRotationHistory();
         const RotationSourceGating logOnlyGating =
             (logMode == OpenMode::Append) ? RotationSourceGating::HonourAll : RotationSourceGating::Ignore;
         int addedSiblings = 0;
@@ -4276,11 +4255,11 @@ bool MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const
     // blocks that path from the GUI but cross-instance CLI
     // forwarding (`OpenFilesForCli`) bypasses it. Safe to call when
     // nothing is in flight.
-    CancelInFlightExport();
+    CancelInFlightExport(mSession);
 
     if (destructive)
     {
-        CancelInFlightDecompression();
+        CancelInFlightDecompression(mSession);
         // `mModel->Reset()` synchronously stops any in-flight worker.
         mModel->Reset();
         mSession->ResetFilters();
@@ -4300,9 +4279,9 @@ bool MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const
         mSession->ResetMode();
         // Destructive open: drop the previous session's deferred-sort intent.
         mSession->SetPendingApplySortFromConfig(false);
-        DetachAutoSaveUuid();
+        mSession->DetachAutoSaveUuid();
         // Pending promotion and Undo state belong to the old session.
-        ClearPendingLiveTailPromotion();
+        mSession->ClearPendingLiveTailPromotion();
         ClearRotationExpansionUndoState();
         SyncRotationHistoryActionCheckedState();
     }
@@ -4535,7 +4514,7 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
         // lifetimes stay attached to their FileLineSources; a session-wide
         // clear here would risk unlinking temp files still backing
         // mmap'd rows from previously-successful appends.
-        CancelInFlightDecompressionFor(origin);
+        CancelInFlightDecompression(origin);
     }
 
     // Terminal transitions may change the effective session preference.
@@ -4548,13 +4527,13 @@ void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
     // mirror reads the applied sort from the proxy. Runs on every
     // terminal result; no-op when the latch is clear or the user
     // sorted mid-stream.
-    ApplyDeferredSortFromConfig(origin, LogSessionViewForSession(origin));
+    ApplyDeferredSortFromConfig(origin);
 
     // Auto-save on success so Recent Sessions + restore-on-launch
     // can reopen this view. `ShouldAutoSaveSession` filters out
     // non-restorable shapes (no manager, no source, streams,
     // live-tail).
-    if (result == StreamingResult::Success && ShouldAutoSaveSession(origin, justFinishedMode))
+    if (result == StreamingResult::Success && origin->ShouldAutoSaveAfterStreaming(justFinishedMode))
     {
         AutoSaveSessionSnapshot(origin, /*publishOpenWindow=*/true);
     }
@@ -4641,7 +4620,7 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
         {
             UpdateStreamToolbarVisibility();
         }
-        ApplyDisplayOrder(origin, LogSessionViewForSession(origin));
+        ApplyDisplayOrder(origin);
     }
     if (originIsActive)
     {
@@ -4930,12 +4909,7 @@ void MainWindow::TeardownDecompressionProgress()
     }
 }
 
-void MainWindow::CancelInFlightDecompression()
-{
-    CancelInFlightDecompressionFor(mSession);
-}
-
-void MainWindow::CancelInFlightDecompressionFor(LogSession *origin)
+void MainWindow::CancelInFlightDecompression(LogSession *origin)
 {
     if (origin == nullptr)
     {
@@ -5241,8 +5215,9 @@ void MainWindow::ExportFilteredRows()
     // buffer that would flush on resume and race the export).
     if (mModel->IsStreamingActive() || mSession->IsDecompressionInFlight())
     {
-        const QString detail = IsLiveTailSession() ? tr("Stop the live-tail session (Ctrl+Shift+X) before exporting.")
-                                                   : tr("Wait for the current file load to finish, then retry.");
+        const QString detail = mSession->IsLiveTailSession()
+                                   ? tr("Stop the live-tail session (Ctrl+Shift+X) before exporting.")
+                                   : tr("Wait for the current file load to finish, then retry.");
         QMessageBox::information(this, tr("Export Filtered Rows"), detail);
         return;
     }
@@ -5277,7 +5252,7 @@ void MainWindow::ExportFilteredRows()
         selectionCount,
         defaultStem,
         DefaultExportDir(),
-        IsLiveTailSession(),
+        mSession->IsLiveTailSession(),
         this
     );
     if (dialog.exec() != QDialog::Accepted)
@@ -5441,7 +5416,7 @@ void MainWindow::ExportSessionBundle()
     }
     if (mModel->IsStreamingActive())
     {
-        if (!IsLiveTailSession())
+        if (!mSession->IsLiveTailSession())
         {
             // A one-shot file must finish loading before export.
             QMessageBox::information(
@@ -5494,7 +5469,7 @@ void MainWindow::ExportSessionBundle()
             QStringLiteral("session-%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-hhmmss")));
     }
 
-    SessionBundleDialog dialog(rowCount, defaultStem, DefaultExportDir(), IsLiveTailSession(), this);
+    SessionBundleDialog dialog(rowCount, defaultStem, DefaultExportDir(), mSession->IsLiveTailSession(), this);
     if (dialog.exec() != QDialog::Accepted)
     {
         return;
@@ -5534,7 +5509,7 @@ void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
     }
     if (mModel->IsStreamingActive())
     {
-        if (!IsLiveTailSession())
+        if (!mSession->IsLiveTailSession())
         {
             return;
         }
@@ -5741,12 +5716,7 @@ void MainWindow::TeardownExportProgress()
     }
 }
 
-void MainWindow::CancelInFlightExport()
-{
-    CancelInFlightExportFor(mSession);
-}
-
-void MainWindow::CancelInFlightExportFor(LogSession *origin)
+void MainWindow::CancelInFlightExport(LogSession *origin)
 {
     if (origin == nullptr)
     {
@@ -5956,8 +5926,8 @@ void MainWindow::FinalizeAfterDecompressionIfChainTerminal(LogSession *origin)
     }
     origin->ClearStreamingFileName();
     model->RefreshColumnHealth();
-    ApplyDeferredSortFromConfig(origin, LogSessionViewForSession(origin));
-    if (ShouldAutoSaveSession(origin, justFinishedMode))
+    ApplyDeferredSortFromConfig(origin);
+    if (origin->ShouldAutoSaveAfterStreaming(justFinishedMode))
     {
         AutoSaveSessionSnapshot(origin, /*publishOpenWindow=*/true);
     }
@@ -6007,7 +5977,7 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
         (mModel->RetentionCap() != 0) ? mModel->RetentionCap() : StreamingControl::RetentionLines();
 
     // Preserve the effective preference before clearing the source.
-    const bool wantRotationHistory = EffectiveAutoDetectRotationHistory();
+    const bool wantRotationHistory = mSession->EffectiveAutoDetectRotationHistory();
 
     // Surface and drop any queued multi-file-open continuation
     // before the AutoSave + destructive reset, so the user sees
@@ -6031,11 +6001,11 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     // No-op when there's nothing worth saving (live-tail / no uuid).
     // `publishOpenWindow=false` because we `DetachAutoSaveUuid()`
     // immediately afterwards.
-    AutoSaveSessionSnapshot(/*publishOpenWindow=*/false);
+    AutoSaveSessionSnapshot(mSession, /*publishOpenWindow=*/false);
 
     // Cancel export and decompression before the reset; see `NewSession`.
-    CancelInFlightExport();
-    CancelInFlightDecompression();
+    CancelInFlightExport(mSession);
+    CancelInFlightDecompression(mSession);
 
     // RAII latch: see `NewSession` for why we need to suppress the
     // synchronous `Cancelled` cleanup.
@@ -6059,9 +6029,9 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     // static session's uuid pinned would let closeEvent's
     // `RemoveOpenWindowUuid` drop that session from the multi-
     // window restore set even though the user only switched views.
-    DetachAutoSaveUuid();
+    mSession->DetachAutoSaveUuid();
     // Pending promotion and Undo state belong to the outgoing session.
-    ClearPendingLiveTailPromotion();
+    mSession->ClearPendingLiveTailPromotion();
     ClearRotationExpansionUndoState();
 
     // Use the static expander to derotate the selected path and build
@@ -6157,7 +6127,7 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     UpdateStreamingStatus();
     UpdateStreamToolbarVisibility();
     UpdateWindowTitle();
-    ApplyDisplayOrder();
+    ApplyDisplayOrder(mSession);
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
@@ -6172,11 +6142,6 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     );
 }
 
-void MainWindow::ContinueLiveTailAfterPrefix()
-{
-    ContinueLiveTailAfterPrefix(mSession);
-}
-
 void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
 {
     if (origin == nullptr || origin->PendingLiveTailPrimary().isEmpty())
@@ -6187,7 +6152,7 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
         }
         else
         {
-            ClearPendingLiveTailPromotion();
+            mSession->ClearPendingLiveTailPromotion();
         }
         return;
     }
@@ -6267,7 +6232,7 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
         UpdateStreamToolbarVisibility();
         UpdateWindowTitle();
     }
-    ApplyDisplayOrder(origin, LogSessionViewForSession(origin));
+    ApplyDisplayOrder(origin);
 
     loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone, origin->Logger());
 
@@ -6351,9 +6316,9 @@ void MainWindow::OpenStdinStream()
         mSession->ClearPendingOpenFiles();
     }
 
-    AutoSaveSessionSnapshot(/*publishOpenWindow=*/false);
-    CancelInFlightExport();
-    CancelInFlightDecompression();
+    AutoSaveSessionSnapshot(mSession, /*publishOpenWindow=*/false);
+    CancelInFlightExport(mSession);
+    CancelInFlightDecompression(mSession);
 
     const SessionSwitchScope switchGuard(*this);
 
@@ -6368,9 +6333,9 @@ void MainWindow::OpenStdinStream()
         mParseErrorsDock->ResetSessionState();
     }
     mSession->SetStreamingErrorsCut(0);
-    DetachAutoSaveUuid();
+    mSession->DetachAutoSaveUuid();
     // Pending file-tail and Undo state cannot cross into stdin.
-    ClearPendingLiveTailPromotion();
+    mSession->ClearPendingLiveTailPromotion();
     ClearRotationExpansionUndoState();
     // The outgoing session no longer gates the menu state.
     SyncRotationHistoryActionCheckedState();
@@ -6393,7 +6358,7 @@ void MainWindow::OpenStdinStream()
     UpdateStreamingStatus();
     UpdateStreamToolbarVisibility();
     UpdateWindowTitle();
-    ApplyDisplayOrder();
+    ApplyDisplayOrder(mSession);
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
@@ -6505,11 +6470,11 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
         mSession->ClearPendingOpenFiles();
     }
 
-    AutoSaveSessionSnapshot(/*publishOpenWindow=*/false);
+    AutoSaveSessionSnapshot(mSession, /*publishOpenWindow=*/false);
 
     // Cancel export and decompression before the reset; see `NewSession`.
-    CancelInFlightExport();
-    CancelInFlightDecompression();
+    CancelInFlightExport(mSession);
+    CancelInFlightDecompression(mSession);
 
     const SessionSwitchScope switchGuard(*this);
 
@@ -6527,9 +6492,9 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
         mParseErrorsDock->ResetSessionState();
     }
     mSession->SetStreamingErrorsCut(0);
-    DetachAutoSaveUuid();
+    mSession->DetachAutoSaveUuid();
     // Pending file-tail and Undo state cannot cross into a network stream.
-    ClearPendingLiveTailPromotion();
+    mSession->ClearPendingLiveTailPromotion();
     ClearRotationExpansionUndoState();
     // The outgoing session no longer gates the menu state.
     SyncRotationHistoryActionCheckedState();
@@ -6589,7 +6554,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     UpdateStreamingStatus();
     UpdateStreamToolbarVisibility();
     UpdateWindowTitle();
-    ApplyDisplayOrder();
+    ApplyDisplayOrder(mSession);
 
     loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
 
@@ -6635,7 +6600,7 @@ void MainWindow::StopStream()
     // The source stays too, because the rows still came from it.
     mSession->StopStreaming();
     // A synchronous completion may have promoted the pending live tail.
-    if (!IsLiveTailSession())
+    if (!mSession->IsLiveTailSession())
     {
         mSession->ClearStreamingFileName();
     }
@@ -6799,7 +6764,7 @@ void MainWindow::UpdateWindowTitle()
         }
         const QString lineCount = QLocale::system().toString(static_cast<qlonglong>(lines));
         QString suffix;
-        if (IsLiveTailSession())
+        if (mSession->IsLiveTailSession())
         {
             // U+00B7 MIDDLE DOT between the badge and the count.
             suffix = tr("Live tail \u00B7 %1 lines").arg(lineCount);
@@ -7007,7 +6972,7 @@ std::size_t MainWindow::NetworkDroppedBytes(const LogSession *session)
 
 void MainWindow::UpdateStreamingStatus()
 {
-    if (!IsSessionActive())
+    if (!mSession->IsSessionActive())
     {
         mStatusLabel->clear();
         mStatusLabel->hide();
@@ -7020,7 +6985,7 @@ void MainWindow::UpdateStreamingStatus()
     const QString errorCount = loc.toString(static_cast<qlonglong>(mSession->StreamingErrorCount()));
 
     QString text;
-    if (!IsLiveTailSession())
+    if (!mSession->IsLiveTailSession())
     {
         text = tr("Parsing %1 - %2 lines, %3 errors").arg(mSession->StreamingFileName(), lineCount, errorCount);
     }
@@ -7050,7 +7015,7 @@ void MainWindow::UpdateStreamingStatus()
 
     // Paused-drop telemetry stays non-zero across Resume so the user
     // keeps seeing "lines were lost" until Stop.
-    if (IsLiveTailSession() && mModel->Sink())
+    if (mSession->IsLiveTailSession() && mModel->Sink())
     {
         const auto dropped = static_cast<qlonglong>(mModel->Sink()->PausedDropCount());
         if (dropped > 0)
@@ -7060,7 +7025,7 @@ void MainWindow::UpdateStreamingStatus()
     }
 
     // TCP and UDP drop the oldest bytes when the reader falls behind. The count stays until the session ends.
-    const std::size_t networkDropped = IsLiveTailSession() ? NetworkDroppedBytes(mSession) : 0;
+    const std::size_t networkDropped = mSession->IsLiveTailSession() ? NetworkDroppedBytes(mSession) : 0;
     if (networkDropped > 0)
     {
         text += tr(", %1 bytes dropped").arg(loc.toString(static_cast<qlonglong>(networkDropped)));
@@ -7071,12 +7036,12 @@ void MainWindow::UpdateStreamingStatus()
         mStatusLabel->setToolTip(QString{});
     }
 
-    if (IsLiveTailSession() && mSession->LiveTailElapsedTimer().isValid())
+    if (mSession->IsLiveTailSession() && mSession->LiveTailElapsedTimer().isValid())
     {
         text += tr(" - %1 since start").arg(FormatElapsed(mSession->LiveTailElapsedTimer().elapsed()));
     }
 
-    if (IsLiveTailSession() && mSession != nullptr && mSession->IsRotationFlashActive())
+    if (mSession->IsLiveTailSession() && mSession->IsRotationFlashActive())
     {
         text += tr(" - rotated");
     }
@@ -7981,7 +7946,7 @@ void MainWindow::UpdateStreamToolbarVisibility()
 {
     // Read `mSessionMode` (set on the open path) rather than the model
     // flag (set later inside `BeginStreaming`).
-    const bool visible = IsLiveTailSession();
+    const bool visible = mSession->IsLiveTailSession();
     if (mStreamToolbar)
     {
         mStreamToolbar->setVisible(visible);
@@ -8022,7 +7987,7 @@ void MainWindow::UpdateStreamToolbarVisibility()
 void MainWindow::ScrollToNewestRowIfFollowing()
 {
     // Rows can still arrive while the last tab closes, and then there is no view.
-    if (mSessionView != nullptr && IsLiveTailSession() && ui->actionFollowTail->isChecked())
+    if (mSessionView != nullptr && mSession->IsLiveTailSession() && ui->actionFollowTail->isChecked())
     {
         mSessionView->JumpToNewestRow();
     }
@@ -8087,7 +8052,7 @@ void MainWindow::TriggerRescueLiveTailForTest(const QString &primary, size_t ret
     mSession->SetPendingLiveTailPromotion(primary, retention);
     mSession->SetMode(SessionMode::Idle);
     mSession->SetCurrentSource(std::nullopt);
-    ContinueLiveTailAfterPrefix();
+    ContinueLiveTailAfterPrefix(mSession);
 }
 
 void MainWindow::SaveConfigurationToPathForTest(const QString &path, loglib::SaveScope scope)
@@ -8143,28 +8108,24 @@ MainWindow::MixedInputDispatch MainWindow::OpenMixedFilesForTest(const QStringLi
 }
 #endif
 
-void MainWindow::ApplyDisplayOrder()
-{
-    ApplyDisplayOrder(mSession, mSessionView.data());
-}
-
 void MainWindow::ApplyDisplayOrderToAllTabs()
 {
     for (const auto &tab : mTabs)
     {
         if (tab != nullptr)
         {
-            ApplyDisplayOrder(tab->session.data(), tab->view.data());
+            ApplyDisplayOrder(tab->session.data());
         }
     }
 }
 
-void MainWindow::ApplyDisplayOrder(LogSession *session, LogSessionView *view)
+void MainWindow::ApplyDisplayOrder(LogSession *session)
 {
     if (session == nullptr)
     {
         return;
     }
+    const LogSessionView *const view = LogSessionViewForSession(session);
     RowOrderProxyModel *rowOrder = session->RowOrderProxy();
     const LogModel *model = session->Model();
     LogTableView *table = view != nullptr ? view->TableView() : nullptr;
@@ -8299,21 +8260,6 @@ loglib::LogConfiguration MainWindow::SnapshotConfiguration(LogSession *session)
     return session->BuildConfiguration(std::nullopt);
 }
 
-bool MainWindow::ShouldAutoSaveSession(SessionMode justFinishedMode) const
-{
-    return ShouldAutoSaveSession(mSession, justFinishedMode);
-}
-
-bool MainWindow::ShouldAutoSaveSession(const LogSession *session, SessionMode justFinishedMode) const
-{
-    return session != nullptr && session->ShouldAutoSaveAfterStreaming(justFinishedMode);
-}
-
-bool MainWindow::AutoSaveSessionSnapshot(bool publishOpenWindow)
-{
-    return AutoSaveSessionSnapshot(mSession, publishOpenWindow);
-}
-
 bool MainWindow::AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWindow)
 {
     if (session == nullptr || !session->CanPersistRestorableSnapshot())
@@ -8367,16 +8313,6 @@ bool MainWindow::AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWi
     return true;
 }
 
-void MainWindow::DetachAutoSaveUuid()
-{
-    mSession->DetachAutoSaveUuid();
-}
-
-QString MainWindow::RestorableActiveSessionUuid() const noexcept
-{
-    return mSession->RestorableSessionUuid();
-}
-
 QStringList MainWindow::RestorableHostedSessionUuids() const
 {
     QStringList result;
@@ -8399,7 +8335,7 @@ void MainWindow::AutoSaveAllHostedSessions(bool publishOpenWindow)
 {
     if (mOperations == nullptr)
     {
-        AutoSaveSessionSnapshot(publishOpenWindow);
+        AutoSaveSessionSnapshot(mSession, publishOpenWindow);
         return;
     }
     mOperations->SaveAllHostedSnapshots(publishOpenWindow);
@@ -8416,64 +8352,6 @@ QString MainWindow::WorkspaceWindowUuid() const
     return mWorkspaceWindowUuid;
 }
 
-namespace
-{
-
-// Keep runtime-to-persistence source-mode coupling at one boundary.
-logapp::persistence::SourceMode SourceModeFor(const LogSession *session)
-{
-    using logapp::persistence::SourceMode;
-    if (session == nullptr)
-    {
-        return SourceMode::Empty;
-    }
-    const auto &src = session->CurrentSource();
-    if (!src.has_value())
-    {
-        // Distinguish "config-only" (loaded configuration snapshot but no
-        // bound source, e.g. reopened from a Recent Sessions
-        // entry captured via File -> Save Session As before any
-        // logs were opened) from "empty" (fresh untitled tab).
-        // Config-only sessions publish a stable uuid via
-        // `RestorableSessionUuid()` (pinned `mAutoSaveUuid` +
-        // no source); empty sessions do not. Before the fix,
-        // this branch always returned `Empty`, so
-        // `ApplyWorkspaceWindow`'s `isFilePath` gate skipped
-        // the tab and the config-only investigation restored
-        // as blank on the next launch.
-        return session->RestorableSessionUuid().isEmpty() ? SourceMode::Empty : SourceMode::ConfigOnly;
-    }
-    const auto kind = src->kind;
-    if (kind == loglib::SourceDescriptor::Kind::Stdin)
-    {
-        return SourceMode::Stdin;
-    }
-    if (kind == loglib::SourceDescriptor::Kind::NetworkStream)
-    {
-        return SourceMode::Network;
-    }
-    // File-kind sub-modes rely on runtime state (live-tail
-    // latch, bundle intent, decompression original path).
-    if (session->IsLiveTailSession())
-    {
-        return SourceMode::LiveTailFile;
-    }
-    if (!session->DecompressionOriginalPath().isEmpty())
-    {
-        // Session was opened from an archive. Bundle sessions
-        // additionally arm `ShouldApplyEmbeddedBundleConfig`.
-        return session->ShouldApplyEmbeddedBundleConfig() ? logapp::persistence::SourceMode::Bundle
-                                                          : SourceMode::Compressed;
-    }
-    if (src->locators.size() > 1)
-    {
-        return SourceMode::MultiFile;
-    }
-    return SourceMode::File;
-}
-
-} // namespace
-
 logapp::persistence::WorkspaceWindow MainWindow::CaptureWorkspaceWindow() const
 {
     logapp::persistence::WorkspaceWindow snapshot;
@@ -8489,7 +8367,7 @@ logapp::persistence::WorkspaceWindow MainWindow::CaptureWorkspaceWindow() const
             tab.sessionUuid = session->RestorableSessionUuid();
             tab.label = session->PresentationSnapshot().shortLabel;
             tab.customLabel = session->CustomTabLabel();
-            tab.sourceMode = SourceModeFor(session);
+            tab.sourceMode = session->SourceMode();
         }
         snapshot.tabs.push_back(std::move(tab));
     }
@@ -8568,13 +8446,10 @@ void MainWindow::ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow
         // generation snapshot, falling back to recents. Network
         // and stdin tabs stay empty. Missing or corrupt snapshots
         // leave this tab empty and do not abort later tabs.
-        const bool isFilePath = tab.sourceMode == logapp::persistence::SourceMode::File ||
-                                tab.sourceMode == logapp::persistence::SourceMode::MultiFile ||
-                                tab.sourceMode == logapp::persistence::SourceMode::Compressed ||
-                                tab.sourceMode == logapp::persistence::SourceMode::Bundle ||
-                                tab.sourceMode == logapp::persistence::SourceMode::LiveTailFile ||
-                                tab.sourceMode == logapp::persistence::SourceMode::ConfigOnly;
-        if (!isFilePath || tab.sessionUuid.isEmpty())
+        const bool canReopen = tab.sourceMode != SessionSourceMode::Empty &&
+                               tab.sourceMode != SessionSourceMode::Network &&
+                               tab.sourceMode != SessionSourceMode::Stdin;
+        if (!canReopen || tab.sessionUuid.isEmpty())
         {
             continue;
         }
@@ -8876,10 +8751,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // cancel *after* would risk the finished callout re-entering
     // user code (nested event loops from `QMessageBox` inside
     // `ShowParseErrors`) between the snapshot and the state reset.
-    CancelInFlightDecompression();
+    CancelInFlightDecompression(mSession);
     // Cancel the export worker here (closeEvent runs before
     // ~MainWindow); the destructor's Cancel is a defensive backstop.
-    CancelInFlightExport();
+    CancelInFlightExport(mSession);
     // Sibling tabs' workers also need a stop-request so their
     // futures don't deliver into a half-destructed shell. The
     // synchronous drain still lives in `~LogSession()`
@@ -8903,7 +8778,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // Do not publish closing tabs into the open-window index.
     for (LogSession *session : hostedSessions())
     {
-        if (session != nullptr && ShouldAutoSaveSession(session, session->EffectiveTerminalMode()))
+        if (session != nullptr && session->ShouldAutoSaveAfterStreaming(session->EffectiveTerminalMode()))
         {
             AutoSaveSessionSnapshot(session, /*publishOpenWindow=*/false);
         }
@@ -9652,7 +9527,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         // Drop the previous session's pin before the destructive
         // clears. Callers that want to re-pin (`OpenRecentSession`,
         // `RestoreLastSessionFromPath`) do so after this returns.
-        DetachAutoSaveUuid();
+        mSession->DetachAutoSaveUuid();
 
         // Drop proxy rules + sort before the model reset so they
         // don't briefly evaluate against the old column layout.
@@ -9661,8 +9536,8 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
 
         // Cancel export and decompression before the reset: workers
         // must not continue against a cleared model.
-        CancelInFlightExport();
-        CancelInFlightDecompression();
+        CancelInFlightExport(mSession);
+        CancelInFlightDecompression(mSession);
 
         // See `NewSession` for the session-switch latch rationale.
         const SessionSwitchScope switchGuard(*this);
@@ -9681,7 +9556,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         // displaying the old session's state.
         mSession->ClearPendingOpenQueues();
         // Pending promotion and Undo state belong to the replaced session.
-        ClearPendingLiveTailPromotion();
+        mSession->ClearPendingLiveTailPromotion();
         ClearRotationExpansionUndoState();
         mSession->ResetMode();
         mSession->ResetStreamingCountersAndFileName();
@@ -10700,17 +10575,13 @@ void MainWindow::ApplyTableStyleSheet()
     }
 }
 
-void MainWindow::ApplyDeferredSortFromConfig()
-{
-    ApplyDeferredSortFromConfig(mSession, mSessionView.data());
-}
-
-void MainWindow::ApplyDeferredSortFromConfig(LogSession *session, LogSessionView *view)
+void MainWindow::ApplyDeferredSortFromConfig(LogSession *session)
 {
     if (session == nullptr)
     {
         return;
     }
+    const LogSessionView *const view = LogSessionViewForSession(session);
     const LogFilterModel *const filter = session->FilterProxy();
     const LogModel *const model = session->Model();
     LogTableView *const table = view != nullptr ? view->TableView() : nullptr;

@@ -104,6 +104,9 @@ public:
      */
     [[nodiscard]] SessionCloseDecision CloseDecision() const noexcept;
 
+    /** @brief Returns the kind of source, which a saved workspace needs to know what it can open again. */
+    [[nodiscard]] SessionSourceMode SourceMode() const noexcept;
+
     /**
      * @brief Builds the current shell presentation state.
      *

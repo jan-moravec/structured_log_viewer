@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "session/log_session_presentation.hpp"
+
 #include <QDir>
 #include <QString>
 #include <QStringList>
@@ -24,31 +26,6 @@ enum class RestorePolicy : std::uint8_t
     Restore = 0,
     /** @brief Allocate the tab without reopening its persisted source. */
     Skip = 1,
-};
-
-/**
- * @brief Identifies the source mode associated with a persisted tab.
- */
-enum class SourceMode : std::uint8_t
-{
-    /** @brief Untitled tab with no bound source. */
-    Empty = 0,
-    /** @brief Static single-file source. */
-    File = 1,
-    /** @brief Multi-file source. */
-    MultiFile = 2,
-    /** @brief Compressed-file source. */
-    Compressed = 3,
-    /** @brief Session-bundle source. */
-    Bundle = 4,
-    /** @brief Live-tailed file source. */
-    LiveTailFile = 5,
-    /** @brief TCP or UDP listener source. */
-    Network = 6,
-    /** @brief Standard-input source. */
-    Stdin = 7,
-    /** @brief Configuration-only session with no rows. */
-    ConfigOnly = 8,
 };
 
 /**
@@ -78,7 +55,7 @@ struct WorkspaceTab
      */
     QString customLabel;
     /** @brief Source mode captured for this tab. */
-    SourceMode sourceMode = SourceMode::Empty;
+    SessionSourceMode sourceMode = SessionSourceMode::Empty;
     /** @brief Restore policy captured for this tab. */
     RestorePolicy restorePolicy = RestorePolicy::Restore;
 };
