@@ -10,8 +10,6 @@
 #include <Qt>
 
 #include "session/session_history_manager.hpp"
-#include "settings/regex_template_registry.hpp"
-#include "theme/theme_control.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
@@ -24,7 +22,6 @@
 #include <QFileInfo>
 #include <QFuture>
 #include <QModelIndex>
-#include <QPointer>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QString>
@@ -142,9 +139,7 @@ namespace
 
 SessionInstanceId SessionInstanceId::Next() noexcept
 {
-    // Process-scoped monotonic counter. `1` is the first valid id so
-    // a default-constructed `SessionInstanceId{}` remains the
-    // sentinel "no session".
+    // Zero stands for no session.
     static std::atomic<Value> counter{0};
     return SessionInstanceId{counter.fetch_add(1, std::memory_order_relaxed) + 1};
 }
@@ -152,16 +147,13 @@ SessionInstanceId SessionInstanceId::Next() noexcept
 LogSession::LogSession(
     ThemeControl *theme,
     SessionHistoryManager *historyManager,
-    RegexTemplateRegistry *regexTemplateRegistry,
     QObject *parent,
     const DiagnosticsLoggers &loggers,
     SessionInstanceId id
 )
     : QObject(parent),
-      mTheme(theme),
       mHistoryManager(historyManager),
-      mRegexTemplateRegistry(regexTemplateRegistry),
-      // Dependencies must exist before the model and proxy chain.
+      // The model needs the anchors and the highlights.
       mAnchors(new AnchorManager(this)),
       mHighlights(new HighlightRuleSet(this)),
       mModel(new LogModel(this, theme, mAnchors, mHighlights)),
@@ -391,8 +383,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     const bool isStdin = mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::Stdin;
     if (mSourceWaiting)
     {
-        // Network producers report waiting only until the first bytes
-        // arrive, so a waiting network source is a listener with no sender.
+        // A network source only waits until the first bytes arrive, so nothing has connected yet.
         if (isNetwork)
         {
             ops |= static_cast<std::uint32_t>(SessionOperationState::Listening);
@@ -408,7 +399,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     }
     if (mMode == Mode::Static && !mFirstStreamingBatchSeen)
     {
-        // Live-tail startup is represented by Ingesting, not Parsing.
+        // A live tail that has no rows yet is ingesting, not parsing.
         ops |= static_cast<std::uint32_t>(SessionOperationState::Parsing);
     }
     if (mMode == Mode::LiveTail && !mSourceWaiting)
@@ -471,33 +462,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
         snapshot.statusSummary = tr("Idle");
     }
 
-    // ------------------------------------------------------------------
-    // Dirty state. The `filtersDirty` and `restorableInPlace` /
-    // `ephemeralUnreproducible` flags follow the same taxonomy the
-    // shell already uses in ``ShouldAutoSaveAfterStreaming`` and
-    // ``RestorableSessionUuid``.
-    // ------------------------------------------------------------------
-    snapshot.dirty.filtersDirty = HasUnsavedChanges();
-    if (mCurrentSource.has_value())
-    {
-        // Restorability requires a concrete file locator and non-tail mode.
-        const auto &source = *mCurrentSource;
-        const bool isFile = source.kind == loglib::SourceDescriptor::Kind::File;
-        const bool hasLocators = !source.locators.empty();
-        snapshot.dirty.restorableInPlace = isFile && hasLocators && mMode != Mode::LiveTail;
-        // Stdin / network can't be reopened from a saved locator, and a
-        // live-tail file source is not restore-safe either (would
-        // silently downgrade to a static open). A File descriptor
-        // with no locators is not "ephemeral" per se -- the caller
-        // can retry the open -- so it maps to neither flag.
-        snapshot.dirty.ephemeralUnreproducible = !isFile || (isFile && mMode == Mode::LiveTail);
-    }
-
-    // Keep full source text out of the compact tab label. File sources
-    // use the same automatic name as Recent Sessions (`basename` or
-    // `basename + N more`). Streaming display names cover network /
-    // stdin producers. A workspace-restored placeholder can keep a
-    // captured fallback name.
+    // The tab has no room for the path. Files get the same name as in Recent Sessions.
     if (mCurrentSource.has_value() && !mCurrentSource->locators.empty() &&
         mCurrentSource->kind == loglib::SourceDescriptor::Kind::File)
     {
@@ -517,10 +482,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
         snapshot.tooltip = mStreamingFileName;
         snapshot.sourceLabel = mStreamingFileName;
         const QString basename = QFileInfo(mStreamingFileName).fileName();
-        // `QFileInfo::fileName` returns "" for a bare directory path
-        // ("C:/logs/") or for a string that ends in a separator; fall
-        // back to the seed so the tab title still shows *something*
-        // rather than a mysterious empty label.
+        // A path that ends in a separator has no file name.
         snapshot.shortLabel = basename.isEmpty() ? mStreamingFileName : basename;
     }
     else if (mCurrentSource.has_value() && !mCurrentSource->locators.empty())
@@ -551,25 +513,8 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
         }
     }
 
-    // ------------------------------------------------------------------
-    // Row counts / errors. Model may be null in unit-test fixtures
-    // that build a bare `LogSession` without wiring services;
-    // guard every deref.
-    // ------------------------------------------------------------------
-    if (mModel != nullptr)
-    {
-        snapshot.rowCount = static_cast<qsizetype>(mModel->rowCount());
-    }
-    if (mSortFilterProxyModel != nullptr)
-    {
-        snapshot.visibleRows = static_cast<qsizetype>(mSortFilterProxyModel->rowCount());
-    }
-    snapshot.errorCount = static_cast<qsizetype>(mStreamingErrorCount);
-    snapshot.droppedErrors = static_cast<qsizetype>(mStreamingErrorsCut);
-
-    // In-flight workers prevent mutation and require close handling.
-    snapshot.mutationsAllowed = !mDecompressionInFlight && !mExportInFlight;
-    snapshot.confirmBeforeClose = HasUnsavedChanges() || mDecompressionInFlight || mExportInFlight;
+    snapshot.rowCount = mModel->rowCount();
+    snapshot.errorCount = mStreamingErrorCount;
 
     return snapshot;
 }
@@ -583,21 +528,6 @@ bool LogSession::IsBlank() const
     }
     const SessionPresentationSnapshot snapshot = PresentationSnapshot();
     return snapshot.operations == 0 && snapshot.rowCount == 0 && snapshot.errorCount == 0;
-}
-
-ThemeControl *LogSession::Theme() const noexcept
-{
-    return mTheme;
-}
-
-SessionHistoryManager *LogSession::HistoryManager() const noexcept
-{
-    return mHistoryManager;
-}
-
-RegexTemplateRegistry *LogSession::RegexTemplates() const noexcept
-{
-    return mRegexTemplateRegistry;
 }
 
 AnchorManager *LogSession::Anchors() const noexcept
@@ -650,10 +580,6 @@ void LogSession::MarkFiltersDirty()
     }
     mFiltersDirty = true;
     emit filtersDirtyChanged(true);
-    // Dirty state and `confirmBeforeClose` are both part of the
-    // presentation snapshot; the shell's tab-strip / window-title
-    // subscribers rely on the combined `presentationChanged` fan
-    // so they don't have to listen to every state signal.
     emit presentationChanged();
 }
 
@@ -884,7 +810,6 @@ void LogSession::SetMode(Mode mode)
     {
         return;
     }
-    // Preserve the last active mode only when entering Idle.
     if (mode == Mode::Idle && mMode != Mode::Idle)
     {
         mLastTerminalMode = mMode;
@@ -911,11 +836,7 @@ void LogSession::SetSessionSwitchInProgress(bool inProgress) noexcept
 
 void LogSession::SetStreamingLineCount(qsizetype count) noexcept
 {
-    // `rowCount` on the snapshot is projected from the owned model
-    // directly (`mModel->rowCount()`), so this scalar is a status-
-    // bar mirror rather than a snapshot input. No presentation
-    // signal here; the model's own `rowsInserted` is the source of
-    // truth for row-count consumers.
+    // The snapshot asks the model for its rows, so there is nothing to announce.
     mStreamingLineCount = count;
 }
 
@@ -929,14 +850,9 @@ void LogSession::SetStreamingErrorCount(qsizetype count)
     emit presentationChanged();
 }
 
-void LogSession::SetStreamingErrorsCut(std::size_t cut)
+void LogSession::SetStreamingErrorsCut(std::size_t cut) noexcept
 {
-    if (mStreamingErrorsCut == cut)
-    {
-        return;
-    }
     mStreamingErrorsCut = cut;
-    emit presentationChanged();
 }
 
 void LogSession::SetFirstStreamingBatchSeen(bool seen)
@@ -946,8 +862,6 @@ void LogSession::SetFirstStreamingBatchSeen(bool seen)
         return;
     }
     mFirstStreamingBatchSeen = seen;
-    // Flips the `Parsing` operation bit (Static-loading-spinner
-    // indicator) so the tab strip can clear its startup badge.
     emit presentationChanged();
 }
 
@@ -958,47 +872,26 @@ void LogSession::SetSourceWaiting(bool waiting)
         return;
     }
     mSourceWaiting = waiting;
-    // Flips the `SourceWaiting` op bit and (indirectly) the
-    // `Ingesting` op bit for a live-tail session.
     emit presentationChanged();
 }
 
 void LogSession::TriggerRotationFlash()
 {
-    // Rising-edge fan: emit the boolean signal exactly once per
-    // false -> true transition. Successive calls inside the same
-    // active window refresh the deadline without re-emitting (the
-    // shell's UpdateStreamingStatus is idempotent, but the extra
-    // work / cache pressure are avoidable).
     const bool wasActive = mRotationFlashActive;
     mRotationFlashActive = true;
     if (!wasActive)
     {
         emit rotationFlashChanged(true);
     }
-    // Invalidate an earlier timer when the flash window is refreshed.
     const std::uint64_t generation = ++mRotationFlashGeneration;
-    // Guard the callback against session teardown.
-    const QPointer<LogSession> origin(this);
-    QTimer::singleShot(ROTATION_FLASH_DURATION_MS, this, [origin, generation]() {
-        if (origin.isNull())
+    QTimer::singleShot(ROTATION_FLASH_DURATION_MS, this, [this, generation]() {
+        // A later rotation has its own timer.
+        if (mRotationFlashGeneration != generation)
         {
             return;
         }
-        auto *self = origin.data();
-        if (!self->mRotationFlashActive)
-        {
-            return;
-        }
-        // A later `TriggerRotationFlash()` extended the window;
-        // let ITS lambda be the one that eventually clears the
-        // flash so the deadline actually reflects the last call.
-        if (self->mRotationFlashGeneration != generation)
-        {
-            return;
-        }
-        self->mRotationFlashActive = false;
-        emit self->rotationFlashChanged(false);
+        mRotationFlashActive = false;
+        emit rotationFlashChanged(false);
     });
 }
 
@@ -1009,8 +902,6 @@ void LogSession::SetStreamingFileName(QString fileName)
         return;
     }
     mStreamingFileName = std::move(fileName);
-    // `shortLabel` / `tooltip` / `sourceLabel` on the snapshot
-    // are all derived from this string; a change flips all three.
     emit presentationChanged();
 }
 
@@ -1050,9 +941,7 @@ void LogSession::SetCustomTabLabel(QString label)
 
 void LogSession::ResetStreamingCountersAndFileName()
 {
-    // Coalesce every field-level change into a single
-    // `presentationChanged` at the end so a session-switch does
-    // not fan out six emits.
+    // Announce all changes at once.
     const bool changed = !mStreamingFileName.isEmpty() || mStreamingLineCount != 0 || mStreamingErrorCount != 0 ||
                          mStreamingErrorsCut != 0 || mFirstStreamingBatchSeen || mSourceWaiting;
     mStreamingFileName.clear();
@@ -1069,7 +958,7 @@ void LogSession::ResetStreamingCountersAndFileName()
 
 void LogSession::ResetStreamingProgress()
 {
-    // Coalesce per-file progress resets into one presentation update.
+    // Announce all changes at once.
     const bool changed = mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mFirstStreamingBatchSeen;
     mStreamingLineCount = 0;
     mStreamingErrorCount = 0;
@@ -1083,15 +972,12 @@ void LogSession::ResetStreamingProgress()
 
 void LogSession::SetCurrentSource(std::optional<loglib::SourceDescriptor> source)
 {
-    // Source has no equality operator, so value-bearing writes always fan out.
+    // Sources cannot be compared, so every new one counts as a change.
     const bool hadValue = mCurrentSource.has_value();
     mCurrentSource = std::move(source);
     const bool hasValue = mCurrentSource.has_value();
     if (hadValue || hasValue)
     {
-        // `mode`, `dirty.restorableInPlace`, and
-        // `dirty.ephemeralUnreproducible` all read the descriptor;
-        // a change here can flip every one of them.
         emit presentationChanged();
     }
 }
@@ -1209,7 +1095,6 @@ void LogSession::ClearPendingOpenQueues() noexcept
 
 void LogSession::ResetParseErrorLog() noexcept
 {
-    // Reset the first-batch latch together with the stored errors.
     mParseErrorLog.batches.clear();
     mParseErrorLog.droppedCount = 0;
     mParseErrorLog.hasSeenFirstBatch = false;
@@ -1326,8 +1211,7 @@ void LogSession::DetachAutoSaveUuid()
     {
         return;
     }
-    // Skip the cross-process Remove when we never published; saves
-    // a lock acquisition on the common closeEvent path.
+    // Removing the id takes a lock that all running programs share, so skip it if the id was never published.
     if (mAutoSaveUuidPublished)
     {
         SessionHistoryManager::RemoveOpenWindowUuid(mAutoSaveUuid);
@@ -1340,23 +1224,20 @@ bool LogSession::ShouldAutoSaveAfterStreaming(Mode justFinishedMode) const noexc
 {
     if (!loglib::HasLocators(mCurrentSource))
     {
-        // No source -> can't be reopened from Recent Sessions.
         return false;
     }
-    // `HasLocators` already gated `has_value`; clang-tidy's optional
-    // analyser cannot trace through the helper.
+    // HasLocators has checked that there is a source, which clang-tidy does not see.
     // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     const auto &source = *mCurrentSource;
     if (source.kind != loglib::SourceDescriptor::Kind::File)
     {
-        // Network streams: locator is a producer URI, not a path.
+        // The address of a stream is not something that can be opened again.
         return false;
     }
     if (justFinishedMode == Mode::LiveTail)
     {
-        // Live-tail completions stay out of the close autosave path so
-        // a dirty tail still prompts. Quit persistence uses
-        // `CanPersistRestorableSnapshot()` and restores the file statically.
+        // The rows of a live tail may not be in the file any more. Closing asks, while quitting still saves the
+        // session.
         return false;
     }
     return true;
@@ -1401,62 +1282,35 @@ bool LogSession::EffectiveAutoDetectRotationHistory() const
 
 QString LogSession::RestorableSessionUuid() const noexcept
 {
-    // Worth fan-restoring iff (a) a uuid is pinned, and (b) the
-    // session is round-trippable. Mirrors `ShouldAutoSaveSession`
-    // gates, with one difference: a pinned-uuid window with no
-    // source (configuration-only restore) is still restorable
-    // because the user explicitly clicked that recents entry.
     if (mAutoSaveUuid.isEmpty())
     {
         return {};
     }
-    // No source permits a columns-only restore; an empty file descriptor does not.
     if (!mCurrentSource.has_value())
     {
-        // Pinned uuid + no source = columns-only restore.
+        // A saved configuration without a source brings back its columns.
         return mAutoSaveUuid;
     }
     const auto &source = *mCurrentSource;
     if (source.kind != loglib::SourceDescriptor::Kind::File)
     {
-        // Stream sources cannot be re-bound from a saved locator.
         return {};
     }
     if (source.locators.empty())
     {
-        // File descriptor with no locators is a partially-torn-down
-        // state, not a "columns-only" open; drop the uuid so the
-        // shell falls back to the empty-window path rather than
-        // asking the loader to re-open nothing.
         return {};
     }
     return mAutoSaveUuid;
 }
 
-void LogSession::SetApplyEmbeddedBundleConfigForPath(QString bundlePath)
+void LogSession::SetApplyEmbeddedBundleConfigForPath(QString bundlePath) noexcept
 {
-    // The gate is boolean-valued from the snapshot's perspective
-    // (`Bundle` mode fires when the path is non-empty); an
-    // empty-to-empty or non-empty-to-different-non-empty write
-    // never crosses that boundary, so only a "was set / is set"
-    // transition should fan a `presentationChanged` out.
-    const bool wasSet = !mApplyEmbeddedBundleConfigForPath.isEmpty();
     mApplyEmbeddedBundleConfigForPath = std::move(bundlePath);
-    const bool isSet = !mApplyEmbeddedBundleConfigForPath.isEmpty();
-    if (wasSet != isSet)
-    {
-        emit presentationChanged();
-    }
 }
 
-void LogSession::ClearApplyEmbeddedBundleConfig()
+void LogSession::ClearApplyEmbeddedBundleConfig() noexcept
 {
-    if (mApplyEmbeddedBundleConfigForPath.isEmpty())
-    {
-        return;
-    }
     mApplyEmbeddedBundleConfigForPath.clear();
-    emit presentationChanged();
 }
 
 void LogSession::BeginDecompression(QString originalPath, qint64 totalBytes)
@@ -1511,7 +1365,6 @@ void LogSession::RequestOperationStop() noexcept
 
 LogSession::DecompressionWatcher *LogSession::EnsureDecompressionWatcher()
 {
-    // Session parentage ties watcher lifetime to the operation owner.
     if (mDecompressionWatcher == nullptr)
     {
         mDecompressionWatcher = new DecompressionWatcher(this);
@@ -1535,7 +1388,7 @@ void LogSession::DrainDecompressionWatcher() noexcept
     }
     catch (...) // NOLINT(bugprone-empty-catch)
     {
-        // Cancellation and decode errors are consumed by the closer.
+        // Whoever drains the worker is not interested in how it ended.
     }
     mDecompressionWatcher->setFuture(QFuture<OpenResult>{});
 }
@@ -1616,18 +1469,13 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
         return -1;
     }
 
-    // Cell -> epoch micros. `nullopt` for rows whose timestamp
-    // slot is missing / unpromoted; both searches below skip such
-    // rows explicitly (treating them as `-inf` would break the
-    // fast-path binary search's monotonicity invariant).
+    // Rows without a timestamp are skipped. Treating them as very old or very new would break the binary search.
     const auto tsFor = [this, timeCol](int sourceRow) -> std::optional<std::int64_t> {
         return loglib::AsEpochMicroseconds(
             mModel->Table().ValueAt(static_cast<std::size_t>(sourceRow), static_cast<std::size_t>(timeCol))
         );
     };
 
-    // Source row -> visible through the outer proxy? Respects the
-    // mid-proxy's newest-first reversal and the active row filter.
     const auto isVisible = [this](int sourceRow) -> bool {
         const QModelIndex sourceIdx = mModel->index(sourceRow, 0);
         const QModelIndex midIdx = mRowOrderProxyModel->mapFromSource(sourceIdx);
@@ -1638,8 +1486,7 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
         return mSortFilterProxyModel->mapFromSource(midIdx).isValid();
     };
 
-    // Outer proxy row -> source row, or `-1` when the mapping is
-    // transiently broken (proxy layout change in flight).
+    // Gives -1 while the proxies are being rearranged.
     const auto proxyRowToSource = [this](int proxyRow) -> int {
         const QModelIndex proxyIdx = mSortFilterProxyModel->index(proxyRow, 0);
         const QModelIndex midIdx = mSortFilterProxyModel->mapToSource(proxyIdx);
@@ -1656,21 +1503,11 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
 
     if (userSortColumn < 0 && timestampsMonotonic)
     {
-        // Avoid an index array that would cost about 40 MiB for 10 million rows.
+        // Search the rows directly, because an index of them would cost about 40 MiB for 10 million rows.
         //
-        // Missing timestamps require an explicit skip -- there is
-        // no `-inf` / `+inf` rule that preserves the monotonicity
-        // `lower_bound` needs when gaps interleave valid rows. Each
-        // probe walks forward from `mid` to the first valid ts.
-        // Worst case (all rows missing) is O(N); typical case
-        // (rare gaps) stays O(log N).
-        //
-        // Invariants:
-        //   * `[0, lo)`  -- every row has "missing OR ts < target".
-        //   * `[hi, sourceRowCount)` -- either empty or all-missing
-        //     as observed by the `hi = mid` branch.
-        // At `lo == hi`, the answer (if any) is the first valid
-        // ts >= target in `[lo, sourceRowCount)`.
+        // A row without a timestamp says nothing about the order, so each step walks forward to the next row that has
+        // one. Before lo, every row is too early or has no timestamp. From hi on, every row is late enough or has no
+        // timestamp.
         int lo = 0;
         int hi = sourceRowCount;
         while (lo < hi)
@@ -1690,7 +1527,7 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
             }
             if (!probeHasTs)
             {
-                // `[mid, hi)` is all missing -- shrink to the left.
+                // No row from mid to hi has a timestamp.
                 hi = mid;
             }
             else if (probeTsValue < targetMicros)
@@ -1708,9 +1545,7 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
             return -1;
         }
 
-        // Happy path: `lo` itself is a valid, visible answer.
-        // Skips the proxy walk below in the common no-filter case,
-        // keeping the fast path O(log N) end-to-end.
+        // Without a filter this row is usually visible, so the walk below is not needed.
         {
             const auto ts = tsFor(lo);
             if (ts.has_value() && *ts >= targetMicros && isVisible(lo))
@@ -1719,15 +1554,8 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
             }
         }
 
-        // Otherwise walk the outer proxy (not the source) for the
-        // smallest visible source row `>= lo` with a valid ts.
-        // Scan visible rows so heavy filtering does not scale with all source rows.
-        //
-        // Correctness: the binary-search invariant guarantees
-        // every source row `>= lo` is either missing or has
-        // ts >= target, so any visible one with a valid ts
-        // qualifies; the smallest such row is earliest
-        // chronologically (by monotonicity).
+        // Every later row with a timestamp is late enough, so take the first visible one. Walk the visible rows,
+        // because a strict filter leaves only a few of them.
         int best = -1;
         const int proxyRowCount = mSortFilterProxyModel->rowCount();
         for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
@@ -1752,10 +1580,7 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
 
     if (userSortColumn < 0)
     {
-        // Non-monotonic source: the binary search above would
-        // silently return a wrong row. Walk the outer proxy and
-        // pick the visible row with the smallest ts satisfying
-        // `>= target` -- the chronologically earliest match.
+        // The times are not in order, so look at every visible row for the earliest one that is late enough.
         int best = -1;
         std::int64_t bestTs = std::numeric_limits<std::int64_t>::max();
         const int proxyRowCount = mSortFilterProxyModel->rowCount();
@@ -1780,9 +1605,7 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
         return best;
     }
 
-    // User sort active: linear scan in display order so "first"
-    // matches the user's chosen sort (may not be earliest in
-    // wall-clock time).
+    // With a user sort, the first row on the screen counts, even if it is not the earliest one.
     const int proxyRowCount = mSortFilterProxyModel->rowCount();
     for (int proxyRow = 0; proxyRow < proxyRowCount; ++proxyRow)
     {

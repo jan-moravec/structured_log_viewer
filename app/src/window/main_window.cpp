@@ -549,7 +549,7 @@ MainWindow::MainWindow(
     setAcceptDrops(true);
 
     // The active session owns the model objects; the shell keeps non-owning aliases.
-    mSession = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLoggers);
+    mSession = new LogSession(mTheme, mHistoryManager, this, mLoggers);
     PrepareSession(mSession);
     // Seed model aliases before constructing the view that supplies widget aliases.
     SetActiveSessionAliases(mSession, /*view=*/nullptr);
@@ -1823,7 +1823,7 @@ SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
     // shape as the ctor's initial `mSession` construction. The view
     // is parented to nullptr because `QTabWidget::addTab` reparents
     // it onto the strip's internal stacked widget in one step.
-    auto *session = new LogSession(mTheme, mHistoryManager, mRegexTemplateRegistry, this, mLoggers, id);
+    auto *session = new LogSession(mTheme, mHistoryManager, this, mLoggers, id);
     PrepareSession(session);
     auto *view = new LogSessionView(session, mTheme);
 
@@ -2370,7 +2370,7 @@ void MainWindow::RefreshTabChrome(const LogSession *session)
     }
 
     QString suffix;
-    if (snapshot.dirty.filtersDirty)
+    if (session->HasUnsavedChanges())
     {
         suffix = QStringLiteral(" \u25CF"); // Bullet: unsaved filter/sort/column changes.
     }
@@ -2397,7 +2397,7 @@ void MainWindow::RefreshTabChrome(const LogSession *session)
     }
     tooltip += QLatin1Char('\n');
     tooltip += snapshot.statusSummary.isEmpty() ? tr("Idle") : snapshot.statusSummary;
-    if (snapshot.dirty.filtersDirty)
+    if (session->HasUnsavedChanges())
     {
         tooltip += QLatin1Char('\n');
         tooltip += tr("Unsaved changes");
@@ -4884,7 +4884,6 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
     }
     LogModel *const model = origin->Model();
     AnchorManager *const anchors = origin->Anchors();
-    HighlightRuleSet *const highlights = origin->Highlights();
 
     // Bail if the cancel path already ran (see
     // `LogSession::IsDecompressionInFlight` for why this can happen even
@@ -8464,8 +8463,8 @@ QString MainWindow::ClosePromptInformativeTextForTest(const LogSession &session)
 
 QString MainWindow::ClosePromptInformativeText(const LogSession &session)
 {
-    const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
-    if (snapshot.dirty.restorableInPlace && !snapshot.dirty.ephemeralUnreproducible)
+    // A session that could be saved on its own can also be opened again, so there is nothing to explain.
+    if (session.ShouldAutoSaveAfterStreaming(session.SessionMode()))
     {
         return {};
     }

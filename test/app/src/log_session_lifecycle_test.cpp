@@ -18,15 +18,8 @@ private slots:
         const SessionPresentationSnapshot snapshot = session.PresentationSnapshot();
         QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
         QCOMPARE(snapshot.operations, 0U);
-        QVERIFY(!snapshot.dirty.filtersDirty);
-        QVERIFY(!snapshot.dirty.restorableInPlace);
-        QVERIFY(!snapshot.dirty.ephemeralUnreproducible);
-        QVERIFY(snapshot.mutationsAllowed);
-        QVERIFY(!snapshot.confirmBeforeClose);
         QCOMPARE(snapshot.rowCount, static_cast<qsizetype>(0));
-        QCOMPARE(snapshot.visibleRows, static_cast<qsizetype>(0));
         QCOMPARE(snapshot.errorCount, static_cast<qsizetype>(0));
-        QCOMPARE(snapshot.droppedErrors, static_cast<qsizetype>(0));
         QVERIFY(snapshot.shortLabel.isEmpty());
         QVERIFY(snapshot.tooltip.isEmpty());
         QCOMPARE(snapshot.statusSummary, QStringLiteral("Idle"));

@@ -111,9 +111,9 @@ private slots:
     static void TestConstructsWithoutServices()
     {
         const LogSession session;
-        QVERIFY(session.Theme() == nullptr);
-        QVERIFY(session.HistoryManager() == nullptr);
-        QVERIFY(session.RegexTemplates() == nullptr);
+        QVERIFY(session.Model() != nullptr);
+        QVERIFY(session.FilterProxy() != nullptr);
+        QVERIFY(session.IsBlank());
     }
 
     static void TestParentedSessionIsDestroyedWithParent()
@@ -127,7 +127,7 @@ private slots:
         // matching end-marker at the closing brace.
         QObject parent;
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-        auto *child = new LogSession(nullptr, nullptr, nullptr, &parent);
+        auto *child = new LogSession(nullptr, nullptr, &parent);
         QVERIFY(child->parent() == &parent);
         // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     }
@@ -136,7 +136,7 @@ private slots:
     {
         auto [log, sink] = jspdlog::testing::make_capture_logger("app");
         const LogSession session(
-            nullptr, nullptr, nullptr, nullptr, DiagnosticsLoggers{.app = log, .loglib = log.clone("loglib")}
+            nullptr, nullptr, nullptr, DiagnosticsLoggers{.app = log, .loglib = log.clone("loglib")}
         );
         session.AppLogger().info("from the program");
         session.Logger().info("from loglib");
@@ -815,17 +815,11 @@ private slots:
             const auto empty = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::Empty);
             QCOMPARE(empty.operations, std::uint32_t{0});
-            QVERIFY(!empty.dirty.filtersDirty);
-            QVERIFY(!empty.dirty.restorableInPlace);
-            QVERIFY(!empty.dirty.ephemeralUnreproducible);
             QVERIFY(empty.tooltip.isEmpty());
             QVERIFY(empty.sourceLabel.isEmpty());
             QVERIFY(empty.shortLabel.isEmpty());
             QCOMPARE(empty.statusSummary, QStringLiteral("Idle"));
             QCOMPARE(empty.errorCount, qsizetype{0});
-            QCOMPARE(empty.droppedErrors, qsizetype{0});
-            QVERIFY(empty.mutationsAllowed);
-            QVERIFY(!empty.confirmBeforeClose);
         }
 
         // A dirty static file source should surface as StaticFile mode,
@@ -850,16 +844,10 @@ private slots:
             const auto dirty = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::File);
             QCOMPARE(dirty.operations, std::uint32_t{0});
-            QVERIFY(dirty.dirty.filtersDirty);
-            QVERIFY(dirty.dirty.restorableInPlace);
-            QVERIFY(!dirty.dirty.ephemeralUnreproducible);
             QCOMPARE(dirty.tooltip, QStringLiteral("C:/logs/app.log"));
             QCOMPARE(dirty.sourceLabel, QStringLiteral("C:/logs/app.log"));
             QCOMPARE(dirty.shortLabel, QStringLiteral("app.log"));
             QCOMPARE(dirty.errorCount, qsizetype{5});
-            QCOMPARE(dirty.droppedErrors, qsizetype{2});
-            QVERIFY(dirty.mutationsAllowed);
-            QVERIFY(dirty.confirmBeforeClose);
         }
 
         // In-flight decompression blocks mutations, requires close
@@ -871,8 +859,6 @@ private slots:
             const auto midDecomp = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
             QVERIFY((midDecomp.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) != 0U);
-            QVERIFY(!midDecomp.mutationsAllowed);
-            QVERIFY(midDecomp.confirmBeforeClose);
         }
         session.EndDecompression();
 
@@ -892,8 +878,6 @@ private slots:
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Ingesting)) != 0U);
             QVERIFY((live.operations & static_cast<std::uint32_t>(SessionOperationState::Parsing)) == 0U);
             QCOMPARE(live.statusSummary, QStringLiteral("Ingesting"));
-            QVERIFY(live.dirty.ephemeralUnreproducible);
-            QVERIFY(!live.dirty.restorableInPlace);
         }
         session.SetFirstStreamingBatchSeen(true);
 
@@ -906,7 +890,6 @@ private slots:
         {
             const auto stdinSnap = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::Stdin);
-            QVERIFY(stdinSnap.dirty.ephemeralUnreproducible);
         }
 
         // Network streams project the Network source mode.
@@ -920,8 +903,6 @@ private slots:
         {
             const auto netSnap = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::Network);
-            QVERIFY(netSnap.dirty.ephemeralUnreproducible);
-            QVERIFY(!netSnap.dirty.restorableInPlace);
         }
         session.SetSourceWaiting(true);
         {
@@ -1087,7 +1068,6 @@ private slots:
         // Close-decision uses this gate even when persist cannot write.
         // A missing history service must not force a Save prompt.
         LogSession session;
-        QVERIFY(session.HistoryManager() == nullptr);
         QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
         QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::LiveTail));
         QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Idle));
@@ -1155,7 +1135,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>());
-        LogSession session(nullptr, &manager, nullptr);
+        LogSession session(nullptr, &manager);
         session.MarkFiltersDirty();
 
         loglib::SourceDescriptor fileSource;
@@ -1197,7 +1177,7 @@ private slots:
         const QTemporaryDir sessionsDir;
         QVERIFY(sessionsDir.isValid());
         SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<QSettingsRecentsIndexStorage>());
-        LogSession autosaveable(nullptr, &manager, nullptr);
+        LogSession autosaveable(nullptr, &manager);
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
@@ -1737,8 +1717,7 @@ private slots:
         // Every non-mode field that projects into `SessionPresentationSnapshot`
         // (source descriptor, dirty state, decompression latch,
         // export latch, source-waiting, first-batch, streaming
-        // errors + cut counters, streaming file name, embedded
-        // bundle intent) also emits on a real change and stays
+        // errors, streaming file name) also emits on a real change and stays
         // silent on an idempotent write. Row-count changes are
         // intentionally out of scope -- they flow via the owned
         // models' `rowsInserted` / `modelReset` signals rather
@@ -1790,19 +1769,12 @@ private slots:
         session.SetFirstStreamingBatchSeen(false);
         QCOMPARE(spy.count(), ++expected);
 
-        // SetStreamingErrorCount / SetStreamingErrorsCut: transition
-        // emits (errorCount / droppedErrors on the snapshot).
+        // SetStreamingErrorCount: transition emits.
         session.SetStreamingErrorCount(qsizetype{7});
         QCOMPARE(spy.count(), ++expected);
         session.SetStreamingErrorCount(qsizetype{7});
         QCOMPARE(spy.count(), expected);
         session.SetStreamingErrorCount(qsizetype{0});
-        QCOMPARE(spy.count(), ++expected);
-        session.SetStreamingErrorsCut(std::size_t{3});
-        QCOMPARE(spy.count(), ++expected);
-        session.SetStreamingErrorsCut(std::size_t{3});
-        QCOMPARE(spy.count(), expected);
-        session.SetStreamingErrorsCut(std::size_t{0});
         QCOMPARE(spy.count(), ++expected);
 
         // SetStreamingLineCount is deliberately signal-free (see
@@ -1838,22 +1810,6 @@ private slots:
         session.SetCustomTabLabel({});
         QCOMPARE(spy.count(), ++expected);
         session.SetCustomTabLabel({});
-        QCOMPARE(spy.count(), expected);
-
-        // SetApplyEmbeddedBundleConfigForPath / Clear: emits on the
-        // set/not-set boundary only (the snapshot projects `Bundle`
-        // mode on presence, not on the exact path).
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("C:/pkg/session.slvbundle"));
-        QCOMPARE(spy.count(), ++expected);
-        // Same non-empty path -> still non-empty; no boundary flip.
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("C:/pkg/session.slvbundle"));
-        QCOMPARE(spy.count(), expected);
-        // Different non-empty path -> still non-empty; no boundary flip.
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("D:/pkg/other.slvbundle"));
-        QCOMPARE(spy.count(), expected);
-        session.ClearApplyEmbeddedBundleConfig();
-        QCOMPARE(spy.count(), ++expected);
-        session.ClearApplyEmbeddedBundleConfig();
         QCOMPARE(spy.count(), expected);
 
         // SetCurrentSource / ResetCurrentSource. `Source` currently
@@ -2017,55 +1973,26 @@ private slots:
         QCOMPARE(presentationSpy.count(), 2);
     }
 
-    static void TestPresentationSnapshotEmptyFileLocatorsIsNotRestorable()
+    static void TestAFileSourceWithoutAFileCannotBeRestored()
     {
-        // The three
-        // "restorable" predicates (`restorableInPlace`,
-        // `RestorableSessionUuid`, `ShouldAutoSaveAfterStreaming`)
-        // must all agree that a File descriptor with an empty
-        // locator vector is *not* restorable, otherwise the tab
-        // strip would advertise a state the autosave gate will
-        // silently refuse to persist.
         LogSession session;
         loglib::SourceDescriptor emptyFile;
         emptyFile.kind = loglib::SourceDescriptor::Kind::File;
-        // locators intentionally empty
         session.SetCurrentSource(emptyFile);
         session.SetMode(LogSession::Mode::Static);
+        session.SetAutoSaveUuid(QStringLiteral("11111111-2222-3333-4444-555555555555"));
 
-        const auto snap = session.PresentationSnapshot();
-        // The three sibling predicates must all agree:
-        QVERIFY(!snap.dirty.restorableInPlace);
-        QVERIFY(!snap.dirty.ephemeralUnreproducible);
         QVERIFY(session.RestorableSessionUuid().isEmpty());
-        // (RestorableSessionUuid is empty either because uuid is
-        // empty, or because the locator vector is empty -- both
-        // hold here.)
+        QVERIFY(!session.ShouldAutoSaveAfterStreaming(LogSession::Mode::Static));
     }
 
-    static void TestPresentationSnapshotRowCountsMirrorModel()
+    static void TestPresentationSnapshotCountsTheRowsOfTheModel()
     {
-        // `PresentationSnapshot` exposes `rowCount` and `visibleRows`
-        // from the model quintet. Populating rows
-        // requires a full LineSource fixture (out of scope for a
-        // unit test), so pin the zero-rows path here: the snapshot
-        // must project 0 for both counters when the model is empty
-        // regardless of the source descriptor / mode state.
         LogSession session;
-        loglib::SourceDescriptor fileSource;
-        fileSource.kind = loglib::SourceDescriptor::Kind::File;
-        fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
-        session.SetCurrentSource(fileSource);
-        session.SetMode(LogSession::Mode::Static);
-        const auto snap = session.PresentationSnapshot();
-        QCOMPARE(snap.rowCount, qsizetype{0});
-        QCOMPARE(snap.visibleRows, qsizetype{0});
-
-        // The model and filter proxy are non-null session-owned aliases.
-        QVERIFY(session.Model() != nullptr);
-        QCOMPARE(static_cast<qsizetype>(session.Model()->rowCount()), snap.rowCount);
-        QVERIFY(session.FilterProxy() != nullptr);
-        QCOMPARE(static_cast<qsizetype>(session.FilterProxy()->rowCount()), snap.visibleRows);
+        QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{0});
+        RowFeed feed(session);
+        feed.Append({{"a", "x"}});
+        QCOMPARE(session.PresentationSnapshot().rowCount, qsizetype{1});
     }
 
     static void TestShouldAutoSaveAfterStreamingGatesOnSourceNotHistoryManager()
@@ -2074,8 +2001,6 @@ private slots:
         // for a file locator does not, so Replace in tests without a
         // recents store can no-op instead of prompting.
         LogSession session;
-        QVERIFY(session.HistoryManager() == nullptr);
-
         loglib::SourceDescriptor fileSource;
         fileSource.kind = loglib::SourceDescriptor::Kind::File;
         fileSource.locators = {{.path = std::string{"C:/logs/app.log"}, .key = std::string{"C:/logs/app.log"}}};
