@@ -64,7 +64,6 @@ constexpr auto KEY_REGEX_HEADER_ANCHOR = "regex/headerAnchor";
 constexpr int MAX_PORT_NUMBER = 65535;
 constexpr int DEFAULT_PORT_NUMBER = 5141;
 constexpr int MAX_CONCURRENT_CLIENTS_UPPER = 4096;
-constexpr int DEFAULT_MAX_CONCURRENT_CLIENTS = 16;
 
 /// Add a "..." browse button next to @p edit that opens a file picker
 /// rooted at the edit's current text and writes the selection back.
@@ -256,7 +255,7 @@ NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidge
 
     mMaxConcurrentClients = new QSpinBox(bindBox);
     mMaxConcurrentClients->setRange(1, MAX_CONCURRENT_CLIENTS_UPPER);
-    mMaxConcurrentClients->setValue(DEFAULT_MAX_CONCURRENT_CLIENTS);
+    mMaxConcurrentClients->setValue(static_cast<int>(NetworkStreamConfig::DEFAULT_MAX_CONCURRENT_CLIENTS));
     mMaxConcurrentClients->setToolTip(tr("TCP only: maximum simultaneously-connected clients"));
     mMaxConcurrentClients->setAccessibleName(tr("Maximum concurrent TCP clients"));
     bindForm->addRow(tr("Max concurrent clients (TCP):"), mMaxConcurrentClients);

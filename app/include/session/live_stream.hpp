@@ -71,6 +71,9 @@ struct NetworkStreamConfig
         QString headerAnchor;
     };
 
+    /** @brief How many TCP clients may be connected at the same time unless the user chooses another number. */
+    static constexpr std::size_t DEFAULT_MAX_CONCURRENT_CLIENTS = 16;
+
     Protocol protocol = Protocol::Tcp;
     Format format = Format::AutoDetect;
     /** @brief Only used with the format Regex. */
@@ -78,7 +81,7 @@ struct NetworkStreamConfig
     QString bindAddress;
     std::uint16_t port = 0;
     /** @brief Only used with TCP. */
-    std::size_t maxConcurrentClients = 16;
+    std::size_t maxConcurrentClients = DEFAULT_MAX_CONCURRENT_CLIENTS;
 
     bool tlsEnabled = false;
     QString tlsCertChainPath;
