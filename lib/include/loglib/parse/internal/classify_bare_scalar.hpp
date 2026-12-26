@@ -23,11 +23,12 @@
 #include <system_error>
 
 // Some standard libraries, such as the libc++ that ships with Xcode 16, have no from_chars for floating point numbers.
-// They use a strtod fallback that first checks the text for a strict number.
+// They use a fallback that first checks the text for a strict number.
 #if !defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 201611L || defined(_LIBCPP_VERSION)
+#include "loglib/core/internal/c_locale_strtod.hpp"
+
 #include <array>
 #include <cerrno>
-#include <cstdlib>
 #endif
 
 namespace loglib::internal
@@ -37,8 +38,8 @@ namespace loglib::internal
  * @brief Reads text as a finite double. Returns false for anything else, including infinity and NaN.
  *
  * It uses from_chars where the library has it. Otherwise it checks that the text is a plain C floating-point number
- * before calling strtod, so the decimal separator of the current locale cannot change what the bytes mean. It is inline
- * so the logfmt and CSV hot paths can inline it.
+ * before calling CLocaleStrtod. Either way the decimal separator is a dot under every locale. It is inline so the
+ * logfmt and CSV hot paths can inline it.
  */
 inline bool TryParseFiniteDouble(std::string_view raw, double &outValue)
 {
@@ -113,7 +114,7 @@ inline bool TryParseFiniteDouble(std::string_view raw, double &outValue)
 
     errno = 0;
     char *end = nullptr;
-    const double value = std::strtod(buffer.data(), &end);
+    const double value = CLocaleStrtod(buffer.data(), &end);
     if (errno == ERANGE || end != buffer.data() + raw.size() || !std::isfinite(value))
     {
         return false;
