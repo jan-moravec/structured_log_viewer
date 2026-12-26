@@ -238,8 +238,9 @@ before the fixes still fails those checks.
    `apache-error` format now also writes some legacy `[level]` lines.
 1. **Fixed: `validate` reported one line too many** for JSON, CSV, syslog, and
    the Apache access formats (`39c4a5f`).
-1. **Open: `stats` prints `span: N row(s)` without a time range** for
-   `--by level`; `--by time` prints the actual span.
+1. **Fixed: `stats` printed `span: N row(s)` without a time range** for
+   `--by level` and `--by column`. Every text report now prints the first and
+   last time, or `span: none` when no row has a time.
 
 ### GUI results
 
