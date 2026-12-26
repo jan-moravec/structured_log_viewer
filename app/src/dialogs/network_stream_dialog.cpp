@@ -33,13 +33,15 @@
 namespace
 {
 /** The names of the formats in the settings. */
-constexpr std::array<std::pair<NetworkStreamConfig::Format, const char *>, 5> FORMAT_NAMES{{
-    {NetworkStreamConfig::Format::AutoDetect, "auto"},
-    {NetworkStreamConfig::Format::Json, "json"},
-    {NetworkStreamConfig::Format::Logfmt, "logfmt"},
-    {NetworkStreamConfig::Format::Csv, "csv"},
-    {NetworkStreamConfig::Format::Regex, "regex"},
-}};
+constexpr std::array<std::pair<NetworkStreamConfig::Format, const char *>, 5> FORMAT_NAMES{
+    {
+        {NetworkStreamConfig::Format::AutoDetect, "auto"},
+        {NetworkStreamConfig::Format::Json, "json"},
+        {NetworkStreamConfig::Format::Logfmt, "logfmt"},
+        {NetworkStreamConfig::Format::Csv, "csv"},
+        {NetworkStreamConfig::Format::Regex, "regex"},
+    },
+};
 
 /** An unknown name means that the format is detected. */
 [[nodiscard]] NetworkStreamConfig::Format FormatNamed(const QString &name)

@@ -3451,9 +3451,11 @@ void MainWindow::OpenLogStream()
 {
     const QString file = mServices.prompts.ChooseFileToOpen(
         this,
-        {.title = tr("Open Log Stream..."),
-         .folder = remembered::OpenFolder(),
-         .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)")}
+        {
+            .title = tr("Open Log Stream..."),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("Structured Logs (*.json *.jsonl *.ndjson *.logfmt *.csv *.log *.txt);;All Files (*.*)"),
+        }
     );
     if (file.isEmpty())
     {
@@ -5011,6 +5013,8 @@ QStringList MainWindow::RestorableHostedSessionUuids() const
     return result;
 }
 
+/** It changes the sessions, although they are not part of the window object. */
+// NOLINTNEXTLINE(readability-make-member-function-const)
 void MainWindow::SaveSessionsForRestart()
 {
     for (LogSession *session : hostedSessions())
@@ -5415,9 +5419,11 @@ void MainWindow::SaveConfiguration()
 {
     const QString file = mServices.prompts.ChooseFileToSave(
         this,
-        {.title = tr("Save Configuration"),
-         .folder = remembered::OpenFolder(),
-         .filter = tr("JSON (*.json);;All Files (*)")}
+        {
+            .title = tr("Save Configuration"),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("JSON (*.json);;All Files (*)"),
+        }
     );
     if (file.isEmpty())
     {
@@ -5468,7 +5474,11 @@ bool MainWindow::SaveSession()
 
     const QString file = mServices.prompts.ChooseFileToSave(
         this,
-        {.title = tr("Save Session"), .folder = remembered::OpenFolder(), .filter = tr("JSON (*.json);;All Files (*)")}
+        {
+            .title = tr("Save Session"),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("JSON (*.json);;All Files (*)"),
+        }
     );
     if (file.isEmpty())
     {
@@ -5516,9 +5526,11 @@ void MainWindow::LoadConfiguration()
 {
     const QString file = mServices.prompts.ChooseFileToOpen(
         this,
-        {.title = tr("Load Configuration"),
-         .folder = remembered::OpenFolder(),
-         .filter = tr("JSON (*.json);;All Files (*)")}
+        {
+            .title = tr("Load Configuration"),
+            .folder = remembered::OpenFolder(),
+            .filter = tr("JSON (*.json);;All Files (*)"),
+        }
     );
     if (file.isEmpty())
     {

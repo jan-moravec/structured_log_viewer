@@ -22,11 +22,13 @@ constexpr char KEY_RESTORE_LAST_SESSION[] = "recentSessions/restoreLastSessionOn
 constexpr char KEY_MAX_RECENT_SESSIONS[] = "recentSessions/maxEntries";
 
 /** The saved names of the widths. */
-constexpr std::array<std::pair<OverviewRailWidthMode, const char *>, 3> RAIL_WIDTH_NAMES{{
-    {OverviewRailWidthMode::Narrow, "narrow"},
-    {OverviewRailWidthMode::Medium, "medium"},
-    {OverviewRailWidthMode::Wide, "wide"},
-}};
+constexpr std::array<std::pair<OverviewRailWidthMode, const char *>, 3> RAIL_WIDTH_NAMES{
+    {
+        {OverviewRailWidthMode::Narrow, "narrow"},
+        {OverviewRailWidthMode::Medium, "medium"},
+        {OverviewRailWidthMode::Wide, "wide"},
+    },
+};
 
 [[nodiscard]] bool ReadBool(const char *key, bool defaultValue)
 {
@@ -205,6 +207,7 @@ bool AppSettings::RestoreLastSession() const
     return ReadBool(KEY_RESTORE_LAST_SESSION, true);
 }
 
+// NOLINTNEXTLINE(readability-make-member-function-const)
 void AppSettings::SetRestoreLastSession(bool restore)
 {
     if (restore != RestoreLastSession())
@@ -222,6 +225,7 @@ int AppSettings::MaxRecentSessions() const
               : DEFAULT_MAX_RECENT_SESSIONS;
 }
 
+// NOLINTNEXTLINE(readability-make-member-function-const)
 void AppSettings::SetMaxRecentSessions(int count)
 {
     const int allowed = std::clamp(count, LOWEST_MAX_RECENT_SESSIONS, HIGHEST_MAX_RECENT_SESSIONS);

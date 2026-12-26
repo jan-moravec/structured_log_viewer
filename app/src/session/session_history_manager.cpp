@@ -245,7 +245,7 @@ QString SessionHistoryManager::WriteSnapshot(const loglib::LogConfiguration &con
 
 QString SessionHistoryManager::WriteUnlistedSnapshot(const loglib::LogConfiguration &configuration)
 {
-    const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     // Another program that starts now must not take the file for a leftover before the workspace has copied it.
     const LockFileGuard crossProc = AcquireRecentsLock(mSessionsDir, WRITE_LOCK_TIMEOUT_RUNTIME_MS);
     const QString jsonPath = PathForUuid(uuid);

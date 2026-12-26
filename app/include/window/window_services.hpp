@@ -17,8 +17,10 @@ class UserPrompts;
 /** @brief The shared objects. None of them is owned, and all must outlive the windows. */
 struct WindowServices
 {
+    // NOLINTBEGIN(cppcoreguidelines-avoid-const-or-ref-data-members)
     AppSettings &settings;
     UserPrompts &prompts;
+    // NOLINTEND(cppcoreguidelines-avoid-const-or-ref-data-members)
 
     /** @brief Without it, the windows use the colors of the system. */
     ThemeControl *theme = nullptr;

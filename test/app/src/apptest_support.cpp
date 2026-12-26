@@ -116,11 +116,13 @@ TestWindow::TestWindow(
     ThemeControl *theme, SessionHistoryManager *history, RegexTemplateRegistry *templates, ChromeRestore chromeRestore
 )
     : MainWindow(
-          {.settings = TestSettings(),
-           .prompts = TestPrompts(),
-           .theme = theme,
-           .history = history,
-           .templates = templates},
+          {
+              .settings = TestSettings(),
+              .prompts = TestPrompts(),
+              .theme = theme,
+              .history = history,
+              .templates = templates,
+          },
           chromeRestore
       )
 {

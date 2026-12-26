@@ -218,7 +218,7 @@ public:
         loglib::ParserOptions options,
         std::optional<loglib::FormatSpec> format = loglib::FormatSpec(),
         std::string readAhead = {},
-        loglib::StreamDetection detection = {},
+        loglib::StreamDetection detection = loglib::StreamDetection(),
         size_t retentionCap = loglib::DEFAULT_RETENTION_LINES
     );
 
