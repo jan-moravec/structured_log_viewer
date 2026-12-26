@@ -406,13 +406,9 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Ingesting);
     }
-    if (mModel != nullptr)
+    if (const QtStreamingLogSink *sink = mModel->Sink(); sink != nullptr && sink->IsPaused())
     {
-        const QtStreamingLogSink *sink = mModel->Sink();
-        if (sink != nullptr && sink->IsPaused())
-        {
-            ops |= static_cast<std::uint32_t>(SessionOperationState::Paused);
-        }
+        ops |= static_cast<std::uint32_t>(SessionOperationState::Paused);
     }
     if (!mPendingPresentation.failureTitle.isEmpty() || !mPendingOpenErrors.empty())
     {
@@ -884,7 +880,7 @@ void LogSession::TriggerRotationFlash()
         emit rotationFlashChanged(true);
     }
     const std::uint64_t generation = ++mRotationFlashGeneration;
-    QTimer::singleShot(ROTATION_FLASH_DURATION_MS, this, [this, generation]() {
+    QTimer::singleShot(ROTATION_FLASH_DURATION_MS, this, [this, generation] {
         // A later rotation has its own timer.
         if (mRotationFlashGeneration != generation)
         {

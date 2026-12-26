@@ -33,13 +33,15 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
 )
 {
     const std::vector<loglib::Column> &columns = table.Layout().Columns();
-    using ColumnType = loglib::ColumnType;
+    using loglib::ColumnType;
 
     const std::optional<size_t> resolvedColumn = loglib::FindColumnByKeys(filter.columnKeys, columns);
     if (!resolvedColumn.has_value())
     {
         return FilterValidationFailure{
-            .reason = FilterValidationReason::OutOfRangeRow, .row = -1, .columnHeader = std::string{}
+            .reason = FilterValidationReason::OutOfRangeRow,
+            .row = -1,
+            .columnHeader = std::string{},
         };
     }
     const int resolvedRow = static_cast<int>(*resolvedColumn);
@@ -50,7 +52,9 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     if (selection != nullptr && selection->values.empty())
     {
         return FilterValidationFailure{
-            .reason = FilterValidationReason::EmptyEnumSelection, .row = resolvedRow, .columnHeader = column.header
+            .reason = FilterValidationReason::EmptyEnumSelection,
+            .row = resolvedRow,
+            .columnHeader = column.header,
         };
     }
 
@@ -71,7 +75,9 @@ std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
     if (!typesMatch)
     {
         return FilterValidationFailure{
-            .reason = FilterValidationReason::TypeMismatch, .row = resolvedRow, .columnHeader = column.header
+            .reason = FilterValidationReason::TypeMismatch,
+            .row = resolvedRow,
+            .columnHeader = column.header,
         };
     }
 

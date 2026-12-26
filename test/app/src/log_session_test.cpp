@@ -69,16 +69,16 @@ class RowFeed
 {
 public:
     explicit RowFeed(const LogSession &session)
-        : mModel(*session.Model())
+        : mModel(session.Model())
     {
         auto source = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("feed"));
         mSource = source.get();
-        (void)mModel.BeginStreamingForSyncTest(std::move(source));
+        (void)mModel->BeginStreamingForSyncTest(std::move(source));
     }
 
     void Append(const std::vector<std::pair<std::string, std::string>> &fields)
     {
-        loglib::KeyIndex &keys = mModel.Table().Keys();
+        loglib::KeyIndex &keys = mModel->Table().Keys();
         const std::size_t lineId = mSource->AppendLine("row", std::string{});
         loglib::RowBatch batch;
         batch.firstLineNumber = lineId;
@@ -92,11 +92,11 @@ public:
             values.emplace_back(keys.GetOrInsert(key), loglib::LogValue(value));
         }
         batch.lines.emplace_back(std::move(values), *mSource, lineId);
-        mModel.AppendBatch(std::move(batch));
+        mModel->AppendBatch(std::move(batch));
     }
 
 private:
-    LogModel &mModel;
+    LogModel *mModel;
     loglib::StreamLineSource *mSource = nullptr;
 };
 
@@ -314,13 +314,13 @@ private slots:
                     .header = "Level",
                     .keys = {"level", "severity"},
                     .type = loglib::ColumnType::Level,
-                    .autoDetect = false
+                    .autoDetect = false,
                 },
                 loglib::Column{
                     .header = "Text",
                     .keys = {"msg", "message"},
                     .type = loglib::ColumnType::String,
-                    .autoDetect = false
+                    .autoDetect = false,
                 },
             })
         );
@@ -353,9 +353,14 @@ private slots:
         view.expression = And({loglib::MakeLeaf(fits), loglib::MakeLeaf(missing), advanced});
         session.SetView(std::move(view));
         session.Model()->ReplaceLayout(
-            loglib::ColumnLayout({loglib::Column{
-                .header = "Text", .keys = {"msg"}, .type = loglib::ColumnType::String, .autoDetect = false
-            }})
+            loglib::ColumnLayout({
+                loglib::Column{
+                    .header = "Text",
+                    .keys = {"msg"},
+                    .type = loglib::ColumnType::String,
+                    .autoDetect = false,
+                },
+            })
         );
 
         const std::vector<FilterValidationFailure> dropped = session.RestoreFilters();

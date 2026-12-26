@@ -3258,12 +3258,10 @@ void MainWindow::RestoreLastSessionFromPath(const QString &jsonPath)
             // loop otherwise). The latch follows the bool return so
             // a contended / disabled publish doesn't claim a
             // publish that never happened.
-            if (mHistoryManager->Touch(stem) && !mSession->RestorableSessionUuid().isEmpty())
+            if (mHistoryManager->Touch(stem) && !mSession->RestorableSessionUuid().isEmpty() &&
+                SessionHistoryManager::AddOpenWindowUuid(stem))
             {
-                if (SessionHistoryManager::AddOpenWindowUuid(stem))
-                {
-                    mSession->SetAutoSaveUuidPublished(true);
-                }
+                mSession->SetAutoSaveUuidPublished(true);
             }
         }
     }
@@ -3374,12 +3372,10 @@ QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString 
     }
 
     mSession->SetAutoSaveUuid(uuid);
-    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty())
+    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty() &&
+        SessionHistoryManager::AddOpenWindowUuid(uuid))
     {
-        if (SessionHistoryManager::AddOpenWindowUuid(uuid))
-        {
-            mSession->SetAutoSaveUuidPublished(true);
-        }
+        mSession->SetAutoSaveUuidPublished(true);
     }
 
     StreamFromCurrentSourceOrSkip(/*informIfNonFile=*/false);
@@ -3423,12 +3419,10 @@ void MainWindow::OpenParsedSession(
     // snapshots would otherwise create a fan-restore loop). The
     // latch follows the bool return; see `RestoreLastSessionFromPath`.
     mSession->SetAutoSaveUuid(uuid);
-    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty())
+    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty() &&
+        SessionHistoryManager::AddOpenWindowUuid(uuid))
     {
-        if (SessionHistoryManager::AddOpenWindowUuid(uuid))
-        {
-            mSession->SetAutoSaveUuidPublished(true);
-        }
+        mSession->SetAutoSaveUuidPublished(true);
     }
 
     StreamFromCurrentSourceOrSkip(informIfNonFile);
@@ -4519,11 +4513,11 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
     // Both derived from the ORIGINAL (compressed) path so a saved
     // session reopens the `.gz` and re-runs decompression fresh --
     // temp paths never enter the locator vectors.
-    const std::string displayPath = logapp::CanonicalDisplayPath(originalPath).toStdString();
-    const std::string pathKey = logapp::PathKeyOf(originalPath);
+    const std::string path = logapp::CanonicalDisplayPath(originalPath).toStdString();
+    const std::string key = logapp::PathKeyOf(originalPath);
     if (isFirstFileInSession)
     {
-        origin->SetFileSource(DetectFileFormat(effectivePath, CatalogOf(mRegexTemplateRegistry)), displayPath, pathKey);
+        origin->SetFileSource(DetectFileFormat(effectivePath, CatalogOf(mRegexTemplateRegistry)), path, key);
         if (originIsActive)
         {
             SyncRotationHistoryActionCheckedState();
@@ -4531,7 +4525,7 @@ bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &or
     }
     else
     {
-        origin->AddSourceFile(displayPath, pathKey);
+        origin->AddSourceFile(path, key);
     }
     if (isFirstFileInSession)
     {
@@ -6107,18 +6101,18 @@ void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
         return;
     }
 
-    const std::string displayPath = logapp::CanonicalDisplayPath(primary).toStdString();
-    const std::string pathKey = logapp::PathKeyOf(primary);
+    const std::string path = logapp::CanonicalDisplayPath(primary).toStdString();
+    const std::string key = logapp::PathKeyOf(primary);
 
     // The files that loaded before the tail stay part of the source, so the whole set is saved.
     if (const auto &source = origin->CurrentSource();
         source.has_value() && source->kind == loglib::SourceDescriptor::Kind::File)
     {
-        origin->AddSourceFile(displayPath, pathKey);
+        origin->AddSourceFile(path, key);
     }
     else
     {
-        origin->SetFileSource(DetectFileFormat(filePath, CatalogOf(mRegexTemplateRegistry)), displayPath, pathKey);
+        origin->SetFileSource(DetectFileFormat(filePath, CatalogOf(mRegexTemplateRegistry)), path, key);
         // No earlier file started the progress of this session either.
         origin->ResetStreamingProgress();
     }
@@ -6269,7 +6263,7 @@ void MainWindow::OpenStdinStream()
         loglib::SourceDescriptor{
             .kind = loglib::SourceDescriptor::Kind::Stdin,
             .format = FormatSpec{},
-            .locators = {{.path = displayName, .key = displayName}},
+            .locators = {{.path = displayName, .key = displayName}}
         }
     );
     mSession->SetMode(SessionMode::LiveTail);
@@ -6465,7 +6459,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
                         },
                     .continuation = dialogContinuation,
                 },
-            .locators = {{.path = displayName, .key = displayName}},
+            .locators = {{.path = displayName, .key = displayName}}
         }
     );
     mSession->SetMode(SessionMode::LiveTail);
@@ -7616,7 +7610,7 @@ void MainWindow::RebuildClearFiltersMenu(QMenu *menu)
         // ObjectName carries the UUID so a test can find the
         // entry by id without parsing display text.
         act->setObjectName(filterId);
-        connect(act, &QAction::triggered, this, [this, filterId]() { mSession->RemoveFilter(filterId.toStdString()); });
+        connect(act, &QAction::triggered, this, [this, filterId] { mSession->RemoveFilter(filterId.toStdString()); });
     }
 }
 
@@ -10863,7 +10857,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
             AddFilter(filterId, it->second);
         });
         const QAction *removeAction = filterSubMenu->addAction(tr("Remove"));
-        connect(removeAction, &QAction::triggered, this, [this, filterId]() {
+        connect(removeAction, &QAction::triggered, this, [this, filterId] {
             mSession->RemoveFilter(filterId.toStdString());
         });
     }
