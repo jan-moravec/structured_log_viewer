@@ -609,7 +609,8 @@ void AddQuery(CLI::App &root, CommandParser &command)
     app.add_flag(
         "--count",
         query.count,
-        "Print the matching row count and no rows. Ignores --output-format, --columns, --limit, --offset, and "
+        "Write the matching row count to --output and no rows. Ignores --output-format, --columns, --limit, --offset, "
+        "and "
         "--last. The default is to print rows."
     );
     app.add_flag(

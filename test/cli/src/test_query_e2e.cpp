@@ -1,16 +1,32 @@
 #include "slp_process.hpp"
 
+#include <test_common/temp_dir.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using slp::test::FixturesDir;
 using slp::test::RunSlp;
 using slp::test::RunSlpWithStdin;
+using slp::test::ScratchRoot;
+using test_common::ReadFile;
 
 namespace
 {
+
+[[nodiscard]] std::string EmptyTemplates()
+{
+    return (FixturesDir() / "empty_templates").string();
+}
+
+[[nodiscard]] std::string TwoLines()
+{
+    return (FixturesDir() / "two_lines.jsonl").string();
+}
 
 /** The msg values of five numbered rows, one per second, that slp query prints with the extra arguments. */
 [[nodiscard]] std::string NumbersFrom(const std::vector<std::string> &extra)
@@ -205,4 +221,28 @@ TEST_CASE("slp query writes to the null device without replacing it", "[cli][e2e
     const std::string device = "/dev/null";
 #endif
     CHECK(NumbersFrom({"-o", device}).empty());
+}
+
+TEST_CASE("slp query writes the count to --output under the rules of any output", "[cli][e2e][query]")
+{
+    const auto output = ScratchRoot() / "count.txt";
+    std::filesystem::remove(output);
+    const std::vector<std::string> args = {
+        "query",
+        "--template-dir",
+        EmptyTemplates(),
+        "--count",
+        "-o",
+        output.string(),
+        TwoLines(),
+    };
+    const auto written = RunSlp(args);
+    INFO(written.err);
+    CHECK(written.exitCode == 0);
+    CHECK(written.out.empty());
+    CHECK(ReadFile(output) == "2\n");
+
+    const auto refused = RunSlp(args);
+    CHECK(refused.exitCode == 5);
+    CHECK(refused.err.contains("already exists"));
 }

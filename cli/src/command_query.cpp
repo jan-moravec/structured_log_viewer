@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -99,9 +100,10 @@ void SortRows(
     rows = std::move(sorted);
 }
 
-/** @brief Exports @p request to the output option's file or to stdout. A failed write is an output failure. */
-[[nodiscard]] std::optional<Failure> WriteRows(
-    const QueryOptions &options, const Console &console, const loglib::ExportRequest &request
+/** Passes the output option's file or stdout to the callback, which writes to it. A failed write is an output failure.
+ */
+[[nodiscard]] std::optional<Failure> WriteOutput(
+    const QueryOptions &options, const Console &console, const std::function<void(loglib::ExportSink &)> &write
 )
 {
     const bool toStdout = options.output == "-" || options.output.empty();
@@ -122,7 +124,7 @@ void SortRows(
         {
             // A closed pipe gives BrokenPipe, which main treats as success.
             loglib::StreamSink sink(console.Out());
-            loglib::ExportRows(request, sink);
+            write(sink);
             sink.Finish();
         }
         else if (toDevice)
@@ -133,13 +135,13 @@ void SortRows(
                 return console.Fail(ExitCode::Output, std::format("could not open output '{}'.", options.output));
             }
             loglib::StreamSink sink(device.get());
-            loglib::ExportRows(request, sink);
+            write(sink);
             sink.Finish();
         }
         else
         {
             loglib::FileSink sink(options.output);
-            loglib::ExportRows(request, sink);
+            write(sink);
             sink.Finish();
         }
     }
@@ -215,9 +217,11 @@ ExitCode RunQuery(
     const bool empty = options.count ? matches == 0 : rows.empty();
     if (options.count)
     {
-        if (const ExitCode written = console.Print(std::to_string(matches) + '\n'); written != ExitCode::Success)
+        if (auto failure = WriteOutput(options, console, [matches](loglib::ExportSink &sink) {
+                sink.Write(std::to_string(matches) + '\n');
+            }))
         {
-            return written;
+            return console.Report(*failure);
         }
     }
     else
@@ -239,7 +243,9 @@ ExitCode RunQuery(
         request.stopToken = runtime.stop;
         const auto exportStarted = std::chrono::steady_clock::now();
         const std::size_t exportRows = request.rows.size();
-        if (auto failure = WriteRows(options, console, request))
+        if (auto failure = WriteOutput(options, console, [&request](loglib::ExportSink &sink) {
+                loglib::ExportRows(request, sink);
+            }))
         {
             return console.Report(*failure);
         }
