@@ -11,6 +11,9 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -114,6 +117,44 @@ private slots:
         const Workspace workspace = WorkspacePersistence::Read();
         QVERIFY(workspace.windows.empty());
         QVERIFY(workspace.mruOrder.isEmpty());
+    }
+
+    static void TestAnUnknownSourceModeIsReadAsAnEmptyTab()
+    {
+        const ScopedTestPaths paths;
+        Workspace workspace;
+        workspace.schemaVersion = WorkspacePersistence::SCHEMA_VERSION;
+        workspace.windows.push_back(MakeWindow(QStringLiteral("win-1"), /*tabCount=*/1, /*activeIdx=*/0));
+
+        // A newer version can write a mode that this one does not know, and a damaged file can hold any number.
+        for (const int mode : {-1, 200})
+        {
+            workspace.windows[0].tabs[0].sourceMode = SessionSourceMode::File;
+            QVERIFY(WorkspacePersistence::Write(workspace));
+            QFile file(WorkspacePersistence::WorkspaceFilePath());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+            file.close();
+            QJsonArray windows = root[QStringLiteral("windows")].toArray();
+            QJsonObject window = windows[0].toObject();
+            QJsonArray tabs = window[QStringLiteral("tabs")].toArray();
+            QJsonObject tab = tabs[0].toObject();
+            QVERIFY(tab.contains(QStringLiteral("sourceMode")));
+            tab[QStringLiteral("sourceMode")] = mode;
+            tabs[0] = tab;
+            window[QStringLiteral("tabs")] = tabs;
+            windows[0] = window;
+            root[QStringLiteral("windows")] = windows;
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(QJsonDocument(root).toJson());
+            file.close();
+
+            const Workspace loaded = WorkspacePersistence::Read();
+            QCOMPARE(loaded.windows.size(), std::size_t{1});
+            QCOMPARE(loaded.windows[0].tabs.size(), std::size_t{1});
+            QCOMPARE(loaded.windows[0].tabs[0].sourceMode, SessionSourceMode::Empty);
+            QCOMPARE(loaded.windows[0].tabs[0].label, QStringLiteral("tab-0.log"));
+        }
     }
 
     static void TestWriteReadRoundTripSingleWindow()

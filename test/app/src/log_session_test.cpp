@@ -6,6 +6,7 @@
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
 #include "session/session_history_manager.hpp"
@@ -370,6 +371,88 @@ private slots:
         QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits), advanced}));
         QVERIFY(!session.IsFiltersDirty());
         QCOMPARE(dirty.count(), 0);
+    }
+
+    static void TestARestoredFilterNeedsNoListAroundIt()
+    {
+        LogSession session;
+        session.Model()->ReplaceLayout(
+            loglib::ColumnLayout({
+                loglib::Column{
+                    .header = "Text",
+                    .keys = {"msg"},
+                    .type = loglib::ColumnType::String,
+                    .autoDetect = false,
+                },
+            })
+        );
+        const auto restore = [&session](loglib::FilterExpression expression) {
+            loglib::SessionView view;
+            view.expression = std::move(expression);
+            session.SetView(std::move(view));
+            return session.RestoreFilters();
+        };
+
+        const loglib::FilterCondition fits = TextFilter("msg", "slow");
+        QVERIFY(restore(loglib::MakeLeaf(fits)).empty());
+        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits)}));
+
+        // A condition that does not fit is gone from the view too, so the next save does not bring it back.
+        const std::vector<FilterValidationFailure> dropped = restore(loglib::MakeLeaf(TextFilter("gone", "x")));
+        QCOMPARE(dropped.size(), std::size_t{1});
+        QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
+        QVERIFY(session.SimpleLeaves().empty());
+        QVERIFY(loglib::AcceptsEverything(session.View().expression));
+
+        const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(fits)});
+        QVERIFY(restore(advanced).empty());
+        QVERIFY(session.SimpleLeaves().empty());
+        QCOMPARE(session.View().expression, And({advanced}));
+    }
+
+    static void TestAConditionWithoutAValueIsRefused_data()
+    {
+        QTest::addColumn<loglib::ColumnType>("type");
+        QTest::addColumn<loglib::FilterCondition>("condition");
+        QTest::addColumn<FilterValidationReason>("reason");
+
+        QTest::newRow("time") << loglib::ColumnType::Time
+                              << loglib::FilterCondition{.columnKeys = {"a"}, .test = loglib::TimeCondition{}}
+                              << FilterValidationReason::MissingTimeRange;
+        QTest::newRow("number") << loglib::ColumnType::Integer
+                                << loglib::FilterCondition{.columnKeys = {"a"}, .test = loglib::NumberCondition{}}
+                                << FilterValidationReason::MissingNumericRange;
+        QTest::newRow(
+            "boolean"
+        ) << loglib::ColumnType::Boolean
+          << loglib::
+                 FilterCondition{.columnKeys = {"a"}, .test = loglib::BooleanCondition{.includeTrue = false, .includeFalse = false}}
+          << FilterValidationReason::MissingBooleanSelection;
+        QTest::newRow(
+            "enumeration"
+        ) << loglib::ColumnType::Enumeration
+          << loglib::FilterCondition{.columnKeys = {"a"}, .test = loglib::EnumerationCondition{}}
+          << FilterValidationReason::EmptyEnumSelection;
+    }
+
+    static void TestAConditionWithoutAValueIsRefused()
+    {
+        QFETCH(const loglib::ColumnType, type);
+        QFETCH(const loglib::FilterCondition, condition);
+        QFETCH(const FilterValidationReason, reason);
+
+        const LogSession session;
+        session.Model()->ReplaceLayout(
+            loglib::ColumnLayout({loglib::Column{.header = "A", .keys = {"a"}, .type = type, .autoDetect = false}})
+        );
+        const std::optional<FilterValidationFailure> failure =
+            ValidateFilterAgainstColumns(condition, session.Model()->Table());
+        QVERIFY(failure.has_value());
+        QCOMPARE(failure->reason, reason);
+        QCOMPARE(failure->row, 0);
+        QCOMPARE(failure->columnHeader, std::string("A"));
+        QVERIFY(FilterValidationReasonString(reason) != QStringLiteral("unknown"));
     }
 
     static void TestFilterFollowsColumnsThatArriveAndMove()
