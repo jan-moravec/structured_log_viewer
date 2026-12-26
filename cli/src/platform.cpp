@@ -155,7 +155,7 @@ FileHandle OpenOutputFile(const std::filesystem::path &path, bool append)
 #endif
 }
 
-bool IsOutputDevice(const std::filesystem::path &path)
+bool IsDeviceOrPipe(const std::filesystem::path &path)
 {
 #ifdef _WIN32
     return EqualsIgnoreCase(path.filename().string(), "NUL");
@@ -202,11 +202,14 @@ CancelStep AdvanceCancel(loglib::StopSource &source, std::atomic<int> &signals) 
     return seen == 0 ? CancelStep::Stop : CancelStep::Terminate;
 }
 
-void InstallSignalHandlers(loglib::StopSource &source)
+void InstallSignalHandlers(const loglib::StopSource &source)
 {
     static std::atomic<int> signals{0};
     gSignalCount = &signals;
-    gStopSource = &source;
+    // A signal can arrive until the process ends, so this copy, which shares the state of the source, is never freed.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    static auto *const SHARED = new loglib::StopSource(source);
+    gStopSource = SHARED;
 
 #ifdef _WIN32
     (void)SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);

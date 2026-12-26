@@ -14,6 +14,8 @@
 #include <loglib/query/row_filter.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <test_common/temp_dir.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -656,4 +658,94 @@ TEST_CASE("slp query --config handles deep filter trees", "[cli][session][e2e][n
         RunSlp({"query", "--tz", "UTC", "--template-dir", EmptyTemplates(), "--config", tooDeep, WriteLog().string()});
     INFO(rejected.err.substr(0, 200));
     CHECK(rejected.exitCode == 3);
+}
+
+TEST_CASE("slp query never saves a session over a source", "[cli][session][e2e]")
+{
+    const auto log = ScratchRoot() / "source_and_target.jsonl";
+    const std::string rows = "{\"level\":\"info\"}\n";
+    test_common::WriteFile(log, rows);
+    // Another spelling of the same path is still the same file.
+    const auto sameFile = ScratchRoot() / "." / "source_and_target.jsonl";
+    for (const char *flag : {"--save-session", "--save-columns"})
+    {
+        const auto result = RunSlp(
+            {"query", "--template-dir", EmptyTemplates(), "--force", flag, sameFile.string(), "--count", log.string()}
+        );
+        INFO(result.err);
+        CHECK(result.exitCode == 2);
+        CHECK(result.err.contains(std::string("'") + flag + "' names the source"));
+        CHECK(result.out.empty());
+        CHECK(std::filesystem::file_size(log) == rows.size());
+    }
+}
+
+TEST_CASE("slp query never saves a session over a rotated sibling that it loads", "[cli][session][e2e]")
+{
+    const test_common::TempDir dir("save_over_sibling");
+    const std::string rows = "{\"level\":\"info\"}\n";
+    const auto log = dir.Write("app.log", rows);
+    const auto sibling = dir.Write("app.log.1", rows);
+    std::vector<std::string> args = {"query", "--template-dir", EmptyTemplates(), "--count", "--force"};
+    args.insert(args.end(), {"--save-session", sibling.string(), log.string()});
+
+    const auto refused = RunSlp(args);
+    INFO(refused.err);
+    CHECK(refused.exitCode == 2);
+    CHECK(refused.err.contains("names the source"));
+    CHECK(test_common::ReadFile(sibling) == rows);
+
+    // Without the rotation history the sibling is a file like any other.
+    args.insert(args.begin() + 1, "--no-rotation-history");
+    CHECK(RunSlp(args).exitCode == 0);
+    CHECK_FALSE(loglib::LoadConfiguration(sibling).columns.empty());
+}
+
+TEST_CASE("slp query does not save a session to a device", "[cli][session][e2e]")
+{
+#ifdef _WIN32
+    const std::string device = "NUL";
+#else
+    const std::string device = "/dev/null";
+#endif
+    const auto result =
+        RunSlp({"query", "--template-dir", EmptyTemplates(), "--force", "--save-session", device, WriteLog().string()});
+    INFO(result.err);
+    CHECK(result.exitCode == 5);
+    CHECK(result.err.contains("is a pipe or a device"));
+    CHECK(result.out.empty());
+}
+
+TEST_CASE("slp query replaces an existing save file only with --force", "[cli][session][e2e]")
+{
+    const auto target = ScratchRoot() / "existing_session.json";
+    test_common::WriteFile(target, "previous");
+    std::vector<std::string> args = {"query", "--template-dir", EmptyTemplates(), "--count"};
+    args.insert(args.end(), {"--save-session", target.string(), WriteLog().string()});
+
+    const auto refused = RunSlp(args);
+    INFO(refused.err);
+    CHECK(refused.exitCode == 5);
+    CHECK(refused.err.contains("already exists; pass --force"));
+    CHECK(refused.out.empty());
+    CHECK(std::filesystem::file_size(target) == std::string_view("previous").size());
+
+    args.insert(args.begin() + 1, "--force");
+    CHECK(RunSlp(args).exitCode == 0);
+    CHECK_FALSE(loglib::LoadConfiguration(target).columns.empty());
+
+    // Standard input is no file, so it never counts as the file to save to. The other flag has the same rule.
+    const std::vector<std::string> piped = {
+        "query",
+        "--template-dir",
+        EmptyTemplates(),
+        "--count",
+        "--save-columns",
+        target.string(),
+        "-",
+    };
+    const auto refusedPiped = slp::test::RunSlpWithStdin(piped, "{\"level\":\"info\"}\n");
+    INFO(refusedPiped.err);
+    CHECK(refusedPiped.exitCode == 5);
+    CHECK(refusedPiped.err.contains("'--save-columns' file"));
 }

@@ -41,7 +41,7 @@ ResolvedPipelineSettings ResolvePipelineSettings(const ParserOptions &options, s
 
     ResolvedPipelineSettings out;
     out.effectiveThreads = options.threads != 0
-                               ? options.threads
+                               ? std::min(options.threads, MAX_PARSE_THREADS)
                                : std::min(std::thread::hardware_concurrency(), DEFAULT_MAX_PARSE_THREADS);
     if (out.effectiveThreads == 0)
     {

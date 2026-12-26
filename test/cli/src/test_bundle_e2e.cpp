@@ -10,6 +10,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using slp::test::FixturesDir;
@@ -219,4 +220,28 @@ TEST_CASE("slp bundle writes no progress line when stderr is not a terminal", "[
     REQUIRE(result.exitCode == 0);
     CHECK(result.err.empty());
     CHECK(result.out.empty());
+}
+
+TEST_CASE("slp bundle refuses flags that name an unknown column and writes nothing", "[cli][bundle][e2e]")
+{
+    const auto destination = ScratchRoot() / "refused.slvbundle";
+    std::filesystem::remove(destination);
+    for (const auto &[flag, value] :
+         {std::pair{"--sort", "nope"}, std::pair{"--columns", "nope"}, std::pair{"--filter", "nope:1"}})
+    {
+        const auto result = RunSlp({
+            "bundle",
+            "--template-dir",
+            (FixturesDir() / "empty_templates").string(),
+            flag,
+            value,
+            "-o",
+            destination.string(),
+            (FixturesDir() / "two_lines.jsonl").string(),
+        });
+        INFO(flag << ' ' << result.err);
+        CHECK(result.exitCode == 2);
+        CHECK(result.err.contains("nope"));
+        CHECK_FALSE(std::filesystem::exists(destination));
+    }
 }

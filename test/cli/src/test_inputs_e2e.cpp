@@ -12,6 +12,10 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 using slp::test::CommandResult;
 using slp::test::FixturesDir;
 using slp::test::RunSlp;
@@ -178,6 +182,15 @@ TEST_CASE("slp refuses data that is not UTF-8 text and says what it holds", "[cl
     CHECK(piped.exitCode == 3);
     CHECK(piped.err.contains("gzip"));
 
+    for (const std::string &data : {gzip, utf16})
+    {
+        const CommandResult pipedTail = RunSlpWithStdin(Args("tail", {"-"}), data);
+        INFO(pipedTail.err);
+        CHECK(pipedTail.exitCode == 3);
+        CHECK(pipedTail.out.empty());
+        CHECK(pipedTail.err.starts_with("slp tail: source '-': holds "));
+    }
+
     const CommandResult tailGzip = RunSlp(Args("tail", {"--for", "20s", gzipPath}));
     CHECK(tailGzip.exitCode == 3);
     CHECK(tailGzip.err.contains("gzip"));
@@ -198,3 +211,52 @@ TEST_CASE("slp says when no parser recognizes a source", "[cli][e2e][inputs]")
     }
     CHECK(RunSlp(Args("query", {(FixturesDir() / "two_lines.jsonl").string()})).err.empty());
 }
+
+TEST_CASE("slp says why it cannot open a source", "[cli][e2e][inputs]")
+{
+    const std::string directory = (ScratchRoot() / "a_directory").string();
+    std::filesystem::create_directories(directory);
+    const std::string gzip = WriteLog("corrupt.jsonl.gz", "\x1f\x8b\x08 not gzip after all");
+    const std::string bundle = WriteLog("corrupt.slvbundle", "not a bundle");
+    for (const auto &[path, reason] :
+         {std::pair{directory, "is a directory"}, {gzip, "corrupt.jsonl.gz"}, {bundle, "bundle"}})
+    {
+        INFO(path);
+        const CommandResult query = RunSlp(Args("query", {path}));
+        INFO(query.err);
+        CHECK(query.exitCode == 3);
+        CHECK(query.out.empty());
+        CHECK(query.err.contains(reason));
+    }
+    for (const char *command : {"stats", "schema", "validate", "query"})
+    {
+        const CommandResult missing = RunSlp(Args(command, {(ScratchRoot() / "no_such_file.log").string()}));
+        INFO(command);
+        CHECK(missing.exitCode == 3);
+        CHECK(missing.err.contains("does not exist"));
+    }
+    const CommandResult tail = RunSlp(Args("tail", {"--for", "20s", directory}));
+    CHECK(tail.exitCode == 3);
+    CHECK(tail.err.contains("is a directory"));
+}
+
+#ifndef _WIN32
+TEST_CASE("slp refuses a named pipe without reading from it", "[cli][e2e][inputs]")
+{
+    const std::string pipe = (ScratchRoot() / "named_pipe").string();
+    std::filesystem::remove(pipe);
+    REQUIRE(::mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
+    // No one writes to the pipe, so a command that opened it would wait for ever. A device behaves the same way.
+    for (const std::string &source : {pipe, std::string("/dev/null")})
+    {
+        for (const char *command : {"query", "tail"})
+        {
+            const CommandResult result = RunSlp(Args(command, {source}));
+            INFO(command << ' ' << result.err);
+            CHECK(result.exitCode == 3);
+            CHECK(result.out.empty());
+            CHECK(result.err.contains("name the source -"));
+        }
+    }
+}
+#endif

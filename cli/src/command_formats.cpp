@@ -76,6 +76,8 @@ struct ListedTemplate
     int priority = 0;
     bool user = false;
     std::string shadows;
+    /** The template itself, which --show prints. */
+    loglib::RegexTemplate definition;
 };
 
 [[nodiscard]] std::string FirstLine(std::string_view text)
@@ -129,6 +131,7 @@ struct ListedTemplate
         row.continuation = ContinuationOf(builtins[i]);
         row.description = builtins[i].description;
         row.priority = builtins[i].priority;
+        row.definition = builtins[i];
         listed.push_back(std::move(row));
     }
     return listed;
@@ -198,6 +201,7 @@ UserLoad LoadUser(const std::filesystem::path &directory, const std::vector<List
             row.priority = tmpl.priority;
             row.user = true;
             row.shadows = ShadowedSlug(builtins, tmpl.name);
+            row.definition = std::move(tmpl);
             loaded.templates.push_back(std::move(row));
         }
         catch (const std::exception &ex)
@@ -208,8 +212,9 @@ UserLoad LoadUser(const std::filesystem::path &directory, const std::vector<List
     return loaded;
 }
 
-[[nodiscard]] std::string ClosestSlugs(const std::vector<ListedTemplate> &catalog, std::string_view needle)
+[[nodiscard]] std::string ClosestSlugs(const std::vector<ListedTemplate> &catalog, std::string_view wanted)
 {
+    const std::string needle = AsciiLower(wanted);
     struct Candidate
     {
         int distance = 0;
@@ -218,8 +223,9 @@ UserLoad LoadUser(const std::filesystem::path &directory, const std::vector<List
     std::vector<Candidate> candidates;
     for (const ListedTemplate &row : catalog)
     {
-        const int distance = EditDistance(needle, row.slug);
-        const bool contains = row.slug.contains(needle) || needle.contains(row.slug);
+        const std::string slug = AsciiLower(row.slug);
+        const int distance = EditDistance(needle, slug);
+        const bool contains = slug.contains(needle) || needle.contains(slug);
         if (distance <= CLOSE_DISTANCE || contains)
         {
             candidates.push_back(Candidate{.distance = distance, .slug = row.slug});
@@ -248,22 +254,50 @@ UserLoad LoadUser(const std::filesystem::path &directory, const std::vector<List
     return joined;
 }
 
+/** Finds a row by its slug, in any letter case as --regex-template does. The spelling as typed wins. */
 [[nodiscard]] const ListedTemplate *FindSlug(const std::vector<ListedTemplate> &rows, std::string_view slug)
 {
-    for (const ListedTemplate &row : rows)
+    auto found = std::ranges::find(rows, slug, &ListedTemplate::slug);
+    if (found == rows.end())
     {
-        if (row.slug == slug)
-        {
-            return &row;
-        }
+        found =
+            std::ranges::find_if(rows, [slug](const ListedTemplate &row) { return EqualsIgnoreCase(row.slug, slug); });
     }
-    return nullptr;
+    return found == rows.end() ? nullptr : &*found;
 }
 
-/** @brief The built-in template named @p slug, or null. */
-[[nodiscard]] const loglib::RegexTemplate *FindBuiltin(std::string_view slug)
+/** Prints the template that --show names as JSON. A user template comes first with --user and last without it. */
+[[nodiscard]] ExitCode ShowTemplate(
+    const std::string &slug,
+    bool userFirst,
+    const std::vector<ListedTemplate> &builtins,
+    const std::vector<ListedTemplate> &users,
+    const Console &console
+)
 {
-    return loglib::RegexTemplateCatalog::Builtin().FindBuiltinBySlug(slug);
+    const ListedTemplate *found = FindSlug(userFirst ? users : builtins, slug);
+    if (found == nullptr)
+    {
+        found = FindSlug(userFirst ? builtins : users, slug);
+    }
+    if (found != nullptr)
+    {
+        return console.Print(loglib::SerializeRegexTemplate(found->definition) + '\n');
+    }
+
+    std::vector<ListedTemplate> all = builtins;
+    all.insert(all.end(), users.begin(), users.end());
+    const std::string closest = ClosestSlugs(all, slug);
+    std::string message = "unknown template slug '" + slug + "'";
+    if (closest.empty())
+    {
+        message += "; run `slp formats` to list the known slugs.";
+    }
+    else
+    {
+        message += "; closest matches are " + closest + ".";
+    }
+    return console.Report(console.Fail(ExitCode::Usage, message));
 }
 
 [[nodiscard]] std::string RenderText(
@@ -365,73 +399,7 @@ ExitCode RunFormats(const FormatsOptions &options, const GlobalOptions &global, 
 
     if (options.showSlug.has_value())
     {
-        std::string showError;
-        std::optional<std::string> json;
-        try
-        {
-            if (!options.listUserTemplates)
-            {
-                if (const auto builtin = FindBuiltin(*options.showSlug))
-                {
-                    json = loglib::SerializeRegexTemplate(*builtin);
-                }
-            }
-            if (!json.has_value())
-            {
-                const ListedTemplate *user = FindSlug(users.templates, *options.showSlug);
-                if (user != nullptr)
-                {
-                    const std::filesystem::path candidate = userDirectory / (user->slug + ".json");
-                    const std::ifstream input(candidate, std::ios::binary);
-                    if (!input)
-                    {
-                        showError = "could not read template '" + candidate.string() + "'.";
-                    }
-                    else
-                    {
-                        std::ostringstream buffer;
-                        buffer << input.rdbuf();
-                        json = loglib::SerializeRegexTemplate(loglib::ParseRegexTemplate(buffer.str()));
-                    }
-                }
-            }
-            if (!json.has_value() && options.listUserTemplates)
-            {
-                if (const auto builtin = FindBuiltin(*options.showSlug))
-                {
-                    json = loglib::SerializeRegexTemplate(*builtin);
-                }
-            }
-        }
-        catch (const std::exception &ex)
-        {
-            showError = ex.what();
-        }
-        if (!showError.empty())
-        {
-            return console.Report(console.Fail(ExitCode::Usage, showError));
-        }
-        if (!json.has_value())
-        {
-            std::vector<ListedTemplate> all = builtins;
-            all.insert(all.end(), users.templates.begin(), users.templates.end());
-            const std::string closest = ClosestSlugs(all, *options.showSlug);
-            std::string message = "unknown template slug '" + *options.showSlug + "'";
-            if (closest.empty())
-            {
-                message += "; run `slp formats` to list the known slugs.";
-            }
-            else
-            {
-                message += "; closest matches are " + closest + ".";
-            }
-            return console.Report(console.Fail(ExitCode::Usage, message));
-        }
-        if (json->empty() || json->back() != '\n')
-        {
-            json->push_back('\n');
-        }
-        return console.Print(*json);
+        return ShowTemplate(*options.showSlug, options.listUserTemplates, builtins, users.templates, console);
     }
 
     const std::vector<ListedTemplate> listedUsers =

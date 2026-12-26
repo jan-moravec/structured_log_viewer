@@ -472,3 +472,49 @@ TEST_CASE("a listener on localhost binds the loopback address", "[cli][options]"
     CHECK(tail.input.sources[0].host == "127.0.0.1");
     CHECK(tail.input.sources[0].port == 5140);
 }
+
+TEST_CASE("a network source needs a host and a port that can be bound", "[cli][options]")
+{
+    const auto messageOf = [](std::string_view source) {
+        const auto classified = slp::ClassifySource(source);
+        return classified ? std::string("accepted") : classified.error();
+    };
+    CHECK(messageOf("tcp://[::1") == "Network source 'tcp://[::1' must look like tcp://[host]:port.");
+    CHECK(messageOf("tcp://[::1]5140").contains("must look like"));
+    CHECK(messageOf("tcp://host").contains("must include a port"));
+    CHECK(messageOf("udp://host:x").contains("invalid port"));
+    CHECK(messageOf("udp://host:0").contains("port 0, which is outside 1-65535"));
+    CHECK(messageOf("udp://host:65536").contains("outside 1-65535"));
+    CHECK(messageOf("tcp+tls://host:1").contains("uses TLS"));
+    CHECK(messageOf("").contains("must not be empty"));
+
+    const auto six = slp::ClassifySource("tcp://[::1]:5140");
+    REQUIRE(six.has_value());
+    CHECK(six->host == "::1");
+    CHECK(six->port == 5140);
+    const auto everyInterface = slp::ClassifySource("UDP://:5140");
+    REQUIRE(everyInterface.has_value());
+    CHECK(everyInterface->kind == slp::SourceKind::Udp);
+    CHECK(everyInterface->host.empty());
+}
+
+TEST_CASE("a value that is no size, duration, percentage or level is a usage error", "[cli][options]")
+{
+    const auto messageOf = [](const std::vector<std::string> &words) {
+        const auto parsed = Parse(words);
+        return parsed ? std::string("accepted") : parsed.error().message;
+    };
+    CHECK(messageOf({"slp", "query", "--batch-size", "x", "a.log"}).contains("'x' is not a size"));
+    CHECK(messageOf({"slp", "query", "--batch-size", "-1KiB", "a.log"}).contains("non-negative integer"));
+    CHECK(messageOf({"slp", "query", "--batch-size", "1.5MiB", "a.log"}).contains("non-negative integer"));
+    CHECK(messageOf({"slp", "query", "--batch-size", "20000000000GiB", "a.log"}).contains("overflows"));
+    CHECK(messageOf({"slp", "tail", "--for", "xs", "a.log"}).contains("'xs' is not a duration"));
+    CHECK(messageOf({"slp", "validate", "--max-error-rate", "x", "a.log"}).contains("requires a percentage"));
+    CHECK(messageOf({"slp", "validate", "--max-error-rate", "101", "a.log"}).contains("from 0 to 100"));
+    CHECK(messageOf({"slp", "query", "--min-level", "loud", "a.log"}).contains("'loud' is not a level"));
+
+    const auto gibi = slp::ParseSizeSuffix("2gb");
+    REQUIRE(gibi.has_value());
+    CHECK(*gibi == 2ULL * 1024 * 1024 * 1024);
+    CHECK_FALSE(slp::ParseSizeSuffix("").has_value());
+}

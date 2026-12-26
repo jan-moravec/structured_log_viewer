@@ -283,7 +283,9 @@ struct TimeSpan
 };
 
 /** The time span of the rows in the first time column, for the reports that do not group by time. */
-[[nodiscard]] TimeSpan SpanOfRows(const loglib::LogTable &table, const std::vector<std::size_t> &rows)
+[[nodiscard]] TimeSpan SpanOfRows(
+    const loglib::LogTable &table, const std::vector<std::size_t> &rows, const RuntimeContext &runtime
+)
 {
     TimeSpan span;
     const int timeColumn = FirstColumnOfType(table.Layout().Columns(), loglib::ColumnType::Time);
@@ -293,6 +295,7 @@ struct TimeSpan
     }
     for (const std::size_t row : rows)
     {
+        runtime.ThrowIfStopped();
         if (const auto time = TimeStampForRow(table, row, static_cast<std::size_t>(timeColumn)))
         {
             span.Add(*time);
@@ -328,12 +331,17 @@ struct TimeSpan
 // ---- --by level -------------------------------------------------------------
 
 [[nodiscard]] LevelReport SummarizeLevels(
-    const loglib::LogTable &table, const std::vector<std::size_t> &rows, int levelColumn, const InputOptions &input
+    const loglib::LogTable &table,
+    const std::vector<std::size_t> &rows,
+    int levelColumn,
+    const InputOptions &input,
+    const RuntimeContext &runtime
 )
 {
     std::array<std::uint64_t, loglib::CANONICAL_LEVEL_COUNT + 1> counts{};
     for (const std::size_t row : rows)
     {
+        runtime.ThrowIfStopped();
         ++counts[static_cast<std::size_t>(LevelForRow(table, row, levelColumn))];
     }
 
@@ -404,13 +412,15 @@ struct TimeHistogram
     const std::vector<std::size_t> &rows,
     std::size_t timeColumn,
     int levelColumn,
-    loglib::HistogramBucketSize bucketSize
+    loglib::HistogramBucketSize bucketSize,
+    const RuntimeContext &runtime
 )
 {
     TimeHistogram result;
     result.index.SetBucketSize(bucketSize);
     for (const std::size_t row : rows)
     {
+        runtime.ThrowIfStopped();
         const auto ts = TimeStampForRow(table, row, timeColumn);
         if (!ts.has_value())
         {
@@ -550,7 +560,8 @@ struct TimeHistogram
     const std::vector<std::size_t> &rows,
     std::size_t columnIndex,
     std::uint64_t top,
-    const InputOptions &input
+    const InputOptions &input,
+    const RuntimeContext &runtime
 )
 {
     std::unordered_map<std::string, std::uint64_t> counts;
@@ -558,6 +569,7 @@ struct TimeHistogram
     std::string buffer;
     for (const std::size_t row : rows)
     {
+        runtime.ThrowIfStopped();
         if (!IsPresent(table.ValueAt(row, columnIndex)))
         {
             continue;
@@ -689,6 +701,7 @@ ExitCode RunStats(
     console.Stage("filter", rows.size(), filterStarted);
     const StageOnExit reportStage(console, "report", rows.size());
 
+    runtime.ThrowIfStopped();
     if (const ExitCode exitCode = StatsExitCode(options, table.RowCount(), rows.size()); exitCode != ExitCode::Success)
     {
         return exitCode;
@@ -703,7 +716,7 @@ ExitCode RunStats(
     {
     case StatsAxis::Level:
     {
-        const LevelReport report = SummarizeLevels(table, rows, levelColumn, options.input);
+        const LevelReport report = SummarizeLevels(table, rows, levelColumn, options.input, runtime);
         switch (options.outputFormat)
         {
         case ReportFormat::Json:
@@ -712,7 +725,7 @@ ExitCode RunStats(
             return console.Print(RenderLevelCsv(report));
         case ReportFormat::Text:
             return console.Print(RenderLevelText(
-                console, report, SpanLine(SpanOfRows(table, rows), runtime, report.rowCount), options.input
+                console, report, SpanLine(SpanOfRows(table, rows, runtime), runtime, report.rowCount), options.input
             ));
         }
         return ExitCode::Success;
@@ -727,9 +740,10 @@ ExitCode RunStats(
         const auto timeColumn = static_cast<std::size_t>(std::max(timeIndex, 0));
         const bool structured = options.outputFormat != ReportFormat::Text;
         const TimeHistogram probe =
-            BuildTimeHistogram(table, rows, timeColumn, levelColumn, loglib::HistogramBucketSize::OneMinute);
-        const TimeHistogram histogram =
-            BuildTimeHistogram(table, rows, timeColumn, levelColumn, ResolveBucketSize(options, structured, probe));
+            BuildTimeHistogram(table, rows, timeColumn, levelColumn, loglib::HistogramBucketSize::OneMinute, runtime);
+        const TimeHistogram histogram = BuildTimeHistogram(
+            table, rows, timeColumn, levelColumn, ResolveBucketSize(options, structured, probe), runtime
+        );
         if (options.bucket && histogram.index.BucketSize() != *options.bucket)
         {
             console.Warn(
@@ -766,7 +780,9 @@ ExitCode RunStats(
         ColumnReport report{.sources = SourceNames(options.input), .column = name};
         if (columnIndex >= 0)
         {
-            report = SummarizeColumn(table, rows, static_cast<std::size_t>(columnIndex), options.top, options.input);
+            report = SummarizeColumn(
+                table, rows, static_cast<std::size_t>(columnIndex), options.top, options.input, runtime
+            );
         }
         switch (options.outputFormat)
         {
@@ -775,9 +791,9 @@ ExitCode RunStats(
         case ReportFormat::Csv:
             return console.Print(RenderColumnCsv(report));
         case ReportFormat::Text:
-            return console.Print(
-                RenderColumnText(report, SpanLine(SpanOfRows(table, rows), runtime, report.rowCount), options.input)
-            );
+            return console.Print(RenderColumnText(
+                report, SpanLine(SpanOfRows(table, rows, runtime), runtime, report.rowCount), options.input
+            ));
         }
         return ExitCode::Success;
     }
