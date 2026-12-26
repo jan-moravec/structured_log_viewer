@@ -19,6 +19,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
@@ -882,6 +883,7 @@ private slots:
                 wired.get(),
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, wired.get()->activeSession()),
                 Q_ARG(QString, QStringLiteral("survives-failed-probe")),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("alpha")),

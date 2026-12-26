@@ -78,6 +78,8 @@ set(PROJECT_SOURCES
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp
+    src/session/filter_validation.cpp
+    include/session/filter_validation.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
     include/session/log_session_presentation.hpp

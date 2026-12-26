@@ -1,5 +1,6 @@
 #pragma once
 
+#include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
 #include "support/diagnostics_loggers.hpp"
 
@@ -30,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+enum class EnumColumnsChangeReason : int;
 class AnchorManager;
 class HighlightRuleSet;
 class LogFilterModel;
@@ -231,22 +233,7 @@ public:
         return mHighlightEditorDraft;
     }
 
-    /**
-     * @brief Tests whether a configuration load is suppressing dirty transitions.
-     *
-     * @return `true` while configuration loading is active.
-     */
-    [[nodiscard]] bool IsLoadingConfiguration() const noexcept
-    {
-        return mLoadingConfiguration;
-    }
-
-    /**
-     * @brief Marks filter state dirty unless a configuration load is active.
-     *
-     * Emits `filtersDirtyChanged(true)` and `presentationChanged()` only on
-     * a false-to-true transition.
-     */
+    /** @brief Records that the user changed the filters or the highlight rules, so that closing asks to save them. */
     void MarkFiltersDirty();
 
     /**
@@ -256,13 +243,6 @@ public:
      * a true-to-false transition.
      */
     void ClearFiltersDirty();
-
-    /**
-     * @brief Enables or disables dirty-state suppression during configuration loading.
-     *
-     * @param loading Whether configuration loading is active.
-     */
-    void SetLoadingConfiguration(bool loading) noexcept;
 
     /**
      * @brief Tests whether a loaded sort is waiting for streaming completion.
@@ -292,18 +272,6 @@ public:
     }
 
     /**
-     * @brief Returns mutable simple-mode leaves.
-     *
-     * Callers must keep `SimpleLeafOrder()` synchronized.
-     *
-     * @return The mutable leaf map.
-     */
-    [[nodiscard]] std::unordered_map<std::string, loglib::FilterCondition> &MutableSimpleLeaves() noexcept
-    {
-        return mSimpleLeaves;
-    }
-
-    /**
      * @brief Returns simple-mode leaf identifiers in display order.
      *
      * @return The read-only order vector.
@@ -314,21 +282,47 @@ public:
     }
 
     /**
-     * @brief Returns mutable simple-mode leaf display order.
+     * @brief Adds a filter to the Filters menu, or replaces the one with the same id. A replaced filter moves to the
+     * end.
      *
-     * Callers must keep `SimpleLeaves()` synchronized.
-     *
-     * @return The mutable order vector.
+     * Like the other functions that change the filters, it compiles and applies them, marks the session as changed and
+     * emits filtersChanged.
      */
-    [[nodiscard]] std::vector<std::string> &MutableSimpleLeafOrder() noexcept
-    {
-        return mSimpleLeafOrder;
-    }
+    void SetFilter(const std::string &id, loglib::FilterCondition condition);
+
+    /** @brief Removes one filter of the Filters menu. An unknown id removes nothing. */
+    void RemoveFilter(const std::string &id);
+
+    /** @brief Removes every filter, also the ones that only the advanced editor can show. */
+    void ClearFilters();
+
+    /** @brief Like ClearFilters, but leaves the session unchanged for the user. Call it before a new source opens. */
+    void ResetFilters();
 
     /**
-     * @brief Clears simple-mode filter leaves and their display order.
+     * @brief Replaces every filter with an expression from the advanced editor.
+     *
+     * The conditions that the filter editor can show go to the Filters menu. The rest of the expression is kept as it
+     * is.
      */
-    void ResetSimpleFilterState() noexcept;
+    void SetFilterExpression(loglib::FilterExpression expression);
+
+    /**
+     * @brief Applies the filters of a view that SetView installed, once the columns are in place.
+     *
+     * The session counts as saved afterwards. Returns the filters that were dropped because they do not fit the
+     * columns.
+     */
+    [[nodiscard]] std::vector<FilterValidationFailure> RestoreFilters();
+
+    /**
+     * @brief Replaces the highlight rules because the user edited them, and marks the session as changed. Highlights
+     * tells how many of them match no column.
+     */
+    void SetHighlightRules(std::vector<loglib::HighlightRule> rules);
+
+    /** @brief Applies the highlight rules of a view that SetView installed, once the columns are in place. */
+    void RestoreHighlightRules();
 
     /**
      * @brief The filter, sort, highlight rules and anchors of this session. Everything in it refers to columns by keys.
@@ -338,42 +332,19 @@ public:
         return mView;
     }
 
-    /** @brief The writable view. Callers that change it also mark the session dirty when the user did. */
-    [[nodiscard]] loglib::SessionView &MutableView() noexcept
-    {
-        return mView;
-    }
-
     /**
-     * @brief The configuration of this session: the columns of the model, the view, and the given source.
+     * @brief Installs the view of a loaded configuration. Nothing in it takes effect yet.
      *
-     * Call MirrorSortToConfiguration, MirrorAnchorsToConfiguration and RebuildFilterExpressionFromSimpleLeaves first,
-     * so the view matches what the user sees.
+     * Its parts need the columns of the same configuration, so load those next. Then call RestoreFilters and
+     * RestoreHighlightRules, and apply the sort and the anchors.
      */
-    [[nodiscard]] loglib::LogConfiguration BuildConfiguration(std::optional<loglib::SourceDescriptor> source) const;
+    void SetView(loglib::SessionView view);
 
-    /**
-     * @brief Rebuilds the view expression from simple filter leaves.
-     *
-     * Simple leaves retain display order. Existing advanced `Or` and `Not`
-     * subtrees are preserved, and missing ordered leaf identifiers are skipped.
-     */
-    void RebuildFilterExpressionFromSimpleLeaves();
+    /** @brief Copies the current sort and anchors into the view, so that View matches what the user sees. */
+    void UpdateView();
 
-    /**
-     * @brief Mirrors the active proxy sort into the view.
-     *
-     * A transient unsorted proxy does not overwrite a deferred loaded sort.
-     */
-    void MirrorSortToConfiguration();
-
-    /**
-     * @brief Mirrors current anchors into the view.
-     *
-     * Leaves out the anchors of a stream, also of a file that is followed: their line numbers count from where the
-     * stream started, so after reopening the session they would mark other lines.
-     */
-    void MirrorAnchorsToConfiguration();
+    /** @brief The configuration of this session: the columns of the model, the updated view, and the given source. */
+    [[nodiscard]] loglib::LogConfiguration BuildConfiguration(std::optional<loglib::SourceDescriptor> source);
 
     /**
      * @brief Returns the current session mode.
@@ -444,39 +415,6 @@ public:
      * Emits `presentationChanged()` once when either value changes.
      */
     void ResetMode();
-
-    /**
-     * @brief Tests whether enum-dependent filters are being rebuilt.
-     *
-     * @return The rebuild re-entrancy latch.
-     */
-    [[nodiscard]] bool IsApplyingEnumRebuild() const noexcept
-    {
-        return mApplyingEnumRebuild;
-    }
-
-    /**
-     * @brief Sets the enum-filter rebuild re-entrancy latch.
-     *
-     * @param applying Whether a rebuild is active.
-     */
-    void SetApplyingEnumRebuild(bool applying) noexcept;
-
-    /**
-     * @brief Tests whether the filter was compiled while one of its columns did not exist.
-     *
-     * Such a condition matches differently once the column arrives, so the filter has to be compiled again then.
-     */
-    [[nodiscard]] bool FilterMissesColumns() const noexcept
-    {
-        return mFilterMissesColumns;
-    }
-
-    /** @brief Records whether the filter that was just compiled misses a column. */
-    void SetFilterMissesColumns(bool misses) noexcept
-    {
-        mFilterMissesColumns = misses;
-    }
 
     /**
      * @brief Tests whether the view of a live stream scrolls to new rows.
@@ -1736,7 +1674,34 @@ signals:
      */
     void rotationFlashChanged(bool active);
 
+    /** @brief The set of filters changed. A menu that lists them has to be built again. */
+    void filtersChanged();
+
+    /** @brief A live stream brought its first rows, so the widths of the columns can be fitted to them. */
+    void firstLiveRowsArrived();
+
 private:
+    /** @brief Follows the model, so that the state of the session is right whether or not a tab shows it. */
+    void ConnectModel();
+
+    /** @brief Takes over the number of rows, and notices the first rows of a live stream. */
+    void OnLineCountChanged(qsizetype count);
+
+    /** @brief Keeps the enumeration filters and the sort in step with a dictionary that changed. */
+    void OnEnumColumnsChanged(EnumColumnsChangeReason reason, int columnIndex);
+
+    /** @brief Adds a condition to the ones the Filters menu lists, under a new id. */
+    void AppendSimpleLeaf(loglib::FilterCondition condition);
+
+    /** @brief Removes a condition from the ones the Filters menu lists. */
+    void EraseSimpleLeaf(const std::string &id);
+
+    /** @brief Builds the expression of the view from the simple leaves and the given other parts, and applies it. */
+    void InstallExpression(std::vector<loglib::FilterExpression> advanced);
+
+    /** @brief Compiles the expression of the view for the current columns and hands it to the filter model. */
+    void CompileExpression();
+
     // Raw pointers rather than `QPointer` because these services are
     // owned by the application coordinator and outlive every
     // `LogSession`. Using raw pointers here also keeps the header
@@ -1759,9 +1724,6 @@ private:
     // Unsaved filter-state marker.
     bool mFiltersDirty = false;
 
-    // Suppresses dirty transitions during configuration loading.
-    bool mLoadingConfiguration = false;
-
     // Keeps a loaded sort pending until streaming completes.
     bool mPendingApplySortFromConfig = false;
 
@@ -1769,8 +1731,9 @@ private:
     std::unordered_map<std::string, loglib::FilterCondition> mSimpleLeaves;
     std::vector<std::string> mSimpleLeafOrder;
 
-    // Prevents nested enum-dependent filter rebuilds.
+    // Set while the filter follows a dictionary, so that a nested signal does not see a half-updated filter.
     bool mApplyingEnumRebuild = false;
+    // The filter was compiled while one of its columns did not exist, so it has to be compiled again for new columns.
     bool mFilterMissesColumns = false;
     bool mFollowsNewest = true;
 

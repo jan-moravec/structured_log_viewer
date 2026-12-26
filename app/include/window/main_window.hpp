@@ -686,13 +686,6 @@ private:
     void PrepareSession(LogSession *session);
 
     /**
-     * @brief Records the row count of a live or loading session, and updates what shows it.
-     *
-     * Fits the columns after the first rows of a live stream, also in a background tab.
-     */
-    void OnLineCountChanged(LogSession *session, qsizetype count);
-
-    /**
      * @brief Completes streaming work against the session that started it.
      * @param origin The originating session; `nullptr` is ignored.
      * @param result The terminal streaming result.
@@ -1090,7 +1083,7 @@ public:
      */
     void AddLogFilterForTest(const QString &filterId, const loglib::FilterCondition &filter)
     {
-        AddLogFilter(filterId, filter);
+        mSession->SetFilter(filterId.toStdString(), filter);
     }
 
     /**
@@ -1351,7 +1344,7 @@ public:
      */
     void CommitAdvancedFilterForTest(loglib::FilterExpression expression)
     {
-        ApplyAdvancedFilterResult(std::move(expression));
+        mSession->SetFilterExpression(std::move(expression));
     }
 #endif
 
@@ -1628,14 +1621,6 @@ private slots:
     void OnFindCacheInvalidated();
 
     /**
-     * @brief Updates filter state and sort order after an enum column changes.
-     * @param session The session the column belongs to, which may be in a background tab.
-     * @param reason The kind of enum-column transition.
-     * @param columnIndex The affected logical column index.
-     */
-    void OnEnumColumnsChangedApplyFilterRebuild(LogSession *session, EnumColumnsChangeReason reason, int columnIndex);
-
-    /**
      * @brief Applies shared table policies, delegates, and overview-rail
      * visibility to a session view.
      * @param view The view to configure; `nullptr` is ignored.
@@ -1649,10 +1634,19 @@ private slots:
      */
     void ApplyOverviewRailToView(LogSessionView *view, bool visible);
 
+    /** @brief Shows the filters of the active session in the menu, the status bar and the column headers. */
+    void ShowFiltersOfActiveSession();
+
+    /** @brief Builds one entry of the Filters menu for each filter that the filter editor can show. */
+    void RebuildFiltersMenu();
+
     /**
-     * @brief Rebuilds the Filters menu from the active session without changing filters.
+     * @brief Turns Clear All Filters on while any filter is active, also one that only the advanced editor can show.
      */
-    void RebuildFilterMenuFromActiveSession();
+    void SyncClearAllFiltersEnabled();
+
+    /** @brief Applies the filters of a loaded view, and tells the user which ones do not fit the columns. */
+    void RestoreFilters(LogSession *session);
 
     /**
      * @brief Applies and clears UI work queued while this session was backgrounded.
@@ -1681,29 +1675,7 @@ private slots:
         bool openEditor = true,
         int initialColumn = -1
     );
-    void ClearAllFilters();
 
-    /**
-     * @brief Clears the filters for a new source. Unlike ClearAllFilters, it leaves the session clean, because a
-     * freshly opened source has nothing to save.
-     */
-    void ResetFiltersForNewSource();
-    /**
-     * @brief Open the modal Advanced Filter editor seeded with the
-     * current `LogConfiguration::expression`. On accept, dispatches
-     * to `ApplyAdvancedFilterResult`.
-     */
-    void OpenAdvancedFilter();
-
-    /**
-     * @brief Post-dialog body of `OpenAdvancedFilter`. Extracts top-level
-     * Leaves back into `mSimpleLeaves` (mirroring load) so a mixed
-     * tree like `svc:x AND NOT lvl:info` still shows a Filters-menu
-     * entry per representable leaf; the non-Leaf remainder stays
-     * on the expression. Exposed via `CommitAdvancedFilterForTest`.
-     * @param result The operation result.
-     */
-    void ApplyAdvancedFilterResult(loglib::FilterExpression result);
     /**
      * @brief Drop the active column sort via
      * `mTableView->sortByColumn(-1, ...)` so proxy, header, and
@@ -1712,47 +1684,45 @@ private slots:
      * header right-click).
      */
     void ClearSort();
+
+    /** @brief Opens the editor for the whole filter expression, and applies the result when the user accepts it. */
+    void OpenAdvancedFilter();
+
     /**
-     * @brief Remove a single filter rule. Pass `deferSync = true` when the
-     * caller (e.g. a submit slot) immediately re-adds the filter
-     * so the mirror + rule rebuild only run once.
-     * @param filterID The `filterID` value.
-     * @param deferSync The `deferSync` value.
+     * @brief Builds a filter from what a filter editor submitted and gives it to the session.
+     *
+     * This and the functions below refuse a value that would hide every row. They explain that in the status bar and
+     * remove the filter. The row is the position of the column. A null session is ignored.
      */
-    void ClearFilter(const QString &filterID, bool deferSync = false);
-    void FilterSubmitted(const QString &filterID, int row, const QString &filterString, int matchType);
-    /**
-     * @brief Slot for `FilterEditor::FilterTimeStampSubmitted`. `std::nullopt`
-     * on a bound leaves that side unbounded (the predicate substitutes
-     * INT64 sentinels at construction); both-nullopt is rejected.
-     * @param filterID The `filterID` value.
-     * @param row The row index.
-     * @param beginTimeStamp The `beginTimeStamp` value.
-     * @param endTimeStamp The `endTimeStamp` value.
-     */
+    void FilterSubmitted(
+        LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
+    );
+
+    /** @brief Builds a filter for a time range. A bound without a value leaves that side open. */
     void FilterTimeStampSubmitted(
-        const QString &filterID, int row, std::optional<qint64> beginTimeStamp, std::optional<qint64> endTimeStamp
+        LogSession *session,
+        const QString &filterID,
+        int row,
+        std::optional<qint64> beginTimeStamp,
+        std::optional<qint64> endTimeStamp
     );
-    void FilterEnumSubmitted(const QString &filterID, int row, const QStringList &selectedValues);
-    /**
-     * @brief Slot for `FilterEditor::FilterNumericRangeSubmitted`. Either bound
-     * may be `std::nullopt` to leave that side unbounded.
-     * @param filterID The `filterID` value.
-     * @param row The row index.
-     * @param minValue The `minValue` value.
-     * @param maxValue The `maxValue` value.
-     */
+
+    /** @brief Builds a filter for the selected values of an enumeration or a level. */
+    void FilterEnumSubmitted(LogSession *session, const QString &filterID, int row, const QStringList &selectedValues);
+
+    /** @brief Builds a filter for a number range. A bound without a value leaves that side open. */
     void FilterNumericRangeSubmitted(
-        const QString &filterID, int row, std::optional<double> minValue, std::optional<double> maxValue
+        LogSession *session,
+        const QString &filterID,
+        int row,
+        std::optional<double> minValue,
+        std::optional<double> maxValue
     );
-    /**
-     * @brief Slot for `FilterEditor::FilterBooleanSubmitted`.
-     * @param filterID The `filterID` value.
-     * @param row The row index.
-     * @param includeTrue The `includeTrue` value.
-     * @param includeFalse The `includeFalse` value.
-     */
-    void FilterBooleanSubmitted(const QString &filterID, int row, bool includeTrue, bool includeFalse);
+
+    /** @brief Builds a filter for a boolean column. */
+    void FilterBooleanSubmitted(
+        LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
+    );
 
     /**
      * @brief Pause / resume on the bridging sink. Bound to `actionPauseStream`.
@@ -2219,48 +2189,14 @@ private:
     void ShowDroppedFiltersDialog(int droppedCount, const QString &message, LogSession *origin = nullptr);
 
     /**
-     * @brief Add @p filter to `mSimpleLeaves` and build its menu entry.
-     * Bulk callers pass `deferSync = true` and run one trailing
-     * mirror + `UpdateFilters` after the loop.
-     * @param id The `id` value.
-     * @param filter The `filter` value.
-     * @param deferSync The `deferSync` value.
-     */
-    void AddLogFilter(const QString &id, const loglib::FilterCondition &filter, bool deferSync = false);
-    void AddLogFilter(LogSession *session, const QString &id, const loglib::FilterCondition &filter, bool deferSync);
-
-    /**
      * @brief Applies what a filter editor submits to the session it was opened for.
      *
      * The editor stays open while the user looks at another tab, so the active session can be a different one.
      */
     void ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id);
 
-    void ClearFilter(LogSession *session, const QString &filterID, bool deferSync);
-    void FilterSubmitted(
-        LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
-    );
-    void FilterTimeStampSubmitted(
-        LogSession *session,
-        const QString &filterID,
-        int row,
-        std::optional<qint64> beginTimeStamp,
-        std::optional<qint64> endTimeStamp
-    );
-    void FilterEnumSubmitted(LogSession *session, const QString &filterID, int row, const QStringList &selectedValues);
-    void FilterNumericRangeSubmitted(
-        LogSession *session,
-        const QString &filterID,
-        int row,
-        std::optional<double> minValue,
-        std::optional<double> maxValue
-    );
-    void FilterBooleanSubmitted(
-        LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
-    );
-
-    /** @brief Applies the highlight rules stored in the view of a session, and shows them in its open rules editor. */
-    void ApplyHighlightRulesOfView(LogSession *session);
+    /** @brief Applies the highlight rules of a loaded view, and shows them in the rules editor of the session. */
+    void RestoreHighlightRules(LogSession *session);
 
     /**
      * @brief Display title for @p filter (e.g. `info, warn` for enum,
@@ -2270,14 +2206,6 @@ private:
      * @return The result described above.
      */
     [[nodiscard]] QString BuildFilterTitle(const loglib::FilterCondition &filter) const;
-
-    /**
-     * @brief Recompile `LogConfiguration::expression` against the
-     * current column layout and install it on the proxy. Called
-     * after every mutation and on column/enum-column changes.
-     */
-    void UpdateFilters();
-    void UpdateFilters(LogSession *session);
 
     /**
      * @brief True iff the window is worth auto-saving after a stream
@@ -2298,16 +2226,6 @@ private:
      * overwriting the previous session's JSON.
      */
     void DetachAutoSaveUuid();
-
-    /**
-     * @brief Snapshot `mSimpleLeaves` (ordered by `mSimpleLeafOrder`),
-     * the proxy sort and the anchors into the session view.
-     * Simple-mode leaves become the top-level `And` children;
-     * pre-existing non-Leaf siblings (Advanced-editor output) are
-     * preserved.
-     */
-    void SyncSessionView();
-    void SyncSessionView(LogSession *session);
 
     /**
      * @brief Syncs the view of @p session and returns what a configuration
@@ -2460,33 +2378,6 @@ private:
      */
     void ShowConfigurationWarnings(LogSession *session, const QString &configPath);
 
-    /**
-     * @brief Re-validate every saved filter against the freshly-loaded
-     * columns and revive survivors via `AddLogFilter`. Shared by
-     * `DoLoadConfiguration` and `TryLoadAsConfiguration`.
-     */
-    void RebuildFiltersFromConfiguration();
-    void RebuildFiltersFromConfiguration(LogSession *session);
-
-    /**
-     * @brief Drop simple-mode leaves, per-filter menu entries, and the
-     * "Clear All Filters" gate. Does *not* touch
-     * `LogConfiguration::expression`, mark dirty, or refresh the
-     * mirror/indicators -- callers handle those (bulk load runs one
-     * mirror at the end; `ClearAllFilters` runs its own refresh).
-     * Split out so `ClearAllFilters` can additionally reset the
-     * expression tree while the load path preserves it.
-     */
-    void ResetSimpleFilterState();
-    void ResetSimpleFilterState(LogSession *session);
-
-    /**
-     * @brief Gate "Clear All Filters" on
-     * `LogConfiguration::expression` (not `mSimpleLeaves`) so an
-     * Advanced-only tree still enables the escape hatch. Must run
-     * after `SyncSessionView`.
-     */
-    void SyncClearAllFiltersEnabled();
     void ApplyTableStyleSheet();
 
     /**
@@ -2501,16 +2392,6 @@ private:
      * `data()` for the new per-level brushes / fonts.
      */
     void OnThemeChanged();
-
-    /**
-     * @brief True iff every selected string in @p filter resolves to an id
-     * in the canonical dictionary. Gates whether an
-     * `enumColumnsChanged` tick triggers a filter-rule rebuild.
-     * @param model The model whose columns the filter names.
-     * @param filter The `filter` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] static bool EnumFilterFullyResolved(const LogModel &model, const loglib::FilterCondition &filter);
 
     /**
      * @brief Applies and clears a deferred configuration sort when still valid.
@@ -2578,14 +2459,6 @@ private:
      * @brief Rebuilds the window title from the current session state.
      */
     void UpdateWindowTitle();
-
-    /**
-     * @brief Marks the active session's filters dirty.
-     *
-     * Configuration loading suppresses the change; successful transitions refresh
-     * the title through `filtersDirtyChanged`.
-     */
-    void MarkFiltersDirty();
 
     /**
      * @brief Last-used dialog directory, or the platform `Documents` location

@@ -19,6 +19,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
@@ -305,6 +306,7 @@ private slots:
                 mWindow,
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("m1")),
@@ -333,7 +335,7 @@ private slots:
 
         // Clear the active filter; the eager mirror empties the
         // wire-format expression too (match-all).
-        QMetaObject::invokeMethod(mWindow, "ClearAllFilters", Qt::DirectConnection);
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
         QVERIFY(loglib::AcceptsEverything(mWindow->activeSession()->View().expression));
@@ -375,6 +377,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, stringId),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
@@ -389,6 +392,7 @@ private slots:
             mWindow,
             "FilterEnumSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, enumId),
             Q_ARG(int, levelCol),
             Q_ARG(QStringList, enumValues)
@@ -403,7 +407,7 @@ private slots:
         const QString savedPath = savedDir.filePath(QStringLiteral("multi-filter.json"));
         mWindow->SaveConfigurationToPathForTest(savedPath);
 
-        QMetaObject::invokeMethod(mWindow, "ClearAllFilters", Qt::DirectConnection);
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(0));
 
@@ -517,6 +521,7 @@ private slots:
             mWindow,
             "FilterEnumSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("z-enum")),
             Q_ARG(int, levelCol),
             Q_ARG(QStringList, enumValues)
@@ -525,6 +530,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("a-string-msg")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),
@@ -534,6 +540,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("m-string-msg-2")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m2")),
@@ -611,20 +618,15 @@ private slots:
 
         // Install the Advanced tree exactly as `OpenAdvancedFilter`
         // would after the user clicks OK.
-        mWindow->activeSession()->MutableView().expression = advancedTree;
+        mWindow->activeSession()->SetFilterExpression(advancedTree);
 
         const QTemporaryDir savedDir;
         QVERIFY(savedDir.isValid());
         const QString savedPath = savedDir.filePath(QStringLiteral("advanced-root.json"));
         mWindow->SaveConfigurationToPathForTest(savedPath);
 
-        // Wipe the runtime expression directly. This bypasses the
-        // simple-mode UI plumbing so the load path is the only
-        // remaining source of truth for the reload assertion --
-        // `ClearAllFilters` would work equally well here (it also
-        // resets to match-all; see `TestClearAllFiltersDropsAdvancedTree`),
-        // but going through the manager keeps the intent explicit.
-        mWindow->activeSession()->MutableView().expression = loglib::FilterExpression{};
+        // Remove the filter, so that only the load can bring it back.
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QVERIFY(loglib::AcceptsEverything(mWindow->activeSession()->View().expression));
 
@@ -667,6 +669,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("columns-only-filter")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m1")),

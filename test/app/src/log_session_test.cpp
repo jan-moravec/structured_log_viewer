@@ -13,8 +13,15 @@
 
 #include <Qt>
 
+#include <loglib/config/column.hpp>
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
+#include <loglib/config/session_view.hpp>
+#include <loglib/core/bytes_producer.hpp>
+#include <loglib/core/key_index.hpp>
+#include <loglib/core/log_value.hpp>
+#include <loglib/core/stream_line_source.hpp>
 
 #include <jspdlog/testing.h>
 
@@ -28,11 +35,66 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
+
+namespace
+{
+
+/** A filter that looks for a text in the column with the given key. */
+[[nodiscard]] loglib::FilterCondition TextFilter(std::string key, std::string text)
+{
+    return {.columnKeys = {std::move(key)}, .test = loglib::TextCondition{.pattern = std::move(text)}};
+}
+
+/** Shorter than MakeAnd in an expected value. */
+[[nodiscard]] loglib::FilterExpression And(std::vector<loglib::FilterExpression> parts)
+{
+    return loglib::MakeAnd(std::move(parts));
+}
+
+/** Feeds rows to the model of a session, one batch per row, as a live stream does. */
+class RowFeed
+{
+public:
+    explicit RowFeed(const LogSession &session)
+        : mModel(*session.Model())
+    {
+        auto source = std::make_unique<loglib::StreamLineSource>(std::filesystem::path("feed"));
+        mSource = source.get();
+        (void)mModel.BeginStreamingForSyncTest(std::move(source));
+    }
+
+    void Append(const std::vector<std::pair<std::string, std::string>> &fields)
+    {
+        loglib::KeyIndex &keys = mModel.Table().Keys();
+        const std::size_t lineId = mSource->AppendLine("row", std::string{});
+        loglib::RowBatch batch;
+        batch.firstLineNumber = lineId;
+        std::vector<std::pair<loglib::KeyId, loglib::LogValue>> values;
+        for (const auto &[key, value] : fields)
+        {
+            if (keys.Find(key) == loglib::INVALID_KEY_ID)
+            {
+                batch.newKeys.push_back(key);
+            }
+            values.emplace_back(keys.GetOrInsert(key), loglib::LogValue(value));
+        }
+        batch.lines.emplace_back(std::move(values), *mSource, lineId);
+        mModel.AppendBatch(std::move(batch));
+    }
+
+private:
+    LogModel &mModel;
+    loglib::StreamLineSource *mSource = nullptr;
+};
+
+} // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
 class LogSessionTest : public QObject
@@ -177,28 +239,6 @@ private slots:
         QCOMPARE(spy.count(), 2); // idempotent
     }
 
-    static void TestMarkFiltersDirtyIsSuppressedWhileLoadingConfiguration()
-    {
-        // The re-entrancy gate lets bulk configuration loads coalesce
-        // per-filter `MarkFiltersDirty()` calls into a single signal
-        // on scope exit. While the gate is engaged, marking must be
-        // a no-op — this is what keeps the `[*]` marker from flashing
-        // during a `LoadConfiguration` call.
-        LogSession session;
-        // NOLINTNEXTLINE(misc-const-correctness): appended-to via `filtersDirtyChanged` slot.
-        const QSignalSpy spy(&session, &LogSession::filtersDirtyChanged);
-
-        session.SetLoadingConfiguration(true);
-        session.MarkFiltersDirty();
-        QVERIFY(!session.IsFiltersDirty());
-        QCOMPARE(spy.count(), 0);
-
-        session.SetLoadingConfiguration(false);
-        session.MarkFiltersDirty();
-        QVERIFY(session.IsFiltersDirty());
-        QCOMPARE(spy.count(), 1);
-    }
-
     static void TestPendingApplySortFromConfigLatchIsRoundTrippable()
     {
         // The deferred-sort latch is a plain boolean the
@@ -214,234 +254,206 @@ private slots:
         QVERIFY(!session.HasPendingApplySortFromConfig());
     }
 
-    static void TestSimpleFilterLeavesStartEmptyAndAreMutable()
+    static void TestEditedFilterMovesToTheEnd()
     {
-        // Simple-mode filter mutations reach session storage through
-        // `mSession->MutableSimpleLeaves()` /
-        // `mSession->MutableSimpleLeafOrder()` — so the accessors
-        // must round-trip inserts and preserve insertion order (the
-        // display-order invariant `RebuildFilterExpressionFromSimpleLeaves`
-        // relies on).
         LogSession session;
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy changed(&session, &LogSession::filtersChanged);
+        const loglib::FilterCondition level = TextFilter("level", "error");
+        const loglib::FilterCondition message = TextFilter("message", "warn");
 
+        session.SetFilter("id-a", level);
+        session.SetFilter("id-b", message);
+        QCOMPARE(session.SimpleLeafOrder(), (std::vector<std::string>{"id-a", "id-b"}));
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(level), loglib::MakeLeaf(message)}));
+
+        const loglib::FilterCondition edited = TextFilter("level", "fatal");
+        session.SetFilter("id-a", edited);
+        QCOMPARE(session.SimpleLeafOrder(), (std::vector<std::string>{"id-b", "id-a"}));
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(message), loglib::MakeLeaf(edited)}));
+
+        session.RemoveFilter("id-b");
+        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(edited)}));
+        QCOMPARE(changed.count(), 4);
+        QVERIFY(session.IsFiltersDirty());
+    }
+
+    static void TestEditedFilterKeepsTheAdvancedExpression()
+    {
+        LogSession session;
+        const loglib::FilterExpression advanced = loglib::MakeOr({loglib::MakeLeaf(TextFilter("module", "auth"))});
+        const loglib::FilterCondition simple = TextFilter("level", "warn");
+
+        // The expression has no And at its root, so it becomes one part of a new one.
+        session.SetFilterExpression(advanced);
         QVERIFY(session.SimpleLeaves().empty());
-        QVERIFY(session.SimpleLeafOrder().empty());
+        session.SetFilter("id-a", simple);
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(simple), advanced}));
 
-        loglib::FilterCondition ruleA;
-        ruleA.test = loglib::TextCondition{.pattern = "error"};
-        ruleA.columnKeys = {"level"};
+        session.RemoveFilter("id-a");
+        QCOMPARE(session.View().expression, And({advanced}));
 
-        loglib::FilterCondition ruleB;
-        ruleB.test = loglib::BooleanCondition{.includeTrue = true, .includeFalse = false};
-        ruleB.columnKeys = {"is_error"};
-
-        session.MutableSimpleLeaves()["id-a"] = ruleA;
-        session.MutableSimpleLeafOrder().emplace_back("id-a");
-        session.MutableSimpleLeaves()["id-b"] = ruleB;
-        session.MutableSimpleLeafOrder().emplace_back("id-b");
-
-        QCOMPARE(session.SimpleLeaves().size(), std::size_t{2});
-        QCOMPARE(session.SimpleLeafOrder().size(), std::size_t{2});
-        QCOMPARE(session.SimpleLeafOrder().front(), std::string{"id-a"});
-        QCOMPARE(session.SimpleLeafOrder().back(), std::string{"id-b"});
-        QVERIFY(std::holds_alternative<loglib::TextCondition>(session.SimpleLeaves().at("id-a").test));
-        QCOMPARE(std::get<loglib::TextCondition>(session.SimpleLeaves().at("id-a").test).pattern, std::string{"error"});
+        session.ClearFilters();
+        QVERIFY(loglib::AcceptsEverything(session.View().expression));
+        QVERIFY(session.IsFiltersDirty());
     }
 
-    static void TestApplyingEnumRebuildLatchIsRoundTrippable()
+    static void TestAdvancedExpressionIsSplit()
     {
-        // The `enumColumnsChanged -> UpdateFilters` re-entrancy guard
-        // is a plain boolean the shell sets around the
-        // rewrite; a nested `enumColumnsChanged` reads it and bails
-        // to avoid observing half-rewritten state.
         LogSession session;
+        session.Model()->ReplaceLayout(
+            loglib::ColumnLayout({
+                loglib::Column{
+                    .header = "Level",
+                    .keys = {"level", "severity"},
+                    .type = loglib::ColumnType::Level,
+                    .autoDetect = false
+                },
+                loglib::Column{
+                    .header = "Text",
+                    .keys = {"msg", "message"},
+                    .type = loglib::ColumnType::String,
+                    .autoDetect = false
+                },
+            })
+        );
+        const loglib::FilterCondition editable = TextFilter("message", "slow");
+        // The filter editor has no text filter for a level.
+        const loglib::FilterExpression textOnLevel = loglib::MakeLeaf(TextFilter("level", "err"));
+        session.SetFilterExpression(And({loglib::MakeLeaf(editable), textOnLevel}));
 
-        QVERIFY(!session.IsApplyingEnumRebuild());
-        session.SetApplyingEnumRebuild(true);
-        QVERIFY(session.IsApplyingEnumRebuild());
-        session.SetApplyingEnumRebuild(false);
-        QVERIFY(!session.IsApplyingEnumRebuild());
+        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        loglib::FilterCondition withAllKeys = editable;
+        withAllKeys.columnKeys = {"msg", "message"};
+        QCOMPARE(session.SimpleLeaves().begin()->second, withAllKeys);
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(withAllKeys), And({textOnLevel})}));
+
+        // An edit must not lose the condition that the menu does not list.
+        session.RemoveFilter(session.SimpleLeafOrder().front());
+        QCOMPARE(session.View().expression, And({And({textOnLevel})}));
     }
 
-    static void TestRebuildFilterExpressionFromSimpleLeavesPreservesOrderAndAdvancedTree()
+    static void TestRestoredFiltersAreCheckedAgainstTheColumns()
     {
-        // Filter-expression reconciliation preserves these invariants:
-        //
-        //   1. Simple-mode leaves become the leading `And` children
-        //      in `SimpleLeafOrder()` order.
-        //   2. Non-`Leaf` children of the existing root `And` are
-        //      preserved — this is how an Advanced-mode `Or`/`Not`
-        //      subtree survives a simple-mode edit.
-        //   3. A bare-`Leaf` root that duplicates a simple leaf is
-        //      dropped so we do not double-apply the same rule.
         LogSession session;
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy dirty(&session, &LogSession::filtersDirtyChanged);
+        const loglib::FilterCondition fits = TextFilter("msg", "slow");
+        const loglib::FilterCondition missing = TextFilter("gone", "x");
+        const loglib::FilterExpression advanced = loglib::MakeNot(loglib::MakeLeaf(fits));
 
-        loglib::FilterCondition simpleA;
-        simpleA.test = loglib::TextCondition{.pattern = "error"};
-        simpleA.columnKeys = {"level"};
+        loglib::SessionView view;
+        view.expression = And({loglib::MakeLeaf(fits), loglib::MakeLeaf(missing), advanced});
+        session.SetView(std::move(view));
+        session.Model()->ReplaceLayout(
+            loglib::ColumnLayout({loglib::Column{
+                .header = "Text", .keys = {"msg"}, .type = loglib::ColumnType::String, .autoDetect = false
+            }})
+        );
 
-        loglib::FilterCondition simpleB;
-        simpleB.test = loglib::TextCondition{.pattern = "warn"};
-        simpleB.columnKeys = {"message"};
-
-        session.MutableSimpleLeaves()["id-a"] = simpleA;
-        session.MutableSimpleLeafOrder().emplace_back("id-a");
-        session.MutableSimpleLeaves()["id-b"] = simpleB;
-        session.MutableSimpleLeafOrder().emplace_back("id-b");
-
-        loglib::FilterCondition advancedInner;
-        advancedInner.test = loglib::TextCondition{.pattern = "auth"};
-        advancedInner.columnKeys = {"module"};
-        loglib::FilterExpression advancedLeaf;
-        advancedLeaf.node = loglib::FilterExpression::Leaf{advancedInner};
-        loglib::FilterExpression::Or orSubtree;
-        orSubtree.children.push_back(std::move(advancedLeaf));
-        loglib::FilterExpression advancedBranch;
-        advancedBranch.node = std::move(orSubtree);
-
-        loglib::FilterCondition staleLeaf;
-        staleLeaf.test = loglib::TextCondition{.pattern = "drop"};
-        staleLeaf.columnKeys = {"stale"};
-        loglib::FilterExpression staleChild;
-        staleChild.node = loglib::FilterExpression::Leaf{staleLeaf};
-
-        loglib::FilterExpression::And rootAnd;
-        rootAnd.children.push_back(std::move(staleChild)); // top-level Leaf that should be dropped
-        rootAnd.children.push_back(std::move(advancedBranch));
-        loglib::FilterExpression rootExpression;
-        rootExpression.node = std::move(rootAnd);
-        session.MutableView().expression = std::move(rootExpression);
-
-        session.RebuildFilterExpressionFromSimpleLeaves();
-
-        const auto &recomposed = session.View().expression;
-        const auto *recomposedAnd = std::get_if<loglib::FilterExpression::And>(&recomposed.node);
-        QVERIFY(recomposedAnd != nullptr);
-        QCOMPARE(recomposedAnd->children.size(), std::size_t{3});
-
-        const auto *firstLeaf = std::get_if<loglib::FilterExpression::Leaf>(&recomposedAnd->children.at(0).node);
-        QVERIFY(firstLeaf != nullptr);
-        QCOMPARE(firstLeaf->condition, simpleA);
-
-        const auto *secondLeaf = std::get_if<loglib::FilterExpression::Leaf>(&recomposedAnd->children.at(1).node);
-        QVERIFY(secondLeaf != nullptr);
-        QCOMPARE(secondLeaf->condition, simpleB);
-
-        QVERIFY(std::holds_alternative<loglib::FilterExpression::Or>(recomposedAnd->children.at(2).node));
+        const std::vector<FilterValidationFailure> dropped = session.RestoreFilters();
+        QCOMPARE(dropped.size(), std::size_t{1});
+        QCOMPARE(dropped.front().reason, FilterValidationReason::OutOfRangeRow);
+        QCOMPARE(session.SimpleLeaves().size(), std::size_t{1});
+        QCOMPARE(session.View().expression, And({loglib::MakeLeaf(fits), advanced}));
+        QVERIFY(!session.IsFiltersDirty());
+        QCOMPARE(dirty.count(), 0);
     }
 
-    static void TestRebuildFilterExpressionPreservesRootOrSubtreeWholesale()
+    static void TestFilterFollowsColumnsThatArriveAndMove()
     {
-        // A root `Or` (no wrapping `And`) is preserved as a single
-        // child so the Advanced tree survives a simple-mode edit,
-        // instead of being flattened and losing structure.
         LogSession session;
+        session.SetFilter("id-a", TextFilter("b", "x"));
+        RowFeed feed(session);
+        // A filter without its column hides nothing.
+        feed.Append({{"a", "x"}});
+        QCOMPARE(session.FilterProxy()->rowCount(), 1);
 
-        loglib::FilterCondition simple;
-        simple.test = loglib::TextCondition{.pattern = "warn"};
-        simple.columnKeys = {"level"};
-        session.MutableSimpleLeaves()["id-a"] = simple;
-        session.MutableSimpleLeafOrder().emplace_back("id-a");
+        // The column arrives with the second row, and then the first row no longer matches.
+        feed.Append({{"a", "y"}, {"b", "x"}});
+        QCOMPARE(session.FilterProxy()->rowCount(), 1);
 
-        loglib::FilterCondition orLeafRule;
-        orLeafRule.test = loglib::TextCondition{.pattern = "auth"};
-        orLeafRule.columnKeys = {"module"};
-        loglib::FilterExpression orLeaf;
-        orLeaf.node = loglib::FilterExpression::Leaf{orLeafRule};
-
-        loglib::FilterExpression::Or rootOr;
-        rootOr.children.push_back(std::move(orLeaf));
-        loglib::FilterExpression rootExpression;
-        rootExpression.node = std::move(rootOr);
-        session.MutableView().expression = std::move(rootExpression);
-
-        session.RebuildFilterExpressionFromSimpleLeaves();
-
-        const auto &recomposed = session.View().expression;
-        const auto *recomposedAnd = std::get_if<loglib::FilterExpression::And>(&recomposed.node);
-        QVERIFY(recomposedAnd != nullptr);
-        QCOMPARE(recomposedAnd->children.size(), std::size_t{2});
-        QVERIFY(std::holds_alternative<loglib::FilterExpression::Leaf>(recomposedAnd->children.at(0).node));
-        QVERIFY(std::holds_alternative<loglib::FilterExpression::Or>(recomposedAnd->children.at(1).node));
+        QVERIFY(session.Model()->MoveColumn(1, 0));
+        feed.Append({{"a", "x"}, {"b", "y"}});
+        feed.Append({{"a", "y"}, {"b", "x"}});
+        QCOMPARE(session.FilterProxy()->rowCount(), 2);
     }
 
-    static void TestMirrorSortToConfigurationRoundTripsProxyState()
+    static void TestSessionFollowsTheCountsAndStatusOfItsModel()
     {
-        // The sort mirror reads `FilterProxy()->SortColumn()` /
-        // `SortOrder()` and writes them into the session view.
+        LogSession session;
+        // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
+        const QSignalSpy firstRows(&session, &LogSession::firstLiveRowsArrived);
+        session.SetMode(LogSession::Mode::LiveTail);
+
+        emit session.Model()->lineCountChanged(0);
+        QVERIFY(!session.FirstStreamingBatchSeen());
+        emit session.Model()->lineCountChanged(5);
+        emit session.Model()->lineCountChanged(9);
+        QCOMPARE(session.StreamingLineCount(), qsizetype{9});
+        QVERIFY(session.FirstStreamingBatchSeen());
+        QCOMPARE(firstRows.count(), 1);
+
+        emit session.Model()->errorCountChanged(3);
+        QCOMPARE(session.StreamingErrorCount(), qsizetype{3});
+
+        emit session.Model()->sourceStatusChanged(loglib::SourceStatus::Waiting);
+        QVERIFY(session.IsSourceWaiting());
+        emit session.Model()->sourceStatusChanged(loglib::SourceStatus::Running);
+        QVERIFY(!session.IsSourceWaiting());
+
+        emit session.Model()->rotationDetected();
+        QVERIFY(session.IsRotationFlashActive());
+    }
+
+    static void TestUpdateViewCopiesTheSort()
+    {
         LogSession session;
         loglib::ColumnLayout layout;
         layout.AppendKeys({"a", "b", "c"});
         session.Model()->ReplaceLayout(std::move(layout));
 
         session.FilterProxy()->sort(2, Qt::DescendingOrder);
-        session.MirrorSortToConfiguration();
+        session.UpdateView();
 
         const auto &sort = session.View().sort;
         QCOMPARE(sort.columnKeys, session.Model()->Layout().Columns().at(2).keys);
         QCOMPARE(sort.direction, loglib::SortDirection::Descending);
     }
 
-    static void TestMirrorSortHonoursDeferredSortLatch()
+    static void TestUpdateViewKeepsASortThatWaitsForTheRows()
     {
-        // While `HasPendingApplySortFromConfig()` is true and the
-        // proxy is still unsorted (`-1`), the mirror must preserve
-        // the configuration's existing sort — writing the transient
-        // `-1` would clobber the latched value before
-        // `OnStreamingFinished` has a chance to reapply it.
         LogSession session;
-
-        loglib::Sort persisted;
-        persisted.columnKeys = {"stale"};
-        persisted.direction = loglib::SortDirection::Descending;
-        session.MutableView().sort = persisted;
+        loglib::SessionView loaded;
+        loaded.sort = {.columnKeys = {"stale"}, .direction = loglib::SortDirection::Descending};
+        session.SetView(loaded);
         session.SetPendingApplySortFromConfig(true);
-
         QCOMPARE(session.FilterProxy()->SortColumn(), -1);
-        session.MirrorSortToConfiguration();
 
-        const auto &sort = session.View().sort;
-        QCOMPARE(sort.columnKeys, std::vector<std::string>{"stale"});
-        QCOMPARE(sort.direction, loglib::SortDirection::Descending);
-    }
+        session.UpdateView();
+        QCOMPARE(session.View().sort.columnKeys, loaded.sort.columnKeys);
+        QCOMPARE(session.View().sort.direction, loaded.sort.direction);
 
-    static void TestMirrorSortWritesLiveValueOnceLatchIsCleared()
-    {
-        // Once the deferred-sort latch is cleared, an unsorted proxy
-        // must persist `-1` — otherwise a user who explicitly
-        // removed the sort would silently keep the loaded one.
-        LogSession session;
-
-        loglib::Sort persisted;
-        persisted.columnKeys = {"stale"};
-        persisted.direction = loglib::SortDirection::Descending;
-        session.MutableView().sort = persisted;
-
+        // Now the missing sort of the table is what the user chose.
         session.SetPendingApplySortFromConfig(false);
-        session.MirrorSortToConfiguration();
-
-        const auto &sort = session.View().sort;
-        QVERIFY(sort.columnKeys.empty());
+        session.UpdateView();
+        QVERIFY(session.View().sort.columnKeys.empty());
     }
 
-    static void TestMirrorAnchorsToConfigurationCapturesLiveEntries()
+    static void TestUpdateViewCopiesTheAnchors()
     {
-        // The anchor mirror reads `Anchors()->Entries()` (which drops
-        // runtime-only anchors with empty locators) and writes them
-        // to the session view.
         LogSession session;
+        QVERIFY(session.Anchors()->SetAnchor({.locator = "log-a", .lineId = 42}, 3));
+        // An anchor without a file only lives as long as the session.
+        QVERIFY(session.Anchors()->SetAnchor({.locator = "", .lineId = 1}, 1));
 
-        const AnchorManager::Key persistedKey{.locator = "log-a", .lineId = 42};
-        QVERIFY(session.Anchors()->SetAnchor(persistedKey, 3));
-        const AnchorManager::Key runtimeOnlyKey{.locator = "", .lineId = 1};
-        QVERIFY(session.Anchors()->SetAnchor(runtimeOnlyKey, 1));
+        session.UpdateView();
 
-        session.MirrorAnchorsToConfiguration();
-
-        const auto &mirrored = session.View().anchors;
-        QCOMPARE(mirrored.size(), std::size_t{1});
-        QCOMPARE(mirrored.front().pathKey, std::string{"log-a"});
-        QCOMPARE(mirrored.front().lineId, static_cast<std::uint64_t>(42));
+        const auto &anchors = session.View().anchors;
+        QCOMPARE(anchors.size(), std::size_t{1});
+        QCOMPARE(anchors.front().pathKey, std::string{"log-a"});
+        QCOMPARE(anchors.front().lineId, std::uint64_t{42});
     }
 
     static void TestSetModeLatchesPreviousModeOnIdleTransition()
@@ -732,26 +744,6 @@ private slots:
         QVERIFY(session.IsSessionSwitchInProgress());
         session.SetSessionSwitchInProgress(false);
         QVERIFY(!session.IsSessionSwitchInProgress());
-    }
-
-    static void TestResetSimpleFilterStateClearsBothContainers()
-    {
-        // The filter map and its
-        // display-order companion must clear together so the
-        // reconciler cannot see a stale UUID in only one container.
-        LogSession session;
-        loglib::FilterCondition rule;
-        rule.test = loglib::TextCondition{.pattern = "warn"};
-        rule.columnKeys = {"level"};
-        session.MutableSimpleLeaves()["id-a"] = rule;
-        session.MutableSimpleLeafOrder().emplace_back("id-a");
-        QVERIFY(!session.SimpleLeaves().empty());
-        QVERIFY(!session.SimpleLeafOrder().empty());
-
-        session.ResetSimpleFilterState();
-
-        QVERIFY(session.SimpleLeaves().empty());
-        QVERIFY(session.SimpleLeafOrder().empty());
     }
 
     static void TestPendingLiveTailPromotionRoundTripsAndTakes()

@@ -230,6 +230,7 @@ bool SubmitEnumFilter(
         window,
         "FilterEnumSubmitted",
         Qt::DirectConnection,
+        Q_ARG(LogSession *, window->activeSession()),
         Q_ARG(QString, filterId),
         Q_ARG(int, column),
         Q_ARG(QStringList, values)
@@ -1176,6 +1177,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("Info")})
@@ -1335,6 +1337,7 @@ private slots:
                 mWindow,
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QString, QStringLiteral("info")),
@@ -1769,6 +1772,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("Info")})
@@ -2249,6 +2253,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -2557,6 +2562,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, levelFilter1),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -2568,6 +2574,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, levelFilter2),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("warn")})
@@ -2579,6 +2586,7 @@ private slots:
                 mWindow,
                 "FilterSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, msgFilter),
                 Q_ARG(int, msgCol),
                 Q_ARG(QString, QStringLiteral("m1")),
@@ -2901,6 +2909,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -3202,6 +3211,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -3373,7 +3383,7 @@ private slots:
         const QString savedPath = savedDir.filePath(QStringLiteral("string-on-enum.json"));
         mWindow->SaveConfigurationToPathForTest(savedPath);
 
-        mWindow->activeSession()->MutableView().expression = loglib::FilterExpression{};
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
 
         mWindow->SetSuppressDialogsForTest(true);
@@ -3535,6 +3545,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-rename")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, needle),
@@ -3578,6 +3589,7 @@ private slots:
             mWindow,
             "FilterSubmitted",
             Qt::DirectConnection,
+            Q_ARG(LogSession *, mWindow->activeSession()),
             Q_ARG(QString, QStringLiteral("hf-visibility")),
             Q_ARG(int, msgCol),
             Q_ARG(QString, QStringLiteral("m4")),
@@ -3649,6 +3661,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("Info")})
@@ -3707,6 +3720,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, QStringLiteral("hf-enum")),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, enumValues)
@@ -3724,7 +3738,7 @@ private slots:
 
         // Wipe the enum filter so the numeric branch starts clean
         // and the two filter bullets don't collide.
-        QMetaObject::invokeMethod(mWindow, "ClearAllFilters", Qt::DirectConnection);
+        mWindow->activeSession()->ClearFilters();
         QCoreApplication::processEvents();
         QVERIFY2(mWindow->Filters().empty(), "ClearAllFilters must drain mFilters between branches");
 
@@ -3739,6 +3753,7 @@ private slots:
                 mWindow,
                 "FilterNumericRangeSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, QStringLiteral("hf-numeric")),
                 Q_ARG(int, msgCol),
                 Q_ARG(std::optional<double>, std::optional<double>{1.5}),
@@ -5144,6 +5159,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, hideFilterId),
                 Q_ARG(int, categoryCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -5176,6 +5192,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, hideFilterId),
                 Q_ARG(int, categoryCol),
                 Q_ARG(QStringList, allCategories)
@@ -5878,6 +5895,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, col),
                 Q_ARG(QStringList, QStringList{QStringLiteral("alpha")})
@@ -5987,6 +6005,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, colA),
                 Q_ARG(QStringList, QStringList{QStringLiteral("alpha")})

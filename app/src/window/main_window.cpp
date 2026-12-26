@@ -15,6 +15,7 @@
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/regex_template_registry.hpp"
@@ -204,46 +205,6 @@ namespace
     return files;
 }
 
-// Detect filters that cannot bind to the current columns.
-// NOLINTNEXTLINE(misc-no-recursion): mutually recursive with std::visit lambdas below.
-[[nodiscard]] bool FilterHasUnresolvedLeaves(
-    const loglib::FilterExpression &expression, const std::vector<loglib::Column> &columns
-)
-{
-    return std::visit(
-        // NOLINTBEGIN(misc-no-recursion): the visitor recurses back through FilterHasUnresolvedLeaves
-        // for And/Or/Not; the recursion is structural and bounded by the parse-tree depth.
-        [&columns]<class N>(const N &node) -> bool {
-            if constexpr (std::is_same_v<N, loglib::FilterExpression::Leaf>)
-            {
-                return !loglib::FindColumnByKeys(node.condition.columnKeys, columns).has_value();
-            }
-            else if constexpr (
-                std::is_same_v<N, loglib::FilterExpression::And> || std::is_same_v<N, loglib::FilterExpression::Or>
-            )
-            {
-                return std::ranges::any_of(node.children, [&columns](const loglib::FilterExpression &child) {
-                    return FilterHasUnresolvedLeaves(child, columns);
-                });
-            }
-            else if constexpr (std::is_same_v<N, loglib::FilterExpression::Not>)
-            {
-                if (node.child == nullptr)
-                {
-                    return false;
-                }
-                return FilterHasUnresolvedLeaves(*node.child, columns);
-            }
-            else
-            {
-                return false;
-            }
-        },
-        // NOLINTEND(misc-no-recursion)
-        expression.node
-    );
-}
-
 // Use relative recent-session times, with absolute dates after 30 days.
 QString FormatRelativeTimestamp(qint64 timestampMsEpoch, qint64 nowMs)
 {
@@ -421,126 +382,6 @@ bool FileLooksLikeConfiguration(const QString &file)
     {
         return false;
     }
-}
-
-// Categorize dropped filters for one load summary.
-enum class FilterValidationReason
-{
-    OutOfRangeRow,
-    EmptyEnumSelection,
-    TypeMismatch,
-    MissingTimeRange,
-    MissingNumericRange,
-    MissingBooleanSelection,
-};
-
-struct FilterValidationFailure
-{
-    FilterValidationReason reason;
-    int row;
-    // Empty when the leaf's column keys do not resolve.
-    std::string columnHeader;
-};
-
-QString FilterValidationReasonString(FilterValidationReason reason)
-{
-    switch (reason)
-    {
-    case FilterValidationReason::OutOfRangeRow:
-        return QStringLiteral("column keys did not resolve to any column");
-    case FilterValidationReason::EmptyEnumSelection:
-        return QStringLiteral("enumeration selection was empty (would hide every row)");
-    case FilterValidationReason::TypeMismatch:
-        return QStringLiteral("filter type does not match column type");
-    case FilterValidationReason::MissingTimeRange:
-        return QStringLiteral("time range is missing");
-    case FilterValidationReason::MissingNumericRange:
-        return QStringLiteral("numeric range is missing");
-    case FilterValidationReason::MissingBooleanSelection:
-        return QStringLiteral("no boolean side selected");
-    }
-    return QStringLiteral("unknown");
-}
-
-// Validate saved leaves before load or editing; nullopt means valid.
-std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(
-    const loglib::FilterCondition &filter, const loglib::LogTable &table
-)
-{
-    const std::vector<loglib::Column> &columns = table.Layout().Columns();
-    using ColumnType = loglib::ColumnType;
-
-    const std::optional<size_t> resolvedColumn = loglib::FindColumnByKeys(filter.columnKeys, columns);
-    if (!resolvedColumn.has_value())
-    {
-        return FilterValidationFailure{
-            .reason = FilterValidationReason::OutOfRangeRow, .row = -1, .columnHeader = std::string{}
-        };
-    }
-    const int resolvedRow = static_cast<int>(*resolvedColumn);
-
-    const auto &column = columns[static_cast<size_t>(resolvedRow)];
-
-    const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
-    if (selection != nullptr && selection->values.empty())
-    {
-        return FilterValidationFailure{
-            .reason = FilterValidationReason::EmptyEnumSelection, .row = resolvedRow, .columnHeader = column.header
-        };
-    }
-
-    const bool isNumericColumn =
-        column.type == ColumnType::Integer || column.type == ColumnType::Floating || column.type == ColumnType::Number;
-    const bool isEnumLikeColumn = column.type == ColumnType::Enumeration || column.type == ColumnType::Level;
-    // A saved configuration holds the type of a column only when the user chose it. A column still waiting for the
-    // detector has no type yet, so a filter that needs one is kept, and it takes effect when the type is known.
-    const bool awaitsDetection = table.IsAwaitingDetection(*resolvedColumn);
-    const bool isTime = std::holds_alternative<loglib::TimeCondition>(filter.test);
-    const bool typesMatch =
-        (awaitsDetection && !isTime) || (isTime && column.type == ColumnType::Time) ||
-        (selection != nullptr && isEnumLikeColumn) ||
-        (std::holds_alternative<loglib::BooleanCondition>(filter.test) && column.type == ColumnType::Boolean) ||
-        (std::holds_alternative<loglib::NumberCondition>(filter.test) && isNumericColumn) ||
-        (std::holds_alternative<loglib::TextCondition>(filter.test) && column.type != ColumnType::Time &&
-         !isEnumLikeColumn && column.type != ColumnType::Boolean && !isNumericColumn);
-    if (!typesMatch)
-    {
-        return FilterValidationFailure{
-            .reason = FilterValidationReason::TypeMismatch, .row = resolvedRow, .columnHeader = column.header
-        };
-    }
-
-    // An empty enumeration selection is already handled above.
-    std::optional<FilterValidationReason> missing;
-    if (const auto *time = std::get_if<loglib::TimeCondition>(&filter.test))
-    {
-        // At least one bound must be set; `nullopt` on the other side is fed to the predicate as INT64_MIN /
-        // INT64_MAX at construction.
-        if (!time->begin.has_value() && !time->end.has_value())
-        {
-            missing = FilterValidationReason::MissingTimeRange;
-        }
-    }
-    else if (const auto *number = std::get_if<loglib::NumberCondition>(&filter.test))
-    {
-        if (!number->min.has_value() && !number->max.has_value())
-        {
-            missing = FilterValidationReason::MissingNumericRange;
-        }
-    }
-    else if (
-        const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test);
-        boolean != nullptr && !boolean->includeTrue && !boolean->includeFalse
-    )
-    {
-        missing = FilterValidationReason::MissingBooleanSelection;
-    }
-    if (missing.has_value())
-    {
-        return FilterValidationFailure{.reason = *missing, .row = resolvedRow, .columnHeader = column.header};
-    }
-
-    return std::nullopt;
 }
 
 // Extract stable column keys; out-of-range rows produce an inert empty key set.
@@ -803,22 +644,6 @@ MainWindow::MainWindow(
 
     // LogSessionView owns intrinsic table setup; the shell adds only shared UI wiring.
 
-    // Shell-scoped columnsInserted work:
-    //   * keep the highlight-editor's column picker in sync so a
-    //     rule authored right after streaming discovers a new key
-    //     sees it; and
-    //   * recompile the filter tree when a leaf's resolution could
-    //     actually change (column additions are append-only in the
-    //     streaming path, so previously-resolved leaves stay
-    //     resolved to the same column; the gate skips an otherwise-
-    //     guaranteed `layoutChanged` rebuild on filter models whose
-    //     leaves are all already bound — pinned by
-    //     `TestEnumPromotedOnUnrelatedColumnDoesNotRebuildFilters`).
-    //
-    // Session-owned highlight binding keeps background models independent.
-    // columnsInserted -> highlight editor + unresolved-leaf filter
-    // check: moved into `InstallActiveSessionConnections()`.
-
     mAnchorsDock = new AnchorsDock(mTheme, this);
     addDockWidget(Qt::RightDockWidgetArea, mAnchorsDock);
     mAnchorsDock->hide();
@@ -1070,7 +895,7 @@ MainWindow::MainWindow(
 
     connect(ui->actionAddFilter, &QAction::triggered, this, [this]() { AddFilter(QUuid::createUuid().toString()); });
     connect(ui->actionAdvancedFilter, &QAction::triggered, this, &MainWindow::OpenAdvancedFilter);
-    connect(ui->actionClearAllFilters, &QAction::triggered, this, &MainWindow::ClearAllFilters);
+    connect(ui->actionClearAllFilters, &QAction::triggered, this, [this] { mSession->ClearFilters(); });
     ui->actionClearAllFilters->setDisabled(true);
 
     // Sort actions. `actionSortBy` is the split-button face;
@@ -1856,24 +1681,15 @@ void MainWindow::OpenHighlightRulesEditor()
                 {
                     return;
                 }
-                auto forRuntime = rules;
-                origin->MutableView().highlightRules = std::move(rules);
-                if (HighlightRuleSet *highlights = origin->Highlights(); highlights != nullptr)
+                origin->SetHighlightRules(std::move(rules));
+                if (const std::size_t inactive = origin->Highlights()->InactiveCount(); inactive > 0)
                 {
-                    highlights->SetRules(
-                        std::move(forRuntime), origin->Model()->Layout().Columns(), &origin->Model()->Table()
+                    statusBar()->showMessage(
+                        tr("%1 highlight rule(s) inactive against current columns.")
+                            .arg(static_cast<qulonglong>(inactive)),
+                        STATUS_BAR_MESSAGE_TIMEOUT_MS
                     );
-                    const std::size_t inactive = highlights->InactiveCount();
-                    if (inactive > 0)
-                    {
-                        statusBar()->showMessage(
-                            tr("%1 highlight rule(s) inactive against current columns.")
-                                .arg(static_cast<qulonglong>(inactive)),
-                            STATUS_BAR_MESSAGE_TIMEOUT_MS
-                        );
-                    }
                 }
-                origin->MarkFiltersDirty();
                 if (!mHighlightRulesEditor.isNull())
                 {
                     origin->SetHighlightEditorDraft(mHighlightRulesEditor->CaptureDraft());
@@ -2120,53 +1936,15 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
     });
     tab->persistentConnections +=
         connect(session, &LogSession::filtersDirtyChanged, this, [this](bool /*dirty*/) { UpdateWindowTitle(); });
+    tab->persistentConnections += connect(session, &LogSession::firstLiveRowsArrived, this, [this, id] {
+        FitColumns(LogSessionViewForSession(HostedSession(id)));
+        UpdateWindowTitle();
+    });
     if (const LogModel *model = session->Model(); model != nullptr)
     {
         tab->persistentConnections +=
             connect(model, &LogModel::streamingFinished, this, [this, id](StreamingResult result) {
                 HandleStreamingFinishedFor(HostedSession(id), result);
-            });
-        // A live stream in a background tab can change the type of a
-        // filtered column too, and its filter must follow.
-        tab->persistentConnections += connect(
-            model, &LogModel::enumColumnsChanged, this, [this, id](EnumColumnsChangeReason reason, int columnIndex) {
-                OnEnumColumnsChangedApplyFilterRebuild(HostedSession(id), reason, columnIndex);
-            }
-        );
-        // A compiled filter holds column positions, so new and moved columns concern background tabs as well.
-        tab->persistentConnections += connect(model, &QAbstractItemModel::columnsInserted, this, [this, id] {
-            if (LogSession *hosted = HostedSession(id); hosted != nullptr && hosted->FilterMissesColumns())
-            {
-                UpdateFilters(hosted);
-            }
-        });
-        tab->persistentConnections +=
-            connect(model, &QAbstractItemModel::columnsMoved, this, [this, id] { UpdateFilters(HostedSession(id)); });
-        tab->persistentConnections += connect(model, &LogModel::lineCountChanged, this, [this, id](qsizetype count) {
-            OnLineCountChanged(HostedSession(id), count);
-        });
-        tab->persistentConnections += connect(model, &LogModel::errorCountChanged, this, [this, id](qsizetype count) {
-            if (LogSession *hosted = HostedSession(id); hosted != nullptr)
-            {
-                hosted->SetStreamingErrorCount(count);
-                UpdateStreamingStatus();
-            }
-        });
-        tab->persistentConnections += connect(model, &LogModel::rotationDetected, this, [this, id] {
-            // The status bar shows the flash through rotationFlashChanged of the active session.
-            if (LogSession *hosted = HostedSession(id); hosted != nullptr)
-            {
-                hosted->TriggerRotationFlash();
-            }
-        });
-        tab->persistentConnections +=
-            connect(model, &LogModel::sourceStatusChanged, this, [this, id](loglib::SourceStatus status) {
-                if (LogSession *hosted = HostedSession(id); hosted != nullptr)
-                {
-                    // Kept until the source is back, so the status keeps saying that it is unavailable.
-                    hosted->SetSourceWaiting(status == loglib::SourceStatus::Waiting);
-                    UpdateStreamingStatus();
-                }
             });
     }
     if (const LogSessionView *view = tab->view.data(); view != nullptr)
@@ -2256,62 +2034,48 @@ void MainWindow::ApplyOverviewRailToView(LogSessionView *view, bool visible)
     view->SetOverviewRailVisible(visible);
 }
 
-void MainWindow::RebuildFilterMenuFromActiveSession()
+void MainWindow::RebuildFiltersMenu()
 {
-    // Rebuild only the menu mirror; tab switching must not mutate filter state.
-    if (ui == nullptr || ui->menuFilters == nullptr)
+    for (QAction *action : ui->menuFilters->actions())
     {
-        return;
-    }
-    // Drop menu entries tagged with a filter UUID (they belong to
-    // whichever session was last active).
-    const auto priorActions = ui->menuFilters->actions();
-    for (QAction *action : priorActions)
-    {
-        if (action == nullptr)
+        if (action->data().toString().isNull())
         {
             continue;
         }
-        if (!action->data().toString().isNull())
-        {
-            ui->menuFilters->removeAction(action);
-            delete action;
-        }
+        ui->menuFilters->removeAction(action);
+        // This may run from an action of the submenu, so the submenu has to live until that action is done.
+        action->menu()->deleteLater();
     }
     if (mSession == nullptr)
     {
         return;
     }
-    // Rebuild in display order so mirror parity is preserved. The
-    // wiring below mirrors the tail of `AddLogFilter` (menu +
-    // Edit / Remove sub-actions) but does NOT call the session-
-    // mutating first half.
-    for (const std::string &idKey : mSession->SimpleLeafOrder())
+    for (const std::string &key : mSession->SimpleLeafOrder())
     {
-        const auto it = mSession->SimpleLeaves().find(idKey);
-        if (it == mSession->SimpleLeaves().end())
-        {
-            continue;
-        }
-        const QString id = QString::fromStdString(idKey);
-        const loglib::FilterCondition &filter = it->second;
-        const QString title = BuildFilterTitle(filter);
-        QMenu *menuItem = ui->menuFilters->addMenu(logapp::LiteralMenuText(title));
-        menuItem->setObjectName(id);
-        menuItem->menuAction()->setData(QVariant(id));
-        const QAction *editAction = menuItem->addAction(tr("Edit"));
-        connect(editAction, &QAction::triggered, this, [this, id]() {
-            const auto found = Filters().find(id.toStdString());
-            if (found == Filters().end())
-            {
-                AddFilter(id);
-                return;
-            }
-            AddFilter(id, found->second);
+        const QString id = QString::fromStdString(key);
+        QMenu *menu =
+            ui->menuFilters->addMenu(logapp::LiteralMenuText(BuildFilterTitle(mSession->SimpleLeaves().at(key))));
+        menu->setObjectName(id);
+        menu->menuAction()->setData(id);
+
+        // Look up the filter when the action runs. The column may have moved since the menu was built.
+        // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
+        connect(menu->addAction(tr("Edit")), &QAction::triggered, this, [this, id] {
+            const auto &filters = Filters();
+            const auto it = filters.find(id.toStdString());
+            AddFilter(id, it != filters.end() ? std::optional(it->second) : std::nullopt);
         });
-        const QAction *removeAction = menuItem->addAction(tr("Remove"));
-        connect(removeAction, &QAction::triggered, this, [this, id]() { ClearFilter(id); });
+        connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {
+            mSession->RemoveFilter(id.toStdString());
+        });
     }
+}
+
+void MainWindow::ShowFiltersOfActiveSession()
+{
+    RebuildFiltersMenu();
+    SyncClearAllFiltersEnabled();
+    SyncColumnFilterIndicators();
 }
 
 void MainWindow::ApplyPendingPresentation(LogSession *session)
@@ -2554,8 +2318,7 @@ void MainWindow::OnActiveTabChanged(int newIndex)
     UpdateSortStatus();
     UpdateDiagnosticsStatus();
     UpdateStreamToolbarVisibility();
-    RebuildFilterMenuFromActiveSession();
-    SyncClearAllFiltersEnabled();
+    ShowFiltersOfActiveSession();
     SyncRotationHistoryActionCheckedState();
     if (mActionUndoRotationExpansion != nullptr && mSession != nullptr)
     {
@@ -2841,11 +2604,6 @@ void MainWindow::InstallActiveSessionConnections()
     //   * `LogSession::filtersDirtyChanged -> UpdateWindowTitle`
     //     (H2): a background edit must still light the window's
     //     `[*]` marker via the aggregate.
-    //   * `LogModel::enumColumnsChanged`, `columnsInserted` and
-    //     `columnsMoved -> filter rebuild`: a background stream can
-    //     add, move or change the type of a filtered column.
-    //   * line count, error count, rotation and source status: they
-    //     are state of the session, whether or not it is shown.
     //   * shared-dock `Bind` / `Unbind`: those live on the docks
     //     and are re-driven by `RebindSharedDocks` after this
     //     helper runs.
@@ -2857,15 +2615,17 @@ void MainWindow::InstallActiveSessionConnections()
         return;
     }
 
-    // --- Session-owned signals ------------------------------------------
-    // rotationFlashChanged only meaningfully drives the ACTIVE tab's
-    // status bar, so it stays bag-scoped. `filtersDirtyChanged` and
-    // `presentationChanged` are wired PERSISTENTLY per-tab (in the
-    // ctor for the initial tab and in `AddNewTab` for later tabs)
-    // so background tabs still feed the window's aggregate dirty
-    // marker and refresh their own tab chrome.
-    mSessionConnections += connect(mSession, &LogSession::rotationFlashChanged, this, [this](bool /*active*/) {
+    // --- State of the session that the status bar and the menus show -----
+    // The session follows its model first, so its values are up to date here.
+    mSessionConnections +=
+        connect(mSession, &LogSession::rotationFlashChanged, this, &MainWindow::UpdateStreamingStatus);
+    mSessionConnections +=
+        connect(mSession, &LogSession::filtersChanged, this, &MainWindow::ShowFiltersOfActiveSession);
+    mSessionConnections += connect(mModel, &LogModel::errorCountChanged, this, &MainWindow::UpdateStreamingStatus);
+    mSessionConnections += connect(mModel, &LogModel::sourceStatusChanged, this, &MainWindow::UpdateStreamingStatus);
+    mSessionConnections += connect(mModel, &LogModel::lineCountChanged, this, [this] {
         UpdateStreamingStatus();
+        ScrollToNewestRowIfFollowing();
     });
 
     // --- Model-owned signals: columns/level delegate/highlight sync ----
@@ -3872,12 +3632,12 @@ void MainWindow::NewSession()
     const SessionSwitchScope switchGuard(*this);
 
     mModel->Reset();
-    ResetFiltersForNewSource();
+    mSession->ResetFilters();
 
     // Wipe the columns and re-emit `beginResetModel` /
     // `endResetModel` so the header collapses to zero sections.
     // The double reset (rows then header) is intentional.
-    mSession->MutableView() = loglib::SessionView{};
+    mSession->SetView({});
     mModel->ReplaceLayout(loglib::ColumnLayout{});
 
     // Anchors are session-scoped. Clear after the model reset so
@@ -3982,7 +3742,7 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
         mTableView->sortByColumn(-1, Qt::AscendingOrder);
 
-        mSession->MutableView() = std::move(loaded.view);
+        mSession->SetView(std::move(loaded.view));
         // Session boundary: drop the previous session's recents
         // pin so a later AutoSave cannot rewrite an unrelated
         // session's JSON under the stale uuid.
@@ -3994,10 +3754,7 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         mModel->ReplaceLayout(loglib::ColumnLayout(std::move(loaded.columns)));
         ShowConfigurationWarnings(mSession, file);
 
-        // Restore the persisted sort *before* RebuildFiltersFromConfiguration,
-        // because that helper re-mirrors session state and would
-        // otherwise overwrite the loaded sort with the cleared
-        // proxy sort. Columns-only files default to `-1` (no sort).
+        // A file with only columns has no sort.
         const auto loadedSort = mSession->View().sort;
         const std::optional<size_t> loadedSortColumn =
             loglib::FindColumnByKeys(loadedSort.columnKeys, mModel->Layout().Columns());
@@ -4020,11 +3777,8 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
         ClearRotationExpansionUndoState();
         SyncRotationHistoryActionCheckedState();
 
-        // Bulk-replace anchors before RebuildFiltersFromConfiguration
-        // mirrors the (now empty) `AnchorManager` back onto disk.
-        // Newer-schema colour slots are clamped (not dropped) so
-        // the bookmark + note survive a downgrade; the remap count
-        // is surfaced to the user.
+        // An anchor with a color from a newer version keeps its place and note and gets the nearest known color. Tell
+        // the user how many changed.
         if (mAnchors != nullptr)
         {
             const std::size_t clampedAnchorCount = mAnchors->Replace(mSession->View().anchors);
@@ -4039,8 +3793,8 @@ bool MainWindow::TryLoadAsConfiguration(const QString &file)
             }
         }
 
-        RebuildFiltersFromConfiguration();
-        ApplyHighlightRulesOfView(mSession);
+        RestoreFilters(mSession);
+        RestoreHighlightRules(mSession);
         return true;
     }
     catch (...)
@@ -4554,7 +4308,7 @@ bool MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const
         CancelInFlightDecompression();
         // `mModel->Reset()` synchronously stops any in-flight worker.
         mModel->Reset();
-        ResetFiltersForNewSource();
+        mSession->ResetFilters();
         // Anchors are session-scoped; preserved on append.
         if (mAnchors != nullptr)
         {
@@ -5438,7 +5192,7 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
             anchor.pathKey = pathKey;
         }
 
-        origin->MutableView() = std::move(embedded.view);
+        origin->SetView(std::move(embedded.view));
         model->ReplaceLayout(loglib::ColumnLayout(std::move(embedded.columns)));
         ShowConfigurationWarnings(origin, origin->DecompressionOriginalPath());
         origin->SetPendingApplySortFromConfig(true);
@@ -5457,9 +5211,9 @@ void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
                 );
             }
         }
-        RebuildFiltersFromConfiguration(origin);
+        RestoreFilters(origin);
 
-        ApplyHighlightRulesOfView(origin);
+        RestoreHighlightRules(origin);
     }
     // This bundle has consumed its intent even if the session was busy.
     if (isBundle && armedForThisFile)
@@ -5871,8 +5625,8 @@ void MainWindow::ExportSessionBundle()
         return;
     }
 
-    // Copy current view state into the embedded configuration.
-    SyncSessionView();
+    // The bundle stores the view.
+    mSession->UpdateView();
 
     BeginAsyncBundleExport(logapp::QStringToFsPath(config.destination), config.compressionLevel, config.totalWorkers);
 }
@@ -5906,7 +5660,7 @@ void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
         }
         StopStream();
     }
-    SyncSessionView();
+    mSession->UpdateView();
     constexpr int DEFAULT_TEST_COMPRESSION_LEVEL = 3;
     constexpr int DEFAULT_TEST_TOTAL_WORKERS = 0;
     BeginAsyncBundleExport(
@@ -6434,9 +6188,9 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     // before the AutoSave + destructive reset, so the user sees
     // their discarded selection explicitly rather than having the
     // shared cancel-handler silently clear `mSession->MutablePendingOpenFiles()`.
-    // Must run before AutoSave below: `SyncSessionView`
-    // would otherwise union the never-opened paths into the prior
-    // session's persisted locators.
+    // Must run before AutoSave below: SnapshotConfiguration
+    // would otherwise add the never-opened paths to the saved
+    // locators of the prior session.
     const int discardedQueuedFiles = static_cast<int>(mSession->MutablePendingOpenFiles().size());
     if (discardedQueuedFiles > 0)
     {
@@ -6463,7 +6217,7 @@ void MainWindow::OpenLogStreamFromPath(const QString &file)
     const SessionSwitchScope switchGuard(*this);
 
     mModel->Reset();
-    ResetFiltersForNewSource();
+    mSession->ResetFilters();
     // Anchors are session-scoped.
     if (mAnchors != nullptr)
     {
@@ -6803,7 +6557,7 @@ void MainWindow::OpenStdinStream()
     const SessionSwitchScope switchGuard(*this);
 
     mModel->Reset();
-    ResetFiltersForNewSource();
+    mSession->ResetFilters();
     if (mAnchors != nullptr)
     {
         mAnchors->ClearAll();
@@ -6957,7 +6711,7 @@ void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std:
     const SessionSwitchScope switchGuard(*this);
 
     mModel->Reset();
-    ResetFiltersForNewSource();
+    mSession->ResetFilters();
     // Anchors are session-scoped.
     if (mAnchors != nullptr)
     {
@@ -7095,34 +6849,6 @@ void MainWindow::StopStream()
     }
 }
 
-void MainWindow::OnLineCountChanged(LogSession *session, qsizetype count)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    session->SetStreamingLineCount(count);
-    const bool isActive = session == mSession;
-    if (isActive)
-    {
-        UpdateStreamingStatus();
-    }
-    if (session->SessionMode() != SessionMode::LiveTail)
-    {
-        return;
-    }
-    if (!session->FirstStreamingBatchSeen() && count > 0)
-    {
-        session->SetFirstStreamingBatchSeen(true);
-        FitColumns(LogSessionViewForSession(session));
-        UpdateWindowTitle();
-    }
-    if (isActive)
-    {
-        ScrollToNewestRowIfFollowing();
-    }
-}
-
 void MainWindow::SyncConfigurationUi(const LogSession *session)
 {
     // The parser reads a copy of the columns, so they and what is saved about them are locked while a session runs.
@@ -7144,7 +6870,7 @@ void MainWindow::SyncConfigurationUi(const LogSession *session)
     // `columns`. The View menu stays reachable (only flips `visible`).
     //
     // The row right-click menu is NOT gated: its only effect is
-    // `AddLogFilter`, which doesn't race with the streaming pipeline,
+    // adding a filter, which doesn't race with the streaming pipeline,
     // and "narrow to newer logs" is a useful live-tail workflow.
     QHeaderView *header = view->TableView()->horizontalHeader();
     header->setSectionsMovable(enabled);
@@ -7328,18 +7054,6 @@ void MainWindow::UpdateWindowTitle()
     else
     {
         setWindowFilePath(QString());
-    }
-}
-
-void MainWindow::MarkFiltersDirty()
-{
-    // Forward to the session; the shell reacts via
-    // `filtersDirtyChanged` → `UpdateWindowTitle` connected in the
-    // ctor. Keeping the wrapper preserves the call surface every
-    // existing MainWindow method already uses.
-    if (mSession != nullptr)
-    {
-        mSession->MarkFiltersDirty();
     }
 }
 
@@ -7652,11 +7366,9 @@ void MainWindow::UpdateRowsShownStatus()
     // Decoupled from `proxyRows < sourceRows`: a filter that matches
     // every row leaves the counts equal but the expression is still
     // non-match-all, and the user still wants the affordance to
-    // clear it. Gate on the configuration expression rather than
-    // `mSimpleLeaves` so Advanced-mode subtrees (Or / Not roots, or
-    // mixed trees whose non-Leaf remainder lives on
-    // `LogConfiguration::expression` after `ApplyAdvancedFilterResult`)
-    // keep the button visible even when `mSimpleLeaves` is empty.
+    // clear it. Gate on the whole expression, because the Filters
+    // menu does not list the parts that only the advanced editor
+    // can show.
     // Mirrors the enabled-state check on `actionClearAllFilters` --
     // the button triggers that action, so the two must agree or a
     // visible button becomes a no-op on click.
@@ -7850,7 +7562,7 @@ void MainWindow::BuildMainToolbar()
     // dive into the Filters menu's per-filter submenu.
     //
     // `actionClearAllFilters` is gated by `setDisabled(true)`
-    // when `mSimpleLeaves` is empty, which on most styles disables
+    // when no filter is active, which on most styles disables
     // the arrow too. That's intentional: there's nothing to
     // remove either way, so the disabled arrow honestly reports
     // "nothing to do" instead of opening to a placeholder.
@@ -8170,7 +7882,7 @@ void MainWindow::RebuildClearFiltersMenu(QMenu *menu)
     const std::vector<QString> labels = BuildAllColumnMenuLabels();
 
     // Flatten + sort so the menu order is deterministic.
-    // `mSimpleLeaves` is an unordered_map keyed by UUID, so without
+    // The filters are an unordered map keyed by UUID, so without
     // sorting the visible order would change every time Qt's
     // hash seed changes.
     struct Entry
@@ -8227,7 +7939,7 @@ void MainWindow::RebuildClearFiltersMenu(QMenu *menu)
         // ObjectName carries the UUID so a test can find the
         // entry by id without parsing display text.
         act->setObjectName(filterId);
-        connect(act, &QAction::triggered, this, [this, filterId]() { ClearFilter(filterId); });
+        connect(act, &QAction::triggered, this, [this, filterId]() { mSession->RemoveFilter(filterId.toStdString()); });
     }
 }
 
@@ -8750,45 +8462,8 @@ void MainWindow::ShowDroppedFiltersDialog(int droppedCount, const QString &messa
     QMessageBox::warning(this, QStringLiteral("Filters Dropped on Load"), message);
 }
 
-void MainWindow::SyncSessionView()
-{
-    SyncSessionView(mSession);
-}
-
-void MainWindow::SyncSessionView(LogSession *session)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    if (session->Model() == nullptr)
-    {
-        return;
-    }
-    // Recompose the view expression from the live simple-mode
-    // leaves merged with any Advanced-mode structure already carried
-    // on the expression. The reconciler is session-local and lives on
-    // `LogSession`; see
-    // `LogSession::RebuildFilterExpressionFromSimpleLeaves` for the
-    // preserved invariants (order, Advanced-tree preservation,
-    // bare-leaf dedupe).
-    session->RebuildFilterExpressionFromSimpleLeaves();
-
-    // Sort mirror is session-local; see
-    // `LogSession::MirrorSortToConfiguration` for the deferred-sort
-    // exception that preserves the configuration's sort while the
-    // proxy is still transitioning through `-1`.
-    session->MirrorSortToConfiguration();
-
-    // Anchor mirror is session-local; see
-    // `LogSession::MirrorAnchorsToConfiguration`.
-    session->MirrorAnchorsToConfiguration();
-}
-
 loglib::LogConfiguration MainWindow::SnapshotConfiguration(LogSession *session)
 {
-    SyncSessionView(session);
-
     // Drop empty-locator Sources before saving: on-disk schema
     // omits `source` when nothing is bound, so a `Source{...,
     // locators: {}}` would round-trip as a label-less recents entry.
@@ -10148,82 +9823,6 @@ void MainWindow::OnFindCacheInvalidated()
     }
 }
 
-void MainWindow::OnEnumColumnsChangedApplyFilterRebuild(
-    LogSession *session, EnumColumnsChangeReason reason, int columnIndex
-)
-{
-    // Keep enum filter bitsets and sort ranks in sync with the live
-    // dictionary; scope the work to the reason that fired:
-    //   - `Demoted`: the cached `EnumDictionary*` may be dangling, or
-    //     the column went from Level to Enumeration. Flush the rank
-    //     cache and rebuild predicates, onto the string-set fallback
-    //     if there is no dictionary.
-    //   - `Promoted`: a column just gained a dictionary. Any
-    //     `EnumRowPredicate` built earlier for that column was
-    //     constructed with `dictionary = nullptr` and otherwise sits
-    //     on the slow string-set fallback forever; rebuild so it
-    //     picks up the bitset hot path. An Enumeration column that
-    //     became Level needs the rebuild too, because values picked
-    //     from the enumeration now stand for levels.
-    //   - `Grew`: existing predicates still work (bitset for resolved
-    //     ids, string-set fallback for unresolved). Rebuild only when
-    //     a filter has unresolved values that may have just been
-    //     interned -- the only case where rebuilding upgrades anything.
-    if (session == nullptr || session->Model() == nullptr || session->FilterProxy() == nullptr)
-    {
-        return;
-    }
-    // Re-entrancy guard: an inner `UpdateFilters` that re-emits
-    // `enumColumnsChanged` must not rebuild on a half-updated
-    // state. Queued signals that arrive after the outer call
-    // returns rebuild normally.
-    if (session->IsApplyingEnumRebuild())
-    {
-        return;
-    }
-    session->SetApplyingEnumRebuild(true);
-    const auto guard = qScopeGuard([session] { session->SetApplyingEnumRebuild(false); });
-
-    const LogModel &model = *session->Model();
-    const auto &columns = model.Layout().Columns();
-    // `columnIndex == -1` means "scope unknown" -- treat as
-    // matches-anything to keep the safe broad behaviour.
-    const auto isAffected = [columnIndex, &columns](const loglib::FilterCondition &filter) {
-        if (!std::holds_alternative<loglib::EnumerationCondition>(filter.test))
-        {
-            return false;
-        }
-        if (columnIndex < 0)
-        {
-            return true;
-        }
-        const std::optional<size_t> resolved = loglib::FindColumnByKeys(filter.columnKeys, columns);
-        return resolved.has_value() && std::cmp_equal(*resolved, columnIndex);
-    };
-
-    if (reason == EnumColumnsChangeReason::Demoted)
-    {
-        // The ordering holds ranks of a dictionary that may be gone,
-        // so drop it.
-        session->FilterProxy()->InvalidateOrdering();
-    }
-
-    const bool rebuild = std::ranges::any_of(session->SimpleLeaves(), [&](const auto &kv) {
-        return isAffected(kv.second) &&
-               (reason != EnumColumnsChangeReason::Grew || !EnumFilterFullyResolved(model, kv.second));
-    });
-    // An advanced expression has no simple leaves, so ask the installed
-    // filter whether it tests the column.
-    if (rebuild || (reason != EnumColumnsChangeReason::Grew && session->FilterProxy()->FiltersByColumn(columnIndex)))
-    {
-        UpdateFilters(session);
-    }
-    else if (reason != EnumColumnsChangeReason::Grew)
-    {
-        session->FilterProxy()->ResortIfSortedBy(columnIndex);
-    }
-}
-
 bool MainWindow::DoLoadConfiguration(const QString &path)
 {
     // Parse into a temporary first so a parse failure cannot
@@ -10310,7 +9909,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         }
         UpdateStreamToolbarVisibility();
         UpdateStreamingStatus();
-        mSession->MutableView() = std::move(parsed.view);
+        mSession->SetView(std::move(parsed.view));
         // Replacing the columns does not emit a model signal; the
         // reset re-initialises the header section count and the
         // wired `modelReset` slot pushes the loaded `visible` flags.
@@ -10318,13 +9917,7 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
         ShowConfigurationWarnings(mSession, configPath);
         UpdateUi();
 
-        // Restore the persisted sort *before*
-        // `RebuildFiltersFromConfiguration` -- that helper re-mirrors
-        // session state and would otherwise overwrite the loaded
-        // sort with the cleared proxy sort. Columns-only files
-        // default to the `-1` "no sort" sentinel.
-        //
-        // *Exception*: when the session's deferred-sort latch is
+        // A file with only columns has no sort. When the session's deferred-sort latch is
         // set (streaming will follow), skip the eager apply -- see
         // `ApplyDeferredSortFromConfig` for the O(N^2) avoidance.
         if (!mSession->HasPendingApplySortFromConfig())
@@ -10367,9 +9960,9 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
             }
         }
 
-        RebuildFiltersFromConfiguration();
+        RestoreFilters(mSession);
 
-        ApplyHighlightRulesOfView(mSession);
+        RestoreHighlightRules(mSession);
         return true;
     }
     catch (std::exception &e)
@@ -10383,14 +9976,10 @@ bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const
     }
 }
 
-void MainWindow::ApplyHighlightRulesOfView(LogSession *session)
+void MainWindow::RestoreHighlightRules(LogSession *session)
 {
-    const LogModel *const model = session->Model();
-    HighlightRuleSet *const highlights = session->Highlights();
-    const std::vector<loglib::Column> &columns = model->Layout().Columns();
-    const std::vector<loglib::HighlightRule> &rules = session->View().highlightRules;
-    highlights->SetRules(rules, columns, &model->Table());
-    if (const std::size_t inactive = highlights->InactiveCount(); inactive > 0)
+    session->RestoreHighlightRules();
+    if (const std::size_t inactive = session->Highlights()->InactiveCount(); inactive > 0)
     {
         PostStatusMessage(
             session,
@@ -10401,100 +9990,20 @@ void MainWindow::ApplyHighlightRulesOfView(LogSession *session)
     // An open editor must not write the rules from before the load back.
     if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == session)
     {
-        mHighlightRulesEditor->SetColumns(columns);
-        mHighlightRulesEditor->SetRules(rules);
+        mHighlightRulesEditor->SetColumns(session->Model()->Layout().Columns());
+        mHighlightRulesEditor->SetRules(session->View().highlightRules);
     }
     session->ClearHighlightEditorDraft();
 }
 
-void MainWindow::RebuildFiltersFromConfiguration()
+void MainWindow::RestoreFilters(LogSession *session)
 {
-    RebuildFiltersFromConfiguration(mSession);
-}
-
-void MainWindow::RebuildFiltersFromConfiguration(LogSession *session)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    const LogModel *const model = session->Model();
-    if (model == nullptr)
-    {
-        return;
-    }
-    const bool sessionIsActive = session == mSession;
-
-    // Extract the simple-mode subset (top-level `Leaf` children of
-    // the root `And`, or a bare-`Leaf` root) from the loaded
-    // expression and re-add each via `AddLogFilter`. Non-Leaf
-    // children and non-`And` roots are Advanced clauses and are
-    // preserved by `SyncSessionView`. UUIDs are
-    // GUI-only and regenerated here.
-    std::vector<loglib::FilterCondition> loadedFilters;
-    const auto &loadedExpression = session->View().expression;
-    if (const auto *rootAnd = std::get_if<loglib::FilterExpression::And>(&loadedExpression.node); rootAnd != nullptr)
-    {
-        loadedFilters.reserve(rootAnd->children.size());
-        for (const auto &child : rootAnd->children)
-        {
-            if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&child.node); leaf != nullptr)
-            {
-                loadedFilters.push_back(leaf->condition);
-            }
-        }
-    }
-    else if (const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&loadedExpression.node); leaf != nullptr)
-    {
-        loadedFilters.push_back(leaf->condition);
-    }
-
-    // Suppress per-filter dirty/title updates; emit one consolidated state
-    // on scope exit. The session owns both flags; the
-    // `filtersDirtyChanged` signal only fires on a real transition,
-    // so we always force `UpdateWindowTitle()` after the load so a
-    // clean-to-clean load still refreshes the title (source path
-    // changed, tab label needs redraw, etc.).
-    session->SetLoadingConfiguration(true);
-    const auto guard = qScopeGuard([this, session, sessionIsActive]() {
-        session->SetLoadingConfiguration(false);
-        // Loaded set matches disk, so start clean.
-        session->ClearFiltersDirty();
-        if (sessionIsActive)
-        {
-            UpdateWindowTitle();
-        }
-    });
-
-    // Reset simple-mode surface only; keep the loaded expression on
-    // the manager so Mirror preserves any Advanced subtree.
-    // (`ClearAllFilters` would drop the whole expression -- see
-    // `TestClearAllFiltersDropsAdvancedTree`.)
-    ResetSimpleFilterState(session);
+    const std::vector<FilterValidationFailure> dropped = session->RestoreFilters();
 #ifdef LOGAPP_BUILD_TESTING
     mLastDroppedFilterCountForTest = 0;
 #endif
-
-    std::vector<FilterValidationFailure> dropped;
-    for (const auto &saved : loadedFilters)
-    {
-        if (auto failure = ValidateFilterAgainstColumns(saved, model->Table()))
-        {
-            dropped.push_back(std::move(*failure));
-            continue;
-        }
-        // Defer mirror + rule rebuild; one trailing sync below.
-        AddLogFilter(session, QUuid::createUuid().toString(), saved, /*deferSync=*/true);
-    }
-    SyncSessionView(session);
-    UpdateFilters(session);
-    // Re-enable Clear-All for the Advanced-only / all-leaves-dropped
-    // cases where no `AddLogFilter` fired but rows are still filtered.
-    if (sessionIsActive)
-    {
-        SyncClearAllFiltersEnabled();
-        SyncColumnFilterIndicators();
-    }
+    // The dirty mark did not change if the last session was saved, but the source did.
+    UpdateWindowTitle();
 
     if (!dropped.empty())
     {
@@ -10628,7 +10137,7 @@ void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 
     // Sentinel filter ID so a second drag replaces the previous
     // histogram range rather than stacking a duplicate filter.
     static const QString HISTOGRAM_FILTER_ID = QStringLiteral("histogram-time-range");
-    FilterTimeStampSubmitted(HISTOGRAM_FILTER_ID, column, fromEpochMicros, toEpochMicros);
+    FilterTimeStampSubmitted(mSession, HISTOGRAM_FILTER_ID, column, fromEpochMicros, toEpochMicros);
 }
 
 void MainWindow::FindRecords(const QString &text, bool next, bool wildcards, bool regularExpressions)
@@ -10714,10 +10223,10 @@ void MainWindow::AddFilter(
                         .arg(QString::fromStdString(failure->columnHeader)),
                     STATUS_BAR_MESSAGE_TIMEOUT_MS
                 );
-                ClearFilter(filterId);
+                mSession->RemoveFilter(filterId.toStdString());
                 return;
             case FilterValidationReason::TypeMismatch:
-                ClearFilter(filterId);
+                mSession->RemoveFilter(filterId.toStdString());
                 statusBar()->showMessage(
                     QString("Filter '%1' was removed because the column type changed")
                         .arg(QString::fromStdString(failure->columnHeader)),
@@ -10735,10 +10244,10 @@ void MainWindow::AddFilter(
             case FilterValidationReason::OutOfRangeRow:
                 // Should not reach `AddFilter` in normal flow (the
                 // load path validates separately, and the Edit menu
-                // re-reads the live `mSimpleLeaves`). Guard anyway: a stale
+                // re-reads the live filters). Guard anyway: a stale
                 // row would crash or mis-bind `FilterEditor::Load`.
                 // Recovery shape mirrors `TypeMismatch`.
-                ClearFilter(filterId);
+                mSession->RemoveFilter(filterId.toStdString());
                 statusBar()->showMessage(
                     QString("Filter '%1' was removed because its column no longer exists").arg(filterId),
                     STATUS_BAR_MESSAGE_TIMEOUT_MS
@@ -10763,7 +10272,6 @@ void MainWindow::AddFilter(
 
     if (!openEditor)
     {
-        // Configuration-load path: filter is already in `mSimpleLeaves`.
         return;
     }
 
@@ -10809,7 +10317,7 @@ void MainWindow::AddFilter(
                     QString("Filter '%1' was dropped because its time range is missing").arg(filterId),
                     STATUS_BAR_MESSAGE_TIMEOUT_MS
                 );
-                ClearFilter(filterId);
+                mSession->RemoveFilter(filterId.toStdString());
                 delete filterEditor;
                 return;
             }
@@ -10837,7 +10345,7 @@ void MainWindow::AddFilter(
                     QString("Filter '%1' was dropped because its numeric range is missing").arg(filterId),
                     STATUS_BAR_MESSAGE_TIMEOUT_MS
                 );
-                ClearFilter(filterId);
+                mSession->RemoveFilter(filterId.toStdString());
                 delete filterEditor;
                 return;
             }
@@ -10851,7 +10359,7 @@ void MainWindow::AddFilter(
                     QString("Filter '%1' was dropped because no boolean side was selected").arg(filterId),
                     STATUS_BAR_MESSAGE_TIMEOUT_MS
                 );
-                ClearFilter(filterId);
+                mSession->RemoveFilter(filterId.toStdString());
                 delete filterEditor;
                 return;
             }
@@ -10870,58 +10378,11 @@ const std::unordered_map<std::string, loglib::FilterCondition> &MainWindow::Filt
     return mSession->SimpleLeaves();
 }
 
-void MainWindow::ResetSimpleFilterState()
-{
-    ResetSimpleFilterState(mSession);
-}
-
-void MainWindow::ResetSimpleFilterState(LogSession *session)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    session->ResetSimpleFilterState();
-    if (session != mSession || ui == nullptr || ui->menuFilters == nullptr)
-    {
-        return;
-    }
-    for (QAction *action : ui->menuFilters->actions())
-    {
-        if (!action->data().toString().isNull())
-        {
-            ui->menuFilters->removeAction(action);
-            delete action;
-        }
-    }
-    ui->actionClearAllFilters->setDisabled(true);
-}
-
 void MainWindow::SyncClearAllFiltersEnabled()
 {
-    if (ui == nullptr || ui->actionClearAllFilters == nullptr)
-    {
-        return;
-    }
     ui->actionClearAllFilters->setDisabled(loglib::AcceptsEverything(mSession->View().expression));
-    // Status-bar button gates on the same condition via
-    // `UpdateRowsShownStatus`; route through it so the two stay in
-    // lockstep on filter changes that don't shift row counts.
+    // The button in the status bar follows the same condition.
     UpdateRowsShownStatus();
-}
-
-void MainWindow::ClearAllFilters()
-{
-    ResetSimpleFilterState();
-    // Reset the full expression before mirroring: the user asked
-    // for a clean slate, so drop any Advanced-mode tree too. The
-    // mirror otherwise preserves non-Leaf Advanced subtrees, which
-    // would leave filtering active with no UI cue.
-    mSession->MutableView().expression = loglib::FilterExpression{};
-    SyncSessionView();
-    UpdateFilters();
-    MarkFiltersDirty();
-    SyncColumnFilterIndicators();
 }
 
 void MainWindow::OpenAdvancedFilter()
@@ -10941,124 +10402,7 @@ void MainWindow::OpenAdvancedFilter()
         // don't crash if that invariant is ever broken.
         return;
     }
-    ApplyAdvancedFilterResult(std::move(*result));
-}
-
-void MainWindow::ApplyAdvancedFilterResult(loglib::FilterExpression result)
-{
-    // Split the parsed tree into (simple leaves, non-Leaf remainder)
-    // so it obeys the same shape as the load path:
-    //
-    //   expression = And([mSimpleLeaves...], non-Leaf remainder...)
-    //
-    // Extracting the simple leaves lets the Filters menu show one
-    // entry per leaf (so Edit/Remove keep working post-Advanced),
-    // and prevents `SyncSessionView` from later
-    // dropping a bare `Leaf` root under the "already in simple"
-    // rule.
-    ResetSimpleFilterState();
-
-    const auto &columns = mModel->Layout().Columns();
-    // Only leaves the simple editor can actually load belong in
-    // `mSimpleLeaves`: `ValidateFilterAgainstColumns` is what
-    // `FilterEditor` uses. The grammar accepts looser leaves
-    // (e.g. `level:error` as String vs. an Enumeration column) --
-    // those need to stay Advanced so the next load doesn't drop
-    // them as a column-type mismatch.
-    const auto isSimpleRepresentable = [this](const loglib::FilterCondition &rule) {
-        return !ValidateFilterAgainstColumns(rule, mModel->Table()).has_value();
-    };
-
-    // The query parser records exactly one key on each leaf (the
-    // typed column name). Real columns often carry aliases -- e.g.
-    // a Level column with `keys = {"level", "severity", "lvl"}` --
-    // and simple-mode leaves built via the FilterEditor path bind
-    // the full alias vector so the rule survives rename / alias-drop
-    // edits later. Promote the parser's single-key binding to the
-    // resolved column's full `keys` vector when extracting into
-    // `mSimpleLeaves`; safe because `isSimpleRepresentable` already
-    // proved the resolve.
-    const auto promoteToColumnKeys = [&columns](loglib::FilterCondition rule) {
-        const std::optional<std::size_t> resolved = loglib::FindColumnByKeys(rule.columnKeys, columns);
-        if (resolved.has_value())
-        {
-            rule.columnKeys = columns[*resolved].keys;
-        }
-        return rule;
-    };
-
-    std::vector<loglib::FilterCondition> extractedLeaves;
-    loglib::FilterExpression::And rest;
-    // Wrap a bare `Leaf` remainder in a single-child `And`:
-    // `SyncSessionView` drops top-level Leaves
-    // (they should live in `mSimpleLeaves`), so unwrapped it would
-    // silently vanish on the next mirror. The wrap is a no-op for
-    // evaluation and formatting.
-    const auto keepAsAdvanced = [&rest](loglib::FilterExpression node) {
-        if (std::holds_alternative<loglib::FilterExpression::Leaf>(node.node))
-        {
-            std::vector<loglib::FilterExpression> wrapped;
-            wrapped.push_back(std::move(node));
-            rest.children.push_back(loglib::MakeAnd(std::move(wrapped)));
-            return;
-        }
-        rest.children.push_back(std::move(node));
-    };
-
-    if (const auto *rootLeaf = std::get_if<loglib::FilterExpression::Leaf>(&result.node); rootLeaf != nullptr)
-    {
-        if (isSimpleRepresentable(rootLeaf->condition))
-        {
-            extractedLeaves.push_back(promoteToColumnKeys(rootLeaf->condition));
-        }
-        else
-        {
-            keepAsAdvanced(std::move(result));
-        }
-    }
-    else if (auto *rootAnd = std::get_if<loglib::FilterExpression::And>(&result.node); rootAnd != nullptr)
-    {
-        rest.children.reserve(rootAnd->children.size());
-        for (auto &child : rootAnd->children)
-        {
-            const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&child.node);
-            if (leaf != nullptr && isSimpleRepresentable(leaf->condition))
-            {
-                extractedLeaves.push_back(promoteToColumnKeys(leaf->condition));
-            }
-            else
-            {
-                keepAsAdvanced(std::move(child));
-            }
-        }
-    }
-    else
-    {
-        // Bare `Or` / `Not`: preserved verbatim.
-        keepAsAdvanced(std::move(result));
-    }
-    loglib::FilterExpression remainder;
-    remainder.node = std::move(rest);
-
-    // Install the non-Leaf remainder first so the mirror preserves
-    // it, then re-add the extracted leaves through `AddLogFilter`
-    // with deferred sync (one Mirror at the end).
-    mSession->MutableView().expression = std::move(remainder);
-    for (const auto &leaf : extractedLeaves)
-    {
-        AddLogFilter(QUuid::createUuid().toString(), leaf, /*deferSync=*/true);
-    }
-    SyncSessionView();
-    UpdateFilters();
-    SyncClearAllFiltersEnabled();
-    MarkFiltersDirty();
-    SyncColumnFilterIndicators();
-}
-
-void MainWindow::ResetFiltersForNewSource()
-{
-    ClearAllFilters();
-    mSession->ClearFiltersDirty();
+    mSession->SetFilterExpression(std::move(*result));
 }
 
 void MainWindow::ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id)
@@ -11105,59 +10449,6 @@ void MainWindow::ConnectFilterEditor(const FilterEditor *editor, SessionInstance
     );
 }
 
-void MainWindow::ClearFilter(const QString &filterID, bool deferSync)
-{
-    ClearFilter(mSession, filterID, deferSync);
-}
-
-void MainWindow::ClearFilter(LogSession *session, const QString &filterID, bool deferSync)
-{
-    const std::string idKey = filterID.toStdString();
-    session->MutableSimpleLeaves().erase(idKey);
-    auto &order = session->MutableSimpleLeafOrder();
-    if (const auto it = std::ranges::find(order, idKey); it != order.end())
-    {
-        order.erase(it);
-    }
-    if (!deferSync)
-    {
-        SyncSessionView(session);
-        UpdateFilters(session);
-    }
-    session->MarkFiltersDirty();
-
-    // The menu and the header marks show the active session. A tab builds them again when it is shown.
-    if (session != mSession)
-    {
-        return;
-    }
-    if (ui != nullptr && ui->menuFilters != nullptr)
-    {
-        for (QAction *action : ui->menuFilters->actions())
-        {
-            if (!action->data().toString().isNull() && action->data().toString() == filterID)
-            {
-                ui->menuFilters->removeAction(action);
-                delete action;
-            }
-        }
-    }
-
-    // Only sync when Mirror has just published a fresh expression;
-    // deferSync paths always follow up with `AddLogFilter` which
-    // re-enables the action.
-    if (!deferSync)
-    {
-        SyncClearAllFiltersEnabled();
-        SyncColumnFilterIndicators();
-    }
-}
-
-void MainWindow::FilterSubmitted(const QString &filterID, int row, const QString &filterString, int matchType)
-{
-    FilterSubmitted(mSession, filterID, row, filterString, matchType);
-}
-
 void MainWindow::FilterSubmitted(
     LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
 )
@@ -11179,29 +10470,17 @@ void MainWindow::FilterSubmitted(
             statusBar()->showMessage(
                 QString("Invalid regular expression: %1").arg(probe.errorString()), STATUS_BAR_MESSAGE_TIMEOUT_MS
             );
-            ClearFilter(session, filterID, /*deferSync=*/false);
+            session->RemoveFilter(filterID.toStdString());
             return;
         }
     }
 
-    // Defer mirror + rule-rebuild; the upcoming `AddLogFilter` does
-    // both in one pass instead of running them twice per submit
-    // (pathological on large logs).
-    ClearFilter(session, filterID, /*deferSync=*/true);
-
-    const loglib::FilterCondition filter{
+    loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::TextCondition{.match = match, .pattern = filterString.toStdString()},
     };
 
-    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
-}
-
-void MainWindow::FilterTimeStampSubmitted(
-    const QString &filterID, int row, std::optional<qint64> beginTimeStamp, std::optional<qint64> endTimeStamp
-)
-{
-    FilterTimeStampSubmitted(mSession, filterID, row, beginTimeStamp, endTimeStamp);
+    session->SetFilter(filterID.toStdString(), std::move(filter));
 }
 
 void MainWindow::FilterTimeStampSubmitted(
@@ -11225,7 +10504,7 @@ void MainWindow::FilterTimeStampSubmitted(
             QString("Time-range filter rejected: at least one bound (begin or end) must be set"),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(session, filterID, /*deferSync=*/false);
+        session->RemoveFilter(filterID.toStdString());
         return;
     }
     // Inversion only matters when both sides are bounded.
@@ -11235,7 +10514,7 @@ void MainWindow::FilterTimeStampSubmitted(
             QString("Time-range filter rejected: begin (%1) is after end (%2)").arg(*beginTimeStamp).arg(*endTimeStamp),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(session, filterID, /*deferSync=*/false);
+        session->RemoveFilter(filterID.toStdString());
         return;
     }
 
@@ -11245,23 +10524,16 @@ void MainWindow::FilterTimeStampSubmitted(
             QString("Time-range filter rejected: end (%1) is before the epoch").arg(*endTimeStamp),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(session, filterID, /*deferSync=*/false);
+        session->RemoveFilter(filterID.toStdString());
         return;
     }
 
-    ClearFilter(session, filterID, /*deferSync=*/true);
-
-    const loglib::FilterCondition filter{
+    loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::TimeCondition{.begin = beginTimeStamp, .end = endTimeStamp},
     };
 
-    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
-}
-
-void MainWindow::FilterEnumSubmitted(const QString &filterID, int row, const QStringList &selectedValues)
-{
-    FilterEnumSubmitted(mSession, filterID, row, selectedValues);
+    session->SetFilter(filterID.toStdString(), std::move(filter));
 }
 
 void MainWindow::FilterEnumSubmitted(
@@ -11272,8 +10544,6 @@ void MainWindow::FilterEnumSubmitted(
     {
         return;
     }
-    ClearFilter(session, filterID, /*deferSync=*/true);
-
     loglib::EnumerationCondition selection;
     selection.values.reserve(static_cast<size_t>(selectedValues.size()));
     for (const QString &v : selectedValues)
@@ -11287,15 +10557,8 @@ void MainWindow::FilterEnumSubmitted(
                             columns[static_cast<size_t>(row)].type == loglib::ColumnType::Enumeration &&
                             loglib::MayHoldLevels(columns[static_cast<size_t>(row)]);
 
-    const loglib::FilterCondition filter{.columnKeys = ColumnKeysForRow(row, columns), .test = std::move(selection)};
-    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
-}
-
-void MainWindow::FilterNumericRangeSubmitted(
-    const QString &filterID, int row, std::optional<double> minValue, std::optional<double> maxValue
-)
-{
-    FilterNumericRangeSubmitted(mSession, filterID, row, minValue, maxValue);
+    loglib::FilterCondition filter{.columnKeys = ColumnKeysForRow(row, columns), .test = std::move(selection)};
+    session->SetFilter(filterID.toStdString(), std::move(filter));
 }
 
 void MainWindow::FilterNumericRangeSubmitted(
@@ -11314,7 +10577,7 @@ void MainWindow::FilterNumericRangeSubmitted(
     // silently hide every row. Mirrors the time-range / regex probes.
     if (minValue.has_value() && maxValue.has_value() && *minValue > *maxValue)
     {
-        // Use the same formatting as `AddLogFilter`'s menu title so
+        // Use the same formatting as BuildFilterTitle so
         // the rejection message matches what the user typed byte-
         // for-byte. Default `arg(double)` precision-6 truncates
         // values like `12345.6789` to `12345.7`.
@@ -11324,7 +10587,7 @@ void MainWindow::FilterNumericRangeSubmitted(
             QString("Numeric-range filter rejected: min (%1) is greater than max (%2)").arg(minStr, maxStr),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(session, filterID, /*deferSync=*/false);
+        session->RemoveFilter(filterID.toStdString());
         return;
     }
     if (!minValue.has_value() && !maxValue.has_value())
@@ -11332,23 +10595,16 @@ void MainWindow::FilterNumericRangeSubmitted(
         statusBar()->showMessage(
             QString("Numeric-range filter rejected: both bounds are unbounded"), STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(session, filterID, /*deferSync=*/false);
+        session->RemoveFilter(filterID.toStdString());
         return;
     }
 
-    ClearFilter(session, filterID, /*deferSync=*/true);
-
-    const loglib::FilterCondition filter{
+    loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::NumberCondition{.min = minValue, .max = maxValue},
     };
 
-    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
-}
-
-void MainWindow::FilterBooleanSubmitted(const QString &filterID, int row, bool includeTrue, bool includeFalse)
-{
-    FilterBooleanSubmitted(mSession, filterID, row, includeTrue, includeFalse);
+    session->SetFilter(filterID.toStdString(), std::move(filter));
 }
 
 void MainWindow::FilterBooleanSubmitted(
@@ -11365,23 +10621,21 @@ void MainWindow::FilterBooleanSubmitted(
         statusBar()->showMessage(
             QString("Boolean filter rejected: neither true nor false selected"), STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        ClearFilter(session, filterID, /*deferSync=*/false);
+        session->RemoveFilter(filterID.toStdString());
         return;
     }
 
-    ClearFilter(session, filterID, /*deferSync=*/true);
-
-    const loglib::FilterCondition filter{
+    loglib::FilterCondition filter{
         .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
         .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse},
     };
 
-    AddLogFilter(session, filterID, filter, /*deferSync=*/false);
+    session->SetFilter(filterID.toStdString(), std::move(filter));
 }
 
 QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) const
 {
-    // Every leaf in `mSimpleLeaves` is supposed to carry a fully populated payload --
+    // Every filter of the Filters menu is supposed to carry a fully populated payload --
     // `ValidateFilterAgainstColumns` gates both the load path and the Advanced-commit path. An empty payload therefore
     // means something upstream is wrong, but this is a *display* helper reached while building menus and tooltips, so
     // it renders a visible placeholder rather than asserting: a hand-edited config should not take the Debug build
@@ -11464,84 +10718,6 @@ QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) cons
         return text->match == loglib::TextMatch::Exactly ? QStringLiteral("\"\"") : tr("(unset)");
     }
     return QString::fromStdString(text->pattern);
-}
-
-void MainWindow::AddLogFilter(const QString &id, const loglib::FilterCondition &filter, bool deferSync)
-{
-    AddLogFilter(mSession, id, filter, deferSync);
-}
-
-void MainWindow::AddLogFilter(
-    LogSession *session, const QString &id, const loglib::FilterCondition &filter, bool deferSync
-)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    const std::string idKey = id.toStdString();
-    // Preserve insertion order in `mSimpleLeafOrder` so the mirror
-    // step can rebuild the top-level `And` deterministically.
-    // Update-in-place edits (Edit -> OK re-adds under the same
-    // UUID) shouldn't append a second entry; the linear scan is
-    // cheap for realistic filter counts.
-    auto &order = session->MutableSimpleLeafOrder();
-    if (std::ranges::find(order, idKey) == order.end())
-    {
-        order.push_back(idKey);
-    }
-    session->MutableSimpleLeaves()[idKey] = filter;
-    if (!deferSync)
-    {
-        SyncSessionView(session);
-        UpdateFilters(session);
-    }
-    // Every user-driven filter mutation funnels through here, so one
-    // mark-dirty covers them all. Config reloads are silenced by the guard.
-    session->MarkFiltersDirty();
-
-    if (session != mSession || ui == nullptr || ui->menuFilters == nullptr)
-    {
-        return;
-    }
-    const QString title = BuildFilterTitle(filter);
-
-    QMenu *menuItem = ui->menuFilters->addMenu(logapp::LiteralMenuText(title));
-    menuItem->setObjectName(id);
-    menuItem->menuAction()->setData(QVariant(id));
-
-    const QAction *editAction = menuItem->addAction(tr("Edit"));
-    // Capture only the id and re-resolve the live filter at trigger
-    // time, so a column reorder between menu build and click still
-    // targets the right row. Regression:
-    // `TestEditFilterAfterColumnReorderUsesCurrentRow`.
-    //
-    // Lint suppression: `mSimpleLeaves.find` and `FilterCondition` copy
-    // can technically throw, but the body has no real source of
-    // exceptions. Same for the matching lambda in
-    // `BuildHeaderContextMenu`.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
-    connect(editAction, &QAction::triggered, this, [this, id]() {
-        const auto it = Filters().find(id.toStdString());
-        if (it == Filters().end())
-        {
-            AddFilter(id);
-            return;
-        }
-        AddFilter(id, it->second);
-    });
-
-    const QAction *removeAction = menuItem->addAction(tr("Remove"));
-    connect(removeAction, &QAction::triggered, this, [this, id]() { ClearFilter(id); });
-    ui->actionClearAllFilters->setDisabled(false);
-
-    // Mirror the deferSync gating used for
-    // `SyncSessionView` / `UpdateFilters`: bulk
-    // callers run a single trailing sync after their loop.
-    if (!deferSync)
-    {
-        SyncColumnFilterIndicators();
-    }
 }
 
 void MainWindow::SyncColumnFilterIndicators()
@@ -11775,66 +10951,6 @@ void MainWindow::ApplyDeferredSortFromConfig(LogSession *session, LogSessionView
         static_cast<int>(*cfgSortColumn),
         cfgSort.direction == loglib::SortDirection::Descending ? Qt::DescendingOrder : Qt::AscendingOrder
     );
-}
-
-bool MainWindow::EnumFilterFullyResolved(const LogModel &model, const loglib::FilterCondition &filter)
-{
-    const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test);
-    if (selection == nullptr)
-    {
-        return true;
-    }
-    const auto &columnsCfg = model.Layout().Columns();
-    const std::optional<size_t> resolvedColumn = loglib::FindColumnByKeys(filter.columnKeys, columnsCfg);
-    if (!resolvedColumn.has_value())
-    {
-        // Column keys don't resolve; leaf is inert and doesn't
-        // need rebuilding either.
-        return true;
-    }
-    const loglib::EnumDictionary *dictionary = model.Table().ResolveEnumColumn(*resolvedColumn).dictionary;
-    if (dictionary == nullptr)
-    {
-        // Column not yet promoted: defer resolution until first growth.
-        return false;
-    }
-    // A level name selects every spelling of the level. The installed
-    // predicate accepts a spelling it has not seen by comparing text,
-    // so rebuild on every `Grew` to move new ones into the bitset.
-    if (columnsCfg[*resolvedColumn].type == loglib::ColumnType::Level)
-    {
-        return false;
-    }
-    return std::ranges::all_of(selection->values, [dictionary](const std::string &value) {
-        return dictionary->Find(value) != loglib::INVALID_ENUM_VALUE_ID;
-    });
-}
-
-void MainWindow::UpdateFilters()
-{
-    UpdateFilters(mSession);
-}
-
-void MainWindow::UpdateFilters(LogSession *session)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    LogModel *const model = session->Model();
-    LogFilterModel *const filter = session->FilterProxy();
-    if (model == nullptr || filter == nullptr)
-    {
-        return;
-    }
-    // Compile the mirrored `FilterExpression` into a
-    // `CompiledFilterExpression` via the shared factory (handles
-    // predicate construction, level-column expansion, and
-    // cost-based ordering).
-    loglib::CompiledFilterExpression compiled = loglib::CompileFilter(session->View().expression, model->Table());
-    session->SetFilterMissesColumns(FilterHasUnresolvedLeaves(session->View().expression, model->Layout().Columns()));
-    filter->SetFilterExpression(std::move(compiled));
-    UpdateFilterProblemStatus();
 }
 
 void MainWindow::OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int newVisualIndex)
@@ -12113,7 +11229,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
     }
 
     // Existing filters on this column, sorted by display title.
-    // `mSimpleLeaves` is an unordered_map keyed by UUID, so without
+    // The filters are an unordered map keyed by UUID, so without
     // sorting the menu order would be effectively random.
     struct FilterEntry
     {
@@ -12155,7 +11271,7 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
         QAction *editAction = filterSubMenu->addAction(tr("Edit"));
         editAction->setEnabled(modelHasRows);
         // Same id-resolve-on-trigger pattern as the Filters-menu
-        // Edit action; see `AddLogFilter` for the lint suppression.
+        // Edit action, also for the lint suppression.
         // NOLINTNEXTLINE(bugprone-exception-escape)
         connect(editAction, &QAction::triggered, this, [this, filterId]() {
             const auto it = Filters().find(filterId.toStdString());
@@ -12167,7 +11283,9 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
             AddFilter(filterId, it->second);
         });
         const QAction *removeAction = filterSubMenu->addAction(tr("Remove"));
-        connect(removeAction, &QAction::triggered, this, [this, filterId]() { ClearFilter(filterId); });
+        connect(removeAction, &QAction::triggered, this, [this, filterId]() {
+            mSession->RemoveFilter(filterId.toStdString());
+        });
     }
 
     // Sort block: `Sort ascending|descending by "<col>"` and
@@ -12352,7 +11470,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
                     {
                         return;
                     }
-                    FilterTimeStampSubmitted(QUuid::createUuid().toString(), col, begin, end);
+                    FilterTimeStampSubmitted(mSession, QUuid::createUuid().toString(), col, begin, end);
                 });
             };
 

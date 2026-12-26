@@ -1968,16 +1968,8 @@ private slots:
             return;
         }
 
-        // Seed session A with one leaf and session B with a
-        // different one. Access via the mutable accessors; the
-        // shell would normally funnel through `AddLogFilter` but
-        // this pin is about the ownership boundary, not the shell
-        // route.
-        sessionA->MutableSimpleLeafOrder().emplace_back("leaf-A");
-        sessionA->MutableSimpleLeaves()[std::string{"leaf-A"}] = loglib::FilterCondition{};
-
-        sessionB->MutableSimpleLeafOrder().emplace_back("leaf-B");
-        sessionB->MutableSimpleLeaves()[std::string{"leaf-B"}] = loglib::FilterCondition{};
+        sessionA->SetFilter("leaf-A", loglib::FilterCondition{});
+        sessionB->SetFilter("leaf-B", loglib::FilterCondition{});
 
         QCOMPARE(sessionA->SimpleLeafOrder().size(), std::size_t{1});
         QCOMPARE(sessionB->SimpleLeafOrder().size(), std::size_t{1});
@@ -4510,9 +4502,9 @@ private slots:
         rule.condition.test = loglib::NumberCondition{.min = 3.0, .max = 3.0};
         loglib::HighlightRule inactive = rule;
         inactive.condition.columnKeys = {"missing"};
-        session->MutableView().highlightRules = {rule, inactive};
+        session->SetHighlightRules({rule, inactive});
         window.SaveConfigurationToPathForTest(configuration);
-        session->MutableView().highlightRules.clear();
+        session->SetHighlightRules({});
         QVERIFY(session->Highlights()->Rules().empty());
         window.OpenHighlightRulesEditorForTest();
         HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();

@@ -19,6 +19,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
@@ -2741,6 +2742,7 @@ private slots:
                 mWindow,
                 "FilterBooleanSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, flagCol),
                 Q_ARG(bool, true),
@@ -2778,6 +2780,7 @@ private slots:
                 mWindow,
                 "FilterBooleanSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, falseOnlyId),
                 Q_ARG(int, flagCol),
                 Q_ARG(bool, false),

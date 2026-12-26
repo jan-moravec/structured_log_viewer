@@ -21,6 +21,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/streaming_control.hpp"
@@ -3571,6 +3572,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -3648,6 +3650,7 @@ private slots:
                 mWindow,
                 "FilterEnumSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, filterId),
                 Q_ARG(int, levelCol),
                 Q_ARG(QStringList, QStringList{QStringLiteral("info")})
@@ -3751,6 +3754,7 @@ private slots:
                 mWindow,
                 "FilterTimeStampSubmitted",
                 Qt::DirectConnection,
+                Q_ARG(LogSession *, mWindow->activeSession()),
                 Q_ARG(QString, preSeededId),
                 Q_ARG(int, timeCol),
                 Q_ARG(std::optional<qint64>, preBegin),
