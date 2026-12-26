@@ -1,6 +1,7 @@
 #include "load_table.hpp"
 
 #include "console.hpp"
+#include "platform.hpp"
 #include "session_config.hpp"
 #include "text_util.hpp"
 
@@ -313,6 +314,10 @@ private:
         if (std::filesystem::is_directory(displayPath, ec))
         {
             return OpenFailure(displayPath, "is a directory");
+        }
+        if (IsDeviceOrPipe(displayPath))
+        {
+            return OpenFailure(displayPath, DEVICE_OR_PIPE_REASON);
         }
 
         try

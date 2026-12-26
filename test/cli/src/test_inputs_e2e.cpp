@@ -12,6 +12,10 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 using slp::test::CommandResult;
 using slp::test::FixturesDir;
 using slp::test::RunSlp;
@@ -207,3 +211,24 @@ TEST_CASE("slp says when no parser recognizes a source", "[cli][e2e][inputs]")
     }
     CHECK(RunSlp(Args("query", {(FixturesDir() / "two_lines.jsonl").string()})).err.empty());
 }
+
+#ifndef _WIN32
+TEST_CASE("slp refuses a named pipe without reading from it", "[cli][e2e][inputs]")
+{
+    const std::string pipe = (ScratchRoot() / "named_pipe").string();
+    std::filesystem::remove(pipe);
+    REQUIRE(::mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
+    // No one writes to the pipe, so a command that opened it would wait for ever. A device behaves the same way.
+    for (const std::string &source : {pipe, std::string("/dev/null")})
+    {
+        for (const char *command : {"query", "tail"})
+        {
+            const CommandResult result = RunSlp(Args(command, {source}));
+            INFO(command << ' ' << result.err);
+            CHECK(result.exitCode == 3);
+            CHECK(result.out.empty());
+            CHECK(result.err.contains("name the source -"));
+        }
+    }
+}
+#endif

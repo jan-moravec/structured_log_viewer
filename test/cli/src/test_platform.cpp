@@ -44,11 +44,11 @@ TEST_CASE("an unknown IANA zone is a usage error when tzdata is present", "[cli]
 TEST_CASE("the null device is not a file to replace", "[cli][platform]")
 {
 #ifdef _WIN32
-    CHECK(slp::IsOutputDevice("NUL"));
+    CHECK(slp::IsDeviceOrPipe("NUL"));
 #else
-    CHECK(slp::IsOutputDevice("/dev/null"));
+    CHECK(slp::IsDeviceOrPipe("/dev/null"));
 #endif
-    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable()));
-    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable().parent_path()));
-    CHECK_FALSE(slp::IsOutputDevice(slp::CurrentExecutable().parent_path() / "no_such_file"));
+    CHECK_FALSE(slp::IsDeviceOrPipe(slp::CurrentExecutable()));
+    CHECK_FALSE(slp::IsDeviceOrPipe(slp::CurrentExecutable().parent_path()));
+    CHECK_FALSE(slp::IsDeviceOrPipe(slp::CurrentExecutable().parent_path() / "no_such_file"));
 }

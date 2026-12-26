@@ -155,7 +155,7 @@ FileHandle OpenOutputFile(const std::filesystem::path &path, bool append)
 #endif
 }
 
-bool IsOutputDevice(const std::filesystem::path &path)
+bool IsDeviceOrPipe(const std::filesystem::path &path)
 {
 #ifdef _WIN32
     return EqualsIgnoreCase(path.filename().string(), "NUL");

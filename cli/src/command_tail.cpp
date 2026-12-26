@@ -805,6 +805,13 @@ struct LiveSource
                 console.Fail(ExitCode::Input, std::format("source '{}': is a directory", spec.path.string()))
             );
         }
+        // A pipe has no end to follow, and looking at its first bytes would take them away.
+        if (IsDeviceOrPipe(spec.path))
+        {
+            return std::unexpected(
+                console.Fail(ExitCode::Input, std::format("source '{}': {}", spec.path.string(), DEVICE_OR_PIPE_REASON))
+            );
+        }
         // The bytes are followed as they are, so a compressed file would give nothing but parse errors.
         if (const auto reason = UnreadableDataReason(loglib::ReadProbeHead(spec.path)))
         {

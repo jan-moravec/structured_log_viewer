@@ -105,7 +105,7 @@ void SortRows(
 )
 {
     const bool toStdout = options.output == "-" || options.output.empty();
-    const bool toDevice = !toStdout && IsOutputDevice(options.output);
+    const bool toDevice = !toStdout && IsDeviceOrPipe(options.output);
     if (!toStdout && !toDevice)
     {
         std::error_code ec;

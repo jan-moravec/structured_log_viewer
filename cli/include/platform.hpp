@@ -41,9 +41,9 @@ using FileHandle = std::unique_ptr<std::FILE, FileCloser>;
  * @brief Whether the path names a device or a pipe, such as /dev/null or NUL, and not a file.
  *
  * Output to one is written directly. Writing a new file and renaming it, as for a normal destination, would replace the
- * device.
+ * device. As a source it is refused, because a source is mapped into memory or read more than once.
  */
-[[nodiscard]] bool IsOutputDevice(const std::filesystem::path &path);
+[[nodiscard]] bool IsDeviceOrPipe(const std::filesystem::path &path);
 
 /**
  * @brief Puts stdout in binary mode and, when stdout or stderr is a console, switches that console to UTF-8.
