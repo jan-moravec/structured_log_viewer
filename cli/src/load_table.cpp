@@ -67,8 +67,9 @@ namespace
 }
 
 /**
- * Finds the file of a user template by its slug, which is the file name without .json. The name as typed wins.
- * Otherwise any letter case matches, also in the extension, because slp formats lists such a file too.
+ * Finds the file of a user template by its slug, which is the file name without .json. Any letter case matches, also in
+ * the extension, because slp formats lists such a file too. The spelling as typed wins, then the first path in order,
+ * which is what slp formats --show picks.
  */
 [[nodiscard]] std::optional<std::filesystem::path> FindTemplateFile(
     const std::filesystem::path &directory, const std::string &slug
@@ -80,18 +81,26 @@ namespace
     {
         return exact;
     }
-    std::optional<std::filesystem::path> found;
+    // The flag is false for the spelling as typed, so that it sorts first.
+    std::optional<std::pair<bool, std::filesystem::path>> found;
     std::filesystem::directory_iterator entry(directory, ec);
     for (; !ec && entry != std::filesystem::directory_iterator{}; entry.increment(ec))
     {
         const std::filesystem::path &path = entry->path();
-        if (EqualsIgnoreCase(path.stem().string(), slug) && EqualsIgnoreCase(path.extension().string(), ".json") &&
-            (!found || path < *found))
+        const std::string stem = path.stem().string();
+        std::error_code statusError;
+        if (!EqualsIgnoreCase(stem, slug) || !EqualsIgnoreCase(path.extension().string(), ".json") ||
+            !entry->is_regular_file(statusError))
         {
-            found = path;
+            continue;
+        }
+        std::pair candidate{stem != slug, path};
+        if (!found || candidate < *found)
+        {
+            found = std::move(candidate);
         }
     }
-    return found;
+    return found ? std::optional(std::move(found->second)) : std::nullopt;
 }
 
 /** @brief The regex format named by `--regex` or `--regex-template`, with the continuation mode of a template. */

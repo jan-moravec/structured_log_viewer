@@ -4,6 +4,7 @@
 
 #include <catch2/catch_all.hpp>
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -103,6 +104,27 @@ TEST_CASE("slp takes the first of two user templates whose names differ only in 
     INFO(query.err);
     CHECK(query.exitCode == 0);
     CHECK(query.out == "3\n");
+}
+
+TEST_CASE("slp prefers the user template that is spelled as typed", "[cli][e2e][regex]")
+{
+    const test_common::TempDir dir("regex_spelling");
+    const auto log = dir.Write("plain.log", PLAIN_LOG);
+    // Capitals sort first, so only the spelling can choose the second file.
+    (void)dir.Write("Twin.json", "{");
+    (void)dir.Write("twin.JSON", TEMPLATE);
+    // A directory is no template, whatever its name is.
+    std::filesystem::create_directory(dir.Path() / "folder.JSON");
+
+    const CommandResult query = Run("query", dir.Path(), {"--regex-template", "twin", "--count"}, log);
+    INFO(query.err);
+    CHECK(query.exitCode == 0);
+    CHECK(query.out == "3\n");
+    CHECK(RunSlp({"formats", "--template-dir", dir.Path().string(), "--show", "twin"}).exitCode == 0);
+
+    const CommandResult folder = Run("query", dir.Path(), {"--regex-template", "folder"}, log);
+    CHECK(folder.exitCode == 2);
+    CHECK(folder.err.contains("unknown regex template slug 'folder'"));
 }
 
 TEST_CASE("slp refuses a template it cannot use", "[cli][e2e][regex]")
