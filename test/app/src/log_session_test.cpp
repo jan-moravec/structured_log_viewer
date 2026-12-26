@@ -9,7 +9,9 @@
 #include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/uuid_utils.hpp"
 
@@ -24,10 +26,9 @@
 #include <loglib/core/key_index.hpp>
 #include <loglib/core/log_value.hpp>
 #include <loglib/core/stream_line_source.hpp>
+#include <loglib/output/exports/row_exporter.hpp>
 
 #include <jspdlog/testing.h>
-
-#include <test_common/wait.hpp>
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -36,10 +37,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QtConcurrent/QtConcurrent>
 
-#include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -244,21 +242,6 @@ private slots:
 
         session.ClearFiltersDirty();
         QCOMPARE(spy.count(), 2); // idempotent
-    }
-
-    static void TestPendingApplySortFromConfigLatchIsRoundTrippable()
-    {
-        // The deferred-sort latch is a plain boolean the
-        // load / restore path sets and `OnStreamingFinished` reads
-        // and clears; no signal is needed because nothing outside
-        // the session cares about the transition.
-        LogSession session;
-
-        QVERIFY(!session.HasPendingApplySortFromConfig());
-        session.SetPendingApplySortFromConfig(true);
-        QVERIFY(session.HasPendingApplySortFromConfig());
-        session.SetPendingApplySortFromConfig(false);
-        QVERIFY(!session.HasPendingApplySortFromConfig());
     }
 
     static void TestEditedFilterMovesToTheEnd()
@@ -519,18 +502,17 @@ private slots:
     static void TestUpdateViewKeepsASortThatWaitsForTheRows()
     {
         LogSession session;
-        loglib::SessionView loaded;
-        loaded.sort = {.columnKeys = {"stale"}, .direction = loglib::SortDirection::Descending};
-        session.SetView(loaded);
-        session.SetPendingApplySortFromConfig(true);
+        loglib::LogConfiguration loaded;
+        loaded.view.sort = {.columnKeys = {"stale"}, .direction = loglib::SortDirection::Descending};
+        session.ApplyConfiguration(loaded, QStringLiteral("view.json"), LogSession::SortTime::AfterLoading);
         QCOMPARE(session.FilterProxy()->SortColumn(), -1);
 
         session.UpdateView();
-        QCOMPARE(session.View().sort.columnKeys, loaded.sort.columnKeys);
-        QCOMPARE(session.View().sort.direction, loaded.sort.direction);
+        QCOMPARE(session.View().sort.columnKeys, loaded.view.sort.columnKeys);
+        QCOMPARE(session.View().sort.direction, loaded.view.sort.direction);
 
-        // Now the missing sort of the table is what the user chose.
-        session.SetPendingApplySortFromConfig(false);
+        // No column of the loaded rows fits, so the table stays unsorted.
+        session.ApplyWaitingSort();
         session.UpdateView();
         QVERIFY(session.View().sort.columnKeys.empty());
     }
@@ -616,21 +598,18 @@ private slots:
 
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QCOMPARE(session.StreamingErrorsCut(), std::size_t{0});
         QVERIFY(!session.FirstStreamingBatchSeen());
         QVERIFY(!session.IsSourceWaiting());
         QVERIFY(session.StreamingFileName().isEmpty());
 
         session.SetStreamingLineCount(42);
         session.SetStreamingErrorCount(3);
-        session.SetStreamingErrorsCut(7);
         session.SetFirstStreamingBatchSeen(true);
         session.SetSourceWaiting(true);
         session.SetStreamingFileName(QStringLiteral("logs/app.log"));
 
         QCOMPARE(session.StreamingLineCount(), qsizetype{42});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{3});
-        QCOMPARE(session.StreamingErrorsCut(), std::size_t{7});
         QVERIFY(session.FirstStreamingBatchSeen());
         QVERIFY(session.IsSourceWaiting());
         QCOMPARE(session.StreamingFileName(), QStringLiteral("logs/app.log"));
@@ -765,7 +744,6 @@ private slots:
         LogSession session;
         session.SetStreamingLineCount(9);
         session.SetStreamingErrorCount(4);
-        session.SetStreamingErrorsCut(12);
         session.SetFirstStreamingBatchSeen(true);
         session.SetSourceWaiting(true);
         session.SetStreamingFileName(QStringLiteral("logs/app.log"));
@@ -775,7 +753,6 @@ private slots:
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
         QVERIFY(!session.FirstStreamingBatchSeen());
-        QCOMPARE(session.StreamingErrorsCut(), std::size_t{12});
         QVERIFY(session.IsSourceWaiting());
         QCOMPARE(session.StreamingFileName(), QStringLiteral("logs/app.log"));
     }
@@ -786,7 +763,6 @@ private slots:
         LogSession session;
         session.SetStreamingLineCount(9);
         session.SetStreamingErrorCount(4);
-        session.SetStreamingErrorsCut(12);
         session.SetFirstStreamingBatchSeen(true);
         session.SetSourceWaiting(true);
         session.SetStreamingFileName(QStringLiteral("logs/app.log"));
@@ -795,7 +771,6 @@ private slots:
 
         QCOMPARE(session.StreamingLineCount(), qsizetype{0});
         QCOMPARE(session.StreamingErrorCount(), qsizetype{0});
-        QCOMPARE(session.StreamingErrorsCut(), std::size_t{0});
         QVERIFY(!session.FirstStreamingBatchSeen());
         QVERIFY(!session.IsSourceWaiting());
         QVERIFY(session.StreamingFileName().isEmpty());
@@ -819,53 +794,6 @@ private slots:
 
         session.ResetCurrentSource();
         QVERIFY(!session.CurrentSource().has_value());
-    }
-
-    static void TestSessionSwitchInProgressLatchIsRoundTrippable()
-    {
-        // `MainWindow::SessionSwitchScope` guards this session flag's
-        // on/off pairing. The flag
-        // must round-trip so `OnStreamingFinished` can distinguish
-        // a real `Cancelled` from the synchronous emit that
-        // `mModel->Reset()` fires under the scope.
-        LogSession session;
-
-        QVERIFY(!session.IsSessionSwitchInProgress());
-        session.SetSessionSwitchInProgress(true);
-        QVERIFY(session.IsSessionSwitchInProgress());
-        session.SetSessionSwitchInProgress(false);
-        QVERIFY(!session.IsSessionSwitchInProgress());
-    }
-
-    static void TestPendingLiveTailPromotionRoundTripsAndTakes()
-    {
-        // `SetPendingLiveTailPromotion` matches the assignment used
-        // by `OpenLogStreamFromPath`;
-        // `TakePendingLiveTailPromotion` is the one-shot consumer
-        // called by `ContinueLiveTailAfterPrefix`.
-        LogSession session;
-        QVERIFY(!session.HasPendingLiveTailPromotion());
-        QVERIFY(session.PendingLiveTailPrimary().isEmpty());
-        QCOMPARE(session.PendingLiveTailRetention(), std::size_t{0});
-
-        session.SetPendingLiveTailPromotion(QStringLiteral("logs/app.log"), std::size_t{2048});
-        QVERIFY(session.HasPendingLiveTailPromotion());
-        QCOMPARE(session.PendingLiveTailPrimary(), QStringLiteral("logs/app.log"));
-        QCOMPARE(session.PendingLiveTailRetention(), std::size_t{2048});
-
-        const auto taken = session.TakePendingLiveTailPromotion();
-        QCOMPARE(taken.first, QStringLiteral("logs/app.log"));
-        QCOMPARE(taken.second, std::size_t{2048});
-        QVERIFY(!session.HasPendingLiveTailPromotion());
-        QVERIFY(session.PendingLiveTailPrimary().isEmpty());
-        QCOMPARE(session.PendingLiveTailRetention(), std::size_t{0});
-
-        // A retention-only promotion (all-prefix-files-failed rescue
-        // path) is still "pending" so the promoter runs.
-        session.SetPendingLiveTailPromotion(QString{}, std::size_t{1});
-        QVERIFY(session.HasPendingLiveTailPromotion());
-        session.ClearPendingLiveTailPromotion();
-        QVERIFY(!session.HasPendingLiveTailPromotion());
     }
 
     static void TestLiveTailElapsedTimerArmsOnStart()
@@ -925,7 +853,6 @@ private slots:
         session.SetStreamingFileName(QStringLiteral("C:/logs/app.log"));
         session.SetStreamingLineCount(qsizetype{1234});
         session.SetStreamingErrorCount(qsizetype{5});
-        session.SetStreamingErrorsCut(std::size_t{2});
         session.SetFirstStreamingBatchSeen(true);
         session.MarkFiltersDirty();
         {
@@ -942,13 +869,13 @@ private slots:
         // confirmation, sets the Decompressing flag, and promotes
         // the source-mode projection from
         // `StaticFile` to `Compressed` while the worker is armed.
-        session.BeginDecompression({}, 0);
+        session.Loader()->OpenFiles({QStringLiteral("C:/logs/missing.log.gz")});
         {
             const auto midDecomp = session.PresentationSnapshot();
             QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
             QVERIFY((midDecomp.operations & static_cast<std::uint32_t>(SessionOperationState::Decompressing)) != 0U);
         }
-        session.EndDecompression();
+        QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
 
         // Live-tail on a file source: LiveTail mode, Ingesting flag
         // set (no source-waiting latch), ephemeralUnreproducible
@@ -1062,10 +989,8 @@ private slots:
         QCOMPARE(session.SourceMode(), SessionSourceMode::MultiFile);
 
         // A file that is still being opened, on its own or from a bundle.
-        session.BeginDecompression(QStringLiteral("C:/logs/bundle.slvbundle"), 0);
+        session.Loader()->OpenFiles({QStringLiteral("C:/logs/app.log.gz")});
         QCOMPARE(session.SourceMode(), SessionSourceMode::Compressed);
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("C:/logs/bundle.slvbundle"));
-        QCOMPARE(session.SourceMode(), SessionSourceMode::Bundle);
 
         // Following a file and the streams say more than how the file was opened.
         session.SetMode(LogSession::Mode::LiveTail);
@@ -1367,7 +1292,7 @@ private slots:
 
         // (1) drop the pinned uuid -> empty even with a file source.
         session.SetCurrentSource(fileSource);
-        session.ClearAutoSaveUuid();
+        session.DetachAutoSaveUuid();
         QVERIFY(session.RestorableSessionUuid().isEmpty());
     }
 
@@ -1433,122 +1358,9 @@ private slots:
         QVERIFY(!outdated.isEmpty());
     }
 
-    static void TestOpeningAFileStartsWithFreshProgressAndNoStopRequest()
-    {
-        LogSession session;
-        session.BeginDecompression(QStringLiteral("logs/first.log.gz"), 100);
-        const loglib::StopToken firstToken = session.DecompressionStopSource().GetToken();
-        session.ReportDecompressionProgress(60, 120);
-        QCOMPARE(session.DecompressionBytesIn(), qint64{60});
-        QCOMPARE(session.DecompressionTotalBytesIn(), qint64{120});
-        session.RequestOperationStop();
-        QVERIFY(firstToken.StopRequested());
-        session.EndDecompression();
-        QVERIFY2(session.DecompressionStopSource().StopRequested(), "the finish handler still asks who stopped it");
-
-        // A stop meant for the first file must not reach the second one.
-        session.BeginDecompression(QStringLiteral("logs/second.log.gz"), 200);
-        QCOMPARE(session.DecompressionBytesIn(), qint64{0});
-        QCOMPARE(session.DecompressionTotalBytesIn(), qint64{200});
-        QVERIFY(!session.DecompressionStopSource().StopRequested());
-        QVERIFY(firstToken.StopRequested());
-    }
-
-    static void TestCancelledOpenGivesUpItsEmbeddedConfiguration()
-    {
-        LogSession session;
-        QVERIFY(!session.CancelDecompression());
-
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("logs/app.slvbundle"));
-        session.BeginDecompression(QStringLiteral("logs/app.slvbundle"), 0);
-        QVERIFY(session.CancelDecompression());
-        QVERIFY(!session.IsDecompressionInFlight());
-        QVERIFY(session.DecompressionOriginalPath().isEmpty());
-        QVERIFY(!session.ShouldApplyEmbeddedBundleConfig());
-    }
-
-    static void TestCancelledExportWaitsForItsWorker()
-    {
-        LogSession session;
-        session.BeginExport({.destinationPath = QStringLiteral("out.csv"), .totalRows = 10});
-        std::atomic<bool> stopped = false;
-        session.EnsureExportWatcher()->setFuture(
-            QtConcurrent::run([&stopped, &session, token = session.ExportStopSource().GetToken()] {
-                session.ReportExportProgress(3);
-                stopped = test_common::WaitUntil([&token] { return token.StopRequested(); });
-            })
-        );
-        QVERIFY(session.CancelExport());
-        QVERIFY(stopped);
-        QVERIFY(!session.IsExportInFlight());
-        QCOMPARE(session.ExportRowsWritten(), qint64{3});
-        QVERIFY(!session.CancelExport());
-    }
-
-    static void TestExportDetailsLastUntilTheExportEnds()
-    {
-        LogSession session;
-        const auto before = std::chrono::steady_clock::now();
-        session.BeginExport({
-            .destinationPath = QStringLiteral("out/session.slvbundle"),
-            .formatLabel = QStringLiteral("Session bundle"),
-            .totalRows = 7,
-            .isBundle = true,
-        });
-        QVERIFY(session.IsExportInFlight());
-        QVERIFY(session.IsExportBundle());
-        QCOMPARE(session.ExportDestinationPath(), QStringLiteral("out/session.slvbundle"));
-        QCOMPARE(session.ExportFormatLabel(), QStringLiteral("Session bundle"));
-        QCOMPARE(session.ExportRowsTotal(), qint64{7});
-        QVERIFY(session.ExportStartedAt() >= before);
-
-        session.EndExport();
-        QVERIFY(!session.IsExportInFlight());
-        QVERIFY(!session.IsExportBundle());
-        QVERIFY(session.ExportDestinationPath().isEmpty());
-        QVERIFY(session.ExportFormatLabel().isEmpty());
-        QVERIFY2(session.ExportStartedAt() >= before, "the message at the end names the duration");
-    }
-
-    static void TestPathOfTheOpenedFileLastsUntilTheOpenEnds()
-    {
-        LogSession session;
-        const auto before = std::chrono::steady_clock::now();
-        session.BeginDecompression(QStringLiteral("logs/app.log.gz"), 0);
-        QVERIFY(session.IsDecompressionInFlight());
-        QCOMPARE(session.DecompressionOriginalPath(), QStringLiteral("logs/app.log.gz"));
-
-        session.EndDecompression();
-        QVERIFY(!session.IsDecompressionInFlight());
-        QVERIFY(session.DecompressionOriginalPath().isEmpty());
-        QVERIFY2(session.DecompressionStartedAt() >= before, "the message at the end names the duration");
-    }
-
-    static void TestApplyEmbeddedBundleConfigGateRoundTrips()
-    {
-        // The pending-bundle gate controls whether embedded
-        // configuration may be applied.
-        // `SetApplyEmbeddedBundleConfigForPath` matches the seam in
-        // `DispatchMixedOpenInput` where a bundle is armed;
-        // `ClearApplyEmbeddedBundleConfig` matches the reset every
-        // decompression cancel / failure / success-consumed site
-        // performs.
-        LogSession session;
-        QVERIFY(!session.ShouldApplyEmbeddedBundleConfig());
-        QVERIFY(session.ApplyEmbeddedBundleConfigForPath().isEmpty());
-
-        session.SetApplyEmbeddedBundleConfigForPath(QStringLiteral("logs/session.slvbundle"));
-        QVERIFY(session.ShouldApplyEmbeddedBundleConfig());
-        QCOMPARE(session.ApplyEmbeddedBundleConfigForPath(), QStringLiteral("logs/session.slvbundle"));
-
-        session.ClearApplyEmbeddedBundleConfig();
-        QVERIFY(!session.ShouldApplyEmbeddedBundleConfig());
-        QVERIFY(session.ApplyEmbeddedBundleConfigForPath().isEmpty());
-    }
-
     static void TestAutoSaveUuidRoundTripsAndDetaches()
     {
-        // `ClearAutoSaveUuid()` resets the recents-entry UUID and
+        // `DetachAutoSaveUuid()` resets the recents-entry UUID and
         // publish latch
         // used by `MainWindow::DetachAutoSaveUuid` after dropping
         // the cross-process publish.
@@ -1563,117 +1375,9 @@ private slots:
         session.SetAutoSaveUuidPublished(true);
         QVERIFY(session.IsAutoSaveUuidPublished());
 
-        session.ClearAutoSaveUuid();
+        session.DetachAutoSaveUuid();
         QVERIFY(session.AutoSaveUuid().isEmpty());
         QVERIFY(!session.IsAutoSaveUuidPublished());
-    }
-
-    static void TestRotationExpansionUndoRoundTripsAndClears()
-    {
-        // Rotation-expansion undo state and the per-window CLI
-        // override round-trip independently.
-        LogSession session;
-        QVERIFY(session.LastRotationExpansionOriginalInputs().isEmpty());
-        QVERIFY(!session.LastRotationExpansionWasLiveTail());
-        QVERIFY(!session.DisableRotationHistoryOverride());
-
-        const QStringList inputs{QStringLiteral("logs/a.log"), QStringLiteral("logs/b.log")};
-        session.SetLastRotationExpansion(inputs, /*wasLiveTail=*/true);
-        QCOMPARE(session.LastRotationExpansionOriginalInputs(), inputs);
-        QVERIFY(session.LastRotationExpansionWasLiveTail());
-
-        session.SetDisableRotationHistoryOverride(true);
-        QVERIFY(session.DisableRotationHistoryOverride());
-        session.SetDisableRotationHistoryOverride(false);
-        QVERIFY(!session.DisableRotationHistoryOverride());
-
-        session.ClearRotationExpansionUndoState();
-        QVERIFY(session.LastRotationExpansionOriginalInputs().isEmpty());
-        QVERIFY(!session.LastRotationExpansionWasLiveTail());
-    }
-
-    static void TestPendingOpenQueuesRoundTripAndClear()
-    {
-        // `SetPendingOpenFiles` matches
-        // the assignment used by `StartStreamingOpenQueue` and the
-        // rotation-prefix seam; `ClearPendingOpenQueues` matches the
-        // triplet reset every destructive session-switch performs.
-        LogSession session;
-        QVERIFY(session.PendingOpenFiles().isEmpty());
-        QVERIFY(session.PendingOpenErrors().empty());
-
-        const QStringList files{QStringLiteral("logs/a.log"), QStringLiteral("logs/b.log")};
-        session.SetPendingOpenFiles(files);
-        QCOMPARE(session.PendingOpenFiles(), files);
-
-        QCOMPARE(session.TakeNextPendingOpenFile(), QStringLiteral("logs/a.log"));
-        session.AppendPendingOpenFiles({QStringLiteral("logs/c.log")});
-        QCOMPARE(session.PendingOpenFiles(), QStringList({QStringLiteral("logs/b.log"), QStringLiteral("logs/c.log")}));
-
-        session.AddPendingOpenError("Failed to open 'a.log'");
-        QCOMPARE(session.TakePendingOpenErrors(), std::vector<std::string>{"Failed to open 'a.log'"});
-        QVERIFY(session.PendingOpenErrors().empty());
-
-        session.AddPendingOpenError("Failed to open 'c.log'");
-        session.ClearPendingOpenQueues();
-        QVERIFY(session.PendingOpenFiles().isEmpty());
-        QVERIFY(session.PendingOpenErrors().empty());
-    }
-
-    static void TestEnsureWatchersLazilyAllocateAndCacheInstance()
-    {
-        // The session owns lazy watcher allocation, and repeated
-        // `Ensure*Watcher` calls return the cached
-        // instance so shell callers can safely re-wire their
-        // `finished` slot with `Qt::UniqueConnection`.
-        LogSession session;
-        QVERIFY(session.DecompressionWatcherPtr() == nullptr);
-        QVERIFY(session.ExportWatcherPtr() == nullptr);
-
-        auto *decomp1 = session.EnsureDecompressionWatcher();
-        QVERIFY(decomp1 != nullptr);
-        QCOMPARE(session.DecompressionWatcherPtr(), decomp1);
-        // The session parents the watcher so tab teardown reaps it.
-        QCOMPARE(decomp1->parent(), &session);
-
-        // Second call must return the cached instance (no
-        // reallocation, no leak).
-        auto *decomp2 = session.EnsureDecompressionWatcher();
-        QCOMPARE(decomp2, decomp1);
-
-        auto *exp1 = session.EnsureExportWatcher();
-        QVERIFY(exp1 != nullptr);
-        QCOMPARE(session.ExportWatcherPtr(), exp1);
-        QCOMPARE(exp1->parent(), &session);
-
-        auto *exp2 = session.EnsureExportWatcher();
-        QCOMPARE(exp2, exp1);
-    }
-
-    static void TestSessionDestructorDrainsWatchersWithoutArmedFuture()
-    {
-        // A session destructor waits on any watcher lazily allocated
-        // by `Ensure*Watcher`, even if no future was armed. With no
-        // allocated watchers, teardown remains a no-op.
-        {
-            // Fresh session, never allocated a watcher.
-            LogSession session;
-            QVERIFY(session.DecompressionWatcherPtr() == nullptr);
-            QVERIFY(session.ExportWatcherPtr() == nullptr);
-            // Falls out of scope; no crash.
-        }
-        {
-            // Session that allocated both watchers but never armed
-            // a future. Destructor's `waitForFinished()` returns
-            // immediately for a watcher on the default (finished)
-            // future.
-            LogSession session;
-            (void)session.EnsureDecompressionWatcher();
-            (void)session.EnsureExportWatcher();
-            QVERIFY(session.DecompressionWatcherPtr() != nullptr);
-            QVERIFY(session.ExportWatcherPtr() != nullptr);
-            // Falls out of scope; no crash, no leaked watcher.
-        }
     }
 
     static void TestFindColumnIndexByKeysLocatesConfiguredColumns()
@@ -1827,19 +1531,15 @@ private slots:
         QCOMPARE(spy.count(), expected);
 
         // The start and the end of an open and of an export each emit once.
-        session.BeginDecompression({}, 0);
+        session.Loader()->OpenFiles({QStringLiteral("C:/logs/missing.log.gz")});
         QCOMPARE(spy.count(), ++expected);
-        session.ReportDecompressionProgress(1, 2);
-        QCOMPARE(spy.count(), expected);
-        session.EndDecompression();
+        QTRY_VERIFY_WITH_TIMEOUT(!session.Loader()->IsOpeningFile(), 60000);
         QCOMPARE(spy.count(), ++expected);
-        session.EndDecompression();
-        QCOMPARE(spy.count(), expected);
-        session.BeginExport({});
+        session.Exporter()->ExportRows(loglib::ExportRequest(), QStringLiteral("no-such-folder/out.csv"), QString{});
         QCOMPARE(spy.count(), ++expected);
-        session.EndExport();
+        session.Exporter()->Cancel();
         QCOMPARE(spy.count(), ++expected);
-        session.EndExport();
+        session.Exporter()->Cancel();
         QCOMPARE(spy.count(), expected);
 
         // SetSourceWaiting / SetFirstStreamingBatchSeen: transition

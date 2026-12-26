@@ -19,8 +19,11 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/input_files.hpp"
 #include "session/log_session.hpp"
+#include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -215,7 +218,9 @@ private slots:
 
         // Load through the same path the menu uses; anchors come
         // back.
-        QVERIFY(mWindow->TryLoadAsConfigurationForTest(cfgPath));
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
+        );
         QCoreApplication::processEvents();
 
         QCOMPARE(anchors->Count(), static_cast<std::size_t>(2));
@@ -274,7 +279,9 @@ private slots:
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
         QVERIFY2(!header->isSectionHidden(levelCol), "precondition: section visible before load");
 
-        QVERIFY2(mWindow->TryLoadAsConfigurationForTest(savedPath), "TryLoadAsConfiguration must succeed");
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(savedPath)), savedPath
+        );
         QCoreApplication::processEvents();
 
         QVERIFY2(
@@ -841,7 +848,9 @@ private slots:
         const QString columnsPath = savedDir.filePath(QStringLiteral("cols.json"));
         mWindow->SaveConfigurationToPathForTest(columnsPath, loglib::SaveScope::Columns);
 
-        QVERIFY(mWindow->TryLoadAsConfigurationForTest(columnsPath));
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(columnsPath)), columnsPath
+        );
         QCoreApplication::processEvents();
 
         QVERIFY2(
@@ -849,7 +858,7 @@ private slots:
             "TryLoadAsConfiguration must disable Undo Rotated History Expansion"
         );
         QVERIFY2(
-            mWindow->LastRotationExpansionOriginalInputsForTest().isEmpty(),
+            mWindow->activeSession()->Loader()->FilesBeforeRotation().isEmpty(),
             "TryLoadAsConfiguration must clear the stored original-inputs list"
         );
     }
@@ -2352,16 +2361,6 @@ private slots:
         QCOMPARE(*secondMatch, static_cast<std::size_t>(0));
     }
 
-    void TestSupersedingBundleDecompressionClearsEmbeddedConfigIntent()
-    {
-        const QTemporaryDir sessionsDir;
-        QVERIFY(sessionsDir.isValid());
-        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
-        auto wired = std::make_unique<MainWindow>(mTheme.data(), &manager, nullptr);
-        wired->SimulateSupersededBundleDecompressionForTest();
-        QVERIFY(!wired->AppliesEmbeddedBundleConfigForNextOpenForTest());
-    }
-
     void TestSessionBundleAutosaveConfigOverridesEmbeddedDefault()
     {
         const QTemporaryDir sessionsDir;
@@ -2469,7 +2468,7 @@ private slots:
         QCOMPARE(model->rowCount(), static_cast<int>(ROW_COUNT));
 
         // Wait for the asynchronous writer.
-        QTRY_VERIFY_WITH_TIMEOUT(!wired->IsExportInFlightForTest(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!wired->activeSession()->Exporter()->IsRunning(), 60000);
         QCoreApplication::processEvents();
 
         // Verify the produced bundle.
@@ -2549,9 +2548,7 @@ private slots:
             QVERIFY(stream.is_open());
             stream << "{}";
         }
-        QVERIFY2(
-            !wired->TryLoadAsConfigurationForTest(emptyPath), "an empty JSON object must be rejected as a probe miss"
-        );
+        QVERIFY(!LooksLikeConfiguration(emptyPath));
         QCoreApplication::processEvents();
 
         QCOMPARE(wired->Model()->Layout().Columns().size(), columnsBefore);

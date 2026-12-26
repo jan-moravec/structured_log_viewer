@@ -19,8 +19,10 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/input_files.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -804,9 +806,8 @@ private slots:
         QVERIFY(configDir.isValid());
         const QString sessionPath = QDir(configDir.path()).filePath(QStringLiteral("session_full.json"));
         wired->SaveConfigurationToPathForTest(sessionPath, loglib::SaveScope::Full);
-        QVERIFY2(
-            wired->TryLoadAsConfigurationForTest(sessionPath),
-            "TryLoadAsConfiguration must succeed on a saved session JSON"
+        wired->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(sessionPath)), sessionPath
         );
         QCoreApplication::processEvents();
 
@@ -912,10 +913,7 @@ private slots:
             QVERIFY(stream.is_open());
             stream << "this is not json";
         }
-        QVERIFY2(
-            !wired->TryLoadAsConfigurationForTest(garbagePath),
-            "TryLoadAsConfiguration must reject a non-configuration file"
-        );
+        QVERIFY(!LooksLikeConfiguration(garbagePath));
         QCoreApplication::processEvents();
 
         QVERIFY2(

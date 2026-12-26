@@ -6,11 +6,12 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
-
-#include <Qt>
-
+#include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
+#include "support/uuid_utils.hpp"
 
+#include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/diagnostic_fields.hpp>
@@ -20,13 +21,13 @@
 
 #include <QAbstractItemModel>
 #include <QFileInfo>
-#include <QFuture>
 #include <QModelIndex>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QString>
 #include <QTimer>
 #include <QUuid>
+#include <Qt>
 
 #include <algorithm>
 #include <atomic>
@@ -168,6 +169,11 @@ LogSession::LogSession(
     mSortFilterProxyModel->setSourceModel(mRowOrderProxyModel);
     mSortFilterProxyModel->SetLogModel(mModel);
     ConnectModel();
+    // After ConnectModel, so that the session is up to date when they hear from the model.
+    mExporter = new SessionExporter(*this);
+    mLoader = new SessionLoader(*this);
+    connect(mExporter, &SessionExporter::runningChanged, this, &LogSession::presentationChanged);
+    connect(mLoader, &SessionLoader::stateChanged, this, &LogSession::presentationChanged);
 }
 
 void LogSession::ConnectModel()
@@ -305,9 +311,11 @@ void LogSession::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int column
 
 LogSession::~LogSession()
 {
-    // Qt requires each watched future to finish before its watcher is destroyed.
-    DrainDecompressionWatcher();
-    DrainExportWatcher();
+    // Their workers use the models.
+    delete mLoader;
+    mLoader = nullptr;
+    delete mExporter;
+    mExporter = nullptr;
 
     // Destroy dependents first so model back-pointers remain valid.
     delete mSortFilterProxyModel;
@@ -358,9 +366,9 @@ SessionSourceMode LogSession::SourceMode() const noexcept
     {
         return SessionSourceMode::LiveTailFile;
     }
-    if (mDecompressionInFlight)
+    if (mLoader->IsOpeningFile())
     {
-        return ShouldApplyEmbeddedBundleConfig() ? SessionSourceMode::Bundle : SessionSourceMode::Compressed;
+        return SessionSourceMode::Compressed;
     }
     return mCurrentSource->locators.size() > 1 ? SessionSourceMode::MultiFile : SessionSourceMode::File;
 }
@@ -370,11 +378,11 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     SessionPresentationSnapshot snapshot;
 
     std::uint32_t ops = 0;
-    if (mDecompressionInFlight)
+    if (mLoader->IsOpeningFile())
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Decompressing);
     }
-    if (mExportInFlight)
+    if (mExporter->IsRunning())
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Exporting);
     }
@@ -410,7 +418,7 @@ SessionPresentationSnapshot LogSession::PresentationSnapshot() const
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Paused);
     }
-    if (!mPendingPresentation.failureTitle.isEmpty() || !mPendingOpenErrors.empty())
+    if (!mPendingPresentation.failureTitle.isEmpty() || mLoader->HasOpenErrors())
     {
         ops |= static_cast<std::uint32_t>(SessionOperationState::Failed);
     }
@@ -594,9 +602,85 @@ void LogSession::ClearFiltersDirty()
     }
 }
 
-void LogSession::SetPendingApplySortFromConfig(bool pending) noexcept
+void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, const QString &path, SortTime sortTime)
 {
-    mPendingApplySortFromConfig = pending;
+    // The old filter and sort refer to columns by position, so they have to go before the columns do.
+    mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
+    mSortFilterProxyModel->sort(-1);
+    emit sortRestored();
+
+    SetView(std::move(configuration.view));
+    mModel->ReplaceLayout(loglib::ColumnLayout(std::move(configuration.columns)));
+    ReportErrors(
+        tr("Configuration warnings: %1").arg(QFileInfo(path).fileName()),
+        MessagesAsParseErrors(mModel->Table().TakeLayoutWarnings())
+    );
+
+    mSortWaits = true;
+    if (sortTime == SortTime::Now)
+    {
+        ApplyWaitingSort();
+    }
+
+    if (const std::size_t clamped = mAnchors->Replace(mView.anchors); clamped > 0)
+    {
+        ShowStatus(tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
+                       .arg(static_cast<qulonglong>(clamped))
+                       .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)));
+    }
+    const std::vector<FilterValidationFailure> dropped = RestoreFilters();
+    RestoreHighlightRules();
+    if (const std::size_t inactive = mHighlights->InactiveCount(); inactive > 0)
+    {
+        ShowStatus(
+            tr("%1 highlight rule(s) inactive against the loaded columns.").arg(static_cast<qulonglong>(inactive))
+        );
+    }
+    ClearHighlightEditorDraft();
+    emit configurationApplied(dropped);
+}
+
+void LogSession::ApplyWaitingSort()
+{
+    if (!std::exchange(mSortWaits, false) || mSortFilterProxyModel->SortColumn() >= 0)
+    {
+        return;
+    }
+    const std::optional<std::size_t> column =
+        loglib::FindColumnByKeys(mView.sort.columnKeys, mModel->Layout().Columns());
+    if (!column.has_value())
+    {
+        return;
+    }
+    mSortFilterProxyModel->sort(
+        static_cast<int>(*column),
+        mView.sort.direction == loglib::SortDirection::Descending ? Qt::DescendingOrder : Qt::AscendingOrder
+    );
+    emit sortRestored();
+}
+
+void LogSession::Clear()
+{
+    mLoader->ResetForNewSource();
+    mSortFilterProxyModel->sort(-1);
+    emit sortRestored();
+    SetView({});
+    mModel->ReplaceLayout(loglib::ColumnLayout{});
+    RestoreHighlightRules();
+    SetCustomTabLabel({});
+}
+
+void LogSession::ForgetSource()
+{
+    DetachAutoSaveUuid();
+    mSortWaits = false;
+    ResetFilters();
+    mAnchors->ClearAll();
+    ResetParseErrorLog();
+    ResetCurrentSource();
+    SetFallbackTabLabel({});
+    ResetMode();
+    ResetStreamingCountersAndFileName();
 }
 
 void LogSession::AppendSimpleLeaf(loglib::FilterCondition condition)
@@ -769,7 +853,7 @@ void LogSession::UpdateView()
     // While the sort of a loaded configuration waits for the rows, the table is still unsorted. Keep the loaded sort
     // then.
     const int sortColumn = mSortFilterProxyModel->SortColumn();
-    if (sortColumn >= 0 || !mPendingApplySortFromConfig)
+    if (sortColumn >= 0 || !mSortWaits)
     {
         loglib::Sort sort;
         const auto &columns = mModel->Layout().Columns();
@@ -790,14 +874,54 @@ void LogSession::UpdateView()
     });
 }
 
-loglib::LogConfiguration LogSession::BuildConfiguration(std::optional<loglib::SourceDescriptor> source)
+loglib::LogConfiguration LogSession::BuildConfiguration()
 {
     UpdateView();
     loglib::LogConfiguration configuration;
     configuration.columns = mModel->Layout().Columns();
     configuration.view = mView;
+    if (!mCurrentSource.has_value() || !loglib::HasLocators(mCurrentSource))
+    {
+        return configuration;
+    }
+    loglib::SourceDescriptor source = *mCurrentSource;
+    if (source.kind == loglib::SourceDescriptor::Kind::File)
+    {
+        for (const QString &file : mLoader->WaitingFiles())
+        {
+            if (!loglib::ContainsPathKey(source, logapp::PathKeyOf(file)))
+            {
+                loglib::AppendLocator(source, logapp::CanonicalDisplayPath(file).toStdString());
+            }
+        }
+    }
     configuration.source = std::move(source);
     return configuration;
+}
+
+bool LogSession::SaveSnapshot(bool publishOpenWindow)
+{
+    if (!CanPersistRestorableSnapshot())
+    {
+        return true;
+    }
+    bool published = false;
+    const QString uuid =
+        mHistoryManager->WriteSnapshotAndPublish(BuildConfiguration(), mAutoSaveUuid, publishOpenWindow, &published);
+    if (uuid.isEmpty())
+    {
+        return false;
+    }
+    mAutoSaveUuid = uuid;
+    mAutoSaveUuidPublished = mAutoSaveUuidPublished || published;
+    return true;
+}
+
+void LogSession::ContinueAutoSave(const QString &uuid)
+{
+    mAutoSaveUuid = uuid;
+    mAutoSaveUuidPublished = mHistoryManager != nullptr && mHistoryManager->Touch(uuid) &&
+                             !RestorableSessionUuid().isEmpty() && SessionHistoryManager::AddOpenWindowUuid(uuid);
 }
 
 void LogSession::SetMode(Mode mode)
@@ -825,11 +949,6 @@ void LogSession::ResetMode()
     }
 }
 
-void LogSession::SetSessionSwitchInProgress(bool inProgress) noexcept
-{
-    mSessionSwitchInProgress = inProgress;
-}
-
 void LogSession::SetStreamingLineCount(qsizetype count) noexcept
 {
     // The snapshot asks the model for its rows, so there is nothing to announce.
@@ -844,11 +963,6 @@ void LogSession::SetStreamingErrorCount(qsizetype count)
     }
     mStreamingErrorCount = count;
     emit presentationChanged();
-}
-
-void LogSession::SetStreamingErrorsCut(std::size_t cut) noexcept
-{
-    mStreamingErrorsCut = cut;
 }
 
 void LogSession::SetFirstStreamingBatchSeen(bool seen)
@@ -939,11 +1053,10 @@ void LogSession::ResetStreamingCountersAndFileName()
 {
     // Announce all changes at once.
     const bool changed = !mStreamingFileName.isEmpty() || mStreamingLineCount != 0 || mStreamingErrorCount != 0 ||
-                         mStreamingErrorsCut != 0 || mFirstStreamingBatchSeen || mSourceWaiting;
+                         mFirstStreamingBatchSeen || mSourceWaiting;
     mStreamingFileName.clear();
     mStreamingLineCount = 0;
     mStreamingErrorCount = 0;
-    mStreamingErrorsCut = 0;
     mFirstStreamingBatchSeen = false;
     mSourceWaiting = false;
     if (changed)
@@ -955,7 +1068,8 @@ void LogSession::ResetStreamingCountersAndFileName()
 void LogSession::ResetStreamingProgress()
 {
     // Announce all changes at once.
-    const bool changed = mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mFirstStreamingBatchSeen;
+    const bool changed =
+        mStreamingLineCount != 0 || mStreamingErrorCount != 0 || mFirstStreamingBatchSeen || !mFollowsNewest;
     mStreamingLineCount = 0;
     mStreamingErrorCount = 0;
     mFirstStreamingBatchSeen = false;
@@ -1048,45 +1162,28 @@ void LogSession::StopStreaming()
     emit presentationChanged();
 }
 
-void LogSession::SetPendingOpenFiles(QStringList files)
+void LogSession::ReportErrors(
+    const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
+)
 {
-    mPendingOpenFiles = std::move(files);
+    if (!errors.empty())
+    {
+        emit errorsReported(title, errors, source);
+    }
 }
 
-void LogSession::AppendPendingOpenFiles(QStringList files)
+void LogSession::ReportFailedTail(const QString &path, const std::exception &error)
 {
-    mPendingOpenFiles.append(std::move(files));
+    mAppLogger.warn(error, {loglib::field::INPUT, path.toStdString()}, "opening the tail failed");
+    ReportErrors(
+        tr("Error Opening Log Stream"),
+        MessagesAsParseErrors({"Failed to open '" + path.toStdString() + "' for streaming: " + error.what()})
+    );
 }
 
-QString LogSession::TakeNextPendingOpenFile()
+void LogSession::ShowStatus(const QString &message)
 {
-    return mPendingOpenFiles.takeFirst();
-}
-
-void LogSession::ClearPendingOpenFiles()
-{
-    mPendingOpenFiles.clear();
-}
-
-void LogSession::AddPendingOpenError(std::string error)
-{
-    mPendingOpenErrors.push_back(std::move(error));
-}
-
-std::vector<std::string> LogSession::TakePendingOpenErrors() noexcept
-{
-    return std::exchange(mPendingOpenErrors, {});
-}
-
-void LogSession::ClearPendingOpenErrors() noexcept
-{
-    mPendingOpenErrors.clear();
-}
-
-void LogSession::ClearPendingOpenQueues() noexcept
-{
-    mPendingOpenFiles.clear();
-    mPendingOpenErrors.clear();
+    emit statusMessage(message);
 }
 
 void LogSession::ResetParseErrorLog() noexcept
@@ -1148,41 +1245,9 @@ void LogSession::SetAnchorsSelection(SessionAnchorsSelection selection) noexcept
     mAnchorsSelection = std::move(selection);
 }
 
-void LogSession::SetPendingLiveTailPromotion(QString primary, std::size_t retention)
-{
-    mPendingLiveTailPrimary = std::move(primary);
-    mPendingLiveTailRetention = retention;
-}
-
-void LogSession::ClearPendingLiveTailPromotion() noexcept
-{
-    mPendingLiveTailPrimary.clear();
-    mPendingLiveTailRetention = 0;
-}
-
-std::pair<QString, std::size_t> LogSession::TakePendingLiveTailPromotion() noexcept
-{
-    std::pair<QString, std::size_t> promoted{std::move(mPendingLiveTailPrimary), mPendingLiveTailRetention};
-    mPendingLiveTailPrimary.clear();
-    mPendingLiveTailRetention = 0;
-    return promoted;
-}
-
 void LogSession::SetDisableRotationHistoryOverride(bool disable) noexcept
 {
     mDisableRotationHistoryOverride = disable;
-}
-
-void LogSession::SetLastRotationExpansion(QStringList originalInputs, bool wasLiveTail)
-{
-    mLastRotationExpansionOriginalInputs = std::move(originalInputs);
-    mLastRotationExpansionWasLiveTail = wasLiveTail;
-}
-
-void LogSession::ClearRotationExpansionUndoState() noexcept
-{
-    mLastRotationExpansionOriginalInputs.clear();
-    mLastRotationExpansionWasLiveTail = false;
 }
 
 void LogSession::SetAutoSaveUuid(QString uuid)
@@ -1193,12 +1258,6 @@ void LogSession::SetAutoSaveUuid(QString uuid)
 void LogSession::SetAutoSaveUuidPublished(bool published) noexcept
 {
     mAutoSaveUuidPublished = published;
-}
-
-void LogSession::ClearAutoSaveUuid() noexcept
-{
-    mAutoSaveUuid.clear();
-    mAutoSaveUuidPublished = false;
 }
 
 void LogSession::DetachAutoSaveUuid()
@@ -1297,160 +1356,6 @@ QString LogSession::RestorableSessionUuid() const noexcept
         return {};
     }
     return mAutoSaveUuid;
-}
-
-void LogSession::SetApplyEmbeddedBundleConfigForPath(QString bundlePath) noexcept
-{
-    mApplyEmbeddedBundleConfigForPath = std::move(bundlePath);
-}
-
-void LogSession::ClearApplyEmbeddedBundleConfig() noexcept
-{
-    mApplyEmbeddedBundleConfigForPath.clear();
-}
-
-void LogSession::BeginDecompression(QString originalPath, qint64 totalBytes)
-{
-    mDecompressionStopSource = loglib::StopSource{};
-    ReportDecompressionProgress(0, totalBytes);
-    mDecompressionOriginalPath = std::move(originalPath);
-    mDecompressionStartedAt = std::chrono::steady_clock::now();
-    ++mDecompressionGeneration;
-    mDecompressionInFlight = true;
-    emit presentationChanged();
-}
-
-void LogSession::EndDecompression()
-{
-    mDecompressionOriginalPath.clear();
-    if (!mDecompressionInFlight)
-    {
-        return;
-    }
-    mDecompressionInFlight = false;
-    emit presentationChanged();
-}
-
-bool LogSession::CancelDecompression()
-{
-    const bool wasInFlight = mDecompressionInFlight;
-    // Ending first makes the finish handler ignore this worker.
-    EndDecompression();
-    if (wasInFlight)
-    {
-        ClearApplyEmbeddedBundleConfig();
-    }
-    mDecompressionStopSource.RequestStop();
-    DrainDecompressionWatcher();
-    return wasInFlight;
-}
-
-void LogSession::ReportDecompressionProgress(qint64 bytesIn, qint64 totalBytes) noexcept
-{
-    // Relaxed: the display only needs a recent value.
-    mDecompressionBytesIn.storeRelaxed(bytesIn);
-    mDecompressionTotalBytesIn.storeRelaxed(totalBytes);
-}
-
-void LogSession::RequestOperationStop() noexcept
-{
-    // Every operation starts with a fresh stop source, so a request to an idle one is lost.
-    mDecompressionStopSource.RequestStop();
-    mExportStopSource.RequestStop();
-}
-
-LogSession::DecompressionWatcher *LogSession::EnsureDecompressionWatcher()
-{
-    if (mDecompressionWatcher == nullptr)
-    {
-        mDecompressionWatcher = new DecompressionWatcher(this);
-    }
-    return mDecompressionWatcher;
-}
-
-void LogSession::DrainDecompressionWatcher() noexcept
-{
-    if (mDecompressionWatcher == nullptr)
-    {
-        return;
-    }
-    try
-    {
-        mDecompressionWatcher->waitForFinished();
-        if (mDecompressionWatcher->future().isValid())
-        {
-            (void)mDecompressionWatcher->result();
-        }
-    }
-    catch (...) // NOLINT(bugprone-empty-catch)
-    {
-        // Whoever drains the worker is not interested in how it ended.
-    }
-    mDecompressionWatcher->setFuture(QFuture<OpenResult>{});
-}
-
-LogSession::ExportWatcher *LogSession::EnsureExportWatcher()
-{
-    if (mExportWatcher == nullptr)
-    {
-        mExportWatcher = new ExportWatcher(this);
-    }
-    return mExportWatcher;
-}
-
-void LogSession::DrainExportWatcher() noexcept
-{
-    if (mExportWatcher == nullptr)
-    {
-        return;
-    }
-    try
-    {
-        mExportWatcher->waitForFinished();
-    }
-    catch (...) // NOLINT(bugprone-empty-catch)
-    {
-        // Whoever cancels an export is not interested in how it failed.
-    }
-    mExportWatcher->setFuture(QFuture<void>{});
-}
-
-void LogSession::BeginExport(ExportDetails details)
-{
-    mExportStopSource = loglib::StopSource{};
-    ReportExportProgress(0);
-    mExport = std::move(details);
-    mExportStartedAt = std::chrono::steady_clock::now();
-    ++mExportGeneration;
-    mExportInFlight = true;
-    emit presentationChanged();
-}
-
-void LogSession::EndExport()
-{
-    mExport = {};
-    if (!mExportInFlight)
-    {
-        return;
-    }
-    mExportInFlight = false;
-    emit presentationChanged();
-}
-
-bool LogSession::CancelExport()
-{
-    const bool wasInFlight = mExportInFlight;
-    // Ending first makes the finish handler ignore this worker.
-    EndExport();
-    mExportStopSource.RequestStop();
-    DrainExportWatcher();
-    return wasInFlight;
-}
-
-void LogSession::ReportExportProgress(qint64 rowsWritten) noexcept
-{
-    // Relaxed: the display only needs a recent value.
-    mExportRowsWritten.storeRelaxed(rowsWritten);
 }
 
 int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetMicros) const

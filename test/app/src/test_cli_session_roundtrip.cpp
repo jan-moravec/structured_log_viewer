@@ -251,7 +251,7 @@ private slots:
         mWindow->LoadConfigurationFromPathForTest(columns);
         QCoreApplication::processEvents();
 
-        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration(std::nullopt);
+        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
         QCOMPARE(loaded.columns.size(), seed.columns.size());
         QCOMPARE(loaded.columns[0].header, std::string("msg"));
         QCOMPARE(loaded.columns[1].header, std::string("level"));
@@ -360,7 +360,7 @@ private slots:
         // Non-destructive: the filtered-out row is still loaded.
         QCOMPARE(model->rowCount(), 4);
 
-        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration(std::nullopt);
+        const loglib::LogConfiguration loaded = mWindow->activeSession()->BuildConfiguration();
         QCOMPARE(loaded.columns[0].header, std::string("msg"));
         QCOMPARE(loaded.columns[1].header, std::string("level"));
         QVERIFY(loaded.columns[0].visible);

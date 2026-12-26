@@ -14,6 +14,7 @@
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "session/live_stream.hpp"
 #include "session/log_session.hpp"
 #include "session/workspace_persistence.hpp"
 #include "support/diagnostics_loggers.hpp"
@@ -22,32 +23,21 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
-#include "window/session_operation_controller.hpp"
 
 #include <jspdlog/jspdlog.h>
 
 #include <QUuid>
 
-#include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/log_configuration.hpp>
-#include <loglib/core/stop_token.hpp>
-#include <loglib/input/decompressed_file.hpp>
 #include <loglib/support/theme.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
-namespace loglib
-{
-class BytesProducer;
-} // namespace loglib
-
 #include <QAction>
 #include <QApplication>
-#include <QAtomicInteger>
 #include <QByteArray>
 #include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
-#include <QElapsedTimer>
 #include <QHash>
 #include <QLabel>
 #include <QList>
@@ -78,23 +68,18 @@ class MainWindow;
 }
 class QLineEdit;
 class QMenu;
-class QProgressDialog;
 class QTabWidget;
-template <typename T> class QFutureWatcher;
 QT_END_NAMESPACE
 
 class FilterEditor;
+class ProgressPresenter;
 class SessionHistoryManager;
 class ThemeControl;
 class RegexTemplateRegistry;
 class RegexTemplatesEditor;
 class HighlightRuleSet;
 class HighlightRulesEditor;
-
-namespace loglib
-{
-struct ExportRequest;
-} // namespace loglib
+struct ExportResult;
 
 class MainWindow : public QMainWindow
 {
@@ -105,7 +90,7 @@ public:
     using SessionMode = LogSession::Mode;
 
     /**
-     * @brief Selects how `StartStreamingOpenQueue` interacts with the
+     * @brief Selects how `OpenLogs` interacts with the
      * current state. `Append` queues new files onto the active
      * static session without clobbering its filters / sort / rows.
      * `Replace` resets the model, clears filters, and drops the
@@ -140,13 +125,12 @@ public:
     enum class MixedInputDispatch
     {
         /**
-         * @brief No configs in the input -- streamed via
-         * `StartStreamingOpenQueue` in the caller's `OpenMode`.
+         * @brief No configs in the input -- streamed with
+         * `OpenLogs` in the caller's `OpenMode`.
          */
         QueuedLogsOnly,
         /**
-         * @brief One config, no logs -- applied via `TryLoadAsConfiguration`
-         * (no model reset; existing rows survive).
+         * @brief One config, no logs -- applied to the open rows, which stay.
          */
         AppliedConfigOnly,
         /**
@@ -154,9 +138,8 @@ public:
          */
         OpenedSession,
         /**
-         * @brief One config + N logs -- applied via `DoLoadConfiguration`
-         * (full reset), then logs streamed in `Append` mode so the
-         * freshly-loaded columns / filters / sort apply.
+         * @brief One config + N logs -- both replace what the tab shows, so the
+         * columns, filters and sort of the config apply to the logs.
          */
         AppliedConfigThenLogs,
         /**
@@ -670,25 +653,7 @@ private:
     /** @brief Gives a new session the time zone and the preferences that every model of the window shares. */
     void PrepareSession(LogSession *session);
 
-    /**
-     * @brief Completes streaming work against the session that started it.
-     * @param origin The originating session; `nullptr` is ignored.
-     * @param result The terminal streaming result.
-     *
-     * No-ops when `origin` is not currently hosted. Hosted background completion
-     * rebinds aliases to the origin, runs the completion pipeline, and restores
-     * the active tab.
-     */
-    void HandleStreamingFinishedFor(LogSession *origin, StreamingResult result);
-
 public:
-    /**
-     * @brief Finds the hosted session that owns a decompression watcher.
-     * @param watcherSender The watcher object reported by the completion signal.
-     * @return The owning session, or `nullptr` when it is not currently hosted.
-     */
-    [[nodiscard]] LogSession *LogSessionForDecompressionWatcher(const QObject *watcherSender) const;
-
 private:
     /**
      * @brief Finds the hosted view associated with a session.
@@ -976,14 +941,6 @@ public:
     [[nodiscard]] TestSessionMode SessionModeForTest() const noexcept;
 
     /**
-     * @brief Test-only entry to the `TryLoadAsConfiguration` path
-     * (production gates it behind `QFileDialog`).
-     * @param file The file path to use.
-     * @return The result described above.
-     */
-    bool TryLoadAsConfigurationForTest(const QString &file);
-
-    /**
      * @brief Test-only entries to `SaveConfiguration` / `LoadConfiguration`
      * that bypass the file dialog. `scope` defaults to `Full` so
      * existing tests (written against the old single-action save)
@@ -1139,61 +1096,11 @@ public:
     void OpenLogStreamForTest(const QString &filePath);
 
     /**
-     * @brief Test-only check for a pending historical-prefix promotion.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool HasPendingLiveTailForTest() const noexcept
-    {
-        return mSession->HasPendingLiveTailPromotion();
-    }
-
-    /**
-     * @brief Test-only setter for pending live-tail promotion state.
-     * @param primary The `primary` value.
-     * @param retention The `retention` value.
-     */
-    void SeedPendingLiveTailForTest(const QString &primary, size_t retention)
-    {
-        mSession->SetPendingLiveTailPromotion(primary, retention);
-    }
-
-    /**
-     * @brief Test-only entry to the no-prefix live-tail rescue path.
-     * @param primary The `primary` value.
-     * @param retention The `retention` value.
-     */
-    void TriggerRescueLiveTailForTest(const QString &primary, size_t retention);
-
-    /**
      * @brief Test-only entry to `UndoRotationExpansion`.
      */
     void UndoRotationExpansionForTest()
     {
         UndoRotationExpansion();
-    }
-
-    /**
-     * @brief Original inputs captured for the most recent expansion.
-     * @return The result described above.
-     */
-    [[nodiscard]] const QStringList &LastRotationExpansionOriginalInputsForTest() const noexcept
-    {
-        return mSession->LastRotationExpansionOriginalInputs();
-    }
-
-    /**
-     * @brief Seed expansion-undo state. Live-tail state reopens through
-     * `OpenLogStreamFromPath`; other state uses the static queue.
-     * @param originalInputs The `originalInputs` value.
-     * @param wasLiveTail The `wasLiveTail` value.
-     */
-    void SeedLastRotationExpansionForTest(const QStringList &originalInputs, bool wasLiveTail)
-    {
-        mSession->SetLastRotationExpansion(originalInputs, wasLiveTail);
-        if (mActionUndoRotationExpansion != nullptr)
-        {
-            mActionUndoRotationExpansion->setEnabled(!originalInputs.isEmpty());
-        }
     }
 
     /**
@@ -1239,50 +1146,6 @@ public:
     }
 
     /**
-     * @brief Test-only accessor for the in-flight decompression flag. Lets
-     * timing-sensitive tests confirm a worker is armed without
-     * racing on wall-clock sleeps.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool IsDecompressionInFlightForTest() const noexcept
-    {
-        return mSession->IsDecompressionInFlight();
-    }
-    /**
-     * @brief Return whether a pending bundle may apply embedded configuration.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool AppliesEmbeddedBundleConfigForNextOpenForTest() const noexcept
-    {
-        return mSession->ShouldApplyEmbeddedBundleConfig();
-    }
-    /**
-     * @brief Simulate superseding a pending bundle decompression.
-     */
-    void SimulateSupersededBundleDecompressionForTest()
-    {
-        mSession->SetApplyEmbeddedBundleConfigForPath(QStringLiteral("simulated-bundle.slvbundle"));
-        mSession->BeginDecompression(QStringLiteral("simulated-bundle.slvbundle"), 0);
-        CancelInFlightDecompression(mSession);
-    }
-
-    /**
-     * @brief Test-only cancel injection: raises the same stop request
-     * `QProgressDialog::canceled` sends. Needed because the dialog
-     * is suppressed under `SetSuppressDialogsForTest`, making the
-     * production cancel wiring unreachable from tests. Callers must
-     * pump the event loop to drive the finished slot. No-op when
-     * no decompression is in flight.
-     */
-    void RequestDecompressionCancelForTest()
-    {
-        if (mSession->IsDecompressionInFlight())
-        {
-            mSession->RequestOperationStop();
-        }
-    }
-
-    /**
      * @brief Starts a network session from @p cfg without showing the dialog.
      * @param cfg Network stream configuration, as the dialog would return it.
      * @param maxQueueBytes Queue limit of the producer. A small value lets a test make it drop bytes.
@@ -1295,15 +1158,6 @@ public:
      * @param destination The `destination` value.
      */
     void ExportSessionBundleToPathForTest(const QString &destination);
-
-    /**
-     * @brief Return whether an export worker is active.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool IsExportInFlightForTest() const noexcept
-    {
-        return mSession->IsExportInFlight();
-    }
 
     /**
      * @brief Test seam replaying the anchor-note commit path without a
@@ -1392,12 +1246,10 @@ private slots:
      */
     void RebuildRecentSessionsMenu();
     /**
-     * @brief Reopen the recents entry @p uuid. Pre-flights the parse,
-     * then `NewSession` + `DoLoadConfiguration` to restore columns
-     * / filters / sort / source. Locators are streamed in `Append`
-     * mode (non-destructive on the now-empty model). On success
-     * `mAutoSaveUuid` is pinned to @p uuid so further edits update
-     * that recents entry instead of forking a new one.
+     * @brief Reopen the recents entry @p uuid. It opens in
+     * the active tab if that is empty, and in a new one otherwise.
+     * Further edits update that recents entry instead of adding a
+     * new one.
      * @param uuid The `uuid` value.
      */
     void OpenRecentSession(const QString &uuid);
@@ -1436,17 +1288,6 @@ private slots:
     );
 
     /**
-     * @brief Shared tail of `RestoreLastSessionFromPath` and
-     * `OpenRecentSession`: stream `mCurrentSource->locators` or
-     * short-circuit on unsupported / empty sources.
-     * @p informIfNonFile picks between a silent skip (restore-on-
-     * launch, never pop a dialog on startup) and a
-     * `QMessageBox::information` (user-initiated click).
-     * @param informIfNonFile The `informIfNonFile` value.
-     */
-    void StreamFromCurrentSourceOrSkip(bool informIfNonFile);
-
-    /**
      * @brief Opens a session file together with the log files it names.
      *
      * A busy tab is kept and the session gets a new one, unless logMode is Replace.
@@ -1463,26 +1304,27 @@ private slots:
     [[nodiscard]] bool ConfirmNetworkFiles(const loglib::SourceDescriptor &source);
 
     /**
-     * @brief Replaces the content of the active tab with a session and opens the log files it names.
+     * @brief Opens a saved session in place of what the active tab shows. The caller asks about unsaved changes first.
      *
-     * Unsaved changes are lost, so call PrepareSessionClose first.
-     *
-     * @param path The file the session was read from, named in any configuration warning.
+     * @param path Where the session is saved, for messages.
+     * @param uuid The id of the session in the history, or empty.
+     * @param informIfNonFile Whether to explain that a stream cannot be opened again.
      */
-    void ReplaceTabWithSession(loglib::LogConfiguration session, const QString &path);
+    void ReplaceTabWithSession(
+        loglib::LogConfiguration session, const QString &path, const QString &uuid, bool informIfNonFile
+    );
+
     void OpenFiles();
     void OpenLogStream();
-    /**
-     * @brief Pop the `NetworkStreamDialog`, build the matching producer, and
-     * call `LogModel::BeginStreaming`.
-     */
+    /** @brief Asks for the settings of a network stream and opens it. */
     void OpenNetworkStream();
     /**
-     * @brief Builds the producer for @p cfg and starts a network session on the active tab.
+     * @brief Opens a network stream in the active tab, or in a new one if it has content.
      * @param cfg What the network stream dialog returned.
      * @param maxQueueBytes Overrides the producer's queue limit. Empty keeps the producer's default.
      */
     void StartNetworkStream(const NetworkStreamDialog::Config &cfg, std::optional<std::size_t> maxQueueBytes);
+
     /**
      * @brief Bytes the network producer of @p session dropped because the GUI read slower than the sender wrote.
      * @return Zero for a session that is not a network session.
@@ -1625,8 +1467,12 @@ private slots:
      */
     void SyncClearAllFiltersEnabled();
 
-    /** @brief Applies the filters of a loaded view, and tells the user which ones do not fit the columns. */
-    void RestoreFilters(LogSession *session);
+    /**
+     * @brief Updates the window after a session got a configuration.
+     *
+     * @param dropped The filters that do not fit the columns. The user is told about them.
+     */
+    void ShowAppliedConfiguration(LogSession *session, const std::vector<FilterValidationFailure> &dropped);
 
     /**
      * @brief Applies and clears UI work queued while this session was backgrounded.
@@ -1768,8 +1614,6 @@ private slots:
     void RebuildViewMenu();
 
 private:
-    friend class SessionOperationController;
-
     /**
      * @brief Updates shell aliases for the active session and optional view.
      * @param session The non-null session whose models become active aliases.
@@ -1910,36 +1754,6 @@ private:
     };
 
     /**
-     * @brief Holds the active session's switch latch during destructive resets.
-     *
-     * The latch suppresses synchronous cancellation bookkeeping and is restored
-     * on every exit path.
-     */
-    struct SessionSwitchScope
-    {
-        /**
-         * @brief Enables the active session's switch latch.
-         * @param owner The window whose active session is switching.
-         */
-        explicit SessionSwitchScope(MainWindow &owner) noexcept
-            : mOwner(owner)
-        {
-            mOwner.mSession->SetSessionSwitchInProgress(true);
-        }
-        ~SessionSwitchScope()
-        {
-            mOwner.mSession->SetSessionSwitchInProgress(false);
-        }
-        SessionSwitchScope(const SessionSwitchScope &) = delete;
-        SessionSwitchScope &operator=(const SessionSwitchScope &) = delete;
-        SessionSwitchScope(SessionSwitchScope &&) = delete;
-        SessionSwitchScope &operator=(SessionSwitchScope &&) = delete;
-
-    private:
-        MainWindow &mOwner;
-    };
-
-    /**
      * @brief Append the "Anchor" sub-menu (eight colour swatches +
      * "Remove anchor") to @p menu. Check state reflects the right-
      * clicked row's existing colour, but triggered actions operate
@@ -1980,193 +1794,54 @@ private:
     [[nodiscard]] std::vector<QString> BuildAllColumnMenuLabels() const;
 
     /**
-     * @brief Try to load @p file as a `LogConfiguration`; returns true on
-     * success.
-     * @param file The file path to use.
-     * @return The result described above.
-     */
-    bool TryLoadAsConfiguration(const QString &file);
-
-    /**
-     * @brief Funnel for drop / Open... / CLI inputs that may mix
-     * configuration JSONs and log files. Each path is classified
-     * via `FileLooksLikeConfiguration`:
+     * @brief Opens files that were dropped, chosen or named on the command line. They may include a configuration.
      *
-     * - Zero configs -> `StartStreamingOpenQueue(files, logMode)`.
-     *   A sole `.slvbundle` also arms embedded-configuration apply
-     *   on that session before the queue starts.
-     * - One config, no logs -> `TryLoadAsConfiguration` (no reset), or refused while the session runs.
-     * - One config + N logs -> `DoLoadConfiguration` (full reset)
-     *   then `StartStreamingOpenQueue(logs, Append)`.
-     * - Two or more configs -> warning dialog, no state mutated.
+     * - Only logs are opened in the active tab, as the mode says.
+     * - A configuration alone applies to the open rows. It is refused while the tab still reads its log.
+     * - A saved session alone is opened with its log files.
+     * - A configuration with logs replaces what the tab shows, whatever the mode is.
+     * - Two or more configurations are refused with a warning.
      *
-     * @p logMode is used only for the no-config branch (the mixed
-     * branch is always `Append` since `DoLoadConfiguration` already
-     * did the reset).
-     *
-     * The returned `appliedConfigPath` names the configuration the
-     * dispatcher actually picked (not necessarily `files.front()`),
-     * so callers can name it correctly in user-facing text.
-     * @param files The file paths to process.
-     * @param logMode The `logMode` value.
-     * @return The result described above.
+     * @param files The paths. They do not have to be in any order.
+     * @param logMode What happens to the open rows if there are only logs.
+     * @return What was done. It names the configuration that was applied, which is not always the first file.
      */
     MixedInputResult DispatchMixedOpenInput(const QStringList &files, OpenMode logMode);
 
     /**
-     * @brief Start a sequential streaming open of @p files.
+     * @brief Opens a live source and shows it, in the active tab or in a new one.
      *
-     * `OpenMode::Replace`: reset the model, clear runtime filters,
-     * drop `mCurrentSource`, then queue the files (first via
-     * `BeginStreaming`, subsequent via `AppendStreaming`).
-     *
-     * `OpenMode::Append`: keep the active static session intact and
-     * queue @p files onto the back. With no active session it
-     * behaves like `Replace` minus the destructive reset (so
-     * previously-loaded columns / filters survive into the new
-     * session). Live-tail / network sessions always force `Replace`.
-     *
-     * When @p applyEmbeddedBundlePath is non-empty, the session is
-     * authorized to apply that bundle's embedded configuration. The
-     * path is armed after any destructive reset and before the first
-     * queued file starts, so `OnDecompressionFinished` still sees it
-     * if the worker finishes during watcher `setFuture`.
-     *
-     * @param files The file paths to process.
-     * @param mode The operation mode.
-     * @param applyEmbeddedBundlePath Bundle path to arm, or empty.
-     * @return False if the user kept the current session when asked about its unsaved changes. Nothing changed then.
+     * @param reusesTab Whether the active tab has nothing to lose.
+     * @param open Opens the source with the logger of its session. It throws if that fails.
+     * @param errorTitle Heading of the error if it fails.
+     * @param errorText Text of the error, with one placeholder for the reason.
+     * @return Whether the source could be opened.
      */
-    bool StartStreamingOpenQueue(QStringList files, OpenMode mode, const QString &applyEmbeddedBundlePath = QString());
-
-    /**
-     * @brief Starts the next queued file on the open worker.
-     *
-     * Open failures accumulate in a session-owned list. The file resumes through `OnDecompressionFinished()`.
-     */
-    void StreamNextPendingFile(LogSession *origin);
-
-    /**
-     * @brief Opens @p originalPath on the Qt thread pool through loglib::OpenFileSource.
-     *
-     * The worker unpacks compressed files and reads session bundles, reporting progress through the session's atomics
-     * and stopping on its stop token. Wires up the progress dialog, poll timer and watcher. The finished slot
-     * (`OnDecompressionFinished`) picks the flow back up on the GUI thread.
-     * @param origin Session that owns the queued file.
-     * @param originalPath The user-facing path of the file.
-     */
-    void BeginAsyncOpen(LogSession *origin, const QString &originalPath);
-
-    /**
-     * @brief Continuation of `StreamNextPendingFile`: takes the file the worker opened, then resumes the parse (or
-     * the queue drain, on failure) on the GUI thread.
-     */
-    void OnDecompressionFinished();
-
-    /**
-     * @brief Completes the open for a hosted origin session.
-     * @param origin Session whose watcher finished.
-     */
-    void OnDecompressionFinishedFor(LogSession *origin);
-
-    /**
-     * @brief Continues an opened file on the GUI thread.
-     * @param origin Session that owns the open queue.
-     * @param originalPath The user-facing source path used for labels and persistence.
-     * @param opened The file the worker opened. Its source keeps any unpacked temporary copy alive.
-     * @return `true` when a parse worker starts.
-     *
-     * The function detects the format of the effective path and begins or appends streaming.
-     */
-    [[nodiscard]] bool ContinueOpenAfterPrepared(
-        LogSession *origin, const QString &originalPath, loglib::OpenedFile opened
+    bool OpenLiveStream(
+        bool reusesTab,
+        const std::function<LiveStream(const jspdlog::json_logger &)> &open,
+        const QString &errorTitle,
+        const QString &errorText
     );
 
     /**
-     * @brief Shows per-tab decompression progress and starts the poll timer.
-     */
-    void ShowDecompressionProgress();
-
-    /**
-     * @brief Refreshes per-tab decompression progress and the optional window summary.
+     * @brief Opens logs in the active tab. Asks about unsaved changes if they replace what is open.
      *
-     * Each in-flight decompression updates its own view. The window dialog
-     * mirrors the selected tab when that tab is decompressing.
+     * @return False if the user kept the current session.
      */
-    void UpdateDecompressionProgressUi();
+    bool OpenLogs(const QStringList &files, OpenMode mode);
 
     /**
-     * @brief Stops the decompression poll timer and hides the window summary.
-     */
-    void TeardownDecompressionProgress();
-
-    /**
-     * @brief Cancels and drains a decompression on one session.
-     * @param origin Session whose decompression should stop; ignored when null.
+     * @brief Shows errors of a session in the parse errors dock, now or when its tab is selected.
      *
-     * Re-enables only that session's view and leaves sibling decompressions running.
+     * @param source Path of the file whose lines the errors name, or empty.
      */
-    void CancelInFlightDecompression(LogSession *origin);
-
-    /**
-     * @brief Removes the progress overlay of an open or export from its tab.
-     *
-     * @param wasInFlight Whether an operation was running, which had disabled the content of the tab.
-     */
-    void EndOperationDisplay(const LogSession *session, bool wasInFlight);
-
-    /**
-     * @brief Runs the `OnStreamingFinished` teardown when the queue drains
-     * through a decompression that did NOT hand off to a parse
-     * worker (e.g. the last queued file failed decompression).
-     * Without this, error buckets accumulate silently and
-     * `mSessionMode` stays `Static` with no live worker, leaving
-     * the config UI greyed out until the user forces a reset.
-     *
-     * No-op while another worker is still in flight -- the natural
-     * drain point (`OnStreamingFinished` or the next
-     * `OnDecompressionFinished`) will run instead. Rows +
-     * `mCurrentSource` are preserved; auto-save runs if the
-     * surviving session shape is restorable.
-     */
-    void FinalizeAfterDecompressionIfChainTerminal(LogSession *origin);
-
-    /**
-     * @brief Completes streaming for a hosted origin session.
-     *
-     * Owns queue draining, session-mode reset, auto-save publish,
-     * and parse-error surfacing. Shell chrome updates run only when
-     * @p origin is the selected tab.
-     * @param origin Session whose parse worker finished.
-     * @param result The operation result.
-     */
-    void OnStreamingFinished(LogSession *origin, StreamingResult result);
-
-    /**
-     * @brief Appends a titled error batch to the appropriate session.
-     * @param title The error-group title.
-     * @param errors The errors to append.
-     * @param originatingSession The owning session, or `nullptr` for the active session.
-     * @param source Path of the source the lines of the errors belong to. Empty when they are not tied to one source.
-     */
-    void ShowParsedErrors(
-        const QString &title,
-        const std::vector<loglib::ParseError> &errors,
-        LogSession *originatingSession = nullptr,
-        const QString &source = QString()
-    );
     void ShowParseErrors(
-        const QString &title, const std::vector<std::string> &errors, LogSession *originatingSession = nullptr
+        LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
     );
 
-    /**
-     * @brief Pop a warning dialog summarising filters dropped on load.
-     * Records @p droppedCount for tests and skips the modal when
-     * `mSuppressDialogsForTest` is set.
-     * @param droppedCount The `droppedCount` value.
-     * @param message The message text.
-     */
-    void ShowDroppedFiltersDialog(int droppedCount, const QString &message, LogSession *origin = nullptr);
+    /** @brief Shows a warning about a session, now or when its tab is selected. */
+    void ShowFailure(LogSession *session, const QString &title, const QString &message);
 
     /**
      * @brief Applies what a filter editor submits to the session it was opened for.
@@ -2174,9 +1849,6 @@ private:
      * The editor stays open while the user looks at another tab, so the active session can be a different one.
      */
     void ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id);
-
-    /** @brief Applies the highlight rules of a loaded view, and shows them in the rules editor of the session. */
-    void RestoreHighlightRules(LogSession *session);
 
     /**
      * @brief Display title for @p filter (e.g. `info, warn` for enum,
@@ -2188,88 +1860,12 @@ private:
     [[nodiscard]] QString BuildFilterTitle(const loglib::FilterCondition &filter) const;
 
     /**
-     * @brief Syncs the view of @p session and returns what a configuration
-     * file holds for it: the model columns, the view, and the source with
-     * any files still queued to open.
-     */
-    [[nodiscard]] loglib::LogConfiguration SnapshotConfiguration(LogSession *session);
-
-    /**
-     * @brief Shared tail of `OpenLogStream` and `OpenLogStreamForTest`:
-     * runs the actual open (producer construction, flush-and-reset
-     * of the previous session, BeginStreaming) on @p file. Pulled
-     * out so tests can drive the post-dialog path without a modal
-     * `QFileDialog`.
-     * @param file The file path to use.
-     */
-    void OpenLogStreamFromPath(const QString &file);
-
-    /**
-     * @brief Attach the pending live tail after its static prefix drains.
-     */
-    void ContinueLiveTailAfterPrefix(LogSession *origin);
-
-    /**
-     * @brief Clear expansion-undo state at a destructive session boundary.
-     */
-    void ClearRotationExpansionUndoState() noexcept;
-
-    /**
-     * @brief Controls whether expansion consults the current source's
-     * opt-out and locator deduplication state.
-     */
-    enum class RotationSourceGating
-    {
-        /**
-         * @brief Apply both the session opt-out and loaded-locator deduplication.
-         */
-        HonourAll,
-        /**
-         * @brief Ignore the outgoing source during a destructive replacement.
-         */
-        Ignore,
-        /**
-         * @brief Apply the session opt-out but ignore stale locator keys.
-         */
-        HonourOptOutOnly,
-    };
-
-    /**
-     * @brief Expand rotation families through `loglib::PlanFiles`.
-     *
-     * Session opt-out and loaded-locator dedup stay here: @p gating
-     * decides whether the current source turns rotation off or supplies
-     * `FilePlanOptions::skipPathKeys`. Empty paths and session bundles
-     * are not planned; they are appended after the plan. @p addedOut
-     * counts `PlannedFile::autoAdded`. @p primaryOut receives the
-     * first auto-added entry's family primary, or stays empty.
-     *
-     * @param logPaths Log paths to open, in caller order.
-     * @param addedOut Receives the auto-added sibling count.
-     * @param gating Which parts of the current source constrain expansion.
-     * @param primaryOut Optional toast anchor for the first expanded family.
-     * @return Paths in load order.
-     */
-    [[nodiscard]] QStringList ExpandLogPathsWithRotationSiblings(
-        const QStringList &logPaths, int &addedOut, RotationSourceGating gating, QString *primaryOut = nullptr
-    ) const;
-
-    /**
-     * @brief Report an expansion and enable its Undo action.
-     * @param addedCount The `addedCount` value.
-     * @param primary The `primary` value.
-     */
-    void ShowRotationHistoryToast(int addedCount, const QString &primary);
-
-    /**
      * @brief Reopen the original inputs without rotation expansion.
      */
     void UndoRotationExpansion();
 
-    /**
-     * @brief Sync the Settings action to the effective preference.
-     */
-    void SyncRotationHistoryActionCheckedState();
+    /** @brief Makes the menu entries for rotated files match the active session. */
+    void SyncRotationHistoryActions();
 
     /**
      * @brief Persist the preference and mirror it to the current source.
@@ -2286,37 +1882,8 @@ private:
      */
     void DoSaveConfiguration(const QString &path, loglib::SaveScope scope);
 
-    /**
-     * @brief Parses and applies a configuration, resetting the model,
-     * validating saved filters, and restoring sort. A successful load
-     * detaches `mAutoSaveUuid`; callers that need the previous UUID must
-     * explicitly re-pin it.
-     * @param path The configuration path.
-     * @return `true` on success; `false` on a parse error.
-     */
-    bool DoLoadConfiguration(const QString &path);
-
-    /**
-     * @brief Apply an already-parsed `LogConfiguration` to the live model.
-     * Shared tail of `DoLoadConfiguration`. Destructive: clears
-     * proxy rules + sort, resets the model, replaces the
-     * configuration, and rebuilds filters. Returns false (with a
-     * warning dialog) if the apply step throws.
-     * @param parsed The `parsed` value.
-     * @param configPath The file the configuration was read from, named in any configuration warning.
-     * @return The result described above.
-     */
-    bool ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const QString &configPath);
-
-    /**
-     * @brief Shows the warnings the library kept while it applied a configuration to a session's columns.
-     * @param session Session whose column layout was just replaced.
-     * @param configPath The file the configuration came from, named in the title.
-     *
-     * A print format the library replaced with the default is reported here as an error without a line, in the parse
-     * error dock. Nothing is shown when there are no warnings.
-     */
-    void ShowConfigurationWarnings(LogSession *session, const QString &configPath);
+    /** @brief Reads a configuration or a saved session. Shows a warning and returns nullopt if that fails. */
+    [[nodiscard]] std::optional<loglib::LogConfiguration> ReadConfiguration(const QString &path);
 
     void ApplyTableStyleSheet();
 
@@ -2332,14 +1899,6 @@ private:
      * `data()` for the new per-level brushes / fonts.
      */
     void OnThemeChanged();
-
-    /**
-     * @brief Applies and clears a deferred configuration sort when still valid.
-     *
-     * User sorting, an invalid column, or a clear latch causes no change. Deferral
-     * avoids sorted per-row insertion while streaming the restored source.
-     */
-    void ApplyDeferredSortFromConfig(LogSession *session);
 
     /**
      * @brief Locks the header of a session while it runs, and the configuration actions if it is the active one.
@@ -2590,6 +2149,9 @@ private:
      */
     void SyncColumnFilterIndicators();
 
+    /** @brief Makes the toolbar, the status bar, the title and the menus match the state of the active session. */
+    void ShowStateOfActiveSession();
+
     /**
      * @brief Re-evaluate the stream toolbar's visibility against the current
      * session mode.
@@ -2738,10 +2300,8 @@ private:
      */
     bool mDefaultDockArrangementApplied = false;
 
-    /**
-     * @brief Routes ingest, decompression, export, and snapshot work to hosted sessions.
-     */
-    std::unique_ptr<SessionOperationController> mOperations;
+    /** @brief Shows how far files are opened and exported. Owned by this window. */
+    ProgressPresenter *mProgress = nullptr;
 
     /**
      * @brief Non-owning active-tab alias. Each session is parented to this
@@ -2762,93 +2322,11 @@ private:
     ScopedConnections mSessionConnections;
 
     /**
-     * @brief Non-owning aliases into the active session's model objects. Each points at a
-     * `QObject` that `mSession` constructs and reaps in reverse
-     * order via `~LogSession()`; the aliases are cached in the
-     * window ctor so the shell body reads `mModel->` instead of
-     * `mSession->Model()->` on hot paths.
+     * @brief The models of the active session, so that the code of the window can stay short.
      *
-     * Lifetime for the window body: the aliases are valid from
-     * the end of the ctor until the ``~MainWindow()`` body
-     * finishes. The destructor uses them (``mModel->Reset()``
-     * under a ``SessionSwitchScope``) before ``mSession`` itself
-     * is destroyed.
-     *
-     * Lifetime past ``~MainWindow()`` body: Qt6's
-     * ``QObjectPrivate::deleteChildren`` walks direct children in
-     * forward registration order. The ctor body creates them in
-     * this order:
-     *
-     *     1. ``centralWidget`` is created by ``ui->setupUi(this)``
-     *        (first line of the ctor body), and later reparented
-     *        to host ``mSessionView`` + the view's children
-     *        (``mTableView``, ``mOverviewRailWidget``,
-     *        ``mOverviewRailModel``).
-     *     2. ``mSession`` is created immediately after
-     *        ``setupUi`` returns (``new LogSession(..., this)``),
-     *        so it registers as the *second* direct child of
-     *        ``MainWindow``.
-     *     3. Docks (``mAnchorsDock``, ``mHistogramDock``,
-     *        ``mFindDock``, ``mParseErrorsDock``,
-     *        ``mRecordDetailDock``, ...) are constructed further
-     *        down the ctor body, so they register *after*
-     *        ``mSession``.
-     *
-     * Forward-order reap is therefore:
-     *
-     *     1. ``~centralWidget`` -> ``~mSessionView`` -> view
-     *        child sweep destroys ``mTableView``,
-     *        ``mOverviewRailWidget``, ``mOverviewRailModel`` (and
-     *        every widget the view owns).
-     *     2. ``~mSession`` -> the model quintet
-     *        (``AnchorManager``, ``HighlightRuleSet``,
-     *        ``LogModel``, ``RowOrderProxyModel``,
-     *        ``LogFilterModel``) is destroyed here, in the
-     *        reverse order ``LogSession``'s ctor constructed
-     *        them.
-     *     3. Docks / dialogs registered under ``this`` are
-     *        reaped in their own registration order
-     *        (``mAnchorsDock``, ``mHistogramDock``,
-     *        ``mParseErrorsDock``, ``mFindDock``, ...) --
-     *        **after** ``mSession`` has already destroyed the
-     *        quintet.
-     *
-     * Consumer QObjects that hold non-owning raw pointers into
-     * the quintet split into two categories:
-     *
-     *   * **Reaped before ``mSession`` (safe by construction)**:
-     *     the view subtree (``mTableView``, ``mOverviewRailModel``,
-     *     ``mOverviewRailWidget``), because ``centralWidget`` sits
-     *     ahead of ``mSession`` in the registration order.
-     *     ``mLevelCellDelegate`` is parented on ``mTableView`` so
-     *     it also falls in this bucket.
-     *   * **Reaped after ``mSession`` (safe only via Qt's
-     *     disconnect machinery)**: every dock plus every dialog
-     *     parented directly on ``this``. Their compiler-generated
-     *     destructors must not dereference ``mModel`` /
-     *     ``mAnchors`` / ``mHighlights`` / ``mRowOrderProxyModel``
-     *     / ``mSortFilterProxyModel``, because those objects have
-     *     already been destroyed by ``~mSession``. Today this
-     *     works because (a) the docks' destructors are
-     *     compiler-generated no-ops for the raw-pointer members,
-     *     and (b) ``QObject::destroyed`` auto-disconnects any
-     *     lingering signal wires when the quintet dies during
-     *     step 2. Adding an explicit ``disconnect(mModel, ...)``
-     *     or any dereference to a dock
-     *     destructor must either move that dock ahead of
-     *     ``mSession`` in the registration order or hold the
-     *     pointer as ``QPointer<LogModel>`` so the deref becomes
-     *     a null-check post-``~mSession``. See
-     *     ``LogSession::RowOrderProxy`` / ``FilterProxy`` /
-     *     ``Model``.
-     *
-     * The destructor's explicit teardown ordering (drain workers
-     * under a ``SessionSwitchScope``, reset via ``mModel->Reset()``,
-     * clear ``mSessionConnections``) all runs inside the
-     * ``~MainWindow()`` *body* before ``QObject``'s child sweep
-     * starts, so the aliases are still valid there. It is the
-     * dock destruction that has to defer to Qt's disconnect
-     * machinery.
+     * They are valid until the destructor of the window ends. Qt then deletes the children in the order in which they
+     * were created: first the central widget with all views, then the sessions with their models, then the docks and
+     * the dialogs. So the destructor of a dock or a dialog must not use a model.
      */
     RowOrderProxyModel *mRowOrderProxyModel = nullptr;
     LogFilterModel *mSortFilterProxyModel = nullptr;
@@ -3259,99 +2737,8 @@ private:
      */
     RegexTemplateRegistry *mRegexTemplateRegistry = nullptr;
 
-    /**
-     * @brief 200 ms timer that pumps decompression atomics into per-tab
-     * progress strips and the optional window summary.
-     */
-    QTimer *mDecompressionPollTimer = nullptr;
-
-    /**
-     * @brief Optional window-level summary of the selected tab's decompression.
-     *
-     * Per-tab progress strips own cancellation and completion. `QPointer`
-     * because `deleteLater` may run between the finished slot and
-     * destruction.
-     */
-    QPointer<QProgressDialog> mDecompressionProgressDialog;
-
-    /**
-     * @brief 200 ms poll timer that pumps export atomics into per-tab
-     * progress strips and the optional window summary.
-     */
-    QTimer *mExportPollTimer = nullptr;
-
-    /**
-     * @brief Optional window-level summary of the selected tab's export.
-     *
-     * Per-tab progress strips own cancellation and completion. `QPointer`
-     * because `deleteLater` may run between the finished slot and
-     * destruction.
-     */
-    QPointer<QProgressDialog> mExportProgressDialog;
-
-    /**
-     * @brief Kick off the async export worker. Models on
-     * `BeginAsyncDecompression`.
-     * @param request The rows to export.
-     * @param destination The `destination` value.
-     * @param formatLabel The `formatLabel` value.
-     */
-    void BeginAsyncExport(
-        std::unique_ptr<loglib::ExportRequest> request, const QString &destination, const QString &formatLabel
-    );
-
-    /**
-     * @brief Kick off the async bundle-write worker. Mirrors
-     * `BeginAsyncExport`: same in-flight guard and progress/cancel
-     * plumbing, but the payload is `WriteSessionBundle` rather
-     * than `ExportRows`.
-     * @param destination The `destination` value.
-     * @param compressionLevel The `compressionLevel` value.
-     * @param totalWorkers The `totalWorkers` value.
-     */
-    void BeginAsyncBundleExport(std::filesystem::path destination, int compressionLevel, int totalWorkers);
-
-    /**
-     * @brief Shows per-tab export progress and starts the poll timer.
-     */
-    void ShowExportProgress();
-
-    /**
-     * @brief Refreshes per-tab export progress and the optional window summary.
-     *
-     * Each in-flight export updates its own view. The window dialog
-     * mirrors the selected tab when that tab is exporting.
-     */
-    void UpdateExportProgressUi();
-
-    /**
-     * @brief Stops the export poll timer and hides the window summary.
-     */
-    void TeardownExportProgress();
-
-    /**
-     * @brief Routes export completion to the session that owns the watcher.
-     *
-     * Direct test invocation without a sender falls back to the active session.
-     */
-    void OnExportFinished();
-
-    /**
-     * @brief Finalizes an export for the session that started it.
-     * @param origin Session that started the export.
-     *
-     * Re-enables only the origin view. Background completion does not
-     * change the selected tab's menus, docks, or status text.
-     */
-    void OnExportFinishedFor(LogSession *origin);
-
-    /**
-     * @brief Cancels and drains an export on one session.
-     * @param origin Session whose export should stop; ignored when null.
-     *
-     * Re-enables only that session's view and leaves sibling exports running.
-     */
-    void CancelInFlightExport(LogSession *origin);
+    /** @brief Tells the user how an export ended. */
+    void ShowExportResult(LogSession *session, const ExportResult &result);
 
     /**
      * @brief Re-entrancy guard for `OnHeaderSectionMoved`: the slot

@@ -19,7 +19,9 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/log_session_presentation.hpp"
+#include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "session/workspace_persistence.hpp"
 #include "settings/shortcut_catalog.hpp"
 #include "settings/streaming_control.hpp"
@@ -996,7 +998,9 @@ private slots:
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
         window.show();
-        QVERIFY(window.TryLoadAsConfigurationForTest(path));
+        window.activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
+        );
         QVERIFY(window.activeSession()->CurrentSource().has_value());
         QVERIFY(window.TabWidgetForTest()->tabBar()->isVisible());
         QVERIFY(window.ViewAtTab(0)->TableView()->ShowsStartCard());
@@ -1018,7 +1022,9 @@ private slots:
 
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
-        QVERIFY(window.TryLoadAsConfigurationForTest(path));
+        window.activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
+        );
         QCOMPARE(window.activeSession()->Model()->columnCount(), 1);
 
         window.CloseTabForTest(0);
@@ -1034,7 +1040,7 @@ private slots:
         window.show();
         const QTabBar *bar = window.TabWidgetForTest()->tabBar();
         window.OpenFilesForTest({temp.filePath(QStringLiteral("missing.jsonl"))}, MainWindow::OpenMode::Replace);
-        QTRY_VERIFY_WITH_TIMEOUT(!window.activeSession()->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window.activeSession()->Loader()->IsOpeningFile(), 60000);
         QCoreApplication::processEvents();
         QVERIFY(window.activeSession()->IsBlank());
         QVERIFY(!bar->isVisible());
@@ -1329,17 +1335,17 @@ private slots:
         {
             return;
         }
-        QVERIFY(sessionA->IsDecompressionInFlight());
+        QVERIFY(sessionA->Loader()->IsOpeningFile());
         sessionA->MarkFiltersDirty();
 
         window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Cancel);
         window.CloseTabForTest(0);
         QCOMPARE(window.TabCount(), 2);
         QCOMPARE(window.SessionAtTab(0), sessionA);
-        QVERIFY(sessionA->IsDecompressionInFlight());
+        QVERIFY(sessionA->Loader()->IsOpeningFile());
         QVERIFY(sessionA->IsFiltersDirty());
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
     }
 
     static void TestDirtyBusyTabDiscardDrainsWorkers()
@@ -1359,13 +1365,13 @@ private slots:
         {
             return;
         }
-        QVERIFY(sessionA->IsDecompressionInFlight());
+        QVERIFY(sessionA->Loader()->IsOpeningFile());
         sessionA->MarkFiltersDirty();
         const SessionInstanceId closedId = sessionA->InstanceId();
 
         window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
         QVERIFY(window.PrepareSessionClose(sessionA));
-        QVERIFY2(sessionA->IsDecompressionInFlight(), "The close prompt must complete before workers are cancelled.");
+        QVERIFY2(sessionA->Loader()->IsOpeningFile(), "The close prompt must complete before workers are cancelled.");
 
         window.CloseTabForTest(0);
         QCOMPARE(window.TabCount(), 1);
@@ -1376,8 +1382,8 @@ private slots:
         {
             return;
         }
-        QVERIFY(!remaining->IsDecompressionInFlight());
-        QVERIFY(!remaining->IsExportInFlight());
+        QVERIFY(!remaining->Loader()->IsOpeningFile());
+        QVERIFY(!remaining->Exporter()->IsRunning());
     }
 
     static void TestTabActionsAreRegisteredWithExpectedShortcuts()
@@ -2032,73 +2038,30 @@ private slots:
         QVERIFY2(sessionA->FilterProxy() != sessionB->FilterProxy(), "Each tab must own a distinct LogFilterModel.");
     }
 
-    // Each compressed or bundle tab owns its own
-    // decompression stop-source, generation counter, embedded-
-    // bundle intent, in-flight flag, and pending-error vector. A
-    // cancel on tab A cannot poison tab B's decompression.
+    // Every tab opens its own files, so a cancel in one tab must not stop the other one.
 
-    static void TestTwoCompressedTabsHaveIndependentDecompressionState()
+    static void TestCancelInOneTabDoesNotStopTheOther()
     {
+        const QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString first = WriteGzipJsonl(temp.filePath(QStringLiteral("a.jsonl.gz")), 2000);
+        const QString second = WriteGzipJsonl(temp.filePath(QStringLiteral("b.jsonl.gz")), 2000);
+
         MainWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
-        QVERIFY(sessionA != nullptr);
-        QVERIFY(sessionB != nullptr);
-        if (sessionA == nullptr || sessionB == nullptr)
-        {
-            return;
-        }
-
-        // Different stop sources (identity by address).
-        QVERIFY2(
-            &sessionA->DecompressionStopSource() != &sessionB->DecompressionStopSource(),
-            "Each tab must own a distinct decompression stop source; sharing one "
-            "would let a cancel on tab A abort tab B's worker."
-        );
-        QVERIFY2(
-            &sessionA->ExportStopSource() != &sessionB->ExportStopSource(),
-            "Each tab must own a distinct export stop source."
-        );
-
-        // Independent original-path + embedded-config intent.
-        sessionA->BeginDecompression(QStringLiteral("/tmp/a.log.zst"), 0);
-        sessionB->BeginDecompression(QStringLiteral("/tmp/b.log.zst"), 0);
-        QCOMPARE(sessionA->DecompressionOriginalPath(), QStringLiteral("/tmp/a.log.zst"));
-        QCOMPARE(sessionB->DecompressionOriginalPath(), QStringLiteral("/tmp/b.log.zst"));
-
-        sessionA->SetApplyEmbeddedBundleConfigForPath(QStringLiteral("/tmp/a-bundle.zst"));
-        QVERIFY(sessionA->ShouldApplyEmbeddedBundleConfig());
-        QVERIFY2(
-            !sessionB->ShouldApplyEmbeddedBundleConfig(), "Arming embedded-bundle apply on tab A must not arm tab B."
-        );
-        QCOMPARE(sessionA->ApplyEmbeddedBundleConfigForPath(), QStringLiteral("/tmp/a-bundle.zst"));
-    }
-
-    static void TestCancelDecompressionInOneTabDoesNotStopOther()
-    {
-        MainWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
+        window.SetSuppressDialogsForTest(true);
+        window.OpenFilesForTest({first}, MainWindow::OpenMode::Append);
+        window.AddNewTabForTest(/*makeActive=*/true);
+        window.OpenFilesForTest({second}, MainWindow::OpenMode::Append);
+        const LogSession *sessionA = window.SessionAtTab(0);
         const LogSession *sessionB = window.SessionAtTab(1);
-        QVERIFY(sessionA != nullptr);
-        QVERIFY(sessionB != nullptr);
-        if (sessionA == nullptr || sessionB == nullptr)
-        {
-            return;
-        }
+        QCOMPARE(sessionA->Loader()->OpeningPath(), first);
+        QCOMPARE(sessionB->Loader()->OpeningPath(), second);
 
-        // Precondition: neither stop source has been requested.
-        QVERIFY(!sessionA->DecompressionStopSource().StopRequested());
-        QVERIFY(!sessionB->DecompressionStopSource().StopRequested());
-
-        sessionA->RequestOperationStop();
-
-        QVERIFY(sessionA->DecompressionStopSource().StopRequested());
-        QVERIFY2(
-            !sessionB->DecompressionStopSource().StopRequested(),
-            "Requesting stop on tab A's decompression source leaked into tab B."
-        );
+        sessionA->Loader()->RequestStop();
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(sessionB->Model()->rowCount(), 2000, 60000);
+        QCOMPARE(sessionA->Model()->rowCount(), 0);
+        QVERIFY(!sessionA->IsSessionActive());
     }
 
     // A static tab beside a live-tail tab has independent mode,
@@ -2296,54 +2259,26 @@ private slots:
         QVERIFY(!sessionB->IsSourceWaiting());
     }
 
-    // Background streaming completion runs the full
-    // `OnStreamingFinished` behavior, including draining files
-    // queued on the originating tab.
-
-    static void TestBackgroundStreamingCompletionDrainsPendingFiles()
+    static void TestBackgroundTabLoadsAllItsFiles()
     {
+        const QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString first = WriteJsonlFixture(temp.filePath(QStringLiteral("a.jsonl")), 5);
+        const QString second = WriteJsonlFixture(temp.filePath(QStringLiteral("b.jsonl")), 7);
+
         MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.OpenFilesForTest({first, second}, MainWindow::OpenMode::Append);
         window.AddNewTabForTest(/*makeActive=*/true);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
-        QVERIFY(sessionA != nullptr);
-        QVERIFY(sessionB != nullptr);
-        if (sessionA == nullptr || sessionB == nullptr)
-        {
-            return;
-        }
+        const LogSession *sessionA = window.SessionAtTab(0);
+        const LogSession *sessionB = window.SessionAtTab(1);
         QCOMPARE(window.activeSession(), sessionB);
 
-        // Seed background session A with an in-flight static parse
-        // and a follow-up file queued behind the currently-parsing
-        // one. The completion body must advance the queue
-        // (`StreamNextPendingFile`) even though A is not the
-        // active tab.
-        sessionA->SetMode(LogSession::Mode::Static);
-        sessionA->SetSourceWaiting(true);
-        // Non-existent path so `StreamNextPendingFile` takes the
-        // synchronous failure branch (records an open error and
-        // drains the queue) rather than dispatching a real
-        // decompression / parse worker in a headless test.
-        sessionA->AppendPendingOpenFiles({QStringLiteral("/nonexistent/definitely-not-a-real-path/queued.log")});
-        QVERIFY(!sessionA->PendingOpenFiles().isEmpty());
-
-        LogModel *modelA = sessionA->Model();
-        QVERIFY(modelA != nullptr);
-        emit modelA->streamingFinished(StreamingResult::Success);
-
-        // The queue drains after files are processed or their
-        // synchronous open failures are captured in the origin's
-        // open errors.
-        QVERIFY2(
-            sessionA->PendingOpenFiles().isEmpty(),
-            "Background streaming completion must drain the origin's pending-file queue "
-            "so multi-file loads do not stall when the user switches tabs mid-load."
-        );
-        // Active tab was not perturbed by the background
-        // completion.
+        QTRY_COMPARE_WITH_TIMEOUT(sessionA->Model()->rowCount(), 12, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsSessionActive(), 60000);
         QCOMPARE(window.activeSession(), sessionB);
-        QVERIFY(sessionB->PendingOpenFiles().isEmpty());
+        QCOMPARE(sessionB->Model()->rowCount(), 0);
+        QVERIFY(!sessionB->IsSessionActive());
     }
 
     // Persistent connections live on each WindowTab, not the active-session bag.
@@ -2375,103 +2310,39 @@ private slots:
 
     static void TestClosingTabDoesNotStartQueuedFileOrMutateSurvivor()
     {
+        const QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString first = WriteGzipJsonl(temp.filePath(QStringLiteral("a.jsonl.gz")), 2000);
+        const QString second = WriteJsonlFixture(temp.filePath(QStringLiteral("b.jsonl")), 7);
+
         MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.OpenFilesForTest({first, second}, MainWindow::OpenMode::Append);
         window.AddNewTabForTest(/*makeActive=*/true);
         LogSession *sessionA = window.SessionAtTab(0);
         LogSession *sessionB = window.SessionAtTab(1);
-        QVERIFY(sessionA != nullptr && sessionB != nullptr);
-        if (sessionA == nullptr || sessionB == nullptr)
-        {
-            return;
-        }
-        QCOMPARE(window.activeSession(), sessionB);
-        LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
-        QVERIFY(viewB != nullptr);
+        const LogSessionView *viewB = window.ViewAtTab(1);
         const bool viewBEnabled = viewB->IsContentEnabled();
-        const auto modeB = sessionB->SessionMode();
-        const bool waitingB = sessionB->IsSourceWaiting();
-        LogModel *modelB = sessionB->Model();
-        QVERIFY(modelB != nullptr);
-        const int rowsB = modelB->rowCount();
-
-        sessionA->SetMode(LogSession::Mode::Static);
-        sessionA->SetSourceWaiting(true);
-        sessionA->AppendPendingOpenFiles(
-            {QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")}
-        );
-        LogModel *modelA = sessionA->Model();
-        QVERIFY(modelA != nullptr);
+        QCOMPARE(sessionA->Loader()->WaitingFiles(), QStringList({first, second}));
         const SessionInstanceId idA = sessionA->InstanceId();
-        const SessionInstanceId idB = sessionB->InstanceId();
+        const QSignalSpy started(sessionA->Loader(), &SessionLoader::loadingStarted);
 
         window.CloseTabForTest(0);
         QCOMPARE(window.TabCount(), 1);
         QCOMPARE(window.HostedSession(idA), nullptr);
-        QCOMPARE(window.HostedSession(idB), sessionB);
         QCOMPARE(window.activeSession(), sessionB);
+        QVERIFY(!sessionA->Loader()->IsOpeningFile());
+        QVERIFY(sessionA->Loader()->WaitingFiles().isEmpty());
 
-        // Simulate a queued completion arriving after close. The hosted-registry
-        // check and disconnected per-tab subscriptions must both ignore it.
-        sessionA->AppendPendingOpenFiles(
-            {QStringLiteral("/nonexistent/definitely-not-a-real-path/queued-after-close.log")}
-        );
-        sessionA->SetMode(LogSession::Mode::Static);
-        sessionA->SetSourceWaiting(true);
-        emit modelA->streamingFinished(StreamingResult::Success);
-
-        QVERIFY2(
-            !sessionA->PendingOpenFiles().isEmpty(),
-            "A queued completion after close must not run StreamNextPendingFile on the "
-            "unhosted session."
-        );
-        QVERIFY(!modelA->IsStreamingActive());
-        QCOMPARE(sessionA->SessionMode(), LogSession::Mode::Static);
-        QVERIFY(sessionA->IsSourceWaiting());
-
-        QCOMPARE(window.activeSession(), sessionB);
-        QCOMPARE(sessionB->SessionMode(), modeB);
-        QCOMPARE(sessionB->IsSourceWaiting(), waitingB);
-        QVERIFY(sessionB->PendingOpenFiles().isEmpty());
-        QCOMPARE(modelB->rowCount(), rowsB);
-        QVERIFY(!modelB->IsStreamingActive());
+        QCoreApplication::processEvents();
+        QCOMPARE(started.count(), 0);
+        QCOMPARE(sessionB->SessionMode(), LogSession::Mode::Idle);
+        QCOMPARE(sessionB->Model()->rowCount(), 0);
         QCOMPARE(viewB->IsContentEnabled(), viewBEnabled);
     }
 
     // Decompression completion origin comes from the watcher that
     // finished, looked up in the hosted-tab registry.
-
-    static void TestLogSessionForDecompressionWatcherReturnsOwningSession()
-    {
-        MainWindow window;
-        window.AddNewTabForTest(/*makeActive=*/false);
-        LogSession *sessionA = window.SessionAtTab(0);
-        LogSession *sessionB = window.SessionAtTab(1);
-        QVERIFY(sessionA != nullptr);
-        QVERIFY(sessionB != nullptr);
-        if (sessionA == nullptr || sessionB == nullptr)
-        {
-            return;
-        }
-
-        // Materialize each session's decompression watcher.
-        auto *watcherA = sessionA->EnsureDecompressionWatcher();
-        auto *watcherB = sessionB->EnsureDecompressionWatcher();
-        QVERIFY(watcherA != nullptr);
-        QVERIFY(watcherB != nullptr);
-        QVERIFY2(
-            watcherA != watcherB,
-            "Each session must own a distinct decompression watcher; sharing one would "
-            "collapse origin attribution on concurrent completions."
-        );
-
-        // Lookup: watcher -> session.
-        QCOMPARE(window.LogSessionForDecompressionWatcher(watcherA), sessionA);
-        QCOMPARE(window.LogSessionForDecompressionWatcher(watcherB), sessionB);
-
-        const QObject unrelated;
-        QCOMPARE(window.LogSessionForDecompressionWatcher(&unrelated), nullptr);
-        QCOMPARE(window.LogSessionForDecompressionWatcher(nullptr), nullptr);
-    }
 
     // `CaptureWorkspaceWindow` must emit `ConfigOnly` when a
     // session has a pinned autosave uuid but no bound source.
@@ -2812,17 +2683,17 @@ private slots:
 
         window.ActivateTabForTest(0);
         window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
-        QVERIFY(sessionA->IsExportInFlight());
+        QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(!viewA->IsContentEnabled());
 
         window.ActivateTabForTest(1);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(viewB->IsContentEnabled());
-        QVERIFY(sessionA->IsExportInFlight());
+        QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(!viewA->IsContentEnabled());
         QVERIFY(viewA->IsOperationProgressVisible());
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
         QVERIFY(viewB->IsContentEnabled());
         QVERIFY(!viewA->IsOperationProgressVisible());
@@ -2855,22 +2726,22 @@ private slots:
         window.ActivateTabForTest(1);
         window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("b.slvbundle")));
 
-        QVERIFY(sessionA->IsExportInFlight() || sessionB->IsExportInFlight());
-        if (sessionA->IsExportInFlight())
+        QVERIFY(sessionA->Exporter()->IsRunning() || sessionB->Exporter()->IsRunning());
+        if (sessionA->Exporter()->IsRunning())
         {
             QVERIFY(!viewA->IsContentEnabled());
         }
-        if (sessionB->IsExportInFlight())
+        if (sessionB->Exporter()->IsRunning())
         {
             QVERIFY(!viewB->IsContentEnabled());
         }
-        if (sessionA->IsExportInFlight() && sessionB->IsExportInFlight())
+        if (sessionA->Exporter()->IsRunning() && sessionB->Exporter()->IsRunning())
         {
             QVERIFY(!viewA->IsContentEnabled());
             QVERIFY(!viewB->IsContentEnabled());
         }
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsExportInFlight() && !sessionB->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning() && !sessionB->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
         QVERIFY(viewB->IsContentEnabled());
         QVERIFY(!viewA->IsOperationProgressVisible());
@@ -2904,13 +2775,13 @@ private slots:
         window.ActivateTabForTest(1);
         window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("b.slvbundle")));
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
-        if (sessionB->IsExportInFlight())
+        if (sessionB->Exporter()->IsRunning())
         {
             QVERIFY(!viewB->IsContentEnabled());
         }
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionB->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionB->Exporter()->IsRunning(), 60000);
         QVERIFY(viewB->IsContentEnabled());
     }
 
@@ -2941,13 +2812,13 @@ private slots:
         window.ActivateTabForTest(1);
         window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("b.slvbundle")));
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionB->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionB->Exporter()->IsRunning(), 60000);
         QVERIFY(viewB->IsContentEnabled());
-        if (sessionA->IsExportInFlight())
+        if (sessionA->Exporter()->IsRunning())
         {
             QVERIFY(!viewA->IsContentEnabled());
         }
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
     }
 
@@ -2965,7 +2836,7 @@ private slots:
         window.OpenFilesForTest({pathA}, MainWindow::OpenMode::Replace);
         LogSession *sessionA = window.SessionAtTab(0);
         QVERIFY(sessionA != nullptr);
-        QVERIFY(sessionA->IsDecompressionInFlight());
+        QVERIFY(sessionA->Loader()->IsOpeningFile());
         LogSessionView *viewA = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(0));
         QVERIFY(viewA != nullptr);
         QVERIFY(!viewA->IsContentEnabled());
@@ -2977,13 +2848,13 @@ private slots:
         QVERIFY(sessionB != nullptr && viewB != nullptr);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(viewB->IsContentEnabled());
-        if (sessionA->IsDecompressionInFlight())
+        if (sessionA->Loader()->IsOpeningFile())
         {
             QVERIFY(!viewA->IsContentEnabled());
             QVERIFY(viewA->IsOperationProgressVisible());
         }
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QVERIFY(viewA->IsContentEnabled());
         QVERIFY(viewB->IsContentEnabled());
     }
@@ -3000,13 +2871,13 @@ private slots:
         window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
         LogSession *session = window.activeSession();
         QVERIFY(session != nullptr);
-        QVERIFY(session->IsDecompressionInFlight());
+        QVERIFY(session->Loader()->IsOpeningFile());
 
         window.NewSessionForTest();
-        QVERIFY(!session->IsDecompressionInFlight());
+        QVERIFY(!session->Loader()->IsOpeningFile());
         QVERIFY(session->Model() != nullptr);
         QCOMPARE(session->Model()->rowCount(), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(!session->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->Loader()->IsOpeningFile(), 60000);
         QCOMPARE(session->Model()->rowCount(), 0);
     }
 
@@ -3032,17 +2903,17 @@ private slots:
         LogSessionView *viewB = qobject_cast<LogSessionView *>(window.TabWidgetForTest()->widget(1));
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
-        QVERIFY(sessionA->IsDecompressionInFlight() || sessionB->IsDecompressionInFlight());
-        if (sessionA->IsDecompressionInFlight())
+        QVERIFY(sessionA->Loader()->IsOpeningFile() || sessionB->Loader()->IsOpeningFile());
+        if (sessionA->Loader()->IsOpeningFile())
         {
             QVERIFY(!viewA->IsContentEnabled());
         }
-        if (sessionB->IsDecompressionInFlight())
+        if (sessionB->Loader()->IsOpeningFile())
         {
             QVERIFY(!viewB->IsContentEnabled());
         }
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsDecompressionInFlight() && !sessionB->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile() && !sessionB->Loader()->IsOpeningFile(), 60000);
         QVERIFY(viewA->IsContentEnabled());
         QVERIFY(viewB->IsContentEnabled());
     }
@@ -3198,10 +3069,10 @@ private slots:
 
         window.ActivateTabForTest(0);
         window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
-        QVERIFY(sessionA->IsExportInFlight());
+        QVERIFY(sessionA->Exporter()->IsRunning());
         window.ActivateTabForTest(1);
         QCOMPARE(window.activeSession(), sessionB);
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
 
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(FilterMenuTitles(window), activeFilterTitles);
@@ -3239,10 +3110,9 @@ private slots:
         QVERIFY(sessionB != nullptr);
         QCOMPARE(window.activeSession(), sessionB);
 
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsDecompressionInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Loader()->IsOpeningFile(), 60000);
         QVERIFY2(
-            !sessionA->ParseErrorLog().batches.empty() || !sessionA->PendingPresentation().isEmpty() ||
-                !sessionA->PendingOpenErrors().empty(),
+            !sessionA->ParseErrorLog().batches.empty() || !sessionA->PendingPresentation().isEmpty(),
             "A background decompression failure must be recorded on the originating session."
         );
         QVERIFY(sessionB->ParseErrorLog().batches.empty());
@@ -3592,17 +3462,17 @@ private slots:
 
         window.ActivateTabForTest(0);
         window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("cancel-a.slvbundle")));
-        QVERIFY(sessionA->IsExportInFlight());
+        QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(viewA->IsOperationProgressVisible());
         QVERIFY(viewA->ProgressCancelButton() != nullptr);
         QVERIFY(viewA->ProgressCancelButton()->isEnabled());
 
         window.ActivateTabForTest(1);
-        QVERIFY(sessionA->IsExportInFlight());
+        QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(viewA->IsOperationProgressVisible());
         QVERIFY(viewA->ProgressCancelButton()->isEnabled());
         viewA->ProgressCancelButton()->click();
-        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->IsExportInFlight(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
         QVERIFY(!viewA->IsOperationProgressVisible());
         QVERIFY(viewA->IsContentEnabled());
     }
@@ -4011,20 +3881,96 @@ private slots:
         QVERIFY(save->isEnabled());
     }
 
+    /** A tab that is still opening its first file is in use, although it has neither a source nor rows yet. */
+    static void TestAStreamDoesNotTakeOverATabThatIsOpeningAFile()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("app.jsonl")), 5);
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        const LogSession *session = window.activeSession();
+        window.OpenFilesForTest({path}, MainWindow::OpenMode::Append);
+        window.StartNetworkStreamForTest(
+            {.protocol = NetworkStreamDialog::Protocol::Udp, .bindAddress = QStringLiteral("127.0.0.1"), .port = 0},
+            1024
+        );
+        QCOMPARE(window.TabCount(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 5, 60000);
+    }
+
+    /** Quitting while files load must save the one that is opening, not only those before and after it. */
+    static void TestASessionSavedWhileItLoadsNamesTheFileBeingOpened()
+    {
+        const QTemporaryDir dir;
+        const QTemporaryDir sessionsDir;
+        QVERIFY(dir.isValid());
+        QVERIFY(sessionsDir.isValid());
+        QStringList files;
+        for (const QString &name : {QStringLiteral("a.jsonl"), QStringLiteral("b.jsonl"), QStringLiteral("c.jsonl")})
+        {
+            files.append(WriteJsonlFixture(dir.filePath(name), 5));
+        }
+
+        SessionHistoryManager manager(QDir(sessionsDir.path()), std::make_unique<InMemoryRecentsIndexStorage>());
+        MainWindow window(nullptr, &manager, nullptr);
+        window.SetSuppressDialogsForTest(true);
+        const LogSession *session = window.activeSession();
+        std::vector<loglib::SourceLocator> saved;
+        const QMetaObject::Connection onFinished =
+            connect(session->Model(), &LogModel::streamingFinished, &window, [&] {
+                if (saved.empty())
+                {
+                    window.AutoSaveAllHostedSessions(/*publishOpenWindow=*/false);
+                    saved = loglib::LoadConfiguration(
+                                logapp::QStringToFsPath(manager.PathForUuid(session->RestorableSessionUuid()))
+                    )
+                                .source->locators;
+                }
+            });
+        window.OpenFilesForTest(files, MainWindow::OpenMode::Append);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 15, 60000);
+        disconnect(onFinished);
+        QCOMPARE(saved.size(), std::size_t{3});
+    }
+
+    /** The live file still follows when one of its rotated files cannot be opened. */
+    static void TestATailStartsAfterItsLastRotatedFileFailed()
+    {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("app.log")), 5);
+        QVERIFY(!WriteJsonlFixture(dir.filePath(QStringLiteral("app.log.2")), 5).isEmpty());
+        QFile unknown(dir.filePath(QStringLiteral("app.log.1")));
+        QVERIFY(unknown.open(QIODevice::WriteOnly));
+        unknown.write("no format matches this line\nand not this one either\n");
+        unknown.close();
+
+        MainWindow window;
+        window.SetSuppressDialogsForTest(true);
+        window.OpenLogStreamForTest(path);
+        LogSession *session = window.activeSession();
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 10000);
+        QVERIFY(session->IsLiveTailSession());
+    }
+
     /** A failed switch from the rotated files to the live file leaves a finished session, not one that seems busy. */
     static void TestFailedTailAfterRotatedFilesEndsTheSession()
     {
         const QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("app.log.1")), 5);
+        const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("app.log")), 5);
+        QVERIFY(!WriteJsonlFixture(dir.filePath(QStringLiteral("app.log.1")), 5).isEmpty());
 
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
-        LogSession *session = window.activeSession();
-        const QSignalSpy finished(session->Model(), &LogModel::streamingFinished);
-        window.OpenFilesForTest({path}, MainWindow::OpenMode::Replace);
-        window.SeedPendingLiveTailForTest(dir.filePath(QStringLiteral("missing.log")), /*retention=*/0);
-        QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1 && !session->HasPendingLiveTailPromotion(), 60000);
+        const LogSession *session = window.activeSession();
+        window.OpenLogStreamForTest(path);
+        QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
+        // The rotated file is opened first, so the tail finds its file gone.
+        QVERIFY(QFile::remove(path));
+        QTRY_VERIFY_WITH_TIMEOUT(session->Loader()->WaitingFiles().isEmpty() && !session->IsSessionActive(), 60000);
 
         QCOMPARE(session->Model()->rowCount(), 5);
         QVERIFY(!session->IsSessionActive());
@@ -4425,16 +4371,24 @@ private slots:
 
     static void TestRetentionReachesATailThatStillLoadsItsHistory()
     {
+        const QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = WriteJsonlFixture(dir.filePath(QStringLiteral("app.log")), 5);
+        QVERIFY(!WriteJsonlFixture(dir.filePath(QStringLiteral("app.log.1")), 5).isEmpty());
+
         MainWindow window;
         window.SetSuppressDialogsForTest(true);
         auto *preferences = window.findChild<PreferencesEditor *>();
         QVERIFY(preferences != nullptr);
         const size_t cap = StreamingControl::RetentionLines();
-        window.SeedPendingLiveTailForTest(QStringLiteral("app.log"), cap + 1);
+        const LogSession *session = window.activeSession();
+        session->Model()->SetRetentionCap(cap + 1);
+        window.OpenLogStreamForTest(path);
+        QCOMPARE(session->Loader()->WaitingFiles().size(), 2);
 
         emit preferences->streamingRetentionChanged(cap);
-        QCOMPARE(window.activeSession()->PendingLiveTailPrimary(), QStringLiteral("app.log"));
-        QCOMPARE(window.activeSession()->PendingLiveTailRetention(), cap);
+        QTRY_VERIFY_WITH_TIMEOUT(session->IsLiveTailSession(), 60000);
+        QCOMPARE(session->Model()->RetentionCap(), cap);
     }
 
     static void TestCancelledReplaceKeepsTheTail()
@@ -4463,15 +4417,20 @@ private slots:
         );
         QVERIFY(session->Model()->IsStreamingActive());
         QVERIFY2(!window.IsUndoRotationExpansionEnabledForTest(), "nothing was opened, so there is nothing to undo");
-        QVERIFY(session->LastRotationExpansionOriginalInputs().isEmpty());
+        QVERIFY(session->Loader()->FilesBeforeRotation().isEmpty());
 
-        // Undo asks too. When that question is cancelled, Undo stays available.
-        window.SeedLastRotationExpansionForTest({log}, /*wasLiveTail=*/false);
-        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Cancel);
+        // Undo saves the session first. When that fails, nothing changes and Undo stays available.
+        window.QueueClosePromptChoiceForTest(MainWindow::ClosePromptChoiceForTest::Discard);
+        window.OpenMixedFilesForTest({log}, MainWindow::OpenMode::Replace);
+        QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 10, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session->IsSessionActive(), 60000);
+        AddContainsFilter(window, QStringLiteral("1"));
+        QCOMPARE(session->CloseDecision(), SessionCloseDecision::Autosave);
+        window.SetFailNextAutoSaveForTest();
         window.UndoRotationExpansionForTest();
-        QVERIFY(session->Model()->IsStreamingActive());
+        QCOMPARE(session->Model()->rowCount(), 10);
         QVERIFY(window.IsUndoRotationExpansionEnabledForTest());
-        QCOMPARE(session->LastRotationExpansionOriginalInputs(), QStringList{log});
+        QCOMPARE(session->Loader()->FilesBeforeRotation(), QStringList{log});
     }
 
     static void TestConfigurationWithLogsAsksBeforeItReplacesATail()
@@ -4798,8 +4757,10 @@ private slots:
         LogSession *session = window.activeSession();
         session->MarkFiltersDirty();
 
+        window.SetSuppressDialogsForTest(false);
         const auto warning = AnswerNextMessageBox(QMessageBox::AcceptRole);
         window.LoadConfigurationOrSessionForTest(path);
+        window.SetSuppressDialogsForTest(true);
         QVERIFY(warning->text.contains(QStringLiteral("session.json")));
         QCOMPARE(window.activeSession(), session);
         QCOMPARE(session->Model()->rowCount(), 5);

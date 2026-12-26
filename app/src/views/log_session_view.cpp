@@ -6,6 +6,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
+#include "session/session_loader.hpp"
 #include "support/qstring_path.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -27,6 +28,7 @@
 #include <QModelIndex>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QString>
 #include <QVBoxLayout>
@@ -114,6 +116,14 @@ void LogSessionView::Initialise(ThemeControl *theme)
     if (mSession != nullptr)
     {
         mTableView->SetStartCardCondition([session = mSession] { return session != nullptr && session->IsBlank(); });
+        // The header would sort the table again if it reported the change, although the rows are sorted already.
+        connect(mSession, &LogSession::sortRestored, this, [this] {
+            QHeaderView *const header = mTableView->horizontalHeader();
+            const QSignalBlocker blocker(header);
+            const LogFilterModel *const filter = mSession->FilterProxy();
+            header->setSortIndicator(filter->SortColumn(), filter->SortOrder());
+        });
+        connect(mSession->Loader(), &SessionLoader::sourceReset, this, &LogSessionView::ClearGotoStickyInputs);
         // Opening a log without valid rows changes no rows, so nothing else would repaint the table.
         connect(mSession, &LogSession::presentationChanged, mTableView, [table = mTableView] {
             if (table->model() == nullptr || table->model()->rowCount() == 0)

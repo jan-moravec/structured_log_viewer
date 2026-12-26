@@ -1,0 +1,752 @@
+#include "session/session_loader.hpp"
+
+#include "models/log_model.hpp"
+#include "models/qt_streaming_log_sink.hpp"
+#include "session/input_files.hpp"
+#include "session/log_session.hpp"
+#include "session/session_exporter.hpp"
+#include "settings/regex_template_registry.hpp"
+#include "settings/streaming_control.hpp"
+#include "support/qstring_path.hpp"
+#include "support/readable_amount.hpp"
+#include "support/uuid_utils.hpp"
+
+#include <loglib/core/diagnostic_fields.hpp>
+#include <loglib/core/error.hpp>
+#include <loglib/core/file_line_source.hpp>
+#include <loglib/core/log_line.hpp>
+#include <loglib/core/stream_line_source.hpp>
+#include <loglib/input/decompressed_file.hpp>
+#include <loglib/parse/format_detection.hpp>
+#include <loglib/parse/parse.hpp>
+#include <loglib/parse/regex_template_catalog.hpp>
+
+#include <QFileInfo>
+#include <QFuture>
+#include <QScopeGuard>
+#include <QtConcurrent/QtConcurrent>
+
+#include <algorithm>
+#include <exception>
+#include <filesystem>
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <stdexcept>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace
+{
+
+/** Returns the file that was loaded last, or null when no file is loaded. */
+[[nodiscard]] const loglib::FileLineSource *LastLoadedFile(const LogModel &model)
+{
+    for (const auto &source : std::views::reverse(model.Data().Sources()))
+    {
+        if (const auto *file = dynamic_cast<const loglib::FileLineSource *>(source.get()); file != nullptr)
+        {
+            return file;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+SessionLoader::SessionLoader(LogSession &session)
+    : QObject(&session), mSession(session), mModel(*session.Model())
+{
+    connect(&mWatcher, &QFutureWatcherBase::finished, this, &SessionLoader::OnFileOpened);
+    connect(&mModel, &LogModel::streamingFinished, this, &SessionLoader::OnParsed);
+}
+
+SessionLoader::~SessionLoader()
+{
+    mStopSource.RequestStop();
+    mWatcher.waitForFinished();
+}
+
+void SessionLoader::SetTemplates(const RegexTemplateRegistry *templates) noexcept
+{
+    mTemplates = templates;
+}
+
+const loglib::RegexTemplateCatalog &SessionLoader::Templates() const noexcept
+{
+    return mTemplates != nullptr ? mTemplates->Catalog() : loglib::RegexTemplateCatalog::Builtin();
+}
+
+loglib::ParserOptions SessionLoader::MakeParserOptions() const
+{
+    loglib::ParserOptions options;
+    options.logger = mSession.Logger();
+    options.columns = mModel.Layout().Columns();
+    // Timestamps without an offset were written in the zone that the program shows. The model uses the same one.
+    options.sourceTime.zone = mModel.TimeZone();
+    return options;
+}
+
+void SessionLoader::ResetForNewSource()
+{
+    // The workers use the rows, so they have to stop first.
+    mSession.Exporter()->Cancel();
+    CancelOpening();
+    mWaitingFiles.clear();
+    mOpenErrors.clear();
+    mReportedErrors = 0;
+    mBundleWithView.clear();
+    mFileToFollow.clear();
+    mFilesBeforeRotation.clear();
+    {
+        mResetting = true;
+        const auto guard = qScopeGuard([this] { mResetting = false; });
+        mModel.Reset();
+    }
+    mSession.ForgetSource();
+    emit stateChanged();
+    emit sourceReset();
+}
+
+void SessionLoader::OpenFiles(const QStringList &files, RotatedHistory history)
+{
+    if (mSession.IsLiveTailSession())
+    {
+        // A stream has only one source.
+        ReplaceWithFiles(files, history);
+    }
+    else
+    {
+        AddFiles(files, history);
+    }
+}
+
+void SessionLoader::AddFiles(const QStringList &files, RotatedHistory history)
+{
+    if (files.size() == 1 && IsSessionBundlePath(files.front()) && mModel.rowCount() == 0 &&
+        !mSession.CurrentSource().has_value())
+    {
+        mBundleWithView = files.front();
+    }
+    Enqueue(files, history);
+}
+
+void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
+{
+    // The new rows would change the table while the export reads it.
+    mSession.Exporter()->Cancel();
+
+    const bool isBusy = IsOpeningFile() || mModel.IsStreamingActive();
+    const auto &source = mSession.CurrentSource();
+    RotatedFiles expanded{.files = files, .addedCount = 0, .primary = {}};
+    if (history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory())
+    {
+        // A source without rows only comes from a configuration, and none of its files is open.
+        std::vector<std::string> openKeys;
+        if (source.has_value() && (isBusy || mModel.rowCount() > 0))
+        {
+            std::ranges::transform(source->locators, std::back_inserter(openKeys), &loglib::SourceLocator::key);
+        }
+        expanded = AddRotatedFiles(files, openKeys);
+    }
+
+    mWaitingFiles.append(expanded.files);
+    if (!isBusy && !mWaitingFiles.isEmpty())
+    {
+        if (mModel.rowCount() > 0)
+        {
+            // The mode tells that the first file adds to the rows instead of replacing them.
+            mSession.SetMode(LogSession::Mode::Static);
+        }
+        OpenOnWorker(mWaitingFiles.takeFirst());
+    }
+
+    if (expanded.addedCount > 0)
+    {
+        RememberRotatedFiles(files, /*wasLiveTail=*/false);
+        mSession.ShowStatus(
+            tr("Loaded %n rotated companion(s) alongside %1. Undo via Settings \u25b8 Undo rotated history expansion.",
+               nullptr,
+               expanded.addedCount)
+                .arg(QFileInfo(expanded.primary).fileName())
+        );
+    }
+}
+
+void SessionLoader::ReplaceWithFiles(const QStringList &files, RotatedHistory history)
+{
+    // The source of the session can turn the rotated files off, so ask before it is gone.
+    const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
+    ResetForNewSource();
+    AddFiles(files, addRotated ? RotatedHistory::Add : RotatedHistory::Leave);
+}
+
+void SessionLoader::ReplaceWithFiles(
+    loglib::LogConfiguration configuration, const QString &path, const QStringList &files
+)
+{
+    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/!files.isEmpty());
+    // Not AddFiles, because a session bundle must not replace the configuration that was opened with it.
+    Enqueue(files, RotatedHistory::Add);
+}
+
+void SessionLoader::OpenSession(loglib::LogConfiguration configuration, const QString &path, const QString &uuid)
+{
+    const loglib::SourceDescriptor *source = FileSourceOf(configuration.source);
+    const QStringList files = source != nullptr ? FilesOf(*source) : QStringList{};
+    StartWithConfiguration(std::move(configuration), path, /*rowsFollow=*/!files.isEmpty());
+    if (!uuid.isEmpty())
+    {
+        // Before the files load, so that the session is restored even if the program ends while they do.
+        mSession.ContinueAutoSave(uuid);
+    }
+    if (!files.isEmpty())
+    {
+        // The session names the rotated files that it had.
+        Enqueue(files, RotatedHistory::Leave);
+    }
+}
+
+void SessionLoader::StartWithConfiguration(loglib::LogConfiguration configuration, const QString &path, bool rowsFollow)
+{
+    ResetForNewSource();
+    mSession.SetCurrentSource(std::exchange(configuration.source, std::nullopt));
+    mSession.ApplyConfiguration(
+        std::move(configuration), path, rowsFollow ? LogSession::SortTime::AfterLoading : LogSession::SortTime::Now
+    );
+}
+
+void SessionLoader::ApplyConfiguration(loglib::LogConfiguration configuration, const QString &path)
+{
+    // The entry in the history belongs to the view that is replaced now.
+    mSession.DetachAutoSaveUuid();
+    mFilesBeforeRotation.clear();
+    emit stateChanged();
+    // The rows stay, so the source they came from stays with them.
+    if (mModel.rowCount() == 0)
+    {
+        mSession.SetCurrentSource(std::exchange(configuration.source, std::nullopt));
+    }
+    mSession.ApplyConfiguration(std::move(configuration), path, LogSession::SortTime::Now);
+}
+
+void SessionLoader::OpenLiveTail(const QString &file, RotatedHistory history)
+{
+    const std::size_t retention =
+        mModel.RetentionCap() != 0 ? mModel.RetentionCap() : StreamingControl::RetentionLines();
+    // The source of the session can turn the rotated files off, so ask before it is gone.
+    const bool addRotated = history == RotatedHistory::Add && mSession.EffectiveAutoDetectRotationHistory();
+    LeaveCurrentSource(QFileInfo(file).fileName());
+
+    RotatedFiles expanded{.files = {logapp::CanonicalDisplayPath(file)}, .addedCount = 0, .primary = {}};
+    if (addRotated)
+    {
+        expanded = AddRotatedFiles({file}, {});
+    }
+    // The oldest file comes first, so the last one is still written to.
+    const QString current = expanded.files.takeLast();
+    if (expanded.files.isEmpty())
+    {
+        LiveStream stream;
+        try
+        {
+            stream = OpenFileTail(current, retention, Templates(), mSession.Logger());
+        }
+        catch (const std::exception &e)
+        {
+            mSession.ReportFailedTail(current, e);
+            return;
+        }
+        stream.source.followRotationSiblings =
+            history == RotatedHistory::Add && mSession.ShouldAutoDetectRotationHistory();
+        mSession.SetCurrentSource(stream.source);
+        StartLiveStream(std::move(stream), 0);
+        return;
+    }
+
+    mWaitingFiles = expanded.files;
+    mFileToFollow = current;
+    mRetention = retention;
+    RememberRotatedFiles({file}, /*wasLiveTail=*/true);
+    OpenOnWorker(mWaitingFiles.takeFirst());
+    mSession.ShowStatus(
+        expanded.addedCount > 0
+            ? tr("Loaded %n rotated companion(s) alongside %1. Undo via Settings \u25b8 Undo rotated history "
+                 "expansion.",
+                 nullptr,
+                 expanded.addedCount)
+                  .arg(QFileInfo(file).fileName())
+            : tr("Live-tailing %1; loaded older segment(s) as history. Undo via Settings \u25b8 Undo rotated history "
+                 "expansion.")
+                  .arg(QFileInfo(current).fileName())
+    );
+}
+
+void SessionLoader::OpenLiveStream(LiveStream stream)
+{
+    LeaveCurrentSource(stream.name);
+    mSession.SetCurrentSource(stream.source);
+    StartLiveStream(std::move(stream), 0);
+}
+
+void SessionLoader::LeaveCurrentSource(const QString &next)
+{
+    if (!mWaitingFiles.isEmpty())
+    {
+        mSession.ShowStatus(
+            tr("Discarded %n queued file(s) before opening '%1'.", nullptr, static_cast<int>(mWaitingFiles.size()))
+                .arg(next)
+        );
+    }
+    // Files that were never opened do not belong to the session that is saved now.
+    CancelOpening();
+    mWaitingFiles.clear();
+    mFileToFollow.clear();
+    (void)mSession.SaveSnapshot(/*publishOpenWindow=*/false);
+    ResetForNewSource();
+}
+
+void SessionLoader::RememberRotatedFiles(QStringList original, bool wasLiveTail)
+{
+    mFilesBeforeRotation = std::move(original);
+    mWasLiveTailBeforeRotation = wasLiveTail;
+    emit stateChanged();
+}
+
+void SessionLoader::UndoRotatedFiles()
+{
+    // Resetting the session clears the list.
+    const QStringList files = mFilesBeforeRotation;
+    if (files.isEmpty())
+    {
+        return;
+    }
+    if (mWasLiveTailBeforeRotation)
+    {
+        OpenLiveTail(files.front(), RotatedHistory::Leave);
+    }
+    else
+    {
+        ReplaceWithFiles(files, RotatedHistory::Leave);
+    }
+}
+
+void SessionLoader::SetRetention(std::size_t rows)
+{
+    mRetention = rows;
+    // A file that is still loading would lose its first rows.
+    if (mSession.SessionMode() != LogSession::Mode::Static)
+    {
+        mModel.SetRetentionCap(rows);
+    }
+}
+
+void SessionLoader::RequestStop() noexcept
+{
+    mStopSource.RequestStop();
+}
+
+QStringList SessionLoader::WaitingFiles() const
+{
+    QStringList files;
+    if (IsOpeningFile())
+    {
+        files.append(mOpeningPath);
+    }
+    files.append(mWaitingFiles);
+    if (!mFileToFollow.isEmpty())
+    {
+        files.append(mFileToFollow);
+    }
+    return files;
+}
+
+void SessionLoader::OpenOnWorker(const QString &path)
+{
+    const std::filesystem::path file = logapp::QStringToFsPath(path);
+    // The size lets the window show a percentage before the worker reports anything.
+    std::error_code error;
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): a flag cast in <filesystem> of MSVC
+    const std::uintmax_t size = std::filesystem::file_size(file, error);
+
+    mStopSource = loglib::StopSource{};
+    mBytesRead.storeRelaxed(0);
+    mBytesTotal.storeRelaxed(error ? 0 : static_cast<qint64>(size));
+    mOpeningStartedAt = std::chrono::steady_clock::now();
+    mOpeningPath = path;
+    emit stateChanged();
+
+    loglib::DecompressedFile::Options options;
+    options.stopToken = mStopSource.GetToken();
+    options.logger = mSession.Logger();
+    // The worker may use this object, because the destructor waits for it.
+    options.progress = [this](const loglib::DecompressedFile::Progress &progress) {
+        mBytesRead.storeRelaxed(static_cast<qint64>(progress.bytesIn));
+        mBytesTotal.storeRelaxed(static_cast<qint64>(progress.totalBytesIn));
+    };
+    // NOLINTNEXTLINE(bugprone-exception-escape): QtConcurrent stores an exception in the future
+    mWatcher.setFuture(QtConcurrent::run([file, options = std::move(options)] { return OpenFile(file, options); }));
+}
+
+SessionLoader::OpenResult SessionLoader::OpenFile(
+    const std::filesystem::path &path, const loglib::DecompressedFile::Options &options
+)
+{
+    OpenResult result;
+    const std::string name = "'" + logapp::FsPathToQString(path).toStdString() + "'";
+    try
+    {
+        result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(path, options));
+        if (result.file->source == nullptr)
+        {
+            result.error = "Failed to open " + name;
+        }
+    }
+    catch (const loglib::OperationCancelled &)
+    {
+        result.cancelled = true;
+    }
+    catch (const loglib::FormatError &e)
+    {
+        // The message about a damaged bundle does not name the file.
+        result.error = loglib::HasSessionBundleExtension(path) ? name + " is not a valid session bundle: " + e.what()
+                                                               : std::string(e.what());
+    }
+    catch (const std::exception &e)
+    {
+        result.error = e.what();
+    }
+    catch (...)
+    {
+        result.error = "Failed to open " + name;
+    }
+    return result;
+}
+
+void SessionLoader::CancelOpening()
+{
+    if (!IsOpeningFile())
+    {
+        return;
+    }
+    // Forgetting the path first makes OnFileOpened ignore this worker.
+    mOpeningPath.clear();
+    mStopSource.RequestStop();
+    mWatcher.waitForFinished();
+    mWatcher.setFuture(QFuture<OpenResult>{});
+    emit stateChanged();
+}
+
+void SessionLoader::OnFileOpened()
+{
+    // Cancelling gives the watcher an empty future, which also reports that it finished.
+    if (!IsOpeningFile())
+    {
+        return;
+    }
+    const QString path = std::exchange(mOpeningPath, {});
+    OpenResult result = mWatcher.result();
+    // The file must not stay open longer than its rows.
+    mWatcher.setFuture(QFuture<OpenResult>{});
+    emit stateChanged();
+
+    const bool bringsView = path == mBundleWithView;
+    if (bringsView)
+    {
+        mBundleWithView.clear();
+    }
+
+    // The worker can be done just before the user cancels. The cancel wins.
+    if (result.cancelled || mStopSource.StopRequested())
+    {
+        mSession.AppLogger().info({loglib::field::INPUT, path.toStdString()}, "opening the file cancelled");
+        mSession.ShowStatus(tr("Opening cancelled: %1").arg(QFileInfo(path).fileName()));
+        ContinueAfterFailedFile();
+        return;
+    }
+
+    // Refuse unknown content here, before a parser reports every line.
+    if (result.error.empty() && !CanOpenFileFormat(result.file->effectivePath, Templates()))
+    {
+        result.error = tr("The format of '%1' was not recognized. It is not JSON Lines, logfmt or CSV, and no regex "
+                          "template matches at least two of its first lines. To open it, add a template under "
+                          "Settings \u2192 Regex templates\u2026")
+                           .arg(path)
+                           .toStdString();
+    }
+    if (!result.error.empty())
+    {
+        mSession.AppLogger().warn(
+            std::runtime_error(result.error), {loglib::field::INPUT, path.toStdString()}, "opening the file failed"
+        );
+        mOpenErrors.push_back(std::move(result.error));
+        ContinueAfterFailedFile();
+        return;
+    }
+
+    loglib::OpenedFile &opened = *result.file;
+    if (bringsView && opened.bundle.has_value() && !mSession.CurrentSource().has_value())
+    {
+        loglib::LogConfiguration configuration = std::move(opened.bundle->configuration);
+        // The anchors belong to the rows of this file, wherever it was written.
+        const std::string key = logapp::PathKeyOf(path);
+        for (loglib::AnchorEntry &anchor : configuration.view.anchors)
+        {
+            anchor.pathKey = key;
+        }
+        mSession.ApplyConfiguration(std::move(configuration), path, LogSession::SortTime::AfterLoading);
+    }
+    if (opened.codec != loglib::DecompressedFile::Codec::None)
+    {
+        const std::string_view codec = loglib::CodecName(opened.codec);
+        mSession.ShowStatus(tr("Decompressed %1 (%2 \u2192 %3, %4) in %5")
+                                .arg(
+                                    QFileInfo(path).fileName(),
+                                    logapp::ReadableBytes(static_cast<std::int64_t>(opened.compressedSize)),
+                                    logapp::ReadableBytes(static_cast<std::int64_t>(opened.decompressedSize)),
+                                    QString::fromLatin1(codec.data(), static_cast<qsizetype>(codec.size())),
+                                    logapp::ReadableDuration(std::chrono::steady_clock::now() - mOpeningStartedAt)
+                                ));
+    }
+    ParseFile(path, std::move(opened));
+}
+
+void SessionLoader::ContinueAfterFailedFile()
+{
+    if (!mWaitingFiles.isEmpty())
+    {
+        OpenOnWorker(mWaitingFiles.takeFirst());
+    }
+    else if (!mFileToFollow.isEmpty())
+    {
+        FollowWaitingFileLater();
+    }
+    else if (mSession.IsSessionActive())
+    {
+        // Earlier files did load.
+        Finish(StreamingResult::Success);
+    }
+    else
+    {
+        ReportOpenErrors();
+    }
+}
+
+void SessionLoader::ParseFile(const QString &path, loglib::OpenedFile opened)
+{
+    // The path of the file that the user knows, so that a saved session unpacks a compressed file again.
+    std::string displayPath = logapp::CanonicalDisplayPath(path).toStdString();
+    std::string key = logapp::PathKeyOf(path);
+    // Every file has its own format. The session keeps the one of the first file.
+    const loglib::FormatSpec format = DetectFileFormat(opened.effectivePath, Templates());
+
+    const bool isFirst = !mSession.IsSessionActive();
+    mSession.SetStreamingFileName(QFileInfo(path).fileName());
+    if (isFirst)
+    {
+        mSession.SetFileSource(format, std::move(displayPath), std::move(key));
+        mSession.SetMode(LogSession::Mode::Static);
+        mSession.ResetStreamingProgress();
+        emit loadingStarted();
+    }
+    else
+    {
+        mSession.AddSourceFile(displayPath, key);
+    }
+
+    auto parse = [sink = mModel.Sink(), file = opened.source.get(), options = MakeParserOptions(), format](
+                     const loglib::StopToken &stopToken
+                 ) mutable {
+        options.stopToken = stopToken;
+        loglib::ParseFile(*file, format, *sink, options);
+    };
+    // The source keeps an unpacked temporary copy for as long as its rows exist.
+    if (isFirst)
+    {
+        mModel.BeginStreaming(std::move(opened.source), std::move(parse));
+    }
+    else
+    {
+        mModel.AppendStreaming(std::move(opened.source), std::move(parse));
+    }
+}
+
+void SessionLoader::OnParsed(StreamingResult result)
+{
+    if (mResetting)
+    {
+        return;
+    }
+    mSession.SetSourceWaiting(false);
+    if (result == StreamingResult::Success)
+    {
+        ReportParsedFile();
+        if (!mWaitingFiles.isEmpty())
+        {
+            OpenOnWorker(mWaitingFiles.takeFirst());
+            return;
+        }
+    }
+    mWaitingFiles.clear();
+    if (!mFileToFollow.isEmpty())
+    {
+        FollowWaitingFileLater();
+        return;
+    }
+    Finish(result);
+}
+
+void SessionLoader::ReportParsedFile()
+{
+    const std::vector<loglib::ParseError> &all = mModel.StreamingErrors();
+    const std::size_t first = std::min(mReportedErrors, all.size());
+    mReportedErrors = all.size();
+
+    const bool isFile = mSession.SessionMode() == LogSession::Mode::Static;
+    const loglib::FileLineSource *file = LastLoadedFile(mModel);
+    if (first < all.size())
+    {
+        const QString &name = mSession.StreamingFileName();
+        // Line numbers restart in every file, so they need the file they belong to.
+        mSession.ReportErrors(
+            name.isEmpty() ? tr("Error Parsing Logs") : tr("Error Parsing Logs \u2014 %1").arg(name),
+            {std::next(all.begin(), static_cast<std::ptrdiff_t>(first)), all.end()},
+            isFile && file != nullptr ? logapp::FsPathToQString(file->Path()) : QString{}
+        );
+        return;
+    }
+    const std::span<const loglib::LogLine> lines = mModel.Data().Lines();
+    if (isFile && (lines.empty() || lines.back().Source() != file))
+    {
+        // Without this, opening such a file looks as if nothing happened.
+        mSession.ShowStatus(tr("\"%1\" has no log lines.").arg(mSession.StreamingFileName()));
+    }
+}
+
+void SessionLoader::ReportOpenErrors()
+{
+    if (!mOpenErrors.empty())
+    {
+        mSession.ReportErrors(tr("Error Opening File"), MessagesAsParseErrors(std::exchange(mOpenErrors, {})));
+    }
+}
+
+void SessionLoader::FollowWaitingFileLater()
+{
+    // The model reports the end of a file while it still stops it. A stream started now would be stopped too.
+    QMetaObject::invokeMethod(this, &SessionLoader::FollowWaitingFile, Qt::QueuedConnection);
+}
+
+void SessionLoader::FollowWaitingFile()
+{
+    // Another file may have been opened in the meantime. The end of that one leads here again.
+    if (mFileToFollow.isEmpty() || IsOpeningFile() || mModel.IsStreamingActive())
+    {
+        return;
+    }
+    const QString path = std::exchange(mFileToFollow, {});
+    LiveStream stream;
+    try
+    {
+        stream = OpenFileTail(path, mRetention, Templates(), mSession.Logger());
+    }
+    catch (const std::exception &e)
+    {
+        mSession.ReportFailedTail(path, e);
+        // The files that were loaded before it stay.
+        ContinueAfterFailedFile();
+        return;
+    }
+    ReportOpenErrors();
+
+    const loglib::SourceLocator &locator = stream.source.locators.front();
+    if (const loglib::SourceDescriptor *files = FileSourceOf(mSession.CurrentSource()); files != nullptr)
+    {
+        // The rotated files stay part of the source, so that all of them are saved.
+        // They also decide the format, because a file is empty right after it was rotated.
+        stream.source.format = files->format;
+        mSession.AddSourceFile(locator.path, locator.key);
+    }
+    else
+    {
+        mSession.SetFileSource(stream.source.format, locator.path, locator.key);
+    }
+
+    const auto rows = static_cast<std::size_t>(mModel.rowCount());
+    if (mRetention > 0 && rows > mRetention)
+    {
+        mSession.ShowStatus(
+            tr("Historical prefix (%n line(s)) exceeds the stream retention cap (%L1); older prefix rows may be "
+               "trimmed as the tail advances.",
+               nullptr,
+               static_cast<int>(rows))
+                .arg(static_cast<qulonglong>(mRetention))
+        );
+    }
+    StartLiveStream(std::move(stream), mRetention);
+}
+
+void SessionLoader::StartLiveStream(LiveStream stream, std::size_t retention)
+{
+    const bool addsToRows = mModel.rowCount() > 0;
+    mSession.SetStreamingFileName(stream.name);
+    mSession.SetMode(LogSession::Mode::LiveTail);
+    if (!addsToRows)
+    {
+        mSession.ResetStreamingProgress();
+    }
+    mSession.StartLiveTailElapsedTimer();
+    emit loadingStarted();
+
+    auto lines = std::make_unique<loglib::StreamLineSource>(stream.identity);
+    std::optional<loglib::FormatSpec> format;
+    loglib::StreamDetection detection;
+    if (stream.detectFormat)
+    {
+        detection.templates = Templates();
+    }
+    else
+    {
+        format = stream.source.format;
+    }
+    if (addsToRows)
+    {
+        mModel.AppendStreaming(
+            std::move(stream.producer), std::move(lines), MakeParserOptions(), std::move(format), {}, detection
+        );
+    }
+    else
+    {
+        mModel.BeginStreaming(
+            std::move(stream.producer), std::move(lines), MakeParserOptions(), std::move(format), {}, detection
+        );
+    }
+    if (retention > 0)
+    {
+        // Starting a stream sets the limit from the preferences.
+        mModel.SetRetentionCap(retention);
+    }
+}
+
+void SessionLoader::Finish(StreamingResult result)
+{
+    const LogSession::Mode endedMode = mSession.SessionMode();
+    mSession.SetMode(LogSession::Mode::Idle);
+    mSession.ClearStreamingFileName();
+    mModel.RefreshColumnHealth();
+    ReportOpenErrors();
+    if (result == StreamingResult::Failed)
+    {
+        // There are no rows to describe.
+        mSession.SetCurrentSource(std::nullopt);
+    }
+    mSession.ApplyWaitingSort();
+    if (result == StreamingResult::Success && mSession.ShouldAutoSaveAfterStreaming(endedMode))
+    {
+        (void)mSession.SaveSnapshot(/*publishOpenWindow=*/true);
+    }
+    emit loadingFinished();
+}

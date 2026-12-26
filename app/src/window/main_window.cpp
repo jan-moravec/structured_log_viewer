@@ -16,46 +16,34 @@
 #include "models/histogram_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/filter_validation.hpp"
+#include "session/input_files.hpp"
+#include "session/live_stream.hpp"
 #include "session/log_session.hpp"
+#include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/log_warning.hpp"
 #include "support/menu_text.hpp"
 #include "support/qstring_path.hpp"
+#include "support/readable_amount.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 #include "views/level_cell_delegate.hpp"
 #include "views/log_session_view.hpp"
+#include "window/progress_presenter.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
-#include <loglib/core/bytes_producer.hpp>
 #include <loglib/core/diagnostic_fields.hpp>
-#include <loglib/core/enum_dictionary.hpp>
-#include <loglib/core/error.hpp>
-#include <loglib/core/file_line_source.hpp>
-#include <loglib/core/log_level.hpp>
-#include <loglib/core/log_line.hpp>
-#include <loglib/core/stop_token.hpp>
-#include <loglib/core/stream_line_source.hpp>
-#include <loglib/input/decompressed_file.hpp>
-#include <loglib/input/source_plan.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
-#include <loglib/input/tailing_bytes_producer.hpp>
-#include <loglib/input/tcp_server_producer.hpp>
-#include <loglib/input/udp_server_producer.hpp>
-#include <loglib/output/exports/export_sink.hpp>
 #include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/output/session_bundle.hpp>
-#include <loglib/parse/format_detection.hpp>
-#include <loglib/parse/parse.hpp>
 #include <loglib/parse/regex_pattern_checks.hpp>
-#include <loglib/parse/regex_template_catalog.hpp>
 #include <loglib/query/filter_compile.hpp>
 #include <loglib/query/query_format.hpp>
 #include <loglib/support/theme.hpp>
@@ -66,7 +54,6 @@
 #include <QAbstractProxyModel>
 #include <QAbstractSpinBox>
 #include <QApplication>
-#include <QCheckBox>
 #include <QCloseEvent>
 #include <QCollator>
 #include <QComboBox>
@@ -79,12 +66,9 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
-#include <QFuture>
-#include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QInputDialog>
-#include <QIntValidator>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -98,13 +82,10 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPointF>
-#include <QProgressDialog>
 #include <QRegularExpression>
-#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSizePolicy>
-#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStringList>
@@ -120,35 +101,22 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <QVariant>
-#include <QtConcurrent/QtConcurrent>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
-#include <iterator>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace
 {
-
-// The library decides what a bundle is, by the extension alone.
-[[nodiscard]] bool IsSessionBundlePath(const QString &path)
-{
-    return loglib::HasSessionBundleExtension(logapp::QStringToFsPath(path));
-}
 
 /**
  * The filter of the dialogs that open logs. It names the compressed variant of every log extension, because the
@@ -165,44 +133,6 @@ namespace
         "*.json.zst *.jsonl.zst *.ndjson.zst *.logfmt.zst *.csv.zst *.log.zst *.txt.zst "
         "*.gz *.bz2 *.xz *.zst *.slvbundle);;All Files (*.*)"
     );
-}
-
-/** Returns the source of a saved session if it names log files that can be opened with it, and null otherwise. */
-[[nodiscard]] const loglib::SourceDescriptor *FileSourceOf(const std::optional<loglib::SourceDescriptor> &source)
-{
-    if (!source.has_value() || source->locators.empty() || source->kind != loglib::SourceDescriptor::Kind::File)
-    {
-        return nullptr;
-    }
-    return &*source;
-}
-
-/** True if both sources name the same files in the same order. */
-[[nodiscard]] bool NamesSameFiles(
-    const std::optional<loglib::SourceDescriptor> &left, const std::optional<loglib::SourceDescriptor> &right
-)
-{
-    const loglib::SourceDescriptor *leftFiles = FileSourceOf(left);
-    const loglib::SourceDescriptor *rightFiles = FileSourceOf(right);
-    return leftFiles != nullptr && rightFiles != nullptr &&
-           std::ranges::equal(
-               leftFiles->locators, rightFiles->locators, {}, &loglib::SourceLocator::key, &loglib::SourceLocator::key
-           );
-}
-
-/** The files of a source that are on another computer, given by a path that starts with two slashes. */
-[[nodiscard]] QStringList NetworkFilesOf(const loglib::SourceDescriptor &source)
-{
-    QStringList files;
-    for (const loglib::SourceLocator &locator : source.locators)
-    {
-        const QString path = QDir::fromNativeSeparators(QString::fromStdString(locator.path));
-        if (path.startsWith(QStringLiteral("//")))
-        {
-            files.append(path);
-        }
-    }
-    return files;
 }
 
 // Use relative recent-session times, with absolute dates after 30 days.
@@ -245,145 +175,6 @@ QString FormatRelativeTimestamp(qint64 timestampMsEpoch, qint64 nowMs)
 // linger before the bar reverts to default state.
 constexpr int STATUS_BAR_MESSAGE_TIMEOUT_MS = 5000;
 
-// Poll cadence for the decompression progress dialog. 200 ms matches
-// the existing streaming batch tick, keeps repaint cost low, and
-// caps cancel latency.
-constexpr int DECOMPRESSION_POLL_INTERVAL_MS = 200;
-
-// `minimumDuration` for the decompression dialog -- decompressions
-// completing under half a second never flash it.
-constexpr int DECOMPRESSION_DIALOG_DEFER_MS = 500;
-
-// Filtered-row export uses the same cadence + defer as
-// decompression: small exports never flash the dialog, large
-// exports update at ~5 Hz.
-constexpr int EXPORT_POLL_INTERVAL_MS = 200;
-constexpr int EXPORT_DIALOG_DEFER_MS = 500;
-
-// Top of the `QProgressDialog` percent range.
-constexpr int PROGRESS_PERCENT_MAX = 100;
-
-// Format a byte count for the progress dialog / completion toast.
-// Locale-independent on purpose: the temp path already pins the
-// message to English, so a mixed-locale number would look worse
-// than "MiB". Powers of 1024 (binary IEC) to match
-// `std::filesystem::file_size` and Explorer's Size column.
-//
-// Use `%1` (not `%L1`) to keep `QString::arg(double, ..., 'f', ...)`
-// formatting in the C locale.
-QString HumanBytes(std::size_t bytes)
-{
-    constexpr std::array<const char *, 5> UNITS = {"B", "KiB", "MiB", "GiB", "TiB"};
-    constexpr double BINARY_UNIT_SCALE = 1024.0;
-    auto value = static_cast<double>(bytes);
-    std::size_t unitIndex = 0;
-    while (value >= BINARY_UNIT_SCALE && unitIndex + 1 < UNITS.size())
-    {
-        value /= BINARY_UNIT_SCALE;
-        ++unitIndex;
-    }
-    if (unitIndex == 0)
-    {
-        return QStringLiteral("%1 %2").arg(bytes).arg(QString::fromLatin1(UNITS[0]));
-    }
-    return QStringLiteral("%1 %2").arg(value, 0, 'f', 1).arg(QString::fromLatin1(UNITS[unitIndex]));
-}
-
-// Format a wall-clock duration for the completion toast.
-// Sub-second: "480 ms"; otherwise "X.Y s" or "Xm Ys" past a minute.
-// C-locale-only, same reason as `HumanBytes`.
-QString HumanDuration(std::chrono::steady_clock::duration d)
-{
-    constexpr std::int64_t MS_PER_SECOND = 1000;
-    constexpr std::int64_t MS_PER_MINUTE = 60 * MS_PER_SECOND;
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
-    if (ms < MS_PER_SECOND)
-    {
-        return QStringLiteral("%1 ms").arg(ms);
-    }
-    if (ms < MS_PER_MINUTE)
-    {
-        return QStringLiteral("%1 s").arg(static_cast<double>(ms) / static_cast<double>(MS_PER_SECOND), 0, 'f', 1);
-    }
-    const auto minutes = ms / MS_PER_MINUTE;
-    const auto seconds = (ms % MS_PER_MINUTE) / MS_PER_SECOND;
-    return QStringLiteral("%1m %2s").arg(minutes).arg(seconds);
-}
-
-// "Is this file a configuration?" classifier used by
-// `DispatchMixedOpenInput`. Two-step: cheap structural peek
-// (BOM-aware leading `{` and a `"columns"` substring in the first
-// 4 KB) followed by a Glaze parse of the bounded prefix. Rejects
-// `columns.empty()` so `{}` (a valid default `LogConfiguration`)
-// is not misclassified as a configuration.
-// Bound configuration sniffing so a log prefix cannot freeze the GUI.
-constexpr qint64 CONFIG_PROBE_MAX_BYTES = 1024 * 1024;
-
-bool FileLooksLikeConfiguration(const QString &file)
-{
-    if (file.isEmpty())
-    {
-        return false;
-    }
-    QFile probeFile(file);
-    if (!probeFile.open(QIODevice::ReadOnly))
-    {
-        return false;
-    }
-    // Reject anything beyond the probe budget up front.
-    if (probeFile.size() > CONFIG_PROBE_MAX_BYTES)
-    {
-        return false;
-    }
-    const QByteArray head = probeFile.read(4096);
-    probeFile.seek(0);
-
-    // Skip a UTF-8 BOM (EF BB BF) so the structural sniff sees the
-    // first real payload byte.
-    constexpr unsigned char UTF8_BOM_BYTE_0 = 0xEF;
-    constexpr unsigned char UTF8_BOM_BYTE_1 = 0xBB;
-    constexpr unsigned char UTF8_BOM_BYTE_2 = 0xBF;
-    constexpr int UTF8_BOM_SIZE = 3;
-    int cursor = 0;
-    if (head.size() >= UTF8_BOM_SIZE && static_cast<unsigned char>(head[0]) == UTF8_BOM_BYTE_0 &&
-        static_cast<unsigned char>(head[1]) == UTF8_BOM_BYTE_1 &&
-        static_cast<unsigned char>(head[2]) == UTF8_BOM_BYTE_2)
-    {
-        cursor = UTF8_BOM_SIZE;
-    }
-    while (cursor < head.size())
-    {
-        const char c = head[cursor];
-        if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
-        {
-            break;
-        }
-        ++cursor;
-    }
-    const bool startsWithObject = cursor < head.size() && head[cursor] == '{';
-    const bool mentionsColumns = head.contains("\"columns\"");
-    if (!startsWithObject || !mentionsColumns)
-    {
-        return false;
-    }
-
-    // Read the bounded prefix.
-    const QByteArray contentBytes = probeFile.read(CONFIG_PROBE_MAX_BYTES);
-    probeFile.close();
-
-    try
-    {
-        const loglib::LogConfiguration probe = loglib::ParseConfiguration(
-            std::string_view(contentBytes.constData(), static_cast<size_t>(contentBytes.size()))
-        );
-        return !probe.columns.empty();
-    }
-    catch (...)
-    {
-        return false;
-    }
-}
-
 // Extract stable column keys; out-of-range rows produce an inert empty key set.
 [[nodiscard]] std::vector<std::string> ColumnKeysForRow(int rowIndex, const std::vector<loglib::Column> &columns)
 {
@@ -392,26 +183,6 @@ bool FileLooksLikeConfiguration(const QString &file)
         return {};
     }
     return columns[static_cast<size_t>(rowIndex)].keys;
-}
-
-/** Returns the file that was loaded last, or null when no file is loaded. */
-const loglib::FileLineSource *LastLoadedFile(const LogModel &model)
-{
-    for (const auto &source : std::views::reverse(model.Data().Sources()))
-    {
-        if (const auto *file = dynamic_cast<const loglib::FileLineSource *>(source.get()); file != nullptr)
-        {
-            return file;
-        }
-    }
-    return nullptr;
-}
-
-/** Returns whether the file that was loaded last added a row. Its rows, if any, are the last ones. */
-bool LastFileHasRows(const LogModel &model)
-{
-    const std::span<const loglib::LogLine> lines = model.Data().Lines();
-    return !lines.empty() && lines.back().Source() == LastLoadedFile(model);
 }
 
 /** Builds the message shown when no tzdata folder was found. It lists every folder that was searched. */
@@ -433,22 +204,6 @@ QString FormatTzdataNotFoundMessage(const std::vector<std::filesystem::path> &se
     return lines.join(QLatin1Char('\n'));
 }
 
-// Shared format detection keeps file, stdin, and network opens
-// consistent.
-using loglib::FormatSpec;
-
-/// The templates detection tries: the registry's when there is one, otherwise the built-in ones.
-const loglib::RegexTemplateCatalog &CatalogOf(const RegexTemplateRegistry *registry)
-{
-    return registry != nullptr ? registry->Catalog() : loglib::RegexTemplateCatalog::Builtin();
-}
-
-/// Detects the format of a file from its head. JSON when nothing matches, so a parser can always be made.
-FormatSpec DetectFileFormat(const std::filesystem::path &file, const loglib::RegexTemplateCatalog &catalog)
-{
-    return loglib::DetectFormat(loglib::ReadProbeHead(file), catalog).value_or(FormatSpec{});
-}
-
 /** Whether saving the session writes its columns only, because standard input cannot be read again. */
 bool SavesColumnsOnly(const LogSession &session)
 {
@@ -456,64 +211,10 @@ bool SavesColumnsOnly(const LogSession &session)
     return source.has_value() && source->kind == loglib::SourceDescriptor::Kind::Stdin;
 }
 
-/**
- * Whether a static open can parse the file. Content that no format matches still opens as JSON when it is blank, or
- * when a line starts with a brace. That covers a banner above the records and a first record longer than the probe.
- */
-bool CanOpenFileFormat(const std::filesystem::path &file, const loglib::RegexTemplateCatalog &catalog)
+/** Whether a tab has nothing that a new source would replace. A file that is still being opened is ignored. */
+[[nodiscard]] bool HasNothingLoaded(const LogSession &session)
 {
-    const std::string head = loglib::ReadProbeHead(file);
-    if (loglib::DetectFormat(head, catalog).has_value())
-    {
-        return true;
-    }
-
-    constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
-    constexpr std::string_view BLANKS = " \t\r";
-    std::string_view rest = head;
-    if (rest.starts_with(UTF8_BOM))
-    {
-        rest.remove_prefix(UTF8_BOM.size());
-    }
-    bool isBlank = true;
-    while (!rest.empty())
-    {
-        const std::size_t lineEnd = rest.find('\n');
-        const std::string_view line = rest.substr(0, lineEnd);
-        const std::size_t first = line.find_first_not_of(BLANKS);
-        if (first != std::string_view::npos)
-        {
-            if (line[first] == '{')
-            {
-                return true;
-            }
-            isBlank = false;
-        }
-        rest = lineEnd == std::string_view::npos ? std::string_view{} : rest.substr(lineEnd + 1);
-    }
-    return isBlank;
-}
-
-/**
- * @brief Parser options for a column layout: its columns, so the workers convert the time columns and the keys named
- * like times, and the application's display zone as the zone in which timestamps without an offset were written. The
- * table is given the same zone by LogModel, so both agree.
- */
-loglib::ParserOptions MakeParserOptionsFor(
-    const loglib::ColumnLayout &layout, const loglib::TimeZoneContext &timeZone, const jspdlog::json_logger &logger
-)
-{
-    loglib::ParserOptions options;
-    options.logger = logger;
-    options.columns = layout.Columns();
-    options.sourceTime.zone = timeZone;
-    return options;
-}
-
-/** @brief The format that builds a source's parser. A missing source reads as JSON. */
-FormatSpec FormatSpecOf(const std::optional<loglib::SourceDescriptor> &source)
-{
-    return source.has_value() ? source->format : FormatSpec{};
+    return !session.CurrentSource().has_value() && session.Model()->rowCount() == 0;
 }
 
 } // namespace
@@ -542,13 +243,13 @@ MainWindow::MainWindow(
       mHistoryManager(historyManager),
       mLoggers(std::move(loggers)),
       mRegexTemplateRegistry(regexTemplateRegistry),
-      mOperations(std::make_unique<SessionOperationController>(*this))
+      mProgress(new ProgressPresenter(this))
 {
 #ifdef LOGAPP_BUILD_TESTING
     // Offscreen Qt cannot complete modal close or save dialogs.
     if (qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen"))
     {
-        mSuppressDialogsForTest = true;
+        SetSuppressDialogsForTest(true);
     }
 #endif
     ui->setupUi(this);
@@ -1098,7 +799,7 @@ MainWindow::MainWindow(
         connect(mActionUndoRotationExpansion, &QAction::triggered, this, &MainWindow::UndoRotationExpansion);
         ui->menuSettings->addAction(mActionUndoRotationExpansion);
 
-        SyncRotationHistoryActionCheckedState();
+        SyncRotationHistoryActions();
     }
 
     // Settings -> Regex templates... opens the dedicated editor.
@@ -1398,6 +1099,8 @@ MainWindow::MainWindow(
     // Install scoped subscriptions only after all receivers exist.
     InstallActiveSessionConnections();
 
+    mProgress->SetActiveSession(mSession);
+
     // Use the same ordered dock binding for construction and tab switches.
     RebindSharedDocks(activeSessionBindContext());
 
@@ -1432,25 +1135,10 @@ MainWindow::~MainWindow()
         }
     }
 
-    // Defensive backstop in case any destruction path skipped
-    // `closeEvent` (it normally runs first). Idempotent and cheap.
-    mSession->DetachAutoSaveUuid();
-
-    // Cancel + drain any in-flight decompression before its shared
-    // state outlives us. The helper is a bounded blocking wait
-    // (worker polls stop between 64 KiB chunks) and detaches the
-    // future so the queued `finished` signal can't fire against a
-    // half-destructed MainWindow.
+    // Stop the workers now, because their sessions are deleted after the members of this window are gone.
     for (LogSession *session : hostedSessions())
     {
-        CancelInFlightDecompression(session);
-        CancelInFlightExport(session);
-    }
-
-    if (mModel != nullptr)
-    {
-        const SessionSwitchScope destructorGuard(*this);
-        mModel->Reset();
+        session->Loader()->ResetForNewSource();
     }
 
     // Sever the snapshot windows' `destroyed -> remove` hooks before
@@ -1539,27 +1227,6 @@ void MainWindow::UnbindActiveSessionForTest() noexcept
     // bag and disconnects only valid connections. Also called
     // Test teardown uses the same idempotent bag clear.
     mSessionConnections.Clear();
-}
-
-LogSession *MainWindow::LogSessionForDecompressionWatcher(const QObject *watcherSender) const
-{
-    // Match watcher ownership directly because decompressions may overlap across tabs.
-    if (watcherSender == nullptr)
-    {
-        return nullptr;
-    }
-    for (LogSession *session : hostedSessions())
-    {
-        if (session == nullptr)
-        {
-            continue;
-        }
-        if (session->DecompressionWatcherPtr() == watcherSender)
-        {
-            return session;
-        }
-    }
-    return nullptr;
 }
 
 LogSessionView *MainWindow::LogSessionViewForSession(const LogSession *session) const
@@ -1816,6 +1483,7 @@ void MainWindow::PrepareSession(LogSession *session)
     LogModel *const model = session->Model();
     model->SetTimeZone(mTimeZone);
     model->SetShowLevelIcons(QSettings().value(QStringLiteral("ui/showLevelIcons"), true).toBool());
+    session->Loader()->SetTemplates(mRegexTemplateRegistry);
 }
 
 SessionInstanceId MainWindow::AddNewTab(bool makeActive, SessionInstanceId id)
@@ -1887,48 +1555,63 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
         return;
     }
 
-    const SessionInstanceId id = session->InstanceId();
-    // These callbacks must fire for background tabs and disconnect before the
-    // tab leaves the hosted registry.
-    tab->persistentConnections += connect(session, &LogSession::presentationChanged, this, [this, id]() {
-        if (const LogSession *hosted = HostedSession(id); hosted != nullptr)
+    // The connections end before the tab is deleted, so they can hold on to its session and view.
+    LogSessionView *const view = tab->view.data();
+    ScopedConnections &connections = tab->persistentConnections;
+    connections += connect(session, &LogSession::presentationChanged, this, [this, session] {
+        RefreshTabChrome(session);
+        SyncConfigurationUi(session);
+        if (session == mSession)
         {
-            RefreshTabChrome(hosted);
-            SyncConfigurationUi(hosted);
+            ShowStateOfActiveSession();
         }
     });
-    tab->persistentConnections +=
+    connections +=
         connect(session, &LogSession::filtersDirtyChanged, this, [this](bool /*dirty*/) { UpdateWindowTitle(); });
-    tab->persistentConnections += connect(session, &LogSession::firstLiveRowsArrived, this, [this, id] {
-        FitColumns(LogSessionViewForSession(HostedSession(id)));
+    connections += connect(session, &LogSession::firstLiveRowsArrived, this, [this, view] {
+        FitColumns(view);
         UpdateWindowTitle();
     });
-    if (const LogModel *model = session->Model(); model != nullptr)
-    {
-        tab->persistentConnections +=
-            connect(model, &LogModel::streamingFinished, this, [this, id](StreamingResult result) {
-                HandleStreamingFinishedFor(HostedSession(id), result);
-            });
-    }
-    if (const LogSessionView *view = tab->view.data(); view != nullptr)
-    {
-        tab->persistentConnections += connect(view, &LogSessionView::progressCancelRequested, this, [this, id]() {
-            LogSession *hosted = HostedSession(id);
-            if (hosted != nullptr)
-            {
-                hosted->RequestOperationStop();
-            }
+    connections += connect(
+        session,
+        &LogSession::errorsReported,
+        this,
+        [this, session](const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source) {
+            ShowParseErrors(session, title, errors, source);
+        }
+    );
+    connections += connect(session, &LogSession::statusMessage, this, [this, session](const QString &message) {
+        PostStatusMessage(session, message, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+    });
+    connections += connect(
+        session,
+        &LogSession::configurationApplied,
+        this,
+        [this, session](const std::vector<FilterValidationFailure> &dropped) {
+            ShowAppliedConfiguration(session, dropped);
+        }
+    );
+    const SessionLoader *const loader = session->Loader();
+    connections += connect(loader, &SessionLoader::sourceReset, this, [this, session] {
+        if (mParseErrorsDock != nullptr && mParseErrorsDock->BoundSession() == session)
+        {
+            mParseErrorsDock->ResetSessionState();
+        }
+    });
+    connections +=
+        connect(loader, &SessionLoader::loadingStarted, this, [this, session] { ApplyDisplayOrder(session); });
+    connections += connect(loader, &SessionLoader::loadingFinished, this, [this, session, view] {
+        FitColumns(view);
+        if (session == mSession)
+        {
+            ShowStateOfActiveSession();
+        }
+    });
+    connections +=
+        connect(session->Exporter(), &SessionExporter::finished, this, [this, session](const ExportResult &result) {
+            ShowExportResult(session, result);
         });
-    }
-}
-
-void MainWindow::HandleStreamingFinishedFor(LogSession *origin, StreamingResult result)
-{
-    if (mOperations == nullptr)
-    {
-        return;
-    }
-    mOperations->CompleteStreaming(origin, result);
+    mProgress->AddSession(session, view);
 }
 
 void MainWindow::ApplyTableChromeToView(LogSessionView *view)
@@ -2145,21 +1828,14 @@ void MainWindow::CloseTabAtIndex(int index)
     {
         return;
     }
-    if (closingSessionMutable != nullptr)
-    {
-        // Preserve until close-decision save or Discard has completed.
-        closingSessionMutable->DetachAutoSaveUuid();
-    }
-
     // Preserve index validity while ownership moves out of the tab record:
     //   (1) disconnect that tab's persistent connections,
     //   (2) drop it from the hosted registry,
     //   (3) `removeTab` (fires `currentChanged(newIndex)` if the
     //       removed tab was current; `OnActiveTabChanged` rebinds
     //       the surviving session and view together),
-    //   (4) cancel and drain workers on the unhosted session so
-    //       queued `finished` slots resolve as unhosted and cannot
-    //       start the next file or write into a sibling,
+    //   (4) stop the workers of the unhosted session and drop its
+    //       rows,
     //   (5) `deleteLater` both owned QObjects so any remaining
     //       callbacks unwind on the event loop rather than mid-
     //       destructor.
@@ -2169,20 +1845,7 @@ void MainWindow::CloseTabAtIndex(int index)
     {
         mTabs[index]->persistentConnections.Clear();
     }
-    if (session != nullptr)
-    {
-        session->ClearPendingOpenFiles();
-        if (auto *watcher = session->DecompressionWatcherPtr(); watcher != nullptr)
-        {
-            disconnect(
-                watcher, &LogSession::DecompressionWatcher::finished, this, &MainWindow::OnDecompressionFinished
-            );
-        }
-        if (auto *watcher = session->ExportWatcherPtr(); watcher != nullptr)
-        {
-            disconnect(watcher, &LogSession::ExportWatcher::finished, this, &MainWindow::OnExportFinished);
-        }
-    }
+    mProgress->RemoveSession(session);
 
     mTabs.erase(mTabs.begin() + index);
     mTabWidget->removeTab(index);
@@ -2190,12 +1853,7 @@ void MainWindow::CloseTabAtIndex(int index)
 
     if (session != nullptr)
     {
-        CancelInFlightDecompression(session);
-        CancelInFlightExport(session);
-        if (LogModel *model = session->Model(); model != nullptr)
-        {
-            model->Reset();
-        }
+        session->Loader()->ResetForNewSource();
     }
 
     if (view != nullptr)
@@ -2267,24 +1925,18 @@ void MainWindow::OnActiveTabChanged(int newIndex)
     RebindSharedDocks(activeSessionBindContext());
 
     // (3) Refresh shell-owned UI mirrors from the new active session.
-    UpdateWindowTitle();
-    UpdateStreamingStatus();
+    ShowStateOfActiveSession();
     UpdateRowsShownStatus();
     UpdateSortStatus();
     UpdateDiagnosticsStatus();
-    UpdateStreamToolbarVisibility();
     ShowFiltersOfActiveSession();
-    SyncRotationHistoryActionCheckedState();
-    if (mActionUndoRotationExpansion != nullptr && mSession != nullptr)
-    {
-        mActionUndoRotationExpansion->setEnabled(!mSession->LastRotationExpansionOriginalInputs().isEmpty());
-    }
     ApplyColumnVisibility();
     if (mLevelCellDelegate != nullptr && newView != nullptr)
     {
         newView->ApplyLevelCellDelegate(mLevelCellDelegate);
     }
     SyncConfigurationUi(newSession);
+    mProgress->SetActiveSession(newSession);
     // Rows that arrived while the tab was hidden did not scroll its table.
     ScrollToNewestRowIfFollowing();
 
@@ -2903,7 +2555,7 @@ void MainWindow::dropEvent(QDropEvent *event)
 
     // Mirror `OpenFiles`: Shift forces Replace; default Appends
     // onto the active session. The dispatcher classifies each path
-    // and routes mixed inputs through `DoLoadConfiguration` + Append.
+    // and lets a configuration with logs replace the session.
     const bool forceReplace = event->modifiers().testFlag(Qt::ShiftModifier);
     DispatchMixedOpenInput(files, forceReplace ? OpenMode::Replace : OpenMode::Append);
 
@@ -3227,53 +2879,17 @@ void MainWindow::RestoreLastSessionFromPath(const QString &jsonPath)
     {
         return;
     }
-    // Defensive reset: callers reusing a window would otherwise
-    // carry a stale `LiveTail` into the restored session and trip
-    // the live-tail guard in `ShouldAutoSaveSession` on the next
-    // closeEvent.
-    mSession->ResetMode();
-    // Defer the loaded sort until streaming finishes (see
-    // `ApplyDeferredSortFromConfig` for the O(N^2) avoidance).
-    mSession->SetPendingApplySortFromConfig(true);
-    if (!DoLoadConfiguration(jsonPath))
+    std::optional<loglib::LogConfiguration> session = ReadConfiguration(jsonPath);
+    if (!session.has_value())
     {
-        mSession->SetPendingApplySortFromConfig(false);
         return;
     }
-
-    // Pin the uuid before streaming so an OS-quit / crash between
-    // here and the streaming-finished hook still restores this
-    // window on next launch. The stem must parse as a QUuid AND
-    // the file must live in the managed sessions dir; pinning an
-    // external uuid-named JSON would silently fork it into a
-    // managed copy on the next AutoSave.
-    if (mHistoryManager != nullptr)
-    {
-        const QFileInfo info(jsonPath);
-        const QString stem = info.completeBaseName();
-        const QUuid parsed = QUuid::fromString(stem);
-        const QDir managedDir = mHistoryManager->SessionsDir();
-        const bool insideManagedDir = info.absoluteDir() == managedDir;
-        if (!parsed.isNull() && insideManagedDir)
-        {
-            mSession->SetAutoSaveUuid(stem);
-            // Gate the publish on (a) `Touch` succeeding (index
-            // still owns the stem) and (b)
-            // `RestorableSessionUuid()` non-empty (the
-            // session can actually be reopened on next launch -- a
-            // non-restorable NetworkStream entry would create a restore
-            // loop otherwise). The latch follows the bool return so
-            // a contended / disabled publish doesn't claim a
-            // publish that never happened.
-            if (mHistoryManager->Touch(stem) && !mSession->RestorableSessionUuid().isEmpty() &&
-                SessionHistoryManager::AddOpenWindowUuid(stem))
-            {
-                mSession->SetAutoSaveUuidPublished(true);
-            }
-        }
-    }
-
-    StreamFromCurrentSourceOrSkip(/*informIfNonFile=*/false);
+    // Only a file of the history has an id. Any other file is opened like a session that the user saved.
+    const QFileInfo info(jsonPath);
+    const QString stem = info.completeBaseName();
+    const bool isFromHistory = mHistoryManager != nullptr && !QUuid::fromString(stem).isNull() &&
+                               info.absoluteDir() == QDir(mHistoryManager->SessionsDir());
+    mSession->Loader()->OpenSession(std::move(*session), jsonPath, isFromHistory ? stem : QString{});
 }
 
 void MainWindow::OpenRecentSession(const QString &uuid)
@@ -3371,21 +2987,7 @@ QString MainWindow::RestoreHostedTabFromJson(const QString &uuid, const QString 
         return QString::fromUtf8(e.what());
     }
 
-    mSession->SetPendingApplySortFromConfig(true);
-    if (!ApplyLoadedConfiguration(std::move(parsed), jsonPath))
-    {
-        mSession->SetPendingApplySortFromConfig(false);
-        return {};
-    }
-
-    mSession->SetAutoSaveUuid(uuid);
-    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty() &&
-        SessionHistoryManager::AddOpenWindowUuid(uuid))
-    {
-        mSession->SetAutoSaveUuidPublished(true);
-    }
-
-    StreamFromCurrentSourceOrSkip(/*informIfNonFile=*/false);
+    mSession->Loader()->OpenSession(std::move(parsed), jsonPath, uuid);
     return {};
 }
 
@@ -3393,197 +2995,29 @@ void MainWindow::OpenParsedSession(
     const QString &uuid, loglib::LogConfiguration parsed, bool informIfNonFile, const QString &configPath
 )
 {
-    // Preserve a busy active tab when opening a recent session. When the active tab
-    // was already empty, we still route through `NewSession` to
-    // detach the previous uuid and refresh the empty slot.
-    const bool activeTabWasEmpty = (mSession != nullptr) && !mSession->CurrentSource().has_value() &&
-                                   (mModel == nullptr || mModel->rowCount(QModelIndex{}) == 0);
-    EnsureFreshActiveTab();
-    if (activeTabWasEmpty)
+    if (ActiveTabIsEmpty())
     {
-        // Replace-in-place tears down current session/model state.
-        // `NewSession` also detaches our previous uuid; we re-pin
-        // below via `Touch` inside the streaming setup.
-        NewSession();
-    }
-
-    // Defer the loaded sort until streaming finishes (see
-    // `ApplyDeferredSortFromConfig`). Set *after* `NewSession`/
-    // `AddNewTab`, which clear the latch on the target session.
-    mSession->SetPendingApplySortFromConfig(true);
-
-    // Apply failure surfaces a `QMessageBox`; bail without queueing
-    // files so the view is at least empty rather than mixed.
-    if (!ApplyLoadedConfiguration(std::move(parsed), configPath))
-    {
-        mSession->SetPendingApplySortFromConfig(false);
-        return;
-    }
-
-    // Pin the uuid before streaming. Publish gated by `Touch`
-    // (index still owns @p uuid) and `RestorableActiveSessionUuid`
-    // (loaded session is round-trippable -- non-restorable NetworkStream
-    // snapshots would otherwise create a fan-restore loop). The
-    // latch follows the bool return; see `RestoreLastSessionFromPath`.
-    mSession->SetAutoSaveUuid(uuid);
-    if (mHistoryManager != nullptr && mHistoryManager->Touch(uuid) && !mSession->RestorableSessionUuid().isEmpty() &&
-        SessionHistoryManager::AddOpenWindowUuid(uuid))
-    {
-        mSession->SetAutoSaveUuidPublished(true);
-    }
-
-    StreamFromCurrentSourceOrSkip(informIfNonFile);
-}
-
-void MainWindow::StreamFromCurrentSourceOrSkip(bool informIfNonFile)
-{
-    if (!loglib::HasLocators(mSession->CurrentSource()))
-    {
-        // No source -- columns / filters are installed but there's
-        // nothing to stream. Consume the deferred-sort latch so it
-        // doesn't leak across the next session restore.
-        ApplyDeferredSortFromConfig(mSession);
-        return;
-    }
-
-    // `HasLocators` already gated `has_value`; clang-tidy's optional
-    // analyser cannot trace through the helper.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    const auto &source = *mSession->CurrentSource();
-    if (source.kind != loglib::SourceDescriptor::Kind::File)
-    {
-        // Network and stdin locators cannot be reopened. Stdin can
-        // still reach this branch through a manually created or older bundle.
-        if (informIfNonFile)
+        // It can still have filters or highlight rules that the user made.
+        if (!PrepareSessionClose(mSession))
         {
-#ifdef LOGAPP_BUILD_TESTING
-            if (!mSuppressDialogsForTest)
-#endif
-            {
-                const bool isStdin = source.kind == loglib::SourceDescriptor::Kind::Stdin;
-                const QString title =
-                    isStdin ? QStringLiteral("Standard Input Session") : QStringLiteral("Network Stream Session");
-                const QString body =
-                    isStdin ? QStringLiteral(
-                                  "This saved session includes a stdin source; the columns and filters have been "
-                                  "restored, but stdin cannot be reopened. Relaunch with `-` or `--stdin` to "
-                                  "read from a new pipe."
-                              )
-                            : QStringLiteral(
-                                  "This session was a network stream; the columns and filters have been "
-                                  "restored, but the producer must be re-bound manually via 'Open Network Stream...'."
-                              );
-                QMessageBox::information(this, title, body);
-            }
+            return;
         }
-        // Non-File: no streaming either; consume the deferral so
-        // the latch can't outlive this attempt.
-        ApplyDeferredSortFromConfig(mSession);
-        return;
+        mSession->Clear();
     }
-
-    QStringList files;
-    files.reserve(static_cast<qsizetype>(source.locators.size()));
-    for (const auto &locator : source.locators)
+    else
     {
-        files.append(QString::fromStdString(locator.path));
+        AddNewTab(/*makeActive=*/true);
     }
-
-    // Append mode so loaded filters survive into the streamed rows.
-    // With the model empty, Append is non-destructive.
-    StartStreamingOpenQueue(files, OpenMode::Append);
+    ReplaceTabWithSession(std::move(parsed), configPath, uuid, informIfNonFile);
 }
 
 void MainWindow::NewSession()
 {
-    // New Session uses the same close-decision model as Close Tab.
-    if (mSession != nullptr && !PrepareSessionClose(mSession))
+    if (PrepareSessionClose(mSession))
     {
-        return;
+        mSession->Clear();
+        UpdateUi();
     }
-
-    // Tear down all loaded state -- rows, filters, source, session
-    // mode, columns, sort -- so the window matches "blank window"
-    // semantics. `LogModel::Reset` handles producer stop + sink
-    // drain for live-tail sessions, no extra branch needed.
-
-    // Cancel export and decompression before `mModel->Reset()` so a
-    // finishing worker cannot continue the open pipeline against a
-    // cleared model. Safe to call when nothing is in flight.
-    CancelInFlightExport(mSession);
-    CancelInFlightDecompression(mSession);
-
-    // Drop proxy state before the configuration wipe so no signal
-    // handler can briefly evaluate against indices that become
-    // dangling once `columns` is empty.
-    mTableView->sortByColumn(-1, Qt::AscendingOrder);
-    mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
-
-    // RAII latch so the synchronous `streamingFinished(Cancelled)`
-    // emitted by `mModel->Reset()` doesn't run
-    // `OnStreamingFinished` against the about-to-be-rebuilt session.
-    const SessionSwitchScope switchGuard(*this);
-
-    mModel->Reset();
-    mSession->ResetFilters();
-
-    // Wipe the columns and re-emit `beginResetModel` /
-    // `endResetModel` so the header collapses to zero sections.
-    // The double reset (rows then header) is intentional.
-    mSession->SetView({});
-    mModel->ReplaceLayout(loglib::ColumnLayout{});
-
-    // Anchors are session-scoped. Clear after the model reset so
-    // the resulting refresh runs against the empty row set.
-    if (mAnchors != nullptr)
-    {
-        mAnchors->ClearAll();
-    }
-
-    // Parse errors are session-scoped. `ResetSessionState` re-arms
-    // the auto-raise for the new session. The per-file watermark
-    // mirrors the dock reset so the next session's first batch
-    // starts at index 0.
-    if (mParseErrorsDock != nullptr)
-    {
-        mParseErrorsDock->ResetSessionState();
-    }
-
-    // A source that was never opened has no mode or counters, so only its own reset refreshes the tab.
-    mSession->ResetCurrentSource();
-    mSession->SetFallbackTabLabel({});
-    mSession->SetCustomTabLabel({});
-    mSession->ResetMode();
-    mSession->ResetStreamingCountersAndFileName();
-    // Drop the outgoing session's multi-file queue too -- otherwise
-    // queued-but-not-yet-drained files stay invisibly attached to a
-    // session that no longer exists until the next destructive open
-    // overwrites them. `OpenLogStreamFromPath` / `OpenNetworkStream`
-    // clear the queue at their seams for the same reason.
-    mSession->ClearPendingOpenQueues();
-    // Prevent pending tail and Undo state from crossing sessions.
-    mSession->ClearPendingLiveTailPromotion();
-    ClearRotationExpansionUndoState();
-    // The effective preference no longer has a session-level gate.
-    SyncRotationHistoryActionCheckedState();
-    // The configuration that requested the deferred sort is gone.
-    mSession->SetPendingApplySortFromConfig(false);
-    // Drop the Goto Timestamp / Goto Line sticky inputs: a value
-    // that made sense in the outgoing session (zone, format, row
-    // count) can be nonsense in a new one, and pre-populating the
-    // dialog with it just annoys the user. The state belongs to the view.
-    if (mSessionView != nullptr)
-    {
-        mSessionView->ClearGotoStickyInputs();
-    }
-    // Drop the pinned uuid + open-windows membership so the next
-    // AutoSave creates a fresh entry and a crash before then
-    // doesn't re-restore the discarded session.
-    mSession->DetachAutoSaveUuid();
-    UpdateStreamToolbarVisibility();
-    UpdateStreamingStatus();
-    UpdateWindowTitle();
-    UpdateUi();
 }
 
 void MainWindow::OpenFiles()
@@ -3604,178 +3038,33 @@ void MainWindow::OpenFiles()
     DispatchMixedOpenInput(files, forceReplace ? OpenMode::Replace : OpenMode::Append);
 }
 
-bool MainWindow::TryLoadAsConfiguration(const QString &file)
-{
-    // Parse into a temporary so the live model is untouched when the
-    // file is not actually a configuration. Reject `columns.empty()`
-    // parses: a configuration without columns would otherwise wipe
-    // the current column layout.
-    loglib::LogConfiguration loaded;
-    try
-    {
-        loaded = loglib::LoadConfiguration(logapp::QStringToFsPath(file));
-        if (loaded.columns.empty())
-        {
-            return false;
-        }
-    }
-    catch (...)
-    {
-        return false;
-    }
-
-    // Probe accepted: commit. A throw here is a TOCTOU race (file
-    // changed between the two reads); we still report it as `false`
-    // but live state may be partially mutated.
-    try
-    {
-        // Drop proxy rules + sort before the columns are replaced so
-        // they don't evaluate against the old column layout under the
-        // upcoming reset.
-        mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
-        mTableView->sortByColumn(-1, Qt::AscendingOrder);
-
-        mSession->SetView(std::move(loaded.view));
-        // Session boundary: drop the previous session's recents
-        // pin so a later AutoSave cannot rewrite an unrelated
-        // session's JSON under the stale uuid.
-        mSession->DetachAutoSaveUuid();
-        // Replacing the columns emits no model signal; the reset
-        // re-initialises the header and
-        // pulls the loaded `visible` flags via the wired
-        // `modelReset -> ApplyColumnVisibility` connect.
-        mModel->ReplaceLayout(loglib::ColumnLayout(std::move(loaded.columns)));
-        ShowConfigurationWarnings(mSession, file);
-
-        // A file with only columns has no sort.
-        const auto loadedSort = mSession->View().sort;
-        const std::optional<size_t> loadedSortColumn =
-            loglib::FindColumnByKeys(loadedSort.columnKeys, mModel->Layout().Columns());
-        if (loadedSortColumn.has_value())
-        {
-            mTableView->sortByColumn(
-                static_cast<int>(*loadedSortColumn),
-                loadedSort.direction == loglib::SortDirection::Descending ? Qt::DescendingOrder : Qt::AscendingOrder
-            );
-        }
-
-        // The rows stay, so the source they came from stays with them. A tab
-        // without rows takes the loaded source, and the next save writes it.
-        if (mModel->rowCount() == 0)
-        {
-            mSession->SetCurrentSource(std::move(loaded.source));
-        }
-        // Loaded source preferences replace the prior session's Undo state.
-        ClearRotationExpansionUndoState();
-        SyncRotationHistoryActionCheckedState();
-
-        // An anchor with a color from a newer version keeps its place and note and gets the nearest known color. Tell
-        // the user how many changed.
-        if (mAnchors != nullptr)
-        {
-            const std::size_t clampedAnchorCount = mAnchors->Replace(mSession->View().anchors);
-            if (clampedAnchorCount > 0)
-            {
-                statusBar()->showMessage(
-                    tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
-                        .arg(static_cast<qulonglong>(clampedAnchorCount))
-                        .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
-                );
-            }
-        }
-
-        RestoreFilters(mSession);
-        RestoreHighlightRules(mSession);
-        return true;
-    }
-    catch (...)
-    {
-        return false;
-    }
-}
-
-void MainWindow::ShowRotationHistoryToast(int addedCount, const QString &primary)
-{
-    if (addedCount <= 0)
-    {
-        return;
-    }
-    const QString baseName = primary.isEmpty() ? tr("primary log") : QFileInfo(primary).fileName();
-    statusBar()->showMessage(
-        tr("Loaded %n rotated companion(s) alongside %1. Undo via Settings \u25b8 Undo rotated history expansion.",
-           nullptr,
-           addedCount)
-            .arg(baseName),
-        STATUS_BAR_MESSAGE_TIMEOUT_MS
-    );
-    if (mActionUndoRotationExpansion != nullptr)
-    {
-        mActionUndoRotationExpansion->setEnabled(true);
-    }
-}
-
 void MainWindow::UndoRotationExpansion()
 {
-    if (mSession->LastRotationExpansionOriginalInputs().isEmpty())
+    SessionLoader *const loader = mSession->Loader();
+    // A live tail saves its session by itself before it is replaced.
+    if (!loader->WasLiveTailBeforeRotation() && !PrepareSessionClose(mSession))
     {
         return;
     }
-    // Clear Undo state before reopening to avoid carrying it across reset.
-    // Copy first; `ClearRotationExpansionUndoState` invalidates the
-    // reference returned by `LastRotationExpansionOriginalInputs()`.
-    const QStringList originalInputs = mSession->LastRotationExpansionOriginalInputs();
-    const bool wasLiveTail = mSession->LastRotationExpansionWasLiveTail();
-    ClearRotationExpansionUndoState();
-    Q_ASSERT(!originalInputs.isEmpty());
-    // Temporarily suppress expansion while reopening the original inputs.
-    const bool priorOverride = mSession->DisableRotationHistoryOverride();
-    mSession->SetDisableRotationHistoryOverride(true);
-    if (wasLiveTail)
-    {
-        // Preserve live-tail mode; this path captures exactly one input.
-        OpenLogStreamFromPath(originalInputs.first());
-    }
-    else
-    {
-        // Restore the complete multi-file selection.
-        const MixedInputResult result = DispatchMixedOpenInput(originalInputs, OpenMode::Replace);
-        if (result.outcome == MixedInputDispatch::Cancelled)
-        {
-            // The expanded files are still open, so Undo has to stay possible.
-            mSession->SetLastRotationExpansion(originalInputs, wasLiveTail);
-            if (mActionUndoRotationExpansion != nullptr)
-            {
-                mActionUndoRotationExpansion->setEnabled(true);
-            }
-        }
-    }
-    mSession->SetDisableRotationHistoryOverride(priorOverride);
+    loader->UndoRotatedFiles();
 }
 
-void MainWindow::SyncRotationHistoryActionCheckedState()
+void MainWindow::SyncRotationHistoryActions()
 {
-    if (mActionAutoDetectRotationHistory == nullptr)
+    // The menu is built after the first session.
+    if (mActionAutoDetectRotationHistory == nullptr || mActionUndoRotationExpansion == nullptr)
     {
         return;
     }
     const QSignalBlocker blocker(mActionAutoDetectRotationHistory);
     mActionAutoDetectRotationHistory->setChecked(mSession->EffectiveAutoDetectRotationHistory());
-}
-
-void MainWindow::ClearRotationExpansionUndoState() noexcept
-{
-    mSession->ClearRotationExpansionUndoState();
-    if (mActionUndoRotationExpansion != nullptr)
-    {
-        mActionUndoRotationExpansion->setEnabled(false);
-    }
+    mActionUndoRotationExpansion->setEnabled(!mSession->Loader()->FilesBeforeRotation().isEmpty());
 }
 
 void MainWindow::SetRotationHistoryLaunchOverride(bool disable)
 {
     mSession->SetDisableRotationHistoryOverride(disable);
-    SyncRotationHistoryActionCheckedState();
+    SyncRotationHistoryActions();
 }
 
 void MainWindow::OnRotationHistoryPrefToggled(bool enabled)
@@ -3794,103 +3083,7 @@ void MainWindow::OnRotationHistoryPrefToggled(bool enabled)
     // meant a background tab kept its stale preference on multi-tab
     // windows.
     BroadcastRotationHistoryPreference(enabled);
-    SyncRotationHistoryActionCheckedState();
-}
-
-QStringList MainWindow::ExpandLogPathsWithRotationSiblings(
-    const QStringList &logPaths, int &addedOut, RotationSourceGating gating, QString *primaryOut
-) const
-{
-    addedOut = 0;
-    if (primaryOut != nullptr)
-    {
-        primaryOut->clear();
-    }
-    if (logPaths.isEmpty() || !mSession->ShouldAutoDetectRotationHistory())
-    {
-        return logPaths;
-    }
-
-    // Opt-out and dedup gates are separate because a loaded
-    // configuration retains its preference after its rows reset,
-    // while its locator keys no longer describe visible rows.
-    const bool consultOptOut = (gating != RotationSourceGating::Ignore);
-    const bool consultDedup = (gating == RotationSourceGating::HonourAll);
-
-    const auto &currentSource = mSession->CurrentSource();
-    // Honour a loaded session's opt-out when requested.
-    if (consultOptOut && currentSource.has_value() && !currentSource->followRotationSiblings)
-    {
-        return logPaths;
-    }
-
-    // Deduplicate only against locators still visible in this session.
-    std::vector<std::string> suppressKeys;
-    if (consultDedup && currentSource.has_value())
-    {
-        suppressKeys.reserve(currentSource->locators.size());
-        for (const auto &locator : currentSource->locators)
-        {
-            suppressKeys.push_back(locator.key);
-        }
-    }
-
-    // Bundles bypass rotation-family expansion.
-    std::vector<std::filesystem::path> fsPaths;
-    fsPaths.reserve(logPaths.size());
-    QStringList nonExpandableInputs;
-    nonExpandableInputs.reserve(logPaths.size());
-    for (const QString &p : logPaths)
-    {
-        if (p.isEmpty())
-        {
-            nonExpandableInputs.append(p);
-            continue;
-        }
-        if (IsSessionBundlePath(p))
-        {
-            nonExpandableInputs.append(p);
-            continue;
-        }
-        fsPaths.push_back(logapp::QStringToFsPath(p));
-    }
-
-    if (fsPaths.empty())
-    {
-        return logPaths;
-    }
-
-    loglib::FilePlanOptions options;
-    options.rotationHistory = true;
-    options.skipPathKeys = suppressKeys;
-    const std::vector<loglib::PlannedFile> plan =
-        loglib::PlanFiles(std::span<const std::filesystem::path>(fsPaths), options);
-
-    QStringList expanded;
-    expanded.reserve(static_cast<qsizetype>(plan.size()) + nonExpandableInputs.size());
-    for (const loglib::PlannedFile &entry : plan)
-    {
-        // Preserve native Windows encoding when returning paths to Qt.
-        expanded.append(logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.path)));
-        if (!entry.autoAdded)
-        {
-            continue;
-        }
-        ++addedOut;
-        // Use the first family that contributed an added sibling.
-        if (primaryOut != nullptr && primaryOut->isEmpty())
-        {
-            *primaryOut = logapp::CanonicalDisplayPath(logapp::FsPathToQString(entry.familyPrimary));
-        }
-    }
-
-    // Reattach non-expandable inputs for the upstream classifier.
-    for (const QString &p : nonExpandableInputs)
-    {
-        expanded.append(p);
-    }
-
-    return expanded;
+    SyncRotationHistoryActions();
 }
 
 std::optional<MainWindow::MixedInputDispatch> MainWindow::OpenSessionWithItsLogs(const QString &path, OpenMode logMode)
@@ -3929,7 +3122,7 @@ std::optional<MainWindow::MixedInputDispatch> MainWindow::OpenSessionWithItsLogs
         {
             return MixedInputDispatch::Cancelled;
         }
-        ReplaceTabWithSession(std::move(parsed), path);
+        ReplaceTabWithSession(std::move(parsed), path, /*uuid=*/{}, /*informIfNonFile=*/true);
     }
     else
     {
@@ -3969,65 +3162,42 @@ bool MainWindow::ConfirmNetworkFiles(const loglib::SourceDescriptor &source)
     return box.clickedButton() == openButton;
 }
 
-void MainWindow::ReplaceTabWithSession(loglib::LogConfiguration session, const QString &path)
+void MainWindow::ReplaceTabWithSession(
+    loglib::LogConfiguration session, const QString &path, const QString &uuid, bool informIfNonFile
+)
 {
-    // Sorting waits for the rows (see `ApplyDeferredSortFromConfig`).
-    mSession->SetPendingApplySortFromConfig(FileSourceOf(session.source) != nullptr);
-    if (!ApplyLoadedConfiguration(std::move(session), path))
+    const bool wasStream = loglib::HasLocators(session.source) && FileSourceOf(session.source) == nullptr;
+    mSession->Loader()->OpenSession(std::move(session), path, uuid);
+    if (!wasStream || !informIfNonFile || AreDialogsSuppressed())
     {
-        mSession->SetPendingApplySortFromConfig(false);
         return;
     }
-    StreamFromCurrentSourceOrSkip(/*informIfNonFile=*/true);
+    if (SavesColumnsOnly(*mSession))
+    {
+        QMessageBox::information(
+            this,
+            tr("Standard Input Session"),
+            tr("This saved session includes a stdin source; the columns and filters have been restored, but stdin "
+               "cannot be reopened. Relaunch with `-` or `--stdin` to read from a new pipe.")
+        );
+        return;
+    }
+    QMessageBox::information(
+        this,
+        tr("Network Stream Session"),
+        tr("This session was a network stream; the columns and filters have been restored, but the producer must be "
+           "re-bound manually via 'Open Network Stream...'.")
+    );
 }
 
 MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringList &files, OpenMode logMode)
 {
-    if (files.isEmpty())
-    {
-        return MixedInputResult{.outcome = MixedInputDispatch::QueuedLogsOnly, .appliedConfigPath = QString()};
-    }
+    const SortedInputFiles input = SortInputFiles(files);
 
-    // Classify each file. The cheap 4 KB structural peek vetoes
-    // typical JSONL logs before Glaze sees them. Empty strings are
-    // filtered (CLI drops them but drag-drop / dialog don't).
-    //
-    // Recognize bundles before probing uncompressed configuration JSON.
-    QStringList configPaths;
-    QStringList logPaths;
-    configPaths.reserve(files.size());
-    logPaths.reserve(files.size());
-    int bundleCount = 0;
-    for (const QString &file : files)
+    if (input.configurations.size() > 1)
     {
-        if (file.isEmpty())
-        {
-            continue;
-        }
-        if (IsSessionBundlePath(file))
-        {
-            ++bundleCount;
-            logPaths.append(file);
-            continue;
-        }
-        if (FileLooksLikeConfiguration(file))
-        {
-            configPaths.append(file);
-        }
-        else
-        {
-            logPaths.append(file);
-        }
-    }
-
-    if (configPaths.size() >= 2)
-    {
-        // Multi-config rejection: stacking configurations would
-        // silently lose all but the last. Bail without mutating
-        // live state.
-#ifdef LOGAPP_BUILD_TESTING
-        if (!mSuppressDialogsForTest)
-#endif
+        // Applying only one of them would silently ignore the others.
+        if (!AreDialogsSuppressed())
         {
             QMessageBox::warning(
                 this,
@@ -4035,658 +3205,73 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
                 tr("Found %n configuration file(s) in the input. Drop or open exactly one configuration "
                    "file alongside your log files.\n\nConfigurations:\n%1",
                    nullptr,
-                   static_cast<int>(configPaths.size()))
-                    .arg(configPaths.join(QChar('\n')))
+                   static_cast<int>(input.configurations.size()))
+                    .arg(input.configurations.join(QChar('\n')))
             );
         }
-        return MixedInputResult{.outcome = MixedInputDispatch::RejectedMultiConfig, .appliedConfigPath = QString()};
+        return {.outcome = MixedInputDispatch::RejectedMultiConfig, .appliedConfigPath = {}};
+    }
+    if (input.configurations.isEmpty())
+    {
+        return {
+            .outcome =
+                OpenLogs(input.logs, logMode) ? MixedInputDispatch::QueuedLogsOnly : MixedInputDispatch::Cancelled,
+            .appliedConfigPath = {},
+        };
     }
 
-    if (configPaths.isEmpty())
+    const QString &path = input.configurations.front();
+    if (input.logs.isEmpty())
     {
-        // Sole bundle: arm embedded-configuration apply for that path.
-        // Non-arming opens leave any pending intent untouched.
-        const bool armEmbeddedBundleIntent =
-            bundleCount == 1 && logPaths.size() == 1 &&
-            (logMode == OpenMode::Replace || (mModel->rowCount() == 0 && !mSession->CurrentSource().has_value()));
-        // The gate guarantees the sole log path is the bundle.
-        const QString bundlePath = armEmbeddedBundleIntent ? logPaths.front() : QString();
-
-        // Snapshot the effective preference before replacement clears
-        // the current source. Replacement ignores outgoing locator
-        // keys; append retains both session opt-out and deduplication.
-        const bool wantRotationHistoryForReplace =
-            (logMode != OpenMode::Replace) || mSession->EffectiveAutoDetectRotationHistory();
-        const RotationSourceGating logOnlyGating =
-            (logMode == OpenMode::Append) ? RotationSourceGating::HonourAll : RotationSourceGating::Ignore;
-        int addedSiblings = 0;
-        QString expandedPrimary;
-        const QStringList expandedLogPaths =
-            (armEmbeddedBundleIntent || !wantRotationHistoryForReplace)
-                ? logPaths
-                : ExpandLogPathsWithRotationSiblings(logPaths, addedSiblings, logOnlyGating, &expandedPrimary);
-        // Destructive queue setup cancels a superseded decompression
-        // and clears its bundle intent. Arm the new path after that
-        // reset and before the first file starts: a small bundle can
-        // finish inside watcher `setFuture`, and
-        // `OnDecompressionFinished` reads the intent then.
-        if (!StartStreamingOpenQueue(expandedLogPaths, logMode, bundlePath))
+        if (const std::optional<MixedInputDispatch> opened = OpenSessionWithItsLogs(path, logMode); opened.has_value())
         {
-            return MixedInputResult{.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = QString()};
+            return {.outcome = *opened, .appliedConfigPath = {}};
         }
-        if (addedSiblings > 0)
-        {
-            // Set after queue setup, whose replacement path clears Undo
-            // state. Preserve every caller input for multi-file Undo.
-            mSession->SetLastRotationExpansion(logPaths, /*wasLiveTail=*/false);
-            const QString anchor = expandedPrimary.isEmpty() ? logPaths.back() : expandedPrimary;
-            ShowRotationHistoryToast(addedSiblings, anchor);
-        }
-        return MixedInputResult{.outcome = MixedInputDispatch::QueuedLogsOnly, .appliedConfigPath = QString()};
-    }
-
-    // Exactly one configuration in the input.
-    const QString configPath = configPaths.front();
-    if (logPaths.isEmpty())
-    {
-        if (const std::optional<MixedInputDispatch> opened = OpenSessionWithItsLogs(configPath, logMode);
-            opened.has_value())
-        {
-            return MixedInputResult{.outcome = *opened, .appliedConfigPath = QString()};
-        }
-        // Lone-config: route through `TryLoadAsConfiguration` so
-        // existing rows survive a config refresh. A TOCTOU failure
-        // here surfaces as `QueuedLogsOnly` (nothing opened).
+        // The parser that runs was set up for the current columns.
         if (mSession->IsSessionActive())
         {
             statusBar()->showMessage(
                 tr("'%1' was not applied, because this tab is still reading its log. Stop the stream or wait for the "
                    "file to load first.")
-                    .arg(QFileInfo(configPath).fileName()),
+                    .arg(QFileInfo(path).fileName()),
                 STATUS_BAR_MESSAGE_TIMEOUT_MS
             );
-            return MixedInputResult{
-                .outcome = MixedInputDispatch::RejectedConfigWhileStreaming,
-                .appliedConfigPath = QString(),
-            };
+            return {.outcome = MixedInputDispatch::RejectedConfigWhileStreaming, .appliedConfigPath = {}};
         }
-        if (TryLoadAsConfiguration(configPath))
-        {
-            UpdateUi();
-            return MixedInputResult{.outcome = MixedInputDispatch::AppliedConfigOnly, .appliedConfigPath = configPath};
-        }
-        return MixedInputResult{.outcome = MixedInputDispatch::QueuedLogsOnly, .appliedConfigPath = QString()};
     }
 
-    // Ask before the reset, because there is nothing left to keep after it.
+    std::optional<loglib::LogConfiguration> configuration = ReadConfiguration(path);
+    if (!configuration.has_value())
+    {
+        return {.outcome = MixedInputDispatch::QueuedLogsOnly, .appliedConfigPath = {}};
+    }
+    if (input.logs.isEmpty())
+    {
+        mSession->Loader()->ApplyConfiguration(std::move(*configuration), path);
+        return {.outcome = MixedInputDispatch::AppliedConfigOnly, .appliedConfigPath = path};
+    }
     if (!PrepareSessionClose(mSession))
     {
-        return MixedInputResult{.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = QString()};
+        return {.outcome = MixedInputDispatch::Cancelled, .appliedConfigPath = {}};
     }
-    // Mixed: apply config with a full reset, then append the logs
-    // so the loaded columns / filters / sort apply to the rows.
-    // Defer the sort until streaming finishes (see
-    // `ApplyDeferredSortFromConfig`).
-    mSession->SetPendingApplySortFromConfig(true);
-    if (!DoLoadConfiguration(configPath))
-    {
-        // TOCTOU: the file was rewritten between probe and commit.
-        // The model was reset before the throw, so streaming logs
-        // against the unintended default columns would mislead --
-        // bail without queueing anything.
-        mSession->SetPendingApplySortFromConfig(false);
-        return MixedInputResult{.outcome = MixedInputDispatch::QueuedLogsOnly, .appliedConfigPath = QString()};
-    }
-    int addedSiblings = 0;
-    QString expandedPrimary;
-    // Keep the loaded configuration's opt-out, but ignore locator
-    // keys from rows that `DoLoadConfiguration` reset.
-    const QStringList expandedLogPaths = ExpandLogPathsWithRotationSiblings(
-        logPaths, addedSiblings, RotationSourceGating::HonourOptOutOnly, &expandedPrimary
-    );
-    // Loading the configuration left an idle session, so this does not ask again.
-    StartStreamingOpenQueue(expandedLogPaths, OpenMode::Append);
-    if (addedSiblings > 0)
-    {
-        // Queue setup may tear down a live tail, so set Undo afterward.
-        mSession->SetLastRotationExpansion(logPaths, /*wasLiveTail=*/false);
-        const QString anchor = expandedPrimary.isEmpty() ? logPaths.back() : expandedPrimary;
-        ShowRotationHistoryToast(addedSiblings, anchor);
-    }
-    return MixedInputResult{.outcome = MixedInputDispatch::AppliedConfigThenLogs, .appliedConfigPath = configPath};
+    mSession->Loader()->ReplaceWithFiles(std::move(*configuration), path, input.logs);
+    return {.outcome = MixedInputDispatch::AppliedConfigThenLogs, .appliedConfigPath = path};
 }
 
-bool MainWindow::StartStreamingOpenQueue(QStringList files, OpenMode mode, const QString &applyEmbeddedBundlePath)
+bool MainWindow::OpenLogs(const QStringList &files, OpenMode mode)
 {
-    // Live-tail / network sessions are single-source: a new
-    // static-files open implicitly tears them down regardless of
-    // `mode`. Static files (plain, compressed, or bundle) all follow
-    // the normal append/replace queue semantics.
-    const bool destructive = (mode == OpenMode::Replace) || (mSession->SessionMode() == SessionMode::LiveTail);
-    if (destructive && !PrepareSessionClose(mSession))
+    if (mode == OpenMode::Append && !mSession->IsLiveTailSession())
     {
-        return false;
-    }
-
-    // Cancel export for every `mode`. The destructive branch also
-    // cancels decompression before `mModel->Reset()` so a finishing
-    // worker cannot continue against a cleared model. The
-    // non-destructive Append branch still needs the export cancel
-    // because `AppendStreaming` mutates `LogTable` / `KeyIndex`
-    // while the export is still reading them. `setEnabled(false)`
-    // blocks that path from the GUI but cross-instance CLI
-    // forwarding (`OpenFilesForCli`) bypasses it. Safe to call when
-    // nothing is in flight.
-    CancelInFlightExport(mSession);
-
-    if (destructive)
-    {
-        CancelInFlightDecompression(mSession);
-        // `mModel->Reset()` synchronously stops any in-flight worker.
-        mModel->Reset();
-        mSession->ResetFilters();
-        // Anchors are session-scoped; preserved on append.
-        if (mAnchors != nullptr)
-        {
-            mAnchors->ClearAll();
-        }
-        // Session-scoped; `ResetSessionState` re-arms the auto-raise.
-        // Watermark resets in lockstep with the dock + model error vector.
-        if (mParseErrorsDock != nullptr)
-        {
-            mParseErrorsDock->ResetSessionState();
-        }
-        mSession->SetStreamingErrorsCut(0);
-        mSession->SetCurrentSource(std::nullopt);
-        mSession->ResetMode();
-        // Destructive open: drop the previous session's deferred-sort intent.
-        mSession->SetPendingApplySortFromConfig(false);
-        mSession->DetachAutoSaveUuid();
-        // Pending promotion and Undo state belong to the old session.
-        mSession->ClearPendingLiveTailPromotion();
-        ClearRotationExpansionUndoState();
-        SyncRotationHistoryActionCheckedState();
-    }
-    else if (mModel->IsStreamingActive() || mSession->IsDecompressionInFlight())
-    {
-        // Append onto an in-flight static session: queue and let
-        // the existing `streamingFinished` -> `StreamNextPendingFile`
-        // chain drain it. Starting another worker here would trip
-        // `LogModel::AppendStreaming`'s watcher assert.
-        //
-        // The `mSession->IsDecompressionInFlight()` half covers the window
-        // between `BeginAsyncDecompression` and the first
-        // `BeginStreaming` inside `ContinueOpenAfterPrepared` (before
-        // `IsStreamingActive` flips). Without it, an Append landing
-        // mid-decompression on an empty model would race to
-        // `BeginStreaming` (row loss when the decompression later
-        // resets the model) or trip the `AppendStreaming` assert.
-        mSession->AppendPendingOpenFiles(std::move(files));
-        if (!applyEmbeddedBundlePath.isEmpty())
-        {
-            mSession->SetApplyEmbeddedBundleConfigForPath(applyEmbeddedBundlePath);
-        }
+        mSession->Loader()->OpenFiles(files);
         return true;
     }
-    else if (mSession->SessionMode() == SessionMode::Idle && mModel->rowCount() > 0)
-    {
-        // Append into a previously-finished static session: re-arm
-        // `Static` so `StreamNextPendingFile` routes through
-        // `AppendStreaming` instead of the row-clearing
-        // `BeginStreaming` path.
-        mSession->SetMode(SessionMode::Static);
-    }
-    // Otherwise (Idle + empty model): leave mode at Idle so the
-    // first `StreamNextPendingFile` takes the `BeginStreaming` path,
-    // which preserves runtime filters from a prior
-    // "Load Configuration or Session...".
-
-    mSession->SetPendingOpenFiles(std::move(files));
-    // Reset in parallel with `SetPendingOpenFiles` above; the error
-    // buckets drain at the same seams under different titles.
-    mSession->ClearPendingOpenErrors();
-    if (!applyEmbeddedBundlePath.isEmpty())
-    {
-        mSession->SetApplyEmbeddedBundleConfigForPath(applyEmbeddedBundlePath);
-    }
-
-    StreamNextPendingFile(mSession);
-    return true;
-}
-
-void MainWindow::OnStreamingFinished(LogSession *origin, StreamingResult result)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    LogModel *const model = origin->Model();
-    if (model == nullptr)
-    {
-        return;
-    }
-
-    // Skip outgoing-session UI cleanup when we're mid session-
-    // switch (the synchronous `Cancelled` emitted by `LogModel::Reset`
-    // would otherwise flicker the wrong toolbar / status state at
-    // the user). The outer caller finishes UI wiring itself.
-    if (result == StreamingResult::Cancelled && origin->IsSessionSwitchInProgress())
-    {
-        return;
-    }
-
-    // Clear the `Source unavailable` latch.
-    origin->SetSourceWaiting(false);
-
-    // Per-file batch under a header that names the file (or stream)
-    // that just finished. Fires *before* the chaining check so the
-    // intermediate file's errors don't get folded into the last
-    // file's batch in a multi-file static open. `mStreamingFileName`
-    // is still set to the just-finished source here -- the chaining
-    // path below will overwrite it for the next file.
-    //
-    // The errors of files that could not be opened are intentionally
-    // *not* folded in here: they aren't tied to any one streamed file
-    // and would be misleading under a file-named header. They're
-    // surfaced under their own batch at the bottom of this function.
-    if (result == StreamingResult::Success)
-    {
-        const auto &allErrors = model->StreamingErrors();
-        // `std::min` guards against a model reset that landed between
-        // our last slice and now (would leave the watermark past end).
-        const size_t cut = std::min(origin->StreamingErrorsCut(), allErrors.size());
-        if (cut < allErrors.size())
-        {
-            const std::vector<loglib::ParseError> thisFileErrors(
-                allErrors.begin() + static_cast<std::ptrdiff_t>(cut), allErrors.end()
-            );
-            const QString title = origin->StreamingFileName().isEmpty()
-                                      ? tr("Error Parsing Logs")
-                                      : tr("Error Parsing Logs \u2014 %1").arg(origin->StreamingFileName());
-            // Line numbers restart in every file, so a static session names the file the errors came from. A live
-            // session's errors are not tied to one source.
-            QString source;
-            if (origin->SessionMode() == SessionMode::Static)
-            {
-                // The file loaded last is the one whose errors these are.
-                if (const loglib::FileLineSource *file = LastLoadedFile(*model); file != nullptr)
-                {
-                    source = logapp::FsPathToQString(file->Path());
-                }
-            }
-            ShowParsedErrors(title, thisFileErrors, origin, source);
-        }
-        else if (origin->SessionMode() == SessionMode::Static && !LastFileHasRows(*model))
-        {
-            // Without this, opening such a file looks as if nothing happened.
-            PostStatusMessage(
-                origin, tr("\"%1\" has no log lines.").arg(origin->StreamingFileName()), STATUS_BAR_MESSAGE_TIMEOUT_MS
-            );
-        }
-        origin->SetStreamingErrorsCut(allErrors.size());
-    }
-
-    // Multi-file static open: Success advances the queue. Keep
-    // `SessionMode::Static` across `StreamNextPendingFile` so
-    // it routes follow-up files through `AppendStreaming`.
-    if (result == StreamingResult::Success && !origin->PendingOpenFiles().isEmpty())
-    {
-        StreamNextPendingFile(origin);
-        // `IsStreamingActive()` covers the uncompressed fast path;
-        // `origin->IsDecompressionInFlight()` covers the case where the next
-        // file is compressed and `StreamNextPendingFile` only
-        // dispatched the async decompression worker. Without the
-        // second half we'd fall through to session teardown, and
-        // `OnDecompressionFinished` would later see
-        // `!origin->IsSessionActive()` and take the row-clearing
-        // `BeginStreaming` path -- discarding every earlier file's
-        // rows.
-        if (model->IsStreamingActive() || origin->IsDecompressionInFlight())
-        {
-            return;
-        }
-    }
-    else
-    {
-        origin->ClearPendingOpenFiles();
-    }
-
-    // Promote a requested tail after any terminal prefix result;
-    // destructive session changes clear the pending primary first.
-    //
-    // Always defer promotion. `StopAndKeepRows` may dispatch the
-    // sink's queued completion from inside its teardown, re-entering
-    // this slot. Re-arming synchronously there lets the outer teardown
-    // drop the new generation's batches and emit a false cancellation.
-    // Queuing preserves the required teardown-before-arm ordering.
-    //
-    // Capture the origin with `QPointer` so a tab switch between the queue and the
-    // invocation does not promote a sibling session's pending
-    // primary against the newly-active tab. If the origin session
-    // has been destroyed by then (tab closed) the callback silently
-    // no-ops.
-    if (!origin->PendingLiveTailPrimary().isEmpty())
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, originSession = QPointer<LogSession>(origin)]() {
-                if (originSession.isNull() || HostedSession(originSession->InstanceId()) != originSession.data())
-                {
-                    return;
-                }
-                ContinueLiveTailAfterPrefix(originSession.data());
-            },
-            Qt::QueuedConnection
-        );
-        return;
-    }
-
-    // Snapshot the mode before resetting so the auto-save gate
-    // distinguishes static (worth saving) from live-tail / network
-    // (transient). `LogSession::SetMode(Idle)` latches the previous
-    // mode into `LastTerminalMode()` automatically so a later
-    // closeEvent flush still sees the terminated kind.
-    const SessionMode justFinishedMode = origin->SessionMode();
-    origin->SetMode(SessionMode::Idle);
-
-    // Shell-global chrome belongs to the selected tab. Origin state
-    // (mode, source, parse errors) is updated above regardless.
-    const bool originIsActive = origin == mSession;
-    FitColumns(LogSessionViewForSession(origin));
-    if (originIsActive)
-    {
-        UpdateStreamToolbarVisibility();
-        UpdateStreamingStatus();
-        // Rebuild the title's "(<n> lines)" suffix now that streaming is over
-        // and the tick timer that was driving it has stopped.
-        UpdateWindowTitle();
-    }
-    // Refresh the column-health snapshot now that parsing has
-    // settled. Drives the header warning glyph and the status-bar
-    // mismatch summary via `columnHealthChanged`.
-    model->RefreshColumnHealth();
-    // Per-file parse-error batches were already surfaced at the top
-    // of this function (one per file in the chain). What remains is
-    // any open-failure residue from the multi-file queue -- those
-    // entries are tied to files that never streamed, so they get
-    // their own dedicated batch instead of being mislabeled under
-    // a streamed-file header.
-    //
-    // Drained on any terminal result (Success / Failed / Cancelled)
-    // rather than Success-only, so a Failed / Stop that follows an
-    // earlier "Failed to open" entry doesn't silently drop that
-    // entry. Destructive session-switch cancels already returned at
-    // the top of this function, so this only runs for user-facing
-    // completions.
-    if (const auto openErrors = origin->TakePendingOpenErrors(); !openErrors.empty())
-    {
-        ShowParseErrors(tr("Error Opening File"), openErrors, origin);
-    }
-    origin->ClearStreamingFileName();
-    // Keep the source on Success / Cancelled (rows are
-    // still present, descriptor still describes them); drop it
-    // on Failed where there is nothing left to describe.
-    if (result == StreamingResult::Failed)
-    {
-        origin->SetCurrentSource(std::nullopt);
-        // Failure here is on the parse worker, not the decompression
-        // worker, but defensively cancel any decompression that
-        // might be queued behind the failed parse so it doesn't
-        // inject into the teardown that follows. Per-file anchor
-        // lifetimes stay attached to their FileLineSources; a session-wide
-        // clear here would risk unlinking temp files still backing
-        // mmap'd rows from previously-successful appends.
-        CancelInFlightDecompression(origin);
-    }
-
-    // Terminal transitions may change the effective session preference.
-    if (originIsActive)
-    {
-        SyncRotationHistoryActionCheckedState();
-    }
-
-    // Apply the deferred sort before the auto-save below so the
-    // mirror reads the applied sort from the proxy. Runs on every
-    // terminal result; no-op when the latch is clear or the user
-    // sorted mid-stream.
-    ApplyDeferredSortFromConfig(origin);
-
-    // Auto-save on success so Recent Sessions + restore-on-launch
-    // can reopen this view. `ShouldAutoSaveSession` filters out
-    // non-restorable shapes (no manager, no source, streams,
-    // live-tail).
-    if (result == StreamingResult::Success && origin->ShouldAutoSaveAfterStreaming(justFinishedMode))
-    {
-        AutoSaveSessionSnapshot(origin, /*publishOpenWindow=*/true);
-    }
-}
-
-void MainWindow::StreamNextPendingFile(LogSession *origin)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    // Every file opens on the worker through OpenFileSource. The finished slot
-    // re-enters this function after the parse hand-off (success) or after
-    // recording the error (failure).
-    if (!origin->PendingOpenFiles().isEmpty())
-    {
-        BeginAsyncOpen(origin, origin->TakeNextPendingOpenFile());
-        return;
-    }
-
-    // Queue drained without a session ever arming: surface errors
-    // now. When a session did arm, `OnStreamingFinished` drains them.
-    if (!origin->IsSessionActive())
-    {
-        // If every prefix file fails synchronously, no completion
-        // signal can promote the requested tail. Do it before errors.
-        if (!origin->PendingLiveTailPrimary().isEmpty())
-        {
-            ContinueLiveTailAfterPrefix(origin);
-        }
-        if (const auto openErrors = origin->TakePendingOpenErrors(); !openErrors.empty())
-        {
-            ShowParseErrors(tr("Error Opening File"), openErrors, origin);
-        }
-    }
-}
-
-bool MainWindow::ContinueOpenAfterPrepared(LogSession *origin, const QString &originalPath, loglib::OpenedFile opened)
-{
-    if (origin == nullptr)
+    // A stream has one source, so files always replace it.
+    if (!PrepareSessionClose(mSession))
     {
         return false;
     }
-    LogModel *const model = origin->Model();
-    if (model == nullptr)
-    {
-        return false;
-    }
-    const bool originIsActive = origin == mSession;
-    const std::filesystem::path effectivePath = opened.effectivePath;
-
-    // The source keeps the unpacked temporary copy alive for as long as its rows exist.
-    std::unique_ptr<loglib::FileLineSource> fileSource = std::move(opened.source);
-
-    const bool isFirstFileInSession = !origin->IsSessionActive();
-
-    origin->SetStreamingFileName(QFileInfo(originalPath).fileName());
-    // Record every appended file in load order so SaveSession +
-    // Recent Sessions can reopen the full set. Two forms per locator:
-    //   - `path`: original case, slash-normalised (user-visible).
-    //   - `key`: the loglib path key, for byte-equality dedup.
-    // Both derived from the ORIGINAL (compressed) path so a saved
-    // session reopens the `.gz` and re-runs decompression fresh --
-    // temp paths never enter the locator vectors.
-    const std::string path = logapp::CanonicalDisplayPath(originalPath).toStdString();
-    const std::string key = logapp::PathKeyOf(originalPath);
-    if (isFirstFileInSession)
-    {
-        origin->SetFileSource(DetectFileFormat(effectivePath, CatalogOf(mRegexTemplateRegistry)), path, key);
-        if (originIsActive)
-        {
-            SyncRotationHistoryActionCheckedState();
-        }
-    }
-    else
-    {
-        origin->AddSourceFile(path, key);
-    }
-    if (isFirstFileInSession)
-    {
-        origin->SetMode(SessionMode::Static);
-        origin->ResetStreamingProgress();
-        if (originIsActive)
-        {
-            UpdateStreamToolbarVisibility();
-        }
-        ApplyDisplayOrder(origin);
-    }
-    if (originIsActive)
-    {
-        UpdateStreamingStatus();
-        UpdateWindowTitle();
-    }
-
-    loglib::FileLineSource *fileSourcePtr = fileSource.get();
-    QtStreamingLogSink *sink = model->Sink();
-
-    loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone, origin->Logger());
-
-    // Per-file parser detection runs against the effective (possibly
-    // decompressed) path so the sniff sees the actual bytes.
-    // The source still stores the first file's session-level format.
-    const FormatSpec detectedPerFile = DetectFileFormat(effectivePath, CatalogOf(mRegexTemplateRegistry));
-
-    auto parseCallable = [sink, fileSourcePtr, options = std::move(options), format = detectedPerFile](
-                             const loglib::StopToken &stopToken
-                         ) mutable {
-        options.stopToken = stopToken;
-        loglib::ParseFile(*fileSourcePtr, format, *sink, options);
-    };
-
-    if (isFirstFileInSession)
-    {
-        model->BeginStreaming(std::move(fileSource), std::move(parseCallable));
-    }
-    else
-    {
-        model->AppendStreaming(std::move(fileSource), std::move(parseCallable));
-    }
-    // Parse worker armed; caller unwinds and awaits `streamingFinished`.
+    mSession->Loader()->ReplaceWithFiles(files);
     return true;
-}
-
-void MainWindow::BeginAsyncOpen(LogSession *origin, const QString &originalPath)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    // Up-front compressed size lets the poll timer compute a
-    // percentage without waiting for the worker's first tick.
-    std::error_code sizeEc;
-    // Use `QStringToFsPath` -- on Windows `path(std::string)` decodes
-    // as ACP so non-ASCII filenames would produce a "not found" error.
-    // MSVC's <filesystem> flag-cast trips clang-analyzer's enum-cast check.
-    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    const auto compressedSize = std::filesystem::file_size(logapp::QStringToFsPath(originalPath), sizeEc);
-    origin->BeginDecompression(originalPath, sizeEc ? 0 : static_cast<qint64>(compressedSize));
-
-    LogSessionView *originView = LogSessionViewForSession(origin);
-    if (originView != nullptr)
-    {
-        originView->SetContentEnabled(false);
-    }
-
-    ShowDecompressionProgress();
-    // Show the "Preparing…" frame up-front so the dialog isn't
-    // blank while the first worker chunk lands.
-    if (mDecompressionProgressDialog)
-    {
-        mDecompressionProgressDialog->setLabelText(
-            tr("Opening %1\nPreparing…").arg(QFileInfo(originalPath).fileName())
-        );
-    }
-
-    // Worker runs the full synchronous decode. Wrapped in a shared_ptr
-    // so both the future and any downstream `parseCallable` that pins
-    // the temp file can share ownership. All captures are owned by
-    // value: no MainWindow reference escapes.
-    const auto stopToken = origin->DecompressionStopSource().GetToken();
-
-    // Convert on the GUI thread via `QStringToFsPath` so non-ASCII
-    // bundle names survive the hop into the worker (see the
-    // `file_size` note above).
-    const std::filesystem::path input = logapp::QStringToFsPath(originalPath);
-    const bool isSessionBundle = loglib::HasSessionBundleExtension(input);
-    // The worker may use the session, because the session waits for its workers before it is destroyed.
-    // `clang-analyzer-webkit.UncountedLambdaCapturesChecker` is WebKit-specific. `bugprone-exception-escape` is a
-    // false positive on `QtConcurrent::run`, which stores any escaped exception into the returned `QFuture`.
-    // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
-    const auto future = QtConcurrent::run([input, origin, stopToken, isSessionBundle, logger = origin->Logger()] {
-        // NOLINTNEXTLINE(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-        auto progressCb = [origin](const loglib::DecompressedFile::Progress &p) {
-            origin->ReportDecompressionProgress(static_cast<qint64>(p.bytesIn), static_cast<qint64>(p.totalBytesIn));
-        };
-        LogSession::OpenResult result;
-        try
-        {
-            result.file = std::make_shared<loglib::OpenedFile>(loglib::OpenFileSource(
-                input,
-                loglib::DecompressedFile::Options{
-                    .progress = std::move(progressCb),
-                    .stopToken = stopToken,
-                    .logger = logger,
-                }
-            ));
-        }
-        catch (const loglib::OperationCancelled &)
-        {
-            result.cancelled = true;
-        }
-        catch (const loglib::FormatError &e)
-        {
-            // The metadata errors of a bundle do not name the file, and a drop of several files needs to say which
-            // one failed.
-            result.error = isSessionBundle ? "'" + logapp::FsPathToQString(input).toStdString() +
-                                                 "' is not a valid session bundle: " + e.what()
-                                           : std::string(e.what());
-        }
-        catch (const std::exception &e)
-        {
-            result.error = e.what();
-        }
-        catch (...)
-        {
-            // The result is read on the GUI thread, where an escaped exception would end the program.
-            result.error = "Failed to open '" + logapp::FsPathToQString(input).toStdString() + "'";
-        }
-        return result;
-    });
-    // NOLINTEND(clang-analyzer-webkit.UncountedLambdaCapturesChecker,bugprone-exception-escape)
-
-    // Own our own watcher: `LogModel::mStreamingWatcher` asserts
-    // its own future is idle before a parse job, so reusing it
-    // would trip that assertion on the parse hand-off. The watcher
-    // itself is session-scoped so
-    // tab/session teardown reaps it automatically; the connection
-    // stays on `this` because the slot body operates on widgets.
-    // `Qt::UniqueConnection` keeps this safe against repeated
-    // `Begin*` calls -- `EnsureDecompressionWatcher` returns the
-    // cached instance on the second call but the `finished` slot
-    // is only invoked once per completion.
-    auto *watcher = origin->EnsureDecompressionWatcher();
-    connect(
-        watcher,
-        &LogSession::DecompressionWatcher::finished,
-        this,
-        &MainWindow::OnDecompressionFinished,
-        Qt::UniqueConnection
-    );
-    watcher->setFuture(future);
 }
 
 bool MainWindow::AreDialogsSuppressed() const noexcept
@@ -4696,348 +3281,6 @@ bool MainWindow::AreDialogsSuppressed() const noexcept
 #else
     return false;
 #endif
-}
-
-void MainWindow::ShowDecompressionProgress()
-{
-    if (!AreDialogsSuppressed())
-    {
-        if (!mDecompressionProgressDialog)
-        {
-            mDecompressionProgressDialog = new QProgressDialog(this);
-            mDecompressionProgressDialog->setWindowTitle(tr("Opening"));
-            mDecompressionProgressDialog->setWindowModality(Qt::NonModal);
-            mDecompressionProgressDialog->setMinimumDuration(DECOMPRESSION_DIALOG_DEFER_MS);
-            mDecompressionProgressDialog->setRange(0, PROGRESS_PERCENT_MAX);
-            mDecompressionProgressDialog->setAutoClose(false);
-            mDecompressionProgressDialog->setAutoReset(false);
-            connect(mDecompressionProgressDialog.data(), &QProgressDialog::canceled, this, [this]() {
-                if (mSession != nullptr && mSession->IsDecompressionInFlight())
-                {
-                    mSession->RequestOperationStop();
-                }
-            });
-        }
-    }
-
-    if (mDecompressionPollTimer == nullptr)
-    {
-        mDecompressionPollTimer = new QTimer(this);
-        mDecompressionPollTimer->setInterval(DECOMPRESSION_POLL_INTERVAL_MS);
-        connect(mDecompressionPollTimer, &QTimer::timeout, this, &MainWindow::UpdateDecompressionProgressUi);
-    }
-    mDecompressionPollTimer->start();
-    UpdateDecompressionProgressUi();
-}
-
-void MainWindow::UpdateDecompressionProgressUi()
-{
-    bool anyInFlight = false;
-    for (const LogSession *session : hostedSessions())
-    {
-        if (session == nullptr || !session->IsDecompressionInFlight())
-        {
-            continue;
-        }
-        anyInFlight = true;
-        LogSessionView *view = LogSessionViewForSession(session);
-        if (view == nullptr)
-        {
-            continue;
-        }
-        const qint64 bytesIn = session->DecompressionBytesIn();
-        const qint64 total = session->DecompressionTotalBytesIn();
-        const QString displayName = QFileInfo(session->DecompressionOriginalPath()).fileName();
-        const QString header = tr("Opening %1").arg(displayName);
-        int pct = -1;
-        QString label;
-        if (total > 0)
-        {
-            pct = static_cast<int>((PROGRESS_PERCENT_MAX * bytesIn) / total);
-            pct = std::min(pct, PROGRESS_PERCENT_MAX);
-            label = tr("%1\n%2 / %3 read")
-                        .arg(
-                            header,
-                            HumanBytes(static_cast<std::size_t>(bytesIn)),
-                            HumanBytes(static_cast<std::size_t>(total))
-                        );
-        }
-        else
-        {
-            label = tr("%1\nPreparing\u2026").arg(header);
-        }
-        if (view->IsOperationProgressVisible())
-        {
-            view->UpdateOperationProgress(label, pct);
-        }
-        else
-        {
-            view->ShowOperationProgress(label, pct);
-        }
-    }
-
-    if (!anyInFlight)
-    {
-        TeardownDecompressionProgress();
-        return;
-    }
-
-    if (AreDialogsSuppressed() || !mDecompressionProgressDialog)
-    {
-        return;
-    }
-
-    if (mSession == nullptr || !mSession->IsDecompressionInFlight())
-    {
-        mDecompressionProgressDialog->hide();
-        return;
-    }
-
-    const qint64 bytesIn = mSession->DecompressionBytesIn();
-    const qint64 total = mSession->DecompressionTotalBytesIn();
-    const std::uint64_t generation = mSession->DecompressionGeneration();
-    const QString displayName = QFileInfo(mSession->DecompressionOriginalPath()).fileName();
-    const QString header = tr("Opening %1").arg(displayName);
-    if (total > 0)
-    {
-        const int pct = static_cast<int>((PROGRESS_PERCENT_MAX * bytesIn) / total);
-        mDecompressionProgressDialog->setValue(std::min(pct, PROGRESS_PERCENT_MAX));
-        if (mSession == nullptr || !mSession->IsDecompressionInFlight() ||
-            mSession->DecompressionGeneration() != generation || !mDecompressionProgressDialog)
-        {
-            return;
-        }
-        mDecompressionProgressDialog->setLabelText(
-            tr("%1\n%2 / %3 read")
-                .arg(header, HumanBytes(static_cast<std::size_t>(bytesIn)), HumanBytes(static_cast<std::size_t>(total)))
-        );
-    }
-    else
-    {
-        mDecompressionProgressDialog->setLabelText(tr("%1\nPreparing\u2026").arg(header));
-    }
-}
-
-void MainWindow::TeardownDecompressionProgress()
-{
-    if (mDecompressionPollTimer != nullptr)
-    {
-        mDecompressionPollTimer->stop();
-    }
-    if (mDecompressionProgressDialog)
-    {
-        mDecompressionProgressDialog->reset();
-        mDecompressionProgressDialog->hide();
-    }
-}
-
-void MainWindow::CancelInFlightDecompression(LogSession *origin)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    const bool wasInFlight = origin->CancelDecompression();
-    EndOperationDisplay(origin, wasInFlight);
-    UpdateDecompressionProgressUi();
-}
-
-void MainWindow::EndOperationDisplay(const LogSession *session, bool wasInFlight)
-{
-    LogSessionView *view = LogSessionViewForSession(session);
-    if (view == nullptr)
-    {
-        return;
-    }
-    view->HideOperationProgress();
-    if (wasInFlight)
-    {
-        view->SetContentEnabled(true);
-    }
-}
-
-void MainWindow::OnDecompressionFinished()
-{
-    // Resolve origin from watcher ownership. A non-null sender that is not in
-    // the hosted registry is an unhosted completion: drain nothing here (close
-    // already cancelled the worker) and do not fall back to the active tab.
-    LogSession *origin = LogSessionForDecompressionWatcher(sender());
-    if (origin == nullptr)
-    {
-        if (sender() != nullptr)
-        {
-            return;
-        }
-        origin = mSession;
-    }
-    if (mOperations == nullptr)
-    {
-        return;
-    }
-    mOperations->CompleteDecompression(origin);
-}
-
-void MainWindow::OnDecompressionFinishedFor(LogSession *origin)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    LogModel *const model = origin->Model();
-    AnchorManager *const anchors = origin->Anchors();
-
-    // Bail if the cancel path already ran (see
-    // `LogSession::IsDecompressionInFlight` for why this can happen even
-    // after `setFuture({})`). Reading `result()` off the reset
-    // future here would splice a bogus "Failed to open ''" into
-    // the freshly-armed session.
-    if (!origin->IsDecompressionInFlight())
-    {
-        return;
-    }
-    const QString originalPath = origin->DecompressionOriginalPath();
-    origin->EndDecompression();
-    EndOperationDisplay(origin, /*wasInFlight=*/true);
-    UpdateDecompressionProgressUi();
-
-    auto *watcher = origin->DecompressionWatcherPtr();
-    if (watcher == nullptr)
-    {
-        // Defensive: `finished` should never fire without a
-        // watcher, but bail cleanly if teardown raced us.
-        return;
-    }
-
-    LogSession::OpenResult result = watcher->result();
-    const std::shared_ptr<loglib::OpenedFile> opened = std::move(result.file);
-    // The worker can finish just before the user cancels, while its
-    // completion still waits in the event queue. The cancel wins.
-    const bool cancelled = result.cancelled || origin->DecompressionStopSource().StopRequested();
-    QString errorEntry = QString::fromStdString(result.error);
-    if (!cancelled && errorEntry.isEmpty() && (opened == nullptr || opened->source == nullptr))
-    {
-        errorEntry = tr("Failed to open '%1'").arg(originalPath);
-    }
-    // Refuse unknown content here, before an embedded configuration is applied and before a parser reports every line.
-    if (!cancelled && errorEntry.isEmpty() &&
-        !CanOpenFileFormat(opened->effectivePath, CatalogOf(mRegexTemplateRegistry)))
-    {
-        errorEntry = tr("The format of '%1' was not recognized. It is not JSON Lines, logfmt or CSV, and no regex "
-                        "template matches at least two of its first lines. To open it, add a template under "
-                        "Settings \u2192 Regex templates\u2026")
-                         .arg(originalPath);
-    }
-
-    // Detach the future so a follow-up open re-arms cleanly.
-    watcher->setFuture(QFuture<LogSession::OpenResult>{});
-
-    if (cancelled)
-    {
-        origin->AppLogger().info({loglib::field::INPUT, originalPath.toStdString()}, "opening the file cancelled");
-        origin->ClearApplyEmbeddedBundleConfig();
-        // User cancels surface as a status-bar toast, not a modal.
-        // The queue drain continues so the rest of the batch still
-        // opens. Background origins queue the toast until selected.
-        PostStatusMessage(
-            origin, tr("Opening cancelled: %1").arg(QFileInfo(originalPath).fileName()), STATUS_BAR_MESSAGE_TIMEOUT_MS
-        );
-        StreamNextPendingFile(origin);
-        // Chain-terminal cancel: drain accumulated errors and
-        // return the session UI to Idle. No-op if a successor
-        // worker was armed.
-        FinalizeAfterDecompressionIfChainTerminal(origin);
-        return;
-    }
-
-    if (!errorEntry.isEmpty())
-    {
-        origin->AppLogger().warn(
-            std::runtime_error(errorEntry.toStdString()),
-            {loglib::field::INPUT, originalPath.toStdString()},
-            "opening the file failed"
-        );
-        origin->ClearApplyEmbeddedBundleConfig();
-        origin->AddPendingOpenError(errorEntry.toStdString());
-        StreamNextPendingFile(origin);
-        // Chain-terminal open failure: drains
-        // the open errors under the `Error
-        // Opening File` title. Without this call the batch
-        // (including THIS entry) would sit until the next
-        // destructive session boundary silently cleared it.
-        FinalizeAfterDecompressionIfChainTerminal(origin);
-        return;
-    }
-
-    // Apply only the latest armed bundle to a still-empty session.
-    const bool armedForThisFile =
-        origin->ShouldApplyEmbeddedBundleConfig() && origin->ApplyEmbeddedBundleConfigForPath() == originalPath;
-    const bool sessionStillFresh = !origin->CurrentSource().has_value();
-    const bool isBundle = opened && opened->bundle.has_value();
-    if (opened && opened->bundle.has_value() && armedForThisFile && sessionStillFresh && model != nullptr)
-    {
-        loglib::LogConfiguration embedded = std::move(opened->bundle->configuration);
-        const std::string pathKey = logapp::PathKeyOf(originalPath);
-        // Anchors use the same path key as source deduplication.
-        for (auto &anchor : embedded.view.anchors)
-        {
-            anchor.pathKey = pathKey;
-        }
-
-        origin->SetView(std::move(embedded.view));
-        model->ReplaceLayout(loglib::ColumnLayout(std::move(embedded.columns)));
-        ShowConfigurationWarnings(origin, originalPath);
-        origin->SetPendingApplySortFromConfig(true);
-        if (anchors != nullptr)
-        {
-            // Preserve newer anchors by clamping unsupported colour slots.
-            const std::size_t clampedAnchorCount = anchors->Replace(origin->View().anchors);
-            if (clampedAnchorCount > 0)
-            {
-                PostStatusMessage(
-                    origin,
-                    tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
-                        .arg(static_cast<qulonglong>(clampedAnchorCount))
-                        .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
-                );
-            }
-        }
-        RestoreFilters(origin);
-
-        RestoreHighlightRules(origin);
-    }
-    // This bundle has consumed its intent even if the session was busy.
-    if (isBundle && armedForThisFile)
-    {
-        origin->ClearApplyEmbeddedBundleConfig();
-    }
-
-    // Success. Emit the "Decompressed X -> Y in Zs" toast before
-    // the parse-status label overwrites it; the timeout gives a
-    // 5 s window that survives a fast parse start.
-    if (opened && opened->codec != loglib::DecompressedFile::Codec::None)
-    {
-        const auto elapsed = std::chrono::steady_clock::now() - origin->DecompressionStartedAt();
-        // Explicit size: the view is not guaranteed to be NUL-terminated.
-        const std::string_view codecName = loglib::CodecName(opened->codec);
-        const QString msg = tr("Decompressed %1 (%2 \u2192 %3, %4) in %5")
-                                .arg(
-                                    QFileInfo(originalPath).fileName(),
-                                    HumanBytes(opened->compressedSize),
-                                    HumanBytes(opened->decompressedSize),
-                                    QString::fromLatin1(codecName.data(), static_cast<qsizetype>(codecName.size())),
-                                    HumanDuration(elapsed)
-                                );
-        PostStatusMessage(origin, msg, STATUS_BAR_MESSAGE_TIMEOUT_MS);
-    }
-
-    // The source inherits ownership of the unpacked temporary copy.
-    const bool armedParseWorker = ContinueOpenAfterPrepared(origin, originalPath, std::move(*opened));
-    if (!armedParseWorker)
-    {
-        StreamNextPendingFile(origin);
-        FinalizeAfterDecompressionIfChainTerminal(origin);
-    }
 }
 
 std::vector<int> MainWindow::CollectExportSourceRows(bool selectionOnly) const
@@ -5123,7 +3366,7 @@ void MainWindow::ExportFilteredRows()
 
     // No overlapping exports: the shortcut can fire during the
     // < 500 ms window before the progress dialog appears.
-    if (mSession->IsExportInFlight())
+    if (mSession->Exporter()->IsRunning())
     {
         return;
     }
@@ -5134,7 +3377,7 @@ void MainWindow::ExportFilteredRows()
     // (retry after `streamingFinished`); live-tail needs Stop
     // (not Pause -- Pause leaves the producer streaming into a
     // buffer that would flush on resume and race the export).
-    if (mModel->IsStreamingActive() || mSession->IsDecompressionInFlight())
+    if (mModel->IsStreamingActive() || mSession->Loader()->IsOpeningFile())
     {
         const QString detail = mSession->IsLiveTailSession()
                                    ? tr("Stop the live-tail session (Ctrl+Shift+X) before exporting.")
@@ -5185,10 +3428,6 @@ void MainWindow::ExportFilteredRows()
     {
         return;
     }
-    // `RememberLastExportDir` is deferred to the success branch of
-    // `OnExportFinished` so a failed export (bad path, perms, disk
-    // full) does not stick as the remembered directory.
-
     const std::vector<int> qtSourceRows = CollectExportSourceRows(config.selectionOnly);
 
     if (qtSourceRows.empty())
@@ -5216,102 +3455,20 @@ void MainWindow::ExportFilteredRows()
         visibleColumns = loglib::VisibleColumnIndices(columnLayout);
     }
 
-    auto request = std::make_unique<loglib::ExportRequest>();
-    request->format = config.format;
-    request->rows.reserve(qtSourceRows.size());
+    loglib::ExportRequest request;
+    request.format = config.format;
+    request.rows.reserve(qtSourceRows.size());
     for (const int row : qtSourceRows)
     {
         if (row >= 0)
         {
-            request->rows.push_back(static_cast<std::size_t>(row));
+            request.rows.push_back(static_cast<std::size_t>(row));
         }
     }
-    request->columns = std::move(visibleColumns);
-    request->includeAllFieldsForJson = true; // v1: JSON always includes every field.
-    request->includeHeaderRow = config.includeHeaderRow;
-    request->table = &mModel->Table();
-
-    const QString formatLabel = ExportDialog::FormatLabel(config.format);
-    BeginAsyncExport(std::move(request), config.destination, formatLabel);
-}
-
-void MainWindow::BeginAsyncExport(
-    std::unique_ptr<loglib::ExportRequest> request, const QString &destination, const QString &formatLabel
-)
-{
-    mSession->BeginExport({
-        .destinationPath = destination,
-        .formatLabel = formatLabel,
-        .totalRows = static_cast<qint64>(request->rows.size()),
-    });
-
-    LogSessionView *originView = LogSessionViewForSession(mSession);
-    if (originView != nullptr)
-    {
-        originView->SetContentEnabled(false);
-    }
-
-    ShowExportProgress();
-    if (mExportProgressDialog)
-    {
-        // `%L1` for locale-grouped digits; `qulonglong` avoids
-        // narrowing where `size_t` is 32-bit.
-        mExportProgressDialog->setLabelText(tr("Exporting %L1 rows to %2\nPreparing\u2026")
-                                                .arg(static_cast<qulonglong>(request->rows.size()))
-                                                .arg(QFileInfo(destination).fileName()));
-    }
-
-    // Share the request and sink so the worker capture cannot race the
-    // finished-slot re-reading its members. Build the sink up-front
-    // so open failures surface synchronously. The request carries the
-    // stop token and the progress callback. The worker may use the session,
-    // because the session waits for its workers before it is destroyed.
-    request->stopToken = mSession->ExportStopSource().GetToken();
-    request->progress = [session = mSession](std::uint64_t rowsWritten, std::uint64_t /*total*/) {
-        session->ReportExportProgress(static_cast<qint64>(rowsWritten));
-    };
-    const std::shared_ptr<const loglib::ExportRequest> sharedRequest(std::move(request));
-    std::shared_ptr<loglib::FileSink> sink;
-    try
-    {
-        // Preserve non-ASCII filenames on Windows -- see `qstring_path.hpp`.
-        sink = std::make_shared<loglib::FileSink>(logapp::QStringToFsPath(destination));
-    }
-    catch (const std::exception &e)
-    {
-        mSession->AppLogger().warn(
-            e, {loglib::field::INPUT, destination.toStdString()}, "opening the export file failed"
-        );
-        // Open failed synchronously: tear down and toast.
-        mSession->EndExport();
-        EndOperationDisplay(mSession, /*wasInFlight=*/true);
-        UpdateExportProgressUi();
-        QMessageBox::warning(
-            this,
-            tr("Export Failed"),
-            tr("Failed to open '%1' for writing: %2").arg(destination, QString::fromLocal8Bit(e.what()))
-        );
-        return;
-    }
-
-    // Worker: drive the export into the sink synchronously.
-    // Throws propagate out of `QtConcurrent::run` and land on
-    // `waitForFinished()` in the finished slot.
-    // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-    const auto future = QtConcurrent::run([sharedRequest, sink, session = mSession] {
-        loglib::ExportRows(*sharedRequest, *sink);
-        // `ExportRows` never calls `Finish`, so a mid-run throw
-        // unwinds through `~FileSink` and unlinks the temp file.
-        // Success path is exactly one `Finish` after it returns
-        // cleanly.
-        sink->Finish();
-        session->ReportExportProgress(static_cast<qint64>(sharedRequest->rows.size()));
-    });
-    // NOLINTEND(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-
-    auto *watcher = mSession->EnsureExportWatcher();
-    connect(watcher, &LogSession::ExportWatcher::finished, this, &MainWindow::OnExportFinished, Qt::UniqueConnection);
-    watcher->setFuture(future);
+    request.columns = std::move(visibleColumns);
+    request.includeAllFieldsForJson = true; // v1: JSON always includes every field.
+    request.includeHeaderRow = config.includeHeaderRow;
+    mSession->Exporter()->ExportRows(std::move(request), config.destination, ExportDialog::FormatLabel(config.format));
 }
 
 void MainWindow::ExportSessionBundle()
@@ -5321,11 +3478,11 @@ void MainWindow::ExportSessionBundle()
         QMessageBox::information(this, tr("Export Session Bundle"), tr("No rows are currently loaded."));
         return;
     }
-    if (mSession->IsExportInFlight())
+    if (mSession->Exporter()->IsRunning())
     {
         return;
     }
-    if (mSession->IsDecompressionInFlight())
+    if (mSession->Loader()->IsOpeningFile())
     {
         // A load pass is still in-flight; there is nothing coherent
         // to snapshot yet. Ask the user to wait rather than force a
@@ -5402,9 +3559,7 @@ void MainWindow::ExportSessionBundle()
     }
 
     // The bundle stores the view.
-    mSession->UpdateView();
-
-    BeginAsyncBundleExport(logapp::QStringToFsPath(config.destination), config.compressionLevel, config.totalWorkers);
+    mSession->Exporter()->ExportBundle(config.destination, config.compressionLevel, config.totalWorkers);
 }
 
 #ifdef LOGAPP_BUILD_TESTING
@@ -5424,7 +3579,7 @@ void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
     {
         return;
     }
-    if (mSession->IsExportInFlight() || mSession->IsDecompressionInFlight())
+    if (mSession->Exporter()->IsRunning() || mSession->Loader()->IsOpeningFile())
     {
         return;
     }
@@ -5436,421 +3591,50 @@ void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
         }
         StopStream();
     }
-    mSession->UpdateView();
     constexpr int DEFAULT_TEST_COMPRESSION_LEVEL = 3;
     constexpr int DEFAULT_TEST_TOTAL_WORKERS = 0;
-    BeginAsyncBundleExport(
-        logapp::QStringToFsPath(destination), DEFAULT_TEST_COMPRESSION_LEVEL, DEFAULT_TEST_TOTAL_WORKERS
-    );
+    mSession->Exporter()->ExportBundle(destination, DEFAULT_TEST_COMPRESSION_LEVEL, DEFAULT_TEST_TOTAL_WORKERS);
 }
 #endif
 
-void MainWindow::BeginAsyncBundleExport(std::filesystem::path destination, int compressionLevel, int totalWorkers)
+void MainWindow::ShowExportResult(LogSession *session, const ExportResult &result)
 {
-    mSession->BeginExport({
-        .destinationPath = logapp::FsPathToQString(destination),
-        .formatLabel = tr("Session bundle"),
-        .totalRows = static_cast<qint64>(mModel->Table().Data().Lines().size()),
-        .isBundle = true,
-    });
-
-    LogSessionView *originView = LogSessionViewForSession(mSession);
-    if (originView != nullptr)
+    const QString name = QFileInfo(result.destination).fileName();
+    if (result.cancelled)
     {
-        originView->SetContentEnabled(false);
+        const QString text = result.isBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
+        PostStatusMessage(session, text.arg(name), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        return;
     }
-
-    ShowExportProgress();
-    if (mExportProgressDialog)
+    if (!result.error.isEmpty())
     {
-        mExportProgressDialog->setLabelText(tr("Exporting %L1 rows into %2\nPreparing\u2026")
-                                                .arg(static_cast<qulonglong>(mModel->Table().Data().Lines().size()))
-                                                .arg(QFileInfo(mSession->ExportDestinationPath()).fileName()));
+        const QString title = result.isBundle ? tr("Session Bundle Export Failed") : tr("Export Failed");
+        session->ReportErrors(title, MessagesAsParseErrors({result.error.toStdString()}));
+        ShowFailure(session, title, result.error);
+        return;
     }
-
-    // Snapshot on the GUI thread, including runtime-only anchors that
-    // the writer remaps into the bundle's dense row space.
-    loglib::LogConfiguration configSnapshot;
-    configSnapshot.columns = mModel->Layout().Columns();
-    configSnapshot.view = mSession->View();
-    if (mAnchors != nullptr)
-    {
-        configSnapshot.view.anchors = mAnchors->EntriesIncludingRuntimeOnly();
-    }
-    const loglib::LogTable *const tablePtr = &mModel->Table();
-
-    const auto stopToken = mSession->ExportStopSource().GetToken();
-
-    // Let worker exceptions propagate through the future.
-    // The worker may use the session, because the session waits for its workers before it is destroyed.
-    // NOLINTBEGIN(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-    auto future = QtConcurrent::run([tablePtr,
-                                     configSnapshot,
-                                     destination = std::move(destination),
-                                     stopToken,
-                                     session = mSession,
-                                     compressionLevel,
-                                     totalWorkers]() {
-        loglib::SessionBundleWriteOptions options;
-        options.compressionLevel = compressionLevel;
-        options.totalWorkers = totalWorkers;
-        options.stopToken = stopToken;
-        options.progress = [session](std::uint64_t rowsWritten, std::uint64_t /*rowsTotal*/) {
-            session->ReportExportProgress(static_cast<qint64>(rowsWritten));
-        };
-        loglib::WriteSessionBundle(*tablePtr, configSnapshot, destination, options);
-    });
-    // NOLINTEND(clang-analyzer-webkit.UncountedLambdaCapturesChecker)
-
-    auto *watcher = mSession->EnsureExportWatcher();
-    connect(watcher, &LogSession::ExportWatcher::finished, this, &MainWindow::OnExportFinished, Qt::UniqueConnection);
-    watcher->setFuture(future);
+    const QString elapsed = logapp::ReadableDuration(result.elapsed);
+    PostStatusMessage(
+        session,
+        result.isBundle
+            ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
+            : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed),
+        STATUS_BAR_MESSAGE_TIMEOUT_MS
+    );
+    // Only a folder that could be written to is worth offering again.
+    RememberLastExportDir(result.destination);
 }
 
-void MainWindow::ShowExportProgress()
+void MainWindow::ShowFailure(LogSession *session, const QString &title, const QString &message)
 {
-    if (!AreDialogsSuppressed())
+    if (session != mSession)
     {
-        if (!mExportProgressDialog)
-        {
-            mExportProgressDialog = new QProgressDialog(this);
-            mExportProgressDialog->setWindowTitle(tr("Exporting"));
-            mExportProgressDialog->setWindowModality(Qt::NonModal);
-            mExportProgressDialog->setMinimumDuration(EXPORT_DIALOG_DEFER_MS);
-            mExportProgressDialog->setRange(0, PROGRESS_PERCENT_MAX);
-            mExportProgressDialog->setAutoClose(false);
-            mExportProgressDialog->setAutoReset(false);
-            connect(mExportProgressDialog.data(), &QProgressDialog::canceled, this, [this]() {
-                if (mSession != nullptr && mSession->IsExportInFlight())
-                {
-                    mSession->RequestOperationStop();
-                }
-            });
-        }
+        // A dialog about a tab that is not selected would be confusing.
+        session->QueueFailureNotice(title, message);
     }
-
-    if (mExportPollTimer == nullptr)
+    else if (!AreDialogsSuppressed())
     {
-        mExportPollTimer = new QTimer(this);
-        mExportPollTimer->setInterval(EXPORT_POLL_INTERVAL_MS);
-        connect(mExportPollTimer, &QTimer::timeout, this, &MainWindow::UpdateExportProgressUi);
-    }
-    mExportPollTimer->start();
-    UpdateExportProgressUi();
-}
-
-void MainWindow::UpdateExportProgressUi()
-{
-    bool anyInFlight = false;
-    for (const LogSession *session : hostedSessions())
-    {
-        if (session == nullptr || !session->IsExportInFlight())
-        {
-            continue;
-        }
-        anyInFlight = true;
-        LogSessionView *view = LogSessionViewForSession(session);
-        if (view == nullptr)
-        {
-            continue;
-        }
-        const qint64 written = session->ExportRowsWritten();
-        const qint64 total = session->ExportRowsTotal();
-        int pct = -1;
-        QString label;
-        if (total > 0)
-        {
-            pct = static_cast<int>((static_cast<qint64>(PROGRESS_PERCENT_MAX) * written) / total);
-            pct = std::min(pct, PROGRESS_PERCENT_MAX);
-            label = tr("Exporting %1\n%L2 of %L3 rows")
-                        .arg(QFileInfo(session->ExportDestinationPath()).fileName())
-                        .arg(written)
-                        .arg(total);
-        }
-        else
-        {
-            label = tr("Exporting %1\nPreparing\u2026").arg(QFileInfo(session->ExportDestinationPath()).fileName());
-        }
-        if (view->IsOperationProgressVisible())
-        {
-            view->UpdateOperationProgress(label, pct);
-        }
-        else
-        {
-            view->ShowOperationProgress(label, pct);
-        }
-    }
-
-    if (!anyInFlight)
-    {
-        TeardownExportProgress();
-        return;
-    }
-
-    if (AreDialogsSuppressed() || !mExportProgressDialog)
-    {
-        return;
-    }
-
-    if (mSession == nullptr || !mSession->IsExportInFlight())
-    {
-        mExportProgressDialog->hide();
-        return;
-    }
-
-    const qint64 written = mSession->ExportRowsWritten();
-    const qint64 total = mSession->ExportRowsTotal();
-    const std::uint64_t generation = mSession->ExportGeneration();
-    if (total > 0)
-    {
-        const int pct = static_cast<int>((static_cast<qint64>(PROGRESS_PERCENT_MAX) * written) / total);
-        mExportProgressDialog->setValue(std::min(pct, PROGRESS_PERCENT_MAX));
-        if (mSession == nullptr || !mSession->IsExportInFlight() || mSession->ExportGeneration() != generation ||
-            !mExportProgressDialog)
-        {
-            return;
-        }
-        mExportProgressDialog->setLabelText(tr("Exporting %1 rows to %2\n%L3 of %L4 rows written")
-                                                .arg(total)
-                                                .arg(QFileInfo(mSession->ExportDestinationPath()).fileName())
-                                                .arg(written)
-                                                .arg(total));
-    }
-    else
-    {
-        mExportProgressDialog->setLabelText(
-            tr("Exporting to %1\nPreparing\u2026").arg(QFileInfo(mSession->ExportDestinationPath()).fileName())
-        );
-    }
-}
-
-void MainWindow::TeardownExportProgress()
-{
-    if (mExportPollTimer != nullptr)
-    {
-        mExportPollTimer->stop();
-    }
-    if (mExportProgressDialog)
-    {
-        mExportProgressDialog->reset();
-        mExportProgressDialog->hide();
-    }
-}
-
-void MainWindow::CancelInFlightExport(LogSession *origin)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    const bool wasInFlight = origin->CancelExport();
-    EndOperationDisplay(origin, wasInFlight);
-    UpdateExportProgressUi();
-}
-
-void MainWindow::OnExportFinished()
-{
-    // Recover export origin from the session-owned watcher's parent.
-    // `LogSession::ExportWatcher` is a `QFutureWatcher<void>` type
-    // alias, so it has no `Q_OBJECT` macro of its own and cannot
-    // be a `qobject_cast` target. Walk the parent chain via the
-    // base `QObject*` instead: the watcher was `new
-    // ExportWatcher(this)` in `EnsureExportWatcher`, so its
-    // parent is exactly the owning `LogSession`.
-    const QObject *watcherObj = sender();
-    LogSession *origin = (watcherObj != nullptr) ? qobject_cast<LogSession *>(watcherObj->parent()) : nullptr;
-    // Direct test invocation without a sender uses the active session.
-    if (origin == nullptr)
-    {
-        if (watcherObj != nullptr)
-        {
-            return;
-        }
-        origin = mSession;
-    }
-    if (mOperations == nullptr)
-    {
-        return;
-    }
-    mOperations->CompleteExport(origin);
-}
-
-void MainWindow::OnExportFinishedFor(LogSession *origin)
-{
-    if (origin == nullptr || !origin->IsExportInFlight())
-    {
-        return;
-    }
-    const bool hosted = HostedSession(origin->InstanceId()) == origin;
-    const QString destination = origin->ExportDestinationPath();
-    const QString formatLabel = origin->ExportFormatLabel();
-    const bool wasBundle = origin->IsExportBundle();
-    origin->EndExport();
-
-    if (hosted)
-    {
-        EndOperationDisplay(origin, /*wasInFlight=*/true);
-        UpdateExportProgressUi();
-    }
-
-    auto *watcher = origin->ExportWatcherPtr();
-    if (watcher == nullptr)
-    {
-        return;
-    }
-
-    QString errorEntry;
-    bool cancelled = false;
-    try
-    {
-        // `waitForFinished` re-throws whatever the worker let
-        // escape. `QFuture<void>` has no `result()`; wait+observe
-        // is the documented idiom.
-        watcher->waitForFinished();
-    }
-    catch (const loglib::OperationCancelled &)
-    {
-        cancelled = true;
-    }
-    catch (const std::exception &e)
-    {
-        const QString label =
-            wasBundle ? tr("Failed to export session bundle '%1': %2") : tr("Failed to export '%1': %2");
-        errorEntry = label.arg(destination, QString::fromLocal8Bit(e.what()));
-    }
-    catch (...)
-    {
-        const QString label = wasBundle ? tr("Failed to export session bundle '%1': unknown error")
-                                        : tr("Failed to export '%1': unknown error");
-        errorEntry = label.arg(destination);
-    }
-    watcher->setFuture(QFuture<void>{});
-
-    if (!hosted)
-    {
-        return;
-    }
-
-    // Shell-level UI (status bar, modal toasts) only fires for the active tab.
-    const bool originIsActive = (origin == mSession);
-
-    if (cancelled)
-    {
-        const QString msg = wasBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
-        const QString text = msg.arg(QFileInfo(destination).fileName());
-        if (originIsActive)
-        {
-            statusBar()->showMessage(text, STATUS_BAR_MESSAGE_TIMEOUT_MS);
-        }
-        else
-        {
-            origin->QueueStatusMessage(text, STATUS_BAR_MESSAGE_TIMEOUT_MS);
-        }
-    }
-    else if (!errorEntry.isEmpty())
-    {
-        origin->AppLogger().warn(std::runtime_error(errorEntry.toStdString()), "exporting failed");
-        const QString failureTitle = wasBundle ? tr("Session Bundle Export Failed") : tr("Export Failed");
-        ShowParseErrors(failureTitle, {errorEntry.toStdString()}, origin);
-        if (originIsActive)
-        {
-            QMessageBox::warning(this, failureTitle, errorEntry);
-        }
-        else
-        {
-            origin->QueueFailureNotice(failureTitle, errorEntry);
-            origin->QueueStatusMessage(errorEntry, STATUS_BAR_MESSAGE_TIMEOUT_MS);
-        }
-    }
-    else
-    {
-        const auto elapsed = std::chrono::steady_clock::now() - origin->ExportStartedAt();
-        const qint64 rows = origin->ExportRowsWritten();
-        const QString msg = wasBundle ? tr("Exported session bundle with %L1 rows to %2 in %3")
-                                            .arg(rows)
-                                            .arg(QFileInfo(destination).fileName())
-                                            .arg(HumanDuration(elapsed))
-                                      : tr("Exported %L1 rows to %2 (%3) in %4")
-                                            .arg(rows)
-                                            .arg(QFileInfo(destination).fileName())
-                                            .arg(formatLabel)
-                                            .arg(HumanDuration(elapsed));
-        if (originIsActive)
-        {
-            statusBar()->showMessage(msg, STATUS_BAR_MESSAGE_TIMEOUT_MS);
-        }
-        else
-        {
-            origin->QueueStatusMessage(msg, STATUS_BAR_MESSAGE_TIMEOUT_MS);
-        }
-        // Only remember on success -- see the deferral note in
-        // `ExportFilteredRows`. Safe to call even from background
-        // completion (it just updates the "Save to" MRU dir).
-        RememberLastExportDir(destination);
-    }
-
-    // Refresh the origin's tab chrome so the export-in-progress
-    // glyph clears even for background completions. Safe for the
-    // active tab too -- `RefreshTabChrome` is idempotent.
-    RefreshTabChrome(origin);
-}
-
-void MainWindow::FinalizeAfterDecompressionIfChainTerminal(LogSession *origin)
-{
-    if (origin == nullptr)
-    {
-        return;
-    }
-    LogModel *const model = origin->Model();
-    if (model == nullptr)
-    {
-        return;
-    }
-    // Another async worker is armed -- let the natural drain point
-    // (`OnStreamingFinished` or the next `OnDecompressionFinished`)
-    // run instead. Preempting would flip session mode to Idle
-    // before `OnStreamingFinished` snapshots it for auto-save.
-    if (model->IsStreamingActive() || origin->IsDecompressionInFlight())
-    {
-        return;
-    }
-
-    // Drain both error buckets under their own titles. A chain-
-    // terminal decompression failure never re-enters
-    // `OnStreamingFinished`, so without this the errors would sit
-    // in memory until the next destructive session boundary
-    // silently cleared them.
-    if (const auto openErrors = origin->TakePendingOpenErrors(); !openErrors.empty())
-    {
-        ShowParseErrors(tr("Error Opening File"), openErrors, origin);
-    }
-
-    // No session ever armed (all files failed before any parse
-    // worker started): `StreamNextPendingFile`'s tail already
-    // drained the buckets, so nothing else to do.
-    if (!origin->IsSessionActive())
-    {
-        return;
-    }
-
-    // Settle origin state as if `OnStreamingFinished` had fired for the
-    // final file. Rows + source stay in place. Snapshot the mode
-    // for `AutoSaveSessionSnapshot` before flipping to Idle.
-    const SessionMode justFinishedMode = origin->SessionMode();
-    origin->SetMode(SessionMode::Idle);
-    FitColumns(LogSessionViewForSession(origin));
-    if (origin == mSession)
-    {
-        UpdateStreamToolbarVisibility();
-        UpdateStreamingStatus();
-        UpdateWindowTitle();
-    }
-    origin->ClearStreamingFileName();
-    model->RefreshColumnHealth();
-    ApplyDeferredSortFromConfig(origin);
-    if (origin->ShouldAutoSaveAfterStreaming(justFinishedMode))
-    {
-        AutoSaveSessionSnapshot(origin, /*publishOpenWindow=*/true);
+        QMessageBox::warning(this, title, message);
     }
 }
 
@@ -5867,319 +3651,18 @@ void MainWindow::OpenLogStream()
         return;
     }
     RememberLastOpenDir(file);
-    // User-initiated log-stream open routes through a
-    // new foreground tab when the active tab has content. Only
-    // fires on the USER path; internal replace-in-place callers
-    // (`UndoRotationExpansion`, `OpenLogStreamForTest`) reach
-    // `OpenLogStreamFromPath` directly and bypass this so
-    // opt-out preferences and rotation-expansion state carry
-    // through the transition on the SAME session.
+    // A stream that replaced the open log without asking would be a nasty surprise.
     EnsureFreshActiveTab();
-    OpenLogStreamFromPath(file);
-}
-
-void MainWindow::OpenLogStreamFromPath(const QString &file)
-{
-    if (file.isEmpty())
-    {
-        return;
-    }
-
-    // Tab freshening lives on the user-facing wrapper
-    // (`OpenLogStream()`), NOT here. `OpenLogStreamFromPath` is
-    // also called from `UndoRotationExpansion()` and
-    // `OpenLogStreamForTest()`, both of which are internal-
-    // replacement paths that must NOT spawn a new tab (they
-    // expect the current session's opt-out preferences /
-    // rotation-expansion history to carry through the stream-
-    // mode transition on the SAME session).
-
-    const size_t retention =
-        (mModel->RetentionCap() != 0) ? mModel->RetentionCap() : StreamingControl::RetentionLines();
-
-    // Preserve the effective preference before clearing the source.
-    const bool wantRotationHistory = mSession->EffectiveAutoDetectRotationHistory();
-
-    // Surface and drop any queued multi-file-open continuation
-    // before the AutoSave + destructive reset, so the user sees
-    // their discarded selection explicitly rather than having the
-    // shared cancel-handler silently clear `mSession->PendingOpenFiles()`.
-    // Must run before AutoSave below: SnapshotConfiguration
-    // would otherwise add the never-opened paths to the saved
-    // locators of the prior session.
-    const int discardedQueuedFiles = static_cast<int>(mSession->PendingOpenFiles().size());
-    if (discardedQueuedFiles > 0)
-    {
-        statusBar()->showMessage(
-            tr("Discarded %n queued file(s) before opening log stream.", nullptr, discardedQueuedFiles),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
-        );
-        mSession->ClearPendingOpenFiles();
-    }
-
-    // Flush the outgoing session so user edits made since its last
-    // `streamingFinished` survive the destructive reset below.
-    // No-op when there's nothing worth saving (live-tail / no uuid).
-    // `publishOpenWindow=false` because we `DetachAutoSaveUuid()`
-    // immediately afterwards.
-    AutoSaveSessionSnapshot(mSession, /*publishOpenWindow=*/false);
-
-    // Cancel export and decompression before the reset; see `NewSession`.
-    CancelInFlightExport(mSession);
-    CancelInFlightDecompression(mSession);
-
-    // RAII latch: see `NewSession` for why we need to suppress the
-    // synchronous `Cancelled` cleanup.
-    const SessionSwitchScope switchGuard(*this);
-
-    mModel->Reset();
-    mSession->ResetFilters();
-    // Anchors are session-scoped.
-    if (mAnchors != nullptr)
-    {
-        mAnchors->ClearAll();
-    }
-    // Session-scoped; `ResetSessionState` re-arms the auto-raise.
-    // Watermark resets in lockstep with the dock + model error vector.
-    if (mParseErrorsDock != nullptr)
-    {
-        mParseErrorsDock->ResetSessionState();
-    }
-    mSession->SetStreamingErrorsCut(0);
-    // Live-tail is transient and not auto-saved; leaving the prior
-    // static session's uuid pinned would let closeEvent's
-    // `RemoveOpenWindowUuid` drop that session from the multi-
-    // window restore set even though the user only switched views.
-    mSession->DetachAutoSaveUuid();
-    // Pending promotion and Undo state belong to the outgoing session.
-    mSession->ClearPendingLiveTailPromotion();
-    ClearRotationExpansionUndoState();
-
-    // Use the static expander to derotate the selected path and build
-    // its historical prefix without consulting the outgoing source.
-    QStringList siblingPrefix;
-    QString tailPath = logapp::CanonicalDisplayPath(file);
-    int addedSiblings = 0;
-    if (wantRotationHistory)
-    {
-        const QStringList expanded =
-            ExpandLogPathsWithRotationSiblings({file}, addedSiblings, RotationSourceGating::Ignore);
-        if (expanded.size() > 1)
-        {
-            // Oldest-first, series primary last -- live-tail the
-            // true primary; everything else is the static prefix.
-            siblingPrefix = expanded.mid(0, expanded.size() - 1);
-            tailPath = expanded.back();
-        }
-    }
-
-    // Load history statically before constructing and attaching the tail.
-    if (!siblingPrefix.isEmpty())
-    {
-        mSession->SetPendingOpenFiles(std::move(siblingPrefix));
-        mSession->ClearPendingOpenErrors();
-        mSession->SetPendingLiveTailPromotion(tailPath, retention);
-        // Undo restores the selected path through the live-tail entry point.
-        mSession->SetLastRotationExpansion(QStringList{file}, /*wasLiveTail=*/true);
-        // Prefix loading must start as a fresh session so the first
-        // sibling seeds its source and the all-failed rescue can run.
-        mSession->SetMode(SessionMode::Idle);
-        mSession->SetCurrentSource(std::nullopt);
-        SyncRotationHistoryActionCheckedState();
-        StreamNextPendingFile(mSession);
-        if (addedSiblings > 0)
-        {
-            ShowRotationHistoryToast(addedSiblings, file);
-        }
-        else
-        {
-            // Derotation changes the open even when it adds no companion.
-            if (mActionUndoRotationExpansion != nullptr)
-            {
-                mActionUndoRotationExpansion->setEnabled(true);
-            }
-            statusBar()->showMessage(
-                tr("Live-tailing %1; loaded older segment(s) as history. Undo via Settings \u25b8 "
-                   "Undo rotated history expansion.")
-                    .arg(QFileInfo(tailPath).fileName()),
-                STATUS_BAR_MESSAGE_TIMEOUT_MS
-            );
-        }
-        return;
-    }
-
-    // With no prefix, construct now so open errors remain synchronous.
-    // Preserve non-ASCII Windows paths by avoiding code-page narrowing.
-    const std::filesystem::path filePath = logapp::QStringToFsPath(tailPath);
-    std::unique_ptr<loglib::TailingBytesProducer> source;
-    try
-    {
-        source = std::make_unique<loglib::TailingBytesProducer>(
-            filePath, retention, loglib::TailingBytesProducer::Options{.logger = mSession->Logger()}
-        );
-    }
-    catch (const std::exception &e)
-    {
-        mSession->AppLogger().warn(e, {loglib::field::INPUT, tailPath.toStdString()}, "opening the tail failed");
-        ShowParseErrors(
-            tr("Error Opening Log Stream"),
-            {std::string("Failed to open '") + tailPath.toStdString() + "' for streaming: " + e.what()}
-        );
-        // The rows are gone already, so what described them must not stay behind.
-        mSession->ResetCurrentSource();
-        mSession->ResetMode();
-        mSession->ResetStreamingCountersAndFileName();
-        UpdateStreamToolbarVisibility();
-        UpdateStreamingStatus();
-        UpdateWindowTitle();
-        return;
-    }
-
-    mSession->SetStreamingFileName(QFileInfo(tailPath).fileName());
-    mSession->SetFileSource(
-        DetectFileFormat(filePath, CatalogOf(mRegexTemplateRegistry)),
-        logapp::CanonicalDisplayPath(tailPath).toStdString(),
-        logapp::PathKeyOf(tailPath)
-    );
-    SyncRotationHistoryActionCheckedState();
-    mSession->SetMode(SessionMode::LiveTail);
-    mSession->ResetStreamingProgress();
-    mSession->StartLiveTailElapsedTimer();
-    UpdateStreamingStatus();
-    UpdateStreamToolbarVisibility();
-    UpdateWindowTitle();
-    ApplyDisplayOrder(mSession);
-
-    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
-
-    // The `StreamLineSource` keeps each line so a `LogLine` can resolve
-    // its bytes later; the model keeps the producer the worker reads.
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
-    mModel->BeginStreaming(
-        std::shared_ptr<loglib::BytesProducer>(std::move(source)),
-        std::move(streamSource),
-        std::move(options),
-        FormatSpecOf(mSession->CurrentSource())
-    );
-}
-
-void MainWindow::ContinueLiveTailAfterPrefix(LogSession *origin)
-{
-    if (origin == nullptr || origin->PendingLiveTailPrimary().isEmpty())
-    {
-        if (origin != nullptr)
-        {
-            origin->ClearPendingLiveTailPromotion();
-        }
-        else
-        {
-            mSession->ClearPendingLiveTailPromotion();
-        }
-        return;
-    }
-    LogModel *const model = origin->Model();
-    if (model == nullptr)
-    {
-        return;
-    }
-    const bool originIsActive = origin == mSession;
-    const auto [primary, retention] = origin->TakePendingLiveTailPromotion();
-
-    // Construct only after the prefix drains, before callbacks can be missed.
-    // Avoid code-page narrowing of non-ASCII Windows paths.
-    const std::filesystem::path filePath = logapp::QStringToFsPath(primary);
-    std::unique_ptr<loglib::TailingBytesProducer> producer;
-    try
-    {
-        producer = std::make_unique<loglib::TailingBytesProducer>(
-            filePath, retention, loglib::TailingBytesProducer::Options{.logger = origin->Logger()}
-        );
-    }
-    catch (const std::exception &e)
-    {
-        origin->AppLogger().warn(e, {loglib::field::INPUT, primary.toStdString()}, "opening the tail failed");
-        ShowParseErrors(
-            tr("Error Opening Log Stream"),
-            {std::string("Failed to open '") + primary.toStdString() + "' for streaming: " + e.what()},
-            origin
-        );
-        // The files loaded before the tail stay, as a finished session.
-        FinalizeAfterDecompressionIfChainTerminal(origin);
-        return;
-    }
-
-    const std::string path = logapp::CanonicalDisplayPath(primary).toStdString();
-    const std::string key = logapp::PathKeyOf(primary);
-
-    // The files that loaded before the tail stay part of the source, so the whole set is saved.
-    if (const auto &source = origin->CurrentSource();
-        source.has_value() && source->kind == loglib::SourceDescriptor::Kind::File)
-    {
-        origin->AddSourceFile(path, key);
-    }
-    else
-    {
-        origin->SetFileSource(DetectFileFormat(filePath, CatalogOf(mRegexTemplateRegistry)), path, key);
-        // No earlier file started the progress of this session either.
-        origin->ResetStreamingProgress();
-    }
-    if (originIsActive)
-    {
-        SyncRotationHistoryActionCheckedState();
-    }
-
-    // `BeginStreaming` resets retention, so apply the captured cap after
-    // arming. Warn before that cap trims an oversized static prefix.
-    const size_t prefixRows = static_cast<size_t>(std::max(0, model->rowCount()));
-    if (retention > 0 && prefixRows > retention)
-    {
-        const int prefixRowsForPlural = static_cast<int>(std::min<size_t>(prefixRows, std::numeric_limits<int>::max()));
-        PostStatusMessage(
-            origin,
-            tr("Historical prefix (%n line(s)) exceeds the stream retention cap (%L1); older prefix "
-               "rows may be trimmed as the tail advances.",
-               nullptr,
-               prefixRowsForPlural)
-                .arg(static_cast<qulonglong>(retention)),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
-        );
-    }
-    origin->SetMode(SessionMode::LiveTail);
-    origin->SetStreamingFileName(QFileInfo(primary).fileName());
-    origin->StartLiveTailElapsedTimer();
-    if (originIsActive)
-    {
-        UpdateStreamingStatus();
-        UpdateStreamToolbarVisibility();
-        UpdateWindowTitle();
-    }
-    ApplyDisplayOrder(origin);
-
-    loglib::ParserOptions options = MakeParserOptionsFor(model->Layout(), mTimeZone, origin->Logger());
-
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(filePath);
-    std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
-    const FormatSpec format = FormatSpecOf(origin->CurrentSource());
-    // The rescue path may have no initialized stream to append to.
-    if (model->IsStreamingActive() || model->rowCount() > 0)
-    {
-        model->AppendStreaming(std::move(sharedProducer), std::move(streamSource), std::move(options), format);
-    }
-    else
-    {
-        model->BeginStreaming(std::move(sharedProducer), std::move(streamSource), std::move(options), format);
-    }
-    // Apply the captured cap after either streaming path is armed.
-    if (retention > 0)
-    {
-        model->SetRetentionCap(retention);
-    }
+    mSession->Loader()->OpenLiveTail(file);
 }
 
 #ifdef LOGAPP_BUILD_TESTING
 void MainWindow::OpenLogStreamForTest(const QString &filePath)
 {
-    OpenLogStreamFromPath(filePath);
+    if (!filePath.isEmpty())
+    {
+        mSession->Loader()->OpenLiveTail(filePath);
+    }
 }
 #endif
 
@@ -6188,116 +3671,29 @@ void MainWindow::OpenStdinStream()
     // Someone would have to type the log into a terminal, so refuse it instead of opening a stream that never starts.
     if (loglib::IsStdinInteractive())
     {
-        ShowParseErrors(
-            tr("Error Opening Standard Input"),
-            {tr("Standard input is a terminal, not a pipe or a redirected file. "
-                "Pipe log data into the viewer (e.g. `mysvc | StructuredLogViewer -`) or redirect "
-                "from a file (`StructuredLogViewer --stdin < mylog.log`).")
-                 .toStdString()}
-        );
+        const QString message =
+            tr("Standard input is a terminal, not a pipe or a redirected file. "
+               "Pipe log data into the viewer (e.g. `mysvc | StructuredLogViewer -`) or redirect "
+               "from a file (`StructuredLogViewer --stdin < mylog.log`).");
+        mSession->ReportErrors(tr("Error Opening Standard Input"), MessagesAsParseErrors({message.toStdString()}));
         return;
     }
 
-    // The producer is made before its tab, so the identity of that tab's session is decided here.
-    const SessionInstanceId sessionId = ActiveTabIsEmpty() ? mSession->InstanceId() : SessionInstanceId::Next();
-    std::unique_ptr<loglib::StdinBytesProducer> producer;
-    try
-    {
-        loglib::StdinBytesProducer::Options opts;
-        opts.logger = mLoggers.loglib.with({loglib::field::SESSION, sessionId.value()});
-        producer = std::make_unique<loglib::StdinBytesProducer>(std::move(opts));
-    }
-    catch (const std::exception &e)
-    {
-        mLoggers.app.warn(e, "opening standard input failed");
-        ShowParseErrors(
-            tr("Error Opening Standard Input"),
-            {tr("Failed to attach to stdin: %1").arg(QString::fromUtf8(e.what())).toStdString()}
-        );
-        return;
-    }
-
-    // Stdin gets its own tab so it cannot clobber file
-    // tabs opened alongside it (CLI: `mysvc | slv file.log -`,
-    // toolbar: user opens stdin from the popup menu while a file
-    // investigation is already open). Only a truly empty active
-    // tab is reused. Runs AFTER the producer construction so a
-    // producer-create failure does not leave a stray tab.
-    EnsureFreshActiveTab(sessionId);
-
-    // Same rationale as `OpenLogStreamFromPath`: surface and drop
-    // the pending queue before AutoSave + reset.
-    const int discardedQueuedFiles = static_cast<int>(mSession->PendingOpenFiles().size());
-    if (discardedQueuedFiles > 0)
+    // Standard input wins over files from the same command line, so it also takes a tab that is still opening one.
+    const bool reusesTab = HasNothingLoaded(*mSession);
+    const bool opened = OpenLiveStream(
+        reusesTab,
+        [](const jspdlog::json_logger &logger) { return OpenStandardInput(logger); },
+        tr("Error Opening Standard Input"),
+        tr("Failed to attach to stdin: %1")
+    );
+    if (opened)
     {
         statusBar()->showMessage(
-            tr("Discarded %n queued file(s) before opening standard input.", nullptr, discardedQueuedFiles),
+            tr("Reading from standard input. This session will not be added to Recent Sessions."),
             STATUS_BAR_MESSAGE_TIMEOUT_MS
         );
-        mSession->ClearPendingOpenFiles();
     }
-
-    AutoSaveSessionSnapshot(mSession, /*publishOpenWindow=*/false);
-    CancelInFlightExport(mSession);
-    CancelInFlightDecompression(mSession);
-
-    const SessionSwitchScope switchGuard(*this);
-
-    mModel->Reset();
-    mSession->ResetFilters();
-    if (mAnchors != nullptr)
-    {
-        mAnchors->ClearAll();
-    }
-    if (mParseErrorsDock != nullptr)
-    {
-        mParseErrorsDock->ResetSessionState();
-    }
-    mSession->SetStreamingErrorsCut(0);
-    mSession->DetachAutoSaveUuid();
-    // Pending file-tail and Undo state cannot cross into stdin.
-    mSession->ClearPendingLiveTailPromotion();
-    ClearRotationExpansionUndoState();
-    // The outgoing session no longer gates the menu state.
-    SyncRotationHistoryActionCheckedState();
-
-    const std::string displayName = producer->DisplayName();
-    mSession->SetStreamingFileName(QString::fromStdString(displayName));
-
-    // The program at the other end of the pipe may take any time to write its first bytes, so the worker detects the
-    // format when they arrive. The source gets the detected format then and says JSON until that.
-    mSession->SetCurrentSource(
-        loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::Stdin,
-            .format = FormatSpec(),
-            .locators = {{.path = displayName, .key = displayName}},
-        }
-    );
-    mSession->SetMode(SessionMode::LiveTail);
-    mSession->ResetStreamingProgress();
-    mSession->StartLiveTailElapsedTimer();
-    UpdateStreamingStatus();
-    UpdateStreamToolbarVisibility();
-    UpdateWindowTitle();
-    ApplyDisplayOrder(mSession);
-
-    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
-
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
-    mModel->BeginStreaming(
-        std::move(producer),
-        std::move(streamSource),
-        std::move(options),
-        std::nullopt,
-        std::string{},
-        loglib::StreamDetection{.templates = CatalogOf(mRegexTemplateRegistry)}
-    );
-
-    // Explain the Recent Sessions exclusion.
-    statusBar()->showMessage(
-        tr("Reading from standard input. This session will not be added to Recent Sessions."),
-        STATUS_BAR_MESSAGE_TIMEOUT_MS
-    );
 }
 
 void MainWindow::OpenNetworkStream()
@@ -6312,219 +3708,52 @@ void MainWindow::OpenNetworkStream()
 
 void MainWindow::StartNetworkStream(const NetworkStreamDialog::Config &cfg, std::optional<std::size_t> maxQueueBytes)
 {
-    // The producer is made before its tab, so the identity of that tab's session is decided here.
-    const SessionInstanceId sessionId = ActiveTabIsEmpty() ? mSession->InstanceId() : SessionInstanceId::Next();
-    const jspdlog::json_logger sessionLogger = mLoggers.loglib.with({loglib::field::SESSION, sessionId.value()});
-    std::unique_ptr<loglib::BytesProducer> producer;
-    std::string displayName;
+    OpenLiveStream(
+        ActiveTabIsEmpty(),
+        [&](const jspdlog::json_logger &logger) { return OpenNetworkListener(cfg, maxQueueBytes, logger); },
+        tr("Error Opening Network Stream"),
+        tr("Failed to start network listener on %1:%2: %3").arg(cfg.bindAddress).arg(cfg.port)
+    );
+}
+
+bool MainWindow::OpenLiveStream(
+    bool reusesTab,
+    const std::function<LiveStream(const jspdlog::json_logger &)> &open,
+    const QString &errorTitle,
+    const QString &errorText
+)
+{
+    // Open the source first, so that a failure neither empties a tab nor adds one. The logger of the source already
+    // names the session that is going to show it.
+    const SessionInstanceId id = reusesTab ? mSession->InstanceId() : SessionInstanceId::Next();
+    LiveStream stream;
     try
     {
-        if (cfg.protocol == NetworkStreamDialog::Protocol::Tcp)
-        {
-            loglib::TcpServerProducer::Options opts;
-            opts.logger = sessionLogger;
-            opts.bindAddress = cfg.bindAddress.toStdString();
-            opts.port = cfg.port;
-            opts.maxConcurrentClients = cfg.maxConcurrentClients;
-            if (maxQueueBytes.has_value())
-            {
-                opts.maxQueueBytes = *maxQueueBytes;
-            }
-            if (cfg.tlsEnabled)
-            {
-                opts.tls.emplace();
-                opts.tls->certificateChain = cfg.tlsCertChainPath.toStdString();
-                opts.tls->privateKey = cfg.tlsPrivateKeyPath.toStdString();
-                opts.tls->caBundle = cfg.tlsCaBundlePath.toStdString();
-                opts.tls->requireClientCertificate = cfg.tlsRequireClientCertificate;
-            }
-            auto tcp = std::make_unique<loglib::TcpServerProducer>(std::move(opts));
-            displayName = tcp->DisplayName();
-            producer = std::move(tcp);
-        }
-        else
-        {
-            loglib::UdpServerProducer::Options opts;
-            opts.logger = sessionLogger;
-            opts.bindAddress = cfg.bindAddress.toStdString();
-            opts.port = cfg.port;
-            if (maxQueueBytes.has_value())
-            {
-                opts.maxQueueBytes = *maxQueueBytes;
-            }
-            auto udp = std::make_unique<loglib::UdpServerProducer>(std::move(opts));
-            displayName = udp->DisplayName();
-            producer = std::move(udp);
-        }
+        stream = open(mLoggers.loglib.with({loglib::field::SESSION, id.value()}));
     }
     catch (const std::exception &e)
     {
-        mLoggers.app.warn(
-            e,
-            {loglib::field::LISTEN, cfg.bindAddress.toStdString() + ":" + std::to_string(cfg.port)},
-            "starting the network listener failed"
-        );
-        ShowParseErrors(
-            tr("Error Opening Network Stream"),
-            {std::string("Failed to start network listener on ") + cfg.bindAddress.toStdString() + ":" +
-             std::to_string(cfg.port) + ": " + e.what()}
-        );
-        return;
+        const QString message = errorText.arg(QString::fromLocal8Bit(e.what()));
+        mLoggers.app.warn(std::runtime_error(message.toStdString()), "opening the stream failed");
+        mSession->ReportErrors(errorTitle, MessagesAsParseErrors({message.toStdString()}));
+        return false;
     }
-
-    // Network sessions get their own tab so they cannot
-    // clobber other investigations. Only a truly empty active tab
-    // is reused. This runs AFTER the dialog + producer construction
-    // so a bind / TLS failure surfaces without gratuitously
-    // spawning a fresh tab.
-    EnsureFreshActiveTab(sessionId);
-
-    // Same rationale as `OpenLogStreamFromPath`: surface and drop
-    // the pending queue before AutoSave + reset.
-    const int discardedQueuedFiles = static_cast<int>(mSession->PendingOpenFiles().size());
-    if (discardedQueuedFiles > 0)
+    if (!reusesTab)
     {
-        statusBar()->showMessage(
-            tr("Discarded %n queued file(s) before opening network stream.", nullptr, discardedQueuedFiles),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
-        );
-        mSession->ClearPendingOpenFiles();
+        AddNewTab(/*makeActive=*/true, id);
     }
-
-    AutoSaveSessionSnapshot(mSession, /*publishOpenWindow=*/false);
-
-    // Cancel export and decompression before the reset; see `NewSession`.
-    CancelInFlightExport(mSession);
-    CancelInFlightDecompression(mSession);
-
-    const SessionSwitchScope switchGuard(*this);
-
-    mModel->Reset();
-    mSession->ResetFilters();
-    // Anchors are session-scoped.
-    if (mAnchors != nullptr)
-    {
-        mAnchors->ClearAll();
-    }
-    // Session-scoped; `ResetSessionState` re-arms the auto-raise.
-    // Watermark resets in lockstep with the dock + model error vector.
-    if (mParseErrorsDock != nullptr)
-    {
-        mParseErrorsDock->ResetSessionState();
-    }
-    mSession->SetStreamingErrorsCut(0);
-    mSession->DetachAutoSaveUuid();
-    // Pending file-tail and Undo state cannot cross into a network stream.
-    mSession->ClearPendingLiveTailPromotion();
-    ClearRotationExpansionUndoState();
-    // The outgoing session no longer gates the menu state.
-    SyncRotationHistoryActionCheckedState();
-
-    mSession->SetStreamingFileName(QString::fromStdString(displayName));
-    // Network-stream locator is a producer URI, not a filesystem
-    // path -- no canonicalisation applies, so dedup key == display.
-    // Both arrays populated so the parallel-array invariant holds.
-    //
-    // AutoDetect is session-only. Keep `Json` in the source metadata
-    // until detection resolves the stream.
-    const bool autoDetect = cfg.format == NetworkStreamDialog::Format::AutoDetect;
-    const loglib::LogFormat dialogFormat = [&] {
-        switch (cfg.format)
-        {
-        case NetworkStreamDialog::Format::Logfmt:
-            return loglib::LogFormat::Logfmt;
-        case NetworkStreamDialog::Format::Csv:
-            return loglib::LogFormat::Csv;
-        case NetworkStreamDialog::Format::Regex:
-            return loglib::LogFormat::Regex;
-        case NetworkStreamDialog::Format::Json:
-        case NetworkStreamDialog::Format::AutoDetect:
-            break;
-        }
-        return loglib::LogFormat::Json;
-    }();
-    // Logfmt joins indented lines, as detection does for it. Regex uses the mode chosen in the dialog.
-    loglib::ContinuationMode dialogContinuation = loglib::ContinuationMode::None;
-    if (dialogFormat == loglib::LogFormat::Logfmt)
-    {
-        dialogContinuation = loglib::ContinuationMode::Indented;
-    }
-    else if (dialogFormat == loglib::LogFormat::Regex)
-    {
-        dialogContinuation = cfg.regex.continuationMode;
-    }
-    mSession->SetCurrentSource(
-        loglib::SourceDescriptor{
-            .kind = loglib::SourceDescriptor::Kind::NetworkStream,
-            .format =
-                {
-                    .format = dialogFormat,
-                    .regex =
-                        {
-                            .pattern = cfg.regex.pattern.toStdString(),
-                            .headerAnchor = cfg.regex.headerAnchor.toStdString(),
-                        },
-                    .continuation = dialogContinuation,
-                },
-            .locators = {{.path = displayName, .key = displayName}},
-        }
-    );
-    mSession->SetMode(SessionMode::LiveTail);
-    mSession->ResetStreamingProgress();
-    mSession->StartLiveTailElapsedTimer();
-    UpdateStreamingStatus();
-    UpdateStreamToolbarVisibility();
-    UpdateWindowTitle();
-    ApplyDisplayOrder(mSession);
-
-    loglib::ParserOptions options = MakeParserOptionsFor(mModel->Layout(), mTimeZone, mSession->Logger());
-
-    // Network streams have no real filesystem path; the producer's
-    // display string serves as the LineSource's opaque identity.
-    auto streamSource = std::make_unique<loglib::StreamLineSource>(std::filesystem::path(displayName));
-    std::shared_ptr<loglib::BytesProducer> sharedProducer(std::move(producer));
-    // Auto-detect peeks and replays initial bytes, and the session saves the
-    // format it finds; manual formats keep their pinned spec.
-    if (autoDetect)
-    {
-        mModel->BeginStreaming(
-            std::move(sharedProducer),
-            std::move(streamSource),
-            std::move(options),
-            std::nullopt,
-            std::string{},
-            loglib::StreamDetection{.templates = CatalogOf(mRegexTemplateRegistry)}
-        );
-        return;
-    }
-    mModel->BeginStreaming(
-        std::move(sharedProducer), std::move(streamSource), std::move(options), FormatSpecOf(mSession->CurrentSource())
-    );
+    mSession->Loader()->OpenLiveStream(std::move(stream));
+    return true;
 }
 
 void MainWindow::TogglePauseStream(bool paused)
 {
-    if (!mModel->IsStreamingActive())
-    {
-        return;
-    }
     mSession->SetPaused(paused);
-    UpdateStreamingStatus();
 }
 
 void MainWindow::StopStream()
 {
-    if (!mModel->IsStreamingActive())
-    {
-        return;
-    }
-    // The source stays too, because the rows still came from it.
     mSession->StopStreaming();
-    // A synchronous completion may have promoted the pending live tail.
-    if (!mSession->IsLiveTailSession())
-    {
-        mSession->ClearStreamingFileName();
-    }
 }
 
 void MainWindow::SyncConfigurationUi(const LogSession *session)
@@ -6583,9 +3812,7 @@ QString CurrentSourceLabel(const std::optional<loglib::SourceDescriptor> &source
     // Non-const so the trailing `return first` can move; see
     // clang-tidy `performance-no-automatic-move`.
     QString first = QString::fromStdString(source->locators.front().path);
-    // Bundles surface as `Kind::File` (the receiver rewrites the
-    // embedded locator to the current path in
-    // `OnDecompressionFinished`), so this branch covers them too.
+    // A bundle is a file too: its source names the bundle and not the logs that went into it.
     if (source->kind == loglib::SourceDescriptor::Kind::File)
     {
         QString basename = QFileInfo(first).fileName();
@@ -7000,8 +4227,7 @@ void MainWindow::UpdateRowsShownStatus()
     }
 
     // Gate on "is there data to count?" rather than session state.
-    // `OnStreamingFinished` flips `mSessionMode` back to `Idle` for
-    // finite static loads, but the user keeps browsing the rows --
+    // A session is idle again once its files are loaded, but the user keeps browsing the rows --
     // hiding the count there would surface only during streaming
     // and disappear the moment the parse completed.
     const int sourceRows = (mModel != nullptr) ? mModel->rowCount() : 0;
@@ -7863,10 +5089,17 @@ void MainWindow::changeEvent(QEvent *event)
     }
 }
 
+void MainWindow::ShowStateOfActiveSession()
+{
+    UpdateStreamToolbarVisibility();
+    UpdateStreamingStatus();
+    UpdateWindowTitle();
+    SyncRotationHistoryActions();
+}
+
 void MainWindow::UpdateStreamToolbarVisibility()
 {
-    // Read `mSessionMode` (set on the open path) rather than the model
-    // flag (set later inside `BeginStreaming`).
+    // The mode of the session is set before the model starts to stream.
     const bool visible = mSession->IsLiveTailSession();
     if (mStreamToolbar)
     {
@@ -7916,18 +5149,9 @@ void MainWindow::ScrollToNewestRowIfFollowing()
 
 void MainWindow::ApplyStreamingRetention()
 {
-    const size_t cap = StreamingControl::RetentionLines();
-    for (LogSession *session : hostedSessions())
+    for (const LogSession *session : hostedSessions())
     {
-        if (!session->PendingLiveTailPrimary().isEmpty())
-        {
-            session->SetPendingLiveTailPromotion(session->PendingLiveTailPrimary(), cap);
-        }
-        // The cap is for live streams. A file that is still loading would lose its first rows.
-        if (session->SessionMode() != SessionMode::Static)
-        {
-            session->Model()->SetRetentionCap(cap);
-        }
+        session->Loader()->SetRetention(StreamingControl::RetentionLines());
     }
 }
 
@@ -7962,20 +5186,6 @@ MainWindow::TestSessionMode MainWindow::SessionModeForTest() const noexcept
     Q_UNREACHABLE_RETURN(TestSessionMode::Idle);
 }
 
-bool MainWindow::TryLoadAsConfigurationForTest(const QString &file)
-{
-    return TryLoadAsConfiguration(file);
-}
-
-void MainWindow::TriggerRescueLiveTailForTest(const QString &primary, size_t retention)
-{
-    // Recreate the all-prefix-files-failed state before promotion.
-    mSession->SetPendingLiveTailPromotion(primary, retention);
-    mSession->SetMode(SessionMode::Idle);
-    mSession->SetCurrentSource(std::nullopt);
-    ContinueLiveTailAfterPrefix(mSession);
-}
-
 void MainWindow::SaveConfigurationToPathForTest(const QString &path, loglib::SaveScope scope)
 {
     DoSaveConfiguration(path, scope);
@@ -7983,7 +5193,10 @@ void MainWindow::SaveConfigurationToPathForTest(const QString &path, loglib::Sav
 
 void MainWindow::LoadConfigurationFromPathForTest(const QString &path)
 {
-    DoLoadConfiguration(path);
+    if (std::optional<loglib::LogConfiguration> configuration = ReadConfiguration(path); configuration.has_value())
+    {
+        mSession->Loader()->ReplaceWithFiles(std::move(*configuration), path, {});
+    }
 }
 
 void MainWindow::LoadConfigurationOrSessionForTest(const QString &path)
@@ -7994,6 +5207,7 @@ void MainWindow::LoadConfigurationOrSessionForTest(const QString &path)
 void MainWindow::SetSuppressDialogsForTest(bool suppress)
 {
     mSuppressDialogsForTest = suppress;
+    mProgress->SetDialogEnabled(!suppress);
 }
 
 int MainWindow::LastDroppedFilterCountForTest() const
@@ -8013,12 +5227,7 @@ const std::optional<loglib::SourceDescriptor> &MainWindow::CurrentSourceForTest(
 
 void MainWindow::OpenFilesForTest(const QStringList &files, OpenMode mode)
 {
-    // clang-analyzer flags MSVC's <filesystem> bitmask flag-cast on
-    // every trace reaching STL filesystem code from this test-only
-    // entry point. Suppressing at the innermost sites doesn't cover
-    // the diagnostic's trace, so suppress at the entry.
-    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    StartStreamingOpenQueue(files, mode);
+    OpenLogs(files, mode);
 }
 
 MainWindow::MixedInputDispatch MainWindow::OpenMixedFilesForTest(const QStringList &files, OpenMode logMode)
@@ -8074,164 +5283,33 @@ void MainWindow::ApplyDisplayOrder(LogSession *session)
 }
 
 void MainWindow::ShowParseErrors(
-    const QString &title, const std::vector<std::string> &errors, LogSession *originatingSession
+    LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
 )
 {
-    ShowParsedErrors(title, MessagesAsParseErrors(errors), originatingSession);
-}
-
-void MainWindow::ShowParsedErrors(
-    const QString &title,
-    const std::vector<loglib::ParseError> &errors,
-    LogSession *originatingSession,
-    const QString &source
-)
-
-{
-    if (errors.empty())
-    {
-        return;
-    }
     if (mParseErrorsDock == nullptr)
     {
-        // Should never hit in production (the dock is built in the
-        // constructor before any open path runs). Surface so a test
-        // fixture poking `ShowParseErrors` on a stripped-down window
-        // doesn't lose the diagnostic silently.
+        // The dock is built with the window, so this only happens in a half-built one.
         qWarning() << "ShowParseErrors: parse-errors dock is unavailable; dropping" << errors.size() << "error(s) under"
                    << title;
         return;
     }
-    // Route through the originating session (defaults to `mSession`
-    // for active-session callers). The dock's `AppendErrorsForSession`
-    // decides whether the batch lands in the visible list (active
-    // session) or only into the originating session's log
-    // (background session).
-    LogSession *originating = originatingSession != nullptr ? originatingSession : mSession;
-    mParseErrorsDock->AppendParseErrorsForSession(originating, title, errors, source);
-    if (originating != nullptr && originating != mParseErrorsDock->BoundSession())
+    mParseErrorsDock->AppendParseErrorsForSession(session, title, errors, source);
+    if (session != mParseErrorsDock->BoundSession())
     {
-        originating->QueueParseErrorsRaise();
+        session->QueueParseErrorsRaise();
     }
-}
-
-void MainWindow::ShowDroppedFiltersDialog(int droppedCount, const QString &message, LogSession *origin)
-{
-#ifdef LOGAPP_BUILD_TESTING
-    mLastDroppedFilterCountForTest = droppedCount;
-    if (mSuppressDialogsForTest)
-    {
-        // Skip the modal so the offscreen-QPA test thread does not
-        // block; the count is what the tests assert against.
-        return;
-    }
-#else
-    (void)droppedCount;
-#endif
-    if (origin != nullptr && origin != mSession)
-    {
-        origin->QueueFailureNotice(QStringLiteral("Filters Dropped on Load"), message);
-        return;
-    }
-    QMessageBox::warning(this, QStringLiteral("Filters Dropped on Load"), message);
-}
-
-loglib::LogConfiguration MainWindow::SnapshotConfiguration(LogSession *session)
-{
-    // Drop empty-locator Sources before saving: on-disk schema
-    // omits `source` when nothing is bound, so a `Source{...,
-    // locators: {}}` would round-trip as a label-less recents entry.
-    //
-    // Multi-file truncation fix: when `session->PendingOpenFiles()` is
-    // non-empty, include both already-streamed and still-queued
-    // locators so a quit mid-stream persists the full fan-out
-    // (the next launch resumes the complete set rather than a
-    // strict subset). Dedup via canonical keys.
-    const auto &currentSource = session->CurrentSource();
-    if (currentSource.has_value() && currentSource->kind == loglib::SourceDescriptor::Kind::File &&
-        !session->PendingOpenFiles().isEmpty())
-    {
-        loglib::SourceDescriptor mirrored = *currentSource;
-        // Seed `seen` with the existing path keys so pending
-        // duplicates of already-streamed paths are skipped.
-        std::unordered_set<std::string> seen;
-        seen.reserve(mirrored.locators.size() + static_cast<size_t>(session->PendingOpenFiles().size()));
-        for (const auto &locator : mirrored.locators)
-        {
-            seen.insert(locator.key);
-        }
-        for (const QString &pending : session->PendingOpenFiles())
-        {
-            const std::string displayPath = logapp::CanonicalDisplayPath(pending).toStdString();
-            const std::string pathKey = logapp::PathKeyOf(pending);
-            if (seen.insert(pathKey).second)
-            {
-                loglib::AppendLocator(mirrored, displayPath);
-            }
-        }
-        return session->BuildConfiguration(std::move(mirrored));
-    }
-    // Invariant: either no source, or a source with at least one
-    // locator. A `Source{kind: ..., locators: {}}` would round-trip
-    // as a label-less recents entry.
-    if (loglib::HasLocators(currentSource))
-    {
-        return session->BuildConfiguration(currentSource);
-    }
-    return session->BuildConfiguration(std::nullopt);
 }
 
 bool MainWindow::AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWindow)
 {
-    if (session == nullptr || !session->CanPersistRestorableSnapshot())
-    {
-        return true;
-    }
-    if (mHistoryManager == nullptr)
-    {
-        return false;
-    }
 #ifdef LOGAPP_BUILD_TESTING
-    if (mFailNextAutoSaveForTest)
+    if (mFailNextAutoSaveForTest && session->CanPersistRestorableSnapshot())
     {
         mFailNextAutoSaveForTest = false;
         return false;
     }
 #endif
-
-    LogModel *const model = session->Model();
-    if (model == nullptr)
-    {
-        return false;
-    }
-
-    // Mirror live filters / sort / source so auto-save and the
-    // user-driven `SaveSession` path produce the same JSON.
-    const loglib::LogConfiguration configuration = SnapshotConfiguration(session);
-    // `WriteSnapshotAndPublish` folds the snapshot + open-windows
-    // publish under a single cross-process lock. `publishLanded`
-    // tells us whether the publish half actually reached disk (it
-    // doesn't on contention or when the `--new-instance` gate is
-    // off); use it to drive the latch so retries stay coherent.
-    bool publishLanded = false;
-    const QString uuid = mHistoryManager->WriteSnapshotAndPublish(
-        configuration, session->AutoSaveUuid(), /*publishOpenWindow=*/publishOpenWindow, &publishLanded
-    );
-    if (uuid.isEmpty())
-    {
-        // Save failed. The atomic temp+rename in
-        // `SaveConfiguration` preserves any prior valid
-        // `<uuid>.json`; the existing pins still point there.
-        return false;
-    }
-    // Pin so subsequent auto-saves rewrite the same JSON instead
-    // of cluttering recents.
-    session->SetAutoSaveUuid(uuid);
-    if (publishLanded)
-    {
-        session->SetAutoSaveUuidPublished(true);
-    }
-    return true;
+    return session->SaveSnapshot(publishOpenWindow);
 }
 
 QStringList MainWindow::RestorableHostedSessionUuids() const
@@ -8254,12 +5332,10 @@ QStringList MainWindow::RestorableHostedSessionUuids() const
 
 void MainWindow::AutoSaveAllHostedSessions(bool publishOpenWindow)
 {
-    if (mOperations == nullptr)
+    for (LogSession *session : hostedSessions())
     {
-        AutoSaveSessionSnapshot(mSession, publishOpenWindow);
-        return;
+        (void)AutoSaveSessionSnapshot(session, publishOpenWindow);
     }
-    mOperations->SaveAllHostedSnapshots(publishOpenWindow);
 }
 
 QString MainWindow::WorkspaceWindowUuid() const
@@ -8604,14 +5680,8 @@ bool MainWindow::PromptSaveDiscardCancel(LogSession *closing)
 
 bool MainWindow::ActiveTabIsEmpty() const
 {
-    // Reuse a blank landing tab when it has no bound
-    // source AND zero rows is the fresh / just-cleared state
-    // where reusing the slot is preferable to leaving an empty
-    // tab behind. We intentionally do NOT gate on
-    // `IsFiltersDirty()`: a user who cleared the filters of an
-    // empty tab before an open still gets the slot reused.
-    return (mSession != nullptr) && !mSession->CurrentSource().has_value() &&
-           (mModel == nullptr || mModel->rowCount(QModelIndex{}) == 0);
+    // Changed filters do not count, because opening a log into an empty tab is what the user made them for.
+    return HasNothingLoaded(*mSession) && !mSession->Loader()->IsOpeningFile();
 }
 
 void MainWindow::EnsureFreshActiveTab(SessionInstanceId newTabId)
@@ -8667,34 +5737,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // auto-save failures below.
     SaveWindowChrome();
 
-    // Cancel + drain any in-flight decompression before touching
-    // session state, so its `finished` callout can't fire against
-    // a MainWindow whose the source / `mSessionMode` we're
-    // about to reset. The helper is a bounded blocking wait and
-    // also tears down the progress dialog + poll timer.
-    //
-    // Runs BEFORE `AutoSaveSessionSnapshot`: the in-flight file was
-    // never successfully parsed so its locator isn't in
-    // the source; the auto-save loses nothing. Running the
-    // cancel *after* would risk the finished callout re-entering
-    // user code (nested event loops from `QMessageBox` inside
-    // `ShowParseErrors`) between the snapshot and the state reset.
-    CancelInFlightDecompression(mSession);
-    // Cancel the export worker here (closeEvent runs before
-    // ~MainWindow); the destructor's Cancel is a defensive backstop.
-    CancelInFlightExport(mSession);
-    // Sibling tabs' workers also need a stop-request so their
-    // futures don't deliver into a half-destructed shell. The
-    // synchronous drain still lives in `~LogSession()`
-    // (`log_session.cpp:157-177`); this loop only issues the
-    // stop-request. Mirrors the pattern in `~MainWindow`.
-    for (LogSession *session : hostedSessions())
+    // Ask all workers to stop at the same time, so that waiting for them below is short.
+    for (const LogSession *session : hostedSessions())
     {
-        if (session == nullptr || session == mSession)
-        {
-            continue;
-        }
-        session->RequestOperationStop();
+        session->Loader()->RequestStop();
+        session->Exporter()->RequestStop();
     }
 
     // Flush restorable static sessions into Recent Sessions, then
@@ -8714,13 +5761,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
     const logapp::persistence::WorkspaceWindow snapshot = CaptureWorkspaceWindow();
     for (LogSession *session : hostedSessions())
     {
-        if (session == nullptr)
-        {
-            continue;
-        }
-        session->DetachAutoSaveUuid();
-        session->SetCurrentSource(std::nullopt);
-        session->ResetMode();
+        // This waits for the workers, so none of them can report to a window that is gone.
+        session->Loader()->ResetForNewSource();
     }
     emit windowClosed(snapshot);
 }
@@ -8814,7 +5856,7 @@ void MainWindow::DoSaveConfiguration(const QString &path, loglib::SaveScope scop
     // protects against a mutator that forgets to mirror.
     // `scope` selects which subset lands on disk; `Save` throws on
     // I/O failure (callers catch).
-    loglib::SaveConfiguration(SnapshotConfiguration(mSession), logapp::QStringToFsPath(path), scope);
+    loglib::SaveConfiguration(mSession->BuildConfiguration(), logapp::QStringToFsPath(path), scope);
     // Save succeeded — runtime now matches disk, so drop `[*]`.
     // A throw above (correctly) skips this and leaves the marker set.
     // The session emits `filtersDirtyChanged(false)` which drives
@@ -8842,17 +5884,12 @@ void MainWindow::LoadConfiguration()
 
 void MainWindow::LoadConfigurationOrSession(const QString &path)
 {
-    loglib::LogConfiguration parsed;
-    try
+    std::optional<loglib::LogConfiguration> parsed = ReadConfiguration(path);
+    if (!parsed.has_value())
     {
-        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
-    }
-    catch (const std::exception &e)
-    {
-        QMessageBox::warning(this, "Error Parsing Configuration", e.what());
         return;
     }
-    if (const loglib::SourceDescriptor *files = FileSourceOf(parsed.source);
+    if (const loglib::SourceDescriptor *files = FileSourceOf(parsed->source);
         files != nullptr && !ConfirmNetworkFiles(*files))
     {
         return;
@@ -8862,7 +5899,7 @@ void MainWindow::LoadConfigurationOrSession(const QString &path)
     {
         return;
     }
-    ReplaceTabWithSession(std::move(parsed), path);
+    ReplaceTabWithSession(std::move(*parsed), path, /*uuid=*/{}, /*informIfNonFile=*/true);
 }
 
 void MainWindow::ShowConfigurationDiagnostics()
@@ -9415,187 +6452,36 @@ void MainWindow::OnFindMatchesOutdated()
     }
 }
 
-bool MainWindow::DoLoadConfiguration(const QString &path)
-{
-    // Parse into a temporary first so a parse failure cannot
-    // destroy the current view (no TOCTOU window of two reads).
-    loglib::LogConfiguration parsed;
-    try
-    {
-        parsed = loglib::LoadConfiguration(logapp::QStringToFsPath(path));
-    }
-    catch (std::exception &e)
-    {
-        QMessageBox::warning(this, "Error Parsing Configuration", e.what());
-        return false;
-    }
-    return ApplyLoadedConfiguration(std::move(parsed), path);
-}
-
-void MainWindow::ShowConfigurationWarnings(LogSession *session, const QString &configPath)
-{
-    if (session == nullptr || session->Model() == nullptr)
-    {
-        return;
-    }
-    const std::vector<std::string> warnings = session->Model()->Table().TakeLayoutWarnings();
-    if (warnings.empty())
-    {
-        return;
-    }
-    ShowParseErrors(tr("Configuration warnings: %1").arg(QFileInfo(configPath).fileName()), warnings, session);
-}
-
-bool MainWindow::ApplyLoadedConfiguration(loglib::LogConfiguration parsed, const QString &configPath)
+std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QString &path)
 {
     try
     {
-        // Drop the previous session's pin before the destructive
-        // clears. Callers that want to re-pin (`OpenRecentSession`,
-        // `RestoreLastSessionFromPath`) do so after this returns.
-        mSession->DetachAutoSaveUuid();
-
-        // Drop proxy rules + sort before the model reset so they
-        // don't briefly evaluate against the old column layout.
-        mSortFilterProxyModel->SetFilterExpression(loglib::CompiledFilterExpression{});
-        mTableView->sortByColumn(-1, Qt::AscendingOrder);
-
-        // Cancel export and decompression before the reset: workers
-        // must not continue against a cleared model.
-        CancelInFlightExport(mSession);
-        CancelInFlightDecompression(mSession);
-
-        // See `NewSession` for the session-switch latch rationale.
-        const SessionSwitchScope switchGuard(*this);
-
-        mModel->Reset();
-        // Config load is a session boundary; re-arm the auto-raise
-        // and reset the per-file slice watermark.
-        if (mParseErrorsDock != nullptr)
-        {
-            mParseErrorsDock->ResetSessionState();
-        }
-        // Fully quiesce the outgoing session before applying the
-        // new configuration -- mirrors `NewSession`. Without this,
-        // queued-but-not-yet-drained files leak into the new
-        // session and the toolbar / streaming counters keep
-        // displaying the old session's state.
-        mSession->ClearPendingOpenQueues();
-        // Pending promotion and Undo state belong to the replaced session.
-        mSession->ClearPendingLiveTailPromotion();
-        ClearRotationExpansionUndoState();
-        mSession->ResetMode();
-        mSession->ResetStreamingCountersAndFileName();
-        // Session boundary: drop the Goto Timestamp / Goto Line
-        // sticky inputs so a value that made sense in the outgoing
-        // session (zone, format, row count) does not pre-populate
-        // the dialog in the new one. `NewSession` already does the
-        // same via `mSessionView`; the File -> Load Configuration
-        // path also goes through here.
-        // Guard on `mSessionView` for symmetry with `NewSession`
-        // -- construction never leaves the view null in
-        // production but the guard costs nothing.
-        if (mSessionView != nullptr)
-        {
-            mSessionView->ClearGotoStickyInputs();
-        }
-        UpdateStreamToolbarVisibility();
-        UpdateStreamingStatus();
-        mSession->SetView(std::move(parsed.view));
-        // Replacing the columns does not emit a model signal; the
-        // reset re-initialises the header section count and the
-        // wired `modelReset` slot pushes the loaded `visible` flags.
-        mModel->ReplaceLayout(loglib::ColumnLayout(std::move(parsed.columns)));
-        ShowConfigurationWarnings(mSession, configPath);
-        UpdateUi();
-
-        // A file with only columns has no sort. When the session's deferred-sort latch is
-        // set (streaming will follow), skip the eager apply -- see
-        // `ApplyDeferredSortFromConfig` for the O(N^2) avoidance.
-        if (!mSession->HasPendingApplySortFromConfig())
-        {
-            const auto loadedSort = mSession->View().sort;
-            const std::optional<size_t> loadedSortColumn =
-                loglib::FindColumnByKeys(loadedSort.columnKeys, mModel->Layout().Columns());
-            if (loadedSortColumn.has_value())
-            {
-                mTableView->sortByColumn(
-                    static_cast<int>(*loadedSortColumn),
-                    loadedSort.direction == loglib::SortDirection::Descending ? Qt::DescendingOrder : Qt::AscendingOrder
-                );
-            }
-        }
-
-        // Mirror the loaded source so the next save round-trips
-        // it. Opening its files is up to the caller.
-        mSession->SetCurrentSource(std::move(parsed.source));
-        // Session loading updates the menu but does not clear this
-        // window's CLI opt-out; an explicit menu change does.
-        SyncRotationHistoryActionCheckedState();
-
-        // Bulk-replace anchors from the loaded vector. Newer-schema
-        // colour slots are clamped (not dropped) so bookmark
-        // positions + notes survive a downgrade; the count is
-        // surfaced to the user.
-        if (mAnchors != nullptr)
-        {
-            const std::size_t clampedAnchorCount = mAnchors->Replace(mSession->View().anchors);
-            if (clampedAnchorCount > 0)
-            {
-                statusBar()->showMessage(
-                    tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
-                        .arg(static_cast<qulonglong>(clampedAnchorCount))
-                        .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
-                );
-            }
-        }
-
-        RestoreFilters(mSession);
-
-        RestoreHighlightRules(mSession);
-        return true;
+        return loglib::LoadConfiguration(logapp::QStringToFsPath(path));
     }
-    catch (std::exception &e)
+    catch (const std::exception &e)
     {
-        // Reset already wiped the view; leave it empty and surface
-        // the diagnostic. The pre-flight parse in
-        // `DoLoadConfiguration` catches the common case before
-        // crossing this destructive boundary.
-        QMessageBox::warning(this, "Error Parsing Configuration", e.what());
-        return false;
+        if (!AreDialogsSuppressed())
+        {
+            QMessageBox::warning(this, tr("Error Parsing Configuration"), QString::fromLocal8Bit(e.what()));
+        }
+        return std::nullopt;
     }
 }
 
-void MainWindow::RestoreHighlightRules(LogSession *session)
+void MainWindow::ShowAppliedConfiguration(LogSession *session, const std::vector<FilterValidationFailure> &dropped)
 {
-    session->RestoreHighlightRules();
-    if (const std::size_t inactive = session->Highlights()->InactiveCount(); inactive > 0)
-    {
-        PostStatusMessage(
-            session,
-            tr("%1 highlight rule(s) inactive against the loaded columns.").arg(static_cast<qulonglong>(inactive)),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
-        );
-    }
-    // An open editor must not write the rules from before the load back.
+    FitColumns(LogSessionViewForSession(session));
+    UpdateWindowTitle();
     if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == session)
     {
         mHighlightRulesEditor->SetColumns(session->Model()->Layout().Columns());
         mHighlightRulesEditor->SetRules(session->View().highlightRules);
+        // The editor stored its old rules as changes when it got the new ones.
+        session->ClearHighlightEditorDraft();
     }
-    session->ClearHighlightEditorDraft();
-}
-
-void MainWindow::RestoreFilters(LogSession *session)
-{
-    const std::vector<FilterValidationFailure> dropped = session->RestoreFilters();
 #ifdef LOGAPP_BUILD_TESTING
-    mLastDroppedFilterCountForTest = 0;
+    mLastDroppedFilterCountForTest = static_cast<int>(dropped.size());
 #endif
-    // The dirty mark did not change if the last session was saved, but the source did.
-    UpdateWindowTitle();
-
     if (!dropped.empty())
     {
         constexpr size_t MAX_SHOWN = 20;
@@ -9620,7 +6506,7 @@ void MainWindow::RestoreFilters(LogSession *session)
         {
             message += QString("... and %1 more.").arg(dropped.size() - MAX_SHOWN);
         }
-        ShowDroppedFiltersDialog(static_cast<int>(dropped.size()), message, session);
+        ShowFailure(session, tr("Filters Dropped on Load"), message);
     }
 }
 
@@ -10499,45 +7385,6 @@ void MainWindow::ApplyTableStyleSheet()
             table->horizontalHeader()->setStyleSheet(headerRule);
         }
     }
-}
-
-void MainWindow::ApplyDeferredSortFromConfig(LogSession *session)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    const LogSessionView *const view = LogSessionViewForSession(session);
-    const LogFilterModel *const filter = session->FilterProxy();
-    const LogModel *const model = session->Model();
-    LogTableView *const table = view != nullptr ? view->TableView() : nullptr;
-    if (filter == nullptr || model == nullptr || table == nullptr)
-    {
-        session->SetPendingApplySortFromConfig(false);
-        return;
-    }
-    // Always clear the latch so subsequent saves read the proxy's
-    // live sort instead of preserving the loaded one.
-    const auto guard = qScopeGuard([session]() { session->SetPendingApplySortFromConfig(false); });
-    if (!session->HasPendingApplySortFromConfig())
-    {
-        return;
-    }
-    // User sorted mid-stream -- their choice wins.
-    if (filter->SortColumn() >= 0)
-    {
-        return;
-    }
-    const auto &cfgSort = session->View().sort;
-    const std::optional<size_t> cfgSortColumn = loglib::FindColumnByKeys(cfgSort.columnKeys, model->Layout().Columns());
-    if (!cfgSortColumn.has_value())
-    {
-        return;
-    }
-    table->sortByColumn(
-        static_cast<int>(*cfgSortColumn),
-        cfgSort.direction == loglib::SortDirection::Descending ? Qt::DescendingOrder : Qt::AscendingOrder
-    );
 }
 
 void MainWindow::OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int newVisualIndex)

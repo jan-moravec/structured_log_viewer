@@ -1,0 +1,292 @@
+/**
+ * @brief Brings rows into a session, from files and from live streams.
+ *
+ * SessionLoader belongs to a LogSession and is the only place that opens a source for it. It keeps the files that still
+ * wait, unpacks and parses one after another, follows a live file after its rotated files, and settles the session at
+ * the end. So a tab in the background loads the same way as the selected one.
+ *
+ * It asks no questions and shows nothing. The window first asks about unsaved changes, and it learns what happens from
+ * the signals here and in LogSession.
+ */
+#pragma once
+
+#include "session/live_stream.hpp"
+
+#include <loglib/config/log_configuration.hpp>
+#include <loglib/core/row_batch.hpp>
+#include <loglib/core/stop_token.hpp>
+#include <loglib/input/decompressed_file.hpp>
+#include <loglib/input/file_loading.hpp>
+#include <loglib/parse/parser_options.hpp>
+
+#include <QAtomicInteger>
+#include <QFutureWatcher>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QtGlobal>
+
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+enum class StreamingResult;
+class LogModel;
+class LogSession;
+class RegexTemplateRegistry;
+
+/**
+ * @brief Loads the sources of one session.
+ *
+ * Files are opened on a worker thread, and LogModel parses them on another one. Every function here returns at once,
+ * except that replacing a source waits until its workers have stopped.
+ */
+class SessionLoader : public QObject
+{
+    Q_OBJECT
+
+public:
+    /** @brief Whether to open the rotated files next to a log too. */
+    enum class RotatedHistory
+    {
+        /** @brief Yes, unless the preference, the command line or the session itself turned it off. */
+        Add,
+        Leave,
+    };
+
+    /** @brief Creates the loader of a session, which also becomes its parent. The models must exist already. */
+    explicit SessionLoader(LogSession &session);
+    /** @brief Stops the worker that opens a file and waits for it. */
+    ~SessionLoader() override;
+
+    SessionLoader(const SessionLoader &) = delete;
+    SessionLoader &operator=(const SessionLoader &) = delete;
+    SessionLoader(SessionLoader &&) = delete;
+    SessionLoader &operator=(SessionLoader &&) = delete;
+
+    /**
+     * @brief Sets the regex templates that take part in detecting a format. Without them it uses the built-in ones.
+     *
+     * @param templates Not owned. It must outlive the session.
+     */
+    void SetTemplates(const RegexTemplateRegistry *templates) noexcept;
+
+    /**
+     * @brief Stops everything that runs in this session and removes its rows, with all that describes them.
+     *
+     * The columns and the sort stay, so that the next source is shown the same way. LogSession::Clear removes them too.
+     */
+    void ResetForNewSource();
+
+    /**
+     * @brief Adds files to those that are open. They wait if others are still loading.
+     *
+     * A single session bundle opened into an empty session brings its own columns and view.
+     */
+    void OpenFiles(const QStringList &files, RotatedHistory history = RotatedHistory::Add);
+
+    /** @brief Opens files in place of everything that is open. */
+    void ReplaceWithFiles(const QStringList &files, RotatedHistory history = RotatedHistory::Add);
+
+    /** @brief Replaces everything that is open with a configuration, and opens the given files with it. */
+    void ReplaceWithFiles(loglib::LogConfiguration configuration, const QString &path, const QStringList &files);
+
+    /**
+     * @brief Replaces everything that is open with a saved session, and opens the files it names.
+     *
+     * A session that was a stream gets only its columns and its view back.
+     *
+     * @param path Where the session is saved, for messages.
+     * @param uuid The id of the session in the history. The session is saved under it again. Empty if it has none.
+     */
+    void OpenSession(loglib::LogConfiguration configuration, const QString &path, const QString &uuid = {});
+
+    /**
+     * @brief Applies a configuration to the rows that are open.
+     *
+     * Only an empty session takes over the source that the configuration names, without opening it.
+     *
+     * @param path Where the configuration is saved, for messages.
+     */
+    void ApplyConfiguration(loglib::LogConfiguration configuration, const QString &path);
+
+    /**
+     * @brief Follows a file in place of everything that is open.
+     *
+     * Its rotated files are loaded first. If the given file is itself a rotated one, the current file of its log is
+     * followed.
+     */
+    void OpenLiveTail(const QString &file, RotatedHistory history = RotatedHistory::Add);
+
+    /** @brief Shows an opened stream in place of everything that is open. */
+    void OpenLiveStream(LiveStream stream);
+
+    /** @brief The files that the user asked for before their rotated files were added. Empty if none were added. */
+    [[nodiscard]] const QStringList &FilesBeforeRotation() const noexcept
+    {
+        return mFilesBeforeRotation;
+    }
+
+    /** @brief Whether undoing the rotated files leads back to a live tail instead of files. */
+    [[nodiscard]] bool WasLiveTailBeforeRotation() const noexcept
+    {
+        return mWasLiveTailBeforeRotation;
+    }
+
+    /** @brief Opens only the files that the user asked for, without the rotated ones. */
+    void UndoRotatedFiles();
+
+    /** @brief Changes how many rows a live stream keeps. Files that are still loading are not cut. */
+    void SetRetention(std::size_t rows);
+
+    /** @brief Whether a worker opens a file, which for a compressed file includes unpacking it. */
+    [[nodiscard]] bool IsOpeningFile() const noexcept
+    {
+        return !mOpeningPath.isEmpty();
+    }
+
+    /** @brief The file that is being opened, or an empty string. */
+    [[nodiscard]] const QString &OpeningPath() const noexcept
+    {
+        return mOpeningPath;
+    }
+
+    /** @brief How many bytes of that file are read. */
+    [[nodiscard]] qint64 BytesRead() const noexcept
+    {
+        return mBytesRead.loadRelaxed();
+    }
+
+    /** @brief The size of that file, or 0 when it is not known. */
+    [[nodiscard]] qint64 BytesTotal() const noexcept
+    {
+        return mBytesTotal.loadRelaxed();
+    }
+
+    /** @brief Asks to stop opening the current file and returns at once. The files behind it are still opened. */
+    void RequestStop() noexcept;
+
+    /** @brief The files that are not parsed yet: the one being opened, the ones behind it, and one to follow. */
+    [[nodiscard]] QStringList WaitingFiles() const;
+
+    /** @brief Whether files could not be opened and the user was not told yet, because others are still loading. */
+    [[nodiscard]] bool HasOpenErrors() const noexcept
+    {
+        return !mOpenErrors.empty();
+    }
+
+signals:
+    /** @brief A worker started or ended opening a file, or the files that can be undone changed. */
+    void stateChanged();
+
+    /** @brief The rows of the last source are gone. */
+    void sourceReset();
+
+    /** @brief The first rows of a source are about to arrive. The session already describes the source. */
+    void loadingStarted();
+
+    /** @brief All files are loaded, or the stream ended. The session is idle again. */
+    void loadingFinished();
+
+private:
+    /** @brief What the worker returns. It catches its own exceptions, because a future would lose their message. */
+    struct OpenResult
+    {
+        /** @brief The opened file. Null when that failed or was cancelled. */
+        std::shared_ptr<loglib::OpenedFile> file;
+        std::string error;
+        bool cancelled = false;
+    };
+
+    [[nodiscard]] const loglib::RegexTemplateCatalog &Templates() const noexcept;
+
+    /** @brief The options for a parser that fits the columns and the time zone of the model. */
+    [[nodiscard]] loglib::ParserOptions MakeParserOptions() const;
+
+    /** @brief Opens a file, unpacks it if necessary, and turns every failure into a message. Runs on a worker. */
+    [[nodiscard]] static OpenResult OpenFile(
+        const std::filesystem::path &path, const loglib::DecompressedFile::Options &options
+    );
+
+    /** @brief Opens files in a session that is not a live stream. A bundle that is the first file brings its view. */
+    void AddFiles(const QStringList &files, RotatedHistory history);
+
+    /** @brief Adds files to those that are open or waiting, and starts to open them if nothing else is loading. */
+    void Enqueue(const QStringList &files, RotatedHistory history);
+
+    /** @brief Resets the session and gives it a configuration. */
+    void StartWithConfiguration(loglib::LogConfiguration configuration, const QString &path, bool rowsFollow);
+
+    /** @brief Tells that rotated files were added, and remembers how to undo it. */
+    void RememberRotatedFiles(QStringList original, bool wasLiveTail);
+
+    /** @brief Saves the session and resets it, because a stream named next replaces it. */
+    void LeaveCurrentSource(const QString &next);
+
+    /** @brief Starts the worker that opens a file. */
+    void OpenOnWorker(const QString &path);
+
+    /** @brief Stops the worker that opens a file and waits for it. */
+    void CancelOpening();
+
+    /** @brief Takes the result of the worker. */
+    void OnFileOpened();
+
+    /** @brief Opens the next file after one could not be opened, or settles the session if there is none. */
+    void ContinueAfterFailedFile();
+
+    /** @brief Hands an opened file to the parser of the model. */
+    void ParseFile(const QString &path, loglib::OpenedFile opened);
+
+    /** @brief Continues after the model has parsed a source. */
+    void OnParsed(StreamingResult result);
+
+    /** @brief Reports what is wrong with the file that was parsed last. */
+    void ReportParsedFile();
+
+    /** @brief Reports the files that could not be opened. */
+    void ReportOpenErrors();
+
+    /** @brief Follows the file that waited for its rotated files, after the current event is handled. */
+    void FollowWaitingFileLater();
+
+    /** @brief Follows the file that waited for its rotated files. */
+    void FollowWaitingFile();
+
+    /** @brief Starts a live stream. The session already describes its source. */
+    void StartLiveStream(LiveStream stream, std::size_t retention);
+
+    /** @brief Settles the session after the last source ended. */
+    void Finish(StreamingResult result);
+
+    LogSession &mSession;
+    LogModel &mModel;
+    const RegexTemplateRegistry *mTemplates = nullptr;
+
+    // Set while the model is reset, because the end of the old source needs no handling then.
+    bool mResetting = false;
+
+    QStringList mWaitingFiles;
+    std::vector<std::string> mOpenErrors;
+    // How many errors of the model are reported. The next file starts after them.
+    std::size_t mReportedErrors = 0;
+    QString mBundleWithView;
+
+    // The file to follow after the waiting files, and how many rows to keep then.
+    QString mFileToFollow;
+    std::size_t mRetention = 0;
+
+    QStringList mFilesBeforeRotation;
+    bool mWasLiveTailBeforeRotation = false;
+
+    QString mOpeningPath;
+    std::chrono::steady_clock::time_point mOpeningStartedAt;
+    loglib::StopSource mStopSource;
+    // The worker writes these, and the window reads them from time to time.
+    QAtomicInteger<qint64> mBytesRead = 0;
+    QAtomicInteger<qint64> mBytesTotal = 0;
+    QFutureWatcher<OpenResult> mWatcher;
+};

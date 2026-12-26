@@ -23,6 +23,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_history_manager.hpp"
+#include "session/session_loader.hpp"
 #include "settings/streaming_control.hpp"
 #include "support/qstring_path.hpp"
 #include "support/uuid_utils.hpp"
@@ -1135,7 +1136,9 @@ private slots:
         loglib::SaveConfiguration(cfg, cfgPath.toStdString(), loglib::SaveScope::Full);
 
         // Step 2: load through MainWindow so the filter UI rebuilds.
-        QVERIFY2(mWindow->TryLoadAsConfigurationForTest(cfgPath), "TryLoadAsConfiguration must succeed");
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
+        );
         QCoreApplication::processEvents();
 
         auto *model = mWindow->findChild<LogModel *>();
@@ -3417,7 +3420,7 @@ private slots:
     {
         // Seed a config with a single multi-key `svc` column so
         // the promotion is observable. Loading through
-        // `TryLoadAsConfigurationForTest` mirrors the on-disk load
+        // the loader mirrors the on-disk load
         // path used by the production entry point.
         loglib::LogConfiguration cfg;
         loglib::Column svcCol;
@@ -3432,7 +3435,9 @@ private slots:
         QVERIFY(tempDir.isValid());
         const QString cfgPath = tempDir.filePath(QStringLiteral("multi-key.json"));
         loglib::SaveConfiguration(cfg, cfgPath.toStdString(), loglib::SaveScope::Full);
-        QVERIFY2(mWindow->TryLoadAsConfigurationForTest(cfgPath), "TryLoadAsConfiguration must succeed");
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
+        );
         QCoreApplication::processEvents();
 
         auto *model = mWindow->Model();
@@ -4924,7 +4929,9 @@ private slots:
         QVERIFY(tempDir.isValid());
         const QString cfgPath = tempDir.filePath(QStringLiteral("dupes.json"));
         loglib::SaveConfiguration(mutated, cfgPath.toStdString(), loglib::SaveScope::Full);
-        QVERIFY(mWindow->TryLoadAsConfigurationForTest(cfgPath));
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(cfgPath)), cfgPath
+        );
         QCoreApplication::processEvents();
 
         auto *viewMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
