@@ -104,6 +104,7 @@ private slots:
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll().count('\n'), ROWS);
         QVERIFY(!QFile::exists(Path("second.jsonl")));
+        QVERIFY(!QFile::exists(Path("third.slvbundle")));
     }
 
     void TestABundleCanBeOpenedAgain()
@@ -142,6 +143,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(mResult.has_value(), TIMEOUT_MS);
         QVERIFY(mResult->cancelled);
         QVERIFY(!QFile::exists(Path("out.jsonl")));
+    }
+
+    void TestASecondExportIsIgnoredWhileOneRuns()
+    {
+        QThreadPool &pool = *QThreadPool::globalInstance();
+        const int threads = pool.maxThreadCount();
+        pool.setMaxThreadCount(0);
+        mSession->Exporter()->ExportRows(AllRows(), Path("first.jsonl"), QStringLiteral("JSON Lines"));
+        mSession->Exporter()->ExportRows(AllRows(), Path("second.jsonl"), QStringLiteral("JSON Lines"));
+        mSession->Exporter()->ExportBundle(Path("third.slvbundle"), 1, 1);
+        pool.setMaxThreadCount(threads);
+        QTRY_VERIFY_WITH_TIMEOUT(mResult.has_value(), TIMEOUT_MS);
+        QCOMPARE(mResult->destination, Path("first.jsonl"));
+        QVERIFY(!QFile::exists(Path("second.jsonl")));
+        QVERIFY(!QFile::exists(Path("third.slvbundle")));
     }
 
     void TestOpeningAFileEndsTheExportWithoutAResult()

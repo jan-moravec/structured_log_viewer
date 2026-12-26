@@ -24,6 +24,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <string>
@@ -371,6 +372,62 @@ private slots:
         QVERIFY(reports.HasStatus(QStringLiteral("Discarded 1 queued file")));
         QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
         QCOMPARE(SourceFiles(session), QStringList{logapp::CanonicalDisplayPath(log)});
+    }
+
+    void TestLongRotatedFilesWarnThatRowsMayBeTrimmed()
+    {
+        LogSession session;
+        const Reports reports(session);
+        const QString log = Write(QStringLiteral("app.log"), Lines(3, 1));
+        QVERIFY(!Write(QStringLiteral("app.log.1"), Lines(0, 3)).isEmpty());
+        session.Loader()->OpenLiveTail(log);
+        session.Loader()->SetRetention(2);
+        QTRY_VERIFY_WITH_TIMEOUT(session.IsLiveTailSession(), TIMEOUT_MS);
+        QVERIFY(reports.HasStatus(QStringLiteral("exceeds the stream retention cap (2)")));
+        QTRY_COMPARE_WITH_TIMEOUT(Numbers(session), QList<int>({2, 3}), TIMEOUT_MS);
+    }
+
+    void TestFilesReplaceAStream()
+    {
+        LogSession session;
+        session.Loader()->OpenLiveTail(Write(QStringLiteral("tail.jsonl"), Lines(5, 1)));
+        QTRY_COMPARE_WITH_TIMEOUT(session.Model()->rowCount(), 1, TIMEOUT_MS);
+        const QString file = Write(QStringLiteral("a.jsonl"), Lines(0, 2));
+        session.Loader()->OpenFiles({file});
+        QVERIFY(!session.IsLiveTailSession());
+        QTRY_COMPARE_WITH_TIMEOUT(Numbers(session), QList<int>({0, 1}), TIMEOUT_MS);
+        QCOMPARE(SourceFiles(session), QStringList{logapp::CanonicalDisplayPath(file)});
+    }
+
+    static void TestANetworkStreamGetsTheChosenFormat()
+    {
+        using Format = NetworkStreamConfig::Format;
+        const auto open = [](Format format) {
+            NetworkStreamConfig config;
+            config.bindAddress = QStringLiteral("127.0.0.1");
+            config.format = format;
+            config.regex.pattern = QStringLiteral("(?P<msg>.*)");
+            return OpenNetworkListener(config, std::nullopt, {});
+        };
+        const LiveStream logfmt = open(Format::Logfmt);
+        QVERIFY(!logfmt.detectFormat);
+        QCOMPARE(logfmt.source.format.format, loglib::LogFormat::Logfmt);
+        QCOMPARE(logfmt.source.format.continuation, loglib::ContinuationMode::Indented);
+        QCOMPARE(open(Format::Csv).source.format.format, loglib::LogFormat::Csv);
+        const LiveStream regex = open(Format::Regex);
+        QCOMPARE(regex.source.format.format, loglib::LogFormat::Regex);
+        QCOMPARE(regex.source.format.regex.pattern, std::string("(?P<msg>.*)"));
+        QVERIFY(open(Format::AutoDetect).detectFormat);
+    }
+
+    void TestAnEncryptedStreamNeedsItsCertificate()
+    {
+        NetworkStreamConfig config;
+        config.bindAddress = QStringLiteral("127.0.0.1");
+        config.tlsEnabled = true;
+        config.tlsCertChainPath = mDir->filePath(QStringLiteral("missing.pem"));
+        config.tlsPrivateKeyPath = config.tlsCertChainPath;
+        QVERIFY_THROWS_EXCEPTION(std::exception, (void)OpenNetworkListener(config, std::nullopt, {}));
     }
 
     void TestAFailedTailIsReported()

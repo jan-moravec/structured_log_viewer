@@ -245,6 +245,15 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_session_view>
 )
 
+qt_add_executable(apptest_progress_presenter src/progress_presenter_test.cpp)
+target_link_libraries(apptest_progress_presenter PRIVATE Qt6::Test Qt6::Widgets logapp)
+target_include_directories(apptest_progress_presenter PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_progress_presenter
+    COMMAND apptest_progress_presenter
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_progress_presenter>
+)
+
 qt_add_executable(apptest_dock_binding src/dock_binding_test.cpp)
 target_link_libraries(apptest_dock_binding PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_dock_binding PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
