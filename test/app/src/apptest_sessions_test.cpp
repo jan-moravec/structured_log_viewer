@@ -883,6 +883,35 @@ private slots:
         QCOMPARE(TestSettings().Theme(), QStringLiteral("Light"));
     }
 
+    // A window can be deleted while its preferences are still open, and
+    // only then the old look comes back. The window follows the theme,
+    // so it must still be complete at that moment.
+    void TestDeletingAWindowEndsItsThemePreview()
+    {
+        QVERIFY(mTheme != nullptr);
+
+        TestSettings().SetTheme(QStringLiteral("Light"));
+        auto window = std::make_unique<TestWindow>(mTheme.data());
+        auto *themes = window->findChild<QComboBox *>(QStringLiteral("themeCombo"));
+        QVERIFY(themes != nullptr);
+        const int dark = themes->findData(QStringLiteral("Dark"));
+        QVERIFY(dark >= 0);
+        themes->setCurrentIndex(dark);
+        emit themes->activated(dark);
+        QCOMPARE(mTheme->ActiveSelection(), QStringLiteral("Dark"));
+
+        bool windowWasComplete = false;
+        const QObject *const shell = window.get();
+        const QMetaObject::Connection connection = connect(mTheme.data(), &ThemeControl::themeChanged, this, [&] {
+            windowWasComplete = shell->metaObject() == &MainWindow::staticMetaObject;
+        });
+        window.reset();
+        disconnect(connection);
+        QVERIFY(windowWasComplete);
+        QCOMPARE(mTheme->ActiveSelection(), QStringLiteral("Light"));
+        QCOMPARE(TestSettings().Theme(), QStringLiteral("Light"));
+    }
+
     // The Auto-detect choice at the top of the Type combo collapses
     // the (Type::Any, autoDetect=true) pair into a single user-
     // visible entry. Selecting it must restore both fields atomically

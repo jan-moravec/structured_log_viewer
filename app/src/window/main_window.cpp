@@ -1006,6 +1006,11 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
 // NOLINTNEXTLINE(bugprone-exception-escape)
 MainWindow::~MainWindow()
 {
+    // An open preferences dialog brings the old look back when it is deleted. This window follows the theme and the
+    // preferences, so that has to happen while the window is complete.
+    delete mPreferencesEditor;
+    mPreferencesEditor = nullptr;
+
     // Disconnect scoped callbacks before any session teardown can emit.
     //
     // Direct bag Clear rather than routing through the
@@ -2249,9 +2254,6 @@ void MainWindow::AggregateWindowModified()
     setWindowModified(anyDirty);
 }
 
-// Fan-out mutation of hosted-session state reads as a window mutation semantically even though every mutation flows
-// through a non-owning pointer; keep non-const so the intent stays honest.
-// NOLINTNEXTLINE(readability-make-member-function-const)
 bool MainWindow::InitializeTimezoneDatabase()
 {
     // Idempotent: first successful call wins; subsequent calls are
