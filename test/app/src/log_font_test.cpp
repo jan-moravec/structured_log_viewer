@@ -1,11 +1,20 @@
 /** Tests for the font of the log text: which one is used, and that everything that shows log text follows it. */
 
-#include "models/highlight_rule_set.hpp"
+#include "dialogs/advanced_filter_editor.hpp"
+#include "models/log_model.hpp"
+#include "session/log_session.hpp"
+#include "settings/regex_template_registry.hpp"
 #include "test_tab.hpp"
 #include "test_window.hpp"
 #include "theme/log_font.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
+#include "window/filter_controller.hpp"
+#include "window/record_details.hpp"
+#include "window/session_opener.hpp"
+#include "window/session_tabs.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/highlight_rule.hpp>
@@ -18,14 +27,18 @@
 #include <QFontMetrics>
 #include <QHash>
 #include <QHeaderView>
+#include <QList>
 #include <QProxyStyle>
 #include <QRawFont>
 #include <QScrollBar>
 #include <QStyleOptionViewItem>
+#include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
-#include <memory>
 #include <optional>
+#include <utility>
 
 using namespace apptest_support;
 
@@ -329,6 +342,97 @@ private slots:
         ChangeApplicationFont(Resized(mAppFont, 32));
         QCoreApplication::processEvents();
         QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    void TestFixedWidthTextFollowsTheLogFont()
+    {
+        RegexTemplateRegistry templates;
+        const TestWindow window(&*mTheme, nullptr, &templates);
+        QTemporaryDir dir;
+        QFile file(dir.filePath(QStringLiteral("a.jsonl")));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(LOG) > 0);
+        file.close();
+        window.Opener()->Open({file.fileName()}, SessionOpener::Mode::Replace);
+        const auto *const tabs = window.findChild<SessionTabs *>();
+        QTRY_COMPARE_WITH_TIMEOUT(tabs->ActiveSession()->Model()->rowCount(), 3, TestTab::TIMEOUT_MS);
+
+        auto *const details = window.findChild<RecordDetails *>();
+        details->ShowRow(tabs->ActiveView()->TableView()->model()->index(0, 0));
+        details->OpenWindow(1);
+        window.Trigger("actionRegexTemplates");
+
+        const auto check = [&] {
+            const QFont &expected = mTheme->LogFont();
+            const auto shows = window.findChildren<QTableWidget *>(QStringLiteral("fieldsTable"));
+            // The dock and the window.
+            QCOMPARE(shows.size(), 2);
+            for (const QTableWidget *const fields : shows)
+            {
+                QVERIFY(fields->rowCount() > 0);
+                for (int row = 0; row < fields->rowCount(); ++row)
+                {
+                    QCOMPARE(fields->item(row, 1)->font().family(), expected.family());
+                    QCOMPARE(fields->item(row, 1)->font().pointSize(), expected.pointSize());
+                    QCOMPARE(fields->item(row, 0)->font().family(), mAppFont.family());
+                }
+            }
+            QCOMPARE(window.findChildren<QWidget *>(QStringLiteral("rawJsonEdit")).size(), 2);
+            for (const char *const name :
+                 {"rawJsonEdit",
+                  "regexTemplatePatternEdit",
+                  "regexTemplateSampleLinesEdit",
+                  "regexTemplateHeaderAnchorEdit"})
+            {
+                const auto edits = window.findChildren<QWidget *>(QLatin1String(name));
+                QVERIFY(!edits.isEmpty());
+                for (const QWidget *const edit : edits)
+                {
+                    QCOMPARE(edit->font().family(), expected.family());
+                    QCOMPARE(edit->font().pointSize(), expected.pointSize());
+                }
+            }
+        };
+        check();
+        ChangeApplicationFont(Resized(mAppFont, mAppFont.pointSize() + 7));
+        check();
+
+        // The editor blocks the program, so it reads the font when it opens.
+        bool checked = false;
+        QTimer::singleShot(0, this, [&] {
+            auto *const editor = window.findChild<AdvancedFilterEditor *>();
+            QVERIFY(editor != nullptr);
+            const auto *const query = editor->findChild<QWidget *>(QStringLiteral("advancedFilterQueryEdit"));
+            checked = query->font().family() == mTheme->LogFont().family() &&
+                      query->font().pointSize() == mTheme->LogFont().pointSize() &&
+                      query->minimumHeight() == 4 * QFontMetrics(query->font()).lineSpacing();
+            editor->reject();
+        });
+        window.findChild<FilterController *>()->OpenAdvancedEditor();
+        QVERIFY(checked);
+    }
+
+    void TestLogFontReachesEveryTabOfEveryWindow()
+    {
+        TestWindow first(&*mTheme);
+        TestWindow second(&*mTheme);
+        first.findChild<SessionTabs *>()->AddTab();
+        QList<LogTableView *> tables = first.findChildren<LogTableView *>();
+        QCOMPARE(tables.size(), 2);
+        tables += second.findChildren<LogTableView *>();
+        QCOMPARE(tables.size(), 3);
+
+        ChangeApplicationFont(Resized(mAppFont, 30));
+        const int height = QFontMetrics(mTheme->LogFont()).height();
+        for (const LogTableView *const table : std::as_const(tables))
+        {
+            QVERIFY(table->verticalHeader()->defaultSectionSize() >= height);
+        }
+        // A tab that is opened later has it from the start.
+        first.findChild<SessionTabs *>()->AddTab();
+        for (const LogTableView *const table : first.findChildren<LogTableView *>())
+        {
+            QVERIFY(table->verticalHeader()->defaultSectionSize() >= height);
+        }
     }
 
     void TestThemeFontWinsOverRobotoMono()

@@ -8,6 +8,7 @@
 #include "session/log_session.hpp"
 #include "support/column_labels.hpp"
 #include "support/menu_text.hpp"
+#include "theme/theme_control.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/column_layout.hpp>
@@ -146,6 +147,11 @@ void FilterController::OpenAdvancedEditor()
         return;
     }
     AdvancedFilterEditor editor(mSession->Model()->TimeZone(), mWindow);
+    if (mTheme != nullptr)
+    {
+        // Nobody can change the font while this dialog blocks the program.
+        editor.SetLogFont(mTheme->LogFont());
+    }
     editor.LoadFromExpression(mSession->View().expression);
     if (editor.exec() != QDialog::Accepted)
     {

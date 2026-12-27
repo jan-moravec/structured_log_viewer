@@ -36,6 +36,11 @@ RecordDetailWindow::RecordDetailWindow(const RecordDetailContent &content, QWidg
     layout->addWidget(mWidget);
 }
 
+void RecordDetailWindow::SetLogFont(const QFont &font)
+{
+    mWidget->SetLogFont(font);
+}
+
 void RecordDetailWindow::RefreshPalette()
 {
     if (mWidget != nullptr)

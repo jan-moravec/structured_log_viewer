@@ -495,6 +495,12 @@ void MainWindow::ShowRegexTemplates()
     if (mRegexTemplatesEditor == nullptr)
     {
         mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, mServices.prompts, this);
+        if (const ThemeControl *const theme = mServices.theme; theme != nullptr)
+        {
+            const auto setLogFont = [this, theme] { mRegexTemplatesEditor->SetLogFont(theme->LogFont()); };
+            setLogFont();
+            connect(theme, &ThemeControl::logFontChanged, mRegexTemplatesEditor, setLogFont);
+        }
     }
     else
     {

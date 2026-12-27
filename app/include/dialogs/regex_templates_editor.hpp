@@ -2,6 +2,7 @@
 
 #include "loglib/parse/regex_templates.hpp"
 
+#include <QFont>
 #include <QWidget>
 
 class QCheckBox;
@@ -44,6 +45,9 @@ public:
     /// production). Passing nullptr is a programming error — the
     /// editor has nothing to manage without a registry.
     RegexTemplatesEditor(RegexTemplateRegistry *registry, UserPrompts &prompts, QWidget *parent = nullptr);
+
+    /** @brief Sets the font of the expressions and the sample lines. */
+    void SetLogFont(const QFont &font);
 
     /// Repopulate the list after an external `registry->Reload()`
     /// or a `templatesChanged()` signal. Preserves the current

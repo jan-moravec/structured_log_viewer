@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFont>
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -96,6 +97,9 @@ public:
     /// visible; snapshot windows hide it.
     void SetOpenInNewWindowVisible(bool visible);
 
+    /** @brief Sets the font of the field values and of the raw record. Everything else keeps the font of the menus. */
+    void SetLogFont(const QFont &font);
+
     /// Re-render the displayed content against the current
     /// palette. Cell brushes are snapshotted at `SetContent` time
     /// (placeholder rows stash `QPalette::PlaceholderText` on the
@@ -129,6 +133,10 @@ private:
     void ApplyAnchorNoteLabelPalette();
 
     RecordDetailContent mContent;
+
+    /** @brief The font of log text. It is the font of the menus until SetLogFont is called. */
+    QFont mLogFont;
+
     QLabel *mSummaryLabel = nullptr;
     /// Italic subline under the summary that shows the anchor note.
     /// Hidden when the pinned row isn't anchored; anchored-without-
