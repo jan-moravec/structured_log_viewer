@@ -416,6 +416,13 @@ private slots:
         Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
         QVERIFY(!Session()->Model()->IsStreamingActive());
         QVERIFY(!Session()->ListenError().isEmpty());
+
+        // The same is true if only the settings say that the stream is encrypted.
+        saved.source->locators = {{.path = "tcp://127.0.0.1:0", .key = "tcp://127.0.0.1:0"}};
+        saved.source->listener = loglib::ListenerSettings{.tls = loglib::ListenerTls{}};
+        Session()->Loader()->OpenSession(saved, QStringLiteral("saved.json"));
+        QVERIFY(!Session()->Model()->IsStreamingActive());
+        QVERIFY(!Session()->ListenError().isEmpty());
     }
 
     void TestTwoTabsOfTheSameFileAreSavedApart()
@@ -571,6 +578,72 @@ private slots:
         CloseTab();
         mOpener->LoadConfiguration(path);
         QVERIFY(Session()->CanStartListening());
+    }
+
+    /** The columns of a session can be used for another log. Its address must not start by that. */
+    void TestASessionFileThatIsOpenedWithALogWaitsForTheUser()
+    {
+        loglib::LogConfiguration saved;
+        saved.columns.push_back({.header = "number", .keys = {"n"}});
+        saved.source = DescribeListener(LocalStream(Protocol::Udp, FreePort(Protocol::Udp)));
+        const QString path = mTest->Path(QStringLiteral("session.json"));
+        loglib::SaveConfiguration(saved, path.toStdString(), loglib::SaveScope::Full);
+
+        // The log cannot be opened, so the session still names the address when it is saved.
+        QCOMPARE(
+            mOpener->Open({path, mTest->Path(QStringLiteral("missing.log"))}),
+            SessionOpener::Outcome::AppliedConfigurationToLogs
+        );
+        QTRY_VERIFY_WITH_TIMEOUT(!Session()->Loader()->IsOpeningFile(), TIMEOUT_MS);
+        mTest->archive->SaveForRestart();
+        const QString uuid = Session()->AutoSaveUuid();
+        QVERIFY(!uuid.isEmpty());
+        CloseTab();
+        mOpener->OpenRecent(uuid);
+        QVERIFY(!Session()->Model()->IsStreamingActive());
+        QVERIFY(Session()->CanStartListening());
+    }
+
+    /** The files take the place of a source that could not be opened, but not its entry in the history. */
+    void TestFilesDoNotReplaceTheEntryOfALiveSource()
+    {
+        const QString log = mTest->WriteLog(QStringLiteral("app.log"), 4);
+        Session()->Loader()->OpenLiveTail(log);
+        QTRY_COMPARE_WITH_TIMEOUT(Session()->Model()->rowCount(), 4, TIMEOUT_MS);
+        const QString followed = Session()->AutoSaveUuid();
+        CloseTab();
+        QVERIFY(QFile::remove(log));
+        mOpener->OpenRecent(followed);
+        QCOMPARE(Session()->AutoSaveUuid(), followed);
+
+        // A file that cannot be opened changes nothing.
+        mOpener->Open({mTest->Path(QStringLiteral("missing.log"))});
+        QTRY_VERIFY_WITH_TIMEOUT(!Session()->Loader()->IsOpeningFile(), TIMEOUT_MS);
+        QVERIFY(Session()->IsFileTail());
+        QCOMPARE(Session()->AutoSaveUuid(), followed);
+
+        mOpener->Open({mTest->WriteLog(QStringLiteral("other.log"), 2)});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
+        QVERIFY(!Session()->IsFileTail());
+        QVERIFY(Session()->AutoSaveUuid() != followed);
+        QCOMPARE(Entries().size(), 2);
+        QCOMPARE(Entries().last().uuid, followed);
+        QCOMPARE(Entries().last().kind, RecentSessionEntry::Kind::FollowedFile);
+        CloseTab();
+
+        NetworkStreamConfig config = LocalStream(Protocol::Udp, 5514);
+        config.bindAddress = QStringLiteral("not an address");
+        loglib::LogConfiguration saved;
+        saved.source = DescribeListener(config);
+        const QString stream = mTest->history.WriteSnapshot(saved);
+        mOpener->OpenRecent(stream);
+        QVERIFY(!Session()->ListenError().isEmpty());
+        mOpener->Open({mTest->Path(QStringLiteral("other.log"))});
+        QVERIFY(TestSessionTabs::WaitForRows(Session(), 2));
+        QVERIFY(Session()->AutoSaveUuid() != stream);
+        const loglib::LogConfiguration kept =
+            loglib::LoadConfiguration(mTest->history.PathForUuid(stream).toStdString());
+        QCOMPARE(kept.source->kind, loglib::SourceDescriptor::Kind::NetworkStream);
     }
 
     void TestChangeAddressKeepsTheTab()

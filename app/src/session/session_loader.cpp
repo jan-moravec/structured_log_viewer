@@ -186,11 +186,6 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
         RememberRotatedFiles(std::move(wanted), /*wasLiveTail=*/false);
     }
 
-    if (mFileToFollow.isEmpty())
-    {
-        // The new files come after the one that was followed.
-        mSession.SetFollowsFile(false);
-    }
     mWaitingFiles.append(expanded.files);
     if (!isBusy && !mWaitingFiles.isEmpty())
     {
@@ -198,6 +193,11 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
         {
             // The mode tells that the first file adds to the rows instead of replacing them.
             mSession.SetMode(LogSession::Mode::Static);
+            if (mFileToFollow.isEmpty())
+            {
+                // The new files come after the one that was followed.
+                mSession.SetFollowsFile(false);
+            }
         }
         OpenOnWorker(mWaitingFiles.takeFirst());
     }
@@ -720,6 +720,11 @@ void SessionLoader::ParseFile(const QString &path, loglib::OpenedFile opened)
     {
         // The model forgets the errors of an earlier file without rows when it begins again.
         mReportedErrors = 0;
+        if (mFileToFollow.isEmpty() && (mSession.IsFileTail() || mSession.IsNetworkStream()))
+        {
+            // The file replaces a live source that could not be opened. The entry in the history belongs to that one.
+            mSession.DetachAutoSaveUuid();
+        }
         mSession.SetFileSource(format, std::move(displayPath), std::move(key));
         mSession.SetFollowsFile(!mFileToFollow.isEmpty());
         mSession.SetMode(LogSession::Mode::Static);

@@ -187,6 +187,8 @@ std::optional<NetworkStreamConfig> ListenerConfigOf(const loglib::SourceDescript
     config.maxConcurrentClients = std::max<std::size_t>(source.listener->maxClients, 1);
     if (const auto &tls = source.listener->tls; tls.has_value())
     {
+        // An address that does not mention the encryption must not turn it off.
+        config.tlsEnabled = config.protocol == NetworkStreamConfig::Protocol::Tcp;
         config.tlsCertChainPath = QString::fromStdString(tls->certificateChain);
         config.tlsPrivateKeyPath = QString::fromStdString(tls->privateKey);
         config.tlsCaBundlePath = QString::fromStdString(tls->caBundle);

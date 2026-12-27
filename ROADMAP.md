@@ -238,7 +238,7 @@ Right-click on a cell → **Filter on this value** / **Hide rows with this value
 
 ### 16. ~~Tabs for multiple sources in one window~~
 
-> **Shipped.** Each window hosts independent tabs for static files, multi-file opens, compressed files, bundles, live tails, stdin, and TCP / UDP streams. **New Tab** (`Ctrl+T`), **Close Tab** (`Ctrl+W`), keyboard cycling, and drag reordering are available. Completions and autosave target the originating tab. Close Tab, New Session, last-tab close, and quit share one Save / Discard / Cancel model; restorable file-backed tabs autosave. Workspace restore keeps tab order and the selected tab, restores live-tail as a static file, restores network/stdin as empty named tabs, and defers windows past the 25-window cap. Custom titles persist with the workspace. See [`doc/README.md § Tabs`](doc/README.md#tabs).
+> **Shipped.** Each window hosts independent tabs for static files, multi-file opens, compressed files, bundles, live tails, stdin, and TCP / UDP streams. **New Tab** (`Ctrl+T`), **Close Tab** (`Ctrl+W`), keyboard cycling, and drag reordering are available. Completions and autosave target the originating tab. Close Tab, New Session, last-tab close, and quit share one Save / Discard / Cancel model; tabs whose source can be opened again autosave. Workspace restore keeps tab order and the selected tab, follows a live-tail file again, listens for a network stream again, restores stdin as an empty named tab, and defers windows past the 25-window cap. Custom titles persist with the workspace. See [`doc/README.md § Tabs`](doc/README.md#tabs).
 
 ### 17. Time-gap detection
 

@@ -165,6 +165,8 @@ SessionOpener::Outcome SessionOpener::Open(const QStringList &files, Mode mode)
     {
         return Outcome::Cancelled;
     }
+    // If none of the logs can be opened, the session still names its own source.
+    AskBeforeListening(*configuration);
     Session().Loader()->ReplaceWithFiles(std::move(*configuration), path, input.logs);
     return Outcome::AppliedConfigurationToLogs;
 }
