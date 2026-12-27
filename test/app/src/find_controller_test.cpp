@@ -219,6 +219,25 @@ private slots:
         QVERIFY(!ArrowsAreEnabled());
     }
 
+    void TestFindIgnoresCaseUnlessAsked()
+    {
+        Type(QStringLiteral("ERROR"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        Part<QAction>("caseToggle")->trigger();
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        Type(QStringLiteral("error"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+
+        Part<QAction>("caseToggle")->trigger();
+        Part<QAction>("regexToggle")->trigger();
+        Type(QStringLiteral("^F(OUR|IVE)$"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_Return);
+        QCOMPARE(SelectedRow(), 3);
+        Part<QAction>("caseToggle")->trigger();
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+    }
+
     void TestNothingMatchesInAnEmptyLog()
     {
         TestTab empty;

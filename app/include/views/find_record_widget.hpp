@@ -123,9 +123,13 @@ private:
 
     void RefreshArrowIcons();
 
+    /** @brief Adds a button for an option of the search, and counts the matches again when the user changes it. */
+    QToolButton *AddOption(const QString &name, const QString &symbol, const QString &toolTip);
+
     QLineEdit *mEdit = nullptr;
-    QAction *mWildcardsAction = nullptr;
+    QAction *mCaseAction = nullptr;
     QAction *mRegexAction = nullptr;
+    QAction *mWildcardsAction = nullptr;
     QToolButton *mButtonNext = nullptr;
     QToolButton *mButtonPrevious = nullptr;
     QLabel *mMatchCountLabel = nullptr;

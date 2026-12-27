@@ -36,12 +36,19 @@ public:
      */
     void Toggle();
 
+    /**
+     * @brief Goes to the next or to the previous match of the last search in the selected tab.
+     *
+     * This works without the find bar. If nothing was searched for yet, it shows the bar instead.
+     */
+    void Repeat(bool forward);
+
     /** @brief Whether the user is typing in the find bar, so that nothing should be put in front of it. */
     [[nodiscard]] bool HoldsFocus() const;
 
 private:
-    /** @brief Selects the next or the previous match, starting from the current row. */
-    void SelectMatch(const FindQuery &query, bool forward);
+    /** @brief Selects the next or the previous match, starting from the current row. Returns whether there is one. */
+    bool SelectMatch(const FindQuery &query, bool forward);
 
     /** @brief Shows the number of matches and the position of the current row, and searches if that is not known. */
     void ShowMatchCount(const FindQuery &query);

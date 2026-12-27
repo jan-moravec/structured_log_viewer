@@ -109,35 +109,14 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
 
     hLayout->addWidget(mEdit, /*stretch=*/1);
 
-    // Buttons with a text, because actions in a line edit show only an icon.
-    mRegexAction = new QAction(this);
-    mRegexAction->setObjectName(QStringLiteral("regexToggle"));
-    mRegexAction->setCheckable(true);
-    mRegexAction->setText(QStringLiteral(".*"));
-    mRegexAction->setToolTip(tr("Match using regular expressions"));
-
-    auto *regexButton = new QToolButton(this);
-    regexButton->setObjectName(QStringLiteral("regexToggleButton"));
-    regexButton->setDefaultAction(mRegexAction);
-    regexButton->setAutoRaise(true);
-    regexButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    // Some styles do not show the text of the action.
-    regexButton->setText(mRegexAction->text());
-    hLayout->addWidget(regexButton);
-
-    mWildcardsAction = new QAction(this);
-    mWildcardsAction->setObjectName(QStringLiteral("wildcardsToggle"));
-    mWildcardsAction->setCheckable(true);
-    mWildcardsAction->setText(QStringLiteral("*?"));
-    mWildcardsAction->setToolTip(tr("Match using wildcards (* and ?)"));
-
-    auto *wildcardsButton = new QToolButton(this);
-    wildcardsButton->setObjectName(QStringLiteral("wildcardsToggleButton"));
-    wildcardsButton->setDefaultAction(mWildcardsAction);
-    wildcardsButton->setAutoRaise(true);
-    wildcardsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    wildcardsButton->setText(mWildcardsAction->text());
-    hLayout->addWidget(wildcardsButton);
+    QToolButton *const caseButton = AddOption(QStringLiteral("caseToggle"), QStringLiteral("Aa"), tr("Match Case"));
+    QToolButton *const regexButton =
+        AddOption(QStringLiteral("regexToggle"), QStringLiteral(".*"), tr("Use Regular Expression"));
+    QToolButton *const wildcardsButton =
+        AddOption(QStringLiteral("wildcardsToggle"), QStringLiteral("*?"), tr("Use Wildcards"));
+    mCaseAction = caseButton->defaultAction();
+    mRegexAction = regexButton->defaultAction();
+    mWildcardsAction = wildcardsButton->defaultAction();
 
     mMatchCountLabel = new QLabel(this);
     mMatchCountLabel->setObjectName(QStringLiteral("findMatchCount"));
@@ -162,7 +141,8 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
 
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
     // The order has to name every widget. One that is left out cannot be reached with the keyboard.
-    setTabOrder(mEdit, regexButton);
+    setTabOrder(mEdit, caseButton);
+    setTabOrder(caseButton, regexButton);
     setTabOrder(regexButton, wildcardsButton);
     setTabOrder(wildcardsButton, mButtonPrevious);
     setTabOrder(mButtonPrevious, mButtonNext);
@@ -186,8 +166,10 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
     connect(mMatchCountMaxAgeTimer, &QTimer::timeout, this, &FindRecordWidget::EmitMatchCountRequest);
 
     connect(mEdit, &QLineEdit::textChanged, this, &FindRecordWidget::RequestMatchCountSoon);
-    connect(mWildcardsAction, &QAction::toggled, this, &FindRecordWidget::RequestMatchCountSoon);
-    connect(mRegexAction, &QAction::toggled, this, &FindRecordWidget::RequestMatchCountSoon);
+    for (const QAction *const option : {mCaseAction, mRegexAction, mWildcardsAction})
+    {
+        connect(option, &QAction::toggled, this, &FindRecordWidget::RequestMatchCountSoon);
+    }
 
     // A pattern is either an expression or has wildcards.
     connect(mRegexAction, &QAction::toggled, this, [this](bool on) {
@@ -209,6 +191,26 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
     auto *escapeShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     escapeShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(escapeShortcut, &QShortcut::activated, this, &FindRecordWidget::DismissBar);
+}
+
+QToolButton *FindRecordWidget::AddOption(const QString &name, const QString &symbol, const QString &toolTip)
+{
+    auto *const action = new QAction(symbol, this);
+    action->setObjectName(name);
+    action->setCheckable(true);
+    action->setToolTip(toolTip);
+
+    // An action in the search field itself would only show an icon.
+    auto *const button = new QToolButton(this);
+    button->setObjectName(name + QStringLiteral("Button"));
+    button->setDefaultAction(action);
+    button->setAutoRaise(true);
+    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    // Some styles do not show the text of the action.
+    button->setText(symbol);
+    button->setAccessibleName(toolTip);
+    layout()->addWidget(button);
+    return button;
 }
 
 void FindRecordWidget::SetEditFocus()
@@ -332,13 +334,14 @@ FindQuery FindRecordWidget::Query() const
     {
         mode = FindMode::Wildcard;
     }
-    return {.text = mEdit->text(), .mode = mode, .caseSensitive = true};
+    return {.text = mEdit->text(), .mode = mode, .caseSensitive = mCaseAction->isChecked()};
 }
 
 void FindRecordWidget::RestoreQuery(const FindQuery &query)
 {
     ClearResult();
     // Set the mode before the text, so that the signal of the text already sees it.
+    mCaseAction->setChecked(query.caseSensitive);
     mWildcardsAction->setChecked(query.mode == FindMode::Wildcard);
     mRegexAction->setChecked(query.mode == FindMode::Regex);
     mEdit->setText(query.text);

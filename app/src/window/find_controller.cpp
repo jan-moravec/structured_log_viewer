@@ -79,16 +79,41 @@ void FindController::Toggle()
     mDock->RevealAndFocus();
 }
 
+void FindController::Repeat(bool forward)
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    const FindQuery query = mDock->Widget()->Query();
+    if (query.text.isEmpty())
+    {
+        mDock->RevealAndFocus();
+        return;
+    }
+    const bool found = SelectMatch(query, forward);
+    if (found || mDock->isVisible())
+    {
+        return;
+    }
+    // Without the bar, nothing else tells the user why the selection stays where it is.
+    const FindMatcher matcher(query);
+    mSession->ShowStatus(
+        matcher.IsValid() ? tr("No matches for \"%1\".").arg(query.text)
+                          : tr("The search pattern is invalid: %1").arg(matcher.ErrorText())
+    );
+}
+
 bool FindController::HoldsFocus() const
 {
     return mDock->isVisible() && mDock->isAncestorOf(QApplication::focusWidget());
 }
 
-void FindController::SelectMatch(const FindQuery &query, bool forward)
+bool FindController::SelectMatch(const FindQuery &query, bool forward)
 {
     if (mSession.isNull() || mView.isNull())
     {
-        return;
+        return false;
     }
     LogTableView *const table = mView->TableView();
     QItemSelectionModel *const selection = table->selectionModel();
@@ -106,6 +131,7 @@ void FindController::SelectMatch(const FindQuery &query, bool forward)
         selection->setCurrentIndex(match, QItemSelectionModel::NoUpdate);
     }
     ShowMatchCount(query);
+    return !matches.isEmpty();
 }
 
 void FindController::ShowMatchCount(const FindQuery &query)

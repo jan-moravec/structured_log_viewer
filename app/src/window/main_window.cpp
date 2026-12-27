@@ -244,6 +244,8 @@ void MainWindow::ConnectOtherMenus()
     });
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
+    connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
+    connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });
     connect(mUi->actionGotoLine, &QAction::triggered, this, [this] { activeSessionView()->PromptGotoLine(); });
     connect(mUi->actionGotoTimestamp, &QAction::triggered, this, [this] {
         activeSessionView()->PromptGotoTimestamp();

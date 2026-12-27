@@ -440,22 +440,18 @@ private slots:
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         QCOMPARE(dock.BoundSession(), sessionA.get());
-        bar->RestoreQuery({.text = QStringLiteral("error"), .mode = FindMode::Regex});
-        QCOMPARE(bar->Query().text, QStringLiteral("error"));
-        QCOMPARE(bar->Query().mode, FindMode::Regex);
+        const FindQuery first{.text = QStringLiteral("error"), .mode = FindMode::Regex, .caseSensitive = true};
+        bar->RestoreQuery(first);
+        QCOMPARE(bar->Query(), first);
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
         QCOMPARE(dock.BoundSession(), sessionB.get());
-        QCOMPARE(bar->Query().text, QString{});
-        QCOMPARE(bar->Query().mode, FindMode::Text);
-        // Session A's store now holds the previously-visible query.
-        QCOMPARE(sessionA->LastFindQuery().text, QStringLiteral("error"));
-        QCOMPARE(sessionA->LastFindQuery().mode, FindMode::Regex);
+        QCOMPARE(bar->Query(), FindQuery());
+        QCOMPARE(sessionA->LastFindQuery(), first);
 
         bar->RestoreQuery({.text = QStringLiteral("*.log"), .mode = FindMode::Wildcard});
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(bar->Query().text, QStringLiteral("error"));
-        QCOMPARE(bar->Query().mode, FindMode::Regex);
+        QCOMPARE(bar->Query(), first);
         QCOMPARE(sessionB->LastFindQuery().text, QStringLiteral("*.log"));
         QCOMPARE(sessionB->LastFindQuery().mode, FindMode::Wildcard);
     }

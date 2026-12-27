@@ -640,16 +640,19 @@ The rail de-duplicates consecutive same-row emissions before calling `LogSession
 Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears at the bottom of the window with:
 
 - A text field for the search term
-- **Wildcards** checkbox — interprets `*` and `?` in the term
-- **Regular Expressions** checkbox — interprets the term as a Qt `QRegularExpression`
-- **Next** / **Previous** buttons — walk forward or backward from the current selection
-- **X** to close the bar
+- **Match Case** (`Aa`) — tells upper and lower case apart; without it, `error` also finds `ERROR`
+- **Use Regular Expression** (`.*`) — interprets the term as a Qt `QRegularExpression`
+- **Use Wildcards** (`*?`) — interprets `*` and `?` in the term, which then has to describe the whole cell
+- The number of matches
+- **Previous** / **Next** arrows — walk backward or forward from the current selection, as `Shift+Enter` and `Enter` do in the text field
+
+A term is either a regular expression or has wildcards, so turning one option on turns the other one off.
 
 Search matches any cell in any visible column. Results wrap at the end/beginning of the table. The found row is selected and scrolled into view.
 
 The bar says what it found: `3 of 128` for the current match and the number of all matches, **No matches**, or **Invalid regex**. Hover over **Invalid regex** to see what is wrong with the expression. The arrows can be used only while there are matches.
 
-> Only one of *Wildcards* or *Regular Expressions* should be enabled at a time. Leaving both off performs a case-sensitive substring search.
+**Edit → Find Next** (`F3`) and **Edit → Find Previous** (`Shift+F3`) repeat the last search of the tab, also while the bar is closed. Every tab has its own search.
 
 ## Filtering
 
@@ -907,6 +910,8 @@ Changes apply to every tab of every open window. Click **Ok** to keep them (stor
 | Export filtered rows           | `Ctrl+E`                       |
 | Export session bundle          | `Ctrl+Shift+E`                 |
 | Find                           | `Ctrl+F`                       |
+| Find next match                | `F3`                           |
+| Find previous match            | `Shift+F3`                     |
 | Go to Line                     | `Ctrl+G`                       |
 | Go to Timestamp                | `Ctrl+Shift+G`                 |
 | Copy selected rows             | `Ctrl+C`                       |

@@ -64,6 +64,8 @@
     </property>
     <addaction name="actionCopy"/>
     <addaction name="actionFind"/>
+    <addaction name="actionFindNext"/>
+    <addaction name="actionFindPrevious"/>
     <addaction name="separator"/>
     <addaction name="actionGotoLine"/>
     <addaction name="actionGotoTimestamp"/>
@@ -221,6 +223,28 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+F</string>
+   </property>
+  </action>
+  <action name="actionFindNext">
+   <property name="text">
+    <string>Find &amp;Next</string>
+   </property>
+   <property name="toolTip">
+    <string>Go to the next match of the last search in this tab.</string>
+   </property>
+   <property name="shortcut">
+    <string>F3</string>
+   </property>
+  </action>
+  <action name="actionFindPrevious">
+   <property name="text">
+    <string>Find &amp;Previous</string>
+   </property>
+   <property name="toolTip">
+    <string>Go to the previous match of the last search in this tab.</string>
+   </property>
+   <property name="shortcut">
+    <string>Shift+F3</string>
    </property>
   </action>
   <action name="actionGotoLine">

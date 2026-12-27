@@ -3585,91 +3585,26 @@ private slots:
         QVERIFY2(!wildcards->isChecked(), "re-enabling regex must auto-un-check wildcards");
     }
 
-    // Regression: an earlier `setTabOrder(mEdit, mButtonPrevious)`
-    // severed the regex / wildcards toggles from the Tab chain.
-    // We can't reliably drive `focusNextChild` under offscreen-QPA,
-    // so verify the static graph: walk `nextInFocusChain()` from
-    // the search field and confirm the toggles appear before the
-    // arrow buttons.
-    void TestFindBarTabOrderIncludesRegexAndWildcardsToggles()
+    // Tab goes from the search field through the options to the arrows.
+    void TestFindBarTabOrderIncludesTheOptions()
     {
-        auto *findRecord = mWindow->findChild<FindRecordWidget *>();
-        QVERIFY2(findRecord != nullptr, "MainWindow must own a FindRecordWidget");
-        auto *edit = findRecord->findChild<QLineEdit *>(QStringLiteral("findEdit"));
-        auto *regexButton = findRecord->findChild<QToolButton *>(QStringLiteral("regexToggleButton"));
-        auto *wildcardsButton = findRecord->findChild<QToolButton *>(QStringLiteral("wildcardsToggleButton"));
-        auto *prevButton = findRecord->findChild<QToolButton *>(QStringLiteral("findPrevious"));
-        auto *nextButton = findRecord->findChild<QToolButton *>(QStringLiteral("findNext"));
-        QVERIFY2(edit != nullptr, "findEdit must exist");
-        QVERIFY2(regexButton != nullptr, "regexToggleButton must exist");
-        QVERIFY2(wildcardsButton != nullptr, "wildcardsToggleButton must exist");
-        QVERIFY2(prevButton != nullptr, "findPrevious must exist");
-        QVERIFY2(nextButton != nullptr, "findNext must exist");
-
-        // Walk forward, recording the first hop at which each target
-        // is seen. Generous budget so unrelated children can't
-        // starve us before we encounter the targets.
-        constexpr int MAX_HOPS = 64;
-        int regexIdx = -1;
-        int wildcardsIdx = -1;
-        int prevIdx = -1;
-        int nextIdx = -1;
-        const QWidget *cursor = edit;
-        for (int hop = 0; hop < MAX_HOPS && cursor != nullptr; ++hop)
+        const auto *const bar = mWindow->findChild<FindRecordWidget *>();
+        QVERIFY(bar != nullptr);
+        const QWidget *widget = bar->findChild<QLineEdit *>(QStringLiteral("findEdit"));
+        for (const auto *const name :
+             {"caseToggleButton", "regexToggleButton", "wildcardsToggleButton", "findPrevious", "findNext"})
         {
-            cursor = cursor->nextInFocusChain();
-            if (cursor == regexButton && regexIdx < 0)
+            const auto *const next = bar->findChild<QToolButton *>(QLatin1String(name));
+            QVERIFY2(next != nullptr, name);
+            QVERIFY2((next->focusPolicy() & Qt::TabFocus) != 0, name);
+            // The search field has a button of its own inside, which Tab skips.
+            widget = widget->nextInFocusChain();
+            while ((widget->focusPolicy() & Qt::TabFocus) == 0)
             {
-                regexIdx = hop;
+                widget = widget->nextInFocusChain();
             }
-            if (cursor == wildcardsButton && wildcardsIdx < 0)
-            {
-                wildcardsIdx = hop;
-            }
-            if (cursor == prevButton && prevIdx < 0)
-            {
-                prevIdx = hop;
-            }
-            if (cursor == nextButton && nextIdx < 0)
-            {
-                nextIdx = hop;
-            }
-            if (regexIdx >= 0 && wildcardsIdx >= 0 && prevIdx >= 0 && nextIdx >= 0)
-            {
-                break;
-            }
-            if (cursor == edit)
-            {
-                // Wrapped without finding a target -- bail.
-                break;
-            }
+            QCOMPARE(widget, next);
         }
-        QVERIFY2(
-            regexIdx >= 0 && wildcardsIdx >= 0,
-            qPrintable(QStringLiteral("regex/wildcards toggles must be on the tab chain (regex=%1 wildcards=%2)")
-                           .arg(regexIdx)
-                           .arg(wildcardsIdx))
-        );
-        QVERIFY2(
-            prevIdx >= 0 && nextIdx >= 0,
-            qPrintable(
-                QStringLiteral("arrow buttons must be on the tab chain (prev=%1 next=%2)").arg(prevIdx).arg(nextIdx)
-            )
-        );
-        // Expected order: edit -> regex -> wildcards -> prev -> next.
-        // Toggles before arrow buttons is the regression guard --
-        // the bug pinned them after (or out of the chain entirely).
-        QVERIFY2(
-            regexIdx < prevIdx && wildcardsIdx < prevIdx,
-            qPrintable(QStringLiteral(
-                           "regex/wildcards toggles must precede the arrow buttons in the tab chain "
-                           "(regex=%1 wildcards=%2 prev=%3)"
-            )
-                           .arg(regexIdx)
-                           .arg(wildcardsIdx)
-                           .arg(prevIdx))
-        );
-        QVERIFY2(prevIdx < nextIdx, "previous-arrow must come before next-arrow in the tab chain");
     }
 
     // Regression: re-opening the find bar after a model reset used
