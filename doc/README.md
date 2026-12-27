@@ -647,6 +647,8 @@ Open the Find bar with **Edit → Find** (`Ctrl+F`). It appears at the bottom of
 
 Search matches any cell in any visible column. Results wrap at the end/beginning of the table. The found row is selected and scrolled into view.
 
+The bar says what it found: `3 of 128` for the current match and the number of all matches, **No matches**, or **Invalid regex**. Hover over **Invalid regex** to see what is wrong with the expression. The arrows can be used only while there are matches.
+
 > Only one of *Wildcards* or *Regular Expressions* should be enabled at a time. Leaving both off performs a case-sensitive substring search.
 
 ## Filtering

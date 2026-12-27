@@ -1,20 +1,26 @@
 /** Tests for searching the selected tab from the find bar. */
 
 #include "docks/find_dock.hpp"
+#include "docks/session_bind_context.hpp"
 #include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "test_tab.hpp"
+#include "theme/theme_control.hpp"
 #include "views/find_record_widget.hpp"
 #include "window/find_controller.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 
+#include <QAction>
+#include <QColor>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
+#include <QPalette>
 #include <QTest>
+#include <QToolButton>
 
 #include <optional>
 
@@ -49,6 +55,41 @@ private:
     void Count(const QString &text) const
     {
         emit mDock->Widget()->MatchCountRequested({.text = text, .caseSensitive = true});
+    }
+
+    template <class Widget> [[nodiscard]] Widget *Part(const char *name) const
+    {
+        return mDock->Widget()->findChild<Widget *>(QLatin1String(name));
+    }
+
+    /** Types a text into the empty search field, like the user does. */
+    void Type(const QString &text) const
+    {
+        auto *const edit = Part<QLineEdit>("findEdit");
+        edit->clear();
+        QTest::keyClicks(edit, text);
+    }
+
+    [[nodiscard]] QString ResultText() const
+    {
+        return Part<QLabel>("findMatchCount")->text();
+    }
+
+    [[nodiscard]] bool ArrowsAreEnabled() const
+    {
+        const bool next = Part<QToolButton>("findNext")->isEnabled();
+        const bool previous = Part<QToolButton>("findPrevious")->isEnabled();
+        return next && previous;
+    }
+
+    [[nodiscard]] QColor ResultColor() const
+    {
+        return Part<QLabel>("findMatchCount")->palette().color(QPalette::WindowText);
+    }
+
+    [[nodiscard]] QColor ErrorColor() const
+    {
+        return ThemeControl::ErrorTextColorHex(mDock->Widget()->palette().color(QPalette::Window));
     }
 
     [[nodiscard]] int SelectedRow() const
@@ -155,6 +196,103 @@ private slots:
         QVERIFY(mFirst->session.FindMatchCacheState().has_value());
         mDock->RevealAndFocus();
         QVERIFY(rail->HasMatchTicks());
+    }
+
+    void TestFindSaysWhenNothingMatches()
+    {
+        QVERIFY(ResultText().isEmpty());
+        QVERIFY(!ArrowsAreEnabled());
+
+        Type(QStringLiteral("error"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QVERIFY(ArrowsAreEnabled());
+        QVERIFY(ResultColor() != ErrorColor());
+
+        Type(QStringLiteral("not there"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        QVERIFY(!ArrowsAreEnabled());
+        QCOMPARE(ResultColor(), ErrorColor());
+        QCOMPARE(Part<QLabel>("findMatchCount")->accessibleName(), QStringLiteral("No matches"));
+
+        Part<QLineEdit>("findEdit")->clear();
+        QVERIFY(ResultText().isEmpty());
+        QVERIFY(!ArrowsAreEnabled());
+    }
+
+    void TestNothingMatchesInAnEmptyLog()
+    {
+        TestTab empty;
+        mFind->Bind(&empty.session, &empty.view);
+        Type(QStringLiteral("error"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        mFind->Bind(&mFirst->session, &mFirst->view);
+    }
+
+    void TestFindReportsAnInvalidPatternWithoutSearching()
+    {
+        // Matching with an invalid expression writes a warning for every cell.
+        QTest::failOnWarning();
+        const OverviewRailModel *const rail = mFirst->view.OverviewRailModelPtr();
+        Count(QStringLiteral("error"));
+        QVERIFY(rail->HasMatchTicks());
+
+        Part<QAction>("regexToggle")->trigger();
+        Type(QStringLiteral("(abc"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("Invalid regex"));
+        const auto *const label = Part<QLabel>("findMatchCount");
+        QVERIFY(!label->toolTip().isEmpty());
+        QVERIFY(label->accessibleName().startsWith(QStringLiteral("Invalid regex")));
+        QVERIFY(label->accessibleName().contains(label->toolTip()));
+        QCOMPARE(ResultColor(), ErrorColor());
+        QVERIFY(!ArrowsAreEnabled());
+        QVERIFY(!rail->HasMatchTicks());
+        QVERIFY(!mFirst->session.FindMatchCacheState().has_value());
+
+        QTest::keyClick(Part<QLineEdit>("findEdit"), Qt::Key_Return);
+        QCOMPARE(SelectedRow(), -1);
+
+        // As plain text it is only a search without a match.
+        Part<QAction>("regexToggle")->trigger();
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        QVERIFY(label->toolTip().isEmpty());
+    }
+
+    void TestResultFollowsTheSelectedTab()
+    {
+        const auto select = [this](TestTab &tab) {
+            mFind->Bind(&tab.session, &tab.view);
+            mDock->Bind(SessionBindContext::FromSessionAndView(&tab.session, &tab.view));
+        };
+        select(*mFirst);
+        Type(QStringLiteral("not there"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        select(*mSecond);
+        QVERIFY(ResultText().isEmpty());
+        QVERIFY(!ArrowsAreEnabled());
+        Type(QStringLiteral("error"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        select(*mFirst);
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        QCOMPARE(ResultColor(), ErrorColor());
+        select(*mSecond);
+        QTRY_COMPARE(ResultText(), QStringLiteral("2 matches"));
+        QVERIFY(ArrowsAreEnabled());
+    }
+
+    void TestResultFollowsTheTheme()
+    {
+        Type(QStringLiteral("not there"));
+        QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+        QPalette dark;
+        dark.setColor(QPalette::Window, Qt::black);
+        mDock->setPalette(dark);
+        const QColor onDark = ResultColor();
+        QCOMPARE(onDark, ErrorColor());
+        QPalette light;
+        light.setColor(QPalette::Window, Qt::white);
+        mDock->setPalette(light);
+        QCOMPARE(ResultColor(), ErrorColor());
+        QVERIFY(ResultColor() != onDark);
     }
 
     void TestToggleOpensFocusesAndCloses()

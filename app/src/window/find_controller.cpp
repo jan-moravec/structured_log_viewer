@@ -116,7 +116,19 @@ void FindController::ShowMatchCount(const FindQuery &query)
         return;
     }
     FindRecordWidget *const bar = mDock->Widget();
-    if (query.text.isEmpty() || mSession->FilterProxy()->rowCount() == 0)
+    if (query.text.isEmpty())
+    {
+        ClearMatches();
+        bar->ClearResult();
+        return;
+    }
+    if (const FindMatcher matcher(query); !matcher.IsValid())
+    {
+        ClearMatches();
+        bar->ShowInvalidPattern(matcher.ErrorText());
+        return;
+    }
+    if (mSession->FilterProxy()->rowCount() == 0)
     {
         ClearMatches();
         bar->SetMatchInfo(0, 0);

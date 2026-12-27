@@ -3442,7 +3442,8 @@ private slots:
         QCOMPARE(findSpy.count(), 1);
         QCOMPARE(tableView->selectionModel()->currentIndex().row(), 0);
 
-        // Next button: same single-step contract.
+        // Next button: same single-step contract. The bar is hidden, so nothing counts the matches that enable it.
+        findRecord->SetMatchInfo(1, FIXTURE_LINES);
         findSpy.clear();
         QTest::mouseClick(nextButton, Qt::LeftButton);
         QCOMPARE(findSpy.count(), 1);
