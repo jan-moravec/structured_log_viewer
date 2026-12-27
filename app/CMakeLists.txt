@@ -16,49 +16,49 @@ set(PROJECT_SOURCES
     include/application/single_instance_guard.hpp
     src/application/window_registry.cpp
     include/application/window_registry.hpp
+    src/window/action_hints.cpp
+    include/window/action_hints.hpp
+    src/window/column_menus.cpp
+    include/window/column_menus.hpp
+    src/window/export_actions.cpp
+    include/window/export_actions.hpp
+    src/window/filter_controller.cpp
+    include/window/filter_controller.hpp
+    src/window/find_controller.cpp
+    include/window/find_controller.hpp
+    src/window/highlight_rules_dialog.cpp
+    include/window/highlight_rules_dialog.hpp
+    src/window/main_toolbar.cpp
+    include/window/main_toolbar.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
+    src/window/progress_presenter.cpp
+    include/window/progress_presenter.hpp
     src/window/recent_sessions_menu.cpp
     include/window/recent_sessions_menu.hpp
+    src/window/record_details.cpp
+    include/window/record_details.hpp
     src/window/rotation_actions.cpp
     include/window/rotation_actions.hpp
+    src/window/row_actions.cpp
+    include/window/row_actions.hpp
     src/window/session_archive.cpp
     include/window/session_archive.hpp
     src/window/session_opener.cpp
     include/window/session_opener.hpp
     src/window/session_tabs.cpp
     include/window/session_tabs.hpp
-    include/window/window_services.hpp
-    src/window/action_hints.cpp
-    src/window/export_actions.cpp
-    src/window/highlight_rules_dialog.cpp
-    src/window/record_details.cpp
-    src/window/row_actions.cpp
-    src/window/window_docks.cpp
-    src/window/window_title.cpp
-    src/window/column_menus.cpp
-    src/window/filter_controller.cpp
-    include/window/action_hints.hpp
-    include/window/export_actions.hpp
-    include/window/highlight_rules_dialog.hpp
-    include/window/record_details.hpp
-    include/window/row_actions.hpp
-    include/window/window_docks.hpp
-    include/window/window_title.hpp
-    include/window/column_menus.hpp
-    include/window/filter_controller.hpp
-    src/window/find_controller.cpp
-    include/window/find_controller.hpp
-    src/window/main_toolbar.cpp
-    include/window/main_toolbar.hpp
     src/window/status_panel.cpp
     include/window/status_panel.hpp
     src/window/stream_controls.cpp
     include/window/stream_controls.hpp
     src/window/themed_icons.cpp
     include/window/themed_icons.hpp
-    src/window/progress_presenter.cpp
-    include/window/progress_presenter.hpp
+    src/window/window_docks.cpp
+    include/window/window_docks.hpp
+    include/window/window_services.hpp
+    src/window/window_title.cpp
+    include/window/window_title.hpp
     src/dialogs/advanced_filter_editor.cpp
     include/dialogs/advanced_filter_editor.hpp
     src/dialogs/advanced_filter_highlighter.cpp
@@ -140,10 +140,10 @@ set(PROJECT_SOURCES
     src/models/anchor_manager.cpp
     include/models/anchor_manager.hpp
     include/models/bounded_batch_queue.hpp
-    src/models/highlight_rule_set.cpp
-    include/models/highlight_rule_set.hpp
     src/models/header_appearance.cpp
     include/models/header_appearance.hpp
+    src/models/highlight_rule_set.cpp
+    include/models/highlight_rule_set.hpp
     src/models/histogram_model.cpp
     include/models/histogram_model.hpp
     src/models/level_column.cpp
@@ -173,26 +173,26 @@ set(PROJECT_SOURCES
     include/settings/app_settings.hpp
     src/settings/remembered_state.cpp
     include/settings/remembered_state.hpp
-    include/support/user_prompts.hpp
-    src/dialogs/dialog_prompts.cpp
-    include/dialogs/dialog_prompts.hpp
-    src/settings/regex_template_registry.cpp
-    include/settings/regex_template_registry.hpp
-    src/settings/shortcut_catalog.cpp
-    include/settings/shortcut_catalog.hpp
     include/support/close_on_escape.hpp
     src/support/column_labels.cpp
-    src/support/time_zones.cpp
     include/support/column_labels.hpp
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp
     include/support/menu_text.hpp
     include/support/qstring_path.hpp
-    include/support/time_zones.hpp
     include/support/readable_amount.hpp
     include/support/scoped_connections.hpp
+    src/support/time_zones.cpp
+    include/support/time_zones.hpp
+    include/support/user_prompts.hpp
     include/support/uuid_utils.hpp
+    src/dialogs/dialog_prompts.cpp
+    include/dialogs/dialog_prompts.hpp
+    src/settings/regex_template_registry.cpp
+    include/settings/regex_template_registry.hpp
+    src/settings/shortcut_catalog.cpp
+    include/settings/shortcut_catalog.hpp
 )
 
 qt_add_library(logapp STATIC ${PROJECT_SOURCES})
