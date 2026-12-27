@@ -76,6 +76,7 @@ class FilterEditor;
 class MainToolbar;
 class ProgressPresenter;
 class StatusPanel;
+class FindController;
 class StreamControls;
 class ThemedIcons;
 class SessionHistoryManager;
@@ -1191,36 +1192,6 @@ private slots:
     void ShowConfigurationDiagnostics();
 
     /**
-     * @brief Recount matches for the current find query and push the
-     * result back into the find bar. Caches the row list keyed by
-     * `(needle, wildcards, regex)` so Next / Previous clicks reuse
-     * the scan and just resolve the new `i` via binary search.
-     * Skipped when the bar is hidden / proxy is unset / needle empty.
-     * @param text The `text` value.
-     * @param wildcards The `wildcards` value.
-     * @param regularExpressions The `regularExpressions` value.
-     */
-    void UpdateFindMatchCount(const QString &text, bool wildcards, bool regularExpressions);
-
-    /** @brief Forgets the find matches of the selected tab and removes their ticks from the overview rail. */
-    void ClearFindMatches();
-
-    /**
-     * @brief Projects the active find cache onto the overview rail.
-     *
-     * Hidden find UI is ignored. Missing or mismatched bucket counts trigger a
-     * recount so capped row samples cannot bias the rail.
-     */
-    void PushFindMatchesToOverviewRail();
-
-    /**
-     * @brief Removes the outdated matches and searches again after a pause.
-     *
-     * The pause matters while streaming, where every batch makes the matches outdated.
-     */
-    void OnFindMatchesOutdated();
-
-    /**
      * @brief Applies the shared style sheets and table policies to a session view.
      * @param view The view to configure; `nullptr` is ignored.
      */
@@ -1249,10 +1220,6 @@ private slots:
      * @param session The session that just became selected; `nullptr` is ignored.
      */
     void ApplyPendingPresentation(LogSession *session);
-
-    void Find();
-    void FindRecords(const QString &text, bool next, bool wildcards, bool regularExpressions);
-
     /**
      * @brief Add a filter rule, optionally opening the editor. Pass
      * `openEditor = false` on the config-load path so a restored
@@ -1825,30 +1792,6 @@ private:
     void RebindRecordDetailSelectionTracking();
 
     /**
-     * @brief True iff the find dock is realised and visible. Tabified-dock
-     * semantics: the inactive tab of a tabified group reports
-     * `isVisible() == false`, which is exactly what we want -- no
-     * match-count recount when the indicator can't be seen. The null
-     * check guards construction and shutdown races.
-     * @return The result described above.
-     */
-    [[nodiscard]] bool IsFindBarVisible() const noexcept
-    {
-        return mFindDock != nullptr && mFindDock->isVisible();
-    }
-
-    /**
-     * @brief True iff the find dock is visible AND holds keyboard focus.
-     * Used by the parse-errors auto-raise guard and `Find()`'s smart
-     * toggle (Ctrl+F closes only when focus is already in the bar).
-     * @return The result described above.
-     */
-    [[nodiscard]] bool FindBarHoldsFocus() const noexcept
-    {
-        return IsFindBarVisible() && mFindDock->isAncestorOf(QApplication::focusWidget());
-    }
-
-    /**
      * @brief Wire the standard dock toggle pattern: `action->toggled` opens
      * (`onShow`, default show+raise) or closes (`close()`) the dock;
      * `visibilityChanged(true)` re-checks the action; `closedSignal`
@@ -1953,6 +1896,7 @@ private:
     ThemedIcons *mIcons = nullptr;
     MainToolbar *mMainToolbar = nullptr;
     StreamControls *mStreamControls = nullptr;
+    FindController *mFindController = nullptr;
     StatusPanel *mStatusPanel = nullptr;
 
     /**
@@ -1998,7 +1942,6 @@ private:
      * null instead of dangling.
      */
     QPointer<FindDock> mFindDock;
-    QPointer<FindRecordWidget> mFindRecord;
     /**
      * @brief Dock that lists the parse errors. Hidden by default; auto-raised on the
      * first error of a session.
@@ -2037,12 +1980,6 @@ private:
      * @brief Enabled while the current session can undo its expansion.
      */
     QAction *mActionUndoRotationExpansion = nullptr;
-    // Keep the short shell-local spelling for the session-owned cap.
-    static constexpr int MAX_FIND_MATCH_COUNT = LogSession::MAX_FIND_MATCH_COUNT;
-
-    // Keep the short shell-local spelling for the session-owned cache type.
-    using FindMatchCache = LogSession::FindMatchCache;
-
     PreferencesEditor *mPreferencesEditor;
 
     /**

@@ -3443,18 +3443,7 @@ private slots:
         QVERIFY(model->rowCount() > filterModel->rowCount());
 
         // Drive `FindRecords` (next=true, no wildcard / regex).
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("info")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("info"), true, false, false);
         QCoreApplication::processEvents();
 
         // Selection moved to the next visible info row.
@@ -3534,18 +3523,7 @@ private slots:
         visited.reserve(FIXTURE_LINES);
         for (int step = 0; step < FIXTURE_LINES; ++step)
         {
-            QVERIFY2(
-                QMetaObject::invokeMethod(
-                    mWindow,
-                    "FindRecords",
-                    Qt::DirectConnection,
-                    Q_ARG(QString, QStringLiteral("needle")),
-                    Q_ARG(bool, true),
-                    Q_ARG(bool, false),
-                    Q_ARG(bool, false)
-                ),
-                "FindRecords slot must be invocable via meta-object"
-            );
+            emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("needle"), true, false, false);
             const QModelIndex selected = tableView->selectionModel()->currentIndex();
             QVERIFY2(selected.isValid(), "FindRecords must select a match");
             visited.append(selected.row());
@@ -3680,18 +3658,7 @@ private slots:
         // (substring `abc-\d+` is in none of them) and left the
         // selection at row 0. The fix routes through regex, so we
         // expect a hit at row 3.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("abc-\\d+")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false),
-                Q_ARG(bool, true)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("abc-\\d+"), true, false, true);
         QCoreApplication::processEvents();
 
         QModelIndex selected = tableView->selectionModel()->currentIndex();
@@ -3734,18 +3701,7 @@ private slots:
         tableView->selectionModel()->setCurrentIndex(
             filterModel->index(0, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("*xyz*")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("*xyz*"), true, true, false);
         QCoreApplication::processEvents();
         selected = tableView->selectionModel()->currentIndex();
         QVERIFY2(selected.isValid(), "FindRecords with wildcards must advance to a match");
@@ -3757,18 +3713,7 @@ private slots:
         tableView->selectionModel()->setCurrentIndex(
             filterModel->index(2, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows
         );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FindRecords",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("abc")),
-                Q_ARG(bool, true),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "FindRecords slot must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->FindRecords(QStringLiteral("abc"), true, false, false);
         QCoreApplication::processEvents();
         selected = tableView->selectionModel()->currentIndex();
         QVERIFY2(selected.isValid(), "contains find must advance to a match");
@@ -4011,33 +3956,13 @@ private slots:
         label->setText(QStringLiteral("sentinel-do-not-touch"));
 
         // The visibility gate must short-circuit before any write.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("info")),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "UpdateFindMatchCount must be invocable via meta-object"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("info"), false, false);
         QCOMPARE(label->text(), QStringLiteral("sentinel-do-not-touch"));
 
         // Empty needle must also short-circuit -- pre-fix it would
         // have cleared the sentinel even though nothing was on
         // screen to clear.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QString()),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            ),
-            "UpdateFindMatchCount must accept an empty needle"
-        );
+        emit mWindow->findChild<FindRecordWidget *>()->MatchCountRequested(QString(), false, false);
         QCOMPARE(label->text(), QStringLiteral("sentinel-do-not-touch"));
     }
 

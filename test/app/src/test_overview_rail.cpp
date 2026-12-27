@@ -17,6 +17,7 @@
 #include "models/row_order_proxy_model.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -1939,16 +1940,7 @@ private slots:
 
         // "msg" matches every fixture row — spreads ticks across
         // the whole rail when bucketed correctly.
-        QVERIFY(
-            QMetaObject::invokeMethod(
-                &window,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("msg")),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            )
-        );
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
         QVERIFY(railModel->HasMatchTicks());
 
         std::vector<uint32_t> baseline;
@@ -2022,16 +2014,7 @@ private slots:
 
         // Broad needle: every row is a hit, so every bucket must
         // light up when ticks are correctly installed.
-        QVERIFY(
-            QMetaObject::invokeMethod(
-                &window,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("msg")),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            )
-        );
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
         QVERIFY2(railModel->HasMatchTicks(), "broad find must light up rail ticks before resize");
 
         // Simulate a rail-widget height change by pushing a new
@@ -3252,16 +3235,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(findDock->isVisible());
 
-        QVERIFY(
-            QMetaObject::invokeMethod(
-                &window,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("msg")),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            )
-        );
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
         QVERIFY(railModel->HasMatchTicks());
 
         // Genuine dismissal: ticks clear, cache survives.
@@ -3321,16 +3295,7 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(findDock->isVisible());
 
-        QVERIFY(
-            QMetaObject::invokeMethod(
-                &window,
-                "UpdateFindMatchCount",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("msg")),
-                Q_ARG(bool, false),
-                Q_ARG(bool, false)
-            )
-        );
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
         QVERIFY(railModel->HasMatchTicks());
 
         // Tab-hide path: `hide()` fires visibilityChanged(false)

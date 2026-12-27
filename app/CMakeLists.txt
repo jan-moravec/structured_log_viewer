@@ -19,6 +19,8 @@ set(PROJECT_SOURCES
     src/window/main_window.cpp
     include/window/main_window.hpp
     include/window/window_services.hpp
+    src/window/find_controller.cpp
+    include/window/find_controller.hpp
     src/window/main_toolbar.cpp
     include/window/main_toolbar.hpp
     src/window/status_panel.cpp

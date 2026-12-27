@@ -35,6 +35,7 @@
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "window/find_controller.hpp"
 #include "window/main_toolbar.hpp"
 #include "window/progress_presenter.hpp"
 #include "window/status_panel.hpp"
@@ -551,10 +552,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     // close (`event->ignore()`) keeps the app alive.
     connect(ui->actionExit, &QAction::triggered, this, [] { QApplication::closeAllWindows(); });
 
-    // Tooltip reflects `Find`'s smart toggle behaviour.
-    ui->actionFind->setToolTip(tr("Find in logs. Press again to close."));
-    connect(ui->actionFind, &QAction::triggered, this, &MainWindow::Find);
-
     // Goto Line / Goto Timestamp actions (Edit menu; `Ctrl+G`
     // and `Ctrl+Shift+G`).
     connect(ui->actionGotoLine, &QAction::triggered, this, [this] { mSessionView->PromptGotoLine(); });
@@ -584,16 +581,12 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     );
     connect(mStreamControls, &StreamControls::ticked, this, &MainWindow::UpdateWindowTitle);
 
-    // Find bar lives in a dockable host so the user can float / dock
-    // it and the layout round-trips through `saveState`. The hosted
-    // `FindRecordWidget` keeps the same slots, so existing wiring
-    // (see `FindRecords` below) is unchanged.
     mFindDock = new FindDock(this);
     addDockWidget(Qt::BottomDockWidgetArea, mFindDock);
     mFindDock->hide();
-    mFindRecord = mFindDock->Widget();
-    connect(mFindRecord, &FindRecordWidget::FindRecords, this, &MainWindow::FindRecords);
-    connect(mFindRecord, &FindRecordWidget::MatchCountRequested, this, &MainWindow::UpdateFindMatchCount);
+    mFindController = new FindController(mFindDock, this);
+    ui->actionFind->setToolTip(tr("Find in logs. Press again to close."));
+    connect(ui->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
 
     mActionToggleFind = new QAction(tr("&Find Bar"), this);
     mActionToggleFind->setObjectName(QStringLiteral("actionToggleFind"));
@@ -608,43 +601,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         &FindDock::closed,
         /*onShow=*/[this]() { mFindDock->RevealAndFocus(); }
     );
-    // Catch up the match count after a reveal: the cache may have
-    // been invalidated while the bar was hidden / buried, and the
-    // current selection may have moved (so `i` can be stale even
-    // when the row list is still correct). The cache-hit recount is
-    // cheap; `BumpMatchCountDebounce` no-ops on an empty needle.
-    connect(mFindDock, &FindDock::revealed, this, [this]() {
-        if (mFindRecord != nullptr)
-        {
-            mFindRecord->BumpMatchCountDebounce();
-        }
-        // Restore rail ticks from the surviving cache. Prefer
-        // unbiased `bucketCounts` over the capped `sortedRows`
-        // list; a naive push would paint only the first 10 000
-        // hits after a common-needle reopen.
-        PushFindMatchesToOverviewRail();
-    });
-
-    // Dropping the find bar clears the rail's match ticks (they
-    // mirror the "*i* of *N*" indicator, which is only shown while
-    // the bar is visible). `closed` covers X-button / Escape;
-    // `visibilityChanged(false)` also covers tab inactivation in a
-    // tabified dock group where `closed` doesn't fire. The cache
-    // survives so a later reveal can restore without re-scanning.
-    const auto clearOverviewRailMatchTicks = [this]() {
-        if (mOverviewRailModel != nullptr)
-        {
-            mOverviewRailModel->SetMatchProxyRows({});
-        }
-    };
-    connect(mFindDock, &FindDock::closed, this, clearOverviewRailMatchTicks);
-    connect(mFindDock, &QDockWidget::visibilityChanged, this, [clearOverviewRailMatchTicks](bool visible) {
-        if (!visible)
-        {
-            clearOverviewRailMatchTicks();
-        }
-    });
-
     mStatusPanel = new StatusPanel(statusBar());
     connect(mStatusPanel, &StatusPanel::clearFiltersClicked, ui->actionClearAllFilters, &QAction::trigger);
     connect(mStatusPanel, &StatusPanel::clearSortClicked, ui->actionClearSort, &QAction::trigger);
@@ -680,7 +636,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     // bar holds focus -- raising would yank focus mid-search. The
     // status-bar indicator is enough notice in that case.
     connect(mParseErrorsDock, &ParseErrorsDock::firstBatchArrived, this, [this]() {
-        if (!FindBarHoldsFocus())
+        if (!mFindController->HoldsFocus())
         {
             RevealParseErrors();
         }
@@ -886,12 +842,8 @@ MainWindow::~MainWindow()
     delete mPreferencesEditor;
     mPreferencesEditor = nullptr;
 
-    // Disconnect scoped callbacks before any session teardown can emit.
-    //
-    // Direct bag Clear rather than routing through the
-    // `UnbindActiveSessionForTest()` public entry: this is the
-    // destructor's own teardown, not a test seam, and going
-    // through a `ForTest` alias would read as accidental.
+    // From here on nothing that happens in a session or in a dock may reach this window or its parts.
+    mFindController->Bind(nullptr, nullptr);
     mSessionConnections.Clear();
     // Per-tab callbacks must not outlive shell members they access.
     for (auto &tab : mTabs)
@@ -1907,6 +1859,7 @@ void MainWindow::InstallActiveSessionConnections()
 
     mStatusPanel->Bind(mSession);
     mStreamControls->Bind(mSession, mSessionView);
+    mFindController->Bind(mSession, mSessionView);
     mSessionConnections +=
         connect(mSession, &LogSession::filtersChanged, this, &MainWindow::ShowFiltersOfActiveSession);
 
@@ -1931,24 +1884,6 @@ void MainWindow::InstallActiveSessionConnections()
         connect(mSessionView, &LogSessionView::statusMessageRequested, this, [this](const QString &message) {
             statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
         });
-    mSessionConnections += connect(mOverviewRailModel, &OverviewRailModel::bucketsChanged, this, [this]() {
-        const auto &findCacheOpt = mSession->FindMatchCacheState();
-        if (!IsFindBarVisible() || !findCacheOpt.has_value() || mOverviewRailModel == nullptr)
-        {
-            return;
-        }
-        const std::size_t n = mOverviewRailModel->BucketCount();
-        if (n == 0)
-        {
-            return;
-        }
-        if (findCacheOpt->bucketCounts.size() == n && mOverviewRailModel->HasMatchTicks())
-        {
-            return;
-        }
-        PushFindMatchesToOverviewRail();
-    });
-
     // --- Header / row context menus + column moves ---------------------
     mSessionConnections +=
         connect(mTableView->horizontalHeader(), &QHeaderView::sectionMoved, this, &MainWindow::OnHeaderSectionMoved);
@@ -1967,10 +1902,6 @@ void MainWindow::InstallActiveSessionConnections()
     // double-click details) --------------------------------------------
     mSessionConnections +=
         connect(ui->actionCopy, &QAction::triggered, mTableView, &LogTableView::CopySelectedRowsToClipboard);
-
-    // --- Find ----------------------------------------------------------
-    mSessionConnections +=
-        connect(mSession, &LogSession::findMatchesOutdated, this, &MainWindow::OnFindMatchesOutdated);
 
     mSessionConnections +=
         connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &MainWindow::UpdateClearSortAction);
@@ -4896,258 +4827,6 @@ void MainWindow::OpenRecordDetailWindow(int sourceRow)
     window->activateWindow();
 }
 
-void MainWindow::UpdateFindMatchCount(const QString &text, bool wildcards, bool regularExpressions)
-{
-    if (mFindRecord == nullptr || mSortFilterProxyModel == nullptr)
-    {
-        return;
-    }
-    // Skip the full-table scan when the bar isn't visible; a debounce
-    // timer armed before the dismissal can fire after the fact, and
-    // refreshing an off-screen indicator is pointless.
-    if (!IsFindBarVisible())
-    {
-        return;
-    }
-    if (text.isEmpty())
-    {
-        // Reached both programmatically and via
-        // `FindRecordWidget::RequestMatchCountSoon` after the user
-        // cleared the field. `ClearFindMatches` drops the
-        // cache and pushes an empty list into the rail so its ticks
-        // clear in one round-trip.
-        ClearFindMatches();
-        mFindRecord->SetMatchInfo(0, 0);
-        return;
-    }
-
-    // Rebuild only when the needle / flags actually changed. A
-    // Next / Previous click reports the same needle, so the second
-    // call just resolves the new `i` via binary search below.
-    const auto &findCacheOpt = mSession->FindMatchCacheState();
-    const bool cacheHit = findCacheOpt.has_value() && findCacheOpt->needle == text &&
-                          findCacheOpt->wildcards == wildcards &&
-                          findCacheOpt->regularExpressions == regularExpressions;
-    if (!cacheHit)
-    {
-        const Qt::MatchFlags flags = LogFilterModel::ComposeFindFlags(wildcards, regularExpressions);
-        const QModelIndex start = mSortFilterProxyModel->index(0, 0);
-        if (!start.isValid())
-        {
-            ClearFindMatches();
-            mFindRecord->SetMatchInfo(0, 0);
-            return;
-        }
-        const QVariant value = QVariant::fromValue(text);
-        const int proxyRowCount = mSortFilterProxyModel->rowCount();
-        // Read the rail's live bucket count so per-hit counters can
-        // fold straight into a fixed-size vector during the scan.
-        // Zero when the rail is hidden — the bucket fold is skipped
-        // in that case.
-        const std::size_t nBuckets =
-            (mOverviewRailModel != nullptr) ? mOverviewRailModel->BucketCount() : std::size_t{0};
-
-        // Single-walk accumulator. `sortedRows` is capped at
-        // `MAX_FIND_MATCH_COUNT` for the Next / Previous binary
-        // search; the rail is fed via `bucketCounts`. Once every
-        // bucket has a tick and the navigator list is past the cap
-        // we can stop: further hits only change density, and paint
-        // is presence-only. Sparse needles still scan to the end.
-        std::vector<int> sortedRows;
-        // Clamp against `rowCount() == -1` (some models return -1
-        // for "unknown"); a negative cast to size_t would trigger
-        // a multi-EB `reserve` and throw on the GUI thread.
-        const int reserveHint = std::min(std::max(0, proxyRowCount), MAX_FIND_MATCH_COUNT);
-        sortedRows.reserve(static_cast<size_t>(reserveHint));
-        std::vector<uint32_t> bucketCounts(nBuckets, uint32_t{0});
-        uint32_t totalMatches = 0;
-        std::size_t bucketsHit = 0;
-        bool scanExhausted = true;
-        // `ForEachMatchingRow` streams matches without allocating a
-        // `QList<QModelIndex>`. Ascending row order + no duplicates
-        // is contracted, so `sortedRows` stays sorted-unique for
-        // the binary search.
-        mSortFilterProxyModel->ForEachMatchingRow(
-            start,
-            Qt::DisplayRole,
-            value,
-            flags,
-            /*forward=*/true,
-            /*skipFirstN=*/0,
-            [&](const QModelIndex &matchIndex) -> bool {
-                ++totalMatches;
-                const int proxyRow = matchIndex.row();
-                if (nBuckets > 0 && proxyRowCount > 0 && proxyRow >= 0)
-                {
-                    const std::size_t bucketIdx =
-                        (static_cast<std::size_t>(proxyRow) * nBuckets) / static_cast<std::size_t>(proxyRowCount);
-                    uint32_t &slot = bucketCounts[std::min(bucketIdx, nBuckets - 1)];
-                    if (slot == 0)
-                    {
-                        ++bucketsHit;
-                    }
-                    ++slot;
-                }
-                if (static_cast<int>(sortedRows.size()) < MAX_FIND_MATCH_COUNT)
-                {
-                    sortedRows.push_back(proxyRow);
-                }
-                // Early-exit once overflow is proven and the rail
-                // is either hidden or has a tick in every bucket.
-                // Further hits only change density, which paint
-                // ignores; the label reads "+" past the cap.
-                if (totalMatches > static_cast<uint32_t>(MAX_FIND_MATCH_COUNT) &&
-                    (nBuckets == 0 || bucketsHit >= nBuckets))
-                {
-                    scanExhausted = false;
-                    return false;
-                }
-                return true;
-            }
-        );
-
-        const bool overflowed = !scanExhausted || totalMatches > static_cast<uint32_t>(MAX_FIND_MATCH_COUNT);
-        // Defensive sort/dedup: contract violations would silently
-        // corrupt the binary search. Assert in debug, warn in
-        // release, still recover so the caller doesn't see garbage.
-        const bool sortedAsExpected = std::ranges::is_sorted(sortedRows);
-        Q_ASSERT(sortedAsExpected);
-        if (!sortedAsExpected)
-        {
-            qWarning() << "MainWindow::UpdateFindMatchCount: ForEachMatchingRow returned unsorted rows; "
-                          "sorting defensively. This is a contract violation worth investigating.";
-            std::ranges::sort(sortedRows);
-        }
-        const bool dedupedAsExpected = std::ranges::adjacent_find(sortedRows) == sortedRows.end();
-        Q_ASSERT(dedupedAsExpected);
-        if (!dedupedAsExpected)
-        {
-            qWarning() << "MainWindow::UpdateFindMatchCount: ForEachMatchingRow returned duplicate rows; "
-                          "deduplicating defensively. This is a contract violation worth investigating.";
-            sortedRows.erase(std::ranges::unique(sortedRows).begin(), sortedRows.end());
-        }
-        mSession->SetFindMatchCache({
-            .needle = text,
-            .wildcards = wildcards,
-            .regularExpressions = regularExpressions,
-            .overflowed = overflowed,
-            .sortedRows = std::move(sortedRows),
-            .totalMatches = totalMatches,
-            // Keep a copy so a find-dock reveal / rail re-show can
-            // push unbiased ticks without re-walking the proxy.
-            // Empty when the rail had zero buckets (hidden).
-            .bucketCounts = (nBuckets > 0) ? bucketCounts : std::vector<uint32_t>{},
-        });
-        // Prefer the bucket-counts path when the rail is armed: it
-        // avoids the O(matches) allocation and doesn't bias toward
-        // the top of the log when `sortedRows` is capped. Fall back
-        // to the row-list path when hidden so a later re-show can
-        // still restore ticks.
-        if (mOverviewRailModel != nullptr)
-        {
-            if (nBuckets > 0)
-            {
-                mOverviewRailModel->SetMatchBucketCounts(std::move(bucketCounts), totalMatches);
-            }
-            else
-            {
-                mOverviewRailModel->SetMatchProxyRows(findCacheOpt->sortedRows);
-            }
-        }
-    }
-
-    // Under `overflowed` `totalMatches` is a lower bound and the
-    // position lookup below can return `0` for a cursor past the
-    // cap; the "+" suffix on the label signals both.
-    const int total = static_cast<int>(findCacheOpt->totalMatches);
-    int currentOneBased = 0;
-    if (total > 0 && mTableView != nullptr && !findCacheOpt->sortedRows.empty())
-    {
-        const QModelIndex currentIdx = mTableView->currentIndex();
-        if (currentIdx.isValid())
-        {
-            const auto begin = findCacheOpt->sortedRows.begin();
-            const auto end = findCacheOpt->sortedRows.end();
-            const auto it = std::lower_bound(begin, end, currentIdx.row());
-            if (it != end && *it == currentIdx.row())
-            {
-                currentOneBased = static_cast<int>(it - begin) + 1;
-            }
-        }
-    }
-    mFindRecord->SetMatchInfo(currentOneBased, total, findCacheOpt->overflowed);
-}
-
-void MainWindow::ClearFindMatches()
-{
-    mSession->ResetFindMatchCache();
-    // Drop the ticks as well, so none stays on a row that the current filter hides.
-    if (mOverviewRailModel != nullptr)
-    {
-        mOverviewRailModel->SetMatchProxyRows({});
-    }
-}
-
-void MainWindow::PushFindMatchesToOverviewRail()
-{
-    const auto &findCacheOpt = mSession->FindMatchCacheState();
-    if (mOverviewRailModel == nullptr || !findCacheOpt.has_value())
-    {
-        return;
-    }
-    // Match ticks mirror the find indicator: only while the bar
-    // is visible. The cache still survives a close / tab-hide so
-    // `FindDock::revealed` can restore without re-scanning; do
-    // not re-apply ticks from a stale cache while the bar is
-    // hidden (e.g. rail toggled off→on after find was closed).
-    if (!IsFindBarVisible())
-    {
-        return;
-    }
-    const std::size_t nBuckets = mOverviewRailModel->BucketCount();
-    if (nBuckets == 0)
-    {
-        // Rail hidden: durable model state (row list or stored
-        // bucket counts) is enough for the next SetBucketCount(H).
-        return;
-    }
-
-    const FindMatchCache &cache = *findCacheOpt;
-    if (cache.bucketCounts.size() == nBuckets)
-    {
-        mOverviewRailModel->SetMatchBucketCounts(cache.bucketCounts, cache.totalMatches);
-        return;
-    }
-
-    // Bucket counts missing or size-mismatched (rail was hidden
-    // during the scan, or H changed since). Prefer a fresh recount
-    // so the rail never paints a top-biased capped strip.
-    if (!cache.needle.isEmpty())
-    {
-        const QString text = cache.needle;
-        const bool wildcards = cache.wildcards;
-        const bool regularExpressions = cache.regularExpressions;
-        // Soft-invalidate: drop the cache so `UpdateFindMatchCount`
-        // rescans, but leave the rail alone — the recount replaces
-        // ticks in one shot.
-        mSession->ResetFindMatchCache();
-        UpdateFindMatchCount(text, wildcards, regularExpressions);
-        return;
-    }
-
-    // Empty needle: best-effort restore from the capped row list.
-    mOverviewRailModel->SetMatchProxyRows(cache.sortedRows);
-}
-
-void MainWindow::OnFindMatchesOutdated()
-{
-    ClearFindMatches();
-    if (mFindRecord != nullptr && IsFindBarVisible())
-    {
-        mFindRecord->BumpMatchCountDebounce();
-    }
-}
-
 std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QString &path)
 {
     try
@@ -5202,25 +4881,6 @@ void MainWindow::ShowAppliedConfiguration(LogSession *session, const std::vector
     }
 }
 
-void MainWindow::Find()
-{
-    if (mFindDock == nullptr)
-    {
-        return;
-    }
-    // Smart toggle (VS Code / Chrome convention):
-    //   - hidden / tab-buried        -> reveal + focus
-    //   - visible, focus outside     -> focus the field (no close)
-    //   - visible, focus inside      -> close (Ctrl+F is also the
-    //                                   dismiss verb -- no chasing Esc)
-    if (FindBarHoldsFocus())
-    {
-        mFindDock->close();
-        return;
-    }
-    mFindDock->RevealAndFocus();
-}
-
 void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
 {
     if (mHistogramDock == nullptr)
@@ -5268,52 +4928,6 @@ void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 
     // histogram range rather than stacking a duplicate filter.
     static const QString HISTOGRAM_FILTER_ID = QStringLiteral("histogram-time-range");
     FilterTimeStampSubmitted(mSession, HISTOGRAM_FILTER_ID, column, fromEpochMicros, toEpochMicros);
-}
-
-void MainWindow::FindRecords(const QString &text, bool next, bool wildcards, bool regularExpressions)
-{
-    QModelIndex searchStartIndex;
-    if (!mTableView->currentIndex().isValid())
-    {
-        searchStartIndex = mTableView->model()->index(0, 0);
-    }
-    else
-    {
-        searchStartIndex = mTableView->currentIndex();
-    }
-    // Match-type flags are alternatives, not additions; OR-ing
-    // contains with regex / wildcard silently demotes the search.
-    // `ComposeFindFlags` is the single source of truth shared with
-    // `UpdateFindMatchCount`.
-    const Qt::MatchFlags flags = LogFilterModel::ComposeFindFlags(wildcards, regularExpressions);
-    int skipFirstN = 0;
-    if (mTableView->selectionModel()->isRowSelected(searchStartIndex.row()))
-    {
-        skipFirstN = 1;
-    }
-
-    const QVariant value = QVariant::fromValue(text);
-    // `searchStartIndex` is already in proxy coords (it came from
-    // `mTableView->currentIndex()`). Pass it through directly so
-    // `MatchRow` never sees a mixed coordinate space.
-    QModelIndexList matches =
-        mSortFilterProxyModel->MatchRow(searchStartIndex, Qt::DisplayRole, value, 1, flags, next, skipFirstN);
-
-    if (!matches.isEmpty())
-    {
-        mTableView->clearSelection();
-        mTableView->scrollTo(matches[0]);
-        mTableView->selectionModel()->select(matches[0], QItemSelectionModel::Select | QItemSelectionModel::Rows);
-        mTableView->selectionModel()->setCurrentIndex(matches[0], QItemSelectionModel::NoUpdate);
-    }
-
-    // Refresh the "i of N" indicator now that the current index moved.
-    // Cache-hit resolves the new `i` via binary search; gated on
-    // visibility so a programmatic call from tests pays nothing.
-    if (IsFindBarVisible())
-    {
-        UpdateFindMatchCount(text, wildcards, regularExpressions);
-    }
 }
 
 void MainWindow::AddFilter(
