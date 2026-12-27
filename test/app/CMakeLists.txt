@@ -279,7 +279,7 @@ add_test(
 )
 
 # The parts of a main window. Each is tested with a tab of its own, so these programs create no MainWindow.
-set(WINDOW_PARTS find_controller status_panel stream_controls)
+set(WINDOW_PARTS filter_controller find_controller status_panel stream_controls)
 foreach(part IN LISTS WINDOW_PARTS)
     qt_add_executable(apptest_${part} src/${part}_test.cpp)
     target_link_libraries(apptest_${part} PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)

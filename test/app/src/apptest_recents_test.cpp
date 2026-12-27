@@ -13,6 +13,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -905,20 +906,12 @@ private slots:
         QVERIFY(filterModel != nullptr);
         QCOMPARE(filterModel->rowCount(), 2);
 
-        // Substring filter that drops `beta`; rowCount falls to 1.
-        // A leaked-clear regression would bump it back to 2.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                wired.get(),
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, wired.get()->activeSession()),
-                Q_ARG(QString, QStringLiteral("survives-failed-probe")),
-                Q_ARG(int, msgCol),
-                Q_ARG(QString, QStringLiteral("alpha")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-            ),
-            "FilterSubmitted slot must be invocable via meta-object"
+        // This leaves one row. If the failed attempt cleared the filter, there would be two again.
+        SetFilter(
+            wired->activeSession(),
+            QStringLiteral("survives-failed-probe"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "alpha"}
         );
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1);

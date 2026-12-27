@@ -72,7 +72,7 @@ class QMenu;
 class QTabWidget;
 QT_END_NAMESPACE
 
-class FilterEditor;
+class FilterController;
 class MainToolbar;
 class ProgressPresenter;
 class StatusPanel;
@@ -855,16 +855,6 @@ public:
     }
 
     /**
-     * @brief Installs a simple-mode filter on the active session, including the Filters menu.
-     * @param filterId Filter identity stored on the menu action.
-     * @param filter Filter rule to install.
-     */
-    void AddLogFilterForTest(const QString &filterId, const loglib::FilterCondition &filter)
-    {
-        mSession->SetFilter(filterId.toStdString(), filter);
-    }
-
-    /**
      * @brief Test-only setter for `mCurrentSource`. Lets fixture-driven
      * tests assert the descriptor round-trips through Save Session
      * without running a real open path.
@@ -992,17 +982,6 @@ public:
      */
     bool SubmitAnchorNoteForRowForTest(int sourceRow, const QString &note);
 
-    /**
-     * @brief Test seam replaying `OpenAdvancedFilter`'s post-`exec` body
-     * without a modal dialog. Runs the full leaf-extraction +
-     * mirror + recompile pipeline so tests can pin the simple/
-     * advanced split behaviour end-to-end.
-     * @param expression The `expression` value.
-     */
-    void CommitAdvancedFilterForTest(loglib::FilterExpression expression)
-    {
-        mSession->SetFilterExpression(std::move(expression));
-    }
 #endif
 
 public:
@@ -1197,17 +1176,6 @@ private slots:
      */
     void ApplyTableChromeToView(LogSessionView *view);
 
-    /** @brief Shows the filters of the active session in the menu, the status bar and the column headers. */
-    void ShowFiltersOfActiveSession();
-
-    /** @brief Builds one entry of the Filters menu for each filter that the filter editor can show. */
-    void RebuildFiltersMenu();
-
-    /**
-     * @brief Turns Clear All Filters on while any filter is active, also one that only the advanced editor can show.
-     */
-    void SyncClearAllFiltersEnabled();
-
     /**
      * @brief Updates the window after a session got a configuration.
      *
@@ -1221,25 +1189,6 @@ private slots:
      */
     void ApplyPendingPresentation(LogSession *session);
     /**
-     * @brief Add a filter rule, optionally opening the editor. Pass
-     * `openEditor = false` on the config-load path so a restored
-     * filter does not pop the editor. When @p filter is empty and
-     * @p initialColumn >= 0, the editor preselects that column
-     * (used by the header "Add filter on ..." entry). Ignored
-     * when @p filter has a value (it already pins the row).
-     * @param filterId The `filterId` value.
-     * @param filter The `filter` value.
-     * @param openEditor The `openEditor` value.
-     * @param initialColumn The `initialColumn` value.
-     */
-    void AddFilter(
-        const QString &filterId,
-        const std::optional<loglib::FilterCondition> &filter = std::nullopt,
-        bool openEditor = true,
-        int initialColumn = -1
-    );
-
-    /**
      * @brief Drop the active column sort via
      * `mTableView->sortByColumn(-1, ...)` so proxy, header, and
      * persisted config stay in lockstep. Bound to
@@ -1247,45 +1196,6 @@ private slots:
      * header right-click).
      */
     void ClearSort();
-
-    /** @brief Opens the editor for the whole filter expression, and applies the result when the user accepts it. */
-    void OpenAdvancedFilter();
-
-    /**
-     * @brief Builds a filter from what a filter editor submitted and gives it to the session.
-     *
-     * This and the functions below refuse a value that would hide every row. They explain that in the status bar and
-     * remove the filter. The row is the position of the column. A null session is ignored.
-     */
-    void FilterSubmitted(
-        LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
-    );
-
-    /** @brief Builds a filter for a time range. A bound without a value leaves that side open. */
-    void FilterTimeStampSubmitted(
-        LogSession *session,
-        const QString &filterID,
-        int row,
-        std::optional<qint64> beginTimeStamp,
-        std::optional<qint64> endTimeStamp
-    );
-
-    /** @brief Builds a filter for the selected values of an enumeration or a level. */
-    void FilterEnumSubmitted(LogSession *session, const QString &filterID, int row, const QStringList &selectedValues);
-
-    /** @brief Builds a filter for a number range. A bound without a value leaves that side open. */
-    void FilterNumericRangeSubmitted(
-        LogSession *session,
-        const QString &filterID,
-        int row,
-        std::optional<double> minValue,
-        std::optional<double> maxValue
-    );
-
-    /** @brief Builds a filter for a boolean column. */
-    void FilterBooleanSubmitted(
-        LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
-    );
 
     /**
      * @brief Translate a header drag into a source-side `LogModel::
@@ -1551,22 +1461,6 @@ private:
     void ShowFailure(LogSession *session, const QString &title, const QString &message);
 
     /**
-     * @brief Applies what a filter editor submits to the session it was opened for.
-     *
-     * The editor stays open while the user looks at another tab, so the active session can be a different one.
-     */
-    void ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id);
-
-    /**
-     * @brief Display title for @p filter (e.g. `info, warn` for enum,
-     * `[1.5, 2.0]` for a numeric range). Shared by the Filters
-     * menu and the column-header right-click menu.
-     * @param filter The `filter` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] QString BuildFilterTitle(const loglib::FilterCondition &filter) const;
-
-    /**
      * @brief Reopen the original inputs without rotation expansion.
      */
     void UndoRotationExpansion();
@@ -1680,31 +1574,6 @@ private:
     void RevealParseErrors();
 
     /**
-     * @brief Repopulate the Add-filter split-button dropdown with one
-     * `Add filter on "<col>"…` entry per *visible* column.
-     * Connected to the menu's `aboutToShow` so the listing
-     * always reflects the current configuration without us
-     * having to invalidate it from every column-mutation site
-     * (`SetColumnVisible`, `OnSourceColumnsMoved`,
-     * `ColumnsManagerDialog::Accept`, post-stream column
-     * promotion, …). The clicked entry routes through the same
-     * `AddFilter(uuid, nullopt, openEditor=true, initialColumn=idx)`
-     * path the header right-click uses, so column reorders
-     * between menu build and click resolve via the stable `keys`
-     * captured in the lambda.
-     *
-     * Hidden columns are skipped (`SetInitialColumn` refuses to
-     * preselect them, mirroring the header context menu) and
-     * each entry is disabled when the model has no rows
-     * (`AddFilter` would short-circuit with a status-bar hint).
-     * An empty configuration produces a single disabled
-     * `(no columns yet)` placeholder so the dropdown is never
-     * silently empty.
-     * @param menu The menu to populate.
-     */
-    void RebuildAddFilterMenu(QMenu *menu);
-
-    /**
      * @brief Repopulate `menuSort`: `actionClearSort` + separator,
      * then two checkable rows per visible column
      * (`▲ "<col>"` / `▼ "<col>"`) whose check state mirrors
@@ -1746,39 +1615,6 @@ private:
      * @param menu The menu to populate.
      */
     void AppendSortEntriesOrPlaceholder(QMenu *menu);
-
-    /**
-     * @brief Repopulate the Clear-filters split-button dropdown with
-     * one `Remove "<col>": <title>` entry per active filter,
-     * grouped by column index then sorted by display title.
-     * Connected to the menu's `aboutToShow`; we don't have to
-     * invalidate it from `AddLogFilter` / `ClearFilter` /
-     * `ClearAllFilters` because the menu is rebuilt every time
-     * it's opened.
-     *
-     * When `mSimpleLeaves` is empty the menu shows a single disabled
-     * `(no filters)` placeholder so the dropdown surfaces a
-     * hint instead of opening blank. (The button's default
-     * action stays gated by `actionClearAllFilters->setDisabled`
-     * in the empty-filters branch; on the styles where the
-     * menu arrow shares the disabled state with the button face,
-     * the empty dropdown remains unavailable because there is
-     * nothing to remove.)
-     * @param menu The menu to populate.
-     */
-    void RebuildClearFiltersMenu(QMenu *menu);
-
-    /**
-     * @brief Snapshot active filter titles per column from `mSimpleLeaves`
-     * and push them into `LogModel::SetColumnFilterDetails`,
-     * which drives the funnel decoration + "Filters:" tooltip
-     * section. Sorts each column's titles for stable display.
-     *
-     * Called from every `mSimpleLeaves` mutation point and from
-     * column-shape signals that can shift a column's resolved
-     * index. Idempotent via the model-side diff guard.
-     */
-    void SyncColumnFilterIndicators();
 
     /** @brief Makes the toolbar, the status bar, the title and the menus match the state of the active session. */
     void ShowStateOfActiveSession();
@@ -1897,6 +1733,7 @@ private:
     MainToolbar *mMainToolbar = nullptr;
     StreamControls *mStreamControls = nullptr;
     FindController *mFindController = nullptr;
+    FilterController *mFilterController = nullptr;
     StatusPanel *mStatusPanel = nullptr;
 
     /**

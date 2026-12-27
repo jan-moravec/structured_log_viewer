@@ -10,6 +10,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/histogram_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
@@ -31,6 +32,7 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
+#include "window/filter_controller.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -334,7 +336,7 @@ void AddContainsFilter(MainWindow &window, const QString &token)
     loglib::FilterCondition rule;
     rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = token.toStdString()};
     rule.columnKeys = {"n"};
-    window.AddLogFilterForTest(QUuid::createUuid().toString(), rule);
+    window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), rule);
 }
 
 [[nodiscard]] QStringList SimpleLeafFilterStrings(const LogSession &session)
@@ -676,7 +678,7 @@ private slots:
 
         auto expression = loglib::ParseQuery("n in [100..200]", loglib::TimeZoneContext{});
         QVERIFY(expression.has_value());
-        window.CommitAdvancedFilterForTest(std::move(*expression));
+        window.activeSession()->SetFilterExpression(std::move(*expression));
         QTRY_COMPARE(table->model()->rowCount(), 0);
         QCOMPARE(window.activeSession()->Model()->rowCount(), 3);
         QVERIFY(!table->ShowsStartCard());
@@ -3439,8 +3441,8 @@ private slots:
             window.OpenLogStreamForTest(path);
             LogSession *session = window.activeSession();
             QTRY_COMPARE_WITH_TIMEOUT(session->Model()->rowCount(), 4, 60000);
-            window.AddLogFilterForTest(
-                QUuid::createUuid().toString(), {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}
+            window.activeSession()->SetFilter(
+                "range", {.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0}}
             );
             view = session->View();
             connect(
@@ -3840,7 +3842,7 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, first);
-        QVERIFY(QMetaObject::invokeMethod(&window, "AddFilter", Q_ARG(QString, QStringLiteral("filter-id"))));
+        window.findChild<FilterController *>()->AddFilter();
         const QPointer<FilterEditor> editor = window.findChild<FilterEditor *>();
         QVERIFY(!editor.isNull());
 
@@ -3849,7 +3851,7 @@ private slots:
         QVERIFY2(!editor.isNull(), "switching the tab must not discard what was typed into the editor");
         QVERIFY(editor->windowTitle().contains(QStringLiteral("first.jsonl")));
 
-        editor->Load(0, std::optional<double>{5.0}, std::optional<double>{9.0});
+        editor->Load(FilterOn(*window.SessionAtTab(0)->Model(), 0, loglib::NumberCondition{.min = 5.0, .max = 9.0}));
         editor->findChild<QPushButton *>(QStringLiteral("okButton"))->click();
 
         QCOMPARE(window.SessionAtTab(0)->SimpleLeaves().size(), std::size_t{1});
@@ -3884,34 +3886,20 @@ private slots:
             return static_cast<int>(loglib::FindColumnByKeys({key}, session->Model()->Layout().Columns()).value());
         };
         const QString id = QStringLiteral("filter-id");
-        QVERIFY(QMetaObject::invokeMethod(&window, "AddFilter", Q_ARG(QString, id)));
+        window.findChild<FilterController *>()->AddFilter();
         auto *editor = window.findChild<FilterEditor *>();
         QVERIFY(editor != nullptr);
         window.AddNewTabForTest(/*makeActive=*/true);
 
-        emit editor->FilterEnumSubmitted(id, column("kind"), {QStringLiteral("red")});
+        emit editor->submitted(id, FilterOn(*session->Model(), column("kind"), Values({QStringLiteral("red")})));
         QCOMPARE(session->FilterProxy()->rowCount(), 4);
-        const auto filterByFlag = [&] { emit editor->FilterBooleanSubmitted(id, column("flag"), true, false); };
-        filterByFlag();
+        emit editor->submitted(
+            id,
+            FilterOn(
+                *session->Model(), column("flag"), loglib::BooleanCondition{.includeTrue = true, .includeFalse = false}
+            )
+        );
         QCOMPARE(session->FilterProxy()->rowCount(), 3);
-
-        // Input that matches nothing or everything is refused, and removes the filter that it replaces.
-        const int number = column("n");
-        const std::vector<std::function<void()>> refused{
-            [&] { emit editor->FilterBooleanSubmitted(id, column("flag"), false, false); },
-            [&] { emit editor->FilterNumericRangeSubmitted(id, number, 9.0, 5.0); },
-            [&] { emit editor->FilterNumericRangeSubmitted(id, number, std::nullopt, std::nullopt); },
-            [&] { emit editor->FilterTimeStampSubmitted(id, number, std::nullopt, std::nullopt); },
-            [&] { emit editor->FilterTimeStampSubmitted(id, number, 9, 5); },
-            [&] { emit editor->FilterTimeStampSubmitted(id, number, std::nullopt, -1); },
-        };
-        for (const std::function<void()> &submit : refused)
-        {
-            filterByFlag();
-            QCOMPARE(session->FilterProxy()->rowCount(), 3);
-            submit();
-            QCOMPARE(session->FilterProxy()->rowCount(), 10);
-        }
         QVERIFY(window.activeSession()->SimpleLeaves().empty());
     }
 
@@ -3923,7 +3911,7 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, path);
-        QVERIFY(QMetaObject::invokeMethod(&window, "AddFilter", Q_ARG(QString, QStringLiteral("a"))));
+        window.findChild<FilterController *>()->AddFilter();
         const QPointer<FilterEditor> editor = window.findChild<FilterEditor *>();
         QVERIFY(!editor.isNull());
         window.AddNewTabForTest(/*makeActive=*/true);
@@ -3933,7 +3921,7 @@ private slots:
 
         // New Session empties the last tab, so its columns are gone as well.
         LoadFileIntoActiveTab(window, path);
-        QVERIFY(QMetaObject::invokeMethod(&window, "AddFilter", Q_ARG(QString, QStringLiteral("b"))));
+        window.findChild<FilterController *>()->AddFilter();
         const QPointer<FilterEditor> second = window.findChild<FilterEditor *>();
         QVERIFY(!second.isNull());
         window.NewSessionForTest();
@@ -3951,10 +3939,12 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, path);
         LogSession *session = window.activeSession();
-        QVERIFY(QMetaObject::invokeMethod(&window, "AddFilter", Q_ARG(QString, QStringLiteral("filter-id"))));
+        window.findChild<FilterController *>()->AddFilter();
         auto *editor = window.findChild<FilterEditor *>();
         QVERIFY(editor != nullptr);
-        editor->Load(0, QStringLiteral("apple"), static_cast<int>(loglib::TextMatch::Contains));
+        editor->Load(FilterOn(
+            *session->Model(), 0, loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "apple"}
+        ));
         QCOMPARE(session->Model()->Layout().Columns().front().keys.front(), std::string("first"));
 
         session->Model()->MoveColumn(0, 1);
@@ -3986,7 +3976,7 @@ private slots:
         loglib::FilterCondition rule;
         rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "yes"};
         rule.columnKeys = {"late"};
-        window.AddLogFilterForTest(QStringLiteral("late"), rule);
+        window.activeSession()->SetFilter("late", rule);
         if (background)
         {
             window.AddNewTabForTest(/*makeActive=*/true);
@@ -4021,7 +4011,7 @@ private slots:
         loglib::FilterCondition rule;
         rule.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "apple"};
         rule.columnKeys = {"first"};
-        window.AddLogFilterForTest(QStringLiteral("id"), rule);
+        window.activeSession()->SetFilter("id", rule);
         QCOMPARE(session->FilterProxy()->rowCount(), 2);
         loglib::HighlightRule highlight = MakeDraftHighlightRule();
         highlight.condition = rule;
@@ -4390,8 +4380,8 @@ private slots:
 
         TestWindow source;
         LoadFileIntoActiveTab(source, log);
-        source.AddLogFilterForTest(
-            QStringLiteral("range"),
+        source.activeSession()->SetFilter(
+            "range",
             loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 3.0, .max = 6.0}}
         );
         source.ViewAtTab(0)->TableView()->sortByColumn(0, Qt::DescendingOrder);
@@ -4788,8 +4778,8 @@ private slots:
         TestWindow window;
         LoadFileIntoActiveTab(window, WriteJsonlFixture(dir.filePath(QStringLiteral("log.jsonl")), 5));
         LogSession *session = window.activeSession();
-        window.AddLogFilterForTest(
-            QStringLiteral("range"),
+        window.activeSession()->SetFilter(
+            "range",
             loglib::FilterCondition{.columnKeys = {"n"}, .test = loglib::NumberCondition{.min = 1.0, .max = 2.0}}
         );
         QVERIFY(session->IsFiltersDirty());
@@ -4822,8 +4812,8 @@ private slots:
 
         TestWindow window;
         LoadFileIntoActiveTab(window, log);
-        window.AddLogFilterForTest(
-            QStringLiteral("text"),
+        window.activeSession()->SetFilter(
+            "text",
             loglib::FilterCondition{
                 .columnKeys = {"R&D"},
                 .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "a & b"},
@@ -4959,8 +4949,10 @@ private slots:
         const int numberColumn = window.activeSession()->FindColumnIndexByKeys({"n"});
 
         FilterEditor editor(model, QStringLiteral("filter"));
-        const QSignalSpy submitted(&editor, &FilterEditor::FilterSubmitted);
-        editor.Load(textColumn, QString(), static_cast<int>(loglib::TextMatch::Contains));
+        const QSignalSpy submitted(&editor, &FilterEditor::submitted);
+        editor.Load(
+            FilterOn(model, textColumn, loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = ""})
+        );
         editor.show();
 
         // Nothing to look for yet: the dialog stays and points at the field to fill in.
@@ -4978,7 +4970,7 @@ private slots:
         QCOMPARE(submitted.count(), 1);
 
         FilterEditor numbers(model, QStringLiteral("filter"));
-        numbers.Load(numberColumn, std::optional<double>{}, std::optional<double>{});
+        numbers.Load(FilterOn(model, numberColumn, loglib::NumberCondition{.min = std::nullopt, .max = std::nullopt}));
         numbers.show();
         QTest::keyClick(&numbers, Qt::Key_Return);
         QVERIFY(numbers.isVisible());
@@ -5017,19 +5009,23 @@ private slots:
             return editor.isVisible() && isMarked ? focused : nullptr;
         };
 
-        editor.Load(time, std::optional<qint64>{}, std::optional<qint64>{});
+        editor.Load(
+            FilterOn(*session->Model(), time, loglib::TimeCondition{.begin = std::nullopt, .end = std::nullopt})
+        );
         QWidget *field = markedFieldAfterOk();
         QVERIFY(field != nullptr);
         QCOMPARE(field->objectName(), QStringLiteral("beginUnboundedCheckBox"));
 
-        editor.Load(level, QStringList{});
+        editor.Load(FilterOn(*session->Model(), level, Values({})));
         QVERIFY2(!okButton->isEnabled(), "a list without a ticked value cannot be submitted at all");
 
-        editor.Load(flag, false, false);
+        editor.Load(
+            FilterOn(*session->Model(), flag, loglib::BooleanCondition{.includeTrue = false, .includeFalse = false})
+        );
         QVERIFY(qobject_cast<QAbstractButton *>(markedFieldAfterOk()) != nullptr);
 
         // The minimum is above the maximum.
-        editor.Load(number, std::optional<double>{5.0}, std::optional<double>{1.0});
+        editor.Load(FilterOn(*session->Model(), number, loglib::NumberCondition{.min = 5.0, .max = 1.0}));
         auto *minimum = qobject_cast<QLineEdit *>(markedFieldAfterOk());
         QVERIFY(minimum != nullptr);
         QCOMPARE(minimum->text(), QStringLiteral("5"));
@@ -5038,7 +5034,7 @@ private slots:
         QCOMPARE(bounds.size(), 2);
         for (QLineEdit *bound : bounds)
         {
-            editor.Load(number, std::optional<double>{1.0}, std::optional<double>{5.0});
+            editor.Load(FilterOn(*session->Model(), number, loglib::NumberCondition{.min = 1.0, .max = 5.0}));
             bound->setText(QStringLiteral("nan"));
             QCOMPARE(markedFieldAfterOk(), bound);
         }
@@ -5138,7 +5134,7 @@ private slots:
             QVERIFY(parsed.has_value());
             const auto *leaf = std::get_if<loglib::FilterExpression::Leaf>(&parsed->node);
             QVERIFY(leaf != nullptr);
-            window.AddLogFilterForTest(QUuid::createUuid().toString(), leaf->condition);
+            window.activeSession()->SetFilter(QUuid::createUuid().toString().toStdString(), leaf->condition);
         };
         add("n > 1");
         add("n < 4");

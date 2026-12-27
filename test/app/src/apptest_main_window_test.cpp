@@ -14,6 +14,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -3566,18 +3567,7 @@ private slots:
         QVERIFY2(levelCol >= 0, "level column must exist after streaming");
 
         const QString filterId = QStringLiteral("header-edit");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
@@ -3644,18 +3634,7 @@ private slots:
         // at `level` (still visible) so every group is reachable.
         mWindow->SetColumnVisible(msgCol, false);
         const QString filterId = QStringLiteral("order-test");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         auto built = mWindow->BuildHeaderContextMenu(levelCol, nullptr);
@@ -3748,18 +3727,8 @@ private slots:
         const QString preSeededId = QStringLiteral("pre-seeded-time-filter");
         const std::optional<qint64> preBegin{1'000'000'000'000'000LL}; // 2001-09-09 UTC, micros.
         const std::optional<qint64> preEnd{4'000'000'000'000'000LL};   // 2096-10-02 UTC, micros.
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterTimeStampSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, preSeededId),
-                Q_ARG(int, timeCol),
-                Q_ARG(std::optional<qint64>, preBegin),
-                Q_ARG(std::optional<qint64>, preEnd)
-            ),
-            "FilterTimeStampSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(), preSeededId, timeCol, loglib::TimeCondition{.begin = preBegin, .end = preEnd}
         );
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
@@ -3966,7 +3935,7 @@ private slots:
                 }
             )
         );
-        mWindow->CommitAdvancedFilterForTest(std::move(advancedTree));
+        mWindow->activeSession()->SetFilterExpression(std::move(advancedTree));
         QCoreApplication::processEvents();
 
         // The invariant this test pins: even with `mSimpleLeaves`

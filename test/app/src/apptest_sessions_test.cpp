@@ -13,6 +13,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -307,18 +308,11 @@ private slots:
         // Install a string filter on `msg` (string-typed by
         // default) via the production submit slot.
         const QString filterId = QStringLiteral("persisted-string");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, msgCol),
-                Q_ARG(QString, QStringLiteral("m1")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-            ),
-            "FilterSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(),
+            filterId,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
 
@@ -378,30 +372,18 @@ private slots:
 
         // String filter on msg.
         const QString stringId = QStringLiteral("persisted-string");
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, stringId),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            stringId,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         // Enum filter on level (auto-promoted to enum by the streaming threshold).
         const QString enumId = QStringLiteral("persisted-enum");
         // Hoist to a named local: an inline brace-init inside
         // `Q_ARG(...)` confuses the preprocessor (commas).
         const QStringList enumValues{QStringLiteral("info"), QStringLiteral("warn")};
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterEnumSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, enumId),
-            Q_ARG(int, levelCol),
-            Q_ARG(QStringList, enumValues)
-        );
+        SetFilter(mWindow->activeSession(), enumId, levelCol, Values(enumValues));
         QCoreApplication::processEvents();
 
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(2));
@@ -523,34 +505,18 @@ private slots:
         // sort has to break ties beyond `row`. Submit out of sort
         // order so a missing sort would show in the saved bytes.
         const QStringList enumValues{QStringLiteral("info"), QStringLiteral("warn")};
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterEnumSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("z-enum")),
-            Q_ARG(int, levelCol),
-            Q_ARG(QStringList, enumValues)
+        SetFilter(mWindow->activeSession(), QStringLiteral("z-enum"), levelCol, Values(enumValues));
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("a-string-msg"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("a-string-msg")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-        );
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("m-string-msg-2")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m2")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("m-string-msg-2"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
         );
         QCoreApplication::processEvents();
 
@@ -669,15 +635,11 @@ private slots:
 
         // Engage filter + sort so the wire-format vector + sort field
         // are non-default before saving.
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("columns-only-filter")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("columns-only-filter"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);

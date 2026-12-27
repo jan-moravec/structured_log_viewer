@@ -1,5 +1,6 @@
 #include "support/column_labels.hpp"
 
+#include <QCoreApplication>
 #include <QLatin1Char>
 #include <QStringList>
 
@@ -58,6 +59,19 @@ QString ColumnLabel(const std::vector<loglib::Column> &columns, std::size_t inde
     }
     const loglib::Column &column = columns[index];
     return Label(column, std::ranges::count(columns, column.header, &loglib::Column::header) == 1);
+}
+
+QString NoVisibleColumnNote(const std::vector<loglib::Column> &columns)
+{
+    if (columns.empty())
+    {
+        return QCoreApplication::translate("ColumnLabels", "(no columns yet)");
+    }
+    if (std::ranges::none_of(columns, &loglib::Column::visible))
+    {
+        return QCoreApplication::translate("ColumnLabels", "(every column is hidden – use View menu to show one)");
+    }
+    return {};
 }
 
 } // namespace logapp

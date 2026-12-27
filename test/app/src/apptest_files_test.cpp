@@ -13,6 +13,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -2703,18 +2704,11 @@ private slots:
         QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Boolean);
 
         const QString filterId = QStringLiteral("bool-canonical-title");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterBooleanSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, flagCol),
-                Q_ARG(bool, true),
-                Q_ARG(bool, true)
-            ),
-            "FilterBooleanSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(),
+            filterId,
+            flagCol,
+            loglib::BooleanCondition{.includeTrue = true, .includeFalse = true}
         );
         QCoreApplication::processEvents();
 
@@ -2741,18 +2735,11 @@ private slots:
         // Single-side sanity: "false only" must render as just
         // "false" (no leftover "true, " from a stale code path).
         const QString falseOnlyId = QStringLiteral("bool-canonical-title-false");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterBooleanSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, falseOnlyId),
-                Q_ARG(int, flagCol),
-                Q_ARG(bool, false),
-                Q_ARG(bool, true)
-            ),
-            "FilterBooleanSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(),
+            falseOnlyId,
+            flagCol,
+            loglib::BooleanCondition{.includeTrue = false, .includeFalse = true}
         );
         QCoreApplication::processEvents();
         const QAction *falseAction = findFilterMenuAction(falseOnlyId);

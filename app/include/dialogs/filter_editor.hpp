@@ -2,7 +2,8 @@
 
 #include "models/log_model.hpp"
 
-#include <loglib/config/log_configuration.hpp>
+#include <loglib/config/column.hpp>
+#include <loglib/config/filter_expression.hpp>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -42,20 +43,8 @@ public:
     /// legible warning colour, and no signal connect is wired.
     FilterEditor(const LogModel &model, QString filterID, ThemeControl *theme = nullptr, QWidget *parent = nullptr);
 
-    void Load(int row, const QString &filterString, int matchType);
-    /// Restore a time-range filter. `std::nullopt` on a bound leaves
-    /// that side unbounded (checkbox checked, date/time edits disabled).
-    void Load(int row, std::optional<qint64> begin, std::optional<qint64> end);
-    /// Preselect @p selectedValues; values absent from the current
-    /// dictionary are skipped. In a column that can hold levels a level
-    /// name ticks every spelling of the level, unless @p exactValues is
-    /// set, as in `EnumerationCondition::exactValues`.
-    void Load(int row, const QStringList &selectedValues, bool exactValues = false);
-    /// Restore a numeric-range filter. `std::nullopt` on either bound
-    /// leaves that side unbounded.
-    void Load(int row, std::optional<double> minValue, std::optional<double> maxValue);
-    /// Restore a boolean filter.
-    void Load(int row, bool includeTrue, bool includeFalse);
+    /** @brief Shows a filter, so that it can be changed. Ignored if the log has no such column. */
+    void Load(const loglib::FilterCondition &condition);
 
     /// Preselect a column on a fresh editor (no filter payload).
     /// Used by the header right-click "Add filter on ..." entry.
@@ -72,19 +61,13 @@ public:
     bool GetBooleanIncludeFalse() const;
 
 signals:
-    void FilterSubmitted(const QString &filterID, int row, const QString &filterString, int matchType);
-    /// Time-range filter. `std::nullopt` bounds are unbounded; the slot
-    /// rejects both-unbounded (would match every row).
-    void FilterTimeStampSubmitted(
-        const QString &filterID, int row, std::optional<qint64> beginTimeStamp, std::optional<qint64> endTimeStamp
-    );
-    void FilterEnumSubmitted(const QString &filterID, int row, const QStringList &selectedValues);
-    /// Numeric range filter. `std::nullopt` bounds are unbounded.
-    void FilterNumericRangeSubmitted(
-        const QString &filterID, int row, std::optional<double> minValue, std::optional<double> maxValue
-    );
-    /// Boolean filter; at least one of @p includeTrue / @p includeFalse is set.
-    void FilterBooleanSubmitted(const QString &filterID, int row, bool includeTrue, bool includeFalse);
+    /**
+     * @brief Reports the filter that the user confirmed. The dialog closes after it.
+     *
+     * The dialog refuses what would hide every row or none, such as a range without limits or a regular expression that
+     * does not compile. So the condition can be used as it is.
+     */
+    void submitted(const QString &filterId, const loglib::FilterCondition &condition);
 
 private:
     const LogModel &mModel;
@@ -137,6 +120,27 @@ private:
 
     QPushButton *mOkButton;
     QPushButton *mCancelButton;
+
+    /** @brief What a filter does with a value, as the pages of the dialog describe it. */
+    using Test = decltype(loglib::FilterCondition::test);
+
+    /** @brief Reads the page for a column. Marks the wrong field and returns nothing if the input cannot be used. */
+    [[nodiscard]] std::optional<Test> ReadPage(const loglib::Column &column);
+    [[nodiscard]] std::optional<Test> ReadTimes();
+    [[nodiscard]] std::optional<Test> ReadValues(const loglib::Column &column);
+    [[nodiscard]] std::optional<Test> ReadNumbers();
+    [[nodiscard]] std::optional<Test> ReadBooleans();
+    [[nodiscard]] std::optional<Test> ReadText();
+
+    /**
+     * @brief Ticks the values of a filter in the list for a column. A value that the list does not offer is skipped.
+     *
+     * In a column that can hold levels, the name of a level ticks every spelling of it, unless only the exact values
+     * are meant, as in EnumerationCondition.
+     */
+    void TickValues(int row, const QStringList &selectedValues, bool exactValues);
+
+    void SetNumbers(const loglib::NumberCondition &numbers);
 
     void SetupLayout();
     /// Push @p begin / @p end into the Time page; `std::nullopt` checks

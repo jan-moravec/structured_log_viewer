@@ -1,0 +1,348 @@
+#include "window/filter_controller.hpp"
+
+#include "dialogs/advanced_filter_editor.hpp"
+#include "dialogs/filter_editor.hpp"
+#include "models/log_model.hpp"
+#include "session/filter_title.hpp"
+#include "session/filter_validation.hpp"
+#include "session/log_session.hpp"
+#include "support/column_labels.hpp"
+#include "support/menu_text.hpp"
+
+#include <loglib/config/column.hpp>
+#include <loglib/config/column_layout.hpp>
+#include <loglib/core/log_value.hpp>
+#include <loglib/table/log_table.hpp>
+
+#include <QAction>
+#include <QCollator>
+#include <QDialog>
+#include <QMenu>
+#include <QStringList>
+#include <QUuid>
+#include <QWidget>
+
+#include <algorithm>
+#include <cstdint>
+#include <tuple>
+#include <utility>
+
+FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeControl *theme, QWidget *window)
+    : QObject(window), mFiltersMenu(filtersMenu), mClearAll(clearAll), mTheme(theme), mWindow(window)
+{
+    clearAll->setEnabled(false);
+    connect(clearAll, &QAction::triggered, this, [this] {
+        if (!mSession.isNull())
+        {
+            mSession->ClearFilters();
+        }
+    });
+}
+
+void FilterController::Bind(LogSession *session)
+{
+    mConnections.Clear();
+    mSession = session;
+    if (session == nullptr)
+    {
+        return;
+    }
+    mConnections += connect(session, &LogSession::filtersChanged, this, &FilterController::ShowFilters);
+    // The model keeps the marks by index.
+    const LogModel *const model = session->Model();
+    mConnections += connect(model, &QAbstractItemModel::columnsMoved, this, &FilterController::MarkFilteredColumns);
+    mConnections += connect(model, &QAbstractItemModel::columnsInserted, this, &FilterController::MarkFilteredColumns);
+    mConnections += connect(model, &QAbstractItemModel::modelReset, this, &FilterController::MarkFilteredColumns);
+    ShowFilters();
+}
+
+void FilterController::AddFilter(std::optional<int> column)
+{
+    OpenEditor(QUuid::createUuid().toString(), nullptr, column);
+}
+
+void FilterController::EditFilter(const QString &id)
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    const auto &filters = mSession->SimpleLeaves();
+    const auto found = filters.find(id.toStdString());
+    if (found == filters.end())
+    {
+        return;
+    }
+    const loglib::FilterCondition condition = found->second;
+    const auto failure = ValidateFilterAgainstColumns(condition, mSession->Model()->Table());
+    if (!failure.has_value())
+    {
+        OpenEditor(id, &condition, std::nullopt);
+        return;
+    }
+    mSession->RemoveFilter(id.toStdString());
+    OpenEditor(id, nullptr, failure->row >= 0 ? std::optional(failure->row) : std::nullopt);
+    emit statusMessage(tr("The filter \"%1\" was removed: %2.")
+                           .arg(
+                               logapp::FilterTitle(condition, mSession->Model()->TimeZone()),
+                               FilterValidationReasonString(failure->reason)
+                           ));
+}
+
+void FilterController::OpenEditor(
+    const QString &id, const loglib::FilterCondition *condition, std::optional<int> column
+)
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    if (mSession->Model()->rowCount() == 0)
+    {
+        emit statusMessage(tr("Open a log file before adding or editing filters."));
+        return;
+    }
+    auto *const editor = new FilterEditor(*mSession->Model(), id, mTheme, mWindow);
+    editor->setAttribute(Qt::WA_DeleteOnClose);
+    connect(editor, &QDialog::finished, editor, &QObject::deleteLater);
+    // The editor stays open when another tab is shown, so it keeps to this session and names its tab.
+    LogSession *const session = mSession;
+    connect(
+        editor,
+        &FilterEditor::submitted,
+        session,
+        [session](const QString &filterId, const loglib::FilterCondition &submitted) {
+            session->SetFilter(filterId.toStdString(), submitted);
+        }
+    );
+    if (const QString label = session->PresentationSnapshot().shortLabel; !label.isEmpty())
+    {
+        editor->setWindowTitle(tr("Filter Editor — %1").arg(label));
+    }
+    if (condition != nullptr)
+    {
+        editor->Load(*condition);
+    }
+    else if (column.has_value())
+    {
+        editor->SetInitialColumn(*column);
+    }
+    editor->show();
+}
+
+void FilterController::OpenAdvancedEditor()
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    AdvancedFilterEditor editor(mSession->Model()->TimeZone(), mWindow);
+    editor.LoadFromExpression(mSession->View().expression);
+    if (editor.exec() != QDialog::Accepted)
+    {
+        return;
+    }
+    if (auto expression = editor.Result(); expression.has_value() && !mSession.isNull())
+    {
+        mSession->SetFilterExpression(std::move(*expression));
+    }
+}
+
+void FilterController::ShowTimeRange(int column, qint64 fromMicros, qint64 toMicros)
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    if (column < 0 || std::cmp_greater_equal(column, columns.size()))
+    {
+        return;
+    }
+    const auto [begin, end] = std::minmax(fromMicros, toMicros);
+    mSession->SetFilter(
+        "histogram-time-range",
+        {.columnKeys = columns[static_cast<std::size_t>(column)].keys,
+         .test = loglib::TimeCondition{.begin = begin, .end = end}}
+    );
+}
+
+std::vector<FilterController::Entry> FilterController::SortedEntries() const
+{
+    const LogModel &model = *mSession->Model();
+    std::vector<Entry> entries;
+    entries.reserve(mSession->SimpleLeaves().size());
+    for (const auto &[id, condition] : mSession->SimpleLeaves())
+    {
+        entries.push_back({
+            .id = QString::fromStdString(id),
+            .column = loglib::FindColumnByKeys(condition.columnKeys, model.Layout().Columns()),
+            .title = logapp::FilterTitle(condition, model.TimeZone()),
+        });
+    }
+    // Compare numbers by value, so that 9 comes before 10.
+    QCollator collator;
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    collator.setNumericMode(true);
+    std::ranges::sort(entries, [&collator](const Entry &a, const Entry &b) {
+        const int titles = collator.compare(a.title, b.title);
+        return std::tuple(a.column, titles, a.id) < std::tuple(b.column, 0, b.id);
+    });
+    return entries;
+}
+
+void FilterController::ShowFilters()
+{
+    RebuildFiltersMenu();
+    mClearAll->setEnabled(!loglib::AcceptsEverything(mSession->View().expression));
+    MarkFilteredColumns();
+}
+
+void FilterController::RebuildFiltersMenu()
+{
+    for (QAction *action : mFiltersMenu->actions())
+    {
+        if (action->data().toString().isEmpty())
+        {
+            continue;
+        }
+        mFiltersMenu->removeAction(action);
+        // This may run from an action of the submenu, so the submenu has to live until that action is done.
+        action->menu()->deleteLater();
+    }
+    for (const std::string &key : mSession->SimpleLeafOrder())
+    {
+        const QString title = logapp::FilterTitle(mSession->SimpleLeaves().at(key), mSession->Model()->TimeZone());
+        const QString id = QString::fromStdString(key);
+        QMenu *const menu = mFiltersMenu->addMenu(logapp::LiteralMenuText(title));
+        menu->menuAction()->setData(id);
+        AppendFilterEntries(menu, id);
+    }
+}
+
+void FilterController::MarkFilteredColumns()
+{
+    LogModel *const model = mSession->Model();
+    std::vector<QStringList> titles(static_cast<std::size_t>(model->columnCount()));
+    for (const Entry &entry : SortedEntries())
+    {
+        if (entry.column.has_value() && *entry.column < titles.size())
+        {
+            titles[*entry.column].append(entry.title);
+        }
+    }
+    model->SetColumnFilterDetails(std::move(titles));
+}
+
+QAction *FilterController::AppendFilterEntries(QMenu *menu, const QString &id)
+{
+    menu->setObjectName(id);
+    QAction *const edit = menu->addAction(tr("Edit"));
+    connect(edit, &QAction::triggered, this, [this, id] { EditFilter(id); });
+    connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {
+        mSession->RemoveFilter(id.toStdString());
+    });
+    return edit;
+}
+
+void FilterController::AppendAddEntry(QMenu *menu, const std::vector<std::string> &columnKeys, const QString &label)
+{
+    QAction *const add = menu->addAction(tr("Add filter on \"%1\"…").arg(logapp::LiteralMenuText(label)));
+    add->setEnabled(mSession->Model()->rowCount() > 0);
+    // NOLINTNEXTLINE(bugprone-exception-escape): copying the keys only throws when memory runs out
+    connect(add, &QAction::triggered, this, [this, columnKeys] {
+        if (const int column = mSession->FindColumnIndexByKeys(columnKeys); column >= 0)
+        {
+            AddFilter(column);
+        }
+    });
+}
+
+void FilterController::FillAddMenu(QMenu *menu)
+{
+    menu->clear();
+    if (mSession.isNull())
+    {
+        return;
+    }
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    const std::vector<QString> labels = logapp::ColumnLabels(columns);
+    for (std::size_t i = 0; i < columns.size(); ++i)
+    {
+        if (columns[i].visible)
+        {
+            AppendAddEntry(menu, columns[i].keys, labels[i]);
+        }
+    }
+    if (const QString note = logapp::NoVisibleColumnNote(columns); !note.isEmpty())
+    {
+        menu->addAction(note)->setEnabled(false);
+    }
+}
+
+void FilterController::FillRemoveMenu(QMenu *menu)
+{
+    menu->clear();
+    if (mSession.isNull())
+    {
+        return;
+    }
+    const std::vector<QString> labels = logapp::ColumnLabels(mSession->Model()->Layout().Columns());
+    for (const Entry &entry : SortedEntries())
+    {
+        const QString column = entry.column.has_value() ? labels[*entry.column] : tr("(unknown column)");
+        QAction *const remove = menu->addAction(
+            tr("Remove \"%1\": %2").arg(logapp::LiteralMenuText(column), logapp::LiteralMenuText(entry.title))
+        );
+        remove->setObjectName(entry.id);
+        connect(remove, &QAction::triggered, this, [this, id = entry.id] { mSession->RemoveFilter(id.toStdString()); });
+    }
+    if (menu->isEmpty())
+    {
+        menu->addAction(tr("(no filters)"))->setEnabled(false);
+    }
+}
+
+void FilterController::AppendColumnEntries(QMenu *menu, int column)
+{
+    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
+    const auto index = static_cast<std::size_t>(column);
+    if (columns[index].visible)
+    {
+        menu->addSeparator();
+        AppendAddEntry(menu, columns[index].keys, logapp::ColumnLabel(columns, index));
+    }
+    for (const Entry &entry : SortedEntries())
+    {
+        if (entry.column == index)
+        {
+            QAction *const edit = AppendFilterEntries(menu->addMenu(logapp::LiteralMenuText(entry.title)), entry.id);
+            edit->setEnabled(mSession->Model()->rowCount() > 0);
+        }
+    }
+}
+
+void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)
+{
+    const LogModel &model = *mSession->Model();
+    const std::optional<std::size_t> column = loglib::FirstTimeColumnIndex(model.Layout());
+    const std::optional<int64_t> micros =
+        column.has_value()
+            ? loglib::AsEpochMicroseconds(model.Table().ValueAt(static_cast<std::size_t>(sourceRow), *column))
+            : std::nullopt;
+    if (!micros.has_value())
+    {
+        return;
+    }
+    menu->addSeparator();
+    const auto append = [&](const QString &text, const loglib::TimeCondition &times) {
+        const loglib::FilterCondition condition{.columnKeys = model.Layout().Columns()[*column].keys, .test = times};
+        // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
+        connect(menu->addAction(text), &QAction::triggered, this, [this, condition] {
+            mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
+        });
+    };
+    const QString label = logapp::LiteralMenuText(logapp::ColumnLabel(model.Layout().Columns(), *column));
+    append(tr("Show only newer logs (%1)").arg(label), {.begin = micros});
+    append(tr("Show only older logs (%1)").arg(label), {.end = micros});
+}

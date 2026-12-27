@@ -35,6 +35,7 @@
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "window/filter_controller.hpp"
 #include "window/find_controller.hpp"
 #include "window/main_toolbar.hpp"
 #include "window/progress_presenter.hpp"
@@ -557,10 +558,12 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     connect(ui->actionGotoLine, &QAction::triggered, this, [this] { mSessionView->PromptGotoLine(); });
     connect(ui->actionGotoTimestamp, &QAction::triggered, this, [this] { mSessionView->PromptGotoTimestamp(); });
 
-    connect(ui->actionAddFilter, &QAction::triggered, this, [this]() { AddFilter(QUuid::createUuid().toString()); });
-    connect(ui->actionAdvancedFilter, &QAction::triggered, this, &MainWindow::OpenAdvancedFilter);
-    connect(ui->actionClearAllFilters, &QAction::triggered, this, [this] { mSession->ClearFilters(); });
-    ui->actionClearAllFilters->setDisabled(true);
+    mFilterController = new FilterController(ui->menuFilters, ui->actionClearAllFilters, mServices.theme, this);
+    connect(ui->actionAddFilter, &QAction::triggered, mFilterController, [this] { mFilterController->AddFilter(); });
+    connect(ui->actionAdvancedFilter, &QAction::triggered, mFilterController, &FilterController::OpenAdvancedEditor);
+    connect(mFilterController, &FilterController::statusMessage, this, [this](const QString &message) {
+        statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
+    });
 
     // Sort actions. `actionSortBy` is the split-button face;
     // it just opens the per-column dropdown (sort has no
@@ -844,6 +847,7 @@ MainWindow::~MainWindow()
 
     // From here on nothing that happens in a session or in a dock may reach this window or its parts.
     mFindController->Bind(nullptr, nullptr);
+    mFilterController->Bind(nullptr);
     mSessionConnections.Clear();
     // Per-tab callbacks must not outlive shell members they access.
     for (auto &tab : mTabs)
@@ -1341,50 +1345,6 @@ void MainWindow::ApplyTableChromeToView(LogSessionView *view)
     table->setStyleSheet(mLastBodyStyleSheet);
 }
 
-void MainWindow::RebuildFiltersMenu()
-{
-    for (QAction *action : ui->menuFilters->actions())
-    {
-        if (action->data().toString().isNull())
-        {
-            continue;
-        }
-        ui->menuFilters->removeAction(action);
-        // This may run from an action of the submenu, so the submenu has to live until that action is done.
-        action->menu()->deleteLater();
-    }
-    if (mSession == nullptr)
-    {
-        return;
-    }
-    for (const std::string &key : mSession->SimpleLeafOrder())
-    {
-        const QString id = QString::fromStdString(key);
-        QMenu *menu =
-            ui->menuFilters->addMenu(logapp::LiteralMenuText(BuildFilterTitle(mSession->SimpleLeaves().at(key))));
-        menu->setObjectName(id);
-        menu->menuAction()->setData(id);
-
-        // Look up the filter when the action runs. The column may have moved since the menu was built.
-        // NOLINTNEXTLINE(bugprone-exception-escape): copying the filter only throws when memory runs out
-        connect(menu->addAction(tr("Edit")), &QAction::triggered, this, [this, id] {
-            const auto &filters = Filters();
-            const auto it = filters.find(id.toStdString());
-            AddFilter(id, it != filters.end() ? std::optional(it->second) : std::nullopt);
-        });
-        connect(menu->addAction(tr("Remove")), &QAction::triggered, this, [this, id] {
-            mSession->RemoveFilter(id.toStdString());
-        });
-    }
-}
-
-void MainWindow::ShowFiltersOfActiveSession()
-{
-    RebuildFiltersMenu();
-    SyncClearAllFiltersEnabled();
-    SyncColumnFilterIndicators();
-}
-
 void MainWindow::ApplyPendingPresentation(LogSession *session)
 {
     if (session == nullptr)
@@ -1586,7 +1546,6 @@ void MainWindow::OnActiveTabChanged(int newIndex)
     // (3) Refresh shell-owned UI mirrors from the new active session.
     ShowStateOfActiveSession();
     UpdateClearSortAction();
-    ShowFiltersOfActiveSession();
     ApplyColumnVisibility();
     SyncConfigurationUi(newSession);
     mProgress->SetActiveSession(newSession);
@@ -1860,8 +1819,7 @@ void MainWindow::InstallActiveSessionConnections()
     mStatusPanel->Bind(mSession);
     mStreamControls->Bind(mSession, mSessionView);
     mFindController->Bind(mSession, mSessionView);
-    mSessionConnections +=
-        connect(mSession, &LogSession::filtersChanged, this, &MainWindow::ShowFiltersOfActiveSession);
+    mFilterController->Bind(mSession);
 
     // --- Model-owned signals: columns/level delegate/highlight sync ----
     mSessionConnections +=
@@ -3525,8 +3483,8 @@ void MainWindow::BuildMainToolbar()
         this
     );
     insertToolBar(mStreamControls->Toolbar(), mMainToolbar);
-    connect(mMainToolbar, &MainToolbar::addFilterMenuOpening, this, &MainWindow::RebuildAddFilterMenu);
-    connect(mMainToolbar, &MainToolbar::clearFiltersMenuOpening, this, &MainWindow::RebuildClearFiltersMenu);
+    connect(mMainToolbar, &MainToolbar::addFilterMenuOpening, mFilterController, &FilterController::FillAddMenu);
+    connect(mMainToolbar, &MainToolbar::clearFiltersMenuOpening, mFilterController, &FilterController::FillRemoveMenu);
     connect(mMainToolbar, &MainToolbar::sortMenuOpening, this, &MainWindow::RebuildSortByMenu);
 
     mIcons->Add(ui->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
@@ -3552,160 +3510,6 @@ void MainWindow::RevealParseErrors()
 {
     mParseErrorsDock->show();
     mParseErrorsDock->raise();
-}
-
-void MainWindow::RebuildAddFilterMenu(QMenu *menu)
-{
-    if (menu == nullptr)
-    {
-        return;
-    }
-    menu->clear();
-
-    const auto &columns = mModel->Layout().Columns();
-    if (columns.empty())
-    {
-        // Disabled placeholder so an empty dropdown advertises
-        // *why* it is empty rather than opening as a blank box.
-        // Same idiom as `RebuildViewMenu`'s `(no columns yet)`
-        // sentinel.
-        QAction *placeholder = menu->addAction(tr("(no columns yet)"));
-        placeholder->setEnabled(false);
-        return;
-    }
-
-    // `AddFilter` short-circuits with a status-bar hint when the
-    // model has no rows, so disable the entries up-front rather
-    // than advertise a no-op. The face button (the bare
-    // `actionAddFilter`) gets the same treatment from its
-    // existing `setEnabled` plumbing.
-    const bool modelHasRows = mModel->rowCount() > 0;
-
-    // Header-disambiguated labels (e.g. `name` vs `name [user|id]`)
-    // so two columns sharing the same display header still produce
-    // unambiguous entries -- same helper the View menu uses.
-    const std::vector<QString> labels = logapp::ColumnLabels(columns);
-
-    bool addedAny = false;
-    for (size_t i = 0; i < columns.size(); ++i)
-    {
-        // Hidden columns are skipped to mirror the header
-        // right-click menu (`SetInitialColumn` refuses to
-        // preselect a hidden column, so an entry here would
-        // advertise a preselection the editor would drop).
-        // Re-show is delegated to the View menu, same as for
-        // the header right-click.
-        if (!columns[i].visible)
-        {
-            continue;
-        }
-        const QString &label = labels[i];
-        QAction *act = menu->addAction(tr("Add filter on \"%1\"…").arg(logapp::LiteralMenuText(label)));
-        act->setEnabled(modelHasRows);
-        // Capture stable `keys` so a column reorder landing
-        // between menu build and click still hits the right
-        // column. Matches the header-context-menu lambda.
-        connect(act, &QAction::triggered, this, [this, keys = columns[i].keys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx < 0)
-            {
-                return;
-            }
-            AddFilter(QUuid::createUuid().toString(), std::nullopt, /*openEditor=*/true, /*initialColumn=*/idx);
-        });
-        addedAny = true;
-    }
-
-    if (!addedAny)
-    {
-        // Every column hidden -- legal end state. Surface the
-        // condition explicitly so the user understands why the
-        // dropdown is empty (and where to re-show columns).
-        QAction *placeholder = menu->addAction(tr("(every column is hidden – use View menu to show one)"));
-        placeholder->setEnabled(false);
-    }
-}
-
-void MainWindow::RebuildClearFiltersMenu(QMenu *menu)
-{
-    if (menu == nullptr)
-    {
-        return;
-    }
-    menu->clear();
-
-    if (Filters().empty())
-    {
-        QAction *placeholder = menu->addAction(tr("(no filters)"));
-        placeholder->setEnabled(false);
-        return;
-    }
-
-    // Disambiguated column labels (same helper the View menu /
-    // Add-filter dropdown use) so two columns sharing a header
-    // produce distinct entries.
-    const std::vector<QString> labels = logapp::ColumnLabels(mModel->Layout().Columns());
-
-    // Flatten + sort so the menu order is deterministic.
-    // The filters are an unordered map keyed by UUID, so without
-    // sorting the visible order would change every time Qt's
-    // hash seed changes.
-    struct Entry
-    {
-        std::string id;
-        QString columnLabel;
-        QString filterTitle;
-        int columnRow = -1;
-    };
-    std::vector<Entry> entries;
-    entries.reserve(Filters().size());
-    for (const auto &[id, filter] : Filters())
-    {
-        const std::optional<size_t> row = loglib::FindColumnByKeys(filter.columnKeys, mModel->Layout().Columns());
-        QString columnLabel = (row.has_value() && *row < labels.size()) ? labels[*row]
-                                                                        // Filter pointing at a column that no
-                                                                        // longer exists (e.g. a config carrying
-                                                                        // over a renamed key). Surface it as
-                                                                        // `(unknown column)` so the user can
-                                                                        // still get rid of it via the dropdown.
-                                                                        : tr("(unknown column)");
-        entries.push_back({
-            .id = id,
-            .columnLabel = std::move(columnLabel),
-            .filterTitle = BuildFilterTitle(filter),
-            .columnRow = row.has_value() ? static_cast<int>(*row) : -1,
-        });
-    }
-    std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
-        // Group by column first so all filters on `level` sit
-        // next to each other regardless of UUID order; secondary
-        // sort by title puts e.g. `error, warn` near `info` in
-        // the same column block. UUID tie-break keeps the order
-        // stable across reopens.
-        if (a.columnRow != b.columnRow)
-        {
-            return a.columnRow < b.columnRow;
-        }
-        const int cmp = a.filterTitle.localeAwareCompare(b.filterTitle);
-        if (cmp != 0)
-        {
-            return cmp < 0;
-        }
-        return a.id < b.id;
-    });
-
-    for (const Entry &entry : entries)
-    {
-        const QString filterId = QString::fromStdString(entry.id);
-        QAction *act = menu->addAction(
-            tr("Remove \"%1\": %2")
-                .arg(logapp::LiteralMenuText(entry.columnLabel), logapp::LiteralMenuText(entry.filterTitle))
-        );
-        // ObjectName carries the UUID so a test can find the
-        // entry by id without parsing display text.
-        act->setObjectName(filterId);
-        connect(act, &QAction::triggered, this, [this, filterId] { mSession->RemoveFilter(filterId.toStdString()); });
-    }
 }
 
 void MainWindow::ClearSort()
@@ -4919,588 +4723,12 @@ void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 
         );
         return;
     }
-    if (fromEpochMicros > toEpochMicros)
-    {
-        std::swap(fromEpochMicros, toEpochMicros);
-    }
-    const int column = hm->TimeColumnIndex();
-    // Sentinel filter ID so a second drag replaces the previous
-    // histogram range rather than stacking a duplicate filter.
-    static const QString HISTOGRAM_FILTER_ID = QStringLiteral("histogram-time-range");
-    FilterTimeStampSubmitted(mSession, HISTOGRAM_FILTER_ID, column, fromEpochMicros, toEpochMicros);
-}
-
-void MainWindow::AddFilter(
-    const QString &filterId, const std::optional<loglib::FilterCondition> &filter, bool openEditor, int initialColumn
-)
-{
-    if (mModel->rowCount() == 0)
-    {
-        // No rows means there are no columns for the editor to
-        // bind against. Hint the user via the status bar instead
-        // of silently doing nothing.
-        if (openEditor)
-        {
-            statusBar()->showMessage(
-                tr("Open a log file before adding or editing filters."), STATUS_MESSAGE_TIMEOUT_MS
-            );
-        }
-        return;
-    }
-
-    // Drop saved filters that no longer fit the current columns
-    // (e.g. a string filter against a column that auto-promoted to
-    // enum). `ValidateFilterAgainstColumns` is the shared check;
-    // this pre-guard adapts its result to the existing status-bar UX.
-    // The post-editor "missing payload" guards remain inline because
-    // they need to delete the editor on failure.
-    std::optional<loglib::FilterCondition> resolvedFilter = filter;
-    if (resolvedFilter.has_value())
-    {
-        if (auto failure = ValidateFilterAgainstColumns(*resolvedFilter, mModel->Table()))
-        {
-            switch (failure->reason)
-            {
-            case FilterValidationReason::EmptyEnumSelection:
-                statusBar()->showMessage(
-                    QString("Saved enumeration filter for '%1' had no values selected; ignoring")
-                        .arg(QString::fromStdString(failure->columnHeader)),
-                    STATUS_MESSAGE_TIMEOUT_MS
-                );
-                mSession->RemoveFilter(filterId.toStdString());
-                return;
-            case FilterValidationReason::TypeMismatch:
-                mSession->RemoveFilter(filterId.toStdString());
-                statusBar()->showMessage(
-                    QString("Filter '%1' was removed because the column type changed")
-                        .arg(QString::fromStdString(failure->columnHeader)),
-                    STATUS_MESSAGE_TIMEOUT_MS
-                );
-                resolvedFilter.reset();
-                if (!openEditor)
-                {
-                    return;
-                }
-                // Fall through: drop the stale filter but still open a
-                // fresh editor so the user can re-pick for the new
-                // type. Regression: `TestSavedStringFilterDroppedOnNowEnumColumn`.
-                break;
-            case FilterValidationReason::OutOfRangeRow:
-                // Should not reach `AddFilter` in normal flow (the
-                // load path validates separately, and the Edit menu
-                // re-reads the live filters). Guard anyway: a stale
-                // row would crash or mis-bind `FilterEditor::Load`.
-                // Recovery shape mirrors `TypeMismatch`.
-                mSession->RemoveFilter(filterId.toStdString());
-                statusBar()->showMessage(
-                    QString("Filter '%1' was removed because its column no longer exists").arg(filterId),
-                    STATUS_MESSAGE_TIMEOUT_MS
-                );
-                resolvedFilter.reset();
-                if (!openEditor)
-                {
-                    return;
-                }
-                break;
-            case FilterValidationReason::MissingTimeRange:
-            case FilterValidationReason::MissingNumericRange:
-            case FilterValidationReason::MissingBooleanSelection:
-                // Missing-payload reasons fall through to the
-                // post-editor inline guards below (they need to
-                // delete the editor on failure). The load path
-                // validates these separately and never reaches here.
-                break;
-            }
-        }
-    }
-
-    if (!openEditor)
-    {
-        return;
-    }
-
-    auto *filterEditor = new FilterEditor(*mModel, filterId, mServices.theme, this);
-    // Without explicit cleanup, every Add / Edit click leaks a
-    // `FilterEditor` (parented to `this`) until window teardown.
-    // `WA_DeleteOnClose` handles the X-button; `accept()` /
-    // `reject()` only hide, so we wire `accepted` / `rejected` to
-    // `deleteLater` so OK and Cancel also clean up. The explicit
-    // `delete filterEditor` branches below cover early-exit
-    // "missing payload" cases that fire before the editor is shown.
-    filterEditor->setAttribute(Qt::WA_DeleteOnClose);
-    connect(filterEditor, &QDialog::accepted, filterEditor, &QObject::deleteLater);
-    connect(filterEditor, &QDialog::rejected, filterEditor, &QObject::deleteLater);
-    ConnectFilterEditor(filterEditor, mSession->InstanceId());
-    // The editor stays open when another tab is shown, so it says which tab its filter goes to.
-    if (const QString label = mSession->PresentationSnapshot().shortLabel; !label.isEmpty())
-    {
-        filterEditor->setWindowTitle(tr("Filter Editor — %1").arg(label));
-    }
-    // Preselect the clicked column for the header "Add filter on
-    // ..." entry. The `Load(...)` calls below also set the row, so
-    // only meaningful when no payload is being restored.
-    if (!resolvedFilter.has_value() && initialColumn >= 0)
-    {
-        filterEditor->SetInitialColumn(initialColumn);
-    }
-    if (resolvedFilter.has_value())
-    {
-        // Column keys are the wire identity; the editor needs a
-        // live column index, so resolve once here and forward.
-        const std::optional<size_t> editorColumn =
-            loglib::FindColumnByKeys(resolvedFilter->columnKeys, mModel->Layout().Columns());
-        // The editor takes a Qt row and uses -1 for a filter whose column is gone.
-        const int editorRow = editorColumn.has_value() ? static_cast<int>(*editorColumn) : -1;
-        if (const auto *time = std::get_if<loglib::TimeCondition>(&resolvedFilter->test))
-        {
-            // At least one bound must be set; the other side may be
-            // `nullopt` (shown as "No begin/end limit" in the editor).
-            if (!time->begin.has_value() && !time->end.has_value())
-            {
-                statusBar()->showMessage(
-                    QString("Filter '%1' was dropped because its time range is missing").arg(filterId),
-                    STATUS_MESSAGE_TIMEOUT_MS
-                );
-                mSession->RemoveFilter(filterId.toStdString());
-                delete filterEditor;
-                return;
-            }
-            const std::optional<qint64> begin =
-                time->begin.has_value() ? std::optional<qint64>{static_cast<qint64>(*time->begin)} : std::nullopt;
-            const std::optional<qint64> end =
-                time->end.has_value() ? std::optional<qint64>{static_cast<qint64>(*time->end)} : std::nullopt;
-            filterEditor->Load(editorRow, begin, end);
-        }
-        else if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&resolvedFilter->test))
-        {
-            QStringList values;
-            values.reserve(static_cast<qsizetype>(selection->values.size()));
-            for (const std::string &v : selection->values)
-            {
-                values.append(QString::fromStdString(v));
-            }
-            filterEditor->Load(editorRow, values, selection->exactValues);
-        }
-        else if (const auto *number = std::get_if<loglib::NumberCondition>(&resolvedFilter->test))
-        {
-            if (!number->min.has_value() && !number->max.has_value())
-            {
-                statusBar()->showMessage(
-                    QString("Filter '%1' was dropped because its numeric range is missing").arg(filterId),
-                    STATUS_MESSAGE_TIMEOUT_MS
-                );
-                mSession->RemoveFilter(filterId.toStdString());
-                delete filterEditor;
-                return;
-            }
-            filterEditor->Load(editorRow, number->min, number->max);
-        }
-        else if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&resolvedFilter->test))
-        {
-            if (!boolean->includeTrue && !boolean->includeFalse)
-            {
-                statusBar()->showMessage(
-                    QString("Filter '%1' was dropped because no boolean side was selected").arg(filterId),
-                    STATUS_MESSAGE_TIMEOUT_MS
-                );
-                mSession->RemoveFilter(filterId.toStdString());
-                delete filterEditor;
-                return;
-            }
-            filterEditor->Load(editorRow, boolean->includeTrue, boolean->includeFalse);
-        }
-        else if (const auto *text = std::get_if<loglib::TextCondition>(&resolvedFilter->test))
-        {
-            filterEditor->Load(editorRow, QString::fromStdString(text->pattern), static_cast<int>(text->match));
-        }
-    }
-    filterEditor->show();
+    mFilterController->ShowTimeRange(hm->TimeColumnIndex(), fromEpochMicros, toEpochMicros);
 }
 
 const std::unordered_map<std::string, loglib::FilterCondition> &MainWindow::Filters() const
 {
     return mSession->SimpleLeaves();
-}
-
-void MainWindow::SyncClearAllFiltersEnabled()
-{
-    ui->actionClearAllFilters->setDisabled(loglib::AcceptsEverything(mSession->View().expression));
-}
-
-void MainWindow::OpenAdvancedFilter()
-{
-    // Seed from the live configuration so simple-mode leaves
-    // round-trip through the pretty-printer.
-    AdvancedFilterEditor editor(mTimeZone, this);
-    editor.LoadFromExpression(mSession->View().expression);
-    if (editor.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-    auto result = editor.Result();
-    if (!result.has_value())
-    {
-        // Defensive: the OK button disables on parse error, but
-        // don't crash if that invariant is ever broken.
-        return;
-    }
-    mSession->SetFilterExpression(std::move(*result));
-}
-
-void MainWindow::ConnectFilterEditor(const FilterEditor *editor, SessionInstanceId id)
-{
-    connect(
-        editor,
-        &FilterEditor::FilterSubmitted,
-        this,
-        [this, id](const QString &filterId, int row, const QString &filterString, int matchType) {
-            FilterSubmitted(HostedSession(id), filterId, row, filterString, matchType);
-        }
-    );
-    connect(
-        editor,
-        &FilterEditor::FilterTimeStampSubmitted,
-        this,
-        [this, id](const QString &filterId, int row, std::optional<qint64> begin, std::optional<qint64> end) {
-            FilterTimeStampSubmitted(HostedSession(id), filterId, row, begin, end);
-        }
-    );
-    connect(
-        editor,
-        &FilterEditor::FilterEnumSubmitted,
-        this,
-        [this, id](const QString &filterId, int row, const QStringList &selectedValues) {
-            FilterEnumSubmitted(HostedSession(id), filterId, row, selectedValues);
-        }
-    );
-    connect(
-        editor,
-        &FilterEditor::FilterNumericRangeSubmitted,
-        this,
-        [this, id](const QString &filterId, int row, std::optional<double> minValue, std::optional<double> maxValue) {
-            FilterNumericRangeSubmitted(HostedSession(id), filterId, row, minValue, maxValue);
-        }
-    );
-    connect(
-        editor,
-        &FilterEditor::FilterBooleanSubmitted,
-        this,
-        [this, id](const QString &filterId, int row, bool includeTrue, bool includeFalse) {
-            FilterBooleanSubmitted(HostedSession(id), filterId, row, includeTrue, includeFalse);
-        }
-    );
-}
-
-void MainWindow::FilterSubmitted(
-    LogSession *session, const QString &filterID, int row, const QString &filterString, int matchType
-)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    const auto match = static_cast<loglib::TextMatch>(matchType);
-
-    // Reject an invalid regex up front; the downstream
-    // `QRegularExpression` would otherwise compile to an invalid
-    // object and silently hide every row. Wildcards always compile.
-    if (match == loglib::TextMatch::RegularExpression)
-    {
-        const QRegularExpression probe(filterString);
-        if (!probe.isValid())
-        {
-            statusBar()->showMessage(
-                QString("Invalid regular expression: %1").arg(probe.errorString()), STATUS_MESSAGE_TIMEOUT_MS
-            );
-            session->RemoveFilter(filterID.toStdString());
-            return;
-        }
-    }
-
-    loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
-        .test = loglib::TextCondition{.match = match, .pattern = filterString.toStdString()},
-    };
-
-    session->SetFilter(filterID.toStdString(), std::move(filter));
-}
-
-void MainWindow::FilterTimeStampSubmitted(
-    LogSession *session,
-    const QString &filterID,
-    int row,
-    std::optional<qint64> beginTimeStamp,
-    std::optional<qint64> endTimeStamp
-)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    // `nullopt` means "unbounded" on that side. Both-nullopt would
-    // match every row and is rejected up front; the predicate
-    // substitutes INT64 sentinels for the open side at construction.
-    if (!beginTimeStamp.has_value() && !endTimeStamp.has_value())
-    {
-        statusBar()->showMessage(
-            QString("Time-range filter rejected: at least one bound (begin or end) must be set"),
-            STATUS_MESSAGE_TIMEOUT_MS
-        );
-        session->RemoveFilter(filterID.toStdString());
-        return;
-    }
-    // Inversion only matters when both sides are bounded.
-    if (beginTimeStamp.has_value() && endTimeStamp.has_value() && *beginTimeStamp > *endTimeStamp)
-    {
-        statusBar()->showMessage(
-            QString("Time-range filter rejected: begin (%1) is after end (%2)").arg(*beginTimeStamp).arg(*endTimeStamp),
-            STATUS_MESSAGE_TIMEOUT_MS
-        );
-        session->RemoveFilter(filterID.toStdString());
-        return;
-    }
-
-    if (endTimeStamp.has_value() && *endTimeStamp < 0)
-    {
-        statusBar()->showMessage(
-            QString("Time-range filter rejected: end (%1) is before the epoch").arg(*endTimeStamp),
-            STATUS_MESSAGE_TIMEOUT_MS
-        );
-        session->RemoveFilter(filterID.toStdString());
-        return;
-    }
-
-    loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
-        .test = loglib::TimeCondition{.begin = beginTimeStamp, .end = endTimeStamp},
-    };
-
-    session->SetFilter(filterID.toStdString(), std::move(filter));
-}
-
-void MainWindow::FilterEnumSubmitted(
-    LogSession *session, const QString &filterID, int row, const QStringList &selectedValues
-)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    loglib::EnumerationCondition selection;
-    selection.values.reserve(static_cast<size_t>(selectedValues.size()));
-    for (const QString &v : selectedValues)
-    {
-        selection.values.push_back(v.toStdString());
-    }
-    // The value list of an enumeration offers each spelling of a level on
-    // its own, so what is ticked there must not stand for the level.
-    const auto &columns = session->Model()->Layout().Columns();
-    selection.exactValues = row >= 0 && std::cmp_less(row, columns.size()) &&
-                            columns[static_cast<size_t>(row)].type == loglib::ColumnType::Enumeration &&
-                            loglib::MayHoldLevels(columns[static_cast<size_t>(row)]);
-
-    loglib::FilterCondition filter{.columnKeys = ColumnKeysForRow(row, columns), .test = std::move(selection)};
-    session->SetFilter(filterID.toStdString(), std::move(filter));
-}
-
-void MainWindow::FilterNumericRangeSubmitted(
-    LogSession *session,
-    const QString &filterID,
-    int row,
-    std::optional<double> minValue,
-    std::optional<double> maxValue
-)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    // Reject inverted ranges up front; otherwise the predicate would
-    // silently hide every row. Mirrors the time-range / regex probes.
-    if (minValue.has_value() && maxValue.has_value() && *minValue > *maxValue)
-    {
-        // Use the same formatting as BuildFilterTitle so
-        // the rejection message matches what the user typed byte-
-        // for-byte. Default `arg(double)` precision-6 truncates
-        // values like `12345.6789` to `12345.7`.
-        const QString minStr = QString::fromStdString(loglib::FormatNumber(*minValue));
-        const QString maxStr = QString::fromStdString(loglib::FormatNumber(*maxValue));
-        statusBar()->showMessage(
-            QString("Numeric-range filter rejected: min (%1) is greater than max (%2)").arg(minStr, maxStr),
-            STATUS_MESSAGE_TIMEOUT_MS
-        );
-        session->RemoveFilter(filterID.toStdString());
-        return;
-    }
-    if (!minValue.has_value() && !maxValue.has_value())
-    {
-        statusBar()->showMessage(
-            QString("Numeric-range filter rejected: both bounds are unbounded"), STATUS_MESSAGE_TIMEOUT_MS
-        );
-        session->RemoveFilter(filterID.toStdString());
-        return;
-    }
-
-    loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
-        .test = loglib::NumberCondition{.min = minValue, .max = maxValue},
-    };
-
-    session->SetFilter(filterID.toStdString(), std::move(filter));
-}
-
-void MainWindow::FilterBooleanSubmitted(
-    LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
-)
-{
-    if (session == nullptr)
-    {
-        return;
-    }
-    if (!includeTrue && !includeFalse)
-    {
-        // Empty selection would hide every row.
-        statusBar()->showMessage(
-            QString("Boolean filter rejected: neither true nor false selected"), STATUS_MESSAGE_TIMEOUT_MS
-        );
-        session->RemoveFilter(filterID.toStdString());
-        return;
-    }
-
-    loglib::FilterCondition filter{
-        .columnKeys = ColumnKeysForRow(row, session->Model()->Layout().Columns()),
-        .test = loglib::BooleanCondition{.includeTrue = includeTrue, .includeFalse = includeFalse},
-    };
-
-    session->SetFilter(filterID.toStdString(), std::move(filter));
-}
-
-QString MainWindow::BuildFilterTitle(const loglib::FilterCondition &filter) const
-{
-    // Every filter of the Filters menu is supposed to carry a fully populated payload --
-    // `ValidateFilterAgainstColumns` gates both the load path and the Advanced-commit path. An empty payload therefore
-    // means something upstream is wrong, but this is a *display* helper reached while building menus and tooltips, so
-    // it renders a visible placeholder rather than asserting: a hand-edited config should not take the Debug build
-    // down, and "(unset)" in the Filters menu points at the problem far better than a crash. The placeholder is spelled
-    // out at each site rather than hoisted into a local so the return can move it; `lupdate` folds the identical
-    // literals into one translatable entry.
-    if (const auto *time = std::get_if<loglib::TimeCondition>(&filter.test))
-    {
-        // `nullopt` renders as "any" rather than formatting the INT64 sentinels (which produced absurd 294247 AD /
-        // 292277 BC dates).
-        const std::string beginStr =
-            time->begin.has_value()
-                ? mTimeZone.Format(
-                      loglib::TimeStamp{std::chrono::microseconds{*time->begin}}, loglib::DEFAULT_TIME_PRINT_FORMAT
-                  )
-                : "any";
-        const std::string endStr = time->end.has_value() ? mTimeZone.Format(
-                                                               loglib::TimeStamp{std::chrono::microseconds{*time->end}},
-                                                               loglib::DEFAULT_TIME_PRINT_FORMAT
-                                                           )
-                                                         : "any";
-        return QString::fromStdString(beginStr + " - " + endStr);
-    }
-    if (const auto *selection = std::get_if<loglib::EnumerationCondition>(&filter.test))
-    {
-        if (selection->values.empty())
-        {
-            return tr("(unset)");
-        }
-        QStringList values;
-        values.reserve(static_cast<qsizetype>(selection->values.size()));
-        for (const std::string &v : selection->values)
-        {
-            values.append(QString::fromStdString(v));
-        }
-        return values.join(QStringLiteral(", "));
-    }
-    if (const auto *number = std::get_if<loglib::NumberCondition>(&filter.test))
-    {
-        // Unbounded on both sides renders as [-inf, +inf], which reads as "matches anything" -- accurate, and the same
-        // treatment the time case gives. A round bracket marks a bound that does not match itself, as in math.
-        const loglib::NumberBound min =
-            number->min.has_value() ? loglib::DescribeMinimum(*number->min) : loglib::NumberBound{.text = "-inf"};
-        const loglib::NumberBound max =
-            number->max.has_value() ? loglib::DescribeMaximum(*number->max) : loglib::NumberBound{.text = "+inf"};
-        return QStringLiteral("%1%2, %3%4")
-            .arg(
-                min.exclusive ? QStringLiteral("(") : QStringLiteral("["),
-                QString::fromStdString(min.text),
-                QString::fromStdString(max.text),
-                max.exclusive ? QStringLiteral(")") : QStringLiteral("]")
-            );
-    }
-    if (const auto *boolean = std::get_if<loglib::BooleanCondition>(&filter.test))
-    {
-        if (!boolean->includeTrue && !boolean->includeFalse)
-        {
-            return tr("(unset)");
-        }
-        QStringList values;
-        if (boolean->includeTrue)
-        {
-            values.append(QStringLiteral("true"));
-        }
-        if (boolean->includeFalse)
-        {
-            values.append(QStringLiteral("false"));
-        }
-        return values.join(QStringLiteral(", "));
-    }
-    const auto *text = std::get_if<loglib::TextCondition>(&filter.test);
-    if (text == nullptr)
-    {
-        return tr("(unset)");
-    }
-    // `Exactly ""` is a valid query that matches genuinely empty values. Keep it distinct from a missing payload in
-    // menus and column tooltips. Other empty string match kinds are inert.
-    if (text->pattern.empty())
-    {
-        return text->match == loglib::TextMatch::Exactly ? QStringLiteral("\"\"") : tr("(unset)");
-    }
-    return QString::fromStdString(text->pattern);
-}
-
-void MainWindow::SyncColumnFilterIndicators()
-{
-    if (mModel == nullptr)
-    {
-        return;
-    }
-    const int cols = mModel->columnCount();
-    std::vector<QStringList> perColumnTitles;
-    if (cols > 0)
-    {
-        perColumnTitles.resize(static_cast<size_t>(cols));
-        const auto &columns = mModel->Layout().Columns();
-        for (const auto &[id, filter] : Filters())
-        {
-            const std::optional<size_t> row = loglib::FindColumnByKeys(filter.columnKeys, columns);
-            if (!row.has_value() || std::cmp_greater_equal(*row, cols))
-            {
-                // Column keys don't resolve (dropped/renamed); hide
-                // the tooltip entry until the column reappears.
-                continue;
-            }
-            perColumnTitles[*row].append(BuildFilterTitle(filter));
-        }
-        // Sort titles for stable tooltip ordering. `QCollator` gives
-        // locale-aware case-insensitive numeric ordering (`9` < `10`).
-        QCollator collator;
-        collator.setCaseSensitivity(Qt::CaseInsensitive);
-        collator.setNumericMode(true);
-        for (auto &titles : perColumnTitles)
-        {
-            if (titles.size() > 1)
-            {
-                std::sort(titles.begin(), titles.end(), [&collator](const QString &a, const QString &b) {
-                    return collator.compare(a, b) < 0;
-                });
-            }
-        }
-    }
-    mModel->SetColumnFilterDetails(std::move(perColumnTitles));
 }
 
 void MainWindow::OnThemeChanged()
@@ -5887,98 +5115,9 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
         }
     });
 
-    // Filter block: `Add filter on "<col>"` plus a submenu per
-    // existing filter on this column. Lambdas capture stable keys /
-    // ids and re-resolve at trigger time, so a column reorder
-    // between build and click still hits the right index.
-    //
-    // Add and Edit are gated on row count > 0 -- `AddFilter` bails
-    // out with a status-bar hint otherwise, so leaving them enabled
-    // would advertise a no-op. Remove stays enabled (dropping a
-    // filter doesn't need rows).
+    mFilterController->AppendColumnEntries(menu, logicalColumn);
+
     const bool modelHasRows = mModel->rowCount() > 0;
-
-    // Hidden columns: skip Add-filter. Production can't right-click
-    // them, but the test seam can, and `SetInitialColumn` refuses to
-    // preselect a hidden column -- so the action would advertise a
-    // column the editor wouldn't actually preselect.
-    if (thisColumn.visible)
-    {
-        if (!menu->isEmpty())
-        {
-            menu->addSeparator();
-        }
-        QAction *addFilterAction = menu->addAction(tr("Add filter on \"%1\"…").arg(thisLabel));
-        addFilterAction->setEnabled(modelHasRows);
-        connect(addFilterAction, &QAction::triggered, this, [this, keys = thisKeys]() {
-            const int idx = FindColumnIndexByKeys(keys);
-            if (idx < 0)
-            {
-                return;
-            }
-            AddFilter(QUuid::createUuid().toString(), std::nullopt, /*openEditor=*/true, /*initialColumn=*/idx);
-        });
-    }
-
-    // Existing filters on this column, sorted by display title.
-    // The filters are an unordered map keyed by UUID, so without
-    // sorting the menu order would be effectively random.
-    struct FilterEntry
-    {
-        std::string id;
-        QString title;
-        std::size_t kind;
-    };
-    std::vector<FilterEntry> filtersForColumn;
-    filtersForColumn.reserve(Filters().size());
-    const auto &columnsForResolve = mModel->Layout().Columns();
-    for (const auto &entry : Filters())
-    {
-        if (const auto resolved = loglib::FindColumnByKeys(entry.second.columnKeys, columnsForResolve);
-            resolved.has_value() && std::cmp_equal(*resolved, logicalColumn))
-        {
-            filtersForColumn.push_back(
-                {.id = entry.first, .title = BuildFilterTitle(entry.second), .kind = entry.second.test.index()}
-            );
-        }
-    }
-    std::sort(filtersForColumn.begin(), filtersForColumn.end(), [](const FilterEntry &a, const FilterEntry &b) {
-        const int compare = a.title.localeAwareCompare(b.title);
-        if (compare != 0)
-        {
-            return compare < 0;
-        }
-        // Tie-break: kind first, then UUID, for determinism.
-        if (a.kind != b.kind)
-        {
-            return a.kind < b.kind;
-        }
-        return a.id < b.id;
-    });
-    for (const FilterEntry &entry : filtersForColumn)
-    {
-        const QString filterId = QString::fromStdString(entry.id);
-        QMenu *filterSubMenu = menu->addMenu(logapp::LiteralMenuText(entry.title));
-        filterSubMenu->setObjectName(filterId);
-        QAction *editAction = filterSubMenu->addAction(tr("Edit"));
-        editAction->setEnabled(modelHasRows);
-        // Same id-resolve-on-trigger pattern as the Filters-menu
-        // Edit action, also for the lint suppression.
-        // NOLINTNEXTLINE(bugprone-exception-escape)
-        connect(editAction, &QAction::triggered, this, [this, filterId]() {
-            const auto it = Filters().find(filterId.toStdString());
-            if (it == Filters().end())
-            {
-                AddFilter(filterId);
-                return;
-            }
-            AddFilter(filterId, it->second);
-        });
-        const QAction *removeAction = filterSubMenu->addAction(tr("Remove"));
-        connect(removeAction, &QAction::triggered, this, [this, filterId] {
-            mSession->RemoveFilter(filterId.toStdString());
-        });
-    }
 
     // Sort block: `Sort ascending|descending by "<col>"` and
     // `Clear sort`, contextualised to the clicked column.
@@ -6119,56 +5258,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
     // Anchor section is always present and always first.
     AppendAnchorActionsToRowMenu(menu, sourceRow);
 
-    // Pin to the first time column (shared with the Record Details
-    // summary via `FirstTimeColumnIndex`).
-    const auto &columns = mModel->Layout().Columns();
-    const std::optional<size_t> timeCol = loglib::FirstTimeColumnIndex(mModel->Layout());
-    const std::optional<int64_t> micros =
-        timeCol.has_value()
-            ? loglib::AsEpochMicroseconds(mModel->Table().ValueAt(static_cast<size_t>(sourceRow), *timeCol))
-            : std::nullopt;
-    if (micros.has_value())
-    {
-        if (!menu->isEmpty())
-        {
-            menu->addSeparator();
-        }
-
-        // Capture the stable column keys (not the index) so the action
-        // still targets the right column if a streaming reorder fires
-        // between menu build and click.
-        const std::vector<std::string> timeKeys = columns[*timeCol].keys;
-        // `ColumnMenuLabel` appends `[key]` to disambiguate duplicate
-        // headers, matching `BuildHeaderContextMenu`.
-        const QString colLabel = logapp::LiteralMenuText(logapp::ColumnLabel(mModel->Layout().Columns(), *timeCol));
-        const qint64 boundary = *micros;
-
-        // Each action re-resolves the column by its captured keys at
-        // trigger time, then dispatches a fresh-uuid time filter. Only
-        // which side carries the bound varies; the open side uses
-        // `nullopt` so the title shows "any" and the editor round-trips
-        // it faithfully.
-        //
-        // `timeKeys` is captured by reference here (the local outlives
-        // every synchronous call below), then copied into the connect
-        // lambda which is invoked asynchronously.
-        auto addRangeAction =
-            [this, menu, &timeKeys](const QString &label, std::optional<qint64> begin, std::optional<qint64> end) {
-                const QAction *action = menu->addAction(label);
-                // NOLINTNEXTLINE(bugprone-exception-escape)
-                connect(action, &QAction::triggered, this, [this, timeKeys, begin, end]() {
-                    const int col = FindColumnIndexByKeys(timeKeys);
-                    if (col < 0)
-                    {
-                        return;
-                    }
-                    FilterTimeStampSubmitted(mSession, QUuid::createUuid().toString(), col, begin, end);
-                });
-            };
-
-        addRangeAction(tr("Show only newer logs (%1)").arg(colLabel), boundary, std::nullopt);
-        addRangeAction(tr("Show only older logs (%1)").arg(colLabel), std::nullopt, boundary);
-    }
+    mFilterController->AppendTimeEntries(menu, sourceRow);
 
     // The anchor sub-menu is always added, so `menu` is non-empty.
     return menu;
@@ -6443,10 +5533,6 @@ void MainWindow::SetColumnVisible(int logicalIndex, bool visible)
     // to. Invalidate explicitly so the indicator can't strand a
     // count that still includes hits from hidden columns.
     mSession->InvalidateFindMatches();
-    // Hide/show doesn't change a leaf's column keys, so this sync
-    // is usually a model-side no-op. Kept for symmetry with
-    // `ApplyColumnVisibility`.
-    SyncColumnFilterIndicators();
 }
 
 void MainWindow::ApplyColumnVisibility()
@@ -6466,9 +5552,6 @@ void MainWindow::ApplyColumnVisibility()
     // called from header-recovery and configuration-load paths. Drop
     // the find cache for the same reason as `SetColumnVisible`.
     mSession->InvalidateFindMatches();
-    // See `SetColumnVisible`: usually a no-op, kept for symmetry
-    // across column-shape signal points.
-    SyncColumnFilterIndicators();
 }
 
 void MainWindow::RebuildViewMenu()

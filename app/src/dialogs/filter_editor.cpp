@@ -14,6 +14,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPalette>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QStandardItem>
 #include <QTimeZone>
@@ -21,10 +22,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
+#include <variant>
 #include <vector>
 
 using namespace loglib;
@@ -230,6 +234,7 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     );
 
     connect(mStringLineEdit, &QLineEdit::textChanged, this, [this](const QString &) { ClearWarningStyles(); });
+    connect(mMatchTypeComboBox, &QComboBox::currentIndexChanged, this, [this] { ClearWarningStyles(); });
 
     // Editing either bound clears any red-border warning carried
     // over from a previous OK click. An empty edit means "unbounded"
@@ -253,22 +258,47 @@ FilterEditor::FilterEditor(const LogModel &model, QString filterID, ThemeControl
     UpdateSelectedColumn(0);
 }
 
-void FilterEditor::Load(int row, const QString &filterString, int matchType)
+void FilterEditor::Load(const FilterCondition &condition)
 {
-    mRowComboBox->setCurrentIndex(row);
-    mStringLineEdit->setText(filterString);
-    mMatchTypeComboBox->setCurrentIndex(mMatchTypeComboBox->findData(QVariant(matchType)));
+    const std::optional<size_t> column = FindColumnByKeys(condition.columnKeys, mModel.Layout().Columns());
+    if (!column.has_value())
+    {
+        return;
+    }
+    // This also shows the page for the type of the column.
+    mRowComboBox->setCurrentIndex(static_cast<int>(*column));
+    if (const auto *text = std::get_if<TextCondition>(&condition.test))
+    {
+        mStringLineEdit->setText(QString::fromStdString(text->pattern));
+        mMatchTypeComboBox->setCurrentIndex(mMatchTypeComboBox->findData(static_cast<int>(text->match)));
+    }
+    else if (const auto *time = std::get_if<TimeCondition>(&condition.test))
+    {
+        SetBeginEnd(time->begin, time->end);
+    }
+    else if (const auto *numbers = std::get_if<NumberCondition>(&condition.test))
+    {
+        SetNumbers(*numbers);
+    }
+    else if (const auto *boolean = std::get_if<BooleanCondition>(&condition.test))
+    {
+        mBoolIncludeTrue->setChecked(boolean->includeTrue);
+        mBoolIncludeFalse->setChecked(boolean->includeFalse);
+    }
+    else if (const auto *values = std::get_if<EnumerationCondition>(&condition.test))
+    {
+        QStringList names;
+        names.reserve(static_cast<qsizetype>(values->values.size()));
+        for (const std::string &value : values->values)
+        {
+            names.append(QString::fromStdString(value));
+        }
+        TickValues(static_cast<int>(*column), names, values->exactValues);
+    }
 }
 
-void FilterEditor::Load(int row, std::optional<qint64> begin, std::optional<qint64> end)
+void FilterEditor::TickValues(int row, const QStringList &selectedValues, bool exactValues)
 {
-    mRowComboBox->setCurrentIndex(row);
-    SetBeginEnd(begin, end);
-}
-
-void FilterEditor::Load(int row, const QStringList &selectedValues, bool exactValues)
-{
-    mRowComboBox->setCurrentIndex(row);
     const auto &columns = mModel.Layout().Columns();
     const Column *const column =
         row >= 0 && static_cast<size_t>(row) < columns.size() ? &columns[static_cast<size_t>(row)] : nullptr;
@@ -334,34 +364,15 @@ void FilterEditor::Load(int row, const QStringList &selectedValues, bool exactVa
     UpdateEnumSelectionCount();
 }
 
-void FilterEditor::Load(int row, std::optional<double> minValue, std::optional<double> maxValue)
+void FilterEditor::SetNumbers(const NumberCondition &numbers)
 {
-    mRowComboBox->setCurrentIndex(row);
-    // FormatNumber always writes the decimal separator as '.', so saved bounds
-    // round-trip byte-exactly (the validator uses the C locale).
-    // Coerce non-finite bounds (`±inf`/`NaN` from a hand-edited
-    // config) to "unbounded" (empty edit) so the dialog opens
-    // submittable -- `OnOkClicked` would otherwise reject them on
-    // submit and trap the user.
-    const auto setEdit = [](QLineEdit *edit, std::optional<double> v) {
-        if (v.has_value() && std::isfinite(*v))
-        {
-            edit->setText(QString::fromStdString(loglib::FormatNumber(*v)));
-        }
-        else
-        {
-            edit->clear();
-        }
+    // A damaged configuration may have an infinite limit. The editor would refuse it, so show it as no limit.
+    const auto show = [](QLineEdit *edit, std::optional<double> value) {
+        const bool isLimit = value.has_value() && std::isfinite(*value);
+        edit->setText(isLimit ? QString::fromStdString(FormatNumber(*value)) : QString());
     };
-    setEdit(mNumericMinEdit, minValue);
-    setEdit(mNumericMaxEdit, maxValue);
-}
-
-void FilterEditor::Load(int row, bool includeTrue, bool includeFalse)
-{
-    mRowComboBox->setCurrentIndex(row);
-    mBoolIncludeTrue->setChecked(includeTrue);
-    mBoolIncludeFalse->setChecked(includeFalse);
+    show(mNumericMinEdit, numbers.min);
+    show(mNumericMaxEdit, numbers.max);
 }
 
 void FilterEditor::SetInitialColumn(int row)
@@ -666,149 +677,169 @@ qint64 FilterEditor::ConvertToTimeStamp(const QDate &date, const QTime &time) co
 void FilterEditor::OnOkClicked()
 {
     const int index = mRowComboBox->currentIndex();
-    if (index < 0 || static_cast<size_t>(index) >= mModel.Layout().Columns().size())
+    const std::vector<Column> &columns = mModel.Layout().Columns();
+    if (index < 0 || std::cmp_greater_equal(index, columns.size()))
     {
         return;
     }
-
-    const auto &column = mModel.Layout().Columns()[static_cast<size_t>(index)];
-
-    if (column.type == ColumnType::Time)
+    const Column &column = columns[static_cast<size_t>(index)];
+    std::optional<Test> test = ReadPage(column);
+    if (!test.has_value())
     {
-        // At least one bound must stay engaged; both unbounded would
-        // match every row, so paint the checkboxes red and stop.
-        const bool beginUnbounded = mBeginUnboundedCheckBox->isChecked();
-        const bool endUnbounded = mEndUnboundedCheckBox->isChecked();
-        if (beginUnbounded && endUnbounded)
-        {
-            const QString warning = WarningTextStyle(mBeginUnboundedCheckBox);
-            mBeginUnboundedCheckBox->setStyleSheet(warning);
-            mEndUnboundedCheckBox->setStyleSheet(warning);
-            mBeginUnboundedCheckBox->setFocus();
-            return;
-        }
-        std::optional<qint64> beginMicros;
-        std::optional<qint64> endMicros;
-        if (!beginUnbounded)
-        {
-            beginMicros = TimeLimitFromEdits(mBeginDateEdit->date(), mBeginTimeEdit->time(), mLoadedBegin);
-        }
-        if (!endUnbounded)
-        {
-            endMicros = TimeLimitFromEdits(mEndDateEdit->date(), mEndTimeEdit->time(), mLoadedEnd);
-        }
-        if (beginMicros.has_value() && endMicros.has_value())
-        {
-            // Both sides can show the same millisecond while only the begin has microseconds.
-            endMicros = std::max(*beginMicros, *endMicros);
-        }
-        emit FilterTimeStampSubmitted(mFilterID, index, beginMicros, endMicros);
+        return;
     }
-    else if (column.type == ColumnType::Enumeration || column.type == ColumnType::Level)
-    {
-        const QStringList selected = GetSelectedEnumValues();
-        if (selected.isEmpty())
-        {
-            // Empty selection would hide every row.
-            mEnumValuesView->setStyleSheet(WarningListBorderStyle(mEnumValuesView));
-            mEnumValuesView->setFocus();
-            return;
-        }
-        // Level columns submit canonical level names, which select every
-        // spelling of the level.
-        emit FilterEnumSubmitted(mFilterID, index, selected);
-    }
-    else if (
-        column.type == ColumnType::Integer || column.type == ColumnType::Floating || column.type == ColumnType::Number
-    )
-    {
-        // An empty edit means "unbounded" on that side. Insist on
-        // at least one populated bound -- both empty would match
-        // every numeric row.
-        const QString minText = mNumericMinEdit->text();
-        const QString maxText = mNumericMaxEdit->text();
-        if (minText.isEmpty() && maxText.isEmpty())
-        {
-            const QString warning = WarningBorderStyle(mNumericMinEdit);
-            mNumericMinEdit->setStyleSheet(warning);
-            mNumericMaxEdit->setStyleSheet(warning);
-            mNumericMinEdit->setFocus();
-            return;
-        }
-        // Reject `NaN` / `±inf`: `QLocale::toDouble` accepts them,
-        // and `setText` bypasses the validator. `Load()` already
-        // coerces non-finite saved bounds to "unbounded"; this is
-        // the second line of defence.
-        const QLocale cLocale = QLocale::c();
-        auto parseFinite = [&cLocale](const QString &text) -> std::optional<double> {
-            bool ok = false;
-            const double value = cLocale.toDouble(text, &ok);
-            if (!ok || std::isnan(value) || std::isinf(value))
-            {
-                return std::nullopt;
-            }
-            return value;
-        };
-        std::optional<double> minValue;
-        std::optional<double> maxValue;
-        if (!minText.isEmpty())
-        {
-            minValue = parseFinite(minText);
-            if (!minValue.has_value())
-            {
-                mNumericMinEdit->setStyleSheet(WarningBorderStyle(mNumericMinEdit));
-                mNumericMinEdit->setFocus();
-                return;
-            }
-        }
-        if (!maxText.isEmpty())
-        {
-            maxValue = parseFinite(maxText);
-            if (!maxValue.has_value())
-            {
-                mNumericMaxEdit->setStyleSheet(WarningBorderStyle(mNumericMaxEdit));
-                mNumericMaxEdit->setFocus();
-                return;
-            }
-        }
-        if (minValue.has_value() && maxValue.has_value() && *minValue > *maxValue)
-        {
-            // `min == max` is a valid single-point filter; only
-            // strict `>` is rejected.
-            const QString warning = WarningBorderStyle(mNumericMinEdit);
-            mNumericMinEdit->setStyleSheet(warning);
-            mNumericMaxEdit->setStyleSheet(warning);
-            mNumericMinEdit->setFocus();
-            return;
-        }
-        emit FilterNumericRangeSubmitted(mFilterID, index, minValue, maxValue);
-    }
-    else if (column.type == ColumnType::Boolean)
-    {
-        const bool includeTrue = mBoolIncludeTrue->isChecked();
-        const bool includeFalse = mBoolIncludeFalse->isChecked();
-        if (!includeTrue && !includeFalse)
-        {
-            const QString warning = WarningTextStyle(mBoolIncludeTrue);
-            mBoolIncludeTrue->setStyleSheet(warning);
-            mBoolIncludeFalse->setStyleSheet(warning);
-            mBoolIncludeTrue->setFocus();
-            return;
-        }
-        emit FilterBooleanSubmitted(mFilterID, index, includeTrue, includeFalse);
-    }
-    else
-    {
-        if (mStringLineEdit->text().isEmpty())
-        {
-            mStringLineEdit->setStyleSheet(WarningBorderStyle(mStringLineEdit));
-            mStringLineEdit->setFocus();
-            return;
-        }
-        emit FilterSubmitted(mFilterID, index, GetStringToFilter(), GetMatchType());
-    }
-
+    emit submitted(mFilterID, FilterCondition{.columnKeys = column.keys, .test = std::move(*test)});
     accept();
+}
+
+std::optional<FilterEditor::Test> FilterEditor::ReadPage(const Column &column)
+{
+    switch (column.type)
+    {
+    case ColumnType::Time:
+        return ReadTimes();
+    case ColumnType::Enumeration:
+    case ColumnType::Level:
+        return ReadValues(column);
+    case ColumnType::Integer:
+    case ColumnType::Floating:
+    case ColumnType::Number:
+        return ReadNumbers();
+    case ColumnType::Boolean:
+        return ReadBooleans();
+    case ColumnType::Any:
+    case ColumnType::String:
+        break;
+    }
+    return ReadText();
+}
+
+std::optional<FilterEditor::Test> FilterEditor::ReadTimes()
+{
+    const bool beginUnbounded = mBeginUnboundedCheckBox->isChecked();
+    const bool endUnbounded = mEndUnboundedCheckBox->isChecked();
+    if (beginUnbounded && endUnbounded)
+    {
+        // This would let every row through.
+        const QString warning = WarningTextStyle(mBeginUnboundedCheckBox);
+        mBeginUnboundedCheckBox->setStyleSheet(warning);
+        mEndUnboundedCheckBox->setStyleSheet(warning);
+        mBeginUnboundedCheckBox->setFocus();
+        return std::nullopt;
+    }
+    TimeCondition times;
+    if (!beginUnbounded)
+    {
+        times.begin = TimeLimitFromEdits(mBeginDateEdit->date(), mBeginTimeEdit->time(), mLoadedBegin);
+    }
+    if (!endUnbounded)
+    {
+        times.end = TimeLimitFromEdits(mEndDateEdit->date(), mEndTimeEdit->time(), mLoadedEnd);
+    }
+    if (times.begin.has_value() && times.end.has_value())
+    {
+        // Both sides can show the same millisecond while only the begin has microseconds.
+        times.end = std::max(*times.begin, *times.end);
+    }
+    return times;
+}
+
+std::optional<FilterEditor::Test> FilterEditor::ReadValues(const Column &column)
+{
+    const QStringList selected = GetSelectedEnumValues();
+    if (selected.isEmpty())
+    {
+        // This would hide every row.
+        mEnumValuesView->setStyleSheet(WarningListBorderStyle(mEnumValuesView));
+        mEnumValuesView->setFocus();
+        return std::nullopt;
+    }
+    EnumerationCondition condition;
+    condition.values.reserve(static_cast<size_t>(selected.size()));
+    for (const QString &value : selected)
+    {
+        condition.values.push_back(value.toStdString());
+    }
+    // A Level column offers the names of the levels, and each stands for every spelling. An enumeration offers each
+    // spelling on its own, so a spelling that is ticked there must not stand for the level.
+    condition.exactValues = column.type == ColumnType::Enumeration && MayHoldLevels(column);
+    return condition;
+}
+
+std::optional<FilterEditor::Test> FilterEditor::ReadNumbers()
+{
+    const auto refuse = [](std::initializer_list<QLineEdit *> edits) {
+        const QString warning = WarningBorderStyle(*edits.begin());
+        for (QLineEdit *edit : edits)
+        {
+            edit->setStyleSheet(warning);
+        }
+        (*edits.begin())->setFocus();
+        return std::nullopt;
+    };
+    // The validator accepts these, but nothing can be compared with them.
+    const auto isNumber = [](const QLineEdit *edit) {
+        bool ok = false;
+        const double value = QLocale::c().toDouble(edit->text(), &ok);
+        return ok && std::isfinite(value);
+    };
+    if (mNumericMinEdit->text().isEmpty() && mNumericMaxEdit->text().isEmpty())
+    {
+        // This would let every number through.
+        return refuse({mNumericMinEdit, mNumericMaxEdit});
+    }
+    for (QLineEdit *edit : {mNumericMinEdit, mNumericMaxEdit})
+    {
+        if (!edit->text().isEmpty() && !isNumber(edit))
+        {
+            return refuse({edit});
+        }
+    }
+    const NumberCondition numbers{.min = GetNumericRangeMin(), .max = GetNumericRangeMax()};
+    if (numbers.min.has_value() && numbers.max.has_value() && *numbers.min > *numbers.max)
+    {
+        return refuse({mNumericMinEdit, mNumericMaxEdit});
+    }
+    return numbers;
+}
+
+std::optional<FilterEditor::Test> FilterEditor::ReadBooleans()
+{
+    const BooleanCondition condition{
+        .includeTrue = mBoolIncludeTrue->isChecked(), .includeFalse = mBoolIncludeFalse->isChecked()
+    };
+    if (!condition.includeTrue && !condition.includeFalse)
+    {
+        // This would hide every row.
+        const QString warning = WarningTextStyle(mBoolIncludeTrue);
+        mBoolIncludeTrue->setStyleSheet(warning);
+        mBoolIncludeFalse->setStyleSheet(warning);
+        mBoolIncludeTrue->setFocus();
+        return std::nullopt;
+    }
+    return condition;
+}
+
+std::optional<FilterEditor::Test> FilterEditor::ReadText()
+{
+    const TextCondition condition{
+        .match = static_cast<TextMatch>(GetMatchType()), .pattern = GetStringToFilter().toStdString()
+    };
+    QString problem;
+    if (condition.match == TextMatch::RegularExpression)
+    {
+        // A pattern that does not compile would hide every row.
+        const QRegularExpression pattern(GetStringToFilter());
+        problem = pattern.isValid() ? QString() : tr("Invalid regular expression: %1").arg(pattern.errorString());
+    }
+    if (condition.pattern.empty() || !problem.isEmpty())
+    {
+        mStringLineEdit->setStyleSheet(WarningBorderStyle(mStringLineEdit));
+        mStringLineEdit->setToolTip(problem);
+        mStringLineEdit->setFocus();
+        return std::nullopt;
+    }
+    return condition;
 }
 
 void FilterEditor::RefreshColumns()
@@ -845,7 +876,7 @@ void FilterEditor::OnEnumColumnsChanged(EnumColumnsChangeReason reason, int colu
     UpdateSelectedColumn(columnIndex);
     if (mStackedWidget->currentIndex() == PAGE_ENUM)
     {
-        Load(columnIndex, selected);
+        TickValues(columnIndex, selected, /*exactValues=*/false);
     }
 }
 
@@ -1069,6 +1100,7 @@ void FilterEditor::ClearWarningStyles()
 {
     mEnumValuesView->setStyleSheet(QString());
     mStringLineEdit->setStyleSheet(QString());
+    mStringLineEdit->setToolTip(QString());
     mNumericMinEdit->setStyleSheet(QString());
     mNumericMaxEdit->setStyleSheet(QString());
     mBoolIncludeTrue->setStyleSheet(QString());

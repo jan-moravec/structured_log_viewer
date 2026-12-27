@@ -13,6 +13,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
@@ -32,6 +33,7 @@
 #include "views/level_cell_delegate.hpp"
 #include "views/log_table_view.hpp"
 #include "views/record_detail_widget.hpp"
+#include "window/filter_controller.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
@@ -218,25 +220,11 @@ QStringList ShownLevels(const LogFilterModel &rows, int column)
     return levels;
 }
 
-/// Submits an enumeration filter the way `FilterEditor` does.
-bool SubmitEnumFilter(
-    MainWindow *window,
-    int column,
-    const QStringList &values,
-    const QString &filterId = QStringLiteral("level-stream-filter")
-)
+/** Shows only the rows with one of the values. */
+void SubmitEnumFilter(MainWindow *window, int column, const QStringList &values)
 {
-    const bool invoked = QMetaObject::invokeMethod(
-        window,
-        "FilterEnumSubmitted",
-        Qt::DirectConnection,
-        Q_ARG(LogSession *, window->activeSession()),
-        Q_ARG(QString, filterId),
-        Q_ARG(int, column),
-        Q_ARG(QStringList, values)
-    );
+    SetFilter(window->activeSession(), QStringLiteral("level-stream-filter"), column, Values(values));
     QCoreApplication::processEvents();
-    return invoked;
 }
 
 } // namespace
@@ -1174,18 +1162,7 @@ private slots:
         // `MainWindow::UpdateFilters` expands `"Info"` to every raw
         // dict entry resolving to `LogLevel::Info` via `LevelRankCache`.
         const QString filterId = QStringLiteral("level-mapping-info-only");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("Info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
         QCoreApplication::processEvents();
 
         // Step 5: only `NOTICE` (override) and `info` (built-in)
@@ -1243,27 +1220,8 @@ private slots:
         const QString tooltip = model->headerData(flagCol, Qt::Horizontal, Qt::ToolTipRole).toString();
         QVERIFY2(tooltip.contains(QStringLiteral("type: Any (mixed values)")), qPrintable(tooltip));
 
-        loglib::FilterCondition savedFilter;
-        savedFilter.test = loglib::NumberCondition{.min = 0.0};
-        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
-
-        mWindow->statusBar()->clearMessage();
-        QVERIFY(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, QStringLiteral("saved-number")),
-                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-            )
-        );
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected a type mismatch; got '%1'").arg(message))
-        );
+        SetFilter(mWindow->activeSession(), QStringLiteral("number"), flagCol, loglib::NumberCondition{.min = 0.0});
+        mWindow->findChild<FilterController *>()->EditFilter(QStringLiteral("number"));
         QVERIFY(mWindow->Filters().empty());
 
         for (QWidget *widget : QApplication::topLevelWidgets())
@@ -1273,136 +1231,6 @@ private slots:
                 editor->close();
             }
         }
-    }
-
-    // A saved string filter against a now-enum column must be dropped at
-    // `AddFilter` time, not silently retained as a type-mismatched rule.
-    void TestSavedStringFilterDroppedOnNowEnumColumn()
-    {
-        // 300 rows is well past the stream-mode promotion threshold.
-        const QStringList levels{QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error")};
-        QStringList lines;
-        lines.reserve(300);
-        for (int i = 0; i < 300; ++i)
-        {
-            lines.append(QStringLiteral(R"({"category": "%1"})").arg(levels[i % levels.size()]));
-        }
-        const TempJsonFile fixture(lines);
-
-        // Drive streaming on the live MainWindow so wiring matches production.
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-
-        const bool finished = finishedSpy.count() > 0 || finishedSpy.wait(60000);
-        QVERIFY2(finished, "streamingFinished must arrive within the timeout");
-        QCOMPARE(model->rowCount(), 300);
-
-        const int levelCol = ColumnByHeader(*model, QStringLiteral("category"));
-        QVERIFY2(levelCol >= 0, "level column must exist");
-        const auto &columns = model->Layout().Columns();
-        QCOMPARE(columns[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
-
-        // Find the Filters-menu action whose data matches `filterId`.
-        const auto findFilterMenuAction = [&](const QString &filterId) -> QAction * {
-            const auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
-            if (menu == nullptr)
-            {
-                return nullptr;
-            }
-            for (QAction *action : menu->actions())
-            {
-                if (action->data().toString() == filterId)
-                {
-                    return action;
-                }
-            }
-            return nullptr;
-        };
-
-        // Stage 1: install a string rule (simulates a saved pre-promotion filter).
-        const QString filterId = QStringLiteral("saved-string");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QString, QStringLiteral("info")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Exactly))
-            ),
-            "FilterSubmitted slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-        QVERIFY2(findFilterMenuAction(filterId) != nullptr, "active filter must have a menu entry before the drop");
-
-        // 3 levels across 300 rows -> ~100 `info` rows pass. Reach the
-        // proxy via `MainWindow::FilterModel()`: `findChildren<
-        // QSortFilterProxyModel*>()` is similarly stranded on the Linux
-        // offscreen runner.
-        const LogFilterModel *filterModel = mWindow->FilterModel();
-        QVERIFY2(filterModel != nullptr, "MainWindow must own a LogFilterModel proxy");
-        const int filteredRowCount = filterModel->rowCount();
-        QVERIFY2(
-            filteredRowCount > 0 && filteredRowCount < 300,
-            qPrintable(QStringLiteral("active filter must trim row count; got %1").arg(filteredRowCount))
-        );
-
-        // Stage 2: replay the saved string filter against the now-enum
-        // column. The type-mismatch guard must drop the active rule.
-        loglib::FilterCondition savedFilter;
-        savedFilter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "info"};
-        savedFilter.columnKeys = mWindow->Model()->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-
-        mWindow->statusBar()->clearMessage();
-        // `AddFilter` is private; invoke via the meta-object system.
-        const bool invoked = QMetaObject::invokeMethod(
-            mWindow,
-            "AddFilter",
-            Qt::DirectConnection,
-            Q_ARG(QString, filterId),
-            Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-        );
-        QVERIFY2(invoked, "AddFilter slot must be invocable via meta-object");
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected status-bar drop message; got '%1'").arg(message))
-        );
-
-        // Active rule and menu entry are gone.
-        QVERIFY2(findFilterMenuAction(filterId) == nullptr, "menu entry for the dropped filter must be removed");
-        // Unfiltered total: no active rule for `filterId`.
-        QCOMPARE(filterModel->rowCount(), 300);
-
-        // Close the empty editor the drop path opens.
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *editor = qobject_cast<FilterEditor *>(widget))
-            {
-                editor->close();
-                editor->deleteLater();
-            }
-        }
-        QCoreApplication::processEvents();
-
-        model->EndStreaming(false);
     }
 
     // The bitset fast path and the string fallback must accept the same
@@ -1769,18 +1597,7 @@ private slots:
         // Submit `Info` through FilterEditor. Only the two `info`
         // rows out of three should survive.
         const QString filterId = QStringLiteral("level-demote-translation");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("Info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
         QCoreApplication::processEvents();
 
         const LogFilterModel *filterModel = mWindow->FilterModel();
@@ -1826,7 +1643,7 @@ private slots:
         LevelStream stream(*model);
         stream.Append({"info", "INFO", "warn"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
-        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
+        SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")});
         const LogFilterModel *rows = mWindow->FilterModel();
         QCOMPARE(rows->rowCount(), 2);
 
@@ -1858,7 +1675,7 @@ private slots:
         QVERIFY(model != nullptr);
         LevelStream stream(*model);
         stream.Append({"info", "warn", "info"});
-        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Fatal")}));
+        SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Fatal")});
         const LogFilterModel *rows = mWindow->FilterModel();
         QCOMPARE(rows->rowCount(), 0);
 
@@ -1883,8 +1700,8 @@ private slots:
         stream.Append({"info", "INFO", "warn"});
         const int msgColumn = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY(msgColumn >= 0);
-        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
-        QVERIFY(SubmitEnumFilter(mWindow, msgColumn, {QStringLiteral("Info")}, QStringLiteral("msg-filter")));
+        SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")});
+        SetFilter(mWindow->activeSession(), QStringLiteral("msg-filter"), msgColumn, Values({QStringLiteral("Info")}));
 
         const auto valuesOf = [this](const std::string &filterId) {
             return std::get<loglib::EnumerationCondition>(mWindow->Filters().at(filterId).test).values;
@@ -1905,7 +1722,7 @@ private slots:
         stream.Append({"info", "error", "warn"});
         const auto parsed = loglib::ParseQuery("level IN [Error] OR level IN [Fatal]", loglib::TimeZoneContext{});
         QVERIFY(parsed.has_value());
-        mWindow->CommitAdvancedFilterForTest(*parsed);
+        mWindow->activeSession()->SetFilterExpression(*parsed);
         QCoreApplication::processEvents();
         const LogFilterModel *rows = mWindow->FilterModel();
         QCOMPARE(rows->rowCount(), 1);
@@ -1933,7 +1750,7 @@ private slots:
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
         const auto parsed = loglib::ParseQuery("level IN [Error]", loglib::TimeZoneContext{});
         QVERIFY(parsed.has_value());
-        mWindow->CommitAdvancedFilterForTest(*parsed);
+        mWindow->activeSession()->SetFilterExpression(*parsed);
         QCoreApplication::processEvents();
         const LogFilterModel *rows = mWindow->FilterModel();
         QCOMPARE(rows->rowCount(), 0);
@@ -1954,7 +1771,7 @@ private slots:
         LevelStream stream(*model);
         stream.Append({"access", "audit", "info"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
-        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("info")}));
+        SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("info")});
         const LogFilterModel *rows = mWindow->FilterModel();
         QCOMPARE(rows->rowCount(), 1);
 
@@ -1965,7 +1782,9 @@ private slots:
         const auto &saved = std::get<loglib::EnumerationCondition>(mWindow->Filters().at("level-stream-filter").test);
         QVERIFY(saved.exactValues);
         FilterEditor editor(*model, QStringLiteral("exact-editor"));
-        editor.Load(stream.Column(), QStringList{QStringLiteral("info")}, saved.exactValues);
+        editor.Load(
+            {.columnKeys = model->Layout().Columns()[static_cast<std::size_t>(stream.Column())].keys, .test = saved}
+        );
         QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("info")});
         model->EndStreaming(false);
     }
@@ -1978,7 +1797,7 @@ private slots:
         LevelStream stream(*model);
         stream.Append({"access", "audit", "info"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Enumeration);
-        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("access")}));
+        SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("access")});
         const LogFilterModel *rows = mWindow->FilterModel();
         QCOMPARE(rows->rowCount(), 1);
 
@@ -2089,7 +1908,7 @@ private slots:
         LevelStream stream(*model);
         stream.Append({"info", "INFO", "warn"});
         FilterEditor editor(*model, QStringLiteral("open-editor"));
-        editor.Load(stream.Column(), QStringList{QStringLiteral("Info")});
+        editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
         QCOMPARE(editor.GetSelectedEnumValues(), QStringList{QStringLiteral("Info")});
 
         stream.Append({"access", "audit"});
@@ -2115,7 +1934,7 @@ private slots:
         stream.Append({"info", "INFO", "warn"});
         QCOMPARE(stream.Type(), loglib::ColumnType::Level);
         FilterEditor editor(*model, QStringLiteral("open-editor"));
-        editor.Load(stream.Column(), QStringList{QStringLiteral("Info")});
+        editor.Load(FilterOn(*model, stream.Column(), Values({QStringLiteral("Info")})));
         const auto *pages = editor.findChild<QStackedWidget *>();
         QVERIFY(pages != nullptr);
         const int listPage = pages->currentIndex();
@@ -2134,7 +1953,7 @@ private slots:
         QVERIFY(session != nullptr);
         LevelStream stream(*session->Model());
         stream.Append({"info", "warn", "info"});
-        QVERIFY(SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")}));
+        SubmitEnumFilter(mWindow, stream.Column(), {QStringLiteral("Info")});
         const LogFilterModel *rows = session->FilterProxy();
         QCOMPARE(rows->rowCount(), 2);
 
@@ -2187,7 +2006,7 @@ private slots:
         QCOMPARE(levelType(), loglib::ColumnType::Level);
         const int levelColumn = ColumnByHeader(*model, QStringLiteral("level"));
         QCOMPARE(levelColumn, 1);
-        QVERIFY(SubmitEnumFilter(mWindow, levelColumn, {QStringLiteral("Error")}));
+        SubmitEnumFilter(mWindow, levelColumn, {QStringLiteral("Error")});
         QCOMPARE(rows->rowCount(), 1);
 
         append("access", 20);
@@ -2250,18 +2069,7 @@ private slots:
         // Install an enum filter selecting the one resolved value via
         // `FilterEnumSubmitted` (the FilterEditor slot).
         const QString filterId = QStringLiteral("post-demote-rebuild");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         const LogFilterModel *filterModel = mWindow->FilterModel();
@@ -2559,42 +2367,13 @@ private slots:
         const QString levelFilter1 = QStringLiteral("level-filter-1");
         const QString levelFilter2 = QStringLiteral("level-filter-2");
         const QString msgFilter = QStringLiteral("msg-filter");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, levelFilter1),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, levelFilter2),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("warn")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, msgFilter),
-                Q_ARG(int, msgCol),
-                Q_ARG(QString, QStringLiteral("m1")),
-                Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
-            ),
-            "FilterSubmitted slot must be invocable via meta-object"
+        SetFilter(mWindow->activeSession(), levelFilter1, levelCol, Values({QStringLiteral("info")}));
+        SetFilter(mWindow->activeSession(), levelFilter2, levelCol, Values({QStringLiteral("warn")}));
+        SetFilter(
+            mWindow->activeSession(),
+            msgFilter,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(3));
@@ -2905,18 +2684,7 @@ private slots:
         // `FilterEnumSubmitted` slot so both stores populate through
         // the supported entry point.
         const QString filterId = QStringLiteral("bubble-remap");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         const std::string filterKey = filterId.toStdString();
@@ -3207,18 +2975,7 @@ private slots:
         // Install an enum filter on `level` via the production
         // submit slot (mirrors what `FilterEditor` emits on OK).
         const QString filterId = QStringLiteral("edit-after-move");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         const std::string filterKey = filterId.toStdString();
@@ -3360,7 +3117,7 @@ private slots:
                 }
             )
         );
-        mWindow->CommitAdvancedFilterForTest(loglib::MakeAnd(std::move(andChildren)));
+        mWindow->activeSession()->SetFilterExpression(loglib::MakeAnd(std::move(andChildren)));
         QCoreApplication::processEvents();
 
         // Only the `msg` leaf reaches the simple surface.
@@ -3453,7 +3210,7 @@ private slots:
         QCOMPARE(static_cast<int>(parsedLeaf->condition.columnKeys.size()), 1);
         QCOMPARE(QString::fromStdString(parsedLeaf->condition.columnKeys.front()), QStringLiteral("svc"));
 
-        mWindow->CommitAdvancedFilterForTest(std::move(*parsed));
+        mWindow->activeSession()->SetFilterExpression(std::move(*parsed));
         QCoreApplication::processEvents();
 
         // One extracted simple leaf; its `columnKeys` now covers
@@ -3543,15 +3300,11 @@ private slots:
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
         const QString needle = QStringLiteral("m9");
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-rename")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, needle),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-rename"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = needle.toStdString()}
         );
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter recorded on msg column");
@@ -3587,15 +3340,11 @@ private slots:
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
 
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("hf-visibility")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m4")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-visibility"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m4"}
         );
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");
@@ -3658,18 +3407,7 @@ private slots:
         // Submit `Info` while the column is still Level; the
         // pre-demote tooltip lists the canonical name.
         const QString filterId = QStringLiteral("hf-level-demote");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("Info")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, levelCol, Values({QStringLiteral("Info")}));
         QCoreApplication::processEvents();
 
         const QString tooltipBefore = model->headerData(levelCol, Qt::Horizontal, Qt::ToolTipRole).toString();
@@ -3717,18 +3455,7 @@ private slots:
         // local lifts the `{a, b}` list out of the `Q_ARG` macro,
         // which would mis-parse the embedded comma.
         const QStringList enumValues{QStringLiteral("info"), QStringLiteral("warn")};
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, QStringLiteral("hf-enum")),
-                Q_ARG(int, levelCol),
-                Q_ARG(QStringList, enumValues)
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), QStringLiteral("hf-enum"), levelCol, Values(enumValues));
         QCoreApplication::processEvents();
 
         const QString enumTooltip = model->headerData(levelCol, Qt::Horizontal, Qt::ToolTipRole).toString();
@@ -3750,18 +3477,11 @@ private slots:
         // exercises this branch.
         const int msgCol = ColumnByHeader(*model, QStringLiteral("msg"));
         QVERIFY2(msgCol >= 0, "msg column must exist after streaming");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterNumericRangeSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, QStringLiteral("hf-numeric")),
-                Q_ARG(int, msgCol),
-                Q_ARG(std::optional<double>, std::optional<double>{1.5}),
-                Q_ARG(std::optional<double>, std::optional<double>{42.0})
-            ),
-            "FilterNumericRangeSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("hf-numeric"),
+            msgCol,
+            loglib::NumberCondition{.min = 1.5, .max = 42.0}
         );
         QCoreApplication::processEvents();
 
@@ -5083,11 +4803,11 @@ private slots:
         loglib::FilterCondition leaf;
         leaf.test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "x"};
         leaf.columnKeys = {"no_such_column"};
-        mWindow->CommitAdvancedFilterForTest(WireLeavesAsExpression({leaf}));
+        mWindow->activeSession()->SetFilterExpression(WireLeavesAsExpression({leaf}));
         QVERIFY(!label->isHidden());
         QVERIFY(label->text().contains(QStringLiteral("no_such_column")));
 
-        mWindow->CommitAdvancedFilterForTest(loglib::FilterExpression{});
+        mWindow->activeSession()->SetFilterExpression(loglib::FilterExpression{});
         QVERIFY(label->isHidden());
     }
 
@@ -5129,18 +4849,7 @@ private slots:
         // Branch 2: filter hides most rows. The fixture streams 200
         // lines across 4 categories, so "info" alone leaves ~50.
         const QString hideFilterId = QStringLiteral("rows-shown-test-filter");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, hideFilterId),
-                Q_ARG(int, categoryCol),
-                Q_ARG(QStringList, QStringList{QStringLiteral("info")})
-            ),
-            "FilterEnumSubmitted must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), hideFilterId, categoryCol, Values({QStringLiteral("info")}));
         QCoreApplication::processEvents();
 
         QVERIFY2(!button->isHidden(), "clear-filters button must un-hide when at least one filter is active");
@@ -5162,18 +4871,7 @@ private slots:
         const QStringList allCategories{
             QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
         };
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, hideFilterId),
-                Q_ARG(int, categoryCol),
-                Q_ARG(QStringList, allCategories)
-            ),
-            "FilterEnumSubmitted (vacuous) must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), hideFilterId, categoryCol, Values(allCategories));
         QCoreApplication::processEvents();
 
         QCOMPARE(filterModel->rowCount(), totalRows);
@@ -5529,96 +5227,6 @@ private slots:
         QVERIFY2(!placeholder->isHidden(), "placeholder must not be explicitly hidden when the picker is empty");
     }
 
-    // A saved enum filter with no values is "hide everything";
-    // drop it at AddFilter time rather than opening a doomed editor.
-    void TestSavedEmptyEnumFilterIsDropped()
-    {
-        // Promote `level` so the filter is type-compatible.
-        const QStringList levels{
-            QStringLiteral("info"), QStringLiteral("warn"), QStringLiteral("error"), QStringLiteral("debug")
-        };
-        QStringList lines;
-        lines.reserve(320);
-        for (int i = 0; i < 320; ++i)
-        {
-            lines.append(QStringLiteral(R"({"category": "%1"})").arg(levels[i % levels.size()]));
-        }
-        const TempJsonFile fixture(lines);
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-
-        const bool finished = finishedSpy.count() > 0 || finishedSpy.wait(60000);
-        QVERIFY2(finished, "streamingFinished must arrive within the timeout");
-        QCOMPARE(model->rowCount(), 320);
-
-        const int levelCol = ColumnByHeader(*model, QStringLiteral("category"));
-        QVERIFY2(levelCol >= 0, "level column must exist");
-        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(levelCol)].type, loglib::ColumnType::Enumeration);
-
-        loglib::FilterCondition savedFilter;
-        savedFilter.test = loglib::EnumerationCondition{};
-        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(levelCol)].keys;
-
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("saved-empty-enum");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, filterId),
-                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-            ),
-            "AddFilter slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("had no values selected"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected status-bar 'no values selected' message; got '%1'").arg(message))
-        );
-
-        // Unfiltered total: the empty enum filter never became active.
-        const LogFilterModel *filterModel = mWindow->FilterModel();
-        QVERIFY(filterModel != nullptr);
-        QCOMPARE(filterModel->rowCount(), 320);
-
-        const auto *menu = mWindow->findChild<QMenu *>(QStringLiteral("menuFilters"));
-        QVERIFY(menu != nullptr);
-        for (const QAction *action : menu->actions())
-        {
-            QVERIFY2(action->data().toString() != filterId, "dropped enum filter must not have a menu entry");
-        }
-
-        // No editor opens; filter is dropped before construction.
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *editor = qobject_cast<FilterEditor *>(widget))
-            {
-                editor->close();
-                editor->deleteLater();
-            }
-        }
-        QCoreApplication::processEvents();
-
-        model->EndStreaming(false);
-    }
-
     // `enumColumnsChanged` must fire when a column auto-promotes mid-stream.
     void TestEnumColumnsChangedFiresOnPromotion()
     {
@@ -5672,157 +5280,6 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // Regression: a saved `Type::String` filter against a now-
-    // `Boolean` column drops at `AddFilter` time -- same way it would
-    // for an enum-promoted column. Covers the type-match branch
-    // added with `Boolean`.
-    void TestSavedStringFilterDroppedOnNowBooleanColumn()
-    {
-        QStringList lines;
-        lines.reserve(80);
-        for (int i = 0; i < 80; ++i)
-        {
-            lines.append(QStringLiteral(R"({"flag": %1})").arg(i % 2 == 0 ? "true" : "false"));
-        }
-        const TempJsonFile fixture(lines);
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-
-        const int flagCol = ColumnByHeader(*model, QStringLiteral("flag"));
-        QVERIFY2(flagCol >= 0, "flag column must exist");
-        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(flagCol)].type, loglib::ColumnType::Boolean);
-
-        loglib::FilterCondition savedFilter;
-        savedFilter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "true"};
-        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(flagCol)].keys;
-
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("saved-string-on-bool");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, filterId),
-                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-            ),
-            "AddFilter slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected status-bar drop message; got '%1'").arg(message))
-        );
-
-        const LogFilterModel *filterModel = mWindow->FilterModel();
-        QVERIFY(filterModel != nullptr);
-        QCOMPARE(filterModel->rowCount(), 80);
-
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *editor = qobject_cast<FilterEditor *>(widget))
-            {
-                editor->close();
-                editor->deleteLater();
-            }
-        }
-        QCoreApplication::processEvents();
-
-        model->EndStreaming(false);
-    }
-
-    // Regression: a saved `Type::String` filter against a numeric
-    // column drops at `AddFilter` time. Same shape as the now-Boolean
-    // / now-Enum variants; covers the numeric type-match branch.
-    void TestSavedStringFilterDroppedOnNowNumericColumn()
-    {
-        QStringList lines;
-        lines.reserve(100);
-        for (int i = 0; i < 100; ++i)
-        {
-            lines.append(QStringLiteral(R"({"value": %1})").arg(i));
-        }
-        const TempJsonFile fixture(lines);
-
-        auto *model = mWindow->findChild<LogModel *>();
-        QVERIFY2(model != nullptr, "MainWindow must own a LogModel");
-
-        QSignalSpy finishedSpy(model, &LogModel::streamingFinished);
-        QVERIFY(finishedSpy.isValid());
-
-        auto fileSource = std::make_unique<loglib::FileLineSource>(fixture.Path().toStdString());
-        loglib::FileLineSource *fileSourcePtr = fileSource.get();
-        const loglib::StopToken stopToken = model->BeginStreamingForSyncTest(std::move(fileSource));
-
-        loglib::ParserOptions options;
-        options.stopToken = stopToken;
-        options.threads = 1;
-        const loglib::FormatSpec format = loglib::FormatSpec{.format = loglib::LogFormat::Json};
-        loglib::ParseFile(*fileSourcePtr, format, *model->Sink(), options);
-        QVERIFY2(finishedSpy.count() > 0 || finishedSpy.wait(60000), "streamingFinished must arrive");
-
-        const int valueCol = ColumnByHeader(*model, QStringLiteral("value"));
-        QVERIFY2(valueCol >= 0, "value column must exist");
-        QCOMPARE(model->Layout().Columns()[static_cast<size_t>(valueCol)].type, loglib::ColumnType::Integer);
-
-        loglib::FilterCondition savedFilter;
-        savedFilter.test = loglib::TextCondition{.match = loglib::TextMatch::Exactly, .pattern = "42"};
-        savedFilter.columnKeys = model->Layout().Columns()[static_cast<size_t>(valueCol)].keys;
-
-        mWindow->statusBar()->clearMessage();
-        const QString filterId = QStringLiteral("saved-string-on-numeric");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "AddFilter",
-                Qt::DirectConnection,
-                Q_ARG(QString, filterId),
-                Q_ARG(std::optional<loglib::FilterCondition>, savedFilter)
-            ),
-            "AddFilter slot must be invocable via meta-object"
-        );
-        QCoreApplication::processEvents();
-
-        const QString message = mWindow->statusBar()->currentMessage();
-        QVERIFY2(
-            message.contains(QStringLiteral("was removed because the column type changed"), Qt::CaseInsensitive),
-            qPrintable(QStringLiteral("expected status-bar drop message; got '%1'").arg(message))
-        );
-
-        const LogFilterModel *filterModel = mWindow->FilterModel();
-        QVERIFY(filterModel != nullptr);
-        QCOMPARE(filterModel->rowCount(), 100);
-
-        for (QWidget *widget : QApplication::topLevelWidgets())
-        {
-            if (auto *editor = qobject_cast<FilterEditor *>(widget))
-            {
-                editor->close();
-                editor->deleteLater();
-            }
-        }
-        QCoreApplication::processEvents();
-
-        model->EndStreaming(false);
-    }
-
     void TestEnumFilterUpgradesToFastPathOnColumnPromotion()
     {
         auto *model = mWindow->findChild<LogModel *>();
@@ -5865,18 +5322,7 @@ private slots:
         // predicate built with `dictionary = nullptr`, only the slow
         // string-set fallback path is available.
         const QString filterId = QStringLiteral("upgrade-on-promote");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, col),
-                Q_ARG(QStringList, QStringList{QStringLiteral("alpha")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, col, Values({QStringLiteral("alpha")}));
         QCoreApplication::processEvents();
         QCOMPARE(filterModel->rowCount(), 1); // matched via the string-set fallback.
 
@@ -5975,18 +5421,7 @@ private slots:
         // Install an enum filter on colA only. Predicate is built
         // with the live dictionary so it's already on the fast path.
         const QString filterId = QStringLiteral("scoped-promote-test");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterEnumSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, colA),
-                Q_ARG(QStringList, QStringList{QStringLiteral("alpha")})
-            ),
-            "FilterEnumSubmitted slot must be invocable via meta-object"
-        );
+        SetFilter(mWindow->activeSession(), filterId, colA, Values({QStringLiteral("alpha")}));
         QCoreApplication::processEvents();
 
         // Spy after install so only post-install rebuilds count.

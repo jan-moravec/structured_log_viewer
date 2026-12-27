@@ -19,6 +19,8 @@ set(PROJECT_SOURCES
     src/window/main_window.cpp
     include/window/main_window.hpp
     include/window/window_services.hpp
+    src/window/filter_controller.cpp
+    include/window/filter_controller.hpp
     src/window/find_controller.cpp
     include/window/find_controller.hpp
     src/window/main_toolbar.cpp
@@ -89,6 +91,8 @@ set(PROJECT_SOURCES
     include/views/overview_rail_widget.hpp
     src/views/record_detail_widget.cpp
     include/views/record_detail_widget.hpp
+    src/session/filter_title.cpp
+    include/session/filter_title.hpp
     src/session/filter_validation.cpp
     include/session/filter_validation.hpp
     src/session/input_files.cpp

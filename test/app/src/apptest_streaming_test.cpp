@@ -13,6 +13,7 @@
 #include "docks/find_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
 #include "docks/record_detail_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
@@ -2903,7 +2904,7 @@ private slots:
                 .test = loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"},
             }
         );
-        mWindow->CommitAdvancedFilterForTest(bareLeaf);
+        mWindow->activeSession()->SetFilterExpression(bareLeaf);
         QCoreApplication::processEvents();
 
         // After the commit, the leaf must be visible in the simple-mode
@@ -2924,15 +2925,11 @@ private slots:
         // Now trigger a follow-up mirror through `FilterSubmitted`
         // (identical to any other simple-mode edit path). The
         // Advanced leaf must survive alongside the new simple leaf.
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("second-simple")),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m2")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("second-simple"),
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m2"}
         );
         QCoreApplication::processEvents();
 
@@ -2976,15 +2973,11 @@ private slots:
         // Filter on `msg`; the funnel must follow the column to
         // its new section index after the move below.
         const QString filterId = QStringLiteral("hf-move");
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, filterId),
-            Q_ARG(int, msgCol),
-            Q_ARG(QString, QStringLiteral("m1")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            filterId,
+            msgCol,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "m1"}
         );
         QCoreApplication::processEvents();
         QVERIFY2(model->HasFilterForColumn(msgCol), "precondition: filter installed on msg column");
@@ -4104,18 +4097,8 @@ private slots:
 
         // Min=30, unbounded max -> 30..49 inclusive (20 rows).
         const QString filterId = QStringLiteral("numeric-range-unbounded");
-        QVERIFY2(
-            QMetaObject::invokeMethod(
-                mWindow,
-                "FilterNumericRangeSubmitted",
-                Qt::DirectConnection,
-                Q_ARG(LogSession *, mWindow->activeSession()),
-                Q_ARG(QString, filterId),
-                Q_ARG(int, valueCol),
-                Q_ARG(std::optional<double>, std::optional<double>{30.0}),
-                Q_ARG(std::optional<double>, std::optional<double>{})
-            ),
-            "FilterNumericRangeSubmitted slot must be invocable via meta-object"
+        SetFilter(
+            mWindow->activeSession(), filterId, valueCol, loglib::NumberCondition{.min = 30.0, .max = std::nullopt}
         );
         QCoreApplication::processEvents();
 

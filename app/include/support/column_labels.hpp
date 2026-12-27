@@ -22,4 +22,11 @@ namespace logapp
 /** @brief Returns the name of one column, or an empty text if there is no such column. */
 [[nodiscard]] QString ColumnLabel(const std::vector<loglib::Column> &columns, std::size_t index);
 
+/**
+ * @brief Returns what a menu of the visible columns says when there are none, or an empty text if there is one.
+ *
+ * An empty menu would leave the user to guess whether the log has no columns yet or all of them are hidden.
+ */
+[[nodiscard]] QString NoVisibleColumnNote(const std::vector<loglib::Column> &columns);
+
 } // namespace logapp

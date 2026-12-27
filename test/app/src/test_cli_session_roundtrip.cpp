@@ -1,3 +1,4 @@
+#include "filter_conditions.hpp"
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
@@ -287,15 +288,11 @@ private slots:
         const int msgColumn = ColumnByHeader(model->Layout().Columns(), "msg");
         QVERIFY(msgColumn >= 0);
 
-        QMetaObject::invokeMethod(
-            mWindow,
-            "FilterSubmitted",
-            Qt::DirectConnection,
-            Q_ARG(LogSession *, mWindow->activeSession()),
-            Q_ARG(QString, QStringLiteral("roundtrip-filter")),
-            Q_ARG(int, msgColumn),
-            Q_ARG(QString, QStringLiteral("l")),
-            Q_ARG(int, static_cast<int>(loglib::TextMatch::Contains))
+        SetFilter(
+            mWindow->activeSession(),
+            QStringLiteral("roundtrip-filter"),
+            msgColumn,
+            loglib::TextCondition{.match = loglib::TextMatch::Contains, .pattern = "l"}
         );
         auto *tableView = mWindow->findChild<LogTableView *>();
         QVERIFY(tableView != nullptr);
