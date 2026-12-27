@@ -17,6 +17,10 @@ namespace loglib
 {
 struct RegexTemplate;
 }
+namespace remembered
+{
+struct NetworkInputs;
+}
 
 /// Modal dialog for `MainWindow::OpenNetworkStream`. Lets the user
 /// pick a protocol (TCP or UDP), a bind address + port, and (TCP-only,
@@ -49,6 +53,9 @@ public:
         UserPrompts &prompts, RegexTemplateRegistry *registry = nullptr, QWidget *parent = nullptr
     );
 
+    /** @brief Fills in the choices of a stream that was opened before, in place of the last inputs. */
+    void ShowConfiguration(const Config &config);
+
     /// Snapshot of the user's choices. Only meaningful after `exec()`
     /// returned `Accepted`.
     [[nodiscard]] Config Configuration() const;
@@ -65,6 +72,14 @@ private slots:
 
 private:
     void ShowLastInputs();
+    void ShowInputs(const remembered::NetworkInputs &inputs);
+
+    /** @brief Enables and shows the inputs that the current choices need. */
+    void UpdateInputs();
+
+    /** @brief The name of the template that parses the same way as the given choice. Empty if there is none. */
+    [[nodiscard]] QString TemplateNameOf(const RegexChoice &regex) const;
+
     void RememberInputs() const;
 
     /** @brief Tells what is wrong with an input and puts the cursor there. */

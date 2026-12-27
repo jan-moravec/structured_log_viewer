@@ -277,7 +277,7 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
 
     mMaxConcurrentClients = new QSpinBox(bindBox);
     mMaxConcurrentClients->setRange(1, MAX_CONCURRENT_CLIENTS_UPPER);
-    mMaxConcurrentClients->setValue(static_cast<int>(NetworkStreamConfig::DEFAULT_MAX_CONCURRENT_CLIENTS));
+    mMaxConcurrentClients->setValue(static_cast<int>(loglib::ListenerSettings::DEFAULT_MAX_CLIENTS));
     mMaxConcurrentClients->setToolTip(tr("TCP only: maximum simultaneously-connected clients"));
     mMaxConcurrentClients->setAccessibleName(tr("Maximum concurrent TCP clients"));
     bindForm->addRow(tr("Max concurrent clients (TCP):"), mMaxConcurrentClients);
@@ -347,7 +347,11 @@ NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegi
     outerLayout->addWidget(buttons);
 
     ShowLastInputs();
-    // Seed the remembered TCP TLS toggle from whatever ShowLastInputs
+}
+
+void NetworkStreamDialog::UpdateInputs()
+{
+    // Seed the remembered TCP TLS toggle from whatever ShowInputs
     // applied, so the first UDP -> TCP roundtrip restores the same
     // value. Without this seed, switching to UDP first and back to TCP
     // would always restore "off" regardless of the persisted choice.
@@ -459,7 +463,7 @@ void NetworkStreamDialog::ShowTemplate(const loglib::RegexTemplate &tmpl)
 
 void NetworkStreamDialog::Refuse(QWidget *input, const QString &reason)
 {
-    mPrompts.Show(this, UserPrompts::Severity::Warning, tr("Open Network Stream"), reason);
+    mPrompts.Show(this, UserPrompts::Severity::Warning, windowTitle(), reason);
     input->setFocus();
 }
 
@@ -590,21 +594,58 @@ void NetworkStreamDialog::Accepted()
 
 void NetworkStreamDialog::ShowLastInputs()
 {
-    const remembered::NetworkInputs last = remembered::LoadNetworkInputs({
-        .protocol = QStringLiteral("tcp"),
-        .format = NameOf(Format::AutoDetect),
-        .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
-        .bindAddress = mBindAddress->text(),
-        .port = mPort->value(),
-        .maxClients = mMaxConcurrentClients->value(),
+    ShowInputs(
+        remembered::LoadNetworkInputs({
+            .protocol = QStringLiteral("tcp"),
+            .format = NameOf(Format::AutoDetect),
+            .regexContinuation = static_cast<int>(loglib::ContinuationMode::None),
+            .bindAddress = mBindAddress->text(),
+            .port = mPort->value(),
+            .maxClients = mMaxConcurrentClients->value(),
+        })
+    );
+}
+
+QString NetworkStreamDialog::TemplateNameOf(const RegexChoice &regex) const
+{
+    const loglib::RegexTemplateCatalog &catalog =
+        mRegistry != nullptr ? mRegistry->Catalog() : loglib::RegexTemplateCatalog::Builtin();
+    const loglib::RegexTemplate *const match = catalog.FindByPattern(regex.pattern.toStdString());
+    const bool isSame = match != nullptr && match->continuation == regex.continuationMode &&
+                        match->regex.headerAnchor == regex.headerAnchor.toStdString();
+    return isSame ? QString::fromStdString(match->name) : QString();
+}
+
+void NetworkStreamDialog::ShowConfiguration(const Config &config)
+{
+    ShowInputs({
+        .protocol = config.protocol == Protocol::Tcp ? QStringLiteral("tcp") : QStringLiteral("udp"),
+        .format = NameOf(config.format),
+        .regexTemplate = TemplateNameOf(config.regex),
+        .regexPattern = config.regex.pattern,
+        .regexContinuation = static_cast<int>(config.regex.continuationMode),
+        .regexHeaderAnchor = config.regex.headerAnchor,
+        .bindAddress = config.bindAddress,
+        .port = config.port,
+        .maxClients =
+            static_cast<int>(std::min<std::size_t>(config.maxConcurrentClients, MAX_CONCURRENT_CLIENTS_UPPER)),
+        .useTls = config.tlsEnabled,
+        .certificatePath = config.tlsCertChainPath,
+        .privateKeyPath = config.tlsPrivateKeyPath,
+        .caPath = config.tlsCaBundlePath,
+        .requireClientCertificate = config.tlsRequireClientCertificate,
     });
-    const bool isUdp = last.protocol.compare(QLatin1String("udp"), Qt::CaseInsensitive) == 0;
+}
+
+void NetworkStreamDialog::ShowInputs(const remembered::NetworkInputs &inputs)
+{
+    const bool isUdp = inputs.protocol.compare(QLatin1String("udp"), Qt::CaseInsensitive) == 0;
     (isUdp ? mUdpRadio : mTcpRadio)->setChecked(true);
-    mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(FormatNamed(last.format))));
+    mFormat->setCurrentIndex(mFormat->findData(static_cast<int>(FormatNamed(inputs.format))));
 
     // A template that is no longer in the catalog, or none, means a custom pattern: its text, continuation mode and
     // header anchor come back as the user left them.
-    int templateIndex = last.regexTemplate.isEmpty() ? -1 : mRegexTemplate->findData(QVariant(last.regexTemplate));
+    int templateIndex = inputs.regexTemplate.isEmpty() ? -1 : mRegexTemplate->findData(QVariant(inputs.regexTemplate));
     if (templateIndex < 0)
     {
         templateIndex = mRegexTemplate->findData(QVariant(RegexTemplateCustomData()));
@@ -615,22 +656,23 @@ void NetworkStreamDialog::ShowLastInputs()
     }
     if (mRegexTemplate->currentData().toString().isEmpty())
     {
-        mRegexPattern->setText(last.regexPattern);
+        mRegexPattern->setText(inputs.regexPattern);
         mRegexContinuation->setCurrentIndex(
-            std::max(0, mRegexContinuation->findData(QVariant(last.regexContinuation)))
+            std::max(0, mRegexContinuation->findData(QVariant(inputs.regexContinuation)))
         );
-        mRegexHeaderAnchor->setText(last.regexHeaderAnchor);
+        mRegexHeaderAnchor->setText(inputs.regexHeaderAnchor);
     }
 
-    mBindAddress->setText(last.bindAddress);
-    mPort->setValue(last.port);
-    mMaxConcurrentClients->setValue(last.maxClients);
+    mBindAddress->setText(inputs.bindAddress);
+    mPort->setValue(inputs.port);
+    mMaxConcurrentClients->setValue(inputs.maxClients);
 
-    mTlsEnable->setChecked(last.useTls);
-    mTlsCertPath->setText(last.certificatePath);
-    mTlsKeyPath->setText(last.privateKeyPath);
-    mTlsCaPath->setText(last.caPath);
-    mTlsRequireClientCert->setChecked(last.requireClientCertificate);
+    mTlsEnable->setChecked(inputs.useTls);
+    mTlsCertPath->setText(inputs.certificatePath);
+    mTlsKeyPath->setText(inputs.privateKeyPath);
+    mTlsCaPath->setText(inputs.caPath);
+    mTlsRequireClientCert->setChecked(inputs.requireClientCertificate);
+    UpdateInputs();
 }
 
 void NetworkStreamDialog::RememberInputs() const
