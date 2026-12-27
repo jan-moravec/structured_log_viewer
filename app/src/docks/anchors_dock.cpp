@@ -3,6 +3,7 @@
 #include "docks/session_bind_context.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/removed_anchors.hpp"
 #include "theme/theme_control.hpp"
 
 #include <QAction>
@@ -101,6 +102,15 @@ struct AnchorKeyCarrierHash
 /// User-role slots carrying the `(locator, lineId)` key for each item.
 constexpr int ANCHOR_KEY_LOCATOR_ROLE = Qt::UserRole + 1;
 constexpr int ANCHOR_KEY_LINE_ID_ROLE = Qt::UserRole + 2;
+
+/** Returns the anchor that an item stands for. */
+[[nodiscard]] AnchorManager::Key KeyOf(const QTreeWidgetItem *item)
+{
+    return {
+        .locator = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LOCATOR_ROLE).toString().toStdString(),
+        .lineId = item->data(COLUMN_ANCHOR, ANCHOR_KEY_LINE_ID_ROLE).toULongLong(),
+    };
+}
 
 [[nodiscard]] QIcon SwatchIconFor(ThemeControl *theme, std::uint8_t colorIndex, int sizePx)
 {
@@ -315,9 +325,7 @@ AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
     connect(mTree, &QWidget::customContextMenuRequested, this, &AnchorsDock::OnContextMenuRequested);
     connect(mClearAllButton, &QPushButton::clicked, this, &AnchorsDock::OnClearAllClicked);
 
-    // Veto the window-scope `F2` shortcut when focus is on the
-    // note column so the inline editor opens instead of the
-    // "Jump to next anchor" action firing. See `eventFilter`.
+    // F2 edits a note here, although it is a shortcut of the window too.
     mTree->installEventFilter(this);
 
     // Bypass the visibility gate here: visibility just opened, so
@@ -611,29 +619,28 @@ void AnchorsDock::closeEvent(QCloseEvent *event)
 
 bool AnchorsDock::eventFilter(QObject *watched, QEvent *event)
 {
-    // Qt sends `ShortcutOverride` to the focus widget before matching
-    // a window-scope shortcut. Accepting it here vetoes the shortcut
-    // and makes Qt deliver a fresh `KeyPress` to the widget, which
-    // the tree's `EditKeyPressed` trigger picks up to open the note
-    // editor. Without this, `MainWindow`'s window-scope F2 ("Jump
-    // to next anchor") would swallow the key.
-    //
-    // Only vetoed on plain F2 with `COLUMN_NOTE` focused: on the
-    // anchor column there's no editor to open (`NoEditDelegate`
-    // refuses), so we let the jump shortcut fire. `Shift+F2` is
-    // left alone -- the tree ignores it, so the "jump previous"
-    // shortcut still works from within the dock.
-    if (watched == mTree && event->type() == QEvent::ShortcutOverride)
+    if (watched != mTree || (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress))
     {
-        // NOLINT: `static_cast` after a `type()` gate is Qt's
-        // standard downcast idiom for events.
-        auto *keyEvent = static_cast<QKeyEvent *>(event); // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-        if (keyEvent->key() == Qt::Key_F2 && keyEvent->modifiers() == Qt::NoModifier &&
-            mTree->currentColumn() == COLUMN_NOTE)
+        return QDockWidget::eventFilter(watched, event);
+    }
+    const auto *const keyEvent =
+        static_cast<const QKeyEvent *>(event); // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+    const bool editsNote = keyEvent->key() == Qt::Key_F2 && mTree->currentItem() != nullptr;
+    // Keys that the note editor does not use come here too, and there Delete belongs to the text.
+    const bool removes = keyEvent->key() == Qt::Key_Delete && mTree->hasFocus();
+    if (keyEvent->modifiers() == Qt::NoModifier && (editsNote || removes))
+    {
+        // Accepting the override keeps the shortcuts of the window away, and the key itself comes next.
+        event->accept();
+        if (event->type() == QEvent::KeyPress && removes)
         {
-            keyEvent->accept();
-            return true;
+            RemoveSelected();
         }
+        else if (event->type() == QEvent::KeyPress && mTree->hasFocus())
+        {
+            BeginEditingCurrentNote();
+        }
+        return true;
     }
     return QDockWidget::eventFilter(watched, event);
 }
@@ -721,8 +728,7 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
     // Snapshot the whole selection so a multi-select bulk-remove
     // can operate on it after `exec()` returns. The right-clicked
     // item is always included (Qt doesn't auto-extend the selection
-    // to it), matches what `ClearAnchorOnSelection` on the table
-    // view does.
+    // to it).
     std::vector<AnchorManager::Key> selectedKeys;
     {
         const auto selectedItems = mTree->selectedItems();
@@ -790,21 +796,43 @@ void AnchorsDock::OnContextMenuRequested(const QPoint &pos)
     }
     if (picked == removeAction)
     {
-        if (mAnchors.isNull())
+        if (mBoundSession.isNull())
         {
             return;
         }
-        // Bulk path collapses to a single `anchorsReset` when >1 key
-        // was removed, so downstream refresh stays cheap.
-        mAnchors->RemoveAnchors(selectedKeys);
+        mBoundSession->AnchorRemovals()->Remove(selectedKeys);
     }
 }
 
 void AnchorsDock::OnClearAllClicked()
 {
-    if (!mAnchors.isNull())
+    if (!mBoundSession.isNull())
     {
-        mAnchors->ClearAll();
+        mBoundSession->AnchorRemovals()->RemoveAll();
+    }
+}
+
+void AnchorsDock::RemoveSelected()
+{
+    const QList<QTreeWidgetItem *> selected = mTree->selectedItems();
+    if (selected.isEmpty() || mBoundSession.isNull())
+    {
+        return;
+    }
+    std::vector<AnchorManager::Key> keys;
+    keys.reserve(static_cast<std::size_t>(selected.size()));
+    int row = mTree->topLevelItemCount();
+    for (QTreeWidgetItem *const item : selected)
+    {
+        keys.push_back(KeyOf(item));
+        row = std::min(row, mTree->indexOfTopLevelItem(item));
+    }
+    mBoundSession->AnchorRemovals()->Remove(keys);
+
+    // The next anchor moves up to the place of the removed ones. Selecting it lets the user go on from there.
+    if (const int count = mTree->topLevelItemCount(); count > 0)
+    {
+        mTree->setCurrentItem(mTree->topLevelItem(std::min(row, count - 1)));
     }
 }
 

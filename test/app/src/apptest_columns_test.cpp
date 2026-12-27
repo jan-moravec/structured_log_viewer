@@ -581,12 +581,8 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // Regression for the "F2 swallowed on anchor column" issue:
-    // the event filter only intercepts plain F2 when the current
-    // column is the note column. On the anchor column there's no
-    // editor to open (the `NoEditDelegate` refuses), so the window-
-    // scope "Jump to next anchor" shortcut must be free to fire.
-    void TestAnchorsDockF2ShortcutOverridePassesThroughOnAnchorColumn()
+    // The key edits the note from both columns. Without an anchor it renames the tab.
+    void TestAnchorsDockKeepsF2OnEitherColumn()
     {
         auto *anchors = mWindow->activeSession()->Anchors();
         QVERIFY(anchors != nullptr);
@@ -596,35 +592,21 @@ private slots:
         QVERIFY(tree != nullptr);
         dock->show();
         emit dock->visibilityChanged(true);
+        const auto keepsKey = [tree] {
+            QKeyEvent f2(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
+            QApplication::sendEvent(tree, &f2);
+            return f2.isAccepted();
+        };
+        QVERIFY(!keepsKey());
 
         const AnchorManager::Key k{.locator = "c:/logs/a.json", .lineId = 1};
         // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
         QVERIFY(anchors->SetAnchor(k, 1));
         QCOMPARE(tree->topLevelItemCount(), 1);
-
-        // Park focus on the anchor column (0). The event filter
-        // should let plain F2 propagate to the window-scope shortcut
-        // rather than accepting it and shadowing the jump action.
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/0);
-        QKeyEvent f2AnchorCol(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
-        QApplication::sendEvent(tree, &f2AnchorCol);
-        QVERIFY2(
-            !f2AnchorCol.isAccepted(),
-            "F2 must NOT be intercepted on the anchor column -- the NoEditDelegate refuses to build "
-            "an editor there, so shadowing the shortcut would silently swallow 'Jump to next anchor'"
-        );
-
-        // Flip to the note column and verify F2 IS intercepted so
-        // the inline editor still opens. Together these two checks
-        // prove the column-gated behaviour.
+        QVERIFY(keepsKey());
         tree->setCurrentItem(tree->topLevelItem(0), /*column=*/1);
-        QKeyEvent f2NoteCol(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
-        QApplication::sendEvent(tree, &f2NoteCol);
-        QVERIFY2(
-            f2NoteCol.isAccepted(),
-            "F2 must be intercepted on the note column so the tree's edit trigger runs instead of "
-            "the window-scope jump shortcut"
-        );
+        QVERIFY(keepsKey());
 
         anchors->ClearAll();
         QCoreApplication::processEvents();

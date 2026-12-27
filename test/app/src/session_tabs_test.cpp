@@ -1297,8 +1297,8 @@ private slots:
         QCOMPARE(shortcuts("actionCloseTab"), QStringLiteral("Ctrl+W"));
         QCOMPARE(shortcuts("actionNextTab"), QStringLiteral("Ctrl+Tab; Ctrl+PgDown"));
         QCOMPARE(shortcuts("actionPreviousTab"), QStringLiteral("Ctrl+Shift+Tab; Ctrl+PgUp"));
-        // F2 jumps to the next anchor and Ctrl+Shift+T follows the newest row.
-        QCOMPARE(shortcuts("actionRenameTab"), QString());
+        QCOMPARE(shortcuts("actionRenameTab"), QStringLiteral("F2"));
+        // Ctrl+Shift+T follows the newest row.
         QCOMPARE(shortcuts("actionOpenInNewTab"), QString());
         // A shortcut only works if its action belongs to the window or to one of its menus.
         QVERIFY(window.actions().contains(window.Action("actionNextTab")));
@@ -2170,19 +2170,14 @@ private slots:
         QVERIFY(window.Tabs()->tabText(0).startsWith(QStringLiteral("Untitled")));
     }
 
-    static void TestTabBarF2StartsInlineRename()
+    static void TestATabIsRenamedInItsPlace()
     {
         TestWindow window;
         QVERIFY(window.Tabs() != nullptr);
         QTabBar *bar = window.Tabs()->tabBar();
         QVERIFY(bar != nullptr);
-        bar->setFocus(Qt::OtherFocusReason);
 
-        QKeyEvent overrideEvent(QEvent::ShortcutOverride, Qt::Key_F2, Qt::NoModifier);
-        QApplication::sendEvent(bar, &overrideEvent);
-        QVERIFY2(overrideEvent.isAccepted(), "F2 on the tab strip must shadow jump-to-next-anchor");
-
-        window.Tabs()->StartRename(0);
+        window.Trigger("actionRenameTab");
         auto *editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
         QVERIFY(editor != nullptr);
         QCOMPARE(editor->text(), QStringLiteral("Untitled"));
@@ -2203,7 +2198,7 @@ private slots:
             const QList<QLineEdit *> editors = bar->findChildren<QLineEdit *>(QStringLiteral("tabRenameEditor"));
             return editors.isEmpty() ? nullptr : editors.back();
         };
-        QTest::keyClick(bar, Qt::Key_F2);
+        window.Trigger("actionRenameTab");
         QLineEdit *const first = editor();
         QVERIFY(first != nullptr);
         first->setText(QStringLiteral("Unfinished"));

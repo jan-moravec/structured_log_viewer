@@ -281,6 +281,7 @@ set(WINDOW_PARTS
     highlight_rules_dialog
     live_sessions
     recent_sessions_menu
+    removed_anchors
     rotation_actions
     row_actions
     session_archive

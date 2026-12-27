@@ -157,7 +157,6 @@ SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
     QTabBar *const strip = tabBar();
     strip->setFocusPolicy(Qt::ClickFocus);
     strip->setContextMenuPolicy(Qt::CustomContextMenu);
-    strip->installEventFilter(this);
     connect(strip, &QWidget::customContextMenuRequested, this, &SessionTabs::ShowTabMenu);
     // The editor is placed over its tab and would stay behind.
     connect(strip, &QTabBar::tabMoved, this, &SessionTabs::CancelRename);
@@ -433,16 +432,6 @@ bool SessionTabs::eventFilter(QObject *watched, QEvent *event)
     const auto *const keyEvent = static_cast<const QKeyEvent *>(event);
     const bool pressed = event->type() == QEvent::KeyPress;
     const int key = keyEvent->key();
-    if (watched == tabBar() && key == Qt::Key_F2 && keyEvent->modifiers() == Qt::NoModifier)
-    {
-        // Accepting the override keeps the shortcut of the anchors away.
-        event->accept();
-        if (pressed)
-        {
-            StartRename(currentIndex());
-        }
-        return true;
-    }
     if (pressed && watched == mRenameEditor && (key == Qt::Key_Escape || key == Qt::Key_Return || key == Qt::Key_Enter))
     {
         FinishRename(key != Qt::Key_Escape);

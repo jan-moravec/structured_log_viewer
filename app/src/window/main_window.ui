@@ -482,7 +482,10 @@
     <string>&amp;Rename Tab</string>
    </property>
    <property name="toolTip">
-    <string>Rename the current tab. Press F2 while the tab strip is focused.</string>
+    <string>Rename the current tab.</string>
+   </property>
+   <property name="shortcut">
+    <string>F2</string>
    </property>
   </action>
   <action name="actionCloseTab">

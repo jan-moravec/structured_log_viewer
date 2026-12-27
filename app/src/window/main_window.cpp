@@ -184,6 +184,7 @@ void MainWindow::ConnectParts()
     connect(mStatusPanel, &StatusPanel::clearFiltersClicked, mUi->actionClearAllFilters, &QAction::trigger);
     connect(mStatusPanel, &StatusPanel::clearSortClicked, mUi->actionClearSort, &QAction::trigger);
     connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, mColumnMenus, &ColumnMenus::ShowDiagnostics);
+    connect(mStatusPanel, &StatusPanel::undoRemovalClicked, mRowActions, &RowActions::UndoRemoval);
     connect(mStatusPanel, &StatusPanel::parseErrorsClicked, mDocks, &WindowDocks::RevealParseErrors);
     connect(mDocks->ParseErrors(), &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
 
@@ -246,6 +247,7 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->TableView()->CopySelectedRowsToClipboard();
     });
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
+    mRowActions->FillEditMenu(mUi->menuEdit);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
     connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });

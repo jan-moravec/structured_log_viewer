@@ -7,6 +7,7 @@
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
 #include "session/input_files.hpp"
+#include "session/removed_anchors.hpp"
 #include "session/session_exporter.hpp"
 #include "session/session_history_manager.hpp"
 #include "session/session_loader.hpp"
@@ -164,7 +165,8 @@ LogSession::LogSession(
       mHighlights(new HighlightRuleSet(this)),
       mModel(new LogModel(this, theme, mAnchors, mHighlights)),
       mRowOrderProxyModel(new RowOrderProxyModel(this)),
-      mSortFilterProxyModel(new LogFilterModel(this))
+      mSortFilterProxyModel(new LogFilterModel(this)),
+      mAnchorRemovals(new RemovedAnchors(mAnchors, mModel, this))
 {
     mInstanceId = id.isValid() ? id : SessionInstanceId::Next();
     mAppLogger = loggers.app.with({loglib::field::SESSION, mInstanceId.value()});
@@ -346,6 +348,8 @@ LogSession::~LogSession()
     mExporter = nullptr;
 
     // Destroy dependents first so model back-pointers remain valid.
+    delete mAnchorRemovals;
+    mAnchorRemovals = nullptr;
     delete mSortFilterProxyModel;
     mSortFilterProxyModel = nullptr;
     delete mRowOrderProxyModel;
@@ -686,6 +690,7 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
         ApplyWaitingSort();
     }
 
+    mAnchorRemovals->Forget();
     if (const std::size_t clamped = mAnchors->Replace(mView.anchors); clamped > 0)
     {
         ShowStatus(tr("%1 anchor(s) from a newer schema had their colour clamped to slot %2.")
@@ -750,6 +755,7 @@ void LogSession::ForgetSource()
 
 void LogSession::ForgetRows()
 {
+    mAnchorRemovals->Forget();
     mAnchors->ClearAll();
     ResetParseErrorLog();
     SetListenError({});

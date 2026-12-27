@@ -63,6 +63,11 @@ private:
         return nullptr;
     }
 
+    [[nodiscard]] QAction *NamedAction(const char *name) const
+    {
+        return mActions->findChild<QAction *>(QString::fromLatin1(name));
+    }
+
     void Select(int row) const
     {
         mTab->Table()->selectRow(row);
@@ -134,15 +139,54 @@ private slots:
         QCOMPARE(int{anchors->ColorFor(Key(2)).value()}, 7);
 
         Select(0);
-        Action(QStringLiteral("F2"))->trigger();
+        Action(QStringLiteral("F8"))->trigger();
         QCOMPARE(mTab->Table()->currentIndex().row(), 2);
-        Action(QStringLiteral("Shift+F2"))->trigger();
+        Action(QStringLiteral("Shift+F8"))->trigger();
         QCOMPARE(mTab->Table()->currentIndex().row(), 0);
 
         Action(QStringLiteral("Ctrl+0"))->trigger();
         QVERIFY(!anchors->ColorFor(Key(0)).has_value());
-        Action(QStringLiteral("Ctrl+Shift+A"))->trigger();
+        NamedAction("actionClearAllAnchors")->trigger();
         QVERIFY(anchors->Empty());
+        // No key does this, because it would be too easy to press.
+        QCOMPARE(Action(QStringLiteral("Ctrl+Shift+A")), nullptr);
+        QCOMPARE(NamedAction("actionClearAllAnchors")->shortcut(), QKeySequence());
+    }
+
+    void TestRemovingCanBeUndone()
+    {
+        const AnchorManager *const anchors = mTab->session.Anchors();
+        QAction *const undo = NamedAction("actionUndoRemoveAnchors");
+        QAction *const clear = NamedAction("actionClearAllAnchors");
+        QVERIFY(!undo->isEnabled());
+        QVERIFY(!clear->isEnabled());
+        mTab->Table()->selectAll();
+        Action(QStringLiteral("Ctrl+3"))->trigger();
+        QVERIFY(mTab->session.Anchors()->SetAnchorNote(Key(1), "a note"));
+        QVERIFY(clear->isEnabled());
+
+        Select(1);
+        Action(QStringLiteral("Ctrl+0"))->trigger();
+        QCOMPARE(anchors->Count(), 2);
+        QVERIFY(undo->isEnabled());
+        clear->trigger();
+        QVERIFY(anchors->Empty());
+        QVERIFY(!clear->isEnabled());
+
+        // The last removal is undone first.
+        undo->trigger();
+        QCOMPARE(anchors->Count(), 2);
+        QVERIFY(!anchors->ColorFor(Key(1)).has_value());
+        undo->trigger();
+        QCOMPARE(anchors->Count(), 3);
+        QCOMPARE(int{anchors->ColorFor(Key(1)).value()}, 2);
+        QCOMPARE(Note(1), std::string("a note"));
+        QVERIFY(!undo->isEnabled());
+
+        // A window without this tab has nothing to undo.
+        clear->trigger();
+        mActions->Bind(nullptr, nullptr);
+        QVERIFY(!undo->isEnabled());
     }
 
     void TestNoteOfTheCurrentRowIsEdited()
@@ -257,7 +301,7 @@ private slots:
     {
         mActions->Bind(nullptr, nullptr);
         Action(QStringLiteral("Ctrl+1"))->trigger();
-        Action(QStringLiteral("F2"))->trigger();
+        Action(QStringLiteral("F8"))->trigger();
         Action(QStringLiteral("F4"))->trigger();
         QCOMPARE(mActions->CreateRowMenu(0), nullptr);
         QVERIFY(mTab->session.Anchors()->Empty());

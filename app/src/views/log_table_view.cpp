@@ -976,17 +976,3 @@ void LogTableView::AnchorSelection(int colorIndex)
     // The bulk API routes signals based on actual mutation count.
     mAnchors->SetAnchors(keys, static_cast<uint8_t>(colorIndex));
 }
-
-void LogTableView::ClearAnchorOnSelection()
-{
-    if (mAnchors == nullptr)
-    {
-        return;
-    }
-    const auto keys = AnchorKeysForSelection();
-    if (keys.empty())
-    {
-        return;
-    }
-    mAnchors->RemoveAnchors(keys);
-}

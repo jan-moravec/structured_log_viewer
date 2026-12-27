@@ -1,5 +1,7 @@
 /** Tests for using a main window with the keyboard. They send real keys to a window that is shown. */
 
+#include "docks/anchors_dock.hpp"
+#include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
@@ -11,18 +13,23 @@
 #include "views/log_table_view.hpp"
 #include "window/session_tabs.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QByteArray>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPoint>
+#include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
 
 #include <optional>
+#include <string>
 
 using namespace apptest_support;
 
@@ -86,6 +93,32 @@ private:
     static void Type(const QString &text)
     {
         QTest::keyClicks(QApplication::focusWidget(), text);
+    }
+
+    [[nodiscard]] AnchorManager *Anchors() const
+    {
+        return mWindow->activeSession()->Anchors();
+    }
+
+    /** Anchors all rows with the keyboard, and gives a note to the first one. */
+    void AnchorAllRows() const
+    {
+        Table()->setFocus();
+        Table()->selectAll();
+        Press(Qt::Key_2, Qt::ControlModifier);
+        QCOMPARE(Anchors()->Count(), 5);
+        const auto key = mWindow->activeSession()->Model()->Anchors().KeyOf(0);
+        QVERIFY(Anchors()->SetAnchorNote(key.value(), "the first"));
+    }
+
+    [[nodiscard]] QPushButton *UndoButton() const
+    {
+        return mWindow->statusBar()->findChild<QPushButton *>(QStringLiteral("undoRemoveAnchorsStatusButton"));
+    }
+
+    [[nodiscard]] QTreeWidget *AnchorList() const
+    {
+        return mWindow->findChild<QTreeWidget *>(QStringLiteral("anchorsList"));
     }
 
     [[nodiscard]] int CurrentRow() const
@@ -207,6 +240,145 @@ private slots:
         mWindow->Trigger("actionNextTab");
         QCOMPARE(SearchField()->text(), QStringLiteral("not there"));
         QTRY_COMPARE(ResultText(), QStringLiteral("No matches"));
+    }
+
+    void TestClearedAnchorsComeBackWithUndo()
+    {
+        AnchorAllRows();
+        const auto before = Anchors()->Entries();
+        QVERIFY(!UndoButton()->isVisible());
+        Press(Qt::Key_A, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(Anchors()->Count(), 5);
+
+        mWindow->Trigger("actionClearAllAnchors");
+        QVERIFY(Anchors()->Empty());
+        QVERIFY(UndoButton()->isVisible());
+        QCOMPARE(
+            mWindow->findChild<QLabel *>(QStringLiteral("removedAnchorsLabel"))->text(),
+            QStringLiteral("Removed 5 anchors")
+        );
+        QTest::mouseClick(UndoButton(), Qt::LeftButton);
+        QVERIFY(Anchors()->Entries() == before);
+        QVERIFY(!UndoButton()->isVisible());
+        QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
+
+        // An anchor that is added later must not be mixed up with old ones.
+        mWindow->Trigger("actionClearAllAnchors");
+        Table()->selectRow(1);
+        Press(Qt::Key_1, Qt::ControlModifier);
+        QCOMPARE(Anchors()->Count(), 1);
+        QVERIFY(!UndoButton()->isVisible());
+        QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
+    }
+
+    void TestUndoOfAnchorsBelongsToItsTab()
+    {
+        AnchorAllRows();
+        mWindow->Trigger("actionClearAllAnchors");
+        mWindow->Trigger("actionNewTab");
+        QVERIFY(!UndoButton()->isVisible());
+        QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
+        mWindow->Trigger("actionPreviousTab");
+        QVERIFY(UndoButton()->isVisible());
+        mWindow->Trigger("actionUndoRemoveAnchors");
+        QCOMPARE(Anchors()->Count(), 5);
+    }
+
+    void TestUndoOfAnchorsIsDroppedWhenAnotherLogOpens()
+    {
+        AnchorAllRows();
+        mWindow->Trigger("actionClearAllAnchors");
+        QVERIFY(UndoButton()->isVisible());
+        // This adds a file to the log, and the rows of the anchors stay.
+        QVERIFY(Open(LINES, QStringLiteral("other.jsonl")));
+        QVERIFY(UndoButton()->isVisible());
+
+        LogSession *const session = mWindow->activeSession();
+        session->Loader()->ReplaceWithFiles({mDir->filePath(QStringLiteral("other.jsonl"))});
+        QTRY_VERIFY_WITH_TIMEOUT(session->Model()->rowCount() == 5 && !session->IsSessionActive(), TIMEOUT_MS);
+        QVERIFY(!UndoButton()->isVisible());
+        QVERIFY(!mWindow->findChild<QAction *>(QStringLiteral("actionUndoRemoveAnchors"))->isEnabled());
+        QVERIFY(Anchors()->Empty());
+    }
+
+    void TestDeleteRemovesTheSelectedAnchors()
+    {
+        AnchorAllRows();
+        mWindow->findChild<AnchorsDock *>()->show();
+        QTRY_COMPARE(AnchorList()->topLevelItemCount(), 5);
+        AnchorList()->setFocus();
+        AnchorList()->setCurrentItem(AnchorList()->topLevelItem(0));
+
+        // In the note editor, the key belongs to the text.
+        Press(Qt::Key_F2);
+        QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()) != nullptr);
+        auto *const editor = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+        QCOMPARE(editor->text(), QStringLiteral("the first"));
+        editor->setCursorPosition(0);
+        Press(Qt::Key_Delete);
+        QCOMPARE(editor->text(), QStringLiteral("he first"));
+        editor->setCursorPosition(editor->text().size());
+        Press(Qt::Key_Delete);
+        QCOMPARE(Anchors()->Count(), 5);
+        Press(Qt::Key_Return);
+        QTRY_VERIFY(AnchorList()->hasFocus());
+        QCOMPARE(Anchors()->Entries().front().note, std::string("he first"));
+
+        Press(Qt::Key_Down);
+        Press(Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(AnchorList()->selectedItems().size(), 2);
+        Press(Qt::Key_Delete);
+        QCOMPARE(Anchors()->Count(), 3);
+        QCOMPARE(AnchorList()->topLevelItemCount(), 3);
+        // The anchor that follows is selected, so the key can be pressed again.
+        QCOMPARE(AnchorList()->indexOfTopLevelItem(AnchorList()->currentItem()), 1);
+        Press(Qt::Key_Delete);
+        QCOMPARE(Anchors()->Count(), 2);
+
+        QTest::mouseClick(UndoButton(), Qt::LeftButton);
+        QCOMPARE(Anchors()->Count(), 3);
+        mWindow->Trigger("actionUndoRemoveAnchors");
+        QCOMPARE(Anchors()->Count(), 5);
+
+        // In the table, the key does nothing.
+        Table()->setFocus();
+        Press(Qt::Key_Delete);
+        QCOMPARE(Anchors()->Count(), 5);
+    }
+
+    void TestF2RenamesTheTabFromEverywhere()
+    {
+        const auto editor = [this] {
+            return mWindow->Tabs()->tabBar()->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
+        };
+        QVERIFY(editor() == nullptr);
+        Press(Qt::Key_F2);
+        QTRY_VERIFY(editor() != nullptr && editor()->hasFocus());
+        Type(QStringLiteral("first"));
+        Press(Qt::Key_Return);
+        QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("first"));
+        QTRY_VERIFY(editor() == nullptr);
+
+        Press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(SearchField()->hasFocus());
+        Press(Qt::Key_F2);
+        QTRY_VERIFY(editor() != nullptr && editor()->hasFocus());
+        Press(Qt::Key_Escape);
+        QCOMPARE(mWindow->Tabs()->tabText(0), QStringLiteral("first"));
+    }
+
+    void TestF8JumpsBetweenAnchors()
+    {
+        Table()->selectRow(1);
+        Press(Qt::Key_1, Qt::ControlModifier);
+        Table()->selectRow(3);
+        Press(Qt::Key_1, Qt::ControlModifier);
+        Press(Qt::Key_F8);
+        QCOMPARE(CurrentRow(), 1);
+        Press(Qt::Key_F8);
+        QCOMPARE(CurrentRow(), 3);
+        Press(Qt::Key_F8, Qt::ShiftModifier);
+        QCOMPARE(CurrentRow(), 1);
     }
 };
 

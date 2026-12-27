@@ -3,6 +3,7 @@
 #include "docks/anchors_dock.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
+#include "session/removed_anchors.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
@@ -70,7 +71,13 @@ QIcon ColorIcon(const ThemeControl &theme, std::uint8_t color, int size)
 } // namespace
 
 RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeControl *theme, QWidget *window)
-    : QObject(window), mFilters(filters), mDock(dock), mTheme(theme), mWindow(window)
+    : QObject(window),
+      mFilters(filters),
+      mDock(dock),
+      mTheme(theme),
+      mWindow(window),
+      mClearAll(new QAction(tr("Clear &All Anchors"), this)),
+      mUndoRemoval(new QAction(tr("&Undo Remove Anchors"), this))
 {
     window->installEventFilter(this);
 
@@ -93,12 +100,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
         AddAction(tr("Remove anchor from selection"), QKeySequence(Qt::CTRL | Qt::Key_0)),
         &QAction::triggered,
         this,
-        [this] {
-            if (!mView.isNull())
-            {
-                mView->TableView()->ClearAnchorOnSelection();
-            }
-        }
+        &RowActions::RemoveFromSelection
     );
     const auto addJump = [this](const QString &text, const QKeySequence &shortcut, bool forward) {
         connect(AddAction(text, shortcut), &QAction::triggered, this, [this, forward] {
@@ -108,24 +110,54 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
             }
         });
     };
-    addJump(tr("Jump to next anchor"), QKeySequence(Qt::Key_F2), true);
-    addJump(tr("Jump to previous anchor"), QKeySequence(Qt::SHIFT | Qt::Key_F2), false);
+    addJump(tr("Jump to next anchor"), QKeySequence(Qt::Key_F8), true);
+    addJump(tr("Jump to previous anchor"), QKeySequence(Qt::SHIFT | Qt::Key_F8), false);
 
     QAction *const editNote = AddAction(tr("Edit anchor note on current row"), QKeySequence(Qt::Key_F4));
     editNote->setObjectName(QStringLiteral("actionEditRowAnchorNote"));
     connect(editNote, &QAction::triggered, this, &RowActions::EditCurrentNote);
 
-    connect(
-        AddAction(tr("Clear all anchors"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A)),
-        &QAction::triggered,
-        this,
-        [this] {
-            if (!mSession.isNull())
-            {
-                mSession->Anchors()->ClearAll();
-            }
+    mClearAll->setObjectName(QStringLiteral("actionClearAllAnchors"));
+    mClearAll->setToolTip(tr("Remove every anchor of this tab, with its note."));
+    connect(mClearAll, &QAction::triggered, this, [this] {
+        if (!mSession.isNull())
+        {
+            mSession->AnchorRemovals()->RemoveAll();
         }
-    );
+    });
+    mUndoRemoval->setObjectName(QStringLiteral("actionUndoRemoveAnchors"));
+    mUndoRemoval->setToolTip(tr("Bring back the anchors that were removed last, with their notes."));
+    connect(mUndoRemoval, &QAction::triggered, this, &RowActions::UndoRemoval);
+    RefreshActions();
+}
+
+void RowActions::FillEditMenu(QMenu *menu) const
+{
+    menu->addSeparator();
+    menu->addAction(mUndoRemoval);
+    menu->addAction(mClearAll);
+}
+
+void RowActions::UndoRemoval()
+{
+    if (!mSession.isNull())
+    {
+        mSession->AnchorRemovals()->Undo();
+    }
+}
+
+void RowActions::RemoveFromSelection()
+{
+    if (!mSession.isNull() && !mView.isNull())
+    {
+        mSession->AnchorRemovals()->Remove(mView->TableView()->AnchorKeysForSelection());
+    }
+}
+
+void RowActions::RefreshActions()
+{
+    mClearAll->setEnabled(!mSession.isNull() && !mSession->Anchors()->Empty());
+    mUndoRemoval->setEnabled(!mSession.isNull() && mSession->AnchorRemovals()->CanUndo());
 }
 
 QAction *RowActions::AddAction(const QString &text, const QKeySequence &shortcut)
@@ -145,7 +177,12 @@ void RowActions::Bind(LogSession *session, LogSessionView *view)
     {
         mConnections +=
             connect(view->TableView(), &QWidget::customContextMenuRequested, this, &RowActions::ShowRowMenu);
+        const AnchorManager *const anchors = session->Anchors();
+        mConnections += connect(anchors, &AnchorManager::anchorChanged, this, &RowActions::RefreshActions);
+        mConnections += connect(anchors, &AnchorManager::anchorsReset, this, &RowActions::RefreshActions);
+        mConnections += connect(session->AnchorRemovals(), &RemovedAnchors::changed, this, &RowActions::RefreshActions);
     }
+    RefreshActions();
 }
 
 bool RowActions::eventFilter(QObject *watched, QEvent *event)
@@ -238,7 +275,7 @@ void RowActions::AppendAnchorEntries(QMenu *menu, int sourceRow)
     }
     QAction *const remove = anchorMenu->addAction(tr("Remove anchor"));
     remove->setEnabled(current.has_value());
-    connect(remove, &QAction::triggered, table, &LogTableView::ClearAnchorOnSelection);
+    connect(remove, &QAction::triggered, this, &RowActions::RemoveFromSelection);
 }
 
 void RowActions::EditCurrentNote()

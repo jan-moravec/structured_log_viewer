@@ -82,7 +82,7 @@ public:
     void StartRename(int index);
     void CancelRename();
 
-    /** @brief Handles F2 in the tab strip, Enter and Escape while a tab is renamed, and the size of the header. */
+    /** @brief Handles Enter and Escape while a tab is renamed, and the size of the header. */
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 signals:

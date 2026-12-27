@@ -132,6 +132,8 @@ set(PROJECT_SOURCES
     include/session/input_files.hpp
     src/session/live_stream.cpp
     include/session/live_stream.hpp
+    src/session/removed_anchors.cpp
+    include/session/removed_anchors.hpp
     src/session/log_session.cpp
     include/session/log_session.hpp
     src/session/log_session_presentation.cpp

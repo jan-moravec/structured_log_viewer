@@ -42,6 +42,7 @@ class AppSettings;
 class HighlightRuleSet;
 class LogFilterModel;
 class LogModel;
+class RemovedAnchors;
 class RowOrderProxyModel;
 class SessionExporter;
 class SessionHistoryManager;
@@ -149,6 +150,13 @@ public:
     void SetListenError(QString error);
 
     [[nodiscard]] AnchorManager *Anchors() const noexcept;
+
+    /** @brief Removes anchors for the user in a way that can be undone. */
+    [[nodiscard]] RemovedAnchors *AnchorRemovals() const noexcept
+    {
+        return mAnchorRemovals;
+    }
+
     [[nodiscard]] HighlightRuleSet *Highlights() const noexcept;
     [[nodiscard]] LogModel *Model() const noexcept;
     /** @brief The proxy between the model and the filter, which can show the newest rows first. */
@@ -886,6 +894,7 @@ private:
     LogModel *mModel = nullptr;
     RowOrderProxyModel *mRowOrderProxyModel = nullptr;
     LogFilterModel *mSortFilterProxyModel = nullptr;
+    RemovedAnchors *mAnchorRemovals = nullptr;
     SessionExporter *mExporter = nullptr;
     SessionLoader *mLoader = nullptr;
 

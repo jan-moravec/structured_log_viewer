@@ -177,10 +177,6 @@ public slots:
     /// recolours). No-op when nothing is wired or selected.
     void AnchorSelection(int colorIndex);
 
-    /// Remove the anchor from every selected row. Silently skips
-    /// rows that aren't anchored.
-    void ClearAnchorOnSelection();
-
 signals:
     /// User manually scrolled away from the configured tail edge.
     /// Wired to `MainWindow` to auto-disengage Follow newest.
