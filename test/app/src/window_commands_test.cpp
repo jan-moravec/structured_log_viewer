@@ -1,23 +1,38 @@
 /** Tests for the commands of a main window: where they are, how they are named, and which keys they have. */
 
+#include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "docks/parse_errors_dock.hpp"
+#include "filter_conditions.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
+#include "views/log_session_view.hpp"
+#include "views/log_table_view.hpp"
 
 #include <loglib/config/column.hpp>
+#include <loglib/config/filter_expression.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QChar>
+#include <QClipboard>
 #include <QFile>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QKeySequence>
 #include <QLabel>
+#include <QMenu>
+#include <QMenuBar>
 #include <QPushButton>
+#include <QSet>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -36,6 +51,13 @@ constexpr auto LINES = R"({"level":"info","msg":"one","n":1}
 {"level":"error","msg":"two","n":2}
 {"level":"info","msg":"three","n":3}
 )";
+
+/** Returns the underlined letter of an entry in upper case, or a null character if it has none. */
+QChar AccessKey(const QAction &entry)
+{
+    const QKeySequence keys = QKeySequence::mnemonic(entry.text());
+    return keys.isEmpty() ? QChar() : QChar(static_cast<char16_t>(keys[0].key()));
+}
 
 } // namespace
 
@@ -59,6 +81,11 @@ private:
         return QTest::qWaitFor(
             [session] { return session->Model()->rowCount() > 0 && !session->IsSessionActive(); }, TIMEOUT_MS
         );
+    }
+
+    [[nodiscard]] LogTableView *Table() const
+    {
+        return mWindow->activeSessionView()->TableView();
     }
 
     [[nodiscard]] QPushButton *Button(const char *name) const
@@ -89,6 +116,81 @@ private slots:
         mWindow.reset();
         mTheme.reset();
         mDir.reset();
+    }
+
+    void TestMenusHaveNoColumnsAndNoEqualAccessKeys()
+    {
+        QVERIFY(Open(LINES));
+        QSet<QChar> keysOfMenus;
+        for (const QAction *const menuAction : mWindow->menuBar()->actions())
+        {
+            const QChar key = AccessKey(*menuAction);
+            QVERIFY2(!key.isNull() && !keysOfMenus.contains(key), qPrintable(menuAction->text()));
+            keysOfMenus.insert(key);
+
+            QSet<QChar> keysOfEntries;
+            for (const QAction *const entry : menuAction->menu()->actions())
+            {
+                if (const QChar entryKey = AccessKey(*entry); !entryKey.isNull())
+                {
+                    QVERIFY2(!keysOfEntries.contains(entryKey), qPrintable(entry->text()));
+                    keysOfEntries.insert(entryKey);
+                }
+            }
+        }
+        for (const QAction *const entry : mWindow->findChild<QMenu *>(QStringLiteral("menuView"))->actions())
+        {
+            QVERIFY(entry->text() != QStringLiteral("msg"));
+        }
+    }
+
+    void TestManageColumnsBringsHiddenColumnsBack()
+    {
+        QVERIFY(Open(LINES));
+        const int columns = mWindow->activeSession()->Model()->columnCount();
+        QCOMPARE(columns, 3);
+        for (int column = 0; column < columns; ++column)
+        {
+            mWindow->activeSessionView()->SetColumnVisible(column, false);
+        }
+        QVERIFY(mWindow->Action("actionManageColumns")->isEnabled());
+        mWindow->Trigger("actionManageColumns");
+        const auto *const manager = mWindow->findChild<ColumnsManagerDialog *>();
+        QVERIFY(manager != nullptr && !manager->isHidden());
+        constexpr int VISIBLE_COLUMN = 4;
+        QTableWidgetItem *const box =
+            manager->findChild<QTableWidget *>(QStringLiteral("columnsTable"))->item(1, VISIBLE_COLUMN);
+        QCOMPARE(box->checkState(), Qt::Unchecked);
+        box->setCheckState(Qt::Checked);
+        QVERIFY(!Table()->horizontalHeader()->isSectionHidden(1));
+    }
+
+    /** macOS moves entries by their role. It must not guess the role from a text, which can be the name of a column. */
+    void TestOnlyFixedEntriesMoveToTheMenuOfTheApplication()
+    {
+        QCOMPARE(mWindow->Action("actionExit")->menuRole(), QAction::QuitRole);
+        QCOMPARE(mWindow->Action("actionPreferences")->menuRole(), QAction::PreferencesRole);
+        QCOMPARE(mWindow->Action("actionRegexTemplates")->menuRole(), QAction::NoRole);
+
+        QVERIFY(Open("{\"setup\":1}\n"));
+        SetFilter(mWindow->activeSession(), QStringLiteral("a"), 0, loglib::TextCondition{.pattern = "setup"});
+        for (const QAction *const menuAction : mWindow->menuBar()->actions())
+        {
+            for (const QAction *const entry : menuAction->menu()->findChildren<QAction *>())
+            {
+                QVERIFY2(entry->menuRole() != QAction::TextHeuristicRole, qPrintable(entry->text()));
+            }
+        }
+    }
+
+    void TestCopyCellAndSelectAll()
+    {
+        QVERIFY(Open("{\"msg\":\"one\\ntwo\"}\n{\"msg\":\"three\"}\n"));
+        Table()->setCurrentIndex(Table()->model()->index(0, 0));
+        mWindow->Trigger("actionCopyCell");
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("one\ntwo"));
+        mWindow->Trigger("actionSelectAll");
+        QCOMPARE(Table()->selectionModel()->selectedRows().size(), 2);
     }
 
     void TestPluralTextsHaveNoBrackets()

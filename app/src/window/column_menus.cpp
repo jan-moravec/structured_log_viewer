@@ -160,30 +160,6 @@ void ColumnMenus::AppendSortEntries(QMenu *menu)
     }
 }
 
-void ColumnMenus::AppendColumnToggles(QMenu *menu)
-{
-    if (mSession.isNull())
-    {
-        return;
-    }
-    const std::vector<loglib::Column> &columns = mSession->Model()->Layout().Columns();
-    if (columns.empty())
-    {
-        menu->addAction(logapp::NoVisibleColumnNote(columns))->setEnabled(false);
-        return;
-    }
-    const std::vector<QString> labels = logapp::ColumnLabels(columns);
-    for (std::size_t i = 0; i < columns.size(); ++i)
-    {
-        QAction *const entry = menu->addAction(logapp::LiteralMenuText(labels[i]));
-        entry->setCheckable(true);
-        entry->setChecked(columns[i].visible);
-        OnTriggered(entry, columns[i], [view = mView, entry](int current) {
-            view->SetColumnVisible(current, entry->isChecked());
-        });
-    }
-}
-
 QMenu *ColumnMenus::CreateHeaderMenu(int column)
 {
     if (mSession.isNull() || mView.isNull())

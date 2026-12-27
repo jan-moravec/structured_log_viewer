@@ -21,6 +21,8 @@
 
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
+#include <QApplication>
+#include <QClipboard>
 #include <QDebug>
 #include <QDialog>
 #include <QEvent>
@@ -379,6 +381,19 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
     }
     // Drag scrub: scroll only, leave selection + current index
     // untouched so exploration doesn't clobber the last-clicked row.
+}
+
+void LogSessionView::CopyCurrentCell() const
+{
+    const QModelIndex cell = mTableView->currentIndex();
+    if (const int row = SourceRowOf(cell); row >= 0)
+    {
+        // The table shows long values on one line, so the text comes from the log.
+        const std::string text = mSession->Model()->Table().FormattedValueAt(
+            static_cast<std::size_t>(row), static_cast<std::size_t>(cell.column())
+        );
+        QApplication::clipboard()->setText(QString::fromStdString(text));
+    }
 }
 
 int LogSessionView::SourceRowOf(const QModelIndex &row) const

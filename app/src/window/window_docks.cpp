@@ -220,7 +220,7 @@ void WindowDocks::ArrangeByDefault()
 
 void WindowDocks::AppendToggles(QMenu *menu) const
 {
-    menu->addActions({mToggleRecordDetails, mToggleAnchors, mToggleParseErrors, mToggleHistogram, mToggleOverviewRail});
+    menu->addActions({mToggleAnchors, mToggleRecordDetails, mToggleHistogram, mToggleOverviewRail, mToggleParseErrors});
 }
 
 void WindowDocks::ShowParseErrors(

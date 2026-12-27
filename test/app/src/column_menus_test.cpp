@@ -143,18 +143,14 @@ private slots:
         QVERIFY(menu.actions().front()->text().contains(QStringLiteral("every column is hidden")));
     }
 
-    void TestTogglesFollowAColumnThatMoved()
+    void TestHeaderMenuFollowsAColumnThatMoved()
     {
-        QMenu menu;
-        mMenus->AppendColumnToggles(&menu);
-        QCOMPARE(menu.actions().size(), 2);
         const int before = Column("msg");
+        const std::unique_ptr<QMenu> menu(mMenus->CreateHeaderMenu(before));
         mTab->Model()->MoveColumn(before, 1 - before);
-        Entry(menu, QStringLiteral("msg"))->trigger();
+        Entry(*menu, QStringLiteral("Hide \"msg\""))->trigger();
         QVERIFY(mTab->Table()->horizontalHeader()->isSectionHidden(Column("msg")));
         QVERIFY(!mTab->Table()->horizontalHeader()->isSectionHidden(Column("n")));
-        Entry(menu, QStringLiteral("msg"))->trigger();
-        QVERIFY(!mTab->Table()->horizontalHeader()->isSectionHidden(Column("msg")));
     }
 
     void TestHeaderMenuActsOnItsColumn()

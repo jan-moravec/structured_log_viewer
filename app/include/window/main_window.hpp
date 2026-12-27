@@ -136,7 +136,7 @@ private:
     void ConnectSession(LogSession *session, LogSessionView *view);
 
     /** @brief Closes the session of the selected tab and leaves the tab empty. */
-    void NewSession();
+    void ClearTab();
     void CloseTab(int index);
 
     void OnActiveTabChanged();
@@ -154,6 +154,10 @@ private:
     /** @brief Disables what must not happen while the selected tab is reading a log. */
     void UpdateActions();
     void FillViewMenu();
+
+    /** @brief Tells macOS which entries belong into the menu of the application, so that it does not guess. */
+    void SetMenuRoles();
+    void SelectAll();
     void ShowRegexTemplates();
     void ShowShortcuts();
     void ApplyWindowChrome(const QByteArray &geometry, const QByteArray &dockState);

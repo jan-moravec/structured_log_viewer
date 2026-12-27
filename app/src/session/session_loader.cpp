@@ -204,12 +204,10 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
 
     if (expanded.addedCount > 0)
     {
-        mSession.ShowStatus(
-            tr("Loaded %n rotated companions alongside %1. Undo via Settings \u25b8 Undo rotated history expansion.",
-               nullptr,
-               expanded.addedCount)
-                .arg(QFileInfo(expanded.primary).fileName())
-        );
+        mSession.ShowStatus(tr("Loaded %n rotated companions alongside %1. Undo with File \u25b8 Undo Rotated History.",
+                               nullptr,
+                               expanded.addedCount)
+                                .arg(QFileInfo(expanded.primary).fileName()));
     }
 }
 
@@ -366,13 +364,11 @@ bool SessionLoader::FollowFile(const QString &file, bool addRotated, bool rememb
     OpenOnWorker(mWaitingFiles.takeFirst());
     mSession.ShowStatus(
         expanded.addedCount > 0
-            ? tr("Loaded %n rotated companions alongside %1. Undo via Settings \u25b8 Undo rotated history "
-                 "expansion.",
+            ? tr("Loaded %n rotated companions alongside %1. Undo with File \u25b8 Undo Rotated History.",
                  nullptr,
                  expanded.addedCount)
                   .arg(QFileInfo(file).fileName())
-            : tr("Live-tailing %1; loaded its older segments as history. Undo via Settings \u25b8 Undo rotated history "
-                 "expansion.")
+            : tr("Live-tailing %1; loaded its older segments as history. Undo with File \u25b8 Undo Rotated History.")
                   .arg(QFileInfo(current).fileName())
     );
     return true;

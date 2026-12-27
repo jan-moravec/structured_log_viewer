@@ -40,6 +40,11 @@ FilterController::FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeC
     });
 }
 
+void FilterController::ListFiltersBefore(QAction *entry)
+{
+    mAfterFilters = entry;
+}
+
 void FilterController::Bind(LogSession *session)
 {
     mConnections.Clear();
@@ -231,7 +236,8 @@ void FilterController::RebuildFiltersMenu()
     {
         const QString title = logapp::FilterTitle(mSession->SimpleLeaves().at(key), mSession->Model()->TimeZone());
         const QString id = QString::fromStdString(key);
-        QMenu *const menu = mFiltersMenu->addMenu(logapp::LiteralMenuText(title));
+        auto *const menu = new QMenu(logapp::LiteralMenuText(title), mFiltersMenu);
+        mFiltersMenu->insertMenu(mAfterFilters, menu);
         menu->menuAction()->setData(id);
         AppendFilterEntries(menu, id);
     }

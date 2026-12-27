@@ -3840,10 +3840,7 @@ private slots:
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 
-    // Item 1: `RebuildViewMenu` re-adds the primary toolbar's
-    // `toggleViewAction` on every menu open. Without this the user
-    // who hid the toolbar would have no discoverable way to bring
-    // it back (no Ctrl shortcut, no other UI affordance).
+    /** Without the entry, a user who hid the toolbar could not bring it back. */
     void TestMainToolbarToggleAppearsInViewMenu()
     {
         auto *viewMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));

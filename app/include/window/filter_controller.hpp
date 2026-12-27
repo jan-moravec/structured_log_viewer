@@ -39,6 +39,9 @@ public:
      */
     FilterController(QMenu *filtersMenu, QAction *clearAll, ThemeControl *theme, QWidget *window);
 
+    /** @brief Puts the submenus of the filters before an entry of the menu, instead of at its end. */
+    void ListFiltersBefore(QAction *entry);
+
     /** @brief Shows and changes the filters of a session until the next call. */
     void Bind(LogSession *session);
 
@@ -106,6 +109,7 @@ private:
 
     QMenu *mFiltersMenu = nullptr;
     QAction *mClearAll = nullptr;
+    QAction *mAfterFilters = nullptr;
     ThemeControl *mTheme = nullptr;
     QWidget *mWindow = nullptr;
     QPointer<LogSession> mSession;

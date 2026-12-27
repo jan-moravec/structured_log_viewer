@@ -76,7 +76,7 @@ RowActions::RowActions(FilterController *filters, AnchorsDock *dock, ThemeContro
       mDock(dock),
       mTheme(theme),
       mWindow(window),
-      mClearAll(new QAction(tr("Clear &All Anchors"), this)),
+      mClearAll(new QAction(tr("Clear All Anchor&s"), this)),
       mUndoRemoval(new QAction(tr("&Undo Remove Anchors"), this))
 {
     window->installEventFilter(this);

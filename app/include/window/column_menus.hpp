@@ -1,9 +1,9 @@
 /**
  * @brief The menus and dialogs of a window that sort, hide and edit columns.
  *
- * ColumnMenus fills the Sort menu, the column part of the View menu and the menu of the table header, and opens the
- * columns manager and the column editor. All of them act on the tab that is selected. The view of the tab shows and
- * hides its columns, and FilterController adds the filter entries.
+ * ColumnMenus fills the Sort menu and the menu of the table header, and opens the columns manager and the column
+ * editor. All of them act on the tab that is selected. The view of the tab shows and hides its columns, and
+ * FilterController adds the filter entries.
  */
 #pragma once
 
@@ -42,9 +42,6 @@ public:
 
     /** @brief Fills a menu with an ascending and a descending entry for each visible column. */
     void FillSortMenu(QMenu *menu);
-
-    /** @brief Adds an entry per column that shows or hides it. */
-    void AppendColumnToggles(QMenu *menu);
 
     /** @brief Creates the menu for the header of a column. The caller deletes it. Returns null if there is no column.
      */

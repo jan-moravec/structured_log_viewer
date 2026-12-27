@@ -136,10 +136,10 @@
 <context>
     <name>SessionLoader</name>
     <message numerus="yes">
-        <source>Loaded %n rotated companions alongside %1. Undo via Settings ▸ Undo rotated history expansion.</source>
+        <source>Loaded %n rotated companions alongside %1. Undo with File ▸ Undo Rotated History.</source>
         <translation>
-            <numerusform>Loaded %n rotated companion alongside %1. Undo via Settings ▸ Undo rotated history expansion.</numerusform>
-            <numerusform>Loaded %n rotated companions alongside %1. Undo via Settings ▸ Undo rotated history expansion.</numerusform>
+            <numerusform>Loaded %n rotated companion alongside %1. Undo with File ▸ Undo Rotated History.</numerusform>
+            <numerusform>Loaded %n rotated companions alongside %1. Undo with File ▸ Undo Rotated History.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

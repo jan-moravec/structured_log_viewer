@@ -47,8 +47,8 @@ PaneNavigator::PaneNavigator(SessionTabs *tabs, FindBar *bar, Panes panes, QWidg
       mTabs(tabs),
       mFindBar(bar),
       mPanes(std::move(panes)),
-      mNext(new QAction(tr("&Next Pane"), this)),
-      mPrevious(new QAction(tr("Pre&vious Pane"), this))
+      mNext(new QAction(tr("Next Pan&e"), this)),
+      mPrevious(new QAction(tr("Previou&s Pane"), this))
 {
     mNext->setObjectName(QStringLiteral("actionNextPane"));
     mNext->setShortcut(QKeySequence(Qt::Key_F6));

@@ -23,6 +23,7 @@
 #include "window/find_controller.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/main_toolbar.hpp"
+#include "window/menu_roles.hpp"
 #include "window/pane_navigator.hpp"
 #include "window/progress_presenter.hpp"
 #include "window/recent_sessions_menu.hpp"
@@ -39,6 +40,7 @@
 
 #include <loglib/support/theme.hpp>
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -51,6 +53,7 @@
 #include <QKeySequence>
 #include <QLatin1Char>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QStatusBar>
 #include <QStringList>
@@ -102,6 +105,8 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     ConnectSettingsMenu();
     logapp::AddActionHints(*this);
     CreateToolbar();
+    FillViewMenu();
+    SetMenuRoles();
 
     // The saved positions can only be applied to docks and toolbars that exist.
     if (chromeRestore == ChromeRestore::FromSettings)
@@ -110,8 +115,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     }
     ConnectSession(activeSession(), activeSessionView());
     OnActiveTabChanged();
-    // The shortcuts in this menu only work when it was filled once.
-    FillViewMenu();
 }
 
 MainWindow::~MainWindow()
@@ -203,7 +206,7 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
     // Without a history, windows would not be restored together.
     mUi->actionNewWindow->setEnabled(mServices.history != nullptr);
-    connect(mUi->actionNewSession, &QAction::triggered, this, &MainWindow::NewSession);
+    connect(mUi->actionNewSession, &QAction::triggered, this, &MainWindow::ClearTab);
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
     connect(mUi->actionOpenInNewTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesForNewTab);
@@ -248,6 +251,8 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->TableView()->CopySelectedRowsToClipboard();
     });
     mUi->actionFind->setToolTip(tr("Find in logs. Press again to close."));
+    connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { activeSessionView()->CopyCurrentCell(); });
+    connect(mUi->actionSelectAll, &QAction::triggered, this, &MainWindow::SelectAll);
     mRowActions->FillEditMenu(mUi->menuEdit);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
@@ -257,7 +262,8 @@ void MainWindow::ConnectOtherMenus()
         activeSessionView()->PromptGotoTimestamp();
     });
 
-    connect(mUi->menuView, &QMenu::aboutToShow, this, &MainWindow::FillViewMenu);
+    connect(mUi->actionManageColumns, &QAction::triggered, mColumnMenus, &ColumnMenus::ShowManager);
+    mFilterController->ListFiltersBefore(mUi->menuFilters->insertSeparator(mUi->actionHighlightRules));
 
     connect(mUi->actionAddFilter, &QAction::triggered, mFilterController, [this] { mFilterController->AddFilter(); });
     connect(mUi->actionAdvancedFilter, &QAction::triggered, mFilterController, &FilterController::OpenAdvancedEditor);
@@ -368,7 +374,7 @@ LogSessionView *MainWindow::activeSessionView() const
     return mTabs->ActiveView();
 }
 
-void MainWindow::NewSession()
+void MainWindow::ClearTab()
 {
     if (mArchive->PrepareClose(activeSession()))
     {
@@ -381,7 +387,7 @@ void MainWindow::CloseTab(int index)
     mTabs->CancelRename();
     if (mTabs->count() < 2)
     {
-        NewSession();
+        ClearTab();
         return;
     }
     LogSession *const session = mTabs->SessionAt(index);
@@ -477,17 +483,31 @@ void MainWindow::UpdateActions()
 void MainWindow::FillViewMenu()
 {
     QMenu *const menu = mUi->menuView;
-    menu->clear();
-    QAction *const manageColumns =
-        menu->addAction(tr("&Manage Columns\u2026"), mColumnMenus, &ColumnMenus::ShowManager);
-    manageColumns->setObjectName(QStringLiteral("actionManageColumns"));
-    menu->addAction(mFindController->ToggleAction());
     mDocks->AppendToggles(menu);
+    menu->addSeparator();
     menu->addAction(mToggleToolbar);
     menu->addSeparator();
-    mPaneNavigator->AppendActions(menu);
+    menu->addAction(mUi->actionManageColumns);
     menu->addSeparator();
-    mColumnMenus->AppendColumnToggles(menu);
+    menu->addActions({mUi->actionNextTab, mUi->actionPreviousTab});
+    menu->addSeparator();
+    mPaneNavigator->AppendActions(menu);
+}
+
+void MainWindow::SetMenuRoles()
+{
+    mUi->actionExit->setMenuRole(QAction::QuitRole);
+    mUi->actionPreferences->setMenuRole(QAction::PreferencesRole);
+    auto *const roles = new MenuRoles(this);
+    roles->Watch(mUi->menuBar);
+}
+
+void MainWindow::SelectAll()
+{
+    // A list in a panel can have the focus, and then the user means its entries.
+    auto *const list = qobject_cast<QAbstractItemView *>(QApplication::focusWidget());
+    QAbstractItemView *const view = list != nullptr ? list : activeSessionView()->TableView();
+    view->selectAll();
 }
 
 void MainWindow::ShowRegexTemplates()

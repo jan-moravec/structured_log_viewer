@@ -118,6 +118,9 @@ public:
      */
     void ScrollToProxyRow(int proxyRow, bool replaceSelection);
 
+    /** @brief Copies the whole value of the current cell, also if the table shows only a part of it. */
+    void CopyCurrentCell() const;
+
     /** @brief Returns the position of a table row in the model of the session, or -1 if the index has no row. */
     [[nodiscard]] int SourceRowOf(const QModelIndex &row) const;
 

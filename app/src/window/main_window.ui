@@ -27,25 +27,26 @@
     <property name="title">
      <string>&amp;File</string>
     </property>
-    <addaction name="actionNewWindow"/>
-    <addaction name="actionNewSession"/>
     <addaction name="actionNewTab"/>
-    <addaction name="actionOpenInNewTab"/>
+    <addaction name="actionNewWindow"/>
     <addaction name="separator"/>
     <addaction name="actionOpen"/>
+    <addaction name="actionOpenInNewTab"/>
     <addaction name="actionOpenLogStream"/>
     <addaction name="actionOpenNetworkStream"/>
-    <addaction name="separator"/>
     <addaction name="menuRecentSessions"/>
     <addaction name="separator"/>
-    <addaction name="actionLoadConfiguration"/>
-    <addaction name="actionSaveConfiguration"/>
     <addaction name="actionSaveSession"/>
+    <addaction name="actionSaveConfiguration"/>
+    <addaction name="actionLoadConfiguration"/>
     <addaction name="separator"/>
     <addaction name="actionExportFilteredRows"/>
     <addaction name="actionExportSessionBundle"/>
     <addaction name="separator"/>
+    <addaction name="actionUndoRotationExpansion"/>
+    <addaction name="separator"/>
     <addaction name="actionRenameTab"/>
+    <addaction name="actionNewSession"/>
     <addaction name="actionCloseTab"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
@@ -63,6 +64,9 @@
      <string>&amp;Edit</string>
     </property>
     <addaction name="actionCopy"/>
+    <addaction name="actionCopyCell"/>
+    <addaction name="actionSelectAll"/>
+    <addaction name="separator"/>
     <addaction name="actionFind"/>
     <addaction name="actionFindNext"/>
     <addaction name="actionFindPrevious"/>
@@ -83,6 +87,7 @@
     <addaction name="actionAdvancedFilter"/>
     <addaction name="actionClearAllFilters"/>
     <addaction name="separator"/>
+    <addaction name="actionHighlightRules"/>
    </widget>
    <widget class="QMenu" name="menuSort">
     <property name="title">
@@ -107,10 +112,14 @@
     </property>
     <addaction name="actionPreferences"/>
     <addaction name="actionRegexTemplates"/>
-    <addaction name="actionHighlightRules"/>
     <addaction name="separator"/>
     <addaction name="actionAutoDetectRotationHistory"/>
-    <addaction name="actionUndoRotationExpansion"/>
+   </widget>
+   <widget class="QMenu" name="menuHelp">
+    <property name="title">
+     <string>&amp;Help</string>
+    </property>
+    <addaction name="actionShowShortcuts"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuEdit"/>
@@ -119,17 +128,15 @@
    <addaction name="menuSort"/>
    <addaction name="menuStream"/>
    <addaction name="menuSettings"/>
+   <addaction name="menuHelp"/>
   </widget>
   <widget class="QStatusBar" name="statusBar"/>
-  <addaction name="actionNextTab"/>
-  <addaction name="actionPreviousTab"/>
-  <addaction name="actionShowShortcuts"/>
   <action name="actionNewSession">
    <property name="text">
-    <string>New &amp;Session</string>
+    <string>Cl&amp;ear Tab</string>
    </property>
    <property name="toolTip">
-    <string>Discard the current session (rows, filters, sort, source) and return to an empty view. Shift on drop / Open… is the in-place equivalent for static sessions.</string>
+    <string>Close the log of the current tab, with its columns, filters and sorting, and leave the tab empty.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+N</string>
@@ -211,10 +218,29 @@
     <string>&amp;Copy</string>
    </property>
    <property name="toolTip">
-    <string>Copy the selected rows (or cells) to the clipboard.</string>
+    <string>Copy the selected rows to the clipboard, as they are in the log.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+C</string>
+   </property>
+  </action>
+  <action name="actionCopyCell">
+   <property name="text">
+    <string>Copy C&amp;ell</string>
+   </property>
+   <property name="toolTip">
+    <string>Copy the whole value of the current cell to the clipboard.</string>
+   </property>
+  </action>
+  <action name="actionSelectAll">
+   <property name="text">
+    <string>Select &amp;All</string>
+   </property>
+   <property name="toolTip">
+    <string>Select every row that the filters let through.</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+A</string>
    </property>
   </action>
   <action name="actionFind">
@@ -325,6 +351,14 @@
    </property>
    <property name="toolTip">
     <string>Drop the active column sort and return rows to file order.</string>
+   </property>
+  </action>
+  <action name="actionManageColumns">
+   <property name="text">
+    <string>Manage &amp;Columns…</string>
+   </property>
+   <property name="toolTip">
+    <string>Show, hide, move and edit the columns.</string>
    </property>
   </action>
   <action name="actionPreferences">
@@ -491,12 +525,12 @@
   </action>
   <action name="actionNextTab">
    <property name="text">
-    <string>Next Tab</string>
+    <string>&amp;Next Tab</string>
    </property>
   </action>
   <action name="actionPreviousTab">
    <property name="text">
-    <string>Previous Tab</string>
+    <string>Pre&amp;vious Tab</string>
    </property>
   </action>
   <action name="actionAutoDetectRotationHistory">
@@ -515,7 +549,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>&amp;Undo Rotated History</string>
+    <string>Un&amp;do Rotated History</string>
    </property>
    <property name="toolTip">
     <string>Revert to opening just the primary file; drops the auto-loaded rotated companions.</string>
@@ -523,7 +557,7 @@
   </action>
   <action name="actionShowShortcuts">
    <property name="text">
-    <string>Keyboard Shortcuts</string>
+    <string>&amp;Keyboard Shortcuts</string>
    </property>
    <property name="toolTip">
     <string>Show every keyboard shortcut available in this window.</string>

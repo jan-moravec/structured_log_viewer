@@ -2762,73 +2762,6 @@ private slots:
         QVERIFY2(header->isSectionHidden(levelCol), "modelReset hook must reapply Column::visible to the header");
     }
 
-    // The `View` menu rebuilds on every `aboutToShow` and gives
-    // each column a checkable action that flips `Column::visible`.
-    // It stays reachable when every header section is hidden.
-    void TestViewMenuTogglesColumn()
-    {
-        const int levelCol = StreamFixtureForColumnTests();
-        QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-        auto *model = mWindow->activeSession()->Model();
-
-        auto *viewMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
-        QVERIFY2(viewMenu != nullptr, "View menu must exist");
-
-        emit viewMenu->aboutToShow();
-
-        const QString levelHeader =
-            QString::fromStdString(model->Layout().Columns()[static_cast<size_t>(levelCol)].header);
-        QAction *levelAction = nullptr;
-        for (QAction *act : viewMenu->actions())
-        {
-            if (act->text() == levelHeader)
-            {
-                levelAction = act;
-                break;
-            }
-        }
-        QVERIFY2(levelAction != nullptr, "View menu must contain an action for the level column");
-        // NOLINTBEGIN(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
-        QVERIFY2(levelAction->isCheckable(), "View menu action must be checkable");
-        QVERIFY2(levelAction->isChecked(), "View menu action must reflect the visible state");
-
-        levelAction->trigger();
-        // NOLINTEND(clang-analyzer-core.CallAndMessage)
-        QCoreApplication::processEvents();
-
-        QVERIFY2(
-            !model->Layout().Columns()[static_cast<size_t>(levelCol)].visible,
-            "toggling the View menu action must flip Column::visible"
-        );
-        const QHeaderView *header = mWindow->findChild<LogTableView *>()->horizontalHeader();
-        QVERIFY2(header != nullptr, "view must own a horizontal header");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): false positive; prior `QVERIFY2` aborts on null.
-        QVERIFY2(header->isSectionHidden(levelCol), "header section must follow the toggle");
-
-        // Toggle back; rebuild the menu from scratch so the action
-        // state reflects the new configuration.
-        emit viewMenu->aboutToShow();
-        QAction *levelActionAfter = nullptr;
-        for (QAction *act : viewMenu->actions())
-        {
-            if (act->text() == levelHeader)
-            {
-                levelActionAfter = act;
-                break;
-            }
-        }
-        QVERIFY(levelActionAfter != nullptr);
-        QVERIFY2(!levelActionAfter->isChecked(), "rebuilt action must reflect newly-hidden state");
-        levelActionAfter->trigger();
-        QCoreApplication::processEvents();
-
-        QVERIFY2(
-            model->Layout().Columns()[static_cast<size_t>(levelCol)].visible,
-            "second toggle must restore Column::visible"
-        );
-        QVERIFY2(!header->isSectionHidden(levelCol), "second toggle must un-hide the header section");
-    }
-
     // Regression: clicking Edit after the filter's column was
     // reordered must open the editor against the column's *current*
     // index. Before the fix the lambda captured the filter by value,
@@ -4366,42 +4299,6 @@ private slots:
         dialog.close();
     }
 
-    // The View menu's "Manage columns\u2026" entry is the only
-    // production entry point into the manager. Verifying it both
-    // exists and triggers the dialog catches the case where a menu
-    // rebuild forgets to re-add the action after a column shape
-    // change.
-    void TestViewMenuManageColumnsActionOpensDialog()
-    {
-        const int levelCol = StreamFixtureForColumnTests();
-        QVERIFY2(levelCol >= 0, "level column must exist after streaming");
-
-        auto *viewMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
-        QVERIFY2(viewMenu != nullptr, "MainWindow must expose its View menu");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
-        emit viewMenu->aboutToShow();
-
-        QAction *manage = nullptr;
-        const auto actions = viewMenu->actions();
-        for (QAction *action : actions)
-        {
-            if (action->objectName() == QStringLiteral("actionManageColumns"))
-            {
-                manage = action;
-                break;
-            }
-        }
-        QVERIFY2(manage != nullptr, "View menu must carry the Manage columns... entry");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
-        manage->trigger();
-
-        auto *dialog = mWindow->findChild<ColumnsManagerDialog *>(QStringLiteral("ColumnsManagerDialog"));
-        QVERIFY2(dialog != nullptr, "Triggering Manage columns... must construct a ColumnsManagerDialog");
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): prior QVERIFY aborts on null.
-        QVERIFY2(!dialog->isHidden(), "Manager dialog must be shown after triggering its action");
-        dialog->close();
-    }
-
     // Find must skip hidden columns. The fixture has `level`
     // (info/warn/...) and `msg` (m0..m199); "info" only matches
     // `level`, so hiding `level` yields an empty match list.
@@ -4516,12 +4413,11 @@ private slots:
         );
         QCoreApplication::processEvents();
 
-        auto *viewMenu = mWindow->findChild<QMenu *>(QStringLiteral("menuView"));
-        QVERIFY2(viewMenu != nullptr, "View menu must exist");
-        emit viewMenu->aboutToShow();
+        QMenu menu;
+        mWindow->findChild<FilterController *>()->FillAddMenu(&menu);
 
         QStringList labels;
-        for (const QAction *act : viewMenu->actions())
+        for (const QAction *act : menu.actions())
         {
             labels.append(act->text());
         }
@@ -4530,12 +4426,12 @@ private slots:
         int withDisambiguator = 0;
         for (const QString &label : labels)
         {
-            if (label.startsWith(sharedHeader) && label.contains(QLatin1Char('[')))
+            if (label.contains(sharedHeader + QStringLiteral(" [")))
             {
                 ++withDisambiguator;
             }
         }
-        QVERIFY2(withDisambiguator == 2, "both duplicate-headered columns must be disambiguated in View menu");
+        QVERIFY2(withDisambiguator == 2, "both duplicate-headered columns must be told apart in a menu");
     }
 
     // Regression: `CurrentOrdering` self-heals when the live dictionary
