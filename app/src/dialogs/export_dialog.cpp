@@ -219,6 +219,7 @@ ExportDialog::ExportDialog(
 
     // Preview label
     mPreviewLabel = new QLabel(this);
+    mPreviewLabel->setObjectName(QStringLiteral("exportPreviewLabel"));
     mPreviewLabel->setWordWrap(true);
     layout->addWidget(mPreviewLabel);
 
@@ -374,14 +375,17 @@ void ExportDialog::RefreshPreview()
         (mSelectionOnly->isEnabled() && mSelectionOnly->isChecked()) ? mRowCountSelected : mRowCountFiltered;
     if (mSelectionOnly->isEnabled() && mSelectionOnly->isChecked())
     {
-        mPreviewLabel->setText(tr("Will export %L1 row(s) (%L2 selected of %L3 in the current filter).")
-                                   .arg(effective)
+        mPreviewLabel->setText(tr("Will export %Ln rows (%L1 selected of %L2 in the current filter).",
+                                  nullptr,
+                                  static_cast<int>(effective))
                                    .arg(mRowCountSelected)
                                    .arg(mRowCountFiltered));
     }
     else
     {
-        mPreviewLabel->setText(tr("Will export %L1 row(s) matching the current filter.").arg(effective));
+        mPreviewLabel->setText(
+            tr("Will export %Ln rows matching the current filter.", nullptr, static_cast<int>(effective))
+        );
     }
 
     const auto format = static_cast<ExportFormat>(mFormatCombo->currentData().toInt());

@@ -9,6 +9,7 @@ Thanks for your interest in contributing! This document is the developer referen
   - [Library](#library)
     - [Error handling](#error-handling)
   - [GUI Application](#gui-application)
+  - [Texts and plural forms](#texts-and-plural-forms)
   - [Configuration file](#configuration-file)
   - [Session tabs](#session-tabs)
   - [Static vs Streaming pipelines](#static-vs-streaming-pipelines)
@@ -236,6 +237,24 @@ The Qt-side classes that wrap `loglib` are:
 - `RowAppearance`, `HeaderAppearance`, `RowAnchors` and `LevelColumn` (`app/include/models/`) — helpers of `LogModel`. They answer how a cell and a column header look, which row an anchor belongs to, and which column has the level. `LogModel` itself holds only the table and the state of loading.
 
 - Session-bundle UI flow — `SessionBundleDialog` collects the destination and encoder settings. `ExportActions::ExportBundle` stops a live stream and then calls `SessionExporter::ExportBundle`. A bundle that is opened alone into a session without a log brings the configuration from its metadata line.
+
+### Texts and plural forms
+
+Text that the user sees goes through `tr()`. Commands and buttons use Title Case, and a command that asks for more input ends with `…` (U+2026).
+
+The texts in the code are English, so most of them need no translation. A text with a number does, because only a translation can choose between "1 error" and "2 errors". Write the plural in the code with `%n`, or with `%Ln` for a number with digit grouping, and never "error(s)":
+
+```cpp
+tr("%Ln parse errors", nullptr, count)
+```
+
+Both forms are in `app/translations/structured_log_viewer_en.ts`, which holds these texts only. After you add or change one, update the file and fill in both forms of the new entry:
+
+```sh
+cmake --build --preset release --target update_translations
+```
+
+The build compiles the file into the program, and `logapp::InstallTranslations()` loads it in `main` and in the tests. Without an entry, the plural is shown for every number.
 
 ### Configuration file
 
@@ -542,7 +561,7 @@ The `Network Stream` dialog only consumes the picker; the `Save as template...` 
 ## Prerequisites
 
 - **CMake** 3.31 or newer (the pinned Glaze release requires it). Ubuntu 24.04 ships 3.28; `pipx install "cmake>=3.31,<4"` installs a newer one for your user
-- **Qt** 6.1 or newer (CI builds with Qt 6.12 LTS)
+- **Qt** 6.2 or newer with Qt Linguist, which the Qt installer and aqtinstall include (CI builds with Qt 6.12 LTS)
 - A C++23-capable toolchain:
   - Linux: GCC 13+ or Clang 17+
   - Windows: MSVC 2022 (Visual Studio 2022)

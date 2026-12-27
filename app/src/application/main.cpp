@@ -7,6 +7,7 @@
 #include "session/session_history_manager.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/time_zones.hpp"
+#include "support/translations.hpp"
 
 #include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/core/worker_threads.hpp>
@@ -30,6 +31,8 @@ namespace
     QCoreApplication::setOrganizationName("jan-moravec");
     QCoreApplication::setApplicationName("StructuredLogViewer");
     QCoreApplication::setApplicationVersion(QStringLiteral(SLV_VERSION_STRING));
+
+    logapp::InstallTranslations();
 
     // On macOS, the files that the program was started with arrive as events.
     FileOpenEvents fileOpenEvents;

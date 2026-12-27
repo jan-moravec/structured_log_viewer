@@ -4,11 +4,8 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-# Qt 6.1+ is required: `QHeaderView::initStyleOptionForIndex` (used by
-# `LogHeaderView` to centre icon-only sections) is Qt 6.0+, and the
-# project relies on Qt6 idioms throughout (`qt_add_library`,
-# `qt_add_executable`, MOC's `Q_OBJECT` private-signal contract, etc.).
-find_package(Qt6 6.1 REQUIRED COMPONENTS Widgets Network Svg)
+# Qt 6.2 is the first version with `qt_add_translations`.
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Network Svg LinguistTools)
 
 set(PROJECT_SOURCES
     src/application/application.cpp
@@ -207,6 +204,8 @@ set(PROJECT_SOURCES
     include/support/scoped_connections.hpp
     src/support/time_zones.cpp
     include/support/time_zones.hpp
+    src/support/translations.cpp
+    include/support/translations.hpp
     include/support/user_prompts.hpp
     include/support/uuid_utils.hpp
     src/dialogs/dialog_prompts.cpp
@@ -224,6 +223,14 @@ target_include_directories(logapp PUBLIC ./include)
 target_link_libraries(
     logapp
     PUBLIC Qt6::Widgets Qt6::Network Qt6::Svg loglib project_warnings
+)
+
+# The English plural forms. After a change of a text with `%n`, build the target `update_translations` and fill in the
+# new entries of the file. The compiled file is a resource of the library.
+qt_add_translations(
+    logapp
+    TS_FILES translations/structured_log_viewer_en.ts
+    LUPDATE_OPTIONS -pluralonly -no-obsolete -locations none
 )
 
 qt_add_resources(RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../resources/resources.qrc)

@@ -129,7 +129,7 @@ QString TabToolTip(const LogSession &session, const SessionPresentationSnapshot 
     }
     if (snapshot.errorCount > 0)
     {
-        lines << SessionTabs::tr("%n parse error(s)", nullptr, static_cast<int>(snapshot.errorCount));
+        lines << SessionTabs::tr("%n parse errors", nullptr, static_cast<int>(snapshot.errorCount));
     }
     if (const std::size_t dropped = session.NetworkDroppedBytes(); dropped > 0)
     {

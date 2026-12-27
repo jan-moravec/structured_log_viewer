@@ -205,7 +205,7 @@ void SessionLoader::Enqueue(const QStringList &files, RotatedHistory history)
     if (expanded.addedCount > 0)
     {
         mSession.ShowStatus(
-            tr("Loaded %n rotated companion(s) alongside %1. Undo via Settings \u25b8 Undo rotated history expansion.",
+            tr("Loaded %n rotated companions alongside %1. Undo via Settings \u25b8 Undo rotated history expansion.",
                nullptr,
                expanded.addedCount)
                 .arg(QFileInfo(expanded.primary).fileName())
@@ -366,12 +366,12 @@ bool SessionLoader::FollowFile(const QString &file, bool addRotated, bool rememb
     OpenOnWorker(mWaitingFiles.takeFirst());
     mSession.ShowStatus(
         expanded.addedCount > 0
-            ? tr("Loaded %n rotated companion(s) alongside %1. Undo via Settings \u25b8 Undo rotated history "
+            ? tr("Loaded %n rotated companions alongside %1. Undo via Settings \u25b8 Undo rotated history "
                  "expansion.",
                  nullptr,
                  expanded.addedCount)
                   .arg(QFileInfo(file).fileName())
-            : tr("Live-tailing %1; loaded older segment(s) as history. Undo via Settings \u25b8 Undo rotated history "
+            : tr("Live-tailing %1; loaded its older segments as history. Undo via Settings \u25b8 Undo rotated history "
                  "expansion.")
                   .arg(QFileInfo(current).fileName())
     );
@@ -390,7 +390,7 @@ void SessionLoader::LeaveCurrentSource(const QString &next)
     if (!mWaitingFiles.isEmpty())
     {
         mSession.ShowStatus(
-            tr("Discarded %n queued file(s) before opening '%1'.", nullptr, static_cast<int>(mWaitingFiles.size()))
+            tr("Discarded %n queued files before opening '%1'.", nullptr, static_cast<int>(mWaitingFiles.size()))
                 .arg(next)
         );
     }
@@ -861,7 +861,7 @@ void SessionLoader::FollowWaitingFile()
     if (rows > retention)
     {
         mSession.ShowStatus(
-            tr("Historical prefix (%n line(s)) exceeds the stream retention cap (%L1); older prefix rows may be "
+            tr("Historical prefix (%n lines) exceeds the stream retention cap (%L1); older prefix rows may be "
                "trimmed as the tail advances.",
                nullptr,
                static_cast<int>(rows))

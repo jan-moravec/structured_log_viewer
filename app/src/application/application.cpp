@@ -192,7 +192,7 @@ void Application::OpenFiles(const OpenRequest &request)
     if (request.droppedCount > 0)
     {
         window->statusBar()->showMessage(
-            tr("Opened forwarded files; %n additional file(s) were dropped (single-launch limit).",
+            tr("Opened forwarded files; %n additional files were dropped (single-launch limit).",
                nullptr,
                request.droppedCount),
             STATUS_TIMEOUT_MS

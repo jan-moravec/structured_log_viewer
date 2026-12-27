@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.31)
 # walks transitive dependencies and warns on missing targets
 # otherwise; pulling the find_package up here keeps the warning
 # silent without bloating the tests' own dependency surface.
-find_package(Qt6 6.1 REQUIRED COMPONENTS Test Widgets Network Svg)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Test Widgets Network Svg)
 
 set(CMAKE_AUTOMOC ON)
 
@@ -355,6 +355,15 @@ add_test(
     NAME apptest_window_keyboard
     COMMAND apptest_window_keyboard
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_window_keyboard>
+)
+
+qt_add_executable(apptest_window_commands src/window_commands_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_window_commands PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_window_commands PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(
+    NAME apptest_window_commands
+    COMMAND apptest_window_commands
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_window_commands>
 )
 
 qt_add_executable(apptest_user_data_directory src/test_user_data_directory.cpp)

@@ -693,17 +693,16 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
     mAnchorRemovals->Forget();
     if (const std::size_t clamped = mAnchors->Replace(mView.anchors); clamped > 0)
     {
-        ShowStatus(tr("%1 anchor(s) from a newer schema had their color clamped to slot %2.")
-                       .arg(static_cast<qulonglong>(clamped))
-                       .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE)));
+        ShowStatus(
+            tr("%n anchors from a newer schema had their color clamped to slot %1.", nullptr, static_cast<int>(clamped))
+                .arg(static_cast<qulonglong>(loglib::ANCHOR_PALETTE_SIZE))
+        );
     }
     const std::vector<FilterValidationFailure> dropped = RestoreFilters();
     RestoreHighlightRules();
     if (const std::size_t inactive = mHighlights->InactiveCount(); inactive > 0)
     {
-        ShowStatus(
-            tr("%1 highlight rule(s) inactive against the loaded columns.").arg(static_cast<qulonglong>(inactive))
-        );
+        ShowStatus(tr("%n highlight rules inactive against the loaded columns.", nullptr, static_cast<int>(inactive)));
     }
     ClearHighlightEditorDraft();
     emit configurationApplied();

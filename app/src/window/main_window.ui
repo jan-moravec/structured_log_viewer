@@ -140,7 +140,7 @@
     <string>&amp;Open…</string>
    </property>
    <property name="toolTip">
-    <string>Open log file(s). Files are appended to the current static session by default; hold Shift to replace it instead.</string>
+    <string>Open log files. They are appended to the current static session by default; hold Shift to replace it instead.</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+O</string>

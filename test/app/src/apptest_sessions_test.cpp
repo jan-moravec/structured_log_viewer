@@ -479,7 +479,7 @@ private slots:
 
         QCOMPARE(TestPrompts().Messages().size(), 1);
         QVERIFY(
-            TestPrompts().Messages().constFirst().text.startsWith(QStringLiteral("1 saved filter(s) were dropped"))
+            TestPrompts().Messages().constFirst().text.startsWith(QStringLiteral("1 saved filter was dropped"))
         );
         QCOMPARE(mWindow->activeSession()->SimpleLeaves().size(), static_cast<size_t>(1));
         const auto &surviving = mWindow->activeSession()->SimpleLeaves().begin()->second;

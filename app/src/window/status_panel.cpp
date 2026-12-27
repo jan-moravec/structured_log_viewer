@@ -214,8 +214,7 @@ void StatusPanel::RefreshRemovedAnchors()
     const std::size_t count = mSession.isNull() ? 0 : mSession->AnchorRemovals()->OfferedCount();
     if (count > 0)
     {
-        mRemovedAnchorsLabel->setText((count == 1 ? tr("Removed %1 anchor") : tr("Removed %1 anchors"))
-                                          .arg(FormatCount(static_cast<qlonglong>(count))));
+        mRemovedAnchorsLabel->setText(tr("Removed %Ln anchors", nullptr, static_cast<int>(count)));
     }
     mRemovedAnchorsLabel->setVisible(count > 0);
     mUndoRemovalButton->setVisible(count > 0);
@@ -264,7 +263,7 @@ void StatusPanel::RefreshRows()
     }
     else
     {
-        text = (allRows == 1 ? tr("%1 line") : tr("%1 lines")).arg(FormatCount(allRows));
+        text = tr("%Ln lines", nullptr, allRows);
     }
     // Every batch of a stream comes here more than once, and setting the same text would still lay out the bar.
     if (mRowsLabel->text() != text)
@@ -322,10 +321,13 @@ void StatusPanel::RefreshMismatchedColumns()
         mMismatchedColumnsButton->setToolTip({});
         return;
     }
-    mMismatchedColumnsButton->setText(tr("%n column mismatch(es)", nullptr, count));
-    mMismatchedColumnsButton->setToolTip(tr("%1 column(s) have values that do not match the configured type. "
-                                            "Click to open Configuration Diagnostics.")
-                                             .arg(count));
+    mMismatchedColumnsButton->setText(tr("%n column mismatches", nullptr, count));
+    mMismatchedColumnsButton->setToolTip(
+        tr("%n columns have values that do not match the configured type. "
+           "Click to open Configuration Diagnostics.",
+           nullptr,
+           count)
+    );
 }
 
 void StatusPanel::ShowParseErrorCount(int count, int droppedCount)
@@ -342,17 +344,17 @@ void StatusPanel::ShowParseErrorCount(int count, int droppedCount)
     {
         // The dock lists fewer errors than there were, so the button gives both numbers.
         mParseErrorsButton->setText(
-            tr("%1 parse error(s) (+%2 dropped)").arg(FormatCount(count), FormatCount(droppedCount))
+            tr("%Ln parse errors (+%1 dropped)", nullptr, count).arg(FormatCount(droppedCount))
         );
-        mParseErrorsButton->setToolTip(
-            tr("%1 parse error(s) in this session "
-               "(%2 visible, %3 earlier dropped). Click to open the Parse Errors panel.")
-                .arg(FormatCount(count + droppedCount), FormatCount(count), FormatCount(droppedCount))
-        );
+        mParseErrorsButton->setToolTip(tr("%Ln parse errors in this session (%1 visible, %2 earlier dropped). Click to "
+                                          "open the Parse Errors panel.",
+                                          nullptr,
+                                          count + droppedCount)
+                                           .arg(FormatCount(count), FormatCount(droppedCount)));
         return;
     }
-    mParseErrorsButton->setText(tr("%Ln parse error(s)", nullptr, count));
+    mParseErrorsButton->setText(tr("%Ln parse errors", nullptr, count));
     mParseErrorsButton->setToolTip(
-        tr("%Ln parse error(s) in this session. Click to open the Parse Errors panel.", nullptr, count)
+        tr("%Ln parse errors in this session. Click to open the Parse Errors panel.", nullptr, count)
     );
 }

@@ -168,7 +168,7 @@ private slots:
         QVERIFY(!Button("parseErrorsStatusButton")->isHidden());
         QVERIFY(Button("parseErrorsStatusButton")->text().startsWith(QStringLiteral("3 parse error")));
         mPanel->ShowParseErrorCount(3, 2);
-        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse error(s) (+2 dropped)"));
+        QCOMPARE(Button("parseErrorsStatusButton")->text(), QStringLiteral("3 parse errors (+2 dropped)"));
         mPanel->ShowParseErrorCount(0, 0);
         QVERIFY(Button("parseErrorsStatusButton")->isHidden());
     }

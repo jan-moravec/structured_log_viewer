@@ -8,6 +8,7 @@
 #include "session/session_loader.hpp"
 #include "support/qstring_path.hpp"
 #include "support/time_zones.hpp"
+#include "support/translations.hpp"
 #include "support/uuid_utils.hpp"
 #include "views/record_detail_widget.hpp"
 #include "window/session_tabs.hpp"
@@ -63,6 +64,7 @@ void UseTestProfile()
     QCoreApplication::setOrganizationName(QStringLiteral("structured-log-viewer-tests"));
     QCoreApplication::setApplicationName(QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName());
     QSettings().clear();
+    logapp::InstallTranslations();
 }
 
 AppSettings &TestSettings()

@@ -466,7 +466,7 @@ void ParseErrorsDock::RebuildOverflowFooter()
     // Caller must strip any prior footer first; assert catches a
     // future refactor that would otherwise stack duplicates.
     Q_ASSERT(mList->count() == 0 || !mList->item(mList->count() - 1)->data(OVERFLOW_FOOTER_ROLE).toBool());
-    auto *footer = new QListWidgetItem(tr("(\u2026 %Ln earlier error(s) dropped)", nullptr, mLog.droppedCount));
+    auto *footer = new QListWidgetItem(tr("(\u2026 %Ln earlier errors dropped)", nullptr, mLog.droppedCount));
     QFont footerFont = footer->font();
     footerFont.setItalic(true);
     footer->setFont(footerFont);
@@ -556,16 +556,11 @@ void ParseErrorsDock::RefreshSummary()
     }
     else if (mLog.droppedCount > 0)
     {
-        // Two independent counts -> can't use a single `%Ln` plural;
-        // format both via QLocale for matching digit grouping.
-        const QLocale locale = QLocale::system();
-        mSummary->setText(tr("%1 error(s); %2 earlier dropped.")
-                              .arg(locale.toString(static_cast<qlonglong>(mErrorCount)))
-                              .arg(locale.toString(static_cast<qlonglong>(mLog.droppedCount))));
+        mSummary->setText(tr("%Ln errors; %L1 earlier dropped.", nullptr, mErrorCount).arg(mLog.droppedCount));
     }
     else
     {
-        mSummary->setText(tr("%Ln error(s).", nullptr, mErrorCount));
+        mSummary->setText(tr("%Ln errors.", nullptr, mErrorCount));
     }
     mClearButton->setEnabled(mErrorCount > 0 || mLog.droppedCount > 0);
     emit countChanged(mErrorCount, mLog.droppedCount);

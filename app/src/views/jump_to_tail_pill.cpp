@@ -160,12 +160,6 @@ void JumpToTailPill::RebuildText()
     // and copy-paste of the accessible text still convey up/down.
     const QString arrow = (mDirection == ArrowDirection::Down) ? QStringLiteral("\u2193") : QStringLiteral("\u2191");
 
-    // Below the cap we use `%n` for plural-aware translation; past
-    // the cap the count is bounded so a plural-agnostic `%1+`
-    // string is clearer for translators. The English "new lines"
-    // also covers count == 1: a 150 ms fade between "1 new line"
-    // and "2 new lines" would flicker. Locales with strict plural
-    // rules can still override in the catalog.
     QString message;
     if (mCount > DISPLAYED_COUNT_CAP)
     {
@@ -181,7 +175,7 @@ void JumpToTailPill::RebuildText()
     // count, not just the static action label.
     if (mCount > 0)
     {
-        setAccessibleName(tr("Jump to newest row, %1 new lines available").arg(mCount));
+        setAccessibleName(tr("Jump to newest row, %n new lines available", nullptr, mCount));
     }
     else
     {

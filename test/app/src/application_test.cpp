@@ -455,7 +455,7 @@ private slots:
         QCOMPARE(Windows().size(), std::size_t{1});
         QCOMPARE(window->Tabs()->count(), 2);
         QCOMPARE(window->Tabs()->currentIndex(), 1);
-        QVERIFY(window->statusBar()->currentMessage().contains(QStringLiteral("2 additional file(s) were dropped")));
+        QVERIFY(window->statusBar()->currentMessage().contains(QStringLiteral("2 additional files were dropped")));
         QVERIFY(WaitForRows(window->activeSession(), 5));
         QVERIFY(window->activeSession()->DisableRotationHistoryOverride());
         QCOMPARE(window->Tabs()->SessionAt(0)->Model()->rowCount(), 3);
