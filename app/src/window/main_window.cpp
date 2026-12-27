@@ -21,6 +21,7 @@
 #include "window/export_actions.hpp"
 #include "window/filter_controller.hpp"
 #include "window/find_controller.hpp"
+#include "window/help_actions.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/main_toolbar.hpp"
 #include "window/menu_roles.hpp"
@@ -269,6 +270,17 @@ void MainWindow::ConnectOtherMenus()
     connect(mUi->actionAdvancedFilter, &QAction::triggered, mFilterController, &FilterController::OpenAdvancedEditor);
 
     connect(mUi->actionShowShortcuts, &QAction::triggered, this, &MainWindow::ShowShortcuts);
+    const auto *const help = new HelpActions(
+        {
+            .documentation = mUi->actionDocumentation,
+            .reportProblem = mUi->actionReportProblem,
+            .about = mUi->actionAbout,
+        },
+        this
+    );
+    connect(help, &HelpActions::statusMessage, this, [this](const QString &message) {
+        ShowStatus(activeSession(), message);
+    });
 }
 
 void MainWindow::ConnectSettingsMenu()
@@ -497,6 +509,7 @@ void MainWindow::FillViewMenu()
 void MainWindow::SetMenuRoles()
 {
     mUi->actionExit->setMenuRole(QAction::QuitRole);
+    mUi->actionAbout->setMenuRole(QAction::AboutRole);
     mUi->actionPreferences->setMenuRole(QAction::PreferencesRole);
     auto *const roles = new MenuRoles(this);
     roles->Watch(mUi->menuBar);

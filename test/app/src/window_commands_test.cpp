@@ -1,5 +1,6 @@
 /** Tests for the commands of a main window: where they are, how they are named, and which keys they have. */
 
+#include "dialogs/about_dialog.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
 #include "dialogs/export_dialog.hpp"
 #include "docks/parse_errors_dock.hpp"
@@ -22,11 +23,13 @@
 #include <QByteArray>
 #include <QChar>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QFile>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
+#include <QList>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
@@ -35,9 +38,11 @@
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrl>
 
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using namespace apptest_support;
@@ -51,6 +56,21 @@ constexpr auto LINES = R"({"level":"info","msg":"one","n":1}
 {"level":"error","msg":"two","n":2}
 {"level":"info","msg":"three","n":3}
 )";
+
+/** Takes the place of the browser. */
+class UrlRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QUrl> opened;
+
+public slots:
+    void Open(const QUrl &url)
+    {
+        opened.append(url);
+    }
+};
 
 /** Returns the underlined letter of an entry in upper case, or a null character if it has none. */
 QChar AccessKey(const QAction &entry)
@@ -170,6 +190,7 @@ private slots:
     {
         QCOMPARE(mWindow->Action("actionExit")->menuRole(), QAction::QuitRole);
         QCOMPARE(mWindow->Action("actionPreferences")->menuRole(), QAction::PreferencesRole);
+        QCOMPARE(mWindow->Action("actionAbout")->menuRole(), QAction::AboutRole);
         QCOMPARE(mWindow->Action("actionRegexTemplates")->menuRole(), QAction::NoRole);
 
         QVERIFY(Open("{\"setup\":1}\n"));
@@ -191,6 +212,40 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("one\ntwo"));
         mWindow->Trigger("actionSelectAll");
         QCOMPARE(Table()->selectionModel()->selectedRows().size(), 2);
+    }
+
+    void TestAboutShowsTheVersion()
+    {
+        QCoreApplication::setApplicationVersion(QStringLiteral("7.8.9"));
+        mWindow->Trigger("actionAbout");
+        const auto *const about = mWindow->findChild<AboutDialog *>();
+        QVERIFY(about != nullptr && !about->isHidden());
+        const QString details = about->findChild<QLabel *>(QStringLiteral("aboutDetails"))->text();
+        QVERIFY(details.contains(QStringLiteral("7.8.9")));
+        QVERIFY(details.contains(QString::fromLatin1(qVersion())));
+        about->findChild<QPushButton *>(QStringLiteral("aboutCopyButton"))->click();
+        QCOMPARE(QApplication::clipboard()->text(), details);
+
+        // Choosing it again shows the same dialog.
+        mWindow->Trigger("actionAbout");
+        QCOMPARE(mWindow->findChildren<AboutDialog *>().size(), 1);
+    }
+
+    void TestHelpOpensThePagesOfTheProject()
+    {
+        UrlRecorder browser;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &browser, "Open");
+        mWindow->Trigger("actionDocumentation");
+        mWindow->Trigger("actionReportProblem");
+        QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+        QCOMPARE(browser.opened.size(), 2);
+        for (const auto &[name, url] :
+             {std::pair("actionDocumentation", browser.opened[0]), std::pair("actionReportProblem", browser.opened[1])})
+        {
+            QCOMPARE(url.host(), QStringLiteral("github.com"));
+            QVERIFY(!url.hasQuery());
+            QVERIFY(mWindow->Action(name)->toolTip().contains(url.toString()));
+        }
     }
 
     void TestPluralTextsHaveNoBrackets()

@@ -30,6 +30,8 @@ set(PROJECT_SOURCES
     include/window/filter_controller.hpp
     src/window/find_controller.cpp
     include/window/find_controller.hpp
+    src/window/help_actions.cpp
+    include/window/help_actions.hpp
     src/window/highlight_rules_dialog.cpp
     include/window/highlight_rules_dialog.hpp
     src/window/main_toolbar.cpp
@@ -67,6 +69,8 @@ set(PROJECT_SOURCES
     include/window/window_services.hpp
     src/window/window_title.cpp
     include/window/window_title.hpp
+    src/dialogs/about_dialog.cpp
+    include/dialogs/about_dialog.hpp
     src/dialogs/advanced_filter_editor.cpp
     include/dialogs/advanced_filter_editor.hpp
     src/dialogs/advanced_filter_highlighter.cpp
