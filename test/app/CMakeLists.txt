@@ -277,6 +277,7 @@ set(WINDOW_PARTS
     export_actions
     filter_controller
     find_controller
+    find_matcher
     highlight_rules_dialog
     live_sessions
     recent_sessions_menu

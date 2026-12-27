@@ -13,8 +13,6 @@
 #include <QDebug>
 #include <QModelIndex>
 #include <QObject>
-#include <QRegularExpression>
-#include <QString>
 #include <QVariant>
 
 #include <algorithm>
@@ -1013,44 +1011,37 @@ const loglib::RowOrdering *LogFilterModel::CurrentOrdering() const
 }
 
 void LogFilterModel::ForEachMatchingRow(
-    const QModelIndex &start,
-    int role,
-    const QVariant &value,
-    Qt::MatchFlags flags,
-    bool forward,
-    int skipFirstN,
-    const MatchRowCallback &onMatch
+    const QModelIndex &start, const FindMatcher &matcher, bool forward, int skipFirstN, const MatchRowCallback &onMatch
 ) const
 {
+    // Nothing can match, so do not read the cells.
+    if (matcher.IsEmpty() || !matcher.IsValid())
+    {
+        return;
+    }
     const int rowCount = this->rowCount(start.parent());
     const int columnCount = this->columnCount(start.parent());
 
-    const bool wrap = flags.testFlag(Qt::MatchWrap);
     const int startRow = start.row();
     const int startColumn = start.column();
 
-    // Read the shown text from the table directly, which saves a QVariant for each cell. Other roles go through data.
-    const bool useFastPath = role == Qt::DisplayRole && mLogModel != nullptr;
-    const QString needle = useFastPath ? value.toString() : QString{};
-
-    // The table row is the same for all columns, so the caller looks it up once.
+    // Read the shown text from the table directly, which saves a QVariant for each cell. The table row is the same for
+    // all columns, so the caller looks it up once.
     auto probeCell = [&](const QModelIndex &proxyIndex, int logRowCached) -> bool {
-        if (useFastPath && logRowCached >= 0)
+        if (logRowCached >= 0)
         {
             const std::string formatted = mLogModel->Table().FormattedValueAt(
                 static_cast<size_t>(logRowCached), static_cast<size_t>(proxyIndex.column())
             );
-            const QString text = LogModel::ConvertToSingleLineCompactQString(formatted);
-            return Matches(text, needle, flags);
+            return matcher.Matches(LogModel::ConvertToSingleLineCompactQString(formatted));
         }
-        const QVariant data = this->data(proxyIndex, role);
-        return Matches(data, value, flags);
+        return matcher.Matches(this->data(proxyIndex, Qt::DisplayRole).toString());
     };
 
     constexpr int LOG_ROW_UNRESOLVED = -2;
 
     auto resolveLogRow = [&](const QModelIndex &probeProxyIndex, int &cache) {
-        if (useFastPath && cache == LOG_ROW_UNRESOLVED)
+        if (mLogModel != nullptr && cache == LOG_ROW_UNRESOLVED)
         {
             cache = SourceIndexToLogRow(mapToSource(probeProxyIndex));
         }
@@ -1091,54 +1082,26 @@ void LogFilterModel::ForEachMatchingRow(
         return false;
     };
 
-    if (forward)
+    for (int distance = skipFirstN; distance < rowCount; ++distance)
     {
-        for (int row = skipFirstN; row < rowCount; ++row)
+        int row = forward ? startRow + distance : startRow - distance;
+        if (row >= rowCount)
         {
-            int actualRow = startRow + row;
-            if (actualRow >= rowCount)
-            {
-                if (!wrap)
-                {
-                    break;
-                }
-                actualRow -= rowCount;
-            }
-            if (scanRow(actualRow))
-            {
-                return;
-            }
+            row -= rowCount;
         }
-    }
-    else
-    {
-        for (int row = skipFirstN; row < rowCount; ++row)
+        else if (row < 0)
         {
-            int actualRow = startRow - row;
-            if (actualRow < 0)
-            {
-                if (!wrap)
-                {
-                    break;
-                }
-                actualRow += rowCount;
-            }
-            if (scanRow(actualRow))
-            {
-                return;
-            }
+            row += rowCount;
+        }
+        if (scanRow(row))
+        {
+            return;
         }
     }
 }
 
 QList<QModelIndex> LogFilterModel::MatchRow(
-    const QModelIndex &start,
-    int role,
-    const QVariant &value,
-    int hits,
-    Qt::MatchFlags flags,
-    bool forward,
-    int skipFirstN
+    const QModelIndex &start, const FindMatcher &matcher, int hits, bool forward, int skipFirstN
 ) const
 {
     QList<QModelIndex> result;
@@ -1149,81 +1112,9 @@ QList<QModelIndex> LogFilterModel::MatchRow(
     {
         result.reserve(hits);
     }
-    ForEachMatchingRow(start, role, value, flags, forward, skipFirstN, [&](const QModelIndex &proxyIndex) -> bool {
+    ForEachMatchingRow(start, matcher, forward, skipFirstN, [&](const QModelIndex &proxyIndex) -> bool {
         result.append(proxyIndex);
         return unlimited || result.size() < hits;
     });
     return result;
-}
-
-Qt::MatchFlags LogFilterModel::ComposeFindFlags(bool wildcards, bool regularExpressions)
-{
-    Qt::MatchFlags flags = Qt::MatchWrap | Qt::MatchRecursive;
-    if (regularExpressions)
-    {
-        flags |= Qt::MatchRegularExpression;
-    }
-    else if (wildcards)
-    {
-        flags |= Qt::MatchWildcard;
-    }
-    else
-    {
-        flags |= Qt::MatchContains;
-    }
-    return flags;
-}
-
-bool LogFilterModel::Matches(const QVariant &data, const QVariant &value, Qt::MatchFlags flags)
-{
-    // Take the kind of match out of the flags. An exact match compares the variants, which keeps numbers as numbers and
-    // saves the conversion to text.
-    //
-    // Its value is zero, so flags without a kind mean an exact match too, as in Qt.
-    constexpr int MATCH_TYPE_MASK = 0x000F;
-    const int matchType = static_cast<int>(flags) & MATCH_TYPE_MASK;
-    Q_ASSERT_X(
-        matchType != Qt::MatchExactly || flags == Qt::MatchExactly,
-        "LogFilterModel::Matches",
-        "no match-type bit set (Contains/Wildcard/Regex/StartsWith/EndsWith) -- "
-        "flags has Wrap/Recursive but no type, which silently routes through MatchExactly. "
-        "Use LogFilterModel::ComposeFindFlags or pick a type explicitly."
-    );
-    if (matchType == Qt::MatchExactly)
-    {
-        return data == value;
-    }
-    return Matches(data.toString(), value.toString(), flags);
-}
-
-bool LogFilterModel::Matches(const QString &text, const QString &needle, Qt::MatchFlags flags)
-{
-    // The kinds of match are numbers and not bits. MatchWildcard is 5, which contains the bits of MatchContains and
-    // MatchRegularExpression, so testFlag would pick the wrong one. Compare the whole value.
-    constexpr int MATCH_TYPE_MASK = 0x000F;
-    const int matchType = static_cast<int>(flags) & MATCH_TYPE_MASK;
-    switch (matchType)
-    {
-    case Qt::MatchExactly:
-        return text == needle;
-    case Qt::MatchStartsWith:
-        return text.startsWith(needle);
-    case Qt::MatchEndsWith:
-        return text.endsWith(needle);
-    case Qt::MatchContains:
-        return text.contains(needle);
-    case Qt::MatchRegularExpression:
-    {
-        const QRegularExpression regex(needle);
-        return regex.match(text).hasMatch();
-    }
-    case Qt::MatchWildcard:
-    {
-        const QRegularExpression regex(QRegularExpression::wildcardToRegularExpression(needle));
-        return regex.match(text).hasMatch();
-    }
-    default:
-        // MatchFixedString is not supported, and nothing uses it. Match nothing instead of something else.
-        return false;
-    }
 }

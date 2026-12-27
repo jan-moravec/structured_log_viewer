@@ -2,6 +2,7 @@
 // presentation, and autosave behavior.
 
 #include "models/anchor_manager.hpp"
+#include "models/find_query.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -1326,16 +1327,14 @@ private slots:
         QVERIFY(!session.FindMatchCacheState().has_value());
 
         session.SetFindMatchCache({
-            .needle = QStringLiteral("error"),
-            .regularExpressions = true,
+            .query = {.text = QStringLiteral("error"), .mode = FindMode::Regex},
             .sortedRows = {1, 4, 9, 16},
             .totalMatches = 4,
             .bucketCounts = {1U, 0U, 2U, 1U},
         });
         QVERIFY(session.FindMatchCacheState().has_value());
         const auto &cache = *session.FindMatchCacheState();
-        QCOMPARE(cache.needle, QStringLiteral("error"));
-        QVERIFY(cache.regularExpressions);
+        QCOMPARE(cache.query, (FindQuery{.text = QStringLiteral("error"), .mode = FindMode::Regex}));
         QCOMPARE(cache.sortedRows.size(), std::size_t{4});
         QCOMPARE(cache.totalMatches, uint32_t{4});
         QCOMPARE(cache.bucketCounts.size(), std::size_t{4});
@@ -1350,7 +1349,7 @@ private slots:
         RowFeed feed(session);
         // NOLINTNEXTLINE(misc-const-correctness): the signal appends to it
         const QSignalSpy outdated(&session, &LogSession::findMatchesOutdated);
-        session.SetFindMatchCache({.needle = QStringLiteral("error"), .totalMatches = 4});
+        session.SetFindMatchCache({.query = {.text = QStringLiteral("error")}, .totalMatches = 4});
         feed.Append({{"a", "x"}});
         QVERIFY(!session.FindMatchCacheState().has_value());
         QVERIFY(!outdated.isEmpty());

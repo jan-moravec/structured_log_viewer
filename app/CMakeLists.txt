@@ -147,6 +147,9 @@ set(PROJECT_SOURCES
     src/models/anchor_manager.cpp
     include/models/anchor_manager.hpp
     include/models/bounded_batch_queue.hpp
+    src/models/find_matcher.cpp
+    include/models/find_matcher.hpp
+    include/models/find_query.hpp
     src/models/header_appearance.cpp
     include/models/header_appearance.hpp
     src/models/highlight_rule_set.cpp

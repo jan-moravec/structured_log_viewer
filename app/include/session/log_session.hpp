@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "models/find_query.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session_presentation.hpp"
 #include "support/diagnostics_loggers.hpp"
@@ -616,13 +617,14 @@ public:
         return taken;
     }
 
-    [[nodiscard]] const SessionFindQueryState &FindQuery() const noexcept
+    /** @brief What the find bar contained when this tab was last selected. */
+    [[nodiscard]] const FindQuery &LastFindQuery() const noexcept
     {
         return mFindQuery;
     }
 
     /** @brief Stores the query of the find bar, so it returns with the tab. */
-    void SetFindQuery(SessionFindQueryState query) noexcept;
+    void SetLastFindQuery(FindQuery query) noexcept;
 
     [[nodiscard]] const SessionHistogramState &HistogramState() const noexcept
     {
@@ -734,9 +736,7 @@ public:
     /** @brief The result of one search, kept so that stepping through the matches does not search again. */
     struct FindMatchCache
     {
-        QString needle;
-        bool wildcards = false;
-        bool regularExpressions = false;
+        FindQuery query;
         /** @brief Whether sortedRows is incomplete or the search stopped before the last row. */
         bool overflowed = false;
         /** @brief Rows of the source model that match, in ascending order. */
@@ -929,7 +929,7 @@ private:
 
     SessionParseErrorLog mParseErrorLog;
     SessionPendingPresentation mPendingPresentation;
-    SessionFindQueryState mFindQuery;
+    FindQuery mFindQuery;
     std::optional<HighlightRulesEditorDraft> mHighlightEditorDraft;
     SessionHistogramState mHistogramState;
     SessionRecordDetailPin mRecordDetailPin;

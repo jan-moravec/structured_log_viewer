@@ -1,6 +1,7 @@
 #include "window/find_controller.hpp"
 
 #include "docks/find_dock.hpp"
+#include "models/find_matcher.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "session/log_session.hpp"
@@ -12,7 +13,6 @@
 #include <QItemSelectionModel>
 #include <QModelIndex>
 #include <QModelIndexList>
-#include <QVariant>
 
 #include <algorithm>
 #include <cstddef>
@@ -24,22 +24,8 @@ FindController::FindController(FindDock *dock, QObject *parent)
     : QObject(parent), mDock(dock)
 {
     const FindRecordWidget *const bar = dock->Widget();
-    connect(
-        bar,
-        &FindRecordWidget::FindRecords,
-        this,
-        [this](const QString &text, bool next, bool wildcards, bool regularExpressions) {
-            SelectMatch({.text = text, .wildcards = wildcards, .regularExpressions = regularExpressions}, next);
-        }
-    );
-    connect(
-        bar,
-        &FindRecordWidget::MatchCountRequested,
-        this,
-        [this](const QString &text, bool wildcards, bool regularExpressions) {
-            ShowMatchCount({.text = text, .wildcards = wildcards, .regularExpressions = regularExpressions});
-        }
-    );
+    connect(bar, &FindRecordWidget::FindRecords, this, &FindController::SelectMatch);
+    connect(bar, &FindRecordWidget::MatchCountRequested, this, &FindController::ShowMatchCount);
     connect(dock, &FindDock::revealed, this, [this] {
         // The matches or the current row may have changed while the bar was hidden.
         mDock->Widget()->BumpMatchCountDebounce();
@@ -98,7 +84,7 @@ bool FindController::HoldsFocus() const
     return mDock->isVisible() && mDock->isAncestorOf(QApplication::focusWidget());
 }
 
-void FindController::SelectMatch(const Query &query, bool forward)
+void FindController::SelectMatch(const FindQuery &query, bool forward)
 {
     if (mSession.isNull() || mView.isNull())
     {
@@ -109,15 +95,8 @@ void FindController::SelectMatch(const Query &query, bool forward)
     const QModelIndex start = table->currentIndex().isValid() ? table->currentIndex() : table->model()->index(0, 0);
     // The selected row is the match that was found last.
     const int skipped = selection->isRowSelected(start.row()) ? 1 : 0;
-    const QModelIndexList matches = mSession->FilterProxy()->MatchRow(
-        start,
-        Qt::DisplayRole,
-        query.text,
-        1,
-        LogFilterModel::ComposeFindFlags(query.wildcards, query.regularExpressions),
-        forward,
-        skipped
-    );
+    const QModelIndexList matches =
+        mSession->FilterProxy()->MatchRow(start, FindMatcher(query), /*hits=*/1, forward, skipped);
     if (!matches.isEmpty())
     {
         const QModelIndex &match = matches.front();
@@ -129,7 +108,7 @@ void FindController::SelectMatch(const Query &query, bool forward)
     ShowMatchCount(query);
 }
 
-void FindController::ShowMatchCount(const Query &query)
+void FindController::ShowMatchCount(const FindQuery &query)
 {
     // The bar asks a moment after the last key, and it may be closed by then.
     if (mSession.isNull() || mView.isNull() || !mDock->isVisible())
@@ -144,9 +123,7 @@ void FindController::ShowMatchCount(const Query &query)
         return;
     }
     const LogSession::FindMatchCache *matches = Matches();
-    const bool isKnown = matches != nullptr && matches->needle == query.text && matches->wildcards == query.wildcards &&
-                         matches->regularExpressions == query.regularExpressions;
-    if (!isKnown)
+    if (matches == nullptr || matches->query != query)
     {
         matches = &CountMatches(query);
         MarkMatches();
@@ -160,26 +137,20 @@ const LogSession::FindMatchCache *FindController::Matches() const
     return matches.has_value() ? &*matches : nullptr;
 }
 
-const LogSession::FindMatchCache &FindController::CountMatches(const Query &query)
+const LogSession::FindMatchCache &FindController::CountMatches(const FindQuery &query)
 {
     const LogFilterModel *const rows = mSession->FilterProxy();
     const auto rowCount = static_cast<std::size_t>(rows->rowCount());
     const std::size_t bucketCount = mView->OverviewRailModelPtr()->BucketCount();
     constexpr std::size_t MAX_ROWS = LogSession::MAX_FIND_MATCH_COUNT;
 
-    LogSession::FindMatchCache matches{
-        .needle = query.text,
-        .wildcards = query.wildcards,
-        .regularExpressions = query.regularExpressions,
-    };
+    LogSession::FindMatchCache matches{.query = query};
     matches.sortedRows.reserve(std::min(rowCount, MAX_ROWS));
     matches.bucketCounts.resize(bucketCount);
     std::size_t markedBuckets = 0;
     rows->ForEachMatchingRow(
         rows->index(0, 0),
-        Qt::DisplayRole,
-        query.text,
-        LogFilterModel::ComposeFindFlags(query.wildcards, query.regularExpressions),
+        FindMatcher(query),
         /*forward=*/true,
         /*skipFirstN=*/0,
         [&](const QModelIndex &match) {
@@ -231,11 +202,7 @@ void FindController::MarkMatches()
     if (rail->BucketCount() > 0 && matches->bucketCounts.size() != rail->BucketCount())
     {
         // The rail has another height now. The kept rows may only be the first ones, so count again.
-        const Query query{
-            .text = matches->needle,
-            .wildcards = matches->wildcards,
-            .regularExpressions = matches->regularExpressions,
-        };
+        const FindQuery query = matches->query;
         matches = &CountMatches(query);
     }
     if (rail->BucketCount() > 0)

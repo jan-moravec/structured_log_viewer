@@ -1,0 +1,54 @@
+#include "models/find_matcher.hpp"
+
+#include <QRegularExpressionMatch>
+
+FindMatcher::FindMatcher(const FindQuery &query)
+    : mIsEmpty(query.text.isEmpty())
+{
+    if (mIsEmpty)
+    {
+        return;
+    }
+    if (query.mode == FindMode::Text)
+    {
+        mText = QStringMatcher(query.text, query.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive);
+        return;
+    }
+    const QString pattern =
+        query.mode == FindMode::Wildcard ? QRegularExpression::wildcardToRegularExpression(query.text) : query.text;
+    mPattern.emplace(
+        pattern, query.caseSensitive ? QRegularExpression::NoPatternOption : QRegularExpression::CaseInsensitiveOption
+    );
+}
+
+bool FindMatcher::IsValid() const
+{
+    return !mPattern.has_value() || mPattern->isValid();
+}
+
+QString FindMatcher::ErrorText() const
+{
+    return mPattern.has_value() && !mPattern->isValid() ? mPattern->errorString() : QString();
+}
+
+bool FindMatcher::Matches(const QString &text) const
+{
+    return FirstMatch(text).has_value();
+}
+
+std::optional<FindMatcher::Span> FindMatcher::FirstMatch(const QString &text) const
+{
+    // Matching with an invalid expression writes a warning every time.
+    if (mIsEmpty || !IsValid())
+    {
+        return std::nullopt;
+    }
+    if (!mPattern.has_value())
+    {
+        const qsizetype start = mText.indexIn(text);
+        return start >= 0 ? std::optional(Span{.start = start, .length = mText.pattern().size()}) : std::nullopt;
+    }
+    const QRegularExpressionMatch match = mPattern->match(text);
+    return match.hasMatch() ? std::optional(Span{.start = match.capturedStart(), .length = match.capturedLength()})
+                            : std::nullopt;
+}

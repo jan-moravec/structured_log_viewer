@@ -1342,7 +1342,7 @@ void LogSession::ClearParseErrors() noexcept
     mParseErrorLog.droppedCount = 0;
 }
 
-void LogSession::SetFindQuery(SessionFindQueryState query) noexcept
+void LogSession::SetLastFindQuery(FindQuery query) noexcept
 {
     mFindQuery = std::move(query);
 }

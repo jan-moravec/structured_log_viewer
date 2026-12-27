@@ -7,12 +7,12 @@
  */
 #pragma once
 
+#include "models/find_query.hpp"
 #include "session/log_session.hpp"
 #include "support/scoped_connections.hpp"
 
 #include <QObject>
 #include <QPointer>
-#include <QString>
 
 class FindDock;
 class LogSessionView;
@@ -40,25 +40,17 @@ public:
     [[nodiscard]] bool HoldsFocus() const;
 
 private:
-    /** @brief What the user searches for. */
-    struct Query
-    {
-        QString text;
-        bool wildcards = false;
-        bool regularExpressions = false;
-    };
-
     /** @brief Selects the next or the previous match, starting from the current row. */
-    void SelectMatch(const Query &query, bool forward);
+    void SelectMatch(const FindQuery &query, bool forward);
 
     /** @brief Shows the number of matches and the position of the current row, and searches if that is not known. */
-    void ShowMatchCount(const Query &query);
+    void ShowMatchCount(const FindQuery &query);
 
     /** @brief Returns the matches that the session keeps, or null if a search is needed. */
     [[nodiscard]] const LogSession::FindMatchCache *Matches() const;
 
     /** @brief Goes through the shown rows, keeps the matches in the session and returns them. */
-    const LogSession::FindMatchCache &CountMatches(const Query &query);
+    const LogSession::FindMatchCache &CountMatches(const FindQuery &query);
 
     /** @brief Returns the position of the current row among the matches, starting with 1, or 0 if it is none. */
     [[nodiscard]] int PositionOfCurrentRow(const LogSession::FindMatchCache &matches) const;

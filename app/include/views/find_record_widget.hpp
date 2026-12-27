@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QString>
+#include "models/find_query.hpp"
+
 #include <QWidget>
 
 class QAction;
@@ -44,53 +45,21 @@ public slots:
     /** @brief Arms match recounting for a non-empty query. */
     void BumpMatchCountDebounce();
 
-    /**
-     * @brief Returns the current query text.
-     * @return Search text, or an empty string when unavailable.
-     */
-    [[nodiscard]] QString queryText() const;
-    /**
-     * @brief Reports whether wildcard matching is enabled.
-     * @return True when wildcard mode is active.
-     */
-    [[nodiscard]] bool queryWildcards() const;
-    /**
-     * @brief Reports whether regular-expression matching is enabled.
-     * @return True when regular-expression mode is active.
-     */
-    [[nodiscard]] bool queryRegex() const;
+    /** @brief What the user searches for now. */
+    [[nodiscard]] FindQuery Query() const;
 
-    /**
-     * @brief Restores query text and matching modes.
-     * @param text Query text to restore.
-     * @param wildcards Whether wildcard matching was enabled.
-     * @param regex Whether regular-expression matching was enabled.
-     *
-     * Regular-expression mode wins if both mode arguments are true.
-     * Navigation is not emitted, and non-empty text arms a recount.
-     */
-    void RestoreQueryState(const QString &text, bool wildcards, bool regex);
+    /** @brief Shows another query, without searching for it. Its matches are counted a moment later. */
+    void RestoreQuery(const FindQuery &query);
 
     /** @brief Stops both pending match-count timers. */
     void CancelPendingMatchCountRequest();
 
 signals:
-    /**
-     * @brief Requests navigation to a matching record.
-     * @param text Search text.
-     * @param next Whether to search forward.
-     * @param wildcards Whether wildcard matching is enabled.
-     * @param regularExpressions Whether regular-expression matching is enabled.
-     */
-    void FindRecords(const QString &text, bool next, bool wildcards, bool regularExpressions);
+    /** @brief The user wants to go to the next or to the previous match. */
+    void FindRecords(const FindQuery &query, bool next);
 
-    /**
-     * @brief Requests a match recount after query state changes.
-     * @param text Search text; empty means no active query.
-     * @param wildcards Whether wildcard matching is enabled.
-     * @param regularExpressions Whether regular-expression matching is enabled.
-     */
-    void MatchCountRequested(const QString &text, bool wildcards, bool regularExpressions);
+    /** @brief The query or the rows changed, so the matches have to be counted. The text is empty without a search. */
+    void MatchCountRequested(const FindQuery &query);
 
 public:
     /**

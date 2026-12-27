@@ -1,6 +1,7 @@
 /** Tests for searching the selected tab from the find bar. */
 
 #include "docks/find_dock.hpp"
+#include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/overview_rail_model.hpp"
 #include "test_tab.hpp"
@@ -39,12 +40,15 @@ class FindControllerTest : public QObject
 private:
     void Search(const QString &text, bool forward = true, bool regularExpressions = false) const
     {
-        emit mDock->Widget()->FindRecords(text, forward, /*wildcards=*/false, regularExpressions);
+        emit mDock->Widget()->FindRecords(
+            {.text = text, .mode = regularExpressions ? FindMode::Regex : FindMode::Text, .caseSensitive = true},
+            forward
+        );
     }
 
     void Count(const QString &text) const
     {
-        emit mDock->Widget()->MatchCountRequested(text, /*wildcards=*/false, /*regularExpressions=*/false);
+        emit mDock->Widget()->MatchCountRequested({.text = text, .caseSensitive = true});
     }
 
     [[nodiscard]] int SelectedRow() const

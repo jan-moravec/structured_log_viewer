@@ -15,6 +15,7 @@
 #include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/find_matcher.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
 #include "models/log_filter_model.hpp"
@@ -4470,18 +4471,17 @@ private slots:
         QVERIFY2(proxy->rowCount() > 0, "fixture must yield at least one row");
 
         const QModelIndex start = proxy->index(0, 0);
-        const QVariant needle = QVariant::fromValue(QStringLiteral("info"));
-        const Qt::MatchFlags flags = Qt::MatchContains | Qt::MatchWrap | Qt::MatchRecursive;
+        const FindMatcher matcher({.text = QStringLiteral("info"), .caseSensitive = true});
 
         // Sanity: with `level` visible, "info" matches at least one row.
-        const QModelIndexList beforeHide = proxy->MatchRow(start, Qt::DisplayRole, needle, 1, flags, true, 0);
+        const QModelIndexList beforeHide = proxy->MatchRow(start, matcher);
         QVERIFY2(!beforeHide.isEmpty(), "precondition: 'info' must match while level is visible");
         QCOMPARE(beforeHide.front().column(), levelCol);
 
         mWindow->activeSessionView()->SetColumnVisible(levelCol, false);
         QVERIFY(!model->Layout().Columns()[static_cast<size_t>(levelCol)].visible);
 
-        const QModelIndexList afterHide = proxy->MatchRow(start, Qt::DisplayRole, needle, 1, flags, true, 0);
+        const QModelIndexList afterHide = proxy->MatchRow(start, matcher);
         QVERIFY2(
             afterHide.isEmpty(), "Find must skip hidden columns; hiding the only matching column must yield no result"
         );

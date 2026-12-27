@@ -82,9 +82,7 @@ void FindDock::Bind(const SessionBindContext &context)
     // outgoing session's store.
     if (outgoing != nullptr && mWidget != nullptr)
     {
-        outgoing->SetFindQuery(
-            {.query = mWidget->queryText(), .wildcards = mWidget->queryWildcards(), .regex = mWidget->queryRegex()}
-        );
+        outgoing->SetLastFindQuery(mWidget->Query());
     }
 
     // Cancel any in-flight debounce so the timer cannot fire a
@@ -103,12 +101,11 @@ void FindDock::Bind(const SessionBindContext &context)
     {
         if (incoming != nullptr)
         {
-            const SessionFindQueryState &state = incoming->FindQuery();
-            mWidget->RestoreQueryState(state.query, state.wildcards, state.regex);
+            mWidget->RestoreQuery(incoming->LastFindQuery());
         }
         else
         {
-            mWidget->RestoreQueryState({}, /*wildcards=*/false, /*regex=*/false);
+            mWidget->RestoreQuery({});
         }
     }
 }
@@ -120,14 +117,12 @@ void FindDock::Unbind()
     // want the empty state.
     if (LogSession *session = mBoundSession.data(); session != nullptr && mWidget != nullptr)
     {
-        session->SetFindQuery(
-            {.query = mWidget->queryText(), .wildcards = mWidget->queryWildcards(), .regex = mWidget->queryRegex()}
-        );
+        session->SetLastFindQuery(mWidget->Query());
     }
     if (mWidget != nullptr)
     {
         mWidget->CancelPendingMatchCountRequest();
-        mWidget->RestoreQueryState({}, /*wildcards=*/false, /*regex=*/false);
+        mWidget->RestoreQuery({});
     }
     mBoundSession = nullptr;
 }

@@ -8,6 +8,7 @@
 #include "docks/record_detail_dock.hpp"
 #include "docks/session_bind_context.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/find_query.hpp"
 #include "models/highlight_rule_set.hpp"
 #include "models/histogram_model.hpp"
 #include "models/log_filter_model.hpp"
@@ -439,26 +440,24 @@ private slots:
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
         QCOMPARE(dock.BoundSession(), sessionA.get());
-        bar->RestoreQueryState(QStringLiteral("error"), /*wildcards=*/false, /*regex=*/true);
-        QCOMPARE(bar->queryText(), QStringLiteral("error"));
-        QVERIFY(bar->queryRegex());
-        QVERIFY(!bar->queryWildcards());
+        bar->RestoreQuery({.text = QStringLiteral("error"), .mode = FindMode::Regex});
+        QCOMPARE(bar->Query().text, QStringLiteral("error"));
+        QCOMPARE(bar->Query().mode, FindMode::Regex);
 
         dock.Bind(SessionBindContext::FromSessionAndView(sessionB.get(), viewB.get()));
         QCOMPARE(dock.BoundSession(), sessionB.get());
-        QCOMPARE(bar->queryText(), QString{});
-        QVERIFY(!bar->queryRegex());
-        QVERIFY(!bar->queryWildcards());
+        QCOMPARE(bar->Query().text, QString{});
+        QCOMPARE(bar->Query().mode, FindMode::Text);
         // Session A's store now holds the previously-visible query.
-        QCOMPARE(sessionA->FindQuery().query, QStringLiteral("error"));
-        QVERIFY(sessionA->FindQuery().regex);
+        QCOMPARE(sessionA->LastFindQuery().text, QStringLiteral("error"));
+        QCOMPARE(sessionA->LastFindQuery().mode, FindMode::Regex);
 
-        bar->RestoreQueryState(QStringLiteral("*.log"), /*wildcards=*/true, /*regex=*/false);
+        bar->RestoreQuery({.text = QStringLiteral("*.log"), .mode = FindMode::Wildcard});
         dock.Bind(SessionBindContext::FromSessionAndView(sessionA.get(), viewA.get()));
-        QCOMPARE(bar->queryText(), QStringLiteral("error"));
-        QVERIFY(bar->queryRegex());
-        QCOMPARE(sessionB->FindQuery().query, QStringLiteral("*.log"));
-        QVERIFY(sessionB->FindQuery().wildcards);
+        QCOMPARE(bar->Query().text, QStringLiteral("error"));
+        QCOMPARE(bar->Query().mode, FindMode::Regex);
+        QCOMPARE(sessionB->LastFindQuery().text, QStringLiteral("*.log"));
+        QCOMPARE(sessionB->LastFindQuery().mode, FindMode::Wildcard);
     }
 
     static void TestFindDockUnbindSavesAndClears()
@@ -470,13 +469,13 @@ private slots:
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         auto *bar = dock.Widget();
         QVERIFY(bar != nullptr);
-        bar->RestoreQueryState(QStringLiteral("stack"), /*wildcards=*/true, /*regex=*/false);
+        bar->RestoreQuery({.text = QStringLiteral("stack"), .mode = FindMode::Wildcard});
 
         dock.Unbind();
         QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(bar->queryText(), QString{});
-        QCOMPARE(session->FindQuery().query, QStringLiteral("stack"));
-        QVERIFY(session->FindQuery().wildcards);
+        QCOMPARE(bar->Query().text, QString{});
+        QCOMPARE(session->LastFindQuery().text, QStringLiteral("stack"));
+        QCOMPARE(session->LastFindQuery().mode, FindMode::Wildcard);
     }
 
     static void TestFindDockBindMakeUnboundClearsBar()
@@ -488,12 +487,12 @@ private slots:
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         auto *bar = dock.Widget();
         QVERIFY(bar != nullptr);
-        bar->RestoreQueryState(QStringLiteral("q"), /*wildcards=*/false, /*regex=*/false);
+        bar->RestoreQuery({.text = QStringLiteral("q")});
 
         dock.Bind(SessionBindContext::MakeUnbound());
         QCOMPARE(dock.BoundSession(), nullptr);
-        QCOMPARE(bar->queryText(), QString{});
-        QCOMPARE(session->FindQuery().query, QStringLiteral("q"));
+        QCOMPARE(bar->Query().text, QString{});
+        QCOMPARE(session->LastFindQuery().text, QStringLiteral("q"));
     }
 
     // AnchorsDock rebinding swaps signal subscriptions.
@@ -806,7 +805,7 @@ private slots:
         // stays quiet.
         auto *widget = dock.Widget();
         QVERIFY(widget != nullptr);
-        widget->RestoreQueryState(QStringLiteral("needle"), /*wildcards=*/false, /*regex=*/false);
+        widget->RestoreQuery({.text = QStringLiteral("needle")});
         // Drain any queued match-count events so the spy is clean.
         widget->CancelPendingMatchCountRequest();
 
@@ -817,7 +816,7 @@ private slots:
         // MatchCountRequested emit synchronously.
         QCOMPARE(spy.count(), 0);
         QCOMPARE(dock.BoundSession(), session.get());
-        QCOMPARE(widget->queryText(), QStringLiteral("needle"));
+        QCOMPARE(widget->Query().text, QStringLiteral("needle"));
     }
 
     static void TestHistogramDockBindSameSessionIsIdempotent()
@@ -1079,14 +1078,14 @@ private slots:
         dock.Bind(SessionBindContext::FromSessionAndView(session.get(), view.get()));
         auto *widget = dock.Widget();
         QVERIFY(widget != nullptr);
-        widget->RestoreQueryState(QStringLiteral("needle"), false, false);
-        QCOMPARE(widget->queryText(), QStringLiteral("needle"));
+        widget->RestoreQuery({.text = QStringLiteral("needle")});
+        QCOMPARE(widget->Query().text, QStringLiteral("needle"));
 
         // Destroy the session so `mBoundSession` auto-nulls.
         session.reset();
         // Bind(MakeUnbound()) must still clear the visible text.
         dock.Bind(SessionBindContext::MakeUnbound());
-        QVERIFY(widget->queryText().isEmpty());
+        QVERIFY(widget->Query().text.isEmpty());
     }
 
     static void TestParseErrorsDockBindMakeUnboundClearsAfterSessionDestruction()

@@ -210,7 +210,7 @@ FindRecordWidget::FindRecordWidget(QWidget *parent)
     connect(mRegexAction, &QAction::toggled, this, &FindRecordWidget::RequestMatchCountSoon);
 
     // Regex and wildcards are mutually exclusive in the backend
-    // (`LogFilterModel::Matches`); mirror that in the UI so toggling
+    // ; mirror that in the UI so toggling
     // one automatically untoggles the other.
     connect(mRegexAction, &QAction::toggled, this, [this](bool on) {
         if (on && mWildcardsAction->isChecked())
@@ -311,41 +311,27 @@ void FindRecordWidget::BumpMatchCountDebounce()
     }
 }
 
-QString FindRecordWidget::queryText() const
+FindQuery FindRecordWidget::Query() const
 {
-    return mEdit != nullptr ? mEdit->text() : QString{};
+    FindMode mode = FindMode::Text;
+    if (mRegexAction->isChecked())
+    {
+        mode = FindMode::Regex;
+    }
+    else if (mWildcardsAction->isChecked())
+    {
+        mode = FindMode::Wildcard;
+    }
+    return {.text = mEdit->text(), .mode = mode, .caseSensitive = true};
 }
 
-bool FindRecordWidget::queryWildcards() const
+void FindRecordWidget::RestoreQuery(const FindQuery &query)
 {
-    return mWildcardsAction != nullptr && mWildcardsAction->isChecked();
-}
-
-bool FindRecordWidget::queryRegex() const
-{
-    return mRegexAction != nullptr && mRegexAction->isChecked();
-}
-
-void FindRecordWidget::RestoreQueryState(const QString &text, bool wildcards, bool regex)
-{
-    // Set modes before text so any text signal observes them.
-    // Regex wins if persisted state requests both exclusive modes.
-    if (mWildcardsAction != nullptr)
-    {
-        // NOLINTNEXTLINE(readability-avoid-nested-conditional-operator)
-        mWildcardsAction->setChecked(regex ? false : wildcards);
-    }
-    if (mRegexAction != nullptr)
-    {
-        mRegexAction->setChecked(regex);
-    }
-    if (mEdit != nullptr)
-    {
-        mEdit->setText(text);
-    }
-    // Arm explicitly because assigning identical text emits no
-    // `textChanged`, but a restored query still needs a recount.
-    // Empty text remains quiet because the bump is internally gated.
+    // Set the mode before the text, so that the signal of the text already sees it.
+    mWildcardsAction->setChecked(query.mode == FindMode::Wildcard);
+    mRegexAction->setChecked(query.mode == FindMode::Regex);
+    mEdit->setText(query.text);
+    // The text can be the same as before. Then it sends no signal, but the matches still have to be counted.
     BumpMatchCountDebounce();
 }
 
@@ -435,7 +421,7 @@ void FindRecordWidget::FindNext()
     {
         return;
     }
-    emit FindRecords(mEdit->text(), true, mWildcardsAction->isChecked(), mRegexAction->isChecked());
+    emit FindRecords(Query(), true);
 }
 
 void FindRecordWidget::FindPrevious()
@@ -444,7 +430,7 @@ void FindRecordWidget::FindPrevious()
     {
         return;
     }
-    emit FindRecords(mEdit->text(), false, mWildcardsAction->isChecked(), mRegexAction->isChecked());
+    emit FindRecords(Query(), false);
 }
 
 void FindRecordWidget::RequestMatchCountSoon()
@@ -459,7 +445,7 @@ void FindRecordWidget::RequestMatchCountSoon()
         mMatchCountTimer->stop();
         mMatchCountMaxAgeTimer->stop();
         SetMatchInfo(0, 0);
-        emit MatchCountRequested(mEdit->text(), mWildcardsAction->isChecked(), mRegexAction->isChecked());
+        emit MatchCountRequested(Query());
         return;
     }
     mMatchCountTimer->start();
@@ -526,6 +512,6 @@ void FindRecordWidget::EmitMatchCountRequest()
     mEmittingMatchCountRequest = true;
     mMatchCountTimer->stop();
     mMatchCountMaxAgeTimer->stop();
-    emit MatchCountRequested(mEdit->text(), mWildcardsAction->isChecked(), mRegexAction->isChecked());
+    emit MatchCountRequested(Query());
     mEmittingMatchCountRequest = false;
 }

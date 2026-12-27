@@ -10,6 +10,8 @@
 
 #include "docks/find_dock.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/find_matcher.hpp"
+#include "models/find_query.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "models/overview_rail_model.hpp"
@@ -1926,7 +1928,9 @@ private slots:
 
         // "msg" matches every fixture row — spreads ticks across
         // the whole rail when bucketed correctly.
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY(railModel->HasMatchTicks());
 
         std::vector<uint32_t> baseline;
@@ -2000,7 +2004,9 @@ private slots:
 
         // Broad needle: every row is a hit, so every bucket must
         // light up when ticks are correctly installed.
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY2(railModel->HasMatchTicks(), "broad find must light up rail ticks before resize");
 
         // Simulate a rail-widget height change by pushing a new
@@ -2653,9 +2659,7 @@ private slots:
         seenRows.reserve(ROWS);
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &proxyIndex) -> bool {
@@ -2673,9 +2677,7 @@ private slots:
         int visitedCount = 0;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &) -> bool {
@@ -2722,9 +2724,7 @@ private slots:
         uint32_t totalMatches = 0;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &proxyIndex) -> bool {
@@ -2796,9 +2796,7 @@ private slots:
         int callbackInvocations = 0;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &proxyIndex) -> bool {
@@ -2841,9 +2839,7 @@ private slots:
         bool sparseExhausted = true;
         chain.filter->ForEachMatchingRow(
             start,
-            Qt::DisplayRole,
-            QVariant::fromValue(QStringLiteral("msg 0")),
-            Qt::MatchContains | Qt::MatchWrap,
+            FindMatcher({.text = QStringLiteral("msg 0")}),
             /*forward=*/true,
             /*skipFirstN=*/0,
             [&](const QModelIndex &) -> bool {
@@ -3221,7 +3217,9 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(findDock->isVisible());
 
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY(railModel->HasMatchTicks());
 
         // Genuine dismissal: ticks clear, cache survives.
@@ -3280,7 +3278,9 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(findDock->isVisible());
 
-        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(QStringLiteral("msg"), false, false);
+        emit window.findChild<FindRecordWidget *>()->MatchCountRequested(
+            FindQuery{.text = QStringLiteral("msg"), .caseSensitive = true}
+        );
         QVERIFY(railModel->HasMatchTicks());
 
         // Tab-hide path: `hide()` fires visibilityChanged(false)
