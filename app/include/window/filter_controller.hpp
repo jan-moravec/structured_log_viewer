@@ -75,6 +75,9 @@ public:
     /** @brief Adds the entries that hide the rows before or after the time of a row. Adds nothing without a time. */
     void AppendTimeEntries(QMenu *menu, int sourceRow);
 
+    /** @brief Adds the entries that show only the rows with the value of a cell, or hide them. */
+    void AppendValueEntries(QMenu *menu, int sourceRow, int column);
+
 signals:
     /** @brief Reports why something could not be done. */
     void statusMessage(const QString &message);

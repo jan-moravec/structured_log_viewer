@@ -8,6 +8,7 @@
 #include <loglib/query/time_histogram.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
+#include <QAction>
 #include <QBrush>
 #include <QColor>
 #include <QContextMenuEvent>
@@ -30,6 +31,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -839,20 +841,21 @@ void HistogramWidget::mouseReleaseEvent(QMouseEvent *event)
         event->accept();
         return;
     }
-    const auto &idx = mModel->Index();
-    const auto [startBegin, startEnd] = BucketRangeForVisualColumn(*startColumn);
-    const auto [endBegin, endEnd] = BucketRangeForVisualColumn(*endColumn);
-    if (startBegin >= startEnd || endBegin >= endEnd)
+    SelectTimeOf(BucketRangeForVisualColumn(*startColumn).first, BucketRangeForVisualColumn(*endColumn).second);
+    event->accept();
+}
+
+void HistogramWidget::SelectTimeOf(std::size_t firstBucket, std::size_t endBucket)
+{
+    if (mModel == nullptr || firstBucket >= endBucket || endBucket > mModel->Index().Buckets().size())
     {
-        event->accept();
         return;
     }
-    const auto fromUs = idx.BucketStart(startBegin).time_since_epoch().count();
-    // `BucketEnd` is exclusive; subtract 1 us so the inclusive
-    // comparator on the caller side doesn't spill into the next bucket.
-    const auto toUs = idx.BucketEnd(endEnd - 1).time_since_epoch().count() - 1;
-    emit timeRangeSelected(fromUs, toUs);
-    event->accept();
+    const auto &index = mModel->Index();
+    const auto from = index.BucketStart(firstBucket).time_since_epoch().count();
+    // The filter includes both limits, and the end of a bucket belongs to the next one.
+    const auto to = index.BucketEnd(endBucket - 1).time_since_epoch().count() - 1;
+    emit timeRangeSelected(from, to);
 }
 
 void HistogramWidget::wheelEvent(QWheelEvent *event)
@@ -903,25 +906,48 @@ void HistogramWidget::keyPressEvent(QKeyEvent *event)
 
 void HistogramWidget::contextMenuEvent(QContextMenuEvent *event)
 {
-    QMenu menu(this);
-    QAction *resetAction = menu.addAction(tr("Reset Zoom (Auto)"));
-    if (mModel != nullptr)
+    auto *const menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+
+    // With the keyboard there is no bar under the pointer.
+    const std::optional<std::size_t> bar =
+        event->reason() == QContextMenuEvent::Keyboard ? std::nullopt : VisualColumnAtX(event->pos().x());
+    const auto [begin, end] =
+        bar.has_value() ? BucketRangeForVisualColumn(*bar) : std::pair<std::size_t, std::size_t>();
+    QAction *const show =
+        menu->addAction(tr("Show Only This Time Range"), this, [this, begin, end] { SelectTimeOf(begin, end); });
+    show->setEnabled(begin < end);
+    menu->addSeparator();
+
+    QMenu *const sizes = menu->addMenu(tr("Bucket Size"));
+    // In the order of the enumeration.
+    const std::array<QString, loglib::HISTOGRAM_BUCKET_SIZE_COUNT> names{
+        tr("1 Second"), tr("10 Seconds"), tr("1 Minute"), tr("10 Minutes"), tr("1 Hour"), tr("1 Day")
+    };
+    for (std::size_t i = 0; i < names.size(); ++i)
     {
-        connect(resetAction, &QAction::triggered, this, [this]() {
+        const auto size = static_cast<loglib::HistogramBucketSize>(i);
+        QAction *const entry = sizes->addAction(names.at(i), this, [this, size] {
             if (mModel != nullptr)
             {
-                // `ResetBucketSizeToAuto` drops the manual pin first;
-                // a plain `ApplyAutoBucketSize` would be vetoed after
-                // any Z / Shift+Z / Ctrl+wheel zoom.
-                mModel->ResetBucketSizeToAuto();
+                mModel->SetBucketSize(size);
+                update();
             }
         });
+        entry->setCheckable(true);
+        entry->setChecked(mModel != nullptr && mModel->Index().BucketSize() == size);
     }
-    else
-    {
-        resetAction->setEnabled(false);
-    }
-    menu.exec(event->globalPos());
+    QAction *const reset = menu->addAction(tr("Reset Zoom"), this, [this] {
+        if (mModel != nullptr)
+        {
+            mModel->ResetBucketSizeToAuto();
+        }
+    });
+    reset->setToolTip(tr("Choose the bucket size from the time range and the width."));
+    sizes->setEnabled(mModel != nullptr);
+    reset->setEnabled(mModel != nullptr);
+
+    menu->popup(event->globalPos());
     event->accept();
 }
 

@@ -1,6 +1,7 @@
 #include "views/record_detail_widget.hpp"
 
 #include "models/log_model.hpp"
+#include "support/keyboard_menu.hpp"
 
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/core/line_source.hpp>
@@ -8,6 +9,7 @@
 #include <loglib/core/log_line.hpp>
 #include <loglib/table/log_table.hpp>
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QDebug>
@@ -21,8 +23,10 @@
 #include <QLabel>
 #include <QList>
 #include <QMap>
+#include <QMenu>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QPushButton>
 #include <QSet>
 #include <QShortcut>
@@ -401,6 +405,10 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(copyShortcut, &QShortcut::activated, this, &RecordDetailWidget::CopyFieldsSelectionToClipboard);
 
+    mFieldsTable->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mFieldsTable, &QWidget::customContextMenuRequested, this, &RecordDetailWidget::ShowFieldMenu);
+    logapp::OpenMenuWithKeys(mFieldsTable);
+
     // Debounced row-height reflow on width changes (see member docstring).
     mResizeReflowTimer = new QTimer(this);
     mResizeReflowTimer->setSingleShot(true);
@@ -413,6 +421,25 @@ RecordDetailWidget::RecordDetailWidget(QWidget *parent)
     });
 
     PopulateUi();
+}
+
+void RecordDetailWidget::ShowFieldMenu(const QPoint &position)
+{
+    const int field = mFieldsTable->rowAt(position.y());
+    if (field < 0 || field >= mContent.fields.size())
+    {
+        return;
+    }
+    const auto &[name, value] = mContent.fields[field];
+    const QString line = QStringLiteral("%1: %2").arg(EscapeForKeyValueCopy(name), EscapeForKeyValueCopy(value));
+    auto *const menu = new QMenu(mFieldsTable);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    QAction *const copyValue =
+        menu->addAction(tr("Copy Value"), this, [value] { QApplication::clipboard()->setText(value); });
+    copyValue->setEnabled(!value.isEmpty());
+    menu->addAction(tr("Copy Name and Value"), this, [line] { QApplication::clipboard()->setText(line); });
+    emit fieldMenuOpening(menu, field);
+    menu->popup(mFieldsTable->viewport()->mapToGlobal(position));
 }
 
 void RecordDetailWidget::SetContent(const RecordDetailContent &content)

@@ -793,6 +793,14 @@ void LogSession::RemoveFilter(const std::string &id)
     MarkFiltersDirty();
 }
 
+void LogSession::AddFilterPart(loglib::FilterExpression part)
+{
+    std::vector<loglib::FilterExpression> advanced = AdvancedParts(mView.expression);
+    advanced.push_back(std::move(part));
+    InstallExpression(std::move(advanced));
+    MarkFiltersDirty();
+}
+
 void LogSession::ClearFilters()
 {
     mSimpleLeaves.clear();

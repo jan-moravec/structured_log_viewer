@@ -78,6 +78,9 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
+    /** @brief Asks to show only the rows in a range of buckets. The end is not part of it. */
+    void SelectTimeOf(std::size_t firstBucket, std::size_t endBucket);
+
     void ZoomIn();
     void ZoomOut();
     void CancelDrag();

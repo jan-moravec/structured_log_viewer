@@ -281,6 +281,9 @@ public:
     }
 
 signals:
+    /** @brief The user wants to hide the overview rail, which is a preference for all tabs. */
+    void hideOverviewRailRequested();
+
     /** @brief Emitted when a requested source row is not visible. */
     void rowNotVisible();
 

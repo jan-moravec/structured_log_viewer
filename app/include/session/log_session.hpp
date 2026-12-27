@@ -280,6 +280,13 @@ public:
     /** @brief Removes one filter of the Filters menu. An unknown id removes nothing. */
     void RemoveFilter(const std::string &id);
 
+    /**
+     * @brief Adds a condition that the filter editor cannot show, such as a negated one. All other filters stay.
+     *
+     * The Filters menu does not list it. It is in the advanced editor, and ClearFilters removes it.
+     */
+    void AddFilterPart(loglib::FilterExpression part);
+
     /** @brief Removes every filter, also the ones that only the advanced editor can show. */
     void ClearFilters();
 

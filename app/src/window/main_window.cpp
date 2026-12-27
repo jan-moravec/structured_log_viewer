@@ -260,6 +260,8 @@ void MainWindow::ConnectOtherMenus()
     connect(mUi->actionCopyCell, &QAction::triggered, this, [this] { activeSessionView()->CopyCurrentCell(); });
     connect(mUi->actionSelectAll, &QAction::triggered, this, &MainWindow::SelectAll);
     mRowActions->FillAnchorsMenu(mUi->menuAnchors);
+    mRowActions->PutFirstInRowMenu({mUi->actionCopy, mUi->actionCopyCell});
+    connect(mRowActions, &RowActions::detailsRequested, mDocks, &WindowDocks::ShowRecordDetails);
     connect(mUi->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
     connect(mUi->actionFindNext, &QAction::triggered, mFindController, [this] { mFindController->Repeat(true); });
     connect(mUi->actionFindPrevious, &QAction::triggered, mFindController, [this] { mFindController->Repeat(false); });
@@ -361,6 +363,9 @@ void MainWindow::ConnectSession(LogSession *session, LogSessionView *view)
         {
             UpdateActions();
         }
+    });
+    connect(view, &LogSessionView::hideOverviewRailRequested, mDocks, [this] {
+        mDocks->ToggleOverviewRail()->setChecked(false);
     });
     connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateTitle);
     connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateTitle);
@@ -698,6 +703,17 @@ void MainWindow::changeEvent(QEvent *event)
     default:
         break;
     }
+}
+
+QMenu *MainWindow::createPopupMenu()
+{
+    // Qt lists the panels and toolbars. The overview rail is part of the table.
+    QMenu *const menu = QMainWindow::createPopupMenu();
+    if (menu != nullptr)
+    {
+        menu->addAction(mDocks->ToggleOverviewRail());
+    }
+    return menu;
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

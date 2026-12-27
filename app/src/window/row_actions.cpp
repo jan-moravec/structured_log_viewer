@@ -243,34 +243,49 @@ void RowActions::ShowRowMenu(const QPoint &position)
         return;
     }
     const LogTableView *const table = mView->TableView();
-    const QModelIndex row = table->indexAt(position);
-    const int sourceRow = mView->SourceRowOf(row);
+    const QModelIndex cell = table->indexAt(position);
+    const int sourceRow = mView->SourceRowOf(cell);
     if (sourceRow < 0)
     {
         return;
     }
     // The menu acts on the selection, so the row under the pointer has to be part of it.
-    if (QItemSelectionModel *const selection = table->selectionModel(); !selection->isRowSelected(row.row()))
+    if (QItemSelectionModel *const selection = table->selectionModel(); !selection->isRowSelected(cell.row()))
     {
-        selection->select(row, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-        selection->setCurrentIndex(row, QItemSelectionModel::NoUpdate);
+        selection->select(cell, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     }
-    if (QMenu *const menu = CreateRowMenu(sourceRow); menu != nullptr)
+    // Copy Cell takes the current cell.
+    table->selectionModel()->setCurrentIndex(cell, QItemSelectionModel::NoUpdate);
+    if (QMenu *const menu = CreateRowMenu(sourceRow, cell.column()); menu != nullptr)
     {
         menu->setAttribute(Qt::WA_DeleteOnClose);
         menu->popup(table->viewport()->mapToGlobal(position));
     }
 }
 
-QMenu *RowActions::CreateRowMenu(int sourceRow)
+void RowActions::PutFirstInRowMenu(const QList<QAction *> &actions)
+{
+    mFirstInRowMenu = actions;
+}
+
+QMenu *RowActions::CreateRowMenu(int sourceRow, int column)
 {
     if (mSession.isNull() || mView.isNull() || sourceRow < 0 || sourceRow >= mSession->Model()->rowCount())
     {
         return nullptr;
     }
     auto *const menu = new QMenu(mView->TableView());
-    AppendAnchorEntries(menu, sourceRow);
+    menu->addActions(mFirstInRowMenu);
+    menu->addAction(tr("Show Record Details"), this, [this, view = mView] {
+        if (!view.isNull())
+        {
+            emit detailsRequested(view->TableView()->currentIndex());
+        }
+    });
+    mFilters->AppendValueEntries(menu, sourceRow, column);
     mFilters->AppendTimeEntries(menu, sourceRow);
+    menu->addSeparator();
+    AppendAnchorEntries(menu, sourceRow);
     return menu;
 }
 

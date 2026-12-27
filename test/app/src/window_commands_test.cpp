@@ -5,18 +5,25 @@
 #include "dialogs/export_dialog.hpp"
 #include "docks/anchors_dock.hpp"
 #include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
 #include "filter_conditions.hpp"
 #include "models/anchor_manager.hpp"
+#include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
+#include "settings/app_settings.hpp"
+#include "support/qstring_path.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
+#include "views/overview_rail_widget.hpp"
+#include "window/row_actions.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>
+#include <loglib/config/log_configuration.hpp>
 #include <loglib/parse/parse.hpp>
 #include <loglib/table/log_table.hpp>
 
@@ -33,6 +40,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
@@ -46,6 +54,7 @@
 #include <QUrl>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -350,6 +359,117 @@ private slots:
         QCOMPARE(enabled(), (QList<bool>{true, false, false, true}));
         // While the menu is closed, the shortcuts work and can say why there is nothing to do.
         QVERIFY(mWindow->Action("actionRemoveAnchor")->isEnabled());
+    }
+
+    void TestHideValueSurvivesSaveAndLoad()
+    {
+        QVERIFY(Open(LINES));
+        const auto hidden = [this] { return 3 - mWindow->activeSession()->FilterProxy()->rowCount(); };
+        const std::unique_ptr<QMenu> menu(mWindow->findChild<RowActions *>()->CreateRowMenu(1, 0));
+        for (QAction *const entry : menu->actions())
+        {
+            if (entry->text().startsWith(QStringLiteral("Hide")))
+            {
+                entry->trigger();
+            }
+        }
+        QCOMPARE(hidden(), 1);
+
+        const QString path = mDir->filePath(QStringLiteral("session.json"));
+        loglib::SaveConfiguration(
+            mWindow->activeSession()->BuildConfiguration(), logapp::QStringToFsPath(path), loglib::SaveScope::Full
+        );
+        mWindow->activeSession()->ClearFilters();
+        QCOMPARE(hidden(), 0);
+        mWindow->activeSession()->Loader()->ApplyConfiguration(
+            loglib::LoadConfiguration(logapp::QStringToFsPath(path)), path
+        );
+        QTRY_COMPARE(hidden(), 1);
+    }
+
+    void TestContextMenuKeyOpensTheRowMenuAtTheCurrentRow()
+    {
+        QByteArray lines;
+        for (int i = 0; i < 500; ++i)
+        {
+            lines += "{\"msg\":\"row " + QByteArray::number(i) + "\"}\n";
+        }
+        QVERIFY(Open(lines));
+        mWindow->resize(900, 600);
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(&*mWindow));
+        Table()->selectRow(400);
+        Table()->scrollToTop();
+        for (const bool menuKey : {true, false})
+        {
+            QTest::keyClick(
+                Table(), menuKey ? Qt::Key_Menu : Qt::Key_F10, menuKey ? Qt::NoModifier : Qt::ShiftModifier
+            );
+            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu != nullptr);
+            QStringList texts;
+            for (const QAction *const entry : menu->actions())
+            {
+                texts.append(entry->text());
+            }
+            QVERIFY(texts.contains(QStringLiteral("Show Only \"row 400\"")));
+            QVERIFY(texts.contains(QStringLiteral("Show Record Details")));
+            const QRect row = Table()->visualRect(Table()->currentIndex());
+            QVERIFY(Table()->viewport()->rect().intersects(row));
+            menu->close();
+        }
+    }
+
+    void TestTheFieldMenuCopiesAndFilters()
+    {
+        QVERIFY(Open(LINES));
+        auto *const dock = mWindow->findChild<RecordDetailDock *>();
+        emit dock->visibilityChanged(true);
+        dock->ShowSourceRow(1);
+        auto *const fields = dock->findChild<QTableWidget *>(QStringLiteral("fieldsTable"));
+        const auto trigger = [fields](int entry) {
+            emit fields->customContextMenuRequested(fields->visualItemRect(fields->item(0, 1)).center());
+            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu != nullptr);
+            menu->actions().at(entry)->trigger();
+            menu->close();
+        };
+        const QString value = fields->item(0, 1)->text();
+        trigger(0);
+        QCOMPARE(QApplication::clipboard()->text(), value);
+        trigger(1);
+        QCOMPARE(QApplication::clipboard()->text(), fields->item(0, 0)->text() + QStringLiteral(": ") + value);
+        trigger(3);
+        QCOMPARE(mWindow->activeSession()->FilterProxy()->rowCount(), 1);
+    }
+
+    void TestTheMenuOfParseErrorsCopies()
+    {
+        auto *const dock = mWindow->findChild<ParseErrorsDock *>();
+        dock->AppendErrors(QStringLiteral("Title"), {std::string("broken")});
+        auto *const list = dock->findChild<QListWidget *>(QStringLiteral("parseErrorsList"));
+        list->setCurrentRow(1);
+        emit list->customContextMenuRequested(list->visualItemRect(list->item(0)).center());
+        QVERIFY(QApplication::activePopupWidget() == nullptr);
+        emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        menu->actions().at(0)->trigger();
+        QVERIFY(QApplication::clipboard()->text().endsWith(list->item(1)->text()));
+        // This error is not about a line.
+        QVERIFY(!menu->actions().at(1)->isEnabled());
+        menu->close();
+    }
+
+    void TestTheOverviewRailCanBeHiddenAndShownAgain()
+    {
+        const std::unique_ptr<QMenu> menu(mWindow->createPopupMenu());
+        QAction *const toggle = mWindow->Action("actionToggleOverviewRail");
+        QVERIFY(menu->actions().contains(toggle));
+        QVERIFY(toggle->isChecked());
+        emit mWindow->activeSessionView()->findChild<OverviewRailWidget *>()->hideRequested();
+        QVERIFY(!toggle->isChecked());
+        QVERIFY(!TestSettings().ShowOverviewRail());
     }
 
     void TestAnchorsPanelSetsColorsAndCopiesNotes()

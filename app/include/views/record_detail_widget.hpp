@@ -13,7 +13,9 @@
 class LogModel;
 class QGroupBox;
 class QLabel;
+class QMenu;
 class QPlainTextEdit;
+class QPoint;
 class QPushButton;
 class QResizeEvent;
 class QTableWidget;
@@ -111,12 +113,16 @@ signals:
     /// `RecordDetailWindow`.
     void openInNewWindowRequested();
 
+    /** @brief The menu of a field opens. Listeners can add entries. The fields are in the order of the columns. */
+    void fieldMenuOpening(QMenu *menu, int field);
+
 protected:
     /// Reflow wrapped row heights when the value column's width
     /// changes; otherwise long messages clip to one row.
     void resizeEvent(QResizeEvent *event) override;
 
 private slots:
+    void ShowFieldMenu(const QPoint &position);
     void CopyAsJsonClicked() const;
     void CopyAsKeyValueClicked() const;
     /// Ctrl+C inside the fields table. Writes selected cells as TSV,

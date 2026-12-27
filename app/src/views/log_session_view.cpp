@@ -8,6 +8,7 @@
 #include "session/log_session.hpp"
 #include "session/session_loader.hpp"
 #include "settings/app_settings.hpp"
+#include "support/keyboard_menu.hpp"
 #include "support/qstring_path.hpp"
 #include "theme/theme_control.hpp"
 #include "views/level_cell_delegate.hpp"
@@ -195,6 +196,7 @@ void LogSessionView::Initialise(ThemeControl *theme)
     mTableView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     mTableView->setContextMenuPolicy(Qt::CustomContextMenu);
+    logapp::OpenMenuWithKeys(mTableView);
     ApplyHeaderStyle(theme);
 
     if (auto *header = mTableView->horizontalHeader())
@@ -277,6 +279,7 @@ void LogSessionView::ConnectAppearance(const ThemeControl *theme)
     // The table reserves the margin when the rail is attached, so the width comes first.
     mOverviewRailWidget->SetWidthMode(settings.OverviewRailWidth());
     SetOverviewRailVisible(settings.ShowOverviewRail());
+    connect(mOverviewRailWidget, &OverviewRailWidget::hideRequested, this, &LogSessionView::hideOverviewRailRequested);
 }
 
 void LogSessionView::SetOverviewRailVisible(bool visible)

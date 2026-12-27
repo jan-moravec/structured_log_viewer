@@ -106,6 +106,9 @@ public:
      */
     void ApplyWorkspaceWindow(const logapp::persistence::WorkspaceWindow &window, const QString &snapshotFolder = {});
 
+    /** @brief Creates the menu for a right click on a toolbar or on the title of a panel. */
+    QMenu *createPopupMenu() override;
+
 signals:
     /** @brief Announces that the user closed the window. The snapshot was taken before the sessions ended. */
     void windowClosed(const logapp::persistence::WorkspaceWindow &snapshot);

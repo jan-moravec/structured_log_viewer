@@ -31,6 +31,7 @@ class QEvent;
 class QKeySequence;
 class QMainWindow;
 class QMenu;
+class QModelIndex;
 class RecordDetailDock;
 class RecordDetails;
 class ThemeControl;
@@ -66,6 +67,9 @@ public:
 
     /** @brief Clears the errors of a session, because it gets a new source. */
     void ForgetParseErrors(const LogSession *session);
+
+    /** @brief Shows the fields of a row in the Record Details panel. The row is a position in the table. */
+    void ShowRecordDetails(const QModelIndex &row);
 
     /** @brief Shows the parse errors and brings them to the front. */
     void RevealParseErrors();
@@ -103,7 +107,7 @@ public:
 
 private:
     void CreateParseErrors();
-    void CreateRecordDetails();
+    void CreateRecordDetails(FilterController *filters);
     void CreateAnchors();
     void CreateHistogram(FilterController *filters);
     void CreateOverviewRailToggle(AppSettings &settings);

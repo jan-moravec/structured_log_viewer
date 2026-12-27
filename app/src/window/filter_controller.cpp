@@ -3,6 +3,7 @@
 #include "dialogs/advanced_filter_editor.hpp"
 #include "dialogs/filter_editor.hpp"
 #include "models/log_model.hpp"
+#include "session/cell_filter.hpp"
 #include "session/filter_title.hpp"
 #include "session/filter_validation.hpp"
 #include "session/log_session.hpp"
@@ -343,6 +344,45 @@ void FilterController::AppendColumnEntries(QMenu *menu, int column)
             edit->setEnabled(mSession->Model()->rowCount() > 0);
         }
     }
+}
+
+void FilterController::AppendValueEntries(QMenu *menu, int sourceRow, int column)
+{
+    const loglib::LogTable &table = mSession->Model()->Table();
+    const auto row = static_cast<std::size_t>(sourceRow);
+    const auto index = static_cast<std::size_t>(column);
+    if (sourceRow < 0 || column < 0 || row >= table.RowCount() || index >= table.Layout().Columns().size())
+    {
+        return;
+    }
+    const std::optional<loglib::FilterCondition> condition = ConditionForCell(table, row, index);
+    if (!condition.has_value())
+    {
+        return;
+    }
+    constexpr int LONGEST_VALUE = 40;
+    QString value = QString::fromStdString(table.FormattedValueAt(row, index)).simplified();
+    if (value.size() > LONGEST_VALUE)
+    {
+        value = value.left(LONGEST_VALUE - 1) + QChar(0x2026);
+    }
+    value = logapp::LiteralMenuText(value);
+    const QString label = logapp::ColumnLabel(table.Layout().Columns(), index);
+
+    menu->addSeparator();
+    menu->setToolTipsVisible(true);
+    // NOLINTBEGIN(bugprone-exception-escape): copying the filter only throws when memory runs out
+    QAction *const show = menu->addAction(tr("Show Only \"%1\"").arg(value), this, [this, condition = *condition] {
+        mSession->SetFilter(QUuid::createUuid().toString().toStdString(), condition);
+    });
+    show->setToolTip(tr("Hide the rows with another value in \"%1\".").arg(label));
+    QAction *const hide = menu->addAction(tr("Hide \"%1\"").arg(value), this, [this, condition = *condition] {
+        loglib::FilterExpression part;
+        part.node = loglib::FilterExpression::Not({.node = loglib::FilterExpression::Leaf{condition}});
+        mSession->AddFilterPart(std::move(part));
+    });
+    hide->setToolTip(tr("Hide the rows with this value in \"%1\".").arg(label));
+    // NOLINTEND(bugprone-exception-escape)
 }
 
 void FilterController::AppendTimeEntries(QMenu *menu, int sourceRow)

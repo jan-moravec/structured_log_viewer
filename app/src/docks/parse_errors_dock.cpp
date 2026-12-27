@@ -2,7 +2,9 @@
 
 #include "docks/session_bind_context.hpp"
 #include "session/log_session.hpp"
+#include "support/keyboard_menu.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QBrush>
 #include <QClipboard>
@@ -16,6 +18,8 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QLocale>
+#include <QMenu>
+#include <QPoint>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
@@ -109,19 +113,10 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     setWidget(body);
 
     connect(mClearButton, &QPushButton::clicked, this, &ParseErrorsDock::ClearErrors);
-    connect(mList, &QListWidget::itemActivated, this, [this](const QListWidgetItem *item) {
-        if (item == nullptr)
-        {
-            return;
-        }
-        const quint64 firstLine = item->data(FIRST_LINE_ROLE).toULongLong();
-        if (firstLine != 0)
-        {
-            emit errorActivated(
-                item->data(SOURCE_ROLE).toString(), firstLine, item->data(LAST_LINE_ROLE).toULongLong()
-            );
-        }
-    });
+    connect(mList, &QListWidget::itemActivated, this, &ParseErrorsDock::GoToLineOf);
+    mList->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(mList, &QWidget::customContextMenuRequested, this, &ParseErrorsDock::ShowMenu);
+    logapp::OpenMenuWithKeys(mList);
 
     // Ctrl+C on `body` (not `mList`) so the shortcut still fires
     // after the user clicks Clear (which moves focus off the list).
@@ -130,6 +125,36 @@ ParseErrorsDock::ParseErrorsDock(QWidget *parent)
     connect(copyShortcut, &QShortcut::activated, this, &ParseErrorsDock::CopySelection);
 
     RefreshSummary();
+}
+
+void ParseErrorsDock::GoToLineOf(const QListWidgetItem *item)
+{
+    if (const quint64 firstLine = item->data(FIRST_LINE_ROLE).toULongLong(); firstLine != 0)
+    {
+        emit errorActivated(item->data(SOURCE_ROLE).toString(), firstLine, item->data(LAST_LINE_ROLE).toULongLong());
+    }
+}
+
+void ParseErrorsDock::ShowMenu(const QPoint &position)
+{
+    const QListWidgetItem *const item = mList->itemAt(position);
+    // The titles between the errors cannot be selected.
+    if (item == nullptr || !item->flags().testFlag(Qt::ItemIsSelectable))
+    {
+        return;
+    }
+    auto *const menu = new QMenu(mList);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(tr("Copy"), this, &ParseErrorsDock::CopySelection);
+    // The list can change while the menu is open, but the selected error is the one that was clicked.
+    QAction *const goToLine = menu->addAction(tr("Go to Line"), this, [this] {
+        if (const QListWidgetItem *const current = mList->currentItem(); current != nullptr)
+        {
+            GoToLineOf(current);
+        }
+    });
+    goToLine->setEnabled(item->data(FIRST_LINE_ROLE).toULongLong() != 0);
+    menu->popup(mList->viewport()->mapToGlobal(position));
 }
 
 void ParseErrorsDock::AppendErrors(const QString &title, const std::vector<std::string> &errors)

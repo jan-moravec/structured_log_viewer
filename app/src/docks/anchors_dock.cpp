@@ -4,6 +4,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "session/removed_anchors.hpp"
+#include "support/keyboard_menu.hpp"
 #include "theme/anchor_colors.hpp"
 #include "theme/theme_control.hpp"
 
@@ -299,6 +300,7 @@ AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
     connect(mTree, &QTreeWidget::itemActivated, this, &AnchorsDock::OnItemActivated);
     connect(mTree, &QTreeWidget::itemChanged, this, &AnchorsDock::OnItemChanged);
     connect(mTree, &QWidget::customContextMenuRequested, this, &AnchorsDock::OnContextMenuRequested);
+    logapp::OpenMenuWithKeys(mTree);
     connect(mClearAllButton, &QPushButton::clicked, this, &AnchorsDock::OnClearAllClicked);
 
     // F2 edits a note here, although it is a shortcut of the window too.

@@ -48,7 +48,7 @@ WindowDocks::WindowDocks(
     CreateAnchors();
     CreateHistogram(filters);
     CreateParseErrors();
-    CreateRecordDetails();
+    CreateRecordDetails(filters);
     CreateOverviewRailToggle(settings);
 }
 
@@ -115,11 +115,11 @@ void WindowDocks::CreateParseErrors()
     connect(mParseErrors, &ParseErrorsDock::firstBatchArrived, this, &WindowDocks::RevealParseErrors);
 }
 
-void WindowDocks::CreateRecordDetails()
+void WindowDocks::CreateRecordDetails(FilterController *filters)
 {
     mRecordDetails = new RecordDetailDock(mWindow);
     mWindow->addDockWidget(Qt::RightDockWidgetArea, mRecordDetails);
-    mDetails = new RecordDetails(mRecordDetails, mTheme, mWindow);
+    mDetails = new RecordDetails(mRecordDetails, filters, mTheme, mWindow);
     // The shortcut works only after the action was added to a widget, and the View menu is empty until it is opened.
     mWindow->addAction(mToggleRecordDetails);
     Connect(mRecordDetails, mToggleRecordDetails, &RecordDetailDock::closed);
@@ -240,6 +240,11 @@ void WindowDocks::ForgetParseErrors(const LogSession *session)
     {
         mParseErrors->ResetSessionState();
     }
+}
+
+void WindowDocks::ShowRecordDetails(const QModelIndex &row)
+{
+    mDetails->ShowRow(row);
 }
 
 void WindowDocks::RevealParseErrors()

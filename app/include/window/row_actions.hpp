@@ -9,6 +9,7 @@
 #include "models/anchor_manager.hpp"
 #include "support/scoped_connections.hpp"
 
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -21,6 +22,7 @@ class QAction;
 class QEvent;
 class QKeySequence;
 class QMenu;
+class QModelIndex;
 class QPoint;
 class QWidget;
 class ThemeControl;
@@ -43,8 +45,15 @@ public:
     /** @brief Brings the anchors back that were removed last. */
     void UndoRemoval();
 
-    /** @brief Creates the menu of a row. The caller deletes it. Returns null if there is no such row in the model. */
-    [[nodiscard]] QMenu *CreateRowMenu(int sourceRow);
+    /** @brief Makes the menu of a row begin with actions of the window, such as Copy. */
+    void PutFirstInRowMenu(const QList<QAction *> &actions);
+
+    /**
+     * @brief Creates the menu of a row. The caller deletes it. Returns null if there is no such row in the model.
+     *
+     * @param column The column of the cell that was clicked. Without one, the menu offers nothing for a value.
+     */
+    [[nodiscard]] QMenu *CreateRowMenu(int sourceRow, int column = -1);
 
     /** @brief Shows the menu for the row at a position in the table. A row that is not selected becomes the selection.
      */
@@ -52,6 +61,10 @@ public:
 
     /** @brief Leaves F4 to a text field, a spin box or a list that has the focus. */
     bool eventFilter(QObject *watched, QEvent *event) override;
+
+signals:
+    /** @brief The user wants to see all fields of a row, given by its position in the table. */
+    void detailsRequested(const QModelIndex &row);
 
 private:
     /** @brief Adds an action to the window, so that its shortcut works without a menu. */
@@ -76,6 +89,7 @@ private:
     AnchorsDock *mDock;
     ThemeControl *mTheme;
     QWidget *mWindow;
+    QList<QAction *> mFirstInRowMenu;
     QMenu *mColorMenu;
     QAction *mEditNote = nullptr;
     QAction *mRemove = nullptr;

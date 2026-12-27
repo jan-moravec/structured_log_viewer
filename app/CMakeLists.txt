@@ -137,6 +137,8 @@ set(PROJECT_SOURCES
     include/views/record_detail_widget.hpp
     src/session/filter_title.cpp
     include/session/filter_title.hpp
+    src/session/cell_filter.cpp
+    include/session/cell_filter.hpp
     src/session/filter_validation.cpp
     include/session/filter_validation.hpp
     src/session/input_files.cpp
@@ -208,6 +210,8 @@ set(PROJECT_SOURCES
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp
+    src/support/keyboard_menu.cpp
+    include/support/keyboard_menu.hpp
     include/support/menu_text.hpp
     include/support/qstring_path.hpp
     include/support/readable_amount.hpp
