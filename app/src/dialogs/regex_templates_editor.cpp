@@ -145,8 +145,7 @@ RegexTemplatesEditor::RegexTemplatesEditor(RegexTemplateRegistry *registry, User
 
     // Right-pane form. `QFormLayout` keeps the label column tight;
     // multi-line fields use `QPlainTextEdit` so they scroll on
-    // tall patterns. A monospace font is pinned on regex / samples
-    // — character classes are unreadable in a proportional face.
+    // tall patterns. SetLogFont sets the font of regex / samples.
     auto *formContainer = new QWidget(splitter);
     auto *formLayout = new QFormLayout(formContainer);
 

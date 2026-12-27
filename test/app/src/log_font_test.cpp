@@ -23,6 +23,7 @@
 #include <loglib/support/theme.hpp>
 
 #include <QApplication>
+#include <QByteArray>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
@@ -135,6 +136,15 @@ public:
 QString PaintedFamily(const QFont &font)
 {
     return QRawFont::fromFont(font).familyName();
+}
+
+QByteArray Lines(int count)
+{
+    return QByteArray(
+               R"({"msg": "line"})"
+               "\n"
+    )
+        .repeated(count);
 }
 
 QFont Resized(QFont font, int pointSize)
@@ -397,14 +407,7 @@ private slots:
 
     void TestTheTableStaysAtTheSameRows()
     {
-        QByteArray lines;
-        for (int i = 0; i < 200; ++i)
-        {
-            lines += R"({"msg": "line"})"
-                     "\n";
-        }
-        QVERIFY(mTab->Append(QStringLiteral("long.jsonl"), lines));
-        QVERIFY(mTab->Open({}, QStringLiteral("long.jsonl")));
+        QVERIFY(mTab->Open(Lines(200), QStringLiteral("long.jsonl")));
         QTRY_VERIFY(mTab->Model()->rowCount() >= 200);
         QScrollBar *const bar = Table()->verticalScrollBar();
         QTRY_VERIFY(bar->maximum() > 0);
@@ -418,6 +421,31 @@ private slots:
         bar->setValue(bar->maximum());
         ChangeApplicationFont(Resized(mAppFont, 32));
         QCoreApplication::processEvents();
+        QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    /** All rows fit at first, so the table is at both ends. A log that nobody follows then starts at its first row. */
+    void TestAShortLogStaysAtItsFirstRow()
+    {
+        QVERIFY(mTab->Open(Lines(10), QStringLiteral("short.jsonl")));
+        const QScrollBar *const bar = Table()->verticalScrollBar();
+        QTRY_COMPARE(bar->maximum(), 0);
+        ChangeApplicationFont(Resized(mAppFont, 32));
+        QCoreApplication::processEvents();
+        QVERIFY(bar->maximum() > 0);
+        QCOMPARE(Table()->rowAt(0), 0);
+    }
+
+    void TestAShortLiveTailStaysAtItsNewestRow()
+    {
+        QVERIFY(mTab->Follow(Lines(10)));
+        QTRY_COMPARE(mTab->Model()->rowCount(), 10);
+        QVERIFY(mTab->session.FollowsNewest());
+        const QScrollBar *const bar = Table()->verticalScrollBar();
+        QTRY_COMPARE(bar->maximum(), 0);
+        ChangeApplicationFont(Resized(mAppFont, 32));
+        QCoreApplication::processEvents();
+        QVERIFY(bar->maximum() > 0);
         QCOMPARE(bar->value(), bar->maximum());
     }
 
@@ -730,6 +758,23 @@ private slots:
         QTRY_COMPARE(mTheme->LogFont().pointSize(), size);
         // The next theme must not bring back the old font.
         TestSettings().SetTheme(QStringLiteral("Dark"));
+        QCOMPARE(QApplication::font().pointSize(), size);
+        QCOMPARE(mTheme->LogFont().pointSize(), size);
+    }
+
+    /** Such a theme leaves the font to the desktop, so a new font of the desktop counts with it too. */
+    void TestAThemeWithAnEmptyFontFollowsTheDesktopFont()
+    {
+        WriteTheme(QStringLiteral("Empty Font"), QStringLiteral(R"({"fontFamily": "", "fontSize": 0})"));
+        mTheme->ReloadAll();
+        TestSettings().SetTheme(QStringLiteral("Empty Font"));
+        QCOMPARE(QString::fromStdString(mTheme->Active().name), QStringLiteral("Empty Font"));
+        QCOMPARE(mTheme->LogFont().family(), Included());
+
+        const int size = mAppFont.pointSize() + 5;
+        ChangeApplicationFont(Resized(mAppFont, size));
+        QCOMPARE(mTheme->LogFont().pointSize(), size);
+        TestSettings().SetTheme(QStringLiteral("Light"));
         QCOMPARE(QApplication::font().pointSize(), size);
         QCOMPARE(mTheme->LogFont().pointSize(), size);
     }

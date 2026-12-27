@@ -379,6 +379,18 @@ std::optional<loglib::Theme> ParseFileToTheme(const QString &path)
     }
 }
 
+/** An empty name counts as none. */
+bool NamesFontFamily(const loglib::Theme &theme)
+{
+    return !log_font::FamilyOf(theme).isEmpty();
+}
+
+/** A size that cannot be used counts as none. */
+bool NamesFontSize(const loglib::Theme &theme)
+{
+    return theme.app.fontSize.value_or(0) > 0;
+}
+
 } // namespace
 
 ThemeControl::ThemeControl(
@@ -486,7 +498,7 @@ void ThemeControl::FollowApplicationFont()
         return;
     }
     // Without a font in the theme, this is the font of the desktop. The next theme must not bring back the old one.
-    if (!mActive.app.fontFamily.has_value() && !mActive.app.fontSize.has_value())
+    if (!NamesFontFamily(mActive) && !NamesFontSize(mActive))
     {
         mStartupFont = qApp->font();
     }
@@ -1051,8 +1063,8 @@ void ThemeControl::ApplyTheme(const loglib::Theme &theme)
     // Font: revert to the startup font when the theme omits the
     // overrides; overlay family/size onto the startup font
     // otherwise.
-    const bool hasFamily = theme.app.fontFamily.has_value() && !theme.app.fontFamily->empty();
-    const bool hasSize = theme.app.fontSize.has_value() && *theme.app.fontSize > 0;
+    const bool hasFamily = NamesFontFamily(theme);
+    const bool hasSize = NamesFontSize(theme);
     if (hasFamily || hasSize)
     {
         QFont font = mStartupFont;

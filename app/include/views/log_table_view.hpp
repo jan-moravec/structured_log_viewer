@@ -89,8 +89,11 @@ public:
      *
      * The rows and columns grow and shrink with the letters, and the table stays at the same rows. The headers, the
      * start card and the overview rail keep the font of the table.
+     *
+     * @param followsTail Whether the newest row stays in view even if all rows fit into the table so far. Otherwise
+     * such a table stays at its first row.
      */
-    void SetCellFont(const QFont &cellFont);
+    void SetCellFont(const QFont &cellFont, bool followsTail);
 
     /**
      * @brief Returns whether the start card is drawn in place of rows.

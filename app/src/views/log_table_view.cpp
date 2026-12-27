@@ -276,14 +276,16 @@ void LogTableView::SetFindMatcher(const FindMatcher &matcher)
     viewport()->update();
 }
 
-void LogTableView::SetCellFont(const QFont &cellFont)
+void LogTableView::SetCellFont(const QFont &cellFont, bool followsTail)
 {
     if (mCellFont == cellFont)
     {
         return;
     }
     // Higher rows would otherwise move other rows into view, and a live tail away from its newest row.
-    const bool wasAtTailEdge = mAtTailEdge;
+    // If all rows fit, the table is at both edges, which says nothing about what the user wants to see.
+    const bool canScroll = verticalScrollBar()->maximum() > verticalScrollBar()->minimum();
+    const bool staysAtTail = mAtTailEdge && (canScroll || followsTail);
     const QPersistentModelIndex top = indexAt(QPoint(0, 0));
 
     mColumnWidths.Scale(LetterWidth(mCellFont.value_or(font())), LetterWidth(cellFont));
@@ -291,7 +293,7 @@ void LogTableView::SetCellFont(const QFont &cellFont)
     UpdateRowHeight();
     updateGeometries();
 
-    if (wasAtTailEdge)
+    if (staysAtTail)
     {
         const auto goToTail = [this] {
             QScrollBar *const bar = verticalScrollBar();
