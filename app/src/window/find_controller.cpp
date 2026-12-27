@@ -44,6 +44,11 @@ FindController::FindController(FindDock *dock, QObject *parent)
 void FindController::Bind(LogSession *session, LogSessionView *view)
 {
     mConnections.Clear();
+    if (view != nullptr)
+    {
+        // The bar can be closed before the last tab is shown again.
+        ClearMarks();
+    }
     mSession = session;
     mView = view;
     if (session == nullptr || view == nullptr)
@@ -67,6 +72,7 @@ void FindController::Bind(LogSession *session, LogSessionView *view)
             MarkMatches();
         }
     });
+    MarkMatches();
 }
 
 void FindController::Toggle()
@@ -142,13 +148,15 @@ void FindController::ShowMatchCount(const FindQuery &query)
         return;
     }
     FindRecordWidget *const bar = mDock->Widget();
-    if (query.text.isEmpty())
+    const FindMatcher matcher(query);
+    mView->TableView()->SetFindMatcher(matcher);
+    if (matcher.IsEmpty())
     {
         ClearMatches();
         bar->ClearResult();
         return;
     }
-    if (const FindMatcher matcher(query); !matcher.IsValid())
+    if (!matcher.IsValid())
     {
         ClearMatches();
         bar->ShowInvalidPattern(matcher.ErrorText());
@@ -260,13 +268,22 @@ void FindController::ClearMatches()
     {
         mSession->ResetFindMatchCache();
     }
-    ClearMarks();
+    ClearRailMarks();
 }
 
-void FindController::ClearMarks()
+void FindController::ClearRailMarks()
 {
     if (!mView.isNull())
     {
         mView->OverviewRailModelPtr()->SetMatchProxyRows({});
+    }
+}
+
+void FindController::ClearMarks()
+{
+    ClearRailMarks();
+    if (!mView.isNull())
+    {
+        mView->TableView()->SetFindMatcher({});
     }
 }

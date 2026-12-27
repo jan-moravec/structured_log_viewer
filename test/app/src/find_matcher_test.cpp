@@ -86,6 +86,22 @@ private slots:
         }
     }
 
+    static void TestSearchGoesOnAfterAPosition()
+    {
+        const QString text = QStringLiteral("ab ab");
+        const FindMatcher::Span second{.start = 3, .length = 2};
+        for (const FindMode mode : {FindMode::Text, FindMode::Regex})
+        {
+            const FindMatcher matcher({.text = QStringLiteral("ab"), .mode = mode});
+            QVERIFY(matcher.FirstMatch(text, 1) == second);
+            QVERIFY(matcher.FirstMatch(text, 3) == second);
+            QVERIFY(!matcher.FirstMatch(text, 4).has_value());
+            QVERIFY(!matcher.FirstMatch(text, 6).has_value());
+        }
+        // The start of the text is not the position where the search goes on.
+        QVERIFY(!FindMatcher({.text = QStringLiteral("^ab"), .mode = FindMode::Regex}).FirstMatch(text, 3).has_value());
+    }
+
     static void TestAnInvalidPatternMatchesNothing()
     {
         // Matching with an invalid expression would write a warning.

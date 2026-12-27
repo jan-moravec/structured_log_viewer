@@ -66,6 +66,11 @@ private:
     void MarkMatches();
 
     void ClearMatches();
+
+    /** @brief Removes the marks from the rail. Those in the cells stay, because the search is still the same. */
+    void ClearRailMarks();
+
+    /** @brief Removes all marks, because the bar is closed or shows another tab. */
     void ClearMarks();
 
     FindDock *mDock = nullptr;

@@ -334,6 +334,14 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_session_tabs>
 )
 
+qt_add_executable(apptest_log_cell_delegate src/log_cell_delegate_test.cpp)
+target_link_libraries(apptest_log_cell_delegate PRIVATE Qt6::Test Qt6::Widgets logapp)
+add_test(
+    NAME apptest_log_cell_delegate
+    COMMAND apptest_log_cell_delegate
+    WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_cell_delegate>
+)
+
 qt_add_executable(apptest_window_keyboard src/window_keyboard_test.cpp ${ICON_RESOURCES})
 target_link_libraries(apptest_window_keyboard PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_window_keyboard PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

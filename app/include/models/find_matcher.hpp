@@ -47,8 +47,8 @@ public:
 
     [[nodiscard]] bool Matches(const QString &text) const;
 
-    /** @brief Returns the first match in a text. */
-    [[nodiscard]] std::optional<Span> FirstMatch(const QString &text) const;
+    /** @brief Returns the first match in a text that starts at a position or after it. */
+    [[nodiscard]] std::optional<Span> FirstMatch(const QString &text, qsizetype from = 0) const;
 
 private:
     bool mIsEmpty = true;

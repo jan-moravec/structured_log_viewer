@@ -36,19 +36,19 @@ bool FindMatcher::Matches(const QString &text) const
     return FirstMatch(text).has_value();
 }
 
-std::optional<FindMatcher::Span> FindMatcher::FirstMatch(const QString &text) const
+std::optional<FindMatcher::Span> FindMatcher::FirstMatch(const QString &text, qsizetype from) const
 {
     // Matching with an invalid expression writes a warning every time.
-    if (mIsEmpty || !IsValid())
+    if (mIsEmpty || !IsValid() || from > text.size())
     {
         return std::nullopt;
     }
     if (!mPattern.has_value())
     {
-        const qsizetype start = mText.indexIn(text);
+        const qsizetype start = mText.indexIn(text, from);
         return start >= 0 ? std::optional(Span{.start = start, .length = mText.pattern().size()}) : std::nullopt;
     }
-    const QRegularExpressionMatch match = mPattern->match(text);
+    const QRegularExpressionMatch match = mPattern->match(text, from);
     return match.hasMatch() ? std::optional(Span{.start = match.capturedStart(), .length = match.capturedLength()})
                             : std::nullopt;
 }

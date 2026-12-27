@@ -1,6 +1,7 @@
 #pragma once
 
 #include "models/anchor_manager.hpp"
+#include "models/find_matcher.hpp"
 #include "views/jump_to_tail_pill.hpp"
 
 #include <QHeaderView>
@@ -15,6 +16,8 @@
 
 #include <functional>
 #include <vector>
+
+class LogCellDelegate;
 
 /// Horizontal header that centres the icon in icon-only sections
 /// (e.g. the level column in icon mode), so the header glyph lines
@@ -74,6 +77,9 @@ public:
      * every row. Without a check the card is shown whenever there are no rows.
      */
     void SetStartCardCondition(std::function<bool()> condition);
+
+    /** @brief Marks what a search finds in the cells. A matcher without a search removes the marks. */
+    void SetFindMatcher(const FindMatcher &matcher);
 
     /**
      * @brief Returns whether the start card is drawn in place of rows.
@@ -316,6 +322,9 @@ private:
     /// `QPointer` so a viewport teardown zeroes the pointer before
     /// our destructor runs.
     QPointer<JumpToTailPill> mTailPill;
+
+    /** @brief Paints the cells, except for those of a level column with icons. */
+    LogCellDelegate *mCellDelegate = nullptr;
 
     /// Running count of *visible* (post-filter) rows that arrived
     /// while the user was scrolled away from the tail. Reset on

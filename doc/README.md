@@ -650,6 +650,8 @@ A term is either a regular expression or has wildcards, so turning one option on
 
 Search matches any cell in any visible column. Results wrap at the end/beginning of the table. The found row is selected and scrolled into view.
 
+While the bar is open, the found text is marked in the cells, and the rows with a match are marked on the [overview rail](#match-overview-rail).
+
 The bar says what it found: `3 of 128` for the current match and the number of all matches, **No matches**, or **Invalid regex**. Hover over **Invalid regex** to see what is wrong with the expression. The arrows can be used only while there are matches.
 
 **Edit → Find Next** (`F3`) and **Edit → Find Previous** (`Shift+F3`) repeat the last search of the tab, also while the bar is closed. Every tab has its own search.

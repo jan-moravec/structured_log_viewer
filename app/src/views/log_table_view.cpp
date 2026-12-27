@@ -80,7 +80,10 @@ LogTableView::LogTableView(QWidget *parent)
     // Custom header so icon-only sections centre their glyph;
     // Qt takes ownership and deletes the previous default header.
     setHorizontalHeader(new LogHeaderView(Qt::Horizontal, this));
-    setItemDelegate(new LogCellDelegate(this));
+    mCellDelegate = new LogCellDelegate(this);
+    setItemDelegate(mCellDelegate);
+    // Rows are one line high, so a text that is too long ends at the edge of the cell and not after a word.
+    setWordWrap(false);
 
     const QScrollBar *vbar = verticalScrollBar();
 
@@ -242,6 +245,12 @@ constexpr qreal CARD_BODY_OPACITY = 0.65;
 void LogTableView::SetStartCardCondition(std::function<bool()> condition)
 {
     mStartCardCondition = std::move(condition);
+    viewport()->update();
+}
+
+void LogTableView::SetFindMatcher(const FindMatcher &matcher)
+{
+    mCellDelegate->SetFindMatcher(matcher);
     viewport()->update();
 }
 

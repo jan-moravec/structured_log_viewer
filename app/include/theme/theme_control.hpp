@@ -193,6 +193,21 @@ public:
     /// use it instead of a fixed red.
     [[nodiscard]] static QString ErrorTextColorHex(const QColor &surface);
 
+    /** @brief Colors of text that a search found. */
+    struct MatchColors
+    {
+        QColor background;
+        QColor text;
+    };
+
+    /**
+     * @brief Returns the colors that mark found text on a surface.
+     *
+     * The mark is bright on light and on dark themes, and its text is dark. It stands out from selected rows and from
+     * rows with the color of a level, which are pale or dark.
+     */
+    [[nodiscard]] static MatchColors MatchColorsFor(const QColor &surface);
+
     /// Validate @p name as a safe filename basename. Rejects path
     /// separators, `..`, control characters, leading/trailing
     /// whitespace, trailing dot or space, and reserved Win32

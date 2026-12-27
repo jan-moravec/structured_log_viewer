@@ -14,6 +14,7 @@
 
 #include <QAction>
 #include <QColor>
+#include <QImage>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
@@ -28,6 +29,20 @@ using namespace apptest_support;
 
 namespace
 {
+
+/** Counts the pixels of an image that have exactly this color. */
+int CountPixels(const QImage &image, const QColor &color)
+{
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y)
+    {
+        for (int x = 0; x < image.width(); ++x)
+        {
+            count += image.pixelColor(x, y) == color ? 1 : 0;
+        }
+    }
+    return count;
+}
 
 constexpr auto LINES = R"({"level":"info","msg":"one"}
 {"level":"error","msg":"two"}
@@ -312,6 +327,47 @@ private slots:
         mDock->setPalette(light);
         QCOMPARE(ResultColor(), ErrorColor());
         QVERIFY(ResultColor() != onDark);
+    }
+
+    void TestFoundTextIsMarkedInTheCells()
+    {
+        // The tab has no window here, but it can still be painted.
+        const auto marks = [](const TestTab &tab) {
+            const QColor surface = tab.Table()->palette().color(QPalette::Base);
+            return CountPixels(
+                tab.Table()->viewport()->grab().toImage(), ThemeControl::MatchColorsFor(surface).background
+            );
+        };
+        mFirst->view.resize(600, 300);
+        mSecond->view.resize(600, 300);
+        QCOMPARE(marks(*mFirst), 0);
+        Type(QStringLiteral("error"));
+        QTRY_VERIFY(marks(*mFirst) > 0);
+        QCOMPARE(marks(*mSecond), 0);
+
+        Type(QStringLiteral("not there"));
+        QTRY_COMPARE(marks(*mFirst), 0);
+        Type(QStringLiteral("error"));
+        QTRY_VERIFY(marks(*mFirst) > 0);
+        mDock->close();
+        QCOMPARE(marks(*mFirst), 0);
+        mDock->RevealAndFocus();
+        QTRY_VERIFY(marks(*mFirst) > 0);
+
+        // The bar may be closed before the first tab is shown again.
+        mFind->Bind(&mSecond->session, &mSecond->view);
+        QCOMPARE(marks(*mFirst), 0);
+    }
+
+    void TestRailMarksComeBackWithTheTab()
+    {
+        const OverviewRailModel *const rail = mFirst->view.OverviewRailModelPtr();
+        Count(QStringLiteral("error"));
+        QVERIFY(rail->HasMatchTicks());
+        mFind->Bind(&mSecond->session, &mSecond->view);
+        QVERIFY(!rail->HasMatchTicks());
+        mFind->Bind(&mFirst->session, &mFirst->view);
+        QVERIFY(rail->HasMatchTicks());
     }
 
     void TestToggleOpensFocusesAndCloses()
