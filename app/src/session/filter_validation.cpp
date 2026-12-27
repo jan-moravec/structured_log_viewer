@@ -4,6 +4,7 @@
 #include <loglib/table/log_table.hpp>
 
 #include <cstddef>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -26,6 +27,30 @@ QString FilterValidationReasonString(FilterValidationReason reason)
         return QStringLiteral("no boolean side selected");
     }
     return QStringLiteral("unknown");
+}
+
+QString DescribeDroppedFilters(const std::vector<FilterValidationFailure> &dropped)
+{
+    constexpr std::size_t MAX_SHOWN = 20;
+    QString message =
+        QStringLiteral("%1 saved filter(s) were dropped because they no longer fit the column layout:\n\n")
+            .arg(dropped.size());
+    for (const FilterValidationFailure &failure : dropped | std::views::take(MAX_SHOWN))
+    {
+        // The header of a column can be empty, so it does not tell whether there is a column.
+        const QString header = failure.reason == FilterValidationReason::OutOfRangeRow
+                                   ? QStringLiteral("(out-of-range column)")
+                                   : QString::fromStdString(failure.columnHeader);
+        message += QStringLiteral("- column '%1' (row %2): %3\n")
+                       .arg(header)
+                       .arg(failure.row)
+                       .arg(FilterValidationReasonString(failure.reason));
+    }
+    if (dropped.size() > MAX_SHOWN)
+    {
+        message += QStringLiteral("... and %1 more.").arg(dropped.size() - MAX_SHOWN);
+    }
+    return message;
 }
 
 std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(

@@ -1,0 +1,69 @@
+/**
+ * @brief What the user can do with the rows of the table: the row menu, and the shortcuts for anchors.
+ *
+ * An anchor marks a row with a color and an optional note. RowActions adds the anchor shortcuts to a window, asks for
+ * notes and creates the menu of a row. AnchorManager stores the anchors of a tab, and AnchorsDock lists them.
+ */
+#pragma once
+
+#include "models/anchor_manager.hpp"
+#include "support/scoped_connections.hpp"
+
+#include <QObject>
+#include <QPointer>
+#include <QString>
+
+class AnchorsDock;
+class FilterController;
+class LogSession;
+class LogSessionView;
+class QAction;
+class QEvent;
+class QKeySequence;
+class QMenu;
+class QPoint;
+class QWidget;
+class ThemeControl;
+
+/** @brief The row menu and the anchor shortcuts of a window. */
+class RowActions : public QObject
+{
+    Q_OBJECT
+
+public:
+    /** @brief Creates the actions and adds them to the window. The filters add their entries to the row menu. */
+    RowActions(FilterController *filters, AnchorsDock *dock, ThemeControl *theme, QWidget *window);
+
+    /** @brief Acts on the rows of a tab until the next call. */
+    void Bind(LogSession *session, LogSessionView *view);
+
+    /** @brief Creates the menu of a row. The caller deletes it. Returns null if there is no such row in the model. */
+    [[nodiscard]] QMenu *CreateRowMenu(int sourceRow);
+
+    /** @brief Shows the menu for the row at a position in the table. A row that is not selected becomes the selection.
+     */
+    void ShowRowMenu(const QPoint &position);
+
+protected:
+    /** @brief Leaves F4 to a text field, a spin box or a list that has the focus. */
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    /** @brief Adds an action to the window, so that its shortcut works without a menu. */
+    QAction *AddAction(const QString &text, const QKeySequence &shortcut);
+
+    void AppendAnchorEntries(QMenu *menu, int sourceRow);
+
+    /** @brief Edits the note of the selected row, or of the selected anchor if the dock has the focus. */
+    void EditCurrentNote();
+    void EditNote(const AnchorManager::Key &key);
+
+    FilterController *mFilters;
+    AnchorsDock *mDock;
+    ThemeControl *mTheme;
+    QWidget *mWindow;
+
+    QPointer<LogSession> mSession;
+    QPointer<LogSessionView> mView;
+    ScopedConnections mConnections;
+};

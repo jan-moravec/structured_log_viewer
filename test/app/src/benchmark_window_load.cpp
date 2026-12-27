@@ -12,6 +12,7 @@
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
 #include "support/qstring_path.hpp"
+#include "support/time_zones.hpp"
 #include "window/main_window.hpp"
 
 #include <test_common/service_log.hpp>
@@ -134,7 +135,7 @@ private slots:
     static void initTestCase()
     {
         apptest_support::UseTestProfile();
-        QVERIFY2(MainWindow::InitializeTimezoneDatabase(), "tzdata must be available next to the test binary");
+        QVERIFY2(logapp::InitializeTimeZones(), "tzdata must be available next to the test binary");
     }
 
     static void BenchWindowLoad()

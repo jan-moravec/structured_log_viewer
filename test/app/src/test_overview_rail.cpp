@@ -15,6 +15,7 @@
 #include "models/overview_rail_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "models/row_order_proxy_model.hpp"
+#include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
 #include "views/find_record_widget.hpp"
@@ -180,9 +181,7 @@ class OverviewRailTest : public QObject
 private slots:
     void initTestCase()
     {
-        QVERIFY2(
-            MainWindow::InitializeTimezoneDatabase(), "Failed to initialise timezone database; see qCritical above."
-        );
+        QVERIFY2(logapp::InitializeTimeZones(), "Failed to initialise timezone database; see qCritical above.");
         // Route every QSettings / QStandardPaths lookup this
         // suite makes to a throw-away location. Prevents the
         // MainWindow toggle test from writing real registry keys

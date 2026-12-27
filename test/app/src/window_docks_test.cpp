@@ -1,0 +1,200 @@
+/** Tests for the docks of a window and the actions that show and hide them. */
+
+#include "dialogs/record_detail_window.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/histogram_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
+#include "docks/record_detail_dock.hpp"
+#include "models/histogram_model.hpp"
+#include "test_tab.hpp"
+#include "window/filter_controller.hpp"
+#include "window/record_details.hpp"
+#include "window/window_docks.hpp"
+
+#include <loglib/core/row_batch.hpp>
+
+#include <QAction>
+#include <QMainWindow>
+#include <QMenu>
+#include <QSignalSpy>
+#include <QTest>
+
+#include <optional>
+#include <vector>
+
+using namespace apptest_support;
+
+namespace
+{
+
+constexpr auto LINES = R"({"timestamp":"2026-01-01T00:00:00Z","n":0}
+{"timestamp":"2026-01-01T00:00:01Z","n":1}
+{"timestamp":"2026-01-01T00:00:02Z","n":2}
+)";
+
+} // namespace
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): `Q_OBJECT` QtTest fixture.
+class WindowDocksTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    template <class Dock> [[nodiscard]] Dock *Find() const
+    {
+        return mWindow->findChild<Dock *>();
+    }
+
+    [[nodiscard]] QAction *Toggle(const QString &name) const
+    {
+        return mWindow->findChild<QAction *>(name);
+    }
+
+    void Show()
+    {
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(&*mWindow));
+    }
+
+    std::optional<TestTab> mTab;
+    std::optional<TestTab> mOtherTab;
+    std::optional<QMenu> mFiltersMenu;
+    std::optional<QMainWindow> mWindow;
+    WindowDocks *mDocks = nullptr;
+
+private slots:
+    static void initTestCase()
+    {
+        UseTestProfile();
+    }
+
+    void init()
+    {
+        mTab.emplace();
+        mOtherTab.emplace();
+        QVERIFY(mTab->Open(LINES));
+        mFiltersMenu.emplace();
+        mWindow.emplace();
+        auto *const filters = new FilterController(&*mFiltersMenu, new QAction(&*mWindow), nullptr, &*mWindow);
+        filters->Bind(&mTab->session);
+        auto *const details = new QAction(QStringLiteral("Details"), &*mWindow);
+        details->setObjectName(QStringLiteral("details"));
+        details->setCheckable(true);
+        mDocks = new WindowDocks(details, filters, TestSettings(), nullptr, &*mWindow);
+        mDocks->Bind(&mTab->session, &mTab->view);
+    }
+
+    void cleanup()
+    {
+        mWindow.reset();
+        mFiltersMenu.reset();
+        mOtherTab.reset();
+        mTab.reset();
+    }
+
+    void TestAnActionFollowsItsDock()
+    {
+        Show();
+        QMenu menu;
+        mDocks->AppendToggles(&menu);
+        QCOMPARE(menu.actions().size(), 6);
+        mDocks->ArrangeByDefault();
+
+        auto *const errors = Find<ParseErrorsDock>();
+        auto *const find = Find<FindDock>();
+        QAction *const toggleErrors = Toggle(QStringLiteral("actionToggleParseErrors"));
+        QAction *const toggleFind = mDocks->ToggleFind();
+        QVERIFY(!errors->isVisible());
+        toggleErrors->trigger();
+        QTRY_VERIFY(errors->isVisible());
+        // The find bar covers the errors now, but both are open.
+        toggleFind->trigger();
+        QTRY_VERIFY(find->isVisible());
+        QVERIFY(toggleErrors->isChecked());
+        QVERIFY(toggleFind->isChecked());
+
+        errors->close();
+        QVERIFY(!toggleErrors->isChecked());
+        toggleFind->trigger();
+        QVERIFY(find->isHidden());
+    }
+
+    void TestErrorsOfAnotherTabWaitForIt()
+    {
+        Show();
+        const std::vector<loglib::ParseError> errors = MessagesAsParseErrors({"broken"});
+        mDocks->ShowParseErrors(&mOtherTab->session, QStringLiteral("Other"), errors, {});
+        auto *const dock = Find<ParseErrorsDock>();
+        QCOMPARE(dock->Count(), 0);
+        QVERIFY(mOtherTab->session.PendingPresentation().raiseParseErrors);
+        QVERIFY(dock->isHidden());
+        mDocks->ForgetParseErrors(&mOtherTab->session);
+
+        mDocks->ShowParseErrors(&mTab->session, QStringLiteral("This"), errors, {});
+        QCOMPARE(dock->Count(), 1);
+        QTRY_VERIFY(dock->isVisible());
+        mDocks->Bind(&mOtherTab->session, &mOtherTab->view);
+        QCOMPARE(dock->Count(), 1);
+        mDocks->ForgetParseErrors(&mOtherTab->session);
+        QCOMPARE(dock->Count(), 0);
+        mDocks->Bind(&mTab->session, &mTab->view);
+        QCOMPARE(dock->Count(), 1);
+    }
+
+    void TestTheHistogramSelectsAndFilters()
+    {
+        auto *const dock = Find<HistogramDock>();
+        dock->Model()->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
+        emit dock->bucketClicked(2);
+        QCOMPARE(mTab->Table()->currentIndex().row(), 2);
+        emit dock->anchorClicked(1);
+        QCOMPARE(mTab->Table()->currentIndex().row(), 1);
+
+        const QSignalSpy status(&mTab->session, &LogSession::statusMessage);
+        emit dock->bucketClicked(99);
+        QCOMPARE(status.count(), 1);
+
+        const auto range = dock->Model()->ObservedRange();
+        QVERIFY(range.has_value());
+        const qint64 from = range->min.time_since_epoch().count();
+        emit dock->timeRangeSelected(from, from);
+        QCOMPARE(mTab->session.SimpleLeaves().size(), std::size_t{1});
+        QTRY_COMPARE(mTab->Table()->model()->rowCount(), 1);
+    }
+
+    void TestRecordDetailsFollowTheSelection()
+    {
+        Show();
+        auto *const dock = Find<RecordDetailDock>();
+        mTab->Table()->selectRow(1);
+        QCOMPARE(dock->CurrentSourceRow(), -1);
+        // Opening the dock shows the row that is already selected.
+        Toggle(QStringLiteral("details"))->trigger();
+        QTRY_COMPARE(dock->CurrentSourceRow(), 1);
+        mTab->Table()->selectRow(2);
+        QCOMPARE(dock->CurrentSourceRow(), 2);
+
+        dock->close();
+        mTab->Table()->selectRow(0);
+        QCOMPARE(dock->CurrentSourceRow(), 2);
+        emit mTab->Table()->doubleClicked(mTab->Table()->currentIndex());
+        QCOMPARE(dock->CurrentSourceRow(), 0);
+        QTRY_VERIFY(dock->isVisible());
+    }
+
+    void TestARowGetsAWindowOfItsOwn()
+    {
+        auto *const details = Find<RecordDetails>();
+        details->OpenWindow(1);
+        details->OpenWindow(3);
+        details->OpenWindow(-1);
+        QCOMPARE(mWindow->findChildren<RecordDetailWindow *>().size(), 1);
+        mDocks->Bind(nullptr, nullptr);
+        details->OpenWindow(1);
+        QCOMPARE(mWindow->findChildren<RecordDetailWindow *>().size(), 1);
+    }
+};
+
+QTEST_MAIN(WindowDocksTest)
+
+#include "window_docks_test.moc"

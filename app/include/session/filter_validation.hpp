@@ -13,6 +13,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace loglib
 {
@@ -49,6 +50,9 @@ struct FilterValidationFailure
 
 /** @brief Describes the reason in words that follow the name of the column in a message. */
 [[nodiscard]] QString FilterValidationReasonString(FilterValidationReason reason);
+
+/** @brief Builds the message about the filters of a configuration that were left out. It lists the first ones. */
+[[nodiscard]] QString DescribeDroppedFilters(const std::vector<FilterValidationFailure> &dropped);
 
 /** @brief Checks a filter against the columns of the table. Gives nullopt if the filter fits. */
 [[nodiscard]] std::optional<FilterValidationFailure> ValidateFilterAgainstColumns(

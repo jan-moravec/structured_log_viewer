@@ -35,6 +35,8 @@
 #include "views/record_detail_widget.hpp"
 #include "window/column_menus.hpp"
 #include "window/main_window.hpp"
+#include "window/record_details.hpp"
+#include "window/row_actions.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -958,11 +960,12 @@ private slots:
 
         // Natural order: source rows 0..4.
         {
-            const std::vector<int> collected = mWindow->CollectExportSourceRows(/*selectionOnly=*/false);
+            const std::vector<std::size_t> collected =
+                mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
             QCOMPARE(collected.size(), std::size_t(5));
             for (std::size_t i = 0; i < collected.size(); ++i)
             {
-                QCOMPARE(collected[i], static_cast<int>(i));
+                QCOMPARE(collected[i], i);
             }
         }
 
@@ -972,9 +975,10 @@ private slots:
         rowOrderProxy->SetReversed(true);
         QVERIFY(rowOrderProxy->IsReversed());
         {
-            const std::vector<int> collected = mWindow->CollectExportSourceRows(/*selectionOnly=*/false);
+            const std::vector<std::size_t> collected =
+                mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
             QCOMPARE(collected.size(), std::size_t(5));
-            const std::vector<int> expected = {4, 3, 2, 1, 0};
+            const std::vector<std::size_t> expected = {4, 3, 2, 1, 0};
             QCOMPARE(collected, expected);
         }
         rowOrderProxy->SetReversed(false);
@@ -1022,10 +1026,10 @@ private slots:
         tableView->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         QCOMPARE(tableView->selectionModel()->selectedRows().size(), 3);
 
-        const std::vector<int> collected = mWindow->CollectExportSourceRows(/*selectionOnly=*/true);
+        const std::vector<std::size_t> collected = mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/true);
         // Must be in display order (`{3,2,1}`), NOT sorted by
         // source-row index (`{1,2,3}`).
-        const std::vector<int> expected = {3, 2, 1};
+        const std::vector<std::size_t> expected = {3, 2, 1};
         QCOMPARE(collected, expected);
 
         filterProxy->sort(-1);
@@ -1434,7 +1438,7 @@ private slots:
         QCoreApplication::processEvents();
 
         // Right-click row 1 (anchored at colour 4).
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY(menu != nullptr);
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
         const QAction *anchorMenuAction = FindMenuActionByText(menu, MainWindow::tr("Anchor"));
@@ -1470,7 +1474,7 @@ private slots:
         QVERIFY2(clear->isEnabled(), "remove-anchor must be enabled when the right-clicked row carries a colour");
 
         // Unanchored row: no checked colour, Remove disabled.
-        QMenu *menu0 = mWindow->BuildRowContextMenu(/*sourceRow=*/0, nullptr);
+        QMenu *menu0 = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY(menu0 != nullptr);
         const QScopeGuard menu0Deleter([&menu0]() { menu0->deleteLater(); });
         const QAction *anchor0 = FindMenuActionByText(menu0, MainWindow::tr("Anchor"));
@@ -1529,7 +1533,7 @@ private slots:
 
         // Right-click inside the selection leaves it alone.
         const QPoint insideClick = view->visualRect(middleIdx).center();
-        mWindow->ShowRowContextMenuForTest(insideClick);
+        mWindow->findChild<RowActions *>()->ShowRowMenu(insideClick);
         QCoreApplication::processEvents();
         QCOMPARE(selection->selectedRows().count(), 3);
 
@@ -1543,7 +1547,7 @@ private slots:
         // Right-click outside the selection collapses to that row.
         const QModelIndex outsideIdx = proxy->index(4, 0);
         const QPoint outsideClick = view->visualRect(outsideIdx).center();
-        mWindow->ShowRowContextMenuForTest(outsideClick);
+        mWindow->findChild<RowActions *>()->ShowRowMenu(outsideClick);
         QCoreApplication::processEvents();
         QCOMPARE(selection->selectedRows().count(), 1);
         QCOMPARE(selection->selectedRows().first().row(), 4);
@@ -2229,150 +2233,6 @@ private slots:
         anchors->ClearAll();
         QCoreApplication::processEvents();
         model->EndStreaming(false);
-    }
-
-    // F4 / row-menu editor commit path: anchored rows accept a note,
-    // unanchored rows surface a status-bar hint instead of touching
-    // the manager. Uses the `SubmitAnchorNoteForRowForTest` seam so
-    // the modal `QInputDialog` doesn't block the headless runner.
-    void TestEditAnchorNoteForRowGuardsUnanchored()
-    {
-        auto *anchors = mWindow->Anchors();
-        QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
-        QVERIFY(model != nullptr);
-
-        loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
-        QtStreamingLogSink *sink = model->Sink();
-        QVERIFY(sink != nullptr);
-        loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
-        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 3, true));
-        QCoreApplication::processEvents();
-        QCOMPARE(model->rowCount(), 3);
-
-        const auto key0 = model->AnchorKeyForRow(0);
-        const auto key1 = model->AnchorKeyForRow(1);
-        QVERIFY(key0.has_value());
-        QVERIFY(key1.has_value());
-        anchors->SetAnchor(*key0, 3);
-        QCoreApplication::processEvents();
-
-        // Row 0 is anchored: commit succeeds and reaches the manager.
-        QVERIFY(mWindow->SubmitAnchorNoteForRowForTest(0, QStringLiteral("customer report starts here")));
-        QCOMPARE(anchors->NoteFor(*key0).value_or(std::string{"NO-KEY"}), std::string{"customer report starts here"});
-
-        // Row 1 is not anchored: commit rejects and the manager is
-        // untouched (no ghost anchor spawned by a stray note edit).
-        QVERIFY(!mWindow->SubmitAnchorNoteForRowForTest(1, QStringLiteral("shouldn't stick")));
-        QVERIFY(!anchors->NoteFor(*key1).has_value());
-        QVERIFY(!anchors->ColorFor(*key1).has_value());
-
-        // Sanitisation still applies to the anchored branch: CR/LF
-        // and tabs collapse to spaces.
-        QVERIFY(mWindow->SubmitAnchorNoteForRowForTest(0, QStringLiteral("  a\r\nb\tc  ")));
-        QCOMPARE(anchors->NoteFor(*key0).value_or(std::string{"NO-KEY"}), std::string{"a b c"});
-
-        anchors->ClearAll();
-        QCoreApplication::processEvents();
-        model->EndStreaming(false);
-    }
-
-    // F4 focus guard: the shortcut is `Qt::WindowShortcut` so it
-    // fires anywhere in the main window, including while the user
-    // is typing in a text editor (e.g. the AnchorsDock's inline
-    // note editor, the search bar). Stealing focus to open a modal
-    // dialog mid-edit would drop the in-flight text and target an
-    // unrelated row. `EditAnchorNoteOnCurrentRow` must bail out
-    // without opening any dialog when the focus widget is a text
-    // input. This test asserts the guard by:
-    //   1. Setting up a `QLineEdit` and forcibly promoting it to
-    //      `focusWidget()` (`show()` + `activateWindow()` +
-    //      `setFocus()` is required under offscreen QPA -- an
-    //      un-shown widget or an inactive window silently drops
-    //      focus assignment).
-    //   2. Triggering the F4 `QAction` directly (rather than
-    //      pressing the key) so no modal dialog can wedge the
-    //      test runner if the guard regresses.
-    //   3. Confirming the manager's note wasn't touched and no
-    //      modal widget was spawned.
-    void TestF4EditAnchorNoteBailsOutWhileEditorHasFocus()
-    {
-        auto *anchors = mWindow->Anchors();
-        QVERIFY(anchors != nullptr);
-        auto *model = mWindow->Model();
-        QVERIFY(model != nullptr);
-
-        loglib::StreamLineSource &streamSource = BeginSyntheticStreamSession(*model);
-        QtStreamingLogSink *sink = model->Sink();
-        QVERIFY(sink != nullptr);
-        loglib::KeyIndex &keys = sink->Keys();
-        const loglib::KeyId valueKey = keys.GetOrInsert(std::string("value"));
-        sink->OnBatch(MakeSyntheticBatch(streamSource, valueKey, 1, 2, true));
-        QCoreApplication::processEvents();
-        QCOMPARE(model->rowCount(), 2);
-
-        const auto key0 = model->AnchorKeyForRow(0);
-        QVERIFY(key0.has_value());
-        anchors->SetAnchor(*key0, 2);
-        anchors->SetAnchorNote(*key0, std::string{"initial note"});
-        QCoreApplication::processEvents();
-
-        // Give a scratch `QLineEdit` focus and parent it to the
-        // main window so `QApplication::focusWidget()` returns it.
-        // Under offscreen QPA the widget must be `show()`n and its
-        // window must be the active window before `setFocus()`
-        // sticks -- an un-shown widget silently drops the request
-        // and leaves `focusWidget()` at `nullptr`.
-        mWindow->show();
-        mWindow->activateWindow();
-        auto scratch = std::make_unique<QLineEdit>(mWindow);
-        scratch->setObjectName(QStringLiteral("scratchForFocusGuardTest"));
-        scratch->show();
-        scratch->setText(QStringLiteral("draft edit in flight"));
-        scratch->setFocus(Qt::OtherFocusReason);
-        QCoreApplication::processEvents();
-        QVERIFY2(
-            QApplication::focusWidget() == scratch.get(),
-            qPrintable(QStringLiteral("scratch QLineEdit failed to grab focus (got %1)")
-                           .arg(
-                               QApplication::focusWidget() == nullptr
-                                   ? QStringLiteral("nullptr")
-                                   : QString::fromLatin1(QApplication::focusWidget()->metaObject()->className())
-                           ))
-        );
-
-        // Trigger the F4 action. If the guard is intact, no dialog
-        // opens and the stored note is unchanged. The action is
-        // resolved by object name so this test stays honest even if
-        // the shortcut key is remapped in the future.
-        auto *editNoteAction = mWindow->findChild<QAction *>(QStringLiteral("actionEditRowAnchorNote"));
-        QVERIFY2(editNoteAction != nullptr, "MainWindow must own an actionEditRowAnchorNote QAction");
-        editNoteAction->trigger();
-        QCoreApplication::processEvents();
-
-        // The scratch line edit still has focus and its text is
-        // untouched -- the modal dialog never opened.
-        QCOMPARE(QApplication::focusWidget(), scratch.get());
-        QCOMPARE(scratch->text(), QStringLiteral("draft edit in flight"));
-        QCOMPARE(anchors->NoteFor(*key0).value_or(std::string{"NO-KEY"}), std::string{"initial note"});
-        // No stray modal window was spawned (would be an
-        // `activeModalWidget` from `QInputDialog::getText`).
-        QVERIFY2(
-            QApplication::activeModalWidget() == nullptr,
-            "F4 must not open a modal editor while another editor holds focus"
-        );
-
-        scratch.reset();
-        anchors->ClearAll();
-        QCoreApplication::processEvents();
-        model->EndStreaming(false);
-        // Restore the fixture's expected hidden state so subsequent
-        // tests don't inherit a shown/active window (visibility
-        // changes paint scheduling and focus routing under offscreen
-        // QPA, which can flake unrelated assertions).
-        mWindow->hide();
-        QCoreApplication::processEvents();
     }
 
     // Row tooltip surfaces the anchor note when the anchored row
@@ -3670,8 +3530,8 @@ private slots:
         const int timeCol = StreamFixtureWithTimeColumnForRowMenuTests();
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         // Build labels via `tr` so the test survives a future
@@ -3691,8 +3551,8 @@ private slots:
     {
         QCOMPARE(mWindow->Model()->rowCount(), 0);
 
-        const QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/0, nullptr);
-        QVERIFY2(menu == nullptr, "BuildRowContextMenu must return null when the model is empty");
+        const QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
+        QVERIFY2(menu == nullptr, "CreateRowMenu must return null when the model is empty");
     }
 
     // Out-of-range rows must not crash and must not produce a menu.
@@ -3704,12 +3564,12 @@ private slots:
         QVERIFY2(rowCount > 0, "fixture must yield at least one row");
 
         QVERIFY2(
-            mWindow->BuildRowContextMenu(/*sourceRow=*/-1, nullptr) == nullptr,
-            "BuildRowContextMenu must reject negative source rows"
+            mWindow->findChild<RowActions *>()->CreateRowMenu(-1) == nullptr,
+            "CreateRowMenu must reject negative source rows"
         );
         QVERIFY2(
-            mWindow->BuildRowContextMenu(/*sourceRow=*/rowCount, nullptr) == nullptr,
-            "BuildRowContextMenu must reject source rows beyond the model"
+            mWindow->findChild<RowActions *>()->CreateRowMenu(rowCount) == nullptr,
+            "CreateRowMenu must reject source rows beyond the model"
         );
     }
 
@@ -3734,8 +3594,8 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(mWindow->Filters().size(), static_cast<size_t>(1));
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         QAction *newerAction =
@@ -3774,8 +3634,8 @@ private slots:
 
         // Step 1: install a `(nullopt, row2Micros)` filter via the
         // row menu's "older" action.
-        QMenu *rowMenu = mWindow->BuildRowContextMenu(/*sourceRow=*/2, nullptr);
-        QVERIFY2(rowMenu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(2);
+        QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
         QAction *olderAction =
             FindMenuActionByText(rowMenu, MainWindow::tr("Show only older logs (%1)").arg(QStringLiteral("timestamp")));
@@ -5216,7 +5076,7 @@ private slots:
         // `ShowSourceRow` sets the pin synchronously; the visibility
         // transition is gated on a realised host (see `MainWindow`).
         // We assert only the observable side effects here.
-        mWindow->ShowRecordDetailsForProxyIndex(proxyIndex);
+        mWindow->findChild<RecordDetails *>()->ShowRow(proxyIndex);
         QCOMPARE(dock->CurrentSourceRow(), 1);
         bool sawBeta = false;
         for (const auto &pair : dock->Widget()->Content().fields)
@@ -5282,8 +5142,8 @@ private slots:
 
         QVERIFY(mWindow->findChildren<RecordDetailWindow *>().isEmpty());
 
-        mWindow->OpenRecordDetailWindow(0);
-        mWindow->OpenRecordDetailWindow(1);
+        mWindow->findChild<RecordDetails *>()->OpenWindow(0);
+        mWindow->findChild<RecordDetails *>()->OpenWindow(1);
 
         const auto windows = mWindow->findChildren<RecordDetailWindow *>();
         QCOMPARE(windows.size(), 2);
@@ -5294,7 +5154,7 @@ private slots:
         }
 
         // Out-of-range -> no-op.
-        mWindow->OpenRecordDetailWindow(99);
+        mWindow->findChild<RecordDetails *>()->OpenWindow(99);
         QCOMPARE(mWindow->findChildren<RecordDetailWindow *>().size(), 2);
 
         for (RecordDetailWindow *window : windows)
@@ -5550,8 +5410,8 @@ private slots:
 
         QVERIFY(mWindow->findChildren<RecordDetailWindow *>().isEmpty());
 
-        mWindow->OpenRecordDetailWindow(0);
-        mWindow->OpenRecordDetailWindow(0);
+        mWindow->findChild<RecordDetails *>()->OpenWindow(0);
+        mWindow->findChild<RecordDetails *>()->OpenWindow(0);
         auto windows = mWindow->findChildren<RecordDetailWindow *>();
         QCOMPARE(windows.size(), 2);
         for (RecordDetailWindow *window : windows)
@@ -5723,7 +5583,7 @@ private slots:
         const QModelIndex proxyIndex = table->model()->index(1, 0);
         QVERIFY(proxyIndex.isValid());
         table->selectionModel()->setCurrentIndex(proxyIndex, QItemSelectionModel::ClearAndSelect);
-        mWindow->ShowRecordDetailsForProxyIndex(proxyIndex);
+        mWindow->findChild<RecordDetails *>()->ShowRow(proxyIndex);
         QCOMPARE(dock->CurrentSourceRow(), 1);
 
         // Production `setVisible(true)` is guarded on a realised
@@ -5737,14 +5597,14 @@ private slots:
         // Sample AFTER the re-emit so the dock's own resume-refresh
         // is in the baseline.
         const int refreshesBefore = dock->RefreshCountForTest();
-        mWindow->UpdateRecordDetailsFromSelection();
+        mWindow->findChild<RecordDetails *>()->FollowSelection();
         QCOMPARE(dock->RefreshCountForTest(), refreshesBefore);
 
         // Sanity: moving the selection does re-pin.
         const QModelIndex otherProxyIndex = table->model()->index(2, 0);
         QVERIFY(otherProxyIndex.isValid());
         table->selectionModel()->setCurrentIndex(otherProxyIndex, QItemSelectionModel::ClearAndSelect);
-        mWindow->UpdateRecordDetailsFromSelection();
+        mWindow->findChild<RecordDetails *>()->FollowSelection();
         QCOMPARE(dock->CurrentSourceRow(), 2);
         QVERIFY(dock->RefreshCountForTest() > refreshesBefore);
     }

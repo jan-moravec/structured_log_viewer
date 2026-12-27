@@ -19,8 +19,22 @@ set(PROJECT_SOURCES
     src/window/main_window.cpp
     include/window/main_window.hpp
     include/window/window_services.hpp
+    src/window/action_hints.cpp
+    src/window/export_actions.cpp
+    src/window/highlight_rules_dialog.cpp
+    src/window/record_details.cpp
+    src/window/row_actions.cpp
+    src/window/window_docks.cpp
+    src/window/window_title.cpp
     src/window/column_menus.cpp
     src/window/filter_controller.cpp
+    include/window/action_hints.hpp
+    include/window/export_actions.hpp
+    include/window/highlight_rules_dialog.hpp
+    include/window/record_details.hpp
+    include/window/row_actions.hpp
+    include/window/window_docks.hpp
+    include/window/window_title.hpp
     include/window/column_menus.hpp
     include/window/filter_controller.hpp
     src/window/find_controller.cpp
@@ -150,12 +164,14 @@ set(PROJECT_SOURCES
     include/settings/shortcut_catalog.hpp
     include/support/close_on_escape.hpp
     src/support/column_labels.cpp
+    src/support/time_zones.cpp
     include/support/column_labels.hpp
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp
     include/support/menu_text.hpp
     include/support/qstring_path.hpp
+    include/support/time_zones.hpp
     include/support/readable_amount.hpp
     include/support/scoped_connections.hpp
     include/support/uuid_utils.hpp

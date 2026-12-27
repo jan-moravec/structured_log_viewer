@@ -1,19 +1,13 @@
 #include "window/main_window.hpp"
 #include "./ui_main_window.h"
 
-#include "dialogs/advanced_filter_editor.hpp"
-#include "dialogs/configuration_diagnostics_dialog.hpp"
-#include "dialogs/export_dialog.hpp"
-#include "dialogs/filter_editor.hpp"
-#include "dialogs/highlight_rules_editor.hpp"
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/regex_templates_editor.hpp"
-#include "dialogs/session_bundle_dialog.hpp"
 #include "dialogs/shortcuts_dialog.hpp"
+#include "docks/anchors_dock.hpp"
+#include "docks/find_dock.hpp"
+#include "docks/parse_errors_dock.hpp"
 #include "models/highlight_rule_set.hpp"
-#include "models/histogram_model.hpp"
-#include "models/qt_streaming_log_sink.hpp"
-#include "session/filter_validation.hpp"
 #include "session/input_files.hpp"
 #include "session/live_stream.hpp"
 #include "session/log_session.hpp"
@@ -26,83 +20,60 @@
 #include "support/log_warning.hpp"
 #include "support/menu_text.hpp"
 #include "support/qstring_path.hpp"
-#include "support/readable_amount.hpp"
+#include "support/time_zones.hpp"
 #include "support/user_prompts.hpp"
 #include "support/uuid_utils.hpp"
-#include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "window/action_hints.hpp"
 #include "window/column_menus.hpp"
+#include "window/export_actions.hpp"
 #include "window/filter_controller.hpp"
 #include "window/find_controller.hpp"
+#include "window/highlight_rules_dialog.hpp"
 #include "window/main_toolbar.hpp"
 #include "window/progress_presenter.hpp"
+#include "window/row_actions.hpp"
 #include "window/status_panel.hpp"
 #include "window/stream_controls.hpp"
 #include "window/themed_icons.hpp"
+#include "window/window_docks.hpp"
+#include "window/window_title.hpp"
 
-#include <loglib/config/anchor_entry.hpp>
-#include <loglib/config/column.hpp>
-#include <loglib/config/column_layout.hpp>
 #include <loglib/config/log_configuration.hpp>
 #include <loglib/config/session_bundle_format.hpp>
 #include <loglib/core/diagnostic_fields.hpp>
 #include <loglib/input/stdin_bytes_producer.hpp>
-#include <loglib/output/exports/row_exporter.hpp>
-#include <loglib/parse/regex_pattern_checks.hpp>
-#include <loglib/query/filter_compile.hpp>
-#include <loglib/query/query_format.hpp>
 #include <loglib/support/theme.hpp>
-#include <loglib/support/tzdata_search.hpp>
 #include <loglib/time/time_zone_context.hpp>
 
-#include <QAbstractButton>
-#include <QAbstractProxyModel>
-#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QDockWidget>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFileInfo>
-#include <QFont>
-#include <QFontDatabase>
 #include <QGuiApplication>
-#include <QHeaderView>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
-#include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMimeData>
-#include <QPainter>
-#include <QPixmap>
-#include <QPlainTextEdit>
 #include <QPointF>
-#include <QRegularExpression>
 #include <QSignalBlocker>
-#include <QSizePolicy>
-#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStringList>
-#include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
-#include <QTableView>
-#include <QTextEdit>
-#include <QTimer>
 #include <QToolBar>
-#include <QToolButton>
 #include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
-#include <QVariant>
 
 #include <algorithm>
 #include <chrono>
@@ -174,26 +145,6 @@ QString FormatRelativeTimestamp(qint64 timestampMsEpoch, qint64 nowMs)
 }
 
 constexpr int STATUS_MESSAGE_TIMEOUT_MS = static_cast<int>(StatusPanel::MESSAGE_TIMEOUT.count());
-
-// Extract stable column keys; out-of-range rows produce an inert empty key set.
-/** Builds the message shown when no tzdata folder was found. It lists every folder that was searched. */
-QString FormatTzdataNotFoundMessage(const std::vector<std::filesystem::path> &searched)
-{
-    QStringList lines;
-    lines << QStringLiteral("Could not find the `tzdata/` directory required to initialize the timezone database.");
-    lines << QStringLiteral("Searched the following candidate locations (in order):");
-    for (const auto &p : searched)
-    {
-        lines << QStringLiteral("  - %1").arg(logapp::FsPathToQString(p));
-    }
-    lines << QString();
-    lines << QStringLiteral(
-        "Run the binary from a directory that has a sibling `tzdata/` "
-        "(deployed installs ship one next to the executable; `cmake/FetchDependencies.cmake` "
-        "stages it at `${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/tzdata` for local builds)."
-    );
-    return lines.join(QLatin1Char('\n'));
-}
 
 /** Whether saving the session writes its columns only, because standard input cannot be read again. */
 bool SavesColumnsOnly(const LogSession &session)
@@ -316,41 +267,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
 
     // LogSessionView owns intrinsic table setup; the shell adds only shared UI wiring.
 
-    mAnchorsDock = new AnchorsDock(mServices.theme, this);
-    addDockWidget(Qt::RightDockWidgetArea, mAnchorsDock);
-    mAnchorsDock->hide();
-    connect(mAnchorsDock, &AnchorsDock::jumpToAnchorRequested, this, [this](int sourceRow) {
-        mSessionView->SelectSourceRow(sourceRow);
-    });
-
-    mActionToggleAnchors = new QAction(tr("&Anchors"), this);
-    mActionToggleAnchors->setObjectName(QStringLiteral("actionToggleAnchors"));
-    mActionToggleAnchors->setCheckable(true);
-    mActionToggleAnchors->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
-    addAction(mActionToggleAnchors);
-    WireDockToggle(mAnchorsDock, mActionToggleAnchors, &AnchorsDock::closed);
-
-    // Bottom docking avoids competing with the right-side detail stack.
-    // Same lifecycle as the anchors dock: hidden by default, toggled
-    // from View / toolbar / Ctrl+H.
-    mHistogramDock = new HistogramDock(mServices.theme, this);
-    addDockWidget(Qt::BottomDockWidgetArea, mHistogramDock);
-    mHistogramDock->hide();
-    connect(mHistogramDock, &HistogramDock::bucketClicked, this, &MainWindow::JumpToFirstRowInBucket);
-    // A click on an anchor tick selects the anchored row, which need not be the first row of its bucket.
-    connect(mHistogramDock, &HistogramDock::anchorClicked, this, [this](int sourceRow) {
-        mSessionView->SelectSourceRow(sourceRow);
-    });
-    connect(mHistogramDock, &HistogramDock::timeRangeSelected, this, &MainWindow::AddTimeRangeFilterFromHistogram);
-
-    mActionToggleHistogram = new QAction(tr("&Histogram"), this);
-    mActionToggleHistogram->setObjectName(QStringLiteral("actionToggleHistogram"));
-    mActionToggleHistogram->setCheckable(true);
-    mActionToggleHistogram->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
-    addAction(mActionToggleHistogram);
-    WireDockToggle(mHistogramDock, mActionToggleHistogram, &HistogramDock::closed);
-    // Selection and rendering policy belong to each session view.
-
     // Single entry point for both Preferences-driven and
     // OS-driven theme refreshes. Skipped in the no-theme test
     // fixture path; theme-dependent assertions wire the themed
@@ -359,22 +275,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     {
         connect(mServices.theme, &ThemeControl::themeChanged, this, &MainWindow::OnThemeChanged);
     }
-
-    // Session and view construction guarantees a complete proxy and selection-model chain.
-
-    mActionToggleOverviewRail = new QAction(tr("&Overview rail"), this);
-    mActionToggleOverviewRail->setObjectName(QStringLiteral("actionToggleOverviewRail"));
-    mActionToggleOverviewRail->setCheckable(true);
-    // `R` for Rail. `Ctrl+Shift+O` belongs to `actionOpenLogStream`
-    // (see `main_window.ui`); binding it here as well produced a
-    // Qt "ambiguous shortcut overload" warning at runtime.
-    mActionToggleOverviewRail->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
-    addAction(mActionToggleOverviewRail);
-    mActionToggleOverviewRail->setChecked(mServices.settings.ShowOverviewRail());
-    connect(mActionToggleOverviewRail, &QAction::toggled, &mServices.settings, &AppSettings::SetShowOverviewRail);
-    connect(
-        &mServices.settings, &AppSettings::showOverviewRailChanged, mActionToggleOverviewRail, &QAction::setChecked
-    );
 
     // Rebuild on demand. This is the only escape hatch when every
     // header section is hidden (right-click needs a visible section).
@@ -524,8 +424,9 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     connect(ui->actionSaveConfiguration, &QAction::triggered, this, &MainWindow::SaveConfiguration);
     connect(ui->actionSaveSession, &QAction::triggered, this, &MainWindow::SaveSession);
     connect(ui->actionLoadConfiguration, &QAction::triggered, this, &MainWindow::LoadConfiguration);
-    connect(ui->actionExportFilteredRows, &QAction::triggered, this, &MainWindow::ExportFilteredRows);
-    connect(ui->actionExportSessionBundle, &QAction::triggered, this, &MainWindow::ExportSessionBundle);
+    mExportActions = new ExportActions(mServices.prompts, this);
+    connect(ui->actionExportFilteredRows, &QAction::triggered, mExportActions, &ExportActions::ExportRows);
+    connect(ui->actionExportSessionBundle, &QAction::triggered, mExportActions, &ExportActions::ExportBundle);
     // File -> Exit quits the whole application. `closeAllWindows`
     // fires `closeEvent` on every top-level so each window's
     // auto-save flush runs; the default `quitOnLastWindowClosed`
@@ -554,93 +455,23 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     );
     connect(mStreamControls, &StreamControls::ticked, this, &MainWindow::UpdateWindowTitle);
 
-    mFindDock = new FindDock(this);
-    addDockWidget(Qt::BottomDockWidgetArea, mFindDock);
-    mFindDock->hide();
-    mFindController = new FindController(mFindDock, this);
+    mDocks =
+        new WindowDocks(ui->actionToggleRecordDetails, mFilterController, mServices.settings, mServices.theme, this);
+    mFindController = new FindController(mDocks->Find(), this);
     ui->actionFind->setToolTip(tr("Find in logs. Press again to close."));
     connect(ui->actionFind, &QAction::triggered, mFindController, &FindController::Toggle);
+    mRowActions = new RowActions(mFilterController, mDocks->Anchors(), mServices.theme, this);
+    mHighlightRules = new HighlightRulesDialog(mServices.theme, this);
+    connect(ui->actionHighlightRules, &QAction::triggered, mHighlightRules, &HighlightRulesDialog::Open);
 
-    mActionToggleFind = new QAction(tr("&Find Bar"), this);
-    mActionToggleFind->setObjectName(QStringLiteral("actionToggleFind"));
-    mActionToggleFind->setCheckable(true);
-    mActionToggleFind->setToolTip(tr("Show or hide the find bar. Ctrl+F focuses it; Ctrl+F again or Esc closes it."));
-    addAction(mActionToggleFind);
-    // Custom show callback: `RevealAndFocus` also moves keyboard focus
-    // into the search field so the toggle behaves like every IDE find bar.
-    WireDockToggle(
-        mFindDock.data(),
-        mActionToggleFind,
-        &FindDock::closed,
-        /*onShow=*/[this]() { mFindDock->RevealAndFocus(); }
-    );
     mStatusPanel = new StatusPanel(statusBar());
     connect(mStatusPanel, &StatusPanel::clearFiltersClicked, ui->actionClearAllFilters, &QAction::trigger);
     connect(mStatusPanel, &StatusPanel::clearSortClicked, ui->actionClearSort, &QAction::trigger);
-    connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, this, &MainWindow::ShowConfigurationDiagnostics);
-    connect(mStatusPanel, &StatusPanel::parseErrorsClicked, this, &MainWindow::RevealParseErrors);
+    connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, mColumnMenus, &ColumnMenus::ShowDiagnostics);
+    connect(mColumnMenus, &ColumnMenus::columnEdited, mStatusPanel, &StatusPanel::RefreshMismatchedColumns);
+    connect(mStatusPanel, &StatusPanel::parseErrorsClicked, mDocks, &WindowDocks::RevealParseErrors);
+    connect(mDocks->ParseErrors(), &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
     connect(mStreamControls, &StreamControls::ticked, mStatusPanel, &StatusPanel::RefreshSource);
-
-    // Hidden until the first error of a session.
-    mParseErrorsDock = new ParseErrorsDock(this);
-    addDockWidget(Qt::BottomDockWidgetArea, mParseErrorsDock);
-    mParseErrorsDock->hide();
-
-    mActionToggleParseErrors = new QAction(tr("&Parse Errors"), this);
-    mActionToggleParseErrors->setObjectName(QStringLiteral("actionToggleParseErrors"));
-    mActionToggleParseErrors->setCheckable(true);
-    mActionToggleParseErrors->setToolTip(tr("Show or hide the Parse Errors panel."));
-    addAction(mActionToggleParseErrors);
-    WireDockToggle(mParseErrorsDock.data(), mActionToggleParseErrors, &ParseErrorsDock::closed);
-    connect(mParseErrorsDock, &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
-    // The dock lists the errors of the session it is bound to, so the jump goes to that session's table.
-    connect(
-        mParseErrorsDock,
-        &ParseErrorsDock::errorActivated,
-        this,
-        [this](const QString &source, quint64 firstLine, quint64 lastLine) {
-            if (LogSessionView *view = LogSessionViewForSession(mParseErrorsDock->BoundSession()); view != nullptr)
-            {
-                view->GotoParseErrorLines(source, firstLine, lastLine);
-            }
-        }
-    );
-    // Auto-raise on the first batch of a session, unless the find
-    // bar holds focus -- raising would yank focus mid-search. The
-    // status-bar indicator is enough notice in that case.
-    connect(mParseErrorsDock, &ParseErrorsDock::firstBatchArrived, this, [this]() {
-        if (!mFindController->HoldsFocus())
-        {
-            RevealParseErrors();
-        }
-    });
-
-    // Record-detail dock: hidden by default; the View menu's Ctrl+I
-    // toggle and row double-click both surface it.
-    mRecordDetailDock = new RecordDetailDock(this);
-    addDockWidget(Qt::RightDockWidgetArea, mRecordDetailDock);
-    mRecordDetailDock->hide();
-
-    // `actionToggleRecordDetails` is declared in `main_window.ui` but
-    // not placed in any `<addaction>`, so uic doesn't add it to any
-    // widget's `actions()`. A QAction's shortcut only fires once it
-    // is associated with a widget; add it here so `Ctrl+I` is live
-    // from a cold launch, before the View menu is ever opened.
-    addAction(ui->actionToggleRecordDetails);
-    // On every visibility-true edge (reveal AND tab activation)
-    // re-pull the table selection so the dock body reflects the
-    // currently-focused row.
-    WireDockToggle(
-        mRecordDetailDock,
-        ui->actionToggleRecordDetails,
-        &RecordDetailDock::closed,
-        /*onShow=*/{},
-        /*onShown=*/[this]() { UpdateRecordDetailsFromSelection(); }
-    );
-    connect(mRecordDetailDock, &RecordDetailDock::openInNewWindowRequested, this, &MainWindow::OpenRecordDetailWindow);
-
-    // The dock owns its own `modelReset -> Clear` wiring, so reuse
-    // outside `MainWindow` stays correct.
 
     mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.theme, this);
     connect(ui->actionPreferences, &QAction::triggered, this, [this]() {
@@ -706,56 +537,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         );
     }
 
-    // Settings -> Highlight rules... opens the modeless editor
-    // (lazy-construct, survive-close, like the regex editor). Save
-    // updates the runtime cache and the persistent mirror in one
-    // atomic slot.
-    connect(ui->actionHighlightRules, &QAction::triggered, this, &MainWindow::OpenHighlightRulesEditor);
-
-    // Anchor hotkeys (programmatic so the .ui isn't bloated):
-    //   Ctrl+1..8     anchor selection at colour N
-    //   Ctrl+0        clear anchor on selection
-    //   Ctrl+Shift+A  clear every anchor
-    //   F2 / Shift+F2 jump to next / previous visible anchor
-    //   F4            edit note on the current anchored row
-    for (std::size_t i = 0; i < mAnchorColorActions.size(); ++i)
-    {
-        auto *action = new QAction(this);
-        action->setText(tr("Anchor selection in colour %1").arg(i + 1));
-        action->setShortcut(QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + static_cast<int>(i))));
-        addAction(action);
-        mAnchorColorActions[i] = action;
-    }
-    mActionClearRowAnchor = new QAction(tr("Remove anchor from selection"), this);
-    mActionClearRowAnchor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
-    addAction(mActionClearRowAnchor);
-
-    mActionJumpNextAnchor = new QAction(tr("Jump to next anchor"), this);
-    mActionJumpNextAnchor->setShortcut(QKeySequence(Qt::Key_F2));
-    addAction(mActionJumpNextAnchor);
-    connect(mActionJumpNextAnchor, &QAction::triggered, this, [this] { mSessionView->JumpToAnchor(true); });
-
-    mActionJumpPrevAnchor = new QAction(tr("Jump to previous anchor"), this);
-    mActionJumpPrevAnchor->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F2));
-    addAction(mActionJumpPrevAnchor);
-    connect(mActionJumpPrevAnchor, &QAction::triggered, this, [this] { mSessionView->JumpToAnchor(false); });
-
-    mActionEditRowAnchorNote = new QAction(tr("Edit anchor note on current row"), this);
-    mActionEditRowAnchorNote->setObjectName(QStringLiteral("actionEditRowAnchorNote"));
-    mActionEditRowAnchorNote->setShortcut(QKeySequence(Qt::Key_F4));
-    addAction(mActionEditRowAnchorNote);
-    connect(mActionEditRowAnchorNote, &QAction::triggered, this, &MainWindow::EditAnchorNoteOnCurrentRow);
-
-    mActionClearAllAnchors = new QAction(tr("Clear all anchors"), this);
-    mActionClearAllAnchors->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A));
-    addAction(mActionClearAllAnchors);
-    connect(mActionClearAllAnchors, &QAction::triggered, this, [this]() {
-        if (mAnchors != nullptr)
-        {
-            mAnchors->ClearAll();
-        }
-    });
-
     // Ctrl+/ opens the shortcuts reference. Registered programmatically so it
     // works without taking a slot in any menu.
     mActionShowShortcuts = new QAction(tr("Keyboard Shortcuts"), this);
@@ -766,7 +547,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     connect(mActionShowShortcuts, &QAction::triggered, this, &MainWindow::ShowShortcutsDialog);
 
     // Run after every action is wired so they can all be decorated in one pass.
-    FinaliseActionMetadata();
+    logapp::AddActionHints(*this);
 
     // Persistent primary toolbar. Built after every referenced
     // action exists -- both .ui actions (`ui->action*`) and the
@@ -789,9 +570,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     InstallActiveSessionConnections();
 
     mProgress->SetActiveSession(mSession);
-
-    // Use the same ordered dock binding for construction and tab switches.
-    RebindSharedDocks(activeSessionBindContext());
 
     // The start card and the shortcut list read the menus, and the View menu is empty until its first build.
     RebuildViewMenu();
@@ -817,6 +595,10 @@ MainWindow::~MainWindow()
     mFindController->Bind(nullptr, nullptr);
     mColumnMenus->Bind(nullptr, nullptr);
     mFilterController->Bind(nullptr);
+    mDocks->Bind(nullptr, nullptr);
+    mRowActions->Bind(nullptr, nullptr);
+    mExportActions->Bind(nullptr, nullptr);
+    mHighlightRules->Bind(nullptr);
     mSessionConnections.Clear();
     // Per-tab callbacks must not outlive shell members they access.
     for (auto &tab : mTabs)
@@ -832,18 +614,6 @@ MainWindow::~MainWindow()
     {
         session->Loader()->ResetForNewSource();
     }
-
-    // Sever the snapshot windows' `destroyed -> remove` hooks before
-    // our members go away. Without this, the inherited `~QWidget`
-    // child-destruction would fire each `destroyed` against an
-    // already-destructed `mRecordDetailWindows`. Scoped disconnect
-    // (by `QMetaObject::Connection`) so unrelated future `destroyed`
-    // hooks can't be caught in the teardown.
-    for (const auto &entry : std::as_const(mRecordDetailWindows))
-    {
-        disconnect(entry.destroyedConnection);
-    }
-    mRecordDetailWindows.clear();
 
     // The destructor of QWidget hides the docks and then deletes them. Their signals, such as visibilityChanged, would
     // run callbacks that use members and actions of a window that is already gone.
@@ -910,195 +680,6 @@ void MainWindow::SetActiveSessionAliases(LogSession *session, LogSessionView *vi
         mTableView = view->TableView();
         mOverviewRailModel = view->OverviewRailModelPtr();
         mOverviewRailWidget = view->OverviewRail();
-    }
-}
-
-LogSessionView *MainWindow::LogSessionViewForSession(const LogSession *session) const
-{
-    if (session == nullptr)
-    {
-        return nullptr;
-    }
-    for (const auto &tab : mTabs)
-    {
-        if (tab != nullptr && tab->session.data() == session)
-        {
-            return tab->view.data();
-        }
-    }
-    return nullptr;
-}
-
-SessionBindContext MainWindow::activeSessionBindContext() const
-{
-    // The factory maps missing teardown-time aliases to an unbound context.
-    return SessionBindContext::FromSessionAndView(mSession, mSessionView, mServices.theme);
-}
-
-void MainWindow::CaptureHighlightRulesEditorDraft()
-{
-    if (mHighlightRulesEditor.isNull() || mHighlightRulesEditorSession.isNull())
-    {
-        return;
-    }
-    LogSession *origin = mHighlightRulesEditorSession.data();
-    if (origin == nullptr)
-    {
-        return;
-    }
-    origin->SetHighlightEditorDraft(mHighlightRulesEditor->CaptureDraft());
-}
-
-void MainWindow::RestoreHighlightRulesEditorDraft(LogSession *session)
-{
-    if (mHighlightRulesEditor.isNull() || session == nullptr || session->Model() == nullptr)
-    {
-        mHighlightRulesEditorSession = session;
-        return;
-    }
-    const auto &columns = session->Model()->Layout().Columns();
-    const auto &highlightRules = session->View().highlightRules;
-    mHighlightRulesEditor->SetColumns(columns);
-    if (const std::optional<HighlightRulesEditorDraft> &draft = session->HighlightEditorDraft(); draft.has_value())
-    {
-        mHighlightRulesEditor->RestoreDraft(*draft);
-    }
-    else
-    {
-        HighlightRulesEditorDraft committed;
-        committed.localRules = highlightRules;
-        committed.baseline = highlightRules;
-        committed.currentRow = highlightRules.empty() ? -1 : 0;
-        mHighlightRulesEditor->RestoreDraft(committed);
-    }
-    mHighlightRulesEditorSession = session;
-}
-
-void MainWindow::OpenHighlightRulesEditor()
-{
-    if (mSession == nullptr || mModel == nullptr)
-    {
-        return;
-    }
-    if (mHighlightRulesEditor.isNull())
-    {
-        mHighlightRulesEditor = new HighlightRulesEditor(
-            mSession->View().highlightRules, mModel->Layout().Columns(), mServices.theme, this
-        );
-        mHighlightRulesEditor->setWindowFlag(Qt::Window, true);
-        connect(
-            mHighlightRulesEditor.data(),
-            &HighlightRulesEditor::rulesSaved,
-            this,
-            [this](std::vector<loglib::HighlightRule> rules) {
-                LogSession *origin = mHighlightRulesEditorSession.data();
-                if (origin == nullptr || HostedSession(origin->InstanceId()) != origin || origin->Model() == nullptr)
-                {
-                    return;
-                }
-                origin->SetHighlightRules(std::move(rules));
-                if (const std::size_t inactive = origin->Highlights()->InactiveCount(); inactive > 0)
-                {
-                    statusBar()->showMessage(
-                        tr("%1 highlight rule(s) inactive against current columns.")
-                            .arg(static_cast<qulonglong>(inactive)),
-                        STATUS_MESSAGE_TIMEOUT_MS
-                    );
-                }
-                if (!mHighlightRulesEditor.isNull())
-                {
-                    origin->SetHighlightEditorDraft(mHighlightRulesEditor->CaptureDraft());
-                }
-            }
-        );
-        connect(mHighlightRulesEditor.data(), &HighlightRulesEditor::editsDiscarded, this, [this]() {
-            if (LogSession *origin = mHighlightRulesEditorSession.data(); origin != nullptr)
-            {
-                origin->ClearHighlightEditorDraft();
-            }
-        });
-    }
-    RestoreHighlightRulesEditorDraft(mSession);
-    mHighlightRulesEditor->show();
-    mHighlightRulesEditor->raise();
-    mHighlightRulesEditor->activateWindow();
-}
-
-void MainWindow::RebindSharedDocks(const SessionBindContext &context)
-{
-    // Bind state-owning docks before anchors, then reconcile session-scoped dialogs.
-
-    // Preserve each session's parse-error log and presentation state.
-    if (mParseErrorsDock != nullptr)
-    {
-        mParseErrorsDock->Bind(context);
-    }
-
-    // Cancel find debounce while swapping its session-owned query state.
-    if (mFindDock != nullptr)
-    {
-        mFindDock->Bind(context);
-    }
-
-    // Restore histogram pin state after swapping guarded model pointers.
-    if (mHistogramDock != nullptr)
-    {
-        mHistogramDock->Bind(context);
-    }
-
-    // Clear persistent indexes before swapping record-detail models.
-    if (mRecordDetailDock != nullptr)
-    {
-        mRecordDetailDock->Bind(context);
-    }
-
-    // Rebuild anchor subscriptions and rows against the incoming session.
-    if (mAnchorsDock != nullptr)
-    {
-        mAnchorsDock->Bind(context);
-    }
-
-    // Destroy dialogs whose captured model belongs to another session.
-    auto destroyIfOriginMismatched = [&]<class T>(QPointer<T> &dialog, QPointer<LogSession> &origin) {
-        if (dialog.isNull())
-        {
-            return;
-        }
-        if (origin.isNull() || origin.data() != context.session.data())
-        {
-            // `hide()` (not `close()`) so a dirty Highlight Rules
-            // editor cannot pop a discard prompt if it is later
-            // added to this path. Columns Manager and Diagnostics
-            // have no discard modal, but the same hide + deleteLater
-            // sequence lets queued callbacks observe a cleared
-            // `QPointer` after this function returns.
-            //
-            // `deleteLater` reaps the QObject after the event loop
-            // returns; the `QPointer` on the `m*Dialog` field auto-
-            // nulls when the delete lands. `clear()` here nulls the
-            // field synchronously so any code queued behind this
-            // call still sees a null pointer and takes the
-            // reconstruction path on the next open.
-            dialog->hide();
-            dialog->deleteLater();
-            dialog.clear();
-            origin.clear();
-        }
-    };
-    destroyIfOriginMismatched(mDiagnosticsDialog, mDiagnosticsDialogSession);
-
-    if (!mHighlightRulesEditor.isNull())
-    {
-        LogSession *incoming = context.session.data();
-        if (mHighlightRulesEditorSession.data() != incoming)
-        {
-            CaptureHighlightRulesEditorDraft();
-            RestoreHighlightRulesEditorDraft(incoming);
-        }
-        else if (incoming != nullptr)
-        {
-            mHighlightRulesEditor->SetColumns(incoming->Model()->Layout().Columns());
-        }
     }
 }
 
@@ -1236,47 +817,32 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
     });
     connections +=
         connect(session, &LogSession::filtersDirtyChanged, this, [this](bool /*dirty*/) { UpdateWindowTitle(); });
-    connections += connect(session, &LogSession::firstLiveRowsArrived, this, [this, view] {
-        view->FitColumns();
-        UpdateWindowTitle();
-    });
+    connections += connect(session, &LogSession::firstLiveRowsArrived, this, &MainWindow::UpdateWindowTitle);
+    connections += connect(session, &LogSession::configurationApplied, this, &MainWindow::UpdateWindowTitle);
     connections += connect(
         session,
         &LogSession::errorsReported,
         this,
         [this, session](const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source) {
-            ShowParseErrors(session, title, errors, source);
+            mDocks->ShowParseErrors(session, title, errors, source);
         }
     );
     connections += connect(session, &LogSession::statusMessage, this, [this, session](const QString &message) {
         PostStatusMessage(session, message, STATUS_MESSAGE_TIMEOUT_MS);
     });
-    connections += connect(
-        session,
-        &LogSession::configurationApplied,
-        this,
-        [this, session](const std::vector<FilterValidationFailure> &dropped) {
-            ShowAppliedConfiguration(session, dropped);
-        }
-    );
+    connections +=
+        connect(session, &LogSession::failed, this, [this, session](const QString &title, const QString &message) {
+            ShowFailure(session, title, message);
+        });
     const SessionLoader *const loader = session->Loader();
-    connections += connect(loader, &SessionLoader::sourceReset, this, [this, session] {
-        if (mParseErrorsDock != nullptr && mParseErrorsDock->BoundSession() == session)
-        {
-            mParseErrorsDock->ResetSessionState();
-        }
-    });
-    connections += connect(loader, &SessionLoader::loadingFinished, this, [this, session, view] {
-        view->FitColumns();
+    connections +=
+        connect(loader, &SessionLoader::sourceReset, this, [this, session] { mDocks->ForgetParseErrors(session); });
+    connections += connect(loader, &SessionLoader::loadingFinished, this, [this, session] {
         if (session == mSession)
         {
             ShowStateOfActiveSession();
         }
     });
-    connections +=
-        connect(session->Exporter(), &SessionExporter::finished, this, [this, session](const ExportResult &result) {
-            ShowExportResult(session, result);
-        });
     mProgress->AddSession(session, view);
 }
 
@@ -1294,7 +860,7 @@ void MainWindow::ApplyPendingPresentation(LogSession *session)
     }
     if (pending.raiseParseErrors)
     {
-        RevealParseErrors();
+        mDocks->RevealParseErrors();
     }
     if (pending.failureMessage.isEmpty())
     {
@@ -1329,26 +895,6 @@ void MainWindow::ActivateTabForTest(int index)
 void MainWindow::CloseTabForTest(int index)
 {
     CloseTabAtIndex(index);
-}
-
-void MainWindow::OpenHighlightRulesEditorForTest()
-{
-    OpenHighlightRulesEditor();
-}
-
-HighlightRulesEditor *MainWindow::HighlightRulesEditorForTest() const noexcept
-{
-    return mHighlightRulesEditor.data();
-}
-
-void MainWindow::ShowConfigurationDiagnosticsForTest()
-{
-    ShowConfigurationDiagnostics();
-}
-
-ConfigurationDiagnosticsDialog *MainWindow::ConfigurationDiagnosticsDialogForTest() const noexcept
-{
-    return mDiagnosticsDialog.data();
 }
 
 void MainWindow::CloseTabAtIndex(int index)
@@ -1471,7 +1017,6 @@ void MainWindow::OnActiveTabChanged(int newIndex)
     mSessionConnections.Clear();
     SetActiveSessionAliases(newSession, newView);
     InstallActiveSessionConnections();
-    RebindSharedDocks(activeSessionBindContext());
 
     // (3) Refresh shell-owned UI mirrors from the new active session.
     ShowStateOfActiveSession();
@@ -1749,15 +1294,10 @@ void MainWindow::InstallActiveSessionConnections()
     mFindController->Bind(mSession, mSessionView);
     mFilterController->Bind(mSession);
     mColumnMenus->Bind(mSession, mSessionView);
-
-    // --- Model-owned signals: columns/level delegate/highlight sync ----
-    mSessionConnections +=
-        connect(mModel, &QAbstractItemModel::columnsInserted, this, [this](const QModelIndex &, int, int) {
-            if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == mSession)
-            {
-                mHighlightRulesEditor->SetColumns(mModel->Layout().Columns());
-            }
-        });
+    mDocks->Bind(mSession, mSessionView);
+    mRowActions->Bind(mSession, mSessionView);
+    mExportActions->Bind(mSession, mSessionView);
+    mHighlightRules->Bind(mSession);
 
     // --- View / rail / progress ----------------------------------------
     mSessionConnections += connect(
@@ -1770,43 +1310,11 @@ void MainWindow::InstallActiveSessionConnections()
         connect(mSessionView, &LogSessionView::statusMessageRequested, this, [this](const QString &message) {
             statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
         });
-    mSessionConnections +=
-        connect(mTableView, &QWidget::customContextMenuRequested, this, &MainWindow::ShowRowContextMenu);
-
     // --- Shell action -> view-owned table (Copy, follow-tail toggle,
     // anchor color hotkeys, clear-anchor, jump-to-tail pill,
     // double-click details) --------------------------------------------
     mSessionConnections +=
         connect(ui->actionCopy, &QAction::triggered, mTableView, &LogTableView::CopySelectedRowsToClipboard);
-
-    // --- Double-click -> details ---------------------------------------
-    mSessionConnections +=
-        connect(mTableView, &QAbstractItemView::doubleClicked, this, &MainWindow::ShowRecordDetailsForProxyIndex);
-
-    // --- Anchor color hotkeys (Ctrl+1..Ctrl+9) target the active view --
-    for (std::size_t i = 0; i < mAnchorColorActions.size(); ++i)
-    {
-        const QAction *action = mAnchorColorActions[i];
-        if (action == nullptr)
-        {
-            continue;
-        }
-        const int colourIndex = static_cast<int>(i);
-        mSessionConnections += connect(action, &QAction::triggered, mTableView, [view = mTableView, colourIndex]() {
-            view->AnchorSelection(colourIndex);
-        });
-    }
-    if (mActionClearRowAnchor != nullptr)
-    {
-        mSessionConnections +=
-            connect(mActionClearRowAnchor, &QAction::triggered, mTableView, &LogTableView::ClearAnchorOnSelection);
-    }
-
-    // --- Selection tracking for the Record Details dock ----------------
-    // Reinstall after the alias swap so the connection targets the
-    // newly-bound table's selection model instead of the destroyed
-    // outgoing one.
-    RebindRecordDetailSelectionTracking();
 }
 
 void MainWindow::AggregateWindowModified()
@@ -1822,69 +1330,6 @@ void MainWindow::AggregateWindowModified()
         }
     }
     setWindowModified(anyDirty);
-}
-
-bool MainWindow::InitializeTimezoneDatabase()
-{
-    // Idempotent: first successful call wins; subsequent calls are
-    // no-ops with a single-shot diagnostic.
-    static bool initialised = false;
-    if (initialised)
-    {
-        return true;
-    }
-
-    // `qCritical` instead of a modal: the offscreen Qt plugin used
-    // by CI deadlocks on `exec()`-style modals.
-    std::vector<std::filesystem::path> searched;
-    // Preserve non-ASCII Windows paths; constructing a path from
-    // `QString::toStdString()` would decode through the active code page.
-    const auto tzdata = loglib::FindTzdataDirectory(
-        loglib::DefaultTzdataSearchRoots(logapp::QStringToFsPath(QCoreApplication::applicationDirPath())), searched
-    );
-
-    if (tzdata.empty())
-    {
-        qCritical().noquote() << "Fatal:" << FormatTzdataNotFoundMessage(searched);
-        return false;
-    }
-
-    try
-    {
-        static_cast<void>(loglib::TimeZoneContext::Load(tzdata));
-    }
-    catch (std::exception &e)
-    {
-        qCritical().noquote() << "Fatal: failed to initialize timezone database at" << logapp::FsPathToQString(tzdata)
-                              << ":" << e.what();
-        return false;
-    }
-
-    initialised = true;
-    return true;
-}
-
-loglib::TimeZoneContext MainWindow::LoadSystemTimeZone()
-{
-    std::vector<std::filesystem::path> searched;
-    const auto tzdata = loglib::FindTzdataDirectory(
-        loglib::DefaultTzdataSearchRoots(logapp::QStringToFsPath(QCoreApplication::applicationDirPath())), searched
-    );
-    if (tzdata.empty())
-    {
-        qWarning().noquote() << FormatTzdataNotFoundMessage(searched);
-        return loglib::TimeZoneContext{};
-    }
-    try
-    {
-        return loglib::TimeZoneContext::Load(tzdata);
-    }
-    catch (const std::exception &e)
-    {
-        qWarning().noquote() << "Failed to load the system time zone from" << logapp::FsPathToQString(tzdata) << ":"
-                             << e.what();
-        return loglib::TimeZoneContext{};
-    }
 }
 
 namespace
@@ -1975,38 +1420,6 @@ bool MainWindow::event(QEvent *event)
 {
     switch (event->type())
     {
-    case QEvent::ShortcutOverride:
-    {
-        // Veto the window-scope F4 shortcut when a text-editing
-        // widget has focus. Accepting `ShortcutOverride` tells Qt
-        // "the focus widget wants this key", and it delivers a
-        // plain `KeyPress` instead of firing the shortcut. Without
-        // this, F4 on a `QComboBox` (open drop-down) or spin box
-        // (step) would fire the "Edit anchor note" action and the
-        // key would never reach the widget for its native use.
-        //
-        // `AnchorsDock` is excluded because its own QAction slot
-        // routes F4 to `BeginEditingCurrentNote`; letting the
-        // shortcut fire there is correct.
-        auto *keyEvent = static_cast<QKeyEvent *>(event); // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-        if (keyEvent->key() == Qt::Key_F4 && keyEvent->modifiers() == Qt::NoModifier)
-        {
-            const QWidget *focused = QApplication::focusWidget();
-            const bool focusInAnchorsDock =
-                (mAnchorsDock != nullptr && focused != nullptr && mAnchorsDock->isAncestorOf(focused));
-            if (!focusInAnchorsDock && focused != nullptr &&
-                (qobject_cast<const QLineEdit *>(focused) != nullptr ||
-                 qobject_cast<const QTextEdit *>(focused) != nullptr ||
-                 qobject_cast<const QPlainTextEdit *>(focused) != nullptr ||
-                 qobject_cast<const QAbstractSpinBox *>(focused) != nullptr ||
-                 qobject_cast<const QComboBox *>(focused) != nullptr))
-            {
-                event->accept();
-                return true;
-            }
-        }
-        break;
-    }
     case QEvent::ApplicationPaletteChange:
     case QEvent::ThemeChange:
     {
@@ -2581,359 +1994,13 @@ bool MainWindow::OpenLogs(const QStringList &files, OpenMode mode)
     return true;
 }
 
-std::vector<int> MainWindow::CollectExportSourceRows(bool selectionOnly) const
-{
-    if (mModel == nullptr || mSortFilterProxyModel == nullptr)
-    {
-        return {};
-    }
-
-    const int filteredCount = mSortFilterProxyModel->rowCount();
-    if (filteredCount <= 0)
-    {
-        return {};
-    }
-
-    // `[outer proxy row] -> keep?` flag map for the display-order
-    // walk below. Empty means "no selection filter"; non-empty
-    // restricts to the selected outer rows.
-    std::vector<bool> selectedOuterRows;
-    if (selectionOnly && mTableView != nullptr && mTableView->selectionModel() != nullptr)
-    {
-        const QModelIndexList selected = mTableView->selectionModel()->selectedRows();
-        // Indexes are minted against `mSortFilterProxyModel`
-        // (the outermost proxy the view sees).
-        selectedOuterRows.assign(static_cast<std::size_t>(filteredCount), false);
-        for (const QModelIndex &idx : selected)
-        {
-            if (idx.model() != mSortFilterProxyModel)
-            {
-                continue;
-            }
-            const int row = idx.row();
-            if (row >= 0 && static_cast<std::size_t>(row) < selectedOuterRows.size())
-            {
-                selectedOuterRows[static_cast<std::size_t>(row)] = true;
-            }
-        }
-    }
-
-    // Walk the outer proxy in display order and resolve each row
-    // down through the full proxy chain (`view ->
-    // SortFilterProxyModel -> RowOrderProxyModel -> LogModel`).
-    // Iterating the outermost proxy is what pins the export to
-    // the user's visible order, including the newest-first flip
-    // -- a single `mapToSource` would silently drop that layer.
-    std::vector<int> sourceRows;
-    sourceRows.reserve(static_cast<std::size_t>(filteredCount));
-    for (int outerRow = 0; outerRow < filteredCount; ++outerRow)
-    {
-        if (!selectedOuterRows.empty() && !selectedOuterRows[static_cast<std::size_t>(outerRow)])
-        {
-            continue;
-        }
-        QModelIndex walker = mSortFilterProxyModel->index(outerRow, 0);
-        while (walker.isValid())
-        {
-            const auto *proxy = qobject_cast<const QAbstractProxyModel *>(walker.model());
-            if (proxy == nullptr)
-            {
-                break;
-            }
-            walker = proxy->mapToSource(walker);
-        }
-        if (walker.isValid() && walker.row() >= 0)
-        {
-            sourceRows.push_back(walker.row());
-        }
-    }
-    return sourceRows;
-}
-
-void MainWindow::ExportFilteredRows()
-{
-    if (mModel == nullptr || mSortFilterProxyModel == nullptr)
-    {
-        return;
-    }
-    if (mModel->rowCount() == 0)
-    {
-        mServices.prompts.Show(
-            this, UserPrompts::Severity::Information, tr("Export Filtered Rows"), tr("No rows are currently loaded.")
-        );
-        return;
-    }
-
-    // No overlapping exports: the shortcut can fire during the
-    // < 500 ms window before the progress dialog appears.
-    if (mSession->Exporter()->IsRunning())
-    {
-        return;
-    }
-
-    // The worker reads `LogTable` from a background thread with
-    // no lock, so refuse to start while the model is being mutated
-    // by a live stream / bulk load. Bulk loads finish quickly
-    // (retry after `streamingFinished`); live-tail needs Stop
-    // (not Pause -- Pause leaves the producer streaming into a
-    // buffer that would flush on resume and race the export).
-    if (mModel->IsStreamingActive() || mSession->Loader()->IsOpeningFile())
-    {
-        const QString detail = mSession->IsLiveTailSession()
-                                   ? tr("Stop the live-tail session (Ctrl+Shift+X) before exporting.")
-                                   : tr("Wait for the current file load to finish, then retry.");
-        mServices.prompts.Show(this, UserPrompts::Severity::Information, tr("Export Filtered Rows"), detail);
-        return;
-    }
-
-    // Snapshot proxy row order + visible columns up-front so we
-    // can hand a self-owned plan to the worker without touching
-    // Qt models from a background thread.
-    const int filteredCount = mSortFilterProxyModel->rowCount();
-
-    std::size_t selectionCount = 0;
-    if (mTableView != nullptr && mTableView->selectionModel() != nullptr)
-    {
-        const QModelIndexList selected = mTableView->selectionModel()->selectedRows();
-        selectionCount = static_cast<std::size_t>(selected.size());
-    }
-
-    // Default filename stem: source basename if we have one, else "export".
-    QString defaultStem = QStringLiteral("export");
-    if (const auto &currentSource = mSession->CurrentSource();
-        currentSource.has_value() && !currentSource->locators.empty())
-    {
-        const QFileInfo info(QString::fromStdString(currentSource->locators.front().path));
-        const QString base = info.completeBaseName();
-        if (!base.isEmpty())
-        {
-            defaultStem = base;
-        }
-    }
-
-    ExportDialog dialog(
-        static_cast<std::size_t>(filteredCount),
-        selectionCount,
-        defaultStem,
-        remembered::ExportFolder(),
-        mSession->IsLiveTailSession(),
-        this
-    );
-    if (dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-    const auto config = dialog.Configuration();
-    if (config.destination.isEmpty())
-    {
-        return;
-    }
-    const std::vector<int> qtSourceRows = CollectExportSourceRows(config.selectionOnly);
-
-    if (qtSourceRows.empty())
-    {
-        mServices.prompts.Show(
-            this,
-            UserPrompts::Severity::Information,
-            tr("Export Filtered Rows"),
-            tr("No rows match the current selection.")
-        );
-        return;
-    }
-
-    // CSV / Markdown honour `includeHiddenColumns`; JSON /
-    // Snapshot are row-shape and ignore this vector. Hidden
-    // columns stay in the configuration; projection reads
-    // `Column::visible` only.
-    std::vector<std::size_t> visibleColumns;
-    const auto &columnLayout = mModel->Layout();
-    if (config.includeHiddenColumns)
-    {
-        visibleColumns.resize(columnLayout.Columns().size());
-        for (std::size_t i = 0; i < visibleColumns.size(); ++i)
-        {
-            visibleColumns[i] = i;
-        }
-    }
-    else
-    {
-        visibleColumns = loglib::VisibleColumnIndices(columnLayout);
-    }
-
-    loglib::ExportRequest request;
-    request.format = config.format;
-    request.rows.reserve(qtSourceRows.size());
-    for (const int row : qtSourceRows)
-    {
-        if (row >= 0)
-        {
-            request.rows.push_back(static_cast<std::size_t>(row));
-        }
-    }
-    request.columns = std::move(visibleColumns);
-    request.includeAllFieldsForJson = true; // v1: JSON always includes every field.
-    request.includeHeaderRow = config.includeHeaderRow;
-    mSession->Exporter()->ExportRows(std::move(request), config.destination, ExportDialog::FormatLabel(config.format));
-}
-
-void MainWindow::ExportSessionBundle()
-{
-    if (mModel->rowCount() == 0)
-    {
-        mServices.prompts.Show(
-            this, UserPrompts::Severity::Information, tr("Export Session Bundle"), tr("No rows are currently loaded.")
-        );
-        return;
-    }
-    if (mSession->Exporter()->IsRunning())
-    {
-        return;
-    }
-    if (mSession->Loader()->IsOpeningFile())
-    {
-        // A load pass is still in-flight; there is nothing coherent
-        // to snapshot yet. Ask the user to wait rather than force a
-        // partial export.
-        mServices.prompts.Show(
-            this,
-            UserPrompts::Severity::Information,
-            tr("Export Session Bundle"),
-            tr("Wait for the current file load to finish, then retry.")
-        );
-        return;
-    }
-    if (mModel->IsStreamingActive())
-    {
-        if (!mSession->IsLiveTailSession())
-        {
-            // A one-shot file must finish loading before export.
-            mServices.prompts.Show(
-                this,
-                UserPrompts::Severity::Information,
-                tr("Export Session Bundle"),
-                tr("Wait for the current file load to finish, then retry.")
-            );
-            return;
-        }
-        // Stop the producer so queued batches cannot mutate the table.
-        const UserPrompts::Answer answer = mServices.prompts.Ask(
-            this,
-            {
-                .title = tr("Export Session Bundle"),
-                .text =
-                    tr("Exporting a bundle will stop the live-tail session. Existing rows are captured "
-                       "in the bundle, but new lines from the tailed source are not preserved. Continue?"),
-                .accept = tr("Export"),
-                .acceptIsDefault = true,
-            }
-        );
-        if (answer != UserPrompts::Answer::Accept)
-        {
-            return;
-        }
-        mSession->StopStreaming();
-    }
-    // Export all retained rows; the filter is preserved as view state.
-    const std::size_t rowCount = mModel->Table().Data().Lines().size();
-
-    QString defaultStem;
-    if (const auto &currentSource = mSession->CurrentSource();
-        currentSource.has_value() && !currentSource->locators.empty())
-    {
-        const QString primary = QString::fromStdString(currentSource->locators.front().path);
-        const QFileInfo info(primary);
-        defaultStem = info.completeBaseName();
-        // Avoid repeating the extension for names such as
-        // `foo.slvbundle.slvbundle`.
-        if (IsSessionBundlePath(primary) &&
-            defaultStem.endsWith(QLatin1String(loglib::SESSION_BUNDLE_EXTENSION), Qt::CaseInsensitive))
-        {
-            defaultStem.chop(QLatin1String(loglib::SESSION_BUNDLE_EXTENSION).size());
-        }
-    }
-    if (defaultStem.isEmpty())
-    {
-        // Give non-file sources a collision-resistant default name.
-        defaultStem =
-            QStringLiteral("session-%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-hhmmss")));
-    }
-
-    SessionBundleDialog dialog(rowCount, defaultStem, remembered::ExportFolder(), mSession->IsLiveTailSession(), this);
-    if (dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-    const auto config = dialog.Configuration();
-    if (config.destination.isEmpty())
-    {
-        return;
-    }
-
-    mSession->Exporter()->ExportBundle(config.destination, config.compressionLevel, config.totalWorkers);
-}
-
 #ifdef LOGAPP_BUILD_TESTING
 void MainWindow::StartNetworkStreamForTest(const NetworkStreamDialog::Config &cfg, std::size_t maxQueueBytes)
 {
     StartNetworkStream(cfg, maxQueueBytes);
 }
 
-void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
-{
-    // Run production preflight without showing the dialog.
-    if (destination.isEmpty())
-    {
-        return;
-    }
-    if (mModel->rowCount() == 0)
-    {
-        return;
-    }
-    if (mSession->Exporter()->IsRunning() || mSession->Loader()->IsOpeningFile())
-    {
-        return;
-    }
-    if (mModel->IsStreamingActive())
-    {
-        if (!mSession->IsLiveTailSession())
-        {
-            return;
-        }
-        mSession->StopStreaming();
-    }
-    constexpr int DEFAULT_TEST_COMPRESSION_LEVEL = 3;
-    constexpr int DEFAULT_TEST_TOTAL_WORKERS = 0;
-    mSession->Exporter()->ExportBundle(destination, DEFAULT_TEST_COMPRESSION_LEVEL, DEFAULT_TEST_TOTAL_WORKERS);
-}
 #endif
-
-void MainWindow::ShowExportResult(LogSession *session, const ExportResult &result)
-{
-    const QString name = QFileInfo(result.destination).fileName();
-    if (result.cancelled)
-    {
-        const QString text = result.isBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
-        PostStatusMessage(session, text.arg(name), STATUS_MESSAGE_TIMEOUT_MS);
-        return;
-    }
-    if (!result.error.isEmpty())
-    {
-        const QString title = result.isBundle ? tr("Session Bundle Export Failed") : tr("Export Failed");
-        session->ReportErrors(title, MessagesAsParseErrors({result.error.toStdString()}));
-        ShowFailure(session, title, result.error);
-        return;
-    }
-    const QString elapsed = logapp::ReadableDuration(result.elapsed);
-    PostStatusMessage(
-        session,
-        result.isBundle
-            ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
-            : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed),
-        STATUS_MESSAGE_TIMEOUT_MS
-    );
-    // Only a folder that could be written to is worth offering again.
-    remembered::RememberExportFolderOf(result.destination);
-}
 
 void MainWindow::ShowFailure(LogSession *session, const QString &title, const QString &message)
 {
@@ -3083,33 +2150,6 @@ void MainWindow::ShowShortcutsDialog()
     mShortcutsDialog->activateWindow();
 }
 
-namespace
-{
-
-// Keep file source names compact while preserving stream labels.
-QString CurrentSourceLabel(const std::optional<loglib::SourceDescriptor> &source, const QString &streamingName)
-{
-    if (!source.has_value() || source->locators.empty())
-    {
-        // Streaming has named the file but the source isn't pinned yet.
-        return streamingName;
-    }
-    // Non-const so the trailing `return first` can move; see
-    // clang-tidy `performance-no-automatic-move`.
-    QString first = QString::fromStdString(source->locators.front().path);
-    // A bundle is a file too: its source names the bundle and not the logs that went into it.
-    if (source->kind == loglib::SourceDescriptor::Kind::File)
-    {
-        QString basename = QFileInfo(first).fileName();
-        if (!basename.isEmpty())
-        {
-            return basename;
-        }
-    }
-    return first;
-}
-} // namespace
-
 void MainWindow::SaveWindowChrome() const
 {
     remembered::SaveWindowChrome({.geometry = saveGeometry(), .dockState = saveState()});
@@ -3119,23 +2159,6 @@ void MainWindow::RestoreWindowChrome()
 {
     const auto [geometry, dockState] = remembered::LoadWindowChrome();
     ApplyWindowChrome(geometry, dockState);
-}
-
-void MainWindow::ApplyDefaultDockArrangement()
-{
-    if (mDefaultDockArrangementApplied)
-    {
-        return;
-    }
-    if (mFindDock != nullptr && mParseErrorsDock != nullptr)
-    {
-        tabifyDockWidget(mFindDock, mParseErrorsDock);
-    }
-    if (mAnchorsDock != nullptr && mRecordDetailDock != nullptr)
-    {
-        tabifyDockWidget(mAnchorsDock, mRecordDetailDock);
-    }
-    mDefaultDockArrangementApplied = true;
 }
 
 void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray &dockState)
@@ -3160,7 +2183,7 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
     }
     if (!restoredDocks)
     {
-        ApplyDefaultDockArrangement();
+        mDocks->ArrangeByDefault();
     }
 
     if (wasVisible)
@@ -3172,113 +2195,8 @@ void MainWindow::ApplyWindowChrome(const QByteArray &geometry, const QByteArray 
 
 void MainWindow::UpdateWindowTitle()
 {
-    const QString appName = tr("Structured Log Viewer");
-    const QString sourceLabel = CurrentSourceLabel(mSession->CurrentSource(), mSession->StreamingFileName());
-
-    QString title;
-    if (sourceLabel.isEmpty())
-    {
-        title = appName;
-    }
-    else
-    {
-        // Build the "<count> lines" suffix, falling back to the model's row
-        // count once streaming has reset `mStreamingLineCount` (which only
-        // happens on `NewSession` / discard paths, never mid-stream).
-        qsizetype lines = mSession->StreamingLineCount();
-        if (lines == 0 && mModel != nullptr)
-        {
-            lines = mModel->rowCount();
-        }
-        const QString lineCount = QLocale::system().toString(static_cast<qlonglong>(lines));
-        QString suffix;
-        if (mSession->IsLiveTailSession())
-        {
-            // U+00B7 MIDDLE DOT between the badge and the count.
-            suffix = tr("Live tail \u00B7 %1 lines").arg(lineCount);
-        }
-        else if (lines > 0)
-        {
-            suffix = tr("%1 lines").arg(lineCount);
-        }
-        // U+2014 EM DASH between the source and app names, matching the
-        // macOS/GNOME proxy-title convention.
-        if (suffix.isEmpty())
-        {
-            title = QStringLiteral("%1 \u2014 %2").arg(sourceLabel, appName);
-        }
-        else
-        {
-            title = tr("%1 \u2014 %2 (%3)").arg(sourceLabel, appName, suffix);
-        }
-    }
-
-    // `[*]` is Qt's modified-marker placeholder; it's rendered iff
-    // `isWindowModified()` is true. Always appended so the asterisk can
-    // toggle without rebuilding the whole title.
-    title += QStringLiteral("[*]");
-    setWindowTitle(title);
-    // Fold every hosted session's dirty marker so a
-    // multi-tab window's `[*]` reflects any dirty tab, not just the
-    // active one. Single-session windows resolve to the active
-    // session's `IsFiltersDirty()` value.
+    logapp::ShowWindowTitle(*this, *mSession);
     AggregateWindowModified();
-
-    // Proxy-icon hint for OS title bars (macOS shows the file glyph;
-    // recent Windows uses it for jumplist grouping). Only meaningful
-    // for file sources; cleared otherwise (`NetworkStream` locators
-    // are producer URIs, not paths). Bundles reach here as
-    // `Kind::File` with the locator rebased to the local `.slvbundle`,
-    // so the glyph resolves for them too.
-    if (const auto &currentSource = mSession->CurrentSource();
-        currentSource.has_value() && currentSource->kind == loglib::SourceDescriptor::Kind::File &&
-        !currentSource->locators.empty())
-    {
-        setWindowFilePath(QString::fromStdString(currentSource->locators.front().path));
-    }
-    else
-    {
-        setWindowFilePath(QString());
-    }
-}
-
-void MainWindow::FinaliseActionMetadata()
-{
-    // Walk every action on the window. Skipping tooltips that already
-    // mention the shortcut leaves .ui-defined "(Ctrl+X)" tooltips alone.
-    const QList<QAction *> actions = findChildren<QAction *>();
-    for (QAction *action : actions)
-    {
-        if (action == nullptr || action->isSeparator())
-        {
-            continue;
-        }
-        const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
-        const bool hasShortcut = !shortcut.isEmpty();
-
-        QString tooltip = action->toolTip();
-        const QString text = action->text();
-        if (hasShortcut && !tooltip.contains(shortcut, Qt::CaseInsensitive))
-        {
-            // No tooltip yet — derive one from the action text (sans `&` accelerators).
-            if (tooltip.isEmpty() || tooltip == text)
-            {
-                tooltip = text;
-                tooltip.replace(QStringLiteral("&&"), QStringLiteral("\x1F"));
-                tooltip.remove(QLatin1Char('&'));
-                tooltip.replace(QStringLiteral("\x1F"), QStringLiteral("&"));
-            }
-            tooltip = tooltip + QStringLiteral(" (") + shortcut + QStringLiteral(")");
-            action->setToolTip(tooltip);
-        }
-
-        // Mirror the (possibly just-suffixed) tooltip into statusTip so
-        // QMainWindow shows it on hover for free.
-        if (action->statusTip().isEmpty() && !tooltip.isEmpty())
-        {
-            action->setStatusTip(tooltip);
-        }
-    }
 }
 
 void MainWindow::PostStatusMessage(const QString &message, int timeoutMs)
@@ -3307,11 +2225,11 @@ void MainWindow::BuildMainToolbar()
          .clearFilters = ui->actionClearAllFilters,
          .sortBy = ui->actionSortBy,
          .clearSort = ui->actionClearSort,
-         .find = mActionToggleFind,
+         .find = mDocks->ToggleFind(),
          .recordDetails = ui->actionToggleRecordDetails,
-         .anchors = mActionToggleAnchors,
-         .histogram = mActionToggleHistogram,
-         .overviewRail = mActionToggleOverviewRail,
+         .anchors = mDocks->ToggleAnchors(),
+         .histogram = mDocks->ToggleHistogram(),
+         .overviewRail = mDocks->ToggleOverviewRail(),
          .preferences = ui->actionPreferences},
         *mIcons,
         this
@@ -3338,12 +2256,6 @@ void MainWindow::RefreshIcons()
     {
         mIcons->Refresh();
     }
-}
-
-void MainWindow::RevealParseErrors()
-{
-    mParseErrorsDock->show();
-    mParseErrorsDock->raise();
 }
 
 void MainWindow::changeEvent(QEvent *event)
@@ -3449,24 +2361,6 @@ MainWindow::MixedInputDispatch MainWindow::OpenMixedFilesForTest(const QStringLi
     return DispatchMixedOpenInput(files, logMode).outcome;
 }
 #endif
-
-void MainWindow::ShowParseErrors(
-    LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
-)
-{
-    if (mParseErrorsDock == nullptr)
-    {
-        // The dock is built with the window, so this only happens in a half-built one.
-        qWarning() << "ShowParseErrors: parse-errors dock is unavailable; dropping" << errors.size() << "error(s) under"
-                   << title;
-        return;
-    }
-    mParseErrorsDock->AppendParseErrorsForSession(session, title, errors, source);
-    if (session != mParseErrorsDock->BoundSession())
-    {
-        session->QueueParseErrorsRaise();
-    }
-}
 
 bool MainWindow::AutoSaveSessionSnapshot(LogSession *session, bool publishOpenWindow)
 {
@@ -3734,10 +2628,7 @@ bool MainWindow::PrepareSessionClose(LogSession *closing)
     // Editor edits live in the shared widget until a tab switch
     // captures them. Close, New Session, and destructive open must
     // see that buffer before `CloseDecision()` runs.
-    if (!mHighlightRulesEditor.isNull() && mHighlightRulesEditorSession.data() == closing)
-    {
-        CaptureHighlightRulesEditorDraft();
-    }
+    mHighlightRules->StoreEdits(closing);
     bool proceed = false;
     switch (closing->CloseDecision())
     {
@@ -4045,179 +2936,6 @@ void MainWindow::LoadConfigurationOrSession(const QString &path)
     ReplaceTabWithSession(std::move(*parsed), path, /*uuid=*/{}, /*informIfNonFile=*/true);
 }
 
-void MainWindow::ShowConfigurationDiagnostics()
-{
-    if (!mDiagnosticsDialog)
-    {
-        mDiagnosticsDialog = new ConfigurationDiagnosticsDialog(mModel, this);
-        mDiagnosticsDialog->setAttribute(Qt::WA_DeleteOnClose, false);
-        // Wire the row drill-down once; the dialog survives close.
-        connect(
-            mDiagnosticsDialog, &ConfigurationDiagnosticsDialog::editColumnRequested, this, [this](int columnIndex) {
-                if (mDiagnosticsDialogSession.isNull() || mDiagnosticsDialogSession.data() != mSession)
-                {
-                    return;
-                }
-                if (HostedSession(mDiagnosticsDialogSession->InstanceId()) != mDiagnosticsDialogSession.data())
-                {
-                    return;
-                }
-                mColumnMenus->EditColumn(columnIndex);
-            }
-        );
-    }
-    // Capture the originating session so `RebindSharedDocks`
-    // can close the dialog on tab switch (dialog holds a
-    // QPointer<LogModel> captured at construction; letting it
-    // survive across a session swap would silently point every
-    // subsequent Refresh at a stale model).
-    mDiagnosticsDialogSession = mSession;
-    mDiagnosticsDialog->Refresh();
-    mDiagnosticsDialog->show();
-    mDiagnosticsDialog->raise();
-    mDiagnosticsDialog->activateWindow();
-}
-
-namespace
-{
-// Map through both proxies and reject invalid links.
-[[nodiscard]] int MapProxyIndexToSourceRow(
-    const QModelIndex &proxyIndex, const QAbstractProxyModel *filter, const QAbstractProxyModel *rowOrder
-)
-{
-    if (!proxyIndex.isValid() || filter == nullptr || rowOrder == nullptr)
-    {
-        return -1;
-    }
-    const QModelIndex midIndex = filter->mapToSource(proxyIndex);
-    if (!midIndex.isValid())
-    {
-        return -1;
-    }
-    const QModelIndex sourceIndex = rowOrder->mapToSource(midIndex);
-    if (!sourceIndex.isValid())
-    {
-        return -1;
-    }
-    return sourceIndex.row();
-}
-
-} // namespace
-
-void MainWindow::ShowRecordDetailsForProxyIndex(const QModelIndex &proxyIndex)
-{
-    if (mRecordDetailDock == nullptr)
-    {
-        return;
-    }
-    const int sourceRow = MapProxyIndexToSourceRow(proxyIndex, mSortFilterProxyModel, mRowOrderProxyModel);
-    if (sourceRow < 0)
-    {
-        return;
-    }
-    mRecordDetailDock->ShowSourceRow(sourceRow);
-    // `isHidden()` probes the dock's own explicit-hide flag; the
-    // ancestor `isVisible()` is also false until `show()` has been
-    // called on the host. The `isVisible()` guard on `this` is
-    // defense-in-depth for unit tests that drive this slot without
-    // realising the main window: `QDockWidget::setVisible(true)`
-    // walks `QMainWindowLayout`'s dock-area state, which is only
-    // wired up by the host's first paint cycle. Production callers
-    // always see a visible main window.
-    if (mRecordDetailDock->isHidden() && isVisible())
-    {
-        mRecordDetailDock->setVisible(true);
-    }
-    mRecordDetailDock->raise();
-}
-
-void MainWindow::RebindRecordDetailSelectionTracking()
-{
-    if (mTableView == nullptr)
-    {
-        return;
-    }
-    const QItemSelectionModel *selectionModel = mTableView->selectionModel();
-    if (selectionModel == nullptr)
-    {
-        return;
-    }
-    // Bind to a member slot (not a lambda) so `Qt::UniqueConnection`
-    // can dedupe; Qt only deduplicates pointer-to-member targets.
-    // Scope this into `mSessionConnections` so a tab
-    // switch (or destructor teardown) reaps this against the old
-    // selection model before the new view's selection model takes
-    // over.
-    mSessionConnections += connect(
-        selectionModel,
-        &QItemSelectionModel::currentRowChanged,
-        this,
-        &MainWindow::UpdateRecordDetailsFromSelection,
-        Qt::UniqueConnection
-    );
-}
-
-void MainWindow::UpdateRecordDetailsFromSelection()
-{
-    // Skip the refresh when the dock can't be seen. The dock's own
-    // `visibilityChanged` hook re-pins from the selection on resume,
-    // so navigation history isn't lost.
-    if (mRecordDetailDock == nullptr || !mRecordDetailDock->IsVisibleForRefresh())
-    {
-        return;
-    }
-    const QItemSelectionModel *selectionModel = mTableView->selectionModel();
-    if (selectionModel == nullptr)
-    {
-        mRecordDetailDock->Clear();
-        return;
-    }
-    const QModelIndex current = selectionModel->currentIndex();
-    const int sourceRow = MapProxyIndexToSourceRow(current, mSortFilterProxyModel, mRowOrderProxyModel);
-    if (sourceRow < 0)
-    {
-        mRecordDetailDock->Clear();
-        return;
-    }
-    // Skip the rebuild when the dock is already pinned to this row.
-    // Mainly relevant on dock re-show: the dock has already refreshed
-    // against its persistent index, and the selection unchanged.
-    if (mRecordDetailDock->CurrentSourceRow() == sourceRow)
-    {
-        return;
-    }
-    mRecordDetailDock->ShowSourceRow(sourceRow);
-}
-
-void MainWindow::OpenRecordDetailWindow(int sourceRow)
-{
-    if (mModel == nullptr || sourceRow < 0 || sourceRow >= mModel->rowCount())
-    {
-        return;
-    }
-    const RecordDetailContent snapshot = BuildRecordDetailContent(*mModel, sourceRow);
-    if (!snapshot.valid)
-    {
-        return;
-    }
-    auto *window = new RecordDetailWindow(snapshot, this);
-    // Key the tracker by the heap address (captured before
-    // `destroyed` fires, while the pointer is still valid). Using
-    // `QPointer` equality wouldn't work -- by the time `destroyed`
-    // emits, Qt has already nulled every `QPointer` to the window.
-    const auto trackerId = reinterpret_cast<quintptr>(window);
-    TrackedSnapshotWindow entry;
-    entry.window = window;
-    // Save the connection so `~MainWindow` can disconnect just this
-    // lambda before member containers go away.
-    entry.destroyedConnection =
-        connect(window, &QObject::destroyed, this, [this, trackerId]() { mRecordDetailWindows.remove(trackerId); });
-    mRecordDetailWindows.insert(trackerId, entry);
-    window->show();
-    window->raise();
-    window->activateWindow();
-}
-
 std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QString &path)
 {
     try
@@ -4233,89 +2951,6 @@ std::optional<loglib::LogConfiguration> MainWindow::ReadConfiguration(const QStr
     }
 }
 
-void MainWindow::ShowAppliedConfiguration(LogSession *session, const std::vector<FilterValidationFailure> &dropped)
-{
-    if (LogSessionView *const view = LogSessionViewForSession(session); view != nullptr)
-    {
-        view->FitColumns();
-    }
-    UpdateWindowTitle();
-    if (mHighlightRulesEditor != nullptr && mHighlightRulesEditorSession.data() == session)
-    {
-        mHighlightRulesEditor->SetColumns(session->Model()->Layout().Columns());
-        mHighlightRulesEditor->SetRules(session->View().highlightRules);
-        // The editor stored its old rules as changes when it got the new ones.
-        session->ClearHighlightEditorDraft();
-    }
-    if (!dropped.empty())
-    {
-        constexpr size_t MAX_SHOWN = 20;
-        QString message = QString("%1 saved filter(s) were dropped because they no longer fit the column layout:\n\n")
-                              .arg(dropped.size());
-        const size_t shown = std::min(dropped.size(), MAX_SHOWN);
-        for (size_t i = 0; i < shown; ++i)
-        {
-            // Branch on the reason, not `columnHeader.empty()`: a real
-            // column may legitimately have an empty `header`, so an
-            // empty-check would mis-render type mismatches against it
-            // as "out of range".
-            const QString header = (dropped[i].reason == FilterValidationReason::OutOfRangeRow)
-                                       ? QStringLiteral("(out-of-range column)")
-                                       : QString::fromStdString(dropped[i].columnHeader);
-            message += QString("- column '%1' (row %2): %3\n")
-                           .arg(header)
-                           .arg(dropped[i].row)
-                           .arg(FilterValidationReasonString(dropped[i].reason));
-        }
-        if (dropped.size() > MAX_SHOWN)
-        {
-            message += QString("... and %1 more.").arg(dropped.size() - MAX_SHOWN);
-        }
-        ShowFailure(session, tr("Filters Dropped on Load"), message);
-    }
-}
-
-void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
-{
-    if (mHistogramDock == nullptr)
-    {
-        return;
-    }
-    const HistogramModel *hm = mHistogramDock->Model();
-    if (hm == nullptr)
-    {
-        return;
-    }
-    const int sourceRow = hm->FirstRowInBucket(bucketIndex);
-    if (sourceRow < 0)
-    {
-        // Bucket exists but no live row falls in it (can happen after
-        // a retention eviction before the histogram rebuild fires).
-        statusBar()->showMessage(tr("No visible row in the selected bucket."), STATUS_MESSAGE_TIMEOUT_MS);
-        return;
-    }
-    mSessionView->SelectSourceRow(sourceRow);
-}
-
-void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 toEpochMicros)
-{
-    if (mHistogramDock == nullptr || mModel == nullptr)
-    {
-        return;
-    }
-    const HistogramModel *hm = mHistogramDock->Model();
-    if (hm == nullptr || !hm->HasTimeColumn())
-    {
-        // Hard gate against an out-of-band signal installing a filter
-        // on a non-time column (the widget also guards, but be safe).
-        statusBar()->showMessage(
-            tr("Cannot filter by time \u2014 this log has no time column."), STATUS_MESSAGE_TIMEOUT_MS
-        );
-        return;
-    }
-    mFilterController->ShowTimeRange(hm->TimeColumnIndex(), fromEpochMicros, toEpochMicros);
-}
-
 const std::unordered_map<std::string, loglib::FilterCondition> &MainWindow::Filters() const
 {
     return mSession->SimpleLeaves();
@@ -4324,27 +2959,7 @@ const std::unordered_map<std::string, loglib::FilterCondition> &MainWindow::Filt
 void MainWindow::OnThemeChanged()
 {
     ApplyThemedWindowIcon();
-
-    // These widgets cache palette-derived state (e.g. brushes
-    // stamped on table items) and won't update from a bare
-    // `ApplicationPaletteChange` alone.
-    if (mRecordDetailDock != nullptr && mRecordDetailDock->Widget() != nullptr)
-    {
-        mRecordDetailDock->Widget()->RefreshPalette();
-    }
-    for (const auto &tracked : mRecordDetailWindows)
-    {
-        if (RecordDetailWindow *window = tracked.window.data(); window != nullptr)
-        {
-            window->RefreshPalette();
-        }
-    }
-
-    // Re-tint the Lucide icons so a Light <-> Dark flip keeps them
-    // visible. `themeChanged` is the in-app entry point and can
-    // land without an event-loop palette change (e.g. a Force-mode
-    // toggle that pins the same OS scheme). Also drops the model's
-    // cached funnel pixmap so the header decoration re-renders.
+    // The theme can change without a change of the palette, which is what changeEvent waits for.
     RefreshIcons();
 }
 
@@ -4361,313 +2976,6 @@ void MainWindow::ApplyThemedWindowIcon()
     QApplication::setWindowIcon(QIcon(iconPath));
 }
 
-void MainWindow::ShowRowContextMenu(const QPoint &pos)
-{
-    if (mTableView == nullptr || mSortFilterProxyModel == nullptr || mRowOrderProxyModel == nullptr)
-    {
-        return;
-    }
-    const QModelIndex proxyIndex = mTableView->indexAt(pos);
-    if (!proxyIndex.isValid())
-    {
-        return;
-    }
-    const int sourceRow = MapProxyIndexToSourceRow(proxyIndex, mSortFilterProxyModel, mRowOrderProxyModel);
-    if (sourceRow < 0)
-    {
-        return;
-    }
-
-    // Right-click on a row outside the selection collapses to that
-    // row (Explorer / Excel idiom) so the Anchor sub-menu's state
-    // and actions agree. Right-click inside the selection keeps the
-    // multi-row set intact.
-    if (QItemSelectionModel *selectionModel = mTableView->selectionModel(); selectionModel != nullptr)
-    {
-        if (!selectionModel->isRowSelected(proxyIndex.row(), proxyIndex.parent()))
-        {
-            selectionModel->select(
-                proxyIndex,
-                QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows | QItemSelectionModel::Current
-            );
-            selectionModel->setCurrentIndex(proxyIndex, QItemSelectionModel::NoUpdate);
-        }
-    }
-
-    QMenu *menu = BuildRowContextMenu(sourceRow, mTableView);
-    if (menu == nullptr)
-    {
-        return;
-    }
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    // `customContextMenuRequested` from a `QAbstractItemView` delivers
-    // `pos` in viewport coords; map via `viewport()` so the popup lands
-    // under the cursor.
-    menu->popup(mTableView->viewport()->mapToGlobal(pos));
-}
-
-QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
-{
-    if (mModel == nullptr || mModel->rowCount() <= 0 || sourceRow < 0 ||
-        static_cast<size_t>(sourceRow) >= static_cast<size_t>(mModel->rowCount()))
-    {
-        return nullptr;
-    }
-
-    auto *menu = new QMenu(parent != nullptr ? parent : mTableView);
-
-    // Anchor section is always present and always first.
-    AppendAnchorActionsToRowMenu(menu, sourceRow);
-
-    mFilterController->AppendTimeEntries(menu, sourceRow);
-
-    // The anchor sub-menu is always added, so `menu` is non-empty.
-    return menu;
-}
-
-void MainWindow::AppendAnchorActionsToRowMenu(QMenu *menu, int sourceRow)
-{
-    if (menu == nullptr || mAnchors == nullptr || mServices.theme == nullptr || mModel == nullptr)
-    {
-        return;
-    }
-
-    auto *anchorMenu = menu->addMenu(tr("Anchor"));
-
-    // Check state reflects the right-clicked row; triggered actions
-    // operate on the current selection (same path as Ctrl+1..8).
-    const auto rightClickedKey = mModel->AnchorKeyForRow(sourceRow);
-    const auto currentColour = rightClickedKey.has_value() ? mAnchors->ColorFor(*rightClickedKey) : std::nullopt;
-
-    // Swatch size from the active style so icons scale with HiDPI.
-    constexpr int SWATCH_ICON_FALLBACK_PX = 16;
-    int swatchPx = SWATCH_ICON_FALLBACK_PX;
-    if (const QStyle *windowStyle = style(); windowStyle != nullptr)
-    {
-        const int metric = windowStyle->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this);
-        if (metric > 0)
-        {
-            swatchPx = metric;
-        }
-    }
-    constexpr qreal SWATCH_PAINT_INSET = 0.5;
-    constexpr qreal SWATCH_CORNER_RADIUS = 3.0;
-    auto makeSwatchIcon = [this, swatchPx](int colorIndex) -> QIcon {
-        const QBrush bg = mServices.theme->AnchorBrushFor(static_cast<std::uint8_t>(colorIndex), Qt::BackgroundRole);
-        const QBrush fg = mServices.theme->AnchorBrushFor(static_cast<std::uint8_t>(colorIndex), Qt::ForegroundRole);
-        QPixmap pix(swatchPx, swatchPx);
-        pix.fill(Qt::transparent);
-        QPainter painter(&pix);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setBrush(bg);
-        painter.setPen(QPen(fg.color(), 1));
-        painter.drawRoundedRect(
-            QRectF(SWATCH_PAINT_INSET, SWATCH_PAINT_INSET, swatchPx - 1, swatchPx - 1),
-            SWATCH_CORNER_RADIUS,
-            SWATCH_CORNER_RADIUS
-        );
-        return QIcon{pix};
-    };
-
-    // No `setShortcut` here: `mAnchorColorActions[i]` already owns
-    // the window-level chord, and duplicating it would trip Qt's
-    // `ambiguousShortcut` warning while the popup is mapped.
-    const int currentColourIndex = currentColour.has_value() ? static_cast<int>(*currentColour) : -1;
-    for (std::size_t i = 0; i < loglib::ANCHOR_PALETTE_SIZE; ++i)
-    {
-        const int colourIndex = static_cast<int>(i);
-        QAction *action = anchorMenu->addAction(makeSwatchIcon(colourIndex), tr("Colour %1").arg(colourIndex + 1));
-        action->setCheckable(true);
-        action->setChecked(currentColourIndex == colourIndex);
-        connect(action, &QAction::triggered, mTableView, [view = mTableView, colourIndex]() {
-            view->AnchorSelection(colourIndex);
-        });
-    }
-    anchorMenu->addSeparator();
-    QAction *editNoteAction = anchorMenu->addAction(tr("Edit note\u2026"));
-    editNoteAction->setEnabled(rightClickedKey.has_value() && currentColour.has_value());
-    // Capture the key (not the row index) so a queued FIFO eviction
-    // between menu build and click can't redirect the edit to a
-    // different anchor at the old row slot.
-    if (rightClickedKey.has_value())
-    {
-        // Reference-binding into the by-value capture is a workaround
-        // for `performance-unnecessary-copy-initialization` on a
-        // named temporary; the closure still holds an owned copy.
-        const AnchorManager::Key &capturedKey = *rightClickedKey;
-        // NOLINTNEXTLINE(bugprone-exception-escape) - Key's std::string capture copy can technically throw bad_alloc.
-        connect(editNoteAction, &QAction::triggered, this, [this, capturedKey]() {
-            EditAnchorNoteForKey(capturedKey);
-        });
-    }
-
-    QAction *clearAction = anchorMenu->addAction(tr("Remove anchor"));
-    clearAction->setEnabled(rightClickedKey.has_value() && currentColour.has_value());
-    connect(clearAction, &QAction::triggered, mTableView, &LogTableView::ClearAnchorOnSelection);
-}
-
-void MainWindow::EditAnchorNoteForKey(const AnchorManager::Key &key)
-{
-    if (mAnchors == nullptr)
-    {
-        return;
-    }
-    if (!mAnchors->ColorFor(key).has_value())
-    {
-        // Stale key (row-menu after FIFO eviction) or the user
-        // cleared the anchor via `Ctrl+0` before the trigger fired.
-        statusBar()->showMessage(tr("Row is not anchored."), STATUS_MESSAGE_TIMEOUT_MS);
-        return;
-    }
-
-    const auto existingNote = mAnchors->NoteFor(key).value_or(std::string{});
-
-    // Instantiated `QInputDialog` (not the static `getText` helper)
-    // so we can reach the internal line edit and pin `maxLength`.
-    // Cap is in UTF-16 code units; `SanitiseNote` still enforces
-    // the true UTF-8 byte cap downstream. Caps agree for ASCII.
-    QInputDialog dialog(this);
-    dialog.setWindowTitle(tr("Anchor note"));
-    dialog.setLabelText(tr("Note for this anchor:"));
-    dialog.setInputMode(QInputDialog::TextInput);
-    dialog.setTextEchoMode(QLineEdit::Normal);
-    dialog.setTextValue(QString::fromStdString(existingNote));
-    if (auto *dialogEditor = dialog.findChild<QLineEdit *>())
-    {
-        dialogEditor->setMaxLength(static_cast<int>(AnchorManager::MAX_NOTE_BYTES));
-    }
-    if (dialog.exec() != QDialog::Accepted)
-    {
-        return;
-    }
-    const QString newNote = dialog.textValue();
-
-    // Re-check presence: the dialog pumps events, so a parallel
-    // `Ctrl+0` / `Clear all` / streaming eviction can remove the
-    // anchor while it's open. `SetAnchorNote` returns false either
-    // way (identical note or gone); only report the "gone" case.
-    if (!mAnchors->SetAnchorNote(key, newNote.toStdString()))
-    {
-        if (!mAnchors->ColorFor(key).has_value())
-        {
-            statusBar()->showMessage(
-                tr("Anchor was removed while the note editor was open; note discarded."), STATUS_MESSAGE_TIMEOUT_MS
-            );
-        }
-        return;
-    }
-
-    // Truncation hint: `QLineEdit::maxLength` caps code units for
-    // live feedback, but a multi-byte paste can still exceed the
-    // UTF-8 byte cap enforced by `SanitiseNote`. Compare committed
-    // vs. stored size so a silent trim isn't invisible.
-    if (const auto stored = mAnchors->NoteFor(key); stored.has_value())
-    {
-        const auto committedBytes = static_cast<std::size_t>(newNote.toUtf8().size());
-        if (stored->size() < committedBytes)
-        {
-            statusBar()->showMessage(
-                tr("Note truncated to %1 bytes.").arg(static_cast<qulonglong>(AnchorManager::MAX_NOTE_BYTES)),
-                STATUS_MESSAGE_TIMEOUT_MS
-            );
-        }
-    }
-
-    // Anchors of a stream aren't persisted. Warn only for
-    // actual content: an all-whitespace paste sanitises to "" and
-    // shouldn't trigger the hint.
-    if ((key.locator.empty() || mModel->IsStreamLocator(key.locator)) && !newNote.trimmed().isEmpty())
-    {
-        statusBar()->showMessage(
-            tr("Note stored for this session -- streaming anchors are not persisted across sessions."),
-            STATUS_MESSAGE_TIMEOUT_MS
-        );
-    }
-}
-
-void MainWindow::EditAnchorNoteForRow(int sourceRow)
-{
-    if (mAnchors == nullptr || mModel == nullptr)
-    {
-        return;
-    }
-    const auto key = mModel->AnchorKeyForRow(sourceRow);
-    if (!key.has_value())
-    {
-        statusBar()->showMessage(tr("Row is not anchored."), STATUS_MESSAGE_TIMEOUT_MS);
-        return;
-    }
-    EditAnchorNoteForKey(*key);
-}
-
-#ifdef LOGAPP_BUILD_TESTING
-bool MainWindow::SubmitAnchorNoteForRowForTest(int sourceRow, const QString &note)
-{
-    if (mAnchors == nullptr || mModel == nullptr)
-    {
-        return false;
-    }
-    const auto key = mModel->AnchorKeyForRow(sourceRow);
-    if (!key.has_value() || !mAnchors->ColorFor(*key).has_value())
-    {
-        statusBar()->showMessage(tr("Row is not anchored."), STATUS_MESSAGE_TIMEOUT_MS);
-        return false;
-    }
-    // Return true iff the row was anchored; the manager sanitises
-    // internally so multi-line input collapses to one line.
-    mAnchors->SetAnchorNote(*key, note.toStdString());
-    return true;
-}
-#endif
-
-void MainWindow::EditAnchorNoteOnCurrentRow()
-{
-    // AnchorsDock redirect first: F4 with focus inside the dock
-    // opens the dock's own inline editor. The dock's current row
-    // can differ from the main table's, and popping a modal for
-    // the "other" row would be jarring. Placed before the proxy
-    // null check so a partially-constructed window still honours it.
-    const QWidget *focused = QApplication::focusWidget();
-    if (mAnchorsDock != nullptr && focused != nullptr && mAnchorsDock->isAncestorOf(focused))
-    {
-        mAnchorsDock->BeginEditingCurrentNote();
-        return;
-    }
-
-    // Belt-and-braces text-input guard. The primary defence is the
-    // F4 `ShortcutOverride` handler in `MainWindow::event()`, but
-    // this slot is also reachable via `trigger()` (tests, future
-    // menu placements) where no shortcut dispatch runs.
-    // `QAbstractSpinBox` covers spin boxes and `QDateTimeEdit`;
-    // `QComboBox` covers editable combos.
-    if (focused != nullptr &&
-        (qobject_cast<const QLineEdit *>(focused) != nullptr || qobject_cast<const QTextEdit *>(focused) != nullptr ||
-         qobject_cast<const QPlainTextEdit *>(focused) != nullptr ||
-         qobject_cast<const QAbstractSpinBox *>(focused) != nullptr ||
-         qobject_cast<const QComboBox *>(focused) != nullptr))
-    {
-        return;
-    }
-
-    if (mTableView == nullptr || mSortFilterProxyModel == nullptr || mRowOrderProxyModel == nullptr)
-    {
-        return;
-    }
-    const QModelIndex current = mTableView->currentIndex();
-    if (!current.isValid())
-    {
-        statusBar()->showMessage(tr("No row is currently selected."), STATUS_MESSAGE_TIMEOUT_MS);
-        return;
-    }
-    const int sourceRow = MapProxyIndexToSourceRow(current, mSortFilterProxyModel, mRowOrderProxyModel);
-    if (sourceRow < 0)
-    {
-        statusBar()->showMessage(tr("No row is currently selected."), STATUS_MESSAGE_TIMEOUT_MS);
-        return;
-    }
-    EditAnchorNoteForRow(sourceRow);
-}
-
 void MainWindow::RebuildViewMenu()
 {
     QMenu *viewMenu = ui->menuView;
@@ -4682,40 +2990,7 @@ void MainWindow::RebuildViewMenu()
     manageColumnsAction->setObjectName(QStringLiteral("actionManageColumns"));
     connect(manageColumnsAction, &QAction::triggered, mColumnMenus, &ColumnMenus::ShowManager);
 
-    // Always reachable: opens the dock from cold and re-opens it
-    // after the user dismissed it via the title-bar X.
-    viewMenu->addAction(ui->actionToggleRecordDetails);
-
-    // Anchors dock toggle. Programmatic action (not in main_window.ui)
-    // so it has to be re-added on every rebuild -- the menu is cleared
-    // above.
-    if (mActionToggleAnchors != nullptr)
-    {
-        viewMenu->addAction(mActionToggleAnchors);
-    }
-
-    // Find + parse-errors dock toggles, re-added on every rebuild
-    // (same pattern as `mActionToggleAnchors`).
-    if (mActionToggleFind != nullptr)
-    {
-        viewMenu->addAction(mActionToggleFind);
-    }
-    if (mActionToggleParseErrors != nullptr)
-    {
-        viewMenu->addAction(mActionToggleParseErrors);
-    }
-
-    // Histogram dock toggle; same pattern as the other programmatic dock actions.
-    if (mActionToggleHistogram != nullptr)
-    {
-        viewMenu->addAction(mActionToggleHistogram);
-    }
-
-    // Overview rail toggle; same pattern.
-    if (mActionToggleOverviewRail != nullptr)
-    {
-        viewMenu->addAction(mActionToggleOverviewRail);
-    }
+    mDocks->AppendToggles(viewMenu);
 
     // Primary toolbar toggle. `QToolBar::toggleViewAction` returns a
     // cached checkable action whose state mirrors `QToolBar::isVisible()`

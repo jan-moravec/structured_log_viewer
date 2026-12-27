@@ -5,6 +5,7 @@
 #include <QWidget>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -17,6 +18,7 @@ class OverviewRailModel;
 class OverviewRailWidget;
 class ThemeControl;
 class QLabel;
+class QModelIndex;
 class QProgressBar;
 class QPushButton;
 class QVBoxLayout;
@@ -115,6 +117,12 @@ public:
      * Valid navigation emits `followTailDisengageRequested()`.
      */
     void ScrollToProxyRow(int proxyRow, bool replaceSelection);
+
+    /** @brief Returns the position of a table row in the model of the session, or -1 if the index has no row. */
+    [[nodiscard]] int SourceRowOf(const QModelIndex &row) const;
+
+    /** @brief Returns the positions in the model of all rows that the table shows, or only of the selected ones. */
+    [[nodiscard]] std::vector<std::size_t> SourceRows(bool selectionOnly) const;
 
     /** @brief Shows or hides a column. Hiding the column that the rows are sorted by also ends the sorting. */
     void SetColumnVisible(int column, bool visible);

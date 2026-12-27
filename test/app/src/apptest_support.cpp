@@ -28,7 +28,7 @@ namespace apptest_support
 
 const loglib::TimeZoneContext &TestTimeZone()
 {
-    static const loglib::TimeZoneContext ZONE = MainWindow::LoadSystemTimeZone();
+    static const loglib::TimeZoneContext ZONE = logapp::LoadSystemTimeZone();
     return ZONE;
 }
 
@@ -136,7 +136,7 @@ void AppTestBase::initTestCase()
     // filter; mirrors what production `main()` does before constructing the primary window. CMake pins the working
     // directory of every test executable next to the staged `tzdata/` so the app-directory probe always wins.
     QVERIFY2(
-        MainWindow::InitializeTimezoneDatabase(),
+        logapp::InitializeTimeZones(),
         "Failed to initialise timezone database; see qCritical above. The staged `tzdata/` directory must live next "
         "to the test binary; run via `ctest --preset <preset>` or invoke the test from its build directory."
     );

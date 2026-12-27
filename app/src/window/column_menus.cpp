@@ -2,6 +2,7 @@
 
 #include "dialogs/column_editor.hpp"
 #include "dialogs/columns_manager_dialog.hpp"
+#include "dialogs/configuration_diagnostics_dialog.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
 #include "session/log_session.hpp"
@@ -31,6 +32,20 @@ namespace
 constexpr QChar ASCENDING_MARK(u'\u25B2');
 constexpr QChar DESCENDING_MARK(u'\u25BC');
 
+/** Closes a dialog that shows the columns of another tab. */
+template <class Dialog> void CloseDialog(QPointer<Dialog> &dialog)
+{
+    if (dialog.isNull())
+    {
+        return;
+    }
+    // A change that is still on its way belongs to the tab that the dialog showed.
+    QObject::disconnect(dialog, nullptr, nullptr, nullptr);
+    dialog->hide();
+    dialog->deleteLater();
+    dialog.clear();
+}
+
 } // namespace
 
 ColumnMenus::ColumnMenus(
@@ -58,14 +73,8 @@ void ColumnMenus::Bind(LogSession *session, LogSessionView *view)
     mConnections.Clear();
     mSession = session;
     mView = view;
-    if (!mManager.isNull())
-    {
-        // A change that is still on its way belongs to the tab that the dialog showed.
-        disconnect(mManager, nullptr, nullptr, nullptr);
-        mManager->hide();
-        mManager->deleteLater();
-        mManager.clear();
-    }
+    CloseDialog(mManager);
+    CloseDialog(mDiagnostics);
     if (session == nullptr || view == nullptr)
     {
         return;
@@ -244,6 +253,25 @@ void ColumnMenus::ShowManager()
     mManager->show();
     mManager->raise();
     mManager->activateWindow();
+}
+
+void ColumnMenus::ShowDiagnostics()
+{
+    if (mSession.isNull())
+    {
+        return;
+    }
+    if (mDiagnostics.isNull())
+    {
+        mDiagnostics = new ConfigurationDiagnosticsDialog(mSession->Model(), mWindow);
+        connect(
+            mDiagnostics.data(), &ConfigurationDiagnosticsDialog::editColumnRequested, this, &ColumnMenus::EditColumn
+        );
+    }
+    mDiagnostics->Refresh();
+    mDiagnostics->show();
+    mDiagnostics->raise();
+    mDiagnostics->activateWindow();
 }
 
 void ColumnMenus::EditColumn(int column)

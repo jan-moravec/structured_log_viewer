@@ -2,6 +2,7 @@
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
 #include "session/log_session.hpp"
+#include "support/time_zones.hpp"
 #include "support/uuid_utils.hpp"
 #include "test_window.hpp"
 #include "theme/theme_control.hpp"
@@ -152,7 +153,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("structured-log-viewer-tests"));
         QCoreApplication::setApplicationName(QStringLiteral("apptest_cli_session_roundtrip"));
-        QVERIFY(MainWindow::InitializeTimezoneDatabase());
+        QVERIFY(logapp::InitializeTimeZones());
         QVERIFY(std::filesystem::exists(std::string(SLP_EXECUTABLE)));
 
         QVERIFY(mDir.isValid());

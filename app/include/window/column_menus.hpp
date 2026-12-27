@@ -18,6 +18,7 @@
 #include <cstddef>
 
 class ColumnsManagerDialog;
+class ConfigurationDiagnosticsDialog;
 class FilterController;
 class LogSession;
 class LogSessionView;
@@ -36,7 +37,7 @@ public:
     /** @brief Creates the menus for a window. The new object fills sortMenu, and enables and handles clearSort. */
     ColumnMenus(QMenu *sortMenu, QAction *clearSort, FilterController *filters, ThemeControl *theme, QWidget *window);
 
-    /** @brief Acts on a tab until the next call. This closes a columns manager that shows another tab. */
+    /** @brief Acts on a tab until the next call. This closes dialogs that show the columns of another tab. */
     void Bind(LogSession *session, LogSessionView *view);
 
     /** @brief Fills a menu with an ascending and a descending entry for each visible column. */
@@ -51,6 +52,9 @@ public:
 
     /** @brief Opens the list of all columns. */
     void ShowManager();
+
+    /** @brief Opens the table that shows how well the values fit the type of each column. */
+    void ShowDiagnostics();
 
     /** @brief Lets the user edit a column, and returns when the editor is closed. */
     void EditColumn(int column);
@@ -78,5 +82,6 @@ private:
     QPointer<LogSession> mSession;
     QPointer<LogSessionView> mView;
     QPointer<ColumnsManagerDialog> mManager;
+    QPointer<ConfigurationDiagnosticsDialog> mDiagnostics;
     ScopedConnections mConnections;
 };

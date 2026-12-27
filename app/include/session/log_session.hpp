@@ -499,6 +499,9 @@ public:
     /** @brief Shows a message in the status bar, by emitting statusMessage. */
     void ShowStatus(const QString &message);
 
+    /** @brief Shows a warning dialog, by emitting failed. */
+    void ShowFailure(const QString &title, const QString &message);
+
     /** @brief The errors for the parse errors dock, while it shows another session. */
     [[nodiscard]] const SessionParseErrorLog &ParseErrorLog() const noexcept
     {
@@ -782,12 +785,13 @@ signals:
     /** @brief A message has to be shown in the status bar. */
     void statusMessage(const QString &message);
 
+    /** @brief Asks for a dialog about something that did not work. */
+    void failed(const QString &title, const QString &message);
+
     /**
      * @brief The columns and the view of a configuration are in place.
-     *
-     * @param dropped The filters that do not fit the columns and are gone.
      */
-    void configurationApplied(const std::vector<FilterValidationFailure> &dropped);
+    void configurationApplied();
 
     /** @brief The session itself changed the sort of the rows, so the header of the table has to follow. */
     void sortRestored();

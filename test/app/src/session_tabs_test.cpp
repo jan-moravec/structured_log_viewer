@@ -34,6 +34,7 @@
 #include "views/overview_rail_widget.hpp"
 #include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
+#include "window/highlight_rules_dialog.hpp"
 #include "window/main_window.hpp"
 
 #include <loglib/config/filter_expression.hpp>
@@ -130,6 +131,13 @@ QString WriteJsonlFixture(const QString &path, int rowCount)
         out << "{\"n\":" << i << "}\n";
     }
     return path;
+}
+
+/** Exports a session with the settings that the dialog offers first. */
+void ExportBundle(const LogSession &session, const QString &path)
+{
+    constexpr int COMPRESSION_LEVEL = 3;
+    session.Exporter()->ExportBundle(path, COMPRESSION_LEVEL, /*totalWorkers=*/0);
 }
 
 /** Adds text to the end of a file, which a running tail then reads. */
@@ -2470,7 +2478,7 @@ private slots:
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
         window.ActivateTabForTest(0);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(!viewA->IsContentEnabled());
 
@@ -2509,9 +2517,9 @@ private slots:
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
         window.ActivateTabForTest(0);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         window.ActivateTabForTest(1);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("b.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("b.slvbundle")));
 
         QVERIFY(sessionA->Exporter()->IsRunning() || sessionB->Exporter()->IsRunning());
         if (sessionA->Exporter()->IsRunning())
@@ -2557,9 +2565,9 @@ private slots:
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
         window.ActivateTabForTest(0);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         window.ActivateTabForTest(1);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("b.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("b.slvbundle")));
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionA->Exporter()->IsRunning(), 60000);
         QVERIFY(viewA->IsContentEnabled());
@@ -2593,9 +2601,9 @@ private slots:
         QVERIFY(viewA != nullptr && viewB != nullptr);
 
         window.ActivateTabForTest(0);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         window.ActivateTabForTest(1);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("b.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("b.slvbundle")));
 
         QTRY_VERIFY_WITH_TIMEOUT(!sessionB->Exporter()->IsRunning(), 60000);
         QVERIFY(viewB->IsContentEnabled());
@@ -2847,7 +2855,7 @@ private slots:
         const QString statusText = window.statusBar()->currentMessage();
 
         window.ActivateTabForTest(0);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("a.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
         window.ActivateTabForTest(1);
         QCOMPARE(window.activeSession(), sessionB);
@@ -2919,8 +2927,8 @@ private slots:
         sessionA->ClearFiltersDirty();
         sessionB->ClearFiltersDirty();
 
-        window.OpenHighlightRulesEditorForTest();
-        HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();
+        window.findChild<HighlightRulesDialog *>()->Open();
+        HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
 
         const auto committedA = sessionA->Highlights()->Rules();
@@ -2934,7 +2942,7 @@ private slots:
         window.ActivateTabForTest(1);
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.HighlightRulesEditorForTest(), editor);
+        QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
         QVERIFY(sessionA->HasDirtyHighlightEditorDraft());
         QVERIFY(!sessionA->IsFiltersDirty());
         QCOMPARE(sessionA->CloseDecision(), SessionCloseDecision::Prompt);
@@ -2947,7 +2955,7 @@ private slots:
 
         window.ActivateTabForTest(0);
         QCOMPARE(window.activeSession(), sessionA);
-        QCOMPARE(window.HighlightRulesEditorForTest(), editor);
+        QCOMPARE(window.findChild<HighlightRulesEditor *>(), editor);
         QVERIFY(editor->IsDirty());
         const HighlightRulesEditorDraft restored = editor->CaptureDraft();
         QCOMPARE(restored.localRules, dirty.localRules);
@@ -2971,8 +2979,8 @@ private slots:
         window.ActivateTabForTest(0);
         sessionA->ClearFiltersDirty();
 
-        window.OpenHighlightRulesEditorForTest();
-        HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();
+        window.findChild<HighlightRulesDialog *>()->Open();
+        HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
         editor->RestoreDraft(MakeDirtyHighlightDraft(sessionA->Highlights()->Rules()));
         QVERIFY(editor->IsDirty());
@@ -3011,15 +3019,16 @@ private slots:
         QVERIFY(!columnsDialog.isNull());
         QVERIFY(columnsDialog->isVisible());
 
-        window.ShowConfigurationDiagnosticsForTest();
-        QPointer<ConfigurationDiagnosticsDialog> diagnosticsDialog = window.ConfigurationDiagnosticsDialogForTest();
+        window.findChild<ColumnMenus *>()->ShowDiagnostics();
+        QPointer<ConfigurationDiagnosticsDialog> diagnosticsDialog =
+            window.findChild<ConfigurationDiagnosticsDialog *>();
         QVERIFY(!diagnosticsDialog.isNull());
         QVERIFY(diagnosticsDialog->isVisible());
 
         window.ActivateTabForTest(1);
         QCOMPARE(window.activeSession(), sessionB);
         QVERIFY(!columnsDialog->isVisible());
-        QVERIFY(window.ConfigurationDiagnosticsDialogForTest() == nullptr);
+        QVERIFY(!diagnosticsDialog->isVisible());
         QCOMPARE(ColumnVisibility(*sessionB), visibilityB);
         QTRY_VERIFY(columnsDialog.isNull());
         QTRY_VERIFY(diagnosticsDialog.isNull());
@@ -3087,8 +3096,9 @@ private slots:
         window.findChild<ColumnMenus *>()->ShowManager();
         QPointer<ColumnsManagerDialog> columnsDialog = window.findChild<ColumnsManagerDialog *>();
         QVERIFY(!columnsDialog.isNull());
-        window.ShowConfigurationDiagnosticsForTest();
-        QPointer<ConfigurationDiagnosticsDialog> diagnosticsDialog = window.ConfigurationDiagnosticsDialogForTest();
+        window.findChild<ColumnMenus *>()->ShowDiagnostics();
+        QPointer<ConfigurationDiagnosticsDialog> diagnosticsDialog =
+            window.findChild<ConfigurationDiagnosticsDialog *>();
         QVERIFY(!diagnosticsDialog.isNull());
 
         const std::vector<bool> visibilityB = ColumnVisibility(*sessionB);
@@ -3230,7 +3240,7 @@ private slots:
         QVERIFY(sessionA != nullptr && viewA != nullptr);
 
         window.ActivateTabForTest(0);
-        window.ExportSessionBundleToPathForTest(temp.filePath(QStringLiteral("cancel-a.slvbundle")));
+        ExportBundle(*window.activeSession(), temp.filePath(QStringLiteral("cancel-a.slvbundle")));
         QVERIFY(sessionA->Exporter()->IsRunning());
         QVERIFY(viewA->IsOperationProgressVisible());
         QVERIFY(viewA->ProgressCancelButton() != nullptr);
@@ -4285,8 +4295,8 @@ private slots:
         window.SaveConfigurationToPathForTest(configuration);
         session->SetHighlightRules({});
         QVERIFY(session->Highlights()->Rules().empty());
-        window.OpenHighlightRulesEditorForTest();
-        HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();
+        window.findChild<HighlightRulesDialog *>()->Open();
+        HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
         QVERIFY(editor->CaptureDraft().localRules.empty());
 
@@ -5043,8 +5053,8 @@ private slots:
     static void TestHighlightRuleErrorGoesAwayWithTheFix()
     {
         TestWindow window;
-        window.OpenHighlightRulesEditorForTest();
-        HighlightRulesEditor *editor = window.HighlightRulesEditorForTest();
+        window.findChild<HighlightRulesDialog *>()->Open();
+        HighlightRulesEditor *editor = window.findChild<HighlightRulesEditor *>();
         QVERIFY(editor != nullptr);
 
         HighlightRulesEditorDraft draft = MakeDirtyHighlightDraft({});

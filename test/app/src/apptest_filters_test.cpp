@@ -35,6 +35,7 @@
 #include "views/record_detail_widget.hpp"
 #include "window/column_menus.hpp"
 #include "window/main_window.hpp"
+#include "window/row_actions.hpp"
 
 #include <loglib/config/filter_expression.hpp>
 #include <loglib/config/log_configuration.hpp>
@@ -1741,7 +1742,7 @@ private slots:
         QVERIFY2(timeCol >= 0, "timestamp column must exist after streaming");
         QCOMPARE(model->rowCount(), 3);
 
-        QMenu *first = mWindow->BuildRowContextMenu(/*sourceRow=*/0, nullptr);
+        QMenu *first = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
         QVERIFY2(first != nullptr, "row 0 has a timestamp slot, menu must be offered");
         const QScopeGuard firstDeleter([&first]() { first->deleteLater(); });
         QVERIFY2(
@@ -1750,7 +1751,7 @@ private slots:
             "row 0's populated time slot must keep the time-range action"
         );
 
-        QMenu *middle = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
+        QMenu *middle = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
         QVERIFY2(middle != nullptr, "row 1's anchor sub-menu must keep the row menu alive");
         const QScopeGuard middleDeleter([&middle]() { middle->deleteLater(); });
         QVERIFY2(
@@ -1779,8 +1780,8 @@ private slots:
         const qint64 row1Micros = model->data(model->index(1, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row1Micros > 0, "row 1 must carry a positive epoch-microseconds timestamp");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         QAction *newerAction =
@@ -1815,8 +1816,8 @@ private slots:
         const qint64 row2Micros = model->data(model->index(2, timeCol), LogModelItemDataRole::SortRole).toLongLong();
         QVERIFY2(row2Micros > 0, "row 2 must carry a positive epoch-microseconds timestamp");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/2, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(2);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         QAction *olderAction =
@@ -1852,8 +1853,8 @@ private slots:
 
         // Step 1: install a `(row1Micros, nullopt)` filter via the
         // row menu.
-        QMenu *rowMenu = mWindow->BuildRowContextMenu(/*sourceRow=*/1, nullptr);
-        QVERIFY2(rowMenu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *rowMenu = mWindow->findChild<RowActions *>()->CreateRowMenu(1);
+        QVERIFY2(rowMenu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard rowMenuDeleter([&rowMenu]() { rowMenu->deleteLater(); });
         QAction *newerAction =
             FindMenuActionByText(rowMenu, MainWindow::tr("Show only newer logs (%1)").arg(QStringLiteral("timestamp")));

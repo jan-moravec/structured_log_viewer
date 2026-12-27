@@ -2459,7 +2459,8 @@ private slots:
         QVERIFY(model->IsStreamingActive());
 
         const QString destination = bundleDir.filePath(QStringLiteral("livetail-snapshot.slvbundle"));
-        wired->ExportSessionBundleToPathForTest(destination);
+        wired->activeSession()->StopStreaming();
+        wired->activeSession()->Exporter()->ExportBundle(destination, /*compressionLevel=*/3, /*totalWorkers=*/0);
 
         // The stream stops synchronously before the writer starts.
         QVERIFY2(

@@ -392,6 +392,33 @@ void LogSessionView::ScrollToProxyRow(int proxyRow, bool replaceSelection)
     // untouched so exploration doesn't clobber the last-clicked row.
 }
 
+int LogSessionView::SourceRowOf(const QModelIndex &row) const
+{
+    if (mSession == nullptr || !row.isValid())
+    {
+        return -1;
+    }
+    return mSession->RowOrderProxy()->mapToSource(mSession->FilterProxy()->mapToSource(row)).row();
+}
+
+std::vector<std::size_t> LogSessionView::SourceRows(bool selectionOnly) const
+{
+    std::vector<std::size_t> rows;
+    const QAbstractItemModel *const shown = mTableView->model();
+    for (int row = 0; row < shown->rowCount(); ++row)
+    {
+        if (selectionOnly && !mTableView->selectionModel()->isRowSelected(row))
+        {
+            continue;
+        }
+        if (const int sourceRow = SourceRowOf(shown->index(row, 0)); sourceRow >= 0)
+        {
+            rows.push_back(static_cast<std::size_t>(sourceRow));
+        }
+    }
+    return rows;
+}
+
 void LogSessionView::ConnectColumns()
 {
     // The header was connected to the model first, so it has the new columns here.
@@ -402,6 +429,10 @@ void LogSessionView::ConnectColumns()
 
     QHeaderView *const header = mTableView->horizontalHeader();
     connect(header, &QHeaderView::sectionMoved, this, &LogSessionView::OnHeaderSectionMoved);
+
+    connect(mSession, &LogSession::configurationApplied, this, &LogSessionView::FitColumns);
+    connect(mSession, &LogSession::firstLiveRowsArrived, this, &LogSessionView::FitColumns);
+    connect(mSession->Loader(), &SessionLoader::loadingFinished, this, &LogSessionView::FitColumns);
 
     // The parser reads a copy of the columns while a log loads, so they cannot be moved or edited then. The menu of the
     // rows stays, because a filter does not change the columns.

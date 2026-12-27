@@ -10,6 +10,7 @@
 #include "settings/regex_template_registry.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/log_warning.hpp"
+#include "support/time_zones.hpp"
 #include "support/user_prompts.hpp"
 #include "support/uuid_utils.hpp"
 #include "theme/theme_control.hpp"
@@ -200,7 +201,7 @@ private:
     appLog.info({loglib::field::VERSION, std::string_view(SLV_VERSION_STRING)}, "program started");
 
     // Restored filters may format timestamps during window construction.
-    if (!MainWindow::InitializeTimezoneDatabase())
+    if (!logapp::InitializeTimeZones())
     {
         appLog.error("the time zone database could not be loaded");
         return 1;

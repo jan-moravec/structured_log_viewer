@@ -686,7 +686,11 @@ void LogSession::ApplyConfiguration(loglib::LogConfiguration configuration, cons
         );
     }
     ClearHighlightEditorDraft();
-    emit configurationApplied(dropped);
+    emit configurationApplied();
+    if (!dropped.empty())
+    {
+        ShowFailure(tr("Filters Dropped on Load"), DescribeDroppedFilters(dropped));
+    }
 }
 
 void LogSession::ApplyWaitingSort()
@@ -1250,6 +1254,11 @@ void LogSession::ReportFailedTail(const QString &path, const std::exception &err
 void LogSession::ShowStatus(const QString &message)
 {
     emit statusMessage(message);
+}
+
+void LogSession::ShowFailure(const QString &title, const QString &message)
+{
+    emit failed(title, message);
 }
 
 void LogSession::ResetParseErrorLog() noexcept

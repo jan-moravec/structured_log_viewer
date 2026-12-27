@@ -10,6 +10,7 @@
 #include "models/histogram_model.hpp"
 #include "models/log_model.hpp"
 #include "models/qt_streaming_log_sink.hpp"
+#include "support/time_zones.hpp"
 #include "test_window.hpp"
 #include "views/histogram_widget.hpp"
 #include "window/main_window.hpp"
@@ -243,7 +244,7 @@ private slots:
     void initTestCase()
     {
         QVERIFY2(
-            MainWindow::InitializeTimezoneDatabase(),
+            logapp::InitializeTimeZones(),
             "Failed to initialise timezone database; see qCritical above. The staged "
             "`tzdata/` directory must live next to the apptest binary "
             "(handled by test/app/CMakeLists.txt)."
@@ -309,7 +310,7 @@ private slots:
         const std::int64_t maxUs = range->max.time_since_epoch().count();
         // The fixture has no zone, so its start is a display-zone wall clock.
         QVERIFY2(
-            minUs >= MainWindow::LoadSystemTimeZone().LocalToUtc(YEAR_2026_EPOCH_US),
+            minUs >= logapp::LoadSystemTimeZone().LocalToUtc(YEAR_2026_EPOCH_US),
             "observed min timestamp fell before 2026 -- histogram is likely reading a non-time column"
         );
         QVERIFY(maxUs >= minUs);
@@ -742,7 +743,7 @@ private slots:
         const qint64 from = range->min.time_since_epoch().count();
         const qint64 to = range->max.time_since_epoch().count();
 
-        window.AddTimeRangeFilterFromHistogram(from, to);
+        emit dock->timeRangeSelected(from, to);
 
         const auto &filters = window.Filters();
         const auto it = filters.find("histogram-time-range");
@@ -757,7 +758,7 @@ private slots:
         QCOMPARE(*std::get<loglib::TimeCondition>(it->second.test).end, to);
 
         // A second drag must replace the filter, not stack a second.
-        window.AddTimeRangeFilterFromHistogram(from, from);
+        emit dock->timeRangeSelected(from, from);
         const auto &filters2 = window.Filters();
         QCOMPARE(filters2.count("histogram-time-range"), std::size_t{1});
         QCOMPARE(*std::get<loglib::TimeCondition>(filters2.at("histogram-time-range").test).end, from);
@@ -781,7 +782,7 @@ private slots:
         // Pin the rung so the bucket->row mapping is deterministic.
         hm->SetBucketSize(loglib::HistogramBucketSize::OneSecond);
 
-        window.JumpToFirstRowInBucket(0);
+        emit dock->bucketClicked(0);
 
         auto *table = window.findChild<QTableView *>();
         QVERIFY(table != nullptr);

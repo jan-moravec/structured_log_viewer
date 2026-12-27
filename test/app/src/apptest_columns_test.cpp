@@ -36,6 +36,7 @@
 #include "window/column_menus.hpp"
 #include "window/filter_controller.hpp"
 #include "window/main_window.hpp"
+#include "window/row_actions.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -300,16 +301,16 @@ private slots:
         filterProxy->sort(valueColumn, Qt::DescendingOrder);
         QCoreApplication::processEvents();
 
-        const std::vector<int> collected = mWindow->CollectExportSourceRows(/*selectionOnly=*/false);
+        const std::vector<std::size_t> collected = mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
         QCOMPARE(collected.size(), std::size_t(5));
-        const std::vector<int> expected = {4, 3, 2, 1, 0};
+        const std::vector<std::size_t> expected = {4, 3, 2, 1, 0};
         QCOMPARE(collected, expected);
 
         // Ascending: reverts to source order.
         filterProxy->sort(valueColumn, Qt::AscendingOrder);
         QCoreApplication::processEvents();
-        const std::vector<int> ascending = mWindow->CollectExportSourceRows(/*selectionOnly=*/false);
-        const std::vector<int> ascendingExpected = {0, 1, 2, 3, 4};
+        const std::vector<std::size_t> ascending = mWindow->activeSessionView()->SourceRows(/*selectionOnly=*/false);
+        const std::vector<std::size_t> ascendingExpected = {0, 1, 2, 3, 4};
         QCOMPARE(ascending, ascendingExpected);
 
         // Clear the sort so the fixture teardown starts clean.
@@ -2483,8 +2484,8 @@ private slots:
         const int streamedColumn = StreamFixtureForColumnTests();
         QVERIFY2(streamedColumn >= 0, "streaming must complete before the row-menu probe");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/0, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return the anchor-only menu when no time column exists");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return the anchor-only menu when no time column exists");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         QVERIFY2(
@@ -2512,8 +2513,8 @@ private slots:
         const int columnCount = model->columnCount();
         QVERIFY2(columnCount >= 2, "fixture must yield at least two columns");
 
-        QMenu *menu = mWindow->BuildRowContextMenu(/*sourceRow=*/0, nullptr);
-        QVERIFY2(menu != nullptr, "BuildRowContextMenu must return a menu for a row with a timestamp");
+        QMenu *menu = mWindow->findChild<RowActions *>()->CreateRowMenu(0);
+        QVERIFY2(menu != nullptr, "CreateRowMenu must return a menu for a row with a timestamp");
         const QScopeGuard menuDeleter([&menu]() { menu->deleteLater(); });
 
         // Move the time column after building the menu, before
@@ -5579,39 +5580,6 @@ private slots:
         model->EndStreaming(false);
     }
 
-    // The View-menu action and the dock's title-bar X stay in sync via
-    // `QDockWidget::visibilityChanged`.
-    void TestRecordDetailDockViewMenuTogglesVisibility()
-    {
-        QAction *toggleAction = FindActionByObjectName(mWindow, QStringLiteral("actionToggleRecordDetails"));
-        QVERIFY2(toggleAction != nullptr, "actionToggleRecordDetails must be wired");
-        QVERIFY(toggleAction->isCheckable());
-
-        auto *dock = mWindow->findChild<RecordDetailDock *>();
-        QVERIFY2(dock != nullptr, "Record Details dock must be owned by MainWindow");
-        // clang-analyzer doesn't model `QVERIFY2`'s fail-fast return.
-        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
-        QVERIFY2(dock->isHidden(), "dock starts hidden");
-        QVERIFY(!toggleAction->isChecked());
-
-        // Action -> dock: when the host window is not realised
-        // (offscreen QPA), the handler reverts the action so a
-        // checked toggle always means a visible dock.
-        toggleAction->setChecked(true);
-        QVERIFY2(
-            !toggleAction->isChecked(),
-            "setChecked(true) must be reverted when host window is not realised (offscreen QPA)"
-        );
-
-        // Dock -> action direction: drive `visibilityChanged`
-        // synthetically (see the namespace note above for why).
-        emit dock->visibilityChanged(false);
-        QVERIFY2(!toggleAction->isChecked(), "visibilityChanged(false) must un-check the action");
-
-        emit dock->visibilityChanged(true);
-        QVERIFY2(toggleAction->isChecked(), "visibilityChanged(true) must re-check the action");
-    }
-
     // `columnsMoved` (header drag, streaming `Time` bubble) refreshes
     // the Field/Value list. Driven via the public `MoveColumn` -- in
     // Qt 6 `columnsMoved` is `QPrivateSignal`, so external `emit`
@@ -5655,41 +5623,6 @@ private slots:
         QVERIFY(run.model->MoveColumn(dest, src));
         QCoreApplication::processEvents();
         QCOMPARE(dock.RefreshCountForTest(), refreshesAfterHide);
-    }
-
-    // End-to-end: `QAction::trigger` (what the shortcut map calls
-    // after resolving Ctrl+I) toggles the dock's visibility. A
-    // regression that severs the `toggled -> setVisible` connect
-    // would slip past the cold-launch test but fail this one. We
-    // don't post a `QKeyEvent` because `WindowShortcut` requires
-    // window activation, which offscreen QPA doesn't realise.
-    void TestRecordDetailToggleActionTogglesDockVisibility()
-    {
-        QAction *toggleAction = FindActionByObjectName(mWindow, QStringLiteral("actionToggleRecordDetails"));
-        QVERIFY2(toggleAction != nullptr, "actionToggleRecordDetails must be wired");
-        QVERIFY(toggleAction->isCheckable());
-
-        auto *dock = mWindow->findChild<RecordDetailDock *>();
-        QVERIFY(dock != nullptr);
-        QVERIFY2(dock->isHidden(), "dock starts hidden");
-        QVERIFY(!toggleAction->isChecked());
-
-        // The handler reverts under offscreen QPA, so the action
-        // stays unchecked across triggers. Live visibility is
-        // covered by manual QA; this guards against the action
-        // settling "checked while dock hidden".
-        toggleAction->trigger();
-        QVERIFY2(
-            !toggleAction->isChecked(),
-            "trigger() must auto-revert under offscreen QPA: action cannot settle checked while dock cannot show"
-        );
-
-        toggleAction->trigger();
-        QVERIFY2(
-            !toggleAction->isChecked(),
-            "second trigger must also revert under offscreen QPA -- the action stays unchecked until the host is "
-            "realised"
-        );
     }
 };
 

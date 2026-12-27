@@ -2,13 +2,6 @@
 
 #include "dialogs/network_stream_dialog.hpp"
 #include "dialogs/preferences_editor.hpp"
-#include "dialogs/record_detail_window.hpp"
-#include "docks/anchors_dock.hpp"
-#include "docks/find_dock.hpp"
-#include "docks/histogram_dock.hpp"
-#include "docks/parse_errors_dock.hpp"
-#include "docks/record_detail_dock.hpp"
-#include "docks/session_bind_context.hpp"
 #include "models/anchor_manager.hpp"
 #include "models/log_filter_model.hpp"
 #include "models/log_model.hpp"
@@ -19,7 +12,7 @@
 #include "session/workspace_persistence.hpp"
 #include "support/diagnostics_loggers.hpp"
 #include "support/scoped_connections.hpp"
-#include "views/find_record_widget.hpp"
+#include "support/time_zones.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
@@ -36,10 +29,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
-#include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDropEvent>
-#include <QHash>
 #include <QLabel>
 #include <QList>
 #include <QMainWindow>
@@ -53,7 +44,6 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 
-#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -73,6 +63,10 @@ class QTabWidget;
 QT_END_NAMESPACE
 
 class ColumnMenus;
+class ExportActions;
+class HighlightRulesDialog;
+class RowActions;
+class WindowDocks;
 class FilterController;
 class MainToolbar;
 class ProgressPresenter;
@@ -85,8 +79,6 @@ class ThemeControl;
 class RegexTemplateRegistry;
 class RegexTemplatesEditor;
 class HighlightRuleSet;
-class HighlightRulesEditor;
-struct ExportResult;
 
 class MainWindow : public QMainWindow
 {
@@ -190,30 +182,6 @@ public:
     );
 
     ~MainWindow();
-
-    /**
-     * @brief Locate the staged `tzdata/` directory and check that the
-     * time zone data can be loaded from it. Idempotent.
-     *
-     * `main()` calls this before constructing the primary window
-     * and before the restore-on-launch flow; the test fixture
-     * mirrors the call in `initTestCase`. Each window then loads
-     * its own zone with `LoadSystemTimeZone`.
-     *
-     * Returns true on success. On failure logs a `qCritical`
-     * diagnostic and returns false; `main()` propagates that as a
-     * non-zero exit code.
-     * @return The result described above.
-     */
-    [[nodiscard]] static bool InitializeTimezoneDatabase();
-
-    /**
-     * @brief Load the zone the computer is set to from the staged
-     * `tzdata/` directory. Returns UTC and logs a warning when the
-     * data is missing, so a window can still be built.
-     * @return The system time zone.
-     */
-    [[nodiscard]] static loglib::TimeZoneContext LoadSystemTimeZone();
 
     /// The zone in which this window and its sessions show times.
     [[nodiscard]] const loglib::TimeZoneContext &TimeZone() const noexcept
@@ -323,12 +291,6 @@ public:
     }
 
     /**
-     * @brief Builds a binding context for the active session and view.
-     * @return A bound context, or an unbound context during teardown.
-     */
-    [[nodiscard]] SessionBindContext activeSessionBindContext() const;
-
-    /**
      * @brief Returns all sessions hosted by this window in tab order.
      *
      * The pointers are non-owning and must not outlive their tabs.
@@ -426,43 +388,8 @@ public:
      */
     void CloseTabForTest(int index);
 
-    /**
-     * @brief Opens the Highlight Rules editor through the production path.
-     */
-    void OpenHighlightRulesEditorForTest();
-
-    /**
-     * @brief Returns the shared Highlight Rules editor, if it exists.
-     *
-     * @return The editor, or `nullptr` when it has not been opened.
-     */
-    [[nodiscard]] HighlightRulesEditor *HighlightRulesEditorForTest() const noexcept;
-
-    /**
-     * @brief Opens the configuration diagnostics dialog through the production path.
-     */
-    void ShowConfigurationDiagnosticsForTest();
-
-    /**
-     * @brief Returns the diagnostics dialog, if it exists.
-     *
-     * @return The dialog, or `nullptr` when it has not been opened.
-     */
-    [[nodiscard]] class ConfigurationDiagnosticsDialog *ConfigurationDiagnosticsDialogForTest() const noexcept;
-
     /** @brief Gives tests the text of ClosePromptInformativeText without showing the prompt. */
     [[nodiscard]] static QString ClosePromptInformativeTextForTest(const LogSession &session);
-
-    /**
-     * @brief Rebinds shared docks and session-scoped dialogs in dependency order.
-     * @param context The incoming session context, or an unbound context to clear state.
-     *
-     * Columns Manager and Diagnostics whose origin differs from the context
-     * are closed and scheduled for deletion. The Highlight Rules editor is
-     * kept; its draft is captured from the outgoing session and restored
-     * for the incoming session without committing rules.
-     */
-    void RebindSharedDocks(const SessionBindContext &context);
 
     /** @brief Updates the window-modified marker from all hosted sessions. */
     void AggregateWindowModified();
@@ -571,13 +498,6 @@ private:
 
 public:
 private:
-    /**
-     * @brief Finds the hosted view associated with a session.
-     * @param session The session to locate.
-     * @return The non-owning view pointer, or `nullptr` when unavailable.
-     */
-    [[nodiscard]] LogSessionView *LogSessionViewForSession(const LogSession *session) const;
-
 public:
     /**
      * @brief Mirror runtime session state into the configuration manager,
@@ -613,41 +533,6 @@ public:
     }
 
     /**
-     * @brief Show + raise the Record Details dock and pin it to @p proxyIndex
-     * (mapped to a source row internally). Invalid index: no-op.
-     * @param proxyIndex The `proxyIndex` value.
-     */
-    void ShowRecordDetailsForProxyIndex(const QModelIndex &proxyIndex);
-
-    /**
-     * @brief Sync the dock to the table's current selection. No-op when the
-     * dock is hidden (avoids work on an invisible widget).
-     */
-    void UpdateRecordDetailsFromSelection();
-
-    /**
-     * @brief Open a standalone `RecordDetailWindow` snapshot of source row
-     * @p sourceRow. Out-of-range rows are a no-op.
-     * @param sourceRow The source-model row index.
-     */
-    void OpenRecordDetailWindow(int sourceRow);
-
-    /**
-     * @brief Build the row right-click menu for source-model row @p sourceRow.
-     * Always includes the "Anchor" sub-menu; adds "Show only newer/
-     * older logs" actions when the row has a non-`monostate` timestamp
-     * in the first `Type::Time` column.
-     *
-     * Returns null when the model is empty or @p sourceRow is out of
-     * range. Caller owns the result; parented to @p parent (or
-     * `mTableView` if null).
-     * @param sourceRow The source-model row index.
-     * @param parent The optional Qt parent.
-     * @return The result described above.
-     */
-    [[nodiscard]] QMenu *BuildRowContextMenu(int sourceRow, QWidget *parent = nullptr);
-
-    /**
      * @brief Returns the active session's simple filter leaves keyed by UUID.
      * @return A reference owned by the active session and invalidated with that session.
      */
@@ -661,20 +546,6 @@ public:
     {
         return mModel;
     }
-
-    /**
-     * @brief Source-model row indices that `File -> Export Filtered
-     * Rows...` would walk, in the same top-to-bottom order the
-     * user sees. Respects every proxy layer (`LogFilterModel`
-     * sort, `RowOrderProxyModel` newest-first flip); when
-     * @p selectionOnly is true, restricts to the current
-     * selection. Public so tests can pin ordering without
-     * going through the modal `ExportDialog`; production code
-     * should use `ExportFilteredRows` instead.
-     * @param selectionOnly The `selectionOnly` value.
-     * @return The result described above.
-     */
-    [[nodiscard]] std::vector<int> CollectExportSourceRows(bool selectionOnly) const;
 
     /**
      * @brief Owned `AnchorManager`; non-null after construction.
@@ -694,52 +565,6 @@ public:
     {
         return mHighlights;
     }
-
-    /**
-     * @brief Open a one-line note editor for the anchor at @p key. No-op
-     * (with a status-bar hint) when the anchor is gone -- e.g. a
-     * queued eviction or `Ctrl+0` between menu build and click.
-     * Committed text is sanitised and forwarded to
-     * `AnchorManager::SetAnchorNote`.
-     *
-     * Row context menu uses this path so it captures the anchor
-     * *identity* (not a row index), preventing a mid-menu FIFO
-     * eviction from redirecting the edit to a different row.
-     * @param key The `key` value.
-     */
-    void EditAnchorNoteForKey(const AnchorManager::Key &key);
-
-    /**
-     * @brief Row-index wrapper around `EditAnchorNoteForKey`. Used by F4
-     * and tests; the row-menu path captures a key directly to
-     * avoid the eviction race.
-     * @param sourceRow The source-model row index.
-     */
-    void EditAnchorNoteForRow(int sourceRow);
-
-    /**
-     * @brief F4 handler: resolves the focused proxy row to a source row
-     * and calls `EditAnchorNoteForRow`. Shows a status-bar hint
-     * when no row is focused or the row isn't anchored.
-     */
-    void EditAnchorNoteOnCurrentRow();
-
-    /**
-     * @brief Jump the table to the first row in histogram bucket
-     * @p bucketIndex. Wired to `HistogramDock::bucketClicked`.
-     * @param bucketIndex The `bucketIndex` value.
-     */
-    void JumpToFirstRowInBucket(std::size_t bucketIndex);
-
-    /**
-     * @brief Install a `Type::Time` filter on
-     * `[fromEpochMicros, toEpochMicros]` for the histogram's time
-     * column. Wired to `HistogramDock::timeRangeSelected`; no-op
-     * when the log has no time column.
-     * @param fromEpochMicros The `fromEpochMicros` value.
-     * @param toEpochMicros The `toEpochMicros` value.
-     */
-    void AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 toEpochMicros);
 
 #ifdef LOGAPP_BUILD_TESTING
     /**
@@ -814,17 +639,6 @@ public:
     }
 
     /**
-     * @brief Test-only entry to `ShowRowContextMenu` so tests can pin
-     * right-click selection-adoption rules without a real mouse
-     * event. Callers should close any popup that opens.
-     * @param pos The position in widget coordinates.
-     */
-    void ShowRowContextMenuForTest(const QPoint &pos)
-    {
-        ShowRowContextMenu(pos);
-    }
-
-    /**
      * @brief Test-only entry to the queued static-files open path,
      * bypassing the file dialog and modifier sniff.
      * @param files The file paths to process.
@@ -895,26 +709,6 @@ public:
      * @param maxQueueBytes Queue limit of the producer. A small value lets a test make it drop bytes.
      */
     void StartNetworkStreamForTest(const NetworkStreamDialog::Config &cfg, std::size_t maxQueueBytes);
-
-    /**
-     * @brief Export a bundle without showing the dialog, using production
-     * preflight checks and default zstd settings.
-     * @param destination The `destination` value.
-     */
-    void ExportSessionBundleToPathForTest(const QString &destination);
-
-    /**
-     * @brief Test seam replaying the anchor-note commit path without a
-     * modal `QInputDialog`. Applies the same row-must-be-anchored
-     * guard, then forwards @p note to `SetAnchorNote` (which
-     * sanitises before storage). Returns true iff the row was
-     * anchored (identical-note no-ops still return true). Returns
-     * false on an unanchored row -- no ghost anchor is spawned.
-     * @param sourceRow The source-model row index.
-     * @param note The `note` value.
-     * @return The result described above.
-     */
-    bool SubmitAnchorNoteForRowForTest(int sourceRow, const QString &note);
 
 #endif
 
@@ -1083,47 +877,10 @@ private slots:
     void LoadConfigurationOrSession(const QString &path);
 
     /**
-     * @brief "Export Filtered Rows\u2026" -- pops the export dialog and
-     * dispatches an async worker that writes the current filter
-     * slice in one of the four supported formats (`JSON Lines`,
-     * `CSV`, `Source snapshot`, `Markdown table`). Progress and
-     * cancel run through a non-modal per-window `QProgressDialog`;
-     * user cancel unwinds via `loglib::OperationCancelled`.
-     */
-    void ExportFilteredRows();
-
-    /**
-     * @brief Export all retained rows and view state to `.slvbundle`.
-     * Shares asynchronous export state with filtered-row export.
-     */
-    void ExportSessionBundle();
-
-    /**
-     * @brief Show the `ConfigurationDiagnosticsDialog` (constructed lazily).
-     * A second call raises the existing instance.
-     */
-    void ShowConfigurationDiagnostics();
-
-    /**
-     * @brief Updates the window after a session got a configuration.
-     *
-     * @param dropped The filters that do not fit the columns. The user is told about them.
-     */
-    void ShowAppliedConfiguration(LogSession *session, const std::vector<FilterValidationFailure> &dropped);
-
-    /**
      * @brief Applies and clears UI work queued while this session was backgrounded.
      * @param session The session that just became selected; `nullptr` is ignored.
      */
     void ApplyPendingPresentation(LogSession *session);
-    /**
-     * @brief Build and show the row right-click menu at @p pos (viewport
-     * coords). Adds an inclusive time-range filter pinned to the first
-     * `Type::Time` column, boundary = clicked row's timestamp.
-     * @param pos The position in widget coordinates.
-     */
-    void ShowRowContextMenu(const QPoint &pos);
-
     /**
      * @brief Rebuild the `View` menu on each `aboutToShow`. Each column
      * gets a checkable action that toggles `Column::visible`.
@@ -1149,28 +906,6 @@ private:
      * tab switches and teardown. Window-scoped subscriptions are excluded.
      */
     void InstallActiveSessionConnections();
-
-    /**
-     * @brief Opens or raises the Highlight Rules editor for the active session.
-     *
-     * Restores that session's stored draft, or seeds the editor from committed
-     * highlight rules when no draft exists.
-     */
-    void OpenHighlightRulesEditor();
-
-    /**
-     * @brief Writes the editor buffer into the originating session's draft.
-     *
-     * No-op when the editor is absent or its origin session is gone.
-     */
-    void CaptureHighlightRulesEditorDraft();
-
-    /**
-     * @brief Loads `session`'s draft or committed rules into the shared editor.
-     *
-     * @param session Session to bind, or `nullptr` to leave the editor idle.
-     */
-    void RestoreHighlightRulesEditorDraft(LogSession *session);
 
     // Tab lifecycle.
 
@@ -1273,17 +1008,6 @@ private:
     };
 
     /**
-     * @brief Append the "Anchor" sub-menu (eight colour swatches +
-     * "Remove anchor") to @p menu. Check state reflects the right-
-     * clicked row's existing colour, but triggered actions operate
-     * on the current selection (same as the `Ctrl+1..8` hotkeys).
-     * No-op if model, theme, or anchor manager is missing.
-     * @param menu The menu to populate.
-     * @param sourceRow The source-model row index.
-     */
-    void AppendAnchorActionsToRowMenu(QMenu *menu, int sourceRow);
-
-    /**
      * @brief Opens files that were dropped, chosen or named on the command line. They may include a configuration.
      *
      * - Only logs are opened in the active tab, as the mode says.
@@ -1320,15 +1044,6 @@ private:
      * @return False if the user kept the current session.
      */
     bool OpenLogs(const QStringList &files, OpenMode mode);
-
-    /**
-     * @brief Shows errors of a session in the parse errors dock, now or when its tab is selected.
-     *
-     * @param source Path of the file whose lines the errors name, or empty.
-     */
-    void ShowParseErrors(
-        LogSession *session, const QString &title, const std::vector<loglib::ParseError> &errors, const QString &source
-    );
 
     /** @brief Shows a warning about a session, now or when its tab is selected. */
     void ShowFailure(LogSession *session, const QString &title, const QString &message);
@@ -1401,14 +1116,6 @@ private:
     void SaveWindowChrome() const;
 
     /**
-     * @brief Applies the default find/parse-error and anchors/detail tabification.
-     *
-     * Used when no persisted dock state exists. A second call is a no-op so
-     * `restoreState` is not followed by a competing `tabifyDockWidget`.
-     */
-    void ApplyDefaultDockArrangement();
-
-    /**
      * @brief Restores geometry then dock state, or the default arrangement.
      *
      * Hides a visible window for the duration so `QMainWindow::restoreState`
@@ -1425,57 +1132,14 @@ private:
      */
     void UpdateWindowTitle();
 
-    /**
-     * @brief Appends shortcut text to each action's tooltip and mirrors the
-     * tooltip into `statusTip()`. Skips actions whose tooltip already
-     * names the shortcut, so it's safe to re-run.
-     */
-    void FinaliseActionMetadata();
-
     /** @brief Creates the main toolbar and paints the icons. Every action and dock has to exist already. */
     void BuildMainToolbar();
 
     /** @brief Paints the icons of the window and of all tables again. */
     void RefreshIcons();
 
-    /** @brief Shows the list of parse errors in front of the docks that share its place. */
-    void RevealParseErrors();
-
     /** @brief Makes the toolbar, the status bar, the title and the menus match the state of the active session. */
     void ShowStateOfActiveSession();
-
-    /**
-     * @brief Connect the current selection model to the Record Details refresh
-     * slot. Must be re-called after any `setModel` on the table view --
-     * Qt destroys the old selection model and severs prior connections.
-     * Uses `Qt::UniqueConnection`, so repeat calls are idempotent.
-     */
-    void RebindRecordDetailSelectionTracking();
-
-    /**
-     * @brief Wire the standard dock toggle pattern: `action->toggled` opens
-     * (`onShow`, default show+raise) or closes (`close()`) the dock;
-     * `visibilityChanged(true)` re-checks the action; `closedSignal`
-     * un-checks it on genuine dismissal. Splitting on/off across
-     * these two signals is what lets the menu checkmark survive
-     * tab switches in a tabified group.
-     *
-     * `onShown` runs after the action is re-checked and is the hook
-     * for per-dock catch-up work (selection refresh, match count, ...).
-     * @param dock The `dock` value.
-     * @param action The `action` value.
-     * @param closedSignal The `closedSignal` value.
-     * @param onShow The `onShow` value.
-     * @param onShown The `onShown` value.
-     */
-    template <typename DockT>
-    void WireDockToggle(
-        DockT *dock,
-        QAction *action,
-        void (DockT::*closedSignal)(),
-        const std::function<void()> &onShow = {},
-        const std::function<void()> &onShown = {}
-    );
 
     Ui::MainWindow *ui;
     QVBoxLayout *mLayout;
@@ -1545,13 +1209,6 @@ private:
      */
     bool mSuppressActiveTabChange = false;
 
-    /**
-     * @brief True after `ApplyDefaultDockArrangement` tabifies the
-     * default dock pairs. Prevents a second `tabifyDockWidget` after
-     * an empty chrome restore.
-     */
-    bool mDefaultDockArrangementApplied = false;
-
     /** @brief Shows how far files are opened and exported. Owned by this window. */
     ProgressPresenter *mProgress = nullptr;
     ThemedIcons *mIcons = nullptr;
@@ -1560,6 +1217,10 @@ private:
     FindController *mFindController = nullptr;
     FilterController *mFilterController = nullptr;
     ColumnMenus *mColumnMenus = nullptr;
+    WindowDocks *mDocks = nullptr;
+    RowActions *mRowActions = nullptr;
+    ExportActions *mExportActions = nullptr;
+    HighlightRulesDialog *mHighlightRules = nullptr;
     StatusPanel *mStatusPanel = nullptr;
 
     /**
@@ -1599,28 +1260,6 @@ private:
     LogTableView *mTableView = nullptr;
     LogModel *mModel = nullptr;
     /**
-     * @brief Dockable find bar (owned via `QMainWindow` parentage).
-     * `mFindRecord` is the hosted widget. `QPointer` on both so
-     * model / proxy signals that fire during shutdown find them
-     * null instead of dangling.
-     */
-    QPointer<FindDock> mFindDock;
-    /**
-     * @brief Dock that lists the parse errors. Hidden by default; auto-raised on the
-     * first error of a session.
-     */
-    QPointer<ParseErrorsDock> mParseErrorsDock;
-    /**
-     * @brief Toggle action for `mFindDock`, mirrored onto the View menu.
-     * Programmatic because the .ui has no entry.
-     */
-    QAction *mActionToggleFind = nullptr;
-    /**
-     * @brief Toggle action for `mParseErrorsDock`.
-     */
-    QAction *mActionToggleParseErrors = nullptr;
-
-    /**
      * @brief Tab management actions. Declared programmatically
      * so the .ui file does not have to carry them: they belong on
      * the File menu (New Tab, Close Tab) and window (Next / Prev
@@ -1655,19 +1294,11 @@ private:
      */
     RegexTemplatesEditor *mRegexTemplatesEditor = nullptr;
 
-    /**
-     * @brief Modeless editor for user-defined highlight rules
-     * (`Settings -> Highlight rules...`). Lazy-construct /
-     * survive-close, like the regex editor. `QPointer` so a
-     * teardown-time delete zeroes the slot even while queued
-     * signals from the rule set are in flight.
-     */
-    QPointer<HighlightRulesEditor> mHighlightRulesEditor;
     /** @brief What this window shares with the others. */
     WindowServices mServices;
 
     /// The zone this window and its sessions show times in. It is passed to the models, parser options and editors.
-    loglib::TimeZoneContext mTimeZone = LoadSystemTimeZone();
+    loglib::TimeZoneContext mTimeZone = logapp::LoadSystemTimeZone();
 
     /**
      * @brief Non-owning alias into `mSession->Anchors()`. The `AnchorManager` itself is owned
@@ -1688,29 +1319,6 @@ private:
      * cascade. Same lifetime story as `mAnchors`.
      */
     HighlightRuleSet *mHighlights = nullptr;
-
-    /**
-     * @brief Owned. Hidden by default; toggled via View -> Anchors.
-     */
-    AnchorsDock *mAnchorsDock = nullptr;
-
-    /**
-     * @brief Toggle action for the Anchors dock. Re-added to View on every
-     * `RebuildViewMenu`. Programmatic because the .ui has no entry.
-     */
-    QAction *mActionToggleAnchors = nullptr;
-
-    /**
-     * @brief Owned. Bottom-docked histogram strip; hidden by default,
-     * toggled via View -> Histogram (or Ctrl+H).
-     */
-    HistogramDock *mHistogramDock = nullptr;
-
-    /**
-     * @brief Toggle action for the Histogram dock; re-added on every
-     * `RebuildViewMenu`. Programmatic because the .ui has no entry.
-     */
-    QAction *mActionToggleHistogram = nullptr;
 
     /**
      * @brief Non-owning alias into `mSessionView->OverviewRailModelPtr()`.
@@ -1740,79 +1348,11 @@ private:
     QPointer<OverviewRailWidget> mOverviewRailWidget;
 
     /**
-     * @brief Checkable toggle for the overview rail, mirrored onto the
-     * primary toolbar and the View menu. Persisted through
-     * `ui/showOverviewRail`.
-     */
-    QAction *mActionToggleOverviewRail = nullptr;
-
-    /**
-     * @brief Anchor hotkey actions: index N maps to `Ctrl+(N+1)`.
-     * `mActionClearRowAnchor` is `Ctrl+0`; jumps are `F2` /
-     * `Shift+F2`; edit-note is `F4`; clear-all is `Ctrl+Shift+A`.
-     * Registered via `addAction` so they fire even without menu
-     * placement.
-     */
-    std::array<QAction *, loglib::ANCHOR_PALETTE_SIZE> mAnchorColorActions{};
-    QAction *mActionClearRowAnchor = nullptr;
-    QAction *mActionJumpNextAnchor = nullptr;
-    QAction *mActionJumpPrevAnchor = nullptr;
-    QAction *mActionEditRowAnchorNote = nullptr;
-    QAction *mActionClearAllAnchors = nullptr;
-
-    /**
-     * @brief Lazy-owned diagnostics dialog; survives close so a second
-     * open reuses the same window.
-     */
-    QPointer<class ConfigurationDiagnosticsDialog> mDiagnosticsDialog;
-
-    /**
-     * @brief The session that owned the model this diagnostics dialog is
-     * bound to. Captured when the dialog is (re)opened
-     * and consulted by `RebindSharedDocks` -- when the active
-     * session changes to a different one, we close the dialog
-     * rather than let it silently retain a stale model pointer.
-     * `QPointer` so a session torn down out-of-order zeroes the
-     * alias and the "same session" check degrades to false, which
-     * still closes the dialog cleanly.
-     */
-    QPointer<LogSession> mDiagnosticsDialogSession;
-
-    /**
-     * @brief Originating session for `mHighlightRulesEditor`.
-     * Rebind restores that session's draft into the shared editor
-     * instead of destroying it. `QPointer` so a session torn down
-     * out-of-order zeroes the alias.
-     */
-    QPointer<LogSession> mHighlightRulesEditorSession;
-
-    /**
-     * @brief Dock pane that follows the selected row. Hidden until opened
-     * via the View menu or a double-click. `QDockWidget` provides
-     * the float / dock / close chrome.
-     */
-    RecordDetailDock *mRecordDetailDock = nullptr;
-
-    /**
      * @brief One snapshot window plus the scoped `destroyed` connection
      * installed by `OpenRecordDetailWindow`. The scoped handle lets
      * `~MainWindow` disconnect only what we wired (a blanket
      * `disconnect` would catch unrelated hooks).
      */
-    struct TrackedSnapshotWindow
-    {
-        QPointer<RecordDetailWindow> window;
-        QMetaObject::Connection destroyedConnection;
-    };
-
-    /**
-     * @brief Open snapshot windows keyed by the original heap address (cast
-     * to `quintptr` for stable identity). Each window is
-     * `Qt::WA_DeleteOnClose`; the `destroyed` lambda removes the
-     * entry by id, so the map self-compacts without sweeps and
-     * removal is unambiguous under concurrent teardown.
-     */
-    QHash<quintptr, TrackedSnapshotWindow> mRecordDetailWindows;
 
     /**
      * @brief Ctrl+/ action that opens the shortcuts reference dialog.
@@ -1824,72 +1364,7 @@ private:
      */
     QPointer<class ShortcutsDialog> mShortcutsDialog;
 
-    /** @brief Tells the user how an export ended. */
-    void ShowExportResult(LogSession *session, const ExportResult &result);
-
 #ifdef LOGAPP_BUILD_TESTING
     bool mFailNextAutoSaveForTest = false;
 #endif
 };
-
-template <typename DockT>
-void MainWindow::WireDockToggle(
-    DockT *dock,
-    QAction *action,
-    void (DockT::*closedSignal)(),
-    const std::function<void()> &onShow,
-    const std::function<void()> &onShown
-)
-{
-    Q_ASSERT(dock != nullptr);
-    Q_ASSERT(action != nullptr);
-    // Toggle -> show / close. Reverts the toggle when the host
-    // isn't realised (early test driver) so the action can't sit
-    // checked while the dock stays hidden.
-    connect(action, &QAction::toggled, this, [this, dock, action, onShow](bool on) {
-        if (on && !isVisible())
-        {
-            const QSignalBlocker blocker(action);
-            action->setChecked(false);
-            return;
-        }
-        if (on)
-        {
-            if (onShow)
-            {
-                onShow();
-            }
-            else
-            {
-                dock->show();
-                dock->raise();
-            }
-        }
-        else
-        {
-            // `close()` (not `hide()`) so `closeEvent` fires and
-            // `closedSignal` propagates.
-            dock->close();
-        }
-    });
-    // `visibilityChanged(true)` fires for cold reveals AND tab
-    // activations; both want the action checked. We don't listen
-    // to the false edge -- `closedSignal` handles that side because
-    // tab inactivation also fires `visibilityChanged(false)`.
-    connect(dock, &QDockWidget::visibilityChanged, this, [action, onShown](bool visible) {
-        if (!visible)
-        {
-            return;
-        }
-        const QSignalBlocker blocker(action);
-        action->setChecked(true);
-        if (onShown)
-        {
-            onShown();
-        }
-    });
-    connect(dock, closedSignal, this, [action]() {
-        const QSignalBlocker blocker(action);
-        action->setChecked(false);
-    });
-}
