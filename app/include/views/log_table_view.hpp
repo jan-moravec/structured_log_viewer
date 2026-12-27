@@ -2,8 +2,10 @@
 
 #include "models/anchor_manager.hpp"
 #include "models/find_matcher.hpp"
+#include "views/column_width_scaler.hpp"
 #include "views/jump_to_tail_pill.hpp"
 
+#include <QFont>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QList>
@@ -15,6 +17,7 @@
 #include <QTableView>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 class LogCellDelegate;
@@ -80,6 +83,14 @@ public:
 
     /** @brief Marks what a search finds in the cells. A matcher without a search removes the marks. */
     void SetFindMatcher(const FindMatcher &matcher);
+
+    /**
+     * @brief Shows the cells in a font of their own. Until then they use the font of the table.
+     *
+     * The rows and columns grow and shrink with the letters, and the table stays at the same rows. The headers, the
+     * start card and the overview rail keep the font of the table.
+     */
+    void SetCellFont(const QFont &cellFont);
 
     /**
      * @brief Returns whether the start card is drawn in place of rows.
@@ -208,9 +219,13 @@ protected:
     /// to the base class for the standard scroll-area layout.
     void resizeEvent(QResizeEvent *event) override;
 
+    /** @brief Gives the delegates the font of the cells. */
+    void initViewItemOption(QStyleOptionViewItem *option) const override;
+
     /// Refreshes the reserved right margin on style / screen /
     /// font changes so a DPI-fluent rail resizes with the
-    /// platform's scrollbar extent.
+    /// platform's scrollbar extent. The height of the rows also
+    /// depends on the style.
     void changeEvent(QEvent *event) override;
 
     /// Re-applies our reserved right margin after the base's
@@ -241,6 +256,9 @@ private:
     /// / `width` so callers that ship a fixed-width rail (via
     /// `setFixedWidth`) still get a positive reservation.
     [[nodiscard]] static int ResolvedRailWidth(const QWidget *rail);
+
+    /** @brief Makes the rows as high as the font of the cells needs, and at least as high as the style wants them. */
+    void UpdateRowHeight();
 
     void OnVerticalScrollValueChanged(int value);
 
@@ -321,6 +339,11 @@ private:
 
     /** @brief Paints the cells, except for those of a level column with icons. */
     LogCellDelegate *mCellDelegate = nullptr;
+
+    /** @brief The font of the cells. Empty as long as they use the font of the table. */
+    std::optional<QFont> mCellFont;
+
+    ColumnWidthScaler mColumnWidths{this};
 
     /// Running count of *visible* (post-filter) rows that arrived
     /// while the user was scrolled away from the tail. Reset on

@@ -17,6 +17,10 @@
 *.jpeg binary
 *.gif  binary
 *.pdf  binary
+*.ttf  binary
+
+# The license of the font is kept as its authors publish it.
+cmake/license_snippets/roboto_mono.txt -text
 
 # Fuzz inputs are byte-exact: no line-ending conversion.
 test/fuzz/corpus/** -text

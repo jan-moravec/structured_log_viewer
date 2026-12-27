@@ -610,6 +610,10 @@ bool MainWindow::event(QEvent *event)
     {
         mServices.theme->Reevaluate();
     }
+    if (type == QEvent::ApplicationFontChange && mServices.theme != nullptr)
+    {
+        mServices.theme->FollowApplicationFont();
+    }
     return QMainWindow::event(event);
 }
 

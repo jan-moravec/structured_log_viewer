@@ -106,6 +106,8 @@ set(PROJECT_SOURCES
     include/docks/record_detail_dock.hpp
     src/docks/session_bind_context.cpp
     include/docks/session_bind_context.hpp
+    src/views/column_width_scaler.cpp
+    include/views/column_width_scaler.hpp
     src/views/find_bar.cpp
     include/views/find_bar.hpp
     src/views/find_record_widget.cpp
@@ -181,6 +183,8 @@ set(PROJECT_SOURCES
     include/theme/dark_outline_style.hpp
     src/theme/icon_loader.cpp
     include/theme/icon_loader.hpp
+    src/theme/log_font.cpp
+    include/theme/log_font.hpp
     src/theme/system_color_scheme.cpp
     include/theme/system_color_scheme.hpp
     src/theme/theme_control.cpp

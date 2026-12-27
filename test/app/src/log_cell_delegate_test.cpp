@@ -195,36 +195,24 @@ private slots:
         QCOMPARE(selected->to, plain->to);
     }
 
-    /** The style knows more about the font than the delegate, so this compares the mark with the letters themselves. */
-    void TestTheMarkCoversThePaintedLetters_data()
-    {
-        QTest::addColumn<bool>("ownFont");
-        QTest::newRow("a style sheet names a font for the cells") << false;
-        QTest::newRow("the table has its own font") << true;
-    }
-
+    /** The style places the text itself, so this compares the mark with the letters that it painted. */
     void TestTheMarkCoversThePaintedLetters()
     {
-        QFETCH(const bool, ownFont);
         QTableView table;
-        const QStringList families{QFontDatabase::systemFont(QFontDatabase::FixedFont).family()};
-        table.setStyleSheet(QStringLiteral("QTableView::item { font-family: \"%1\"; }").arg(families.front()));
-        if (ownFont)
-        {
-            QFont font = table.font();
-            font.setFamilies(QFontDatabase::systemFont(QFontDatabase::GeneralFont).families());
-            table.setFont(font);
-        }
+        // The cells of the log table have a font of their own, too.
+        QFont cellFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        cellFont.setPointSize(cellFont.pointSize() + 2);
         mModel.clear();
         auto *const item = new QStandardItem(QStringLiteral("iiiiiiiiiiiiiiiiiiii H"));
         item->setTextAlignment(mAlignment);
         mModel.appendRow(item);
-        const auto paint = [&table, this] {
+        const auto paint = [&table, &cellFont, this] {
             QStyleOptionViewItem option;
             option.initFrom(&table);
             option.widget = &table;
             option.rect = QRect(0, 0, WIDTH, HEIGHT);
-            option.font = table.font();
+            option.font = cellFont;
+            option.fontMetrics = QFontMetrics(cellFont);
             option.state = QStyle::State_Enabled | QStyle::State_Active;
             QImage image(WIDTH, HEIGHT, QImage::Format_RGB32);
             image.fill(option.palette.color(QPalette::Base));

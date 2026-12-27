@@ -80,11 +80,12 @@ public:
     [[nodiscard]] QBrush ForegroundFor(loglib::LogLevel level) const noexcept;
     [[nodiscard]] QBrush BackgroundFor(loglib::LogLevel level) const noexcept;
 
-    /// `QFont` for @p level, derived from `qApp->font()` at apply
-    /// time with bold/italic applied per the theme. Returns
-    /// `qApp->font()` unchanged when the level isn't styled, so
-    /// callers in the paint hot path should gate on
-    /// `HasFontStyle(level)` first.
+    /**
+     * @brief Returns bold and italic of a level, as the theme sets them.
+     *
+     * Nothing else is set in the font, so a cell takes the family and the size from its table. A level without a style
+     * gets a font that changes nothing. Painting asks for every cell, so check HasFontStyle first.
+     */
     [[nodiscard]] QFont FontFor(loglib::LogLevel level) const noexcept;
 
     /// True iff the active theme sets bold or italic for @p level.
@@ -94,6 +95,17 @@ public:
     /// skip the per-cell `FontRole` resolve when no theme entry
     /// changes the font.
     [[nodiscard]] bool HasAnyFontStyle() const noexcept;
+
+    /** @brief Returns the font of all log text. See log_font.hpp for where it comes from. */
+    [[nodiscard]] const QFont &LogFont() const noexcept;
+
+    /**
+     * @brief Takes over the font of the program after the desktop has changed it.
+     *
+     * MainWindow calls it, because Qt tells only widgets about the change. Does nothing while a theme is applied, which
+     * also sets that font.
+     */
+    void FollowApplicationFont();
 
     /// Cached anchor brush for @p colorIndex. @p role must be
     /// `Qt::BackgroundRole` or `Qt::ForegroundRole`; foregrounds
@@ -220,6 +232,9 @@ signals:
     /// should refresh per-cell brushes and table chrome.
     void themeChanged();
 
+    /** @brief The font of the log text is another one now. */
+    void logFontChanged();
+
 private:
     /// Take over the theme preference and apply it.
     void SetActiveSelection(const QString &nameOrAuto);
@@ -236,6 +251,9 @@ private:
     void ApplyColorSchemeHint(const loglib::Theme &theme);
     void ApplyPalette(const loglib::Theme &theme);
     void BuildStyleCache(const loglib::Theme &theme);
+
+    /** @brief Works out the font of the log text again, and tells if it is another one. */
+    void UpdateLogFont();
 
     /// Per-name index. User-dir entries shadow built-ins.
     struct IndexEntry
@@ -330,10 +348,14 @@ private:
     /// Process style/font captured at the first `LoadConfiguration`,
     /// before any theme runs. Restored when a theme omits the
     /// corresponding `app.*` field, so switching themes reverts
-    /// cleanly to the startup defaults.
+    /// cleanly to the startup defaults. The font follows later
+    /// changes of the desktop, see FollowApplicationFont.
     bool mStartupCaptured = false;
     QString mStartupStyleName;
     QFont mStartupFont;
+
+    /** @brief The font of the log text. */
+    QFont mLogFont;
 
     /// The Auto picker reads the scheme from here -- never from
     /// `qApp->palette()` -- so a palette we pushed can't mislead the

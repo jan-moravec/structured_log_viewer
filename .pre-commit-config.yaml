@@ -3,9 +3,9 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # Fuzz inputs are byte-exact; a fixer would change what they test.
+      # Fuzz inputs are byte-exact; a fixer would change what they test. The font license stays as it was published.
       - id: trailing-whitespace
-        exclude: ^test/fuzz/(corpus|regressions)/
+        exclude: ^(test/fuzz/(corpus|regressions)/|cmake/license_snippets/roboto_mono\.txt$)
       - id: end-of-file-fixer
         exclude: ^test/fuzz/(corpus|regressions)/
       - id: check-yaml

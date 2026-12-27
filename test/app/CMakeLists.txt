@@ -314,6 +314,11 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_appearance>
 )
 
+qt_add_executable(apptest_log_font src/log_font_test.cpp ${ICON_RESOURCES})
+target_link_libraries(apptest_log_font PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+target_include_directories(apptest_log_font PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+add_test(NAME apptest_log_font COMMAND apptest_log_font WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_log_font>)
+
 qt_add_executable(apptest_dock_binding src/dock_binding_test.cpp)
 target_link_libraries(apptest_dock_binding PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_dock_binding PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)

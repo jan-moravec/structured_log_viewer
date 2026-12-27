@@ -3,7 +3,6 @@
 #include "models/highlight_rule_set.hpp"
 #include "theme/theme_control.hpp"
 
-#include <QApplication>
 #include <QCoreApplication>
 #include <QFont>
 #include <QIcon>
@@ -112,8 +111,8 @@ QVariant RowAppearance::Font(int row) const
     {
         return level.has_value() && mTheme->HasFontStyle(*level) ? QVariant(mTheme->FontFor(*level)) : QVariant();
     }
-    // The rule adds to the font of the level.
-    QFont font = level.has_value() ? mTheme->FontFor(*level) : QApplication::font();
+    // The rule adds to the font of the level. What neither sets comes from the table.
+    QFont font = level.has_value() ? mTheme->FontFor(*level) : QFont();
     if (style->bold)
     {
         font.setBold(true);

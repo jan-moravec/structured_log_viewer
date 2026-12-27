@@ -17,6 +17,9 @@
         <file>themes/tokyo_night.json</file>
         <file>themes/catppuccin_mocha.json</file>
         <file>themes/paper_light.json</file>
+        <!-- Roboto Mono (OFL-1.1), the default font of the logs. -->
+        <file>fonts/RobotoMono-Regular.ttf</file>
+        <file>fonts/RobotoMono-Bold.ttf</file>
         <!-- Lucide icons (ISC) for the primary toolbar; tinted at
              load-time by `icon_loader::MakeThemedIcon` so a single
              asset works for Light and Dark themes. -->
