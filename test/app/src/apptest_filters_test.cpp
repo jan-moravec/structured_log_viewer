@@ -99,7 +99,6 @@
 #include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -550,7 +549,7 @@ private slots:
         }
         QVERIFY2(withContinuation != nullptr, "a built-in template with continuation lines must exist");
 
-        NetworkStreamDialog dialog;
+        NetworkStreamDialog dialog(TestPrompts());
         auto *templates = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexTemplate"));
         auto *pattern = dialog.findChild<QLineEdit *>(QStringLiteral("networkRegexPattern"));
         auto *continuation = dialog.findChild<QComboBox *>(QStringLiteral("networkRegexContinuation"));
@@ -593,7 +592,7 @@ private slots:
         const QString keyPath = writeFile(QStringLiteral("key.pem"));
         QVERIFY(!certPath.isEmpty() && !keyPath.isEmpty());
 
-        NetworkStreamDialog dialog;
+        NetworkStreamDialog dialog(TestPrompts());
         auto *tcp = dialog.findChild<QRadioButton *>(QStringLiteral("networkTcpRadio"));
         auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
         auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
@@ -615,18 +614,10 @@ private slots:
         ca->clear();
         requireClient->setChecked(true);
 
-        // The warning blocks until it is closed, so the closing is queued before the click.
-        QString warning;
-        QTimer::singleShot(0, &dialog, [&warning] {
-            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
-            {
-                warning = box->text();
-                box->close();
-            }
-        });
         buttons->button(QDialogButtonBox::Ok)->click();
 
-        QVERIFY2(warning.contains(QStringLiteral("CA bundle")), qPrintable(warning));
+        QCOMPARE(TestPrompts().Messages().size(), 1);
+        QVERIFY(TestPrompts().Messages().first().text.contains(QStringLiteral("CA bundle")));
         QVERIFY(dialog.result() != QDialog::Accepted);
 #endif
     }
@@ -635,7 +626,7 @@ private slots:
     void TestNetworkDialogRemembersTheLastStream()
     {
         {
-            NetworkStreamDialog dialog;
+            NetworkStreamDialog dialog(TestPrompts());
             auto *udp = dialog.findChild<QRadioButton *>(QStringLiteral("networkUdpRadio"));
             auto *format = dialog.findChild<QComboBox *>(QStringLiteral("networkFormat"));
             auto *bind = dialog.findChild<QLineEdit *>(QStringLiteral("networkBindAddress"));
@@ -647,7 +638,7 @@ private slots:
             buttons->button(QDialogButtonBox::Ok)->click();
             QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
         }
-        const NetworkStreamDialog::Config next = NetworkStreamDialog().Configuration();
+        const NetworkStreamDialog::Config next = NetworkStreamDialog(TestPrompts()).Configuration();
         QCOMPARE(next.protocol, NetworkStreamDialog::Protocol::Udp);
         QCOMPARE(next.format, NetworkStreamDialog::Format::Logfmt);
         QCOMPARE(next.bindAddress, QStringLiteral("127.0.0.1"));

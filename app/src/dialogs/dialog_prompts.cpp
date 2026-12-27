@@ -63,5 +63,7 @@ QString DialogPrompts::ChooseFileToOpen(QWidget *parent, const FileChoice &choic
 
 QString DialogPrompts::ChooseFileToSave(QWidget *parent, const FileChoice &choice)
 {
-    return QFileDialog::getSaveFileName(parent, choice.title, choice.folder, choice.filter);
+    const QFileDialog::Options options =
+        choice.confirmOverwrite ? QFileDialog::Options() : QFileDialog::DontConfirmOverwrite;
+    return QFileDialog::getSaveFileName(parent, choice.title, choice.folder, choice.filter, nullptr, options);
 }

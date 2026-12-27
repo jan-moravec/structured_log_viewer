@@ -15,6 +15,7 @@ class HighlightRuleSet;
 class QCheckBox;
 class QComboBox;
 class QCloseEvent;
+class UserPrompts;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
@@ -56,6 +57,7 @@ public:
     HighlightRulesEditor(
         std::vector<loglib::HighlightRule> rules,
         std::vector<loglib::Column> columns,
+        UserPrompts &prompts,
         ThemeControl *theme,
         QWidget *parent = nullptr
     );
@@ -201,6 +203,7 @@ private:
     [[nodiscard]] std::pair<int, QString> FirstInvalidRule() const;
 
     std::vector<loglib::Column> mColumns;
+    UserPrompts &mPrompts;
     ThemeControl *mTheme = nullptr;
 
     /// Local edit buffer; a copy of what `MainWindow` passed in.

@@ -18,6 +18,7 @@
 #include <optional>
 
 class QCloseEvent;
+class UserPrompts;
 class QScrollArea;
 class QShowEvent;
 class ThemeControl;
@@ -38,7 +39,9 @@ public:
      * @param settings Not owned, and must outlive the dialog.
      * @param theme Tells which themes there are. Not owned. Without it, only Auto can be chosen.
      */
-    explicit PreferencesEditor(AppSettings &settings, ThemeControl *theme = nullptr, QWidget *parent = nullptr);
+    PreferencesEditor(
+        AppSettings &settings, UserPrompts &prompts, ThemeControl *theme = nullptr, QWidget *parent = nullptr
+    );
 
     /** @brief Brings the old look back if the program ends while the dialog is open. */
     ~PreferencesEditor() override;
@@ -98,6 +101,7 @@ private:
     void RefreshHighContrastCheckboxAvailability();
 
     AppSettings &mSettings;
+    UserPrompts &mPrompts;
 
     /** @brief Not owned. Null in tests without a theme. */
     ThemeControl *mTheme;

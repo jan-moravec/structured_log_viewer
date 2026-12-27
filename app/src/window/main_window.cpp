@@ -138,7 +138,7 @@ void MainWindow::CreateParts()
     auto *const layout = new QVBoxLayout(mUi->centralWidget);
     layout->addWidget(mTabs, 1);
 
-    mHighlightRules = new HighlightRulesDialog(mServices.theme, this);
+    mHighlightRules = new HighlightRulesDialog(mServices.prompts, mServices.theme, this);
     mArchive = new SessionArchive(mTabs, mHighlightRules, mServices, this);
     mOpener = new SessionOpener(mTabs, mArchive, mServices, this);
     mProgress = new ProgressPresenter(this);
@@ -157,7 +157,7 @@ void MainWindow::CreateParts()
     );
     mExportActions = new ExportActions(mServices.prompts, this);
     mStatusPanel = new StatusPanel(statusBar());
-    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.theme, this);
+    mPreferencesEditor = new PreferencesEditor(mServices.settings, mServices.prompts, mServices.theme, this);
 }
 
 void MainWindow::ConnectParts()
@@ -475,7 +475,7 @@ void MainWindow::ShowRegexTemplates()
 {
     if (mRegexTemplatesEditor == nullptr)
     {
-        mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, this);
+        mRegexTemplatesEditor = new RegexTemplatesEditor(mServices.templates, mServices.prompts, this);
     }
     else
     {

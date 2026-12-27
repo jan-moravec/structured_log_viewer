@@ -99,7 +99,6 @@
 #include <QLockFile>
 #include <QMenu>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -4160,7 +4159,7 @@ private slots:
                 registry.DeleteUserTemplate(name);
             }
         });
-        RegexTemplatesEditor editor(&registry);
+        RegexTemplatesEditor editor(&registry, TestPrompts());
         const auto button = [&editor](const QString &text) -> QPushButton * {
             for (auto *candidate : editor.findChildren<QPushButton *>())
             {
@@ -4202,7 +4201,7 @@ private slots:
     static void TestRegexTemplateErrorStaysUntilTheNextTemplate()
     {
         RegexTemplateRegistry registry;
-        RegexTemplatesEditor editor(&registry);
+        RegexTemplatesEditor editor(&registry, TestPrompts());
         const auto *status = editor.findChild<QLabel *>(QStringLiteral("regexTemplateStatusLabel"));
         const auto *timer = editor.findChild<QTimer *>();
         auto *list = editor.findChild<QListWidget *>();
@@ -4225,13 +4224,7 @@ private slots:
         QVERIFY2(status->text().contains(QStringLiteral("does not compile")), qPrintable(status->text()));
         QVERIFY(!timer->isActive());
 
-        // The question about the unsaved draft blocks until it is answered, so the answer is queued first.
-        QTimer::singleShot(0, &editor, [] {
-            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
-            {
-                box->button(QMessageBox::Discard)->click();
-            }
-        });
+        TestPrompts().AnswerNext(UserPrompts::Answer::Accept);
         list->setCurrentRow(1);
         QCOMPARE(status->text(), QString());
     }

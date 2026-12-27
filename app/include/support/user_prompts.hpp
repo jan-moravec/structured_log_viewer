@@ -1,11 +1,11 @@
 /**
- * @brief How a window tells the user something, asks a question or lets the user choose a file.
+ * @brief How a window or a dialog tells the user something, asks a question or lets the user choose a file.
  *
- * A window decides what to say and what to do with the answer. How that appears on the screen is behind this
+ * The caller decides what to say and what to do with the answer. How that appears on the screen is behind this
  * interface. The program shows dialogs, and the tests record what was shown and give prepared answers.
  *
- * It covers single messages, questions and file choices. A dialog with its own inputs, such as the export dialog,
- * shows its own messages.
+ * It covers single messages, questions and file choices. A dialog with inputs of its own, such as the export dialog, is
+ * not one of them, but it uses this interface for what it says about these inputs.
  */
 #pragma once
 
@@ -66,6 +66,9 @@ public:
 
         /** @brief The file types, as QFileDialog expects them. */
         QString filter;
+
+        /** @brief Whether to ask before an existing file is chosen for saving. Turn it off if the caller asks. */
+        bool confirmOverwrite = true;
     };
 
     UserPrompts() = default;

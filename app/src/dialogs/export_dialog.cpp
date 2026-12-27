@@ -1,18 +1,17 @@
 #include "dialogs/export_dialog.hpp"
 
 #include "settings/remembered_state.hpp"
+#include "support/user_prompts.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -118,6 +117,7 @@ QString ExportDialog::FormatLabel(loglib::ExportFormat format)
 }
 
 ExportDialog::ExportDialog(
+    UserPrompts &prompts,
     std::size_t rowCountFiltered,
     std::size_t rowCountSelected,
     QString defaultStem,
@@ -126,6 +126,7 @@ ExportDialog::ExportDialog(
     QWidget *parent
 )
     : QDialog(parent),
+      mPrompts(prompts),
       mRowCountFiltered(rowCountFiltered),
       mRowCountSelected(rowCountSelected),
       mDefaultDir(std::move(defaultDir))
@@ -291,7 +292,14 @@ void ExportDialog::OnBrowseClicked()
     {
         start = mDefaultDir;
     }
-    const QString chosen = QFileDialog::getSaveFileName(this, tr("Choose Export Destination"), start, entry.fileFilter);
+    // OnAccept asks before it overwrites a file, because the user can also type the name.
+    const QString chosen = mPrompts.ChooseFileToSave(
+        this,
+        {.title = tr("Choose Export Destination"),
+         .folder = start,
+         .filter = entry.fileFilter,
+         .confirmOverwrite = false}
+    );
     if (chosen.isEmpty())
     {
         return;
@@ -301,10 +309,13 @@ void ExportDialog::OnBrowseClicked()
 
 void ExportDialog::OnAccept()
 {
+    const auto refuse = [this](const QString &reason) {
+        mPrompts.Show(this, UserPrompts::Severity::Warning, tr("Export"), reason);
+    };
     QString path = mDestinationEdit->text().trimmed();
     if (path.isEmpty())
     {
-        QMessageBox::warning(this, tr("Export"), tr("Choose a destination file."));
+        refuse(tr("Choose a destination file."));
         return;
     }
     // Auto-append the format extension only when the user typed
@@ -322,26 +333,25 @@ void ExportDialog::OnAccept()
     const QFileInfo info(path);
     if (info.isDir())
     {
-        QMessageBox::warning(this, tr("Export"), tr("The destination points to a directory."));
+        refuse(tr("The destination points to a directory."));
         return;
     }
     if (!info.absoluteDir().exists())
     {
-        QMessageBox::warning(
-            this, tr("Export"), tr("Destination directory does not exist:\n%1").arg(info.absoluteDir().absolutePath())
-        );
+        refuse(tr("Destination directory does not exist:\n%1").arg(info.absoluteDir().absolutePath()));
         return;
     }
     if (info.exists())
     {
-        const auto choice = QMessageBox::question(
+        const UserPrompts::Answer answer = mPrompts.Ask(
             this,
-            tr("Overwrite File?"),
-            tr("The file '%1' already exists. Overwrite it?").arg(info.fileName()),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No
+            {
+                .title = tr("Overwrite File?"),
+                .text = tr("The file '%1' already exists. Overwrite it?").arg(info.fileName()),
+                .accept = tr("Overwrite"),
+            }
         );
-        if (choice != QMessageBox::Yes)
+        if (answer != UserPrompts::Answer::Accept)
         {
             return;
         }

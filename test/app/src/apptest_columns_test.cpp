@@ -3751,7 +3751,7 @@ private slots:
     /** The window is wide enough for its content, which has no horizontal scroll bar. */
     void TestPreferencesFitsItsContent()
     {
-        PreferencesEditor editor(TestSettings(), mTheme.data(), mWindow);
+        PreferencesEditor editor(TestSettings(), TestPrompts(), mTheme.data(), mWindow);
         editor.show();
         QVERIFY(QTest::qWaitForWindowExposed(&editor));
         const auto *area = editor.findChild<QScrollArea *>(QStringLiteral("preferencesScrollArea"));

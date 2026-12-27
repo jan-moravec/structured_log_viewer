@@ -12,7 +12,6 @@
 #include <QFont>
 #include <QGridLayout>
 #include <QLocale>
-#include <QMessageBox>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QSignalBlocker>

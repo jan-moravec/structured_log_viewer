@@ -1,20 +1,19 @@
 #include "dialogs/session_bundle_dialog.hpp"
 
 #include "settings/remembered_state.hpp"
+#include "support/user_prompts.hpp"
 
 #include <loglib/config/session_bundle_format.hpp>
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QThread>
@@ -74,9 +73,14 @@ int InRangeOr(int saved, int lowest, int highest, int defaultValue)
 } // namespace
 
 SessionBundleDialog::SessionBundleDialog(
-    std::size_t rowCount, const QString &defaultStem, QString defaultDir, bool isLiveTail, QWidget *parent
+    UserPrompts &prompts,
+    std::size_t rowCount,
+    const QString &defaultStem,
+    QString defaultDir,
+    bool isLiveTail,
+    QWidget *parent
 )
-    : QDialog(parent), mDefaultDir(std::move(defaultDir))
+    : QDialog(parent), mPrompts(prompts), mDefaultDir(std::move(defaultDir))
 {
     setWindowTitle(tr("Export Session Bundle"));
     setModal(true);
@@ -194,8 +198,12 @@ void SessionBundleDialog::OnBrowseClicked()
                   .filePath(QStringLiteral("session%1").arg(QString::fromLatin1(loglib::SESSION_BUNDLE_EXTENSION)))
             : seed;
     // `OnAccept` handles overwrite confirmation for all paths.
-    const QString chosen = QFileDialog::getSaveFileName(
-        this, tr("Export Session Bundle"), startPath, BundleFileFilter(), nullptr, QFileDialog::DontConfirmOverwrite
+    const QString chosen = mPrompts.ChooseFileToSave(
+        this,
+        {.title = tr("Export Session Bundle"),
+         .folder = startPath,
+         .filter = BundleFileFilter(),
+         .confirmOverwrite = false}
     );
     if (chosen.isEmpty())
     {
@@ -210,7 +218,9 @@ void SessionBundleDialog::OnAccept()
     const QString trimmed = mDestinationEdit->text().trimmed();
     if (trimmed.isEmpty())
     {
-        QMessageBox::warning(this, tr("Export Session Bundle"), tr("Please choose a destination file."));
+        mPrompts.Show(
+            this, UserPrompts::Severity::Warning, tr("Export Session Bundle"), tr("Please choose a destination file.")
+        );
         return;
     }
     const QString dest = AppendBundleExtensionIfMissing(trimmed);
@@ -218,14 +228,15 @@ void SessionBundleDialog::OnAccept()
     const QFileInfo destInfo(dest);
     if (destInfo.exists())
     {
-        const auto response = QMessageBox::question(
+        const UserPrompts::Answer answer = mPrompts.Ask(
             this,
-            tr("Overwrite File?"),
-            tr("'%1' already exists. Overwrite?").arg(destInfo.fileName()),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No
+            {
+                .title = tr("Overwrite File?"),
+                .text = tr("'%1' already exists. Overwrite?").arg(destInfo.fileName()),
+                .accept = tr("Overwrite"),
+            }
         );
-        if (response != QMessageBox::Yes)
+        if (answer != UserPrompts::Answer::Accept)
         {
             return;
         }

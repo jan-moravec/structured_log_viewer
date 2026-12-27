@@ -95,6 +95,7 @@ void ExportActions::ExportRows()
     const QString name = NameOfLog(*mSession);
     const LogTableView *const table = mView->TableView();
     ExportDialog dialog(
+        mPrompts,
         static_cast<std::size_t>(table->model()->rowCount()),
         static_cast<std::size_t>(table->selectionModel()->selectedRows().size()),
         name.isEmpty() ? QStringLiteral("export") : name,
@@ -182,7 +183,12 @@ void ExportActions::ExportBundle()
             QStringLiteral("session-%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-hhmmss")));
     }
     SessionBundleDialog dialog(
-        model->Table().Data().Lines().size(), name, remembered::ExportFolder(), mSession->IsLiveTailSession(), mWindow
+        mPrompts,
+        model->Table().Data().Lines().size(),
+        name,
+        remembered::ExportFolder(),
+        mSession->IsLiveTailSession(),
+        mWindow
     );
     if (dialog.exec() != QDialog::Accepted || mSession.isNull())
     {

@@ -48,7 +48,7 @@ public:
     WindowServices services{.settings = TestSettings(), .prompts = TestPrompts(), .history = &history};
     QWidget window;
     SessionTabs *tabs = new SessionTabs(services, &window);
-    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(nullptr, &window);
+    HighlightRulesDialog *highlightRules = new HighlightRulesDialog(TestPrompts(), nullptr, &window);
     SessionArchive *archive = new SessionArchive(tabs, highlightRules, services, &window);
 
     /** @brief The path of a file in the folder for logs. */

@@ -16,6 +16,7 @@ class QPushButton;
 class QSpinBox;
 class QTimer;
 class RegexTemplateRegistry;
+class UserPrompts;
 
 /// Modeless editor for the merged regex-template catalog. Shows a
 /// list of every built-in + user template alongside an inline form
@@ -42,7 +43,7 @@ public:
     /// through and must outlive this widget (lives in `main()` in
     /// production). Passing nullptr is a programming error — the
     /// editor has nothing to manage without a registry.
-    explicit RegexTemplatesEditor(RegexTemplateRegistry *registry, QWidget *parent = nullptr);
+    RegexTemplatesEditor(RegexTemplateRegistry *registry, UserPrompts &prompts, QWidget *parent = nullptr);
 
     /// Repopulate the list after an external `registry->Reload()`
     /// or a `templatesChanged()` signal. Preserves the current
@@ -104,6 +105,7 @@ private:
     /// Returns true immediately when there are no unsaved edits.
     [[nodiscard]] bool ConfirmDiscardEdits();
 
+    UserPrompts &mPrompts;
     RegexTemplateRegistry *mRegistry = nullptr;
 
     QListWidget *mListWidget = nullptr;

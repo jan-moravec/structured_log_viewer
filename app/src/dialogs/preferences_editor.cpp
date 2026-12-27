@@ -2,6 +2,7 @@
 
 #include "settings/app_settings.hpp"
 #include "support/close_on_escape.hpp"
+#include "support/user_prompts.hpp"
 #include "theme/theme_control.hpp"
 
 #include <loglib/core/stream_line_source.hpp>
@@ -14,7 +15,6 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -55,8 +55,8 @@ QString DescribeThemeKind(loglib::ThemeKind kind)
 }
 } // namespace
 
-PreferencesEditor::PreferencesEditor(AppSettings &settings, ThemeControl *theme, QWidget *parent)
-    : QWidget{parent}, mSettings(settings), mTheme(theme)
+PreferencesEditor::PreferencesEditor(AppSettings &settings, UserPrompts &prompts, ThemeControl *theme, QWidget *parent)
+    : QWidget{parent}, mSettings(settings), mPrompts(prompts), mTheme(theme)
 {
     setWindowFlags(Qt::Window);
     setWindowTitle("Preferences");
@@ -134,7 +134,7 @@ PreferencesEditor::PreferencesEditor(AppSettings &settings, ThemeControl *theme,
         }
         catch (const std::exception &ex)
         {
-            QMessageBox::warning(this, tr("Duplicate theme"), QString::fromUtf8(ex.what()));
+            mPrompts.Show(this, UserPrompts::Severity::Warning, tr("Duplicate theme"), QString::fromUtf8(ex.what()));
         }
     });
 

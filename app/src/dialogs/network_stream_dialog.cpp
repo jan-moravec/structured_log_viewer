@@ -2,6 +2,7 @@
 
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
+#include "support/user_prompts.hpp"
 
 #include <loglib/parse/regex_pattern_checks.hpp>
 #include <loglib/parse/regex_template_catalog.hpp>
@@ -10,7 +11,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -19,7 +19,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -114,8 +113,8 @@ QHBoxLayout *PathRow(
 
 } // namespace
 
-NetworkStreamDialog::NetworkStreamDialog(RegexTemplateRegistry *registry, QWidget *parent)
-    : QDialog(parent), mRegistry(registry)
+NetworkStreamDialog::NetworkStreamDialog(UserPrompts &prompts, RegexTemplateRegistry *registry, QWidget *parent)
+    : QDialog(parent), mPrompts(prompts), mRegistry(registry)
 {
     setWindowTitle(tr("Open Network Stream"));
     setModal(true);
@@ -458,37 +457,34 @@ void NetworkStreamDialog::ShowTemplate(const loglib::RegexTemplate &tmpl)
     mRegexHeaderAnchor->setText(QString::fromStdString(tmpl.regex.headerAnchor));
 }
 
+void NetworkStreamDialog::Refuse(QWidget *input, const QString &reason)
+{
+    mPrompts.Show(this, UserPrompts::Severity::Warning, tr("Open Network Stream"), reason);
+    input->setFocus();
+}
+
+void NetworkStreamDialog::ChooseFile(QLineEdit *input, const QString &title, const QString &filter)
+{
+    const QString file = mPrompts.ChooseFileToOpen(this, {.title = title, .folder = input->text(), .filter = filter});
+    if (!file.isEmpty())
+    {
+        input->setText(file);
+    }
+}
+
 void NetworkStreamDialog::BrowseCertChain()
 {
-    const QString picked = QFileDialog::getOpenFileName(
-        this, tr("Select Certificate Chain (PEM)"), mTlsCertPath->text(), tr("PEM files (*.pem *.crt);;All files (*)")
-    );
-    if (!picked.isEmpty())
-    {
-        mTlsCertPath->setText(picked);
-    }
+    ChooseFile(mTlsCertPath, tr("Select Certificate Chain (PEM)"), tr("PEM files (*.pem *.crt);;All files (*)"));
 }
 
 void NetworkStreamDialog::BrowsePrivateKey()
 {
-    const QString picked = QFileDialog::getOpenFileName(
-        this, tr("Select Private Key (PEM)"), mTlsKeyPath->text(), tr("PEM files (*.pem *.key);;All files (*)")
-    );
-    if (!picked.isEmpty())
-    {
-        mTlsKeyPath->setText(picked);
-    }
+    ChooseFile(mTlsKeyPath, tr("Select Private Key (PEM)"), tr("PEM files (*.pem *.key);;All files (*)"));
 }
 
 void NetworkStreamDialog::BrowseCaBundle()
 {
-    const QString picked = QFileDialog::getOpenFileName(
-        this, tr("Select CA Bundle (PEM)"), mTlsCaPath->text(), tr("PEM files (*.pem *.crt);;All files (*)")
-    );
-    if (!picked.isEmpty())
-    {
-        mTlsCaPath->setText(picked);
-    }
+    ChooseFile(mTlsCaPath, tr("Select CA Bundle (PEM)"), tr("PEM files (*.pem *.crt);;All files (*)"));
 }
 
 void NetworkStreamDialog::Accepted()
@@ -511,13 +507,11 @@ void NetworkStreamDialog::Accepted()
         }
         if (trimmedPattern.isEmpty())
         {
-            QMessageBox::warning(
-                this,
-                tr("Open Network Stream"),
+            Refuse(
+                mRegexPattern,
                 tr("A regex pattern is required when the wire format is 'Regex template'. "
                    "Pick a built-in template or write a custom PCRE2 pattern with `(?<Name>...)` groups.")
             );
-            mRegexPattern->setFocus();
             return;
         }
         // Pre-compile so syntax errors and "no named capture
@@ -526,12 +520,10 @@ void NetworkStreamDialog::Accepted()
         // gone and the bad pattern already persisted).
         if (const auto checked = loglib::ValidateRegexPattern(trimmedPattern.toStdString()); !checked)
         {
-            QMessageBox::warning(
-                this,
-                tr("Open Network Stream"),
+            Refuse(
+                mRegexPattern,
                 tr("The regex pattern is not valid:\n\n%1").arg(QString::fromStdString(checked.error().message))
             );
-            mRegexPattern->setFocus();
             return;
         }
     }
@@ -539,21 +531,18 @@ void NetworkStreamDialog::Accepted()
     const QString bind = mBindAddress->text().trimmed();
     if (bind.isEmpty())
     {
-        QMessageBox::warning(this, tr("Open Network Stream"), tr("Bind address must not be empty."));
-        mBindAddress->setFocus();
+        Refuse(mBindAddress, tr("Bind address must not be empty."));
         return;
     }
     QHostAddress probe;
     if (!probe.setAddress(bind))
     {
-        QMessageBox::warning(
-            this,
-            tr("Open Network Stream"),
+        Refuse(
+            mBindAddress,
             tr("Bind address '%1' is not a valid IPv4 or IPv6 literal.\n\n"
                "Use 0.0.0.0 / :: to listen on all interfaces, or 127.0.0.1 / ::1 for loopback only.")
                 .arg(bind)
         );
-        mBindAddress->setFocus();
         return;
     }
 
@@ -563,12 +552,10 @@ void NetworkStreamDialog::Accepted()
         const QString key = mTlsKeyPath->text().trimmed();
         if (cert.isEmpty() || key.isEmpty())
         {
-            QMessageBox::warning(
-                this,
-                tr("Open Network Stream"),
+            Refuse(
+                cert.isEmpty() ? mTlsCertPath : mTlsKeyPath,
                 tr("TLS is enabled but the certificate chain and private key are required.")
             );
-            (cert.isEmpty() ? mTlsCertPath : mTlsKeyPath)->setFocus();
             return;
         }
         // Path-existence checks: cheap, run on the GUI thread, and
@@ -576,33 +563,23 @@ void NetworkStreamDialog::Accepted()
         // returned from the producer constructor.
         if (!QFileInfo::exists(cert))
         {
-            QMessageBox::warning(
-                this, tr("Open Network Stream"), tr("Certificate chain file does not exist:\n%1").arg(cert)
-            );
-            mTlsCertPath->setFocus();
+            Refuse(mTlsCertPath, tr("Certificate chain file does not exist:\n%1").arg(cert));
             return;
         }
         if (!QFileInfo::exists(key))
         {
-            QMessageBox::warning(this, tr("Open Network Stream"), tr("Private key file does not exist:\n%1").arg(key));
-            mTlsKeyPath->setFocus();
+            Refuse(mTlsKeyPath, tr("Private key file does not exist:\n%1").arg(key));
             return;
         }
         const QString ca = mTlsCaPath->text().trimmed();
         if (!ca.isEmpty() && !QFileInfo::exists(ca))
         {
-            QMessageBox::warning(this, tr("Open Network Stream"), tr("CA bundle file does not exist:\n%1").arg(ca));
-            mTlsCaPath->setFocus();
+            Refuse(mTlsCaPath, tr("CA bundle file does not exist:\n%1").arg(ca));
             return;
         }
         if (ca.isEmpty() && mTlsRequireClientCert->isChecked())
         {
-            QMessageBox::warning(
-                this,
-                tr("Open Network Stream"),
-                tr("Requiring a client certificate needs a CA bundle to check it against.")
-            );
-            mTlsCaPath->setFocus();
+            Refuse(mTlsCaPath, tr("Requiring a client certificate needs a CA bundle to check it against."));
             return;
         }
     }
