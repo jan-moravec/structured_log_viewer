@@ -1,9 +1,12 @@
 /**
- * @brief Fusion style with checkbox outlines that are visible in dark themes.
+ * @brief Fusion style with visible checkbox outlines in dark themes and quiet close buttons on tabs.
  *
  * Fusion derives the outline of a checkbox from the window color and offers no palette role for it. In a dark theme the
  * outline is then almost the same color as the window, and an empty checkbox disappears. DarkOutlineStyle lets Fusion
  * draw the checkbox and draws a clearer outline on top.
+ *
+ * Fusion has a red close button on every tab, which looks like an error. Here the button has the color of muted text
+ * and is red only under the mouse.
  *
  * ThemeControl installs it for every theme that asks for Fusion.
  */
@@ -17,7 +20,7 @@ class QStyle;
 class QStyleOption;
 class QWidget;
 
-/** @brief Draws like Fusion, except for the outline of checkboxes on a dark window. */
+/** @brief Draws like Fusion, except for the outline of checkboxes on a dark window and the close button of tabs. */
 class DarkOutlineStyle : public QProxyStyle
 {
 public:

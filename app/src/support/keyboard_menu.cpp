@@ -12,23 +12,6 @@
 namespace
 {
 
-/** Whether an event asks for a menu, and not at the position of the mouse. */
-bool IsMenuRequest(QEvent *event)
-{
-    // NOLINTBEGIN(cppcoreguidelines-pro-type-static-cast-downcast): the type of the event says what it is
-    if (event->type() == QEvent::ContextMenu)
-    {
-        return static_cast<const QContextMenuEvent *>(event)->reason() == QContextMenuEvent::Keyboard;
-    }
-    if (event->type() == QEvent::KeyPress)
-    {
-        const auto *const press = static_cast<const QKeyEvent *>(event);
-        return press->key() == Qt::Key_Menu || (press->key() == Qt::Key_F10 && press->modifiers() == Qt::ShiftModifier);
-    }
-    // NOLINTEND(cppcoreguidelines-pro-type-static-cast-downcast)
-    return false;
-}
-
 /** Belongs to a list and watches its events. */
 class KeyboardMenu : public QObject
 {
@@ -41,7 +24,7 @@ public:
 
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched != mList || !IsMenuRequest(event))
+        if (watched != mList || !logapp::IsMenuRequest(event))
         {
             return QObject::eventFilter(watched, event);
         }
@@ -64,6 +47,22 @@ private:
 
 namespace logapp
 {
+
+bool IsMenuRequest(const QEvent *event)
+{
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-static-cast-downcast): the type of the event says what it is
+    if (event->type() == QEvent::ContextMenu)
+    {
+        return static_cast<const QContextMenuEvent *>(event)->reason() == QContextMenuEvent::Keyboard;
+    }
+    if (event->type() == QEvent::KeyPress)
+    {
+        const auto *const press = static_cast<const QKeyEvent *>(event);
+        return press->key() == Qt::Key_Menu || (press->key() == Qt::Key_F10 && press->modifiers() == Qt::ShiftModifier);
+    }
+    // NOLINTEND(cppcoreguidelines-pro-type-static-cast-downcast)
+    return false;
+}
 
 void OpenMenuWithKeys(QAbstractItemView *list)
 {

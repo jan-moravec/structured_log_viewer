@@ -15,11 +15,14 @@
 #include "settings/app_settings.hpp"
 #include "support/qstring_path.hpp"
 #include "test_window.hpp"
+#include "theme/dark_outline_style.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 #include "views/overview_rail_widget.hpp"
 #include "window/row_actions.hpp"
+#include "window/session_tabs.hpp"
+#include "window/tab_menus.hpp"
 
 #include <loglib/config/column.hpp>
 #include <loglib/config/filter_expression.hpp>
@@ -31,10 +34,13 @@
 #include <QApplication>
 #include <QByteArray>
 #include <QClipboard>
+#include <QContextMenuEvent>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QHeaderView>
+#include <QImage>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
@@ -43,8 +49,14 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPainter>
+#include <QPalette>
+#include <QPoint>
 #include <QPushButton>
 #include <QSettings>
+#include <QStyle>
+#include <QStyleOption>
+#include <QTabBar>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTemporaryDir>
@@ -52,6 +64,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUrl>
+#include <QWidget>
 
 #include <cstddef>
 #include <memory>
@@ -470,6 +483,111 @@ private slots:
         emit mWindow->activeSessionView()->findChild<OverviewRailWidget *>()->hideRequested();
         QVERIFY(!toggle->isChecked());
         QVERIFY(!TestSettings().ShowOverviewRail());
+    }
+
+    void TestTheMenuOfATabHasItsCommands()
+    {
+        QVERIFY(Open(LINES));
+        const QString path = QDir::toNativeSeparators(mDir->filePath(QStringLiteral("a.jsonl")));
+        mWindow->Tabs()->AddTab();
+        auto *const menus = mWindow->findChild<TabMenus *>();
+        QCOMPARE(menus->CreateTabMenu(2), nullptr);
+        const auto entry = [](const QMenu &menu, const char *name) {
+            return menu.findChild<QAction *>(QString::fromLatin1(name));
+        };
+
+        const std::unique_ptr<QMenu> file(menus->CreateTabMenu(0));
+        QApplication::clipboard()->clear();
+        entry(*file, "actionCopyPath")->trigger();
+        QVERIFY(QApplication::clipboard()->text().endsWith(path));
+        UrlRecorder recorder;
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), &recorder, "Open");
+        entry(*file, "actionOpenContainingFolder")->trigger();
+        QDesktopServices::unsetUrlHandler(QStringLiteral("file"));
+        QCOMPARE(QDir(recorder.opened.front().toLocalFile()).canonicalPath(), QDir(mDir->path()).canonicalPath());
+
+        const std::unique_ptr<QMenu> blank(menus->CreateTabMenu(1));
+        QVERIFY(!entry(*blank, "actionCopyPath")->isEnabled());
+        QVERIFY(!entry(*blank, "actionOpenContainingFolder")->isEnabled());
+        QVERIFY(!entry(*blank, "actionCloseTabsToTheRight")->isEnabled());
+        QVERIFY(entry(*blank, "actionCloseOtherTabs")->isEnabled());
+
+        entry(*file, "actionClearThisTab")->trigger();
+        QCOMPARE(mWindow->Tabs()->count(), 2);
+        QVERIFY(mWindow->Tabs()->SessionAt(0)->IsBlank());
+        entry(*file, "actionCloseTabsToTheRight")->trigger();
+        QCOMPARE(mWindow->Tabs()->count(), 1);
+        const std::unique_ptr<QMenu> only(menus->CreateTabMenu(0));
+        QVERIFY(!entry(*only, "actionCloseOtherTabs")->isEnabled());
+    }
+
+    void TestCloseOthersStopsWhenTheUserCancels()
+    {
+        SessionTabs *const tabs = mWindow->Tabs();
+        for (int i = 0; i < 3; ++i)
+        {
+            tabs->AddTab();
+        }
+        LogSession *const kept = tabs->SessionAt(0);
+        LogSession *const cancelled = tabs->SessionAt(2);
+        LogSession *const notAsked = tabs->SessionAt(3);
+        for (int i = 0; i < 4; ++i)
+        {
+            tabs->SessionAt(i)->MarkFiltersDirty();
+        }
+        const std::unique_ptr<QMenu> menu(mWindow->findChild<TabMenus *>()->CreateTabMenu(0));
+        TestPrompts().Clear();
+        TestPrompts().AnswerNext(UserPrompts::Answer::Discard);
+        TestPrompts().AnswerNext(UserPrompts::Answer::Cancel);
+        menu->findChild<QAction *>(QStringLiteral("actionCloseOtherTabs"))->trigger();
+        QCOMPARE(TestPrompts().Questions().size(), 2);
+        QCOMPARE(tabs->Sessions(), (std::vector<LogSession *>{kept, cancelled, notAsked}));
+    }
+
+    void TestTheTabStripOpensItsMenus()
+    {
+        mWindow->Tabs()->AddTab();
+        mWindow->resize(900, 500);
+        mWindow->show();
+        QVERIFY(QTest::qWaitForWindowExposed(&*mWindow));
+        QTabBar *const strip = mWindow->Tabs()->tabBar();
+        const auto popupName = [] {
+            QWidget *const menu = QApplication::activePopupWidget();
+            const QString name = menu != nullptr ? menu->objectName() : QString();
+            if (menu != nullptr)
+            {
+                menu->close();
+            }
+            return name;
+        };
+        QTest::keyClick(strip, Qt::Key_F10, Qt::ShiftModifier);
+        QCOMPARE(popupName(), QStringLiteral("tabMenu"));
+        QTest::keyClick(strip, Qt::Key_Menu);
+        QCOMPARE(popupName(), QStringLiteral("tabMenu"));
+
+        const QPoint beside(mWindow->Tabs()->width() - 5, strip->geometry().center().y());
+        QContextMenuEvent click(QContextMenuEvent::Mouse, beside, mWindow->Tabs()->mapToGlobal(beside));
+        QApplication::sendEvent(mWindow->Tabs(), &click);
+        QCOMPARE(popupName(), QStringLiteral("tabStripMenu"));
+    }
+
+    void TestTheCloseButtonIsRedOnlyUnderTheMouse()
+    {
+        const DarkOutlineStyle style;
+        const auto redness = [&style](QStyle::State state) {
+            QImage image(16, 16, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QStyleOption option;
+            option.rect = image.rect();
+            option.state = state;
+            option.palette = QPalette(QColor(Qt::white));
+            QPainter painter(&image);
+            style.drawPrimitive(QStyle::PE_IndicatorTabClose, &option, &painter);
+            const QColor center = image.pixelColor(8, 8);
+            return center.red() - center.green();
+        };
+        QCOMPARE(redness(QStyle::State_Enabled), 0);
+        QVERIFY(redness(QStyle::State_Enabled | QStyle::State_MouseOver) > 100);
     }
 
     void TestAnchorsPanelSetsColorsAndCopiesNotes()

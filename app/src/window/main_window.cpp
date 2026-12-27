@@ -35,6 +35,7 @@
 #include "window/session_tabs.hpp"
 #include "window/status_panel.hpp"
 #include "window/stream_controls.hpp"
+#include "window/tab_menus.hpp"
 #include "window/themed_icons.hpp"
 #include "window/view_actions.hpp"
 #include "window/window_docks.hpp"
@@ -180,6 +181,13 @@ void MainWindow::ConnectParts()
     connect(mTabs, &SessionTabs::activeTabChanged, this, &MainWindow::OnActiveTabChanged);
     connect(mTabs, &SessionTabs::tabCloseRequested, this, &MainWindow::CloseTab);
 
+    const auto *const tabMenus = new TabMenus(mTabs, {mUi->actionNewTab, mUi->actionOpenInNewTab});
+    connect(tabMenus, &TabMenus::clearRequested, this, &MainWindow::ClearTab);
+    connect(tabMenus, &TabMenus::closeRequested, this, &MainWindow::CloseTabs);
+    connect(tabMenus, &TabMenus::statusMessage, this, [this](const QString &message) {
+        ShowStatus(activeSession(), message);
+    });
+
     connect(mFilterController, &FilterController::statusMessage, this, [this](const QString &message) {
         ShowStatus(activeSession(), message);
     });
@@ -208,7 +216,7 @@ void MainWindow::ConnectFileMenu()
     connect(mUi->actionNewWindow, &QAction::triggered, this, &MainWindow::newWindowRequested);
     // Without a history, windows would not be restored together.
     mUi->actionNewWindow->setEnabled(mServices.history != nullptr);
-    connect(mUi->actionNewSession, &QAction::triggered, this, &MainWindow::ClearTab);
+    connect(mUi->actionNewSession, &QAction::triggered, this, [this] { ClearTab(activeSession()); });
 
     connect(mUi->actionOpen, &QAction::triggered, mOpener, &SessionOpener::ChooseFiles);
     connect(mUi->actionOpenInNewTab, &QAction::triggered, mOpener, &SessionOpener::ChooseFilesForNewTab);
@@ -410,28 +418,43 @@ LogSessionView *MainWindow::activeSessionView() const
     return mTabs->ActiveView();
 }
 
-void MainWindow::ClearTab()
+void MainWindow::ClearTab(LogSession *session)
 {
-    if (mArchive->PrepareClose(activeSession()))
+    if (mArchive->PrepareClose(session))
     {
-        activeSession()->Clear();
+        session->Clear();
     }
 }
 
-void MainWindow::CloseTab(int index)
+void MainWindow::CloseTabs(const QList<LogSession *> &sessions)
+{
+    for (LogSession *const session : sessions)
+    {
+        // A tab can be gone since the menu opened.
+        const int index = mTabs->IndexOf(session);
+        if (index >= 0 && !CloseTab(index))
+        {
+            return;
+        }
+    }
+}
+
+bool MainWindow::CloseTab(int index)
 {
     mTabs->CancelRename();
+    LogSession *const session = mTabs->SessionAt(index);
+    if (session == nullptr || !mArchive->PrepareClose(session))
+    {
+        return false;
+    }
     if (mTabs->count() < 2)
     {
-        ClearTab();
-        return;
+        session->Clear();
+        return true;
     }
-    LogSession *const session = mTabs->SessionAt(index);
-    if (session != nullptr && mArchive->PrepareClose(session))
-    {
-        mTabs->RemoveTab(mTabs->IndexOf(session));
-        UpdateTitle();
-    }
+    mTabs->RemoveTab(mTabs->IndexOf(session));
+    UpdateTitle();
+    return true;
 }
 
 void MainWindow::OnActiveTabChanged()

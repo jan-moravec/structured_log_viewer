@@ -52,6 +52,8 @@ set(PROJECT_SOURCES
     include/window/rotation_actions.hpp
     src/window/row_actions.cpp
     include/window/row_actions.hpp
+    src/window/tab_menus.cpp
+    include/window/tab_menus.hpp
     src/window/session_archive.cpp
     include/window/session_archive.hpp
     src/window/session_opener.cpp

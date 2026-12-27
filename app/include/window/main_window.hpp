@@ -14,6 +14,7 @@
 #include "window/window_services.hpp"
 
 #include <QByteArray>
+#include <QList>
 #include <QMainWindow>
 #include <QString>
 
@@ -138,9 +139,14 @@ private:
     /** @brief Shows what a session reports, also while its tab is not selected. */
     void ConnectSession(LogSession *session, LogSessionView *view);
 
-    /** @brief Closes the session of the selected tab and leaves the tab empty. */
-    void ClearTab();
-    void CloseTab(int index);
+    /** @brief Closes a session and leaves its tab empty. */
+    void ClearTab(LogSession *session);
+
+    /** @brief Closes one tab after another, and stops at the first one that the user wants to keep. */
+    void CloseTabs(const QList<LogSession *> &sessions);
+
+    /** @brief Closes a tab, or empties it if it is the only one. Returns whether the user let it go. */
+    bool CloseTab(int index);
 
     void OnActiveTabChanged();
     void BindParts(LogSession *session, LogSessionView *view);

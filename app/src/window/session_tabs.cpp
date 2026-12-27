@@ -8,16 +8,12 @@
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
 
-#include <QAction>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QKeyEvent>
-#include <QKeySequence>
 #include <QLatin1Char>
 #include <QLineEdit>
 #include <QLocale>
-#include <QMenu>
-#include <QPoint>
 #include <QStackedWidget>
 #include <QStringList>
 #include <QTabBar>
@@ -156,8 +152,6 @@ SessionTabs::SessionTabs(WindowServices services, QWidget *parent)
 
     QTabBar *const strip = tabBar();
     strip->setFocusPolicy(Qt::ClickFocus);
-    strip->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(strip, &QWidget::customContextMenuRequested, this, &SessionTabs::ShowTabMenu);
     // The editor is placed over its tab and would stay behind.
     connect(strip, &QTabBar::tabMoved, this, &SessionTabs::CancelRename);
     connect(this, &QTabWidget::currentChanged, this, &SessionTabs::OnCurrentChanged);
@@ -326,22 +320,6 @@ void SessionTabs::PlaceHeader()
 void SessionTabs::SelectNeighbor(int offset)
 {
     setCurrentIndex((currentIndex() + offset + count()) % count());
-}
-
-void SessionTabs::ShowTabMenu(const QPoint &position)
-{
-    const int index = tabBar()->tabAt(position);
-    if (index < 0)
-    {
-        return;
-    }
-    QMenu menu(this);
-    QAction *const rename = menu.addAction(tr("Rename Tab"));
-    rename->setShortcut(QKeySequence(Qt::Key_F2));
-    if (menu.exec(tabBar()->mapToGlobal(position)) == rename)
-    {
-        StartRename(index);
-    }
 }
 
 void SessionTabs::StartRename(int index)

@@ -252,4 +252,14 @@ Configurations:
         </translation>
     </message>
 </context>
+<context>
+    <name>TabMenus</name>
+    <message numerus="yes">
+        <source>%n paths copied.</source>
+        <translation>
+            <numerusform>%n path copied.</numerusform>
+            <numerusform>%n paths copied.</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

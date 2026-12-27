@@ -8,9 +8,13 @@
 #pragma once
 
 class QAbstractItemView;
+class QEvent;
 
 namespace logapp
 {
+
+/** @brief Whether an event asks for a menu with the keyboard, and so not at the position of the mouse. */
+[[nodiscard]] bool IsMenuRequest(const QEvent *event);
 
 /**
  * @brief Makes the menu key and Shift+F10 open the menu of a list at its current row.

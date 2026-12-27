@@ -2183,13 +2183,11 @@ private slots:
         TestWindow window;
         window.Tabs()->AddTab();
         QTabBar *const bar = window.Tabs()->tabBar();
-        QTimer::singleShot(0, qApp, [] {
-            auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
-            QVERIFY(menu != nullptr);
-            menu->setActiveAction(menu->actions().constFirst());
-            QTest::keyClick(menu, Qt::Key_Return);
-        });
         emit bar->customContextMenuRequested(bar->tabRect(0).center());
+        auto *const menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        menu->setActiveAction(menu->actions().constFirst());
+        QTest::keyClick(menu, Qt::Key_Return);
         auto *const editor = bar->findChild<QLineEdit *>(QStringLiteral("tabRenameEditor"));
         QVERIFY(editor != nullptr);
         editor->setText(QStringLiteral("First"));
