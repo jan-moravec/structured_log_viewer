@@ -13,6 +13,7 @@ find_package(Qt6 6.1 REQUIRED COMPONENTS Widgets Network Svg)
 set(PROJECT_SOURCES
     src/application/application.cpp
     include/application/application.hpp
+    src/application/cli_parser.cpp
     include/application/cli_parser.hpp
     src/application/diagnostics_log.cpp
     include/application/diagnostics_log.hpp

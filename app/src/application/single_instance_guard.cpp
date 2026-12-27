@@ -26,51 +26,45 @@
 
 namespace
 {
-/// Magic prefix on the wire. Version follows as a separate byte.
+/** Every message starts with this, followed by the version in one byte. */
 constexpr char WIRE_MAGIC[] = "STRUCTLOG";
 
-/// Peek window for magic + version: `QDataStream::Qt_6_0` writes a
-/// `QByteArray` as a `quint32` length prefix + bytes, plus the
-/// trailing `quint8` version = 4 + 9 + 1 = 14 bytes. Lets us
-/// reject a junk peer before allocating for the full decode.
+/** The length of the text above, the text itself and the version. This much is enough to refuse a stranger. */
 constexpr int MAGIC_BYTES = sizeof(WIRE_MAGIC) - 1;
 constexpr int MAGIC_FRAME_PEEK_BYTES =
     static_cast<int>(sizeof(quint32)) + MAGIC_BYTES + static_cast<int>(sizeof(quint8));
 
-/// Wire schema version after `WIRE_MAGIC`. Bump on payload changes.
-/// - Version 2: magic + version + `QStringList` files +
-///   `quint32 truncatedCount`.
-/// - Version 3: v2 plus a trailing `quint32 launchFlags`.
-///   This reader accepts v2 and defaults its flags to `None`; v2
-///   primaries do not accept v3 frames.
+/**
+ * The version of the message. Raise it when the content changes.
+ *
+ * - Version 2: the files, and how many were left out.
+ * - Version 3: the same, followed by the flags of the launch. A program that knows only version 2 refuses it.
+ */
 constexpr quint8 WIRE_VERSION = 3;
+constexpr quint8 WIRE_VERSION_WITH_FLAGS = 3;
 constexpr quint8 WIRE_VERSION_MIN_SUPPORTED = 2;
 constexpr quint8 WIRE_VERSION_MAX_SUPPORTED = 3;
 
-/// Connect / write timeouts. Tight so an unreachable primary
-/// degrades to running uncoordinated rather than stalling launch.
+/** Short, so that a program that does not answer does not keep the user from starting a new one. */
 constexpr int CONNECT_TIMEOUT_MS = 1000;
 constexpr int WRITE_TIMEOUT_MS = 1000;
 
-/// Drop an inbound connection idle for this long; prevents a half-
-/// open peer from pinning its socket forever.
+/** Closes a connection on which nothing more arrives. */
 constexpr int CONNECTION_IDLE_TIMEOUT_MS = 5000;
 
-/// Inbound payload cap (defence against OOM by hostile peer).
+/** Keeps a broken or hostile sender from using up the memory. */
 constexpr qint64 MAX_PAYLOAD_BYTES = 1024 * 1024;
 
-/// Per-launch file-count cap; enforced on both sides.
+/** The most files that one launch may pass on. Both sides check it. */
 constexpr int MAX_FORWARDED_FILES = 256;
 
-/// `setMaxPendingConnections` ceiling (default 30 saturates in
-/// CI bursts).
+/** The default of 30 is too low for a script that starts the program many times. */
 constexpr int MAX_PENDING_CONNECTIONS = 1024;
 
-/// Timeout for the takeover lock around `removeServer` + `listen`.
+/** How long to wait while another launch is trying to become the first instance. */
 constexpr int TAKEOVER_LOCK_TIMEOUT_MS = 1000;
 
-/// Salt for the socket name. Falls back to the platform API when
-/// `USER` / `USERNAME` is unset (sudo, service accounts, containers).
+/** Returns the name of the user. The environment may lack it, for example under sudo or in a container. */
 QString CurrentUserId()
 {
     QString env = QProcessEnvironment::systemEnvironment().value(
@@ -92,15 +86,7 @@ QString CurrentUserId()
         return QString::fromWCharArray(name, static_cast<int>(size) - 1);
     }
 #else
-    // Use the reentrant `getpwuid_r` (rather than `getpwuid`) so the
-    // function is thread-safe -- `CurrentUserId` is currently called
-    // single-threaded from `main()`, but the MT-safe variant costs
-    // nothing extra and silences `concurrency-mt-unsafe`.
-    //
-    // Fallback when `sysconf(_SC_GETPW_R_SIZE_MAX)` is unavailable
-    // (returns -1) or returns an unreasonably small hint. 16 KiB
-    // comfortably covers a `passwd` entry with long GECOS / shell
-    // fields on any realistic system.
+    // For systems that do not say how much space an entry needs. This is enough for one with long fields.
     constexpr long GETPW_R_FALLBACK_BUF_SIZE = 16L * 1024L;
     long bufSize = sysconf(_SC_GETPW_R_SIZE_MAX);
     if (bufSize <= 0)
@@ -119,8 +105,7 @@ QString CurrentUserId()
     return QStringLiteral("unknown");
 }
 
-/// Path for the `probe -> listen` takeover lock. `TempLocation`
-/// over `RuntimeLocation` to avoid Linux's per-login-session sticky.
+/** The folder for temporary files is the same for all login sessions of a user. The runtime folder is not. */
 QString TakeoverLockPath(const QString &socketName)
 {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -141,16 +126,14 @@ SingleInstanceGuard::~SingleInstanceGuard()
 {
     if (mServer)
     {
-        // Disconnect first so an in-flight connection cannot race
-        // the teardown below.
+        // No connection may arrive while the rest is taken down.
         disconnect(mServer.get(), nullptr, this, nullptr);
         const auto sockets = mConnections.keys();
         for (QLocalSocket *socket : sockets)
         {
             DropConnection(socket);
         }
-        // `removeServer` unlinks the socket file on Linux so a
-        // fast relaunch doesn't see a dead peer.
+        // On Linux the socket is a file. If it stayed, the next launch would find a program that does not answer.
         mServer->close();
         QLocalServer::removeServer(mSocketName);
     }
@@ -158,8 +141,7 @@ SingleInstanceGuard::~SingleInstanceGuard()
 
 void SingleInstanceGuard::SetSocketNameForTest(const QString &name)
 {
-    // Must be called before `TryAcquire`; otherwise the live
-    // server stays bound to the old name.
+    // A server that is already running would keep the old name.
     Q_ASSERT(mServer == nullptr);
     if (mServer != nullptr)
     {
@@ -176,13 +158,11 @@ bool SingleInstanceGuard::TryAcquire(
 {
     if (allowNewInstance)
     {
-        // `--new-instance` bypass: run uncoordinated without
-        // touching the canonical primary's socket.
+        // Leave the socket alone, because it belongs to the instance that is already running.
         return true;
     }
 
-    // Pre-truncate to the count cap; `truncatedCount` flows to the
-    // primary so it surfaces a "N files dropped" hint.
+    // The other instance tells the user how many files were left out.
     QStringList trimmed = forwardFiles;
     quint32 truncatedCount = 0;
     if (trimmed.size() > MAX_FORWARDED_FILES)
@@ -194,10 +174,7 @@ bool SingleInstanceGuard::TryAcquire(
         trimmed = trimmed.mid(0, MAX_FORWARDED_FILES);
     }
 
-    // Serialise up front so we can enforce `MAX_PAYLOAD_BYTES`
-    // before any round-trip. Long paths can blow past the byte
-    // cap with 256 entries, so pop tail entries on overrun.
-    // Flags have fixed size; only the file list can shrink on retry.
+    // Long paths can exceed the size limit although the number of files is allowed, so drop files until they fit.
     const auto launchFlagsRaw = static_cast<quint32>(launchFlags);
     auto serialise = [&trimmed, &truncatedCount, launchFlagsRaw]() {
         QByteArray buf;
@@ -217,9 +194,7 @@ bool SingleInstanceGuard::TryAcquire(
         ++truncatedCount;
         payload = serialise();
     }
-    // Empty forward is fine (secondary asks for an empty window);
-    // only reject if tail-trim emptied the input but bytes still
-    // overrun.
+    // Without files, the other instance opens an empty window. That is wrong only if there were files at first.
     const bool payloadFits = payload.size() <= MAX_PAYLOAD_BYTES && (forwardFiles.isEmpty() || !trimmed.isEmpty());
     if (!payloadFits)
     {
@@ -236,12 +211,10 @@ bool SingleInstanceGuard::TryAcquire(
                                  << payload.size() << "bytes; error:" << probe.error() << probe.errorString();
             return false;
         }
-        // `flush` / `waitForBytesWritten` may return false when
-        // the OS already drained (common on Windows named pipes).
+        // The result does not matter. On Windows it can be false although everything was sent.
         probe.flush();
         probe.waitForBytesWritten(WRITE_TIMEOUT_MS);
-        // Wait for the primary's ack via disconnect; only count it
-        // a stall when still connected with bytes pending.
+        // The other instance disconnects when it has read everything. It is stuck only if bytes are still waiting.
         const bool ack = probe.waitForDisconnected(WRITE_TIMEOUT_MS);
         if (!ack && probe.state() == QLocalSocket::ConnectedState && probe.bytesToWrite() > 0)
         {
@@ -252,8 +225,7 @@ bool SingleInstanceGuard::TryAcquire(
         return true;
     };
 
-    // Step 1: try to forward to an existing primary. Failures
-    // fall through to step 2 so the user always gets a window.
+    // First look for a running instance. If that fails, go on, so that the user always gets a window.
     if (payloadFits)
     {
         QLocalSocket probe;
@@ -267,8 +239,7 @@ bool SingleInstanceGuard::TryAcquire(
         }
     }
 
-    // Step 2: become the primary. Serialise the racy `removeServer
-    // + listen` pair via a cross-process `QLockFile`.
+    // Then become the first instance. The lock keeps two launches from removing the socket of each other.
     QLockFile takeover(TakeoverLockPath(mSocketName));
     takeover.setStaleLockTime(0);
     if (!takeover.tryLock(TAKEOVER_LOCK_TIMEOUT_MS))
@@ -283,21 +254,19 @@ bool SingleInstanceGuard::TryAcquire(
                 return false;
             }
         }
-        // Retry failed; run uncoordinated rather than hang.
+        // Running without coordination is better than waiting any longer.
         return true;
     }
 
     QLocalServer::removeServer(mSocketName);
     mServer = std::make_unique<QLocalServer>();
     mServer->setSocketOptions(QLocalServer::UserAccessOption);
-    // Wire `newConnection` before `listen()`; some platforms
-    // surface queued connections synchronously inside `listen()`.
+    // Some platforms report waiting connections while listen is still running.
     connect(mServer.get(), &QLocalServer::newConnection, this, &SingleInstanceGuard::HandleNewConnection);
     if (!mServer->listen(mSocketName))
     {
         const QString listenError = mServer->errorString();
-        // Another process bound between `removeServer` and
-        // `listen`. Try one more forward before giving up.
+        // Another program may have taken the name in the meantime, so try to reach it once more.
         QLocalSocket retry;
         retry.connectToServer(mSocketName);
         if (retry.waitForConnected(CONNECT_TIMEOUT_MS))
@@ -307,10 +276,7 @@ bool SingleInstanceGuard::TryAcquire(
             takeover.unlock();
             return !forwarded;
         }
-        // Nothing listening either. Most often this is a too-long
-        // socket path (macOS: sun_path is 104 bytes, Linux: 108).
-        // Log loud so the user-visible "running uncoordinated"
-        // mode does not get blamed on something else.
+        // Nobody listens either. The path of the socket is probably too long, because the limit is about 100 bytes.
         logapp::LogWarning() << "SingleInstanceGuard: listen on" << mSocketName << "failed:" << listenError
                              << "-- running uncoordinated (no primary).";
         mServer.reset();
@@ -332,8 +298,7 @@ void SingleInstanceGuard::DropConnection(QLocalSocket *socket)
     if (it->idleTimer != nullptr)
     {
         it->idleTimer->stop();
-        // Timer is parented to the socket; QObject ownership
-        // takes care of deletion.
+        // The socket owns the timer and deletes it.
     }
     mConnections.erase(it);
 }
@@ -343,8 +308,7 @@ void SingleInstanceGuard::HandleNewConnection()
     while (QLocalSocket *socket = mServer ? mServer->nextPendingConnection() : nullptr)
     {
         ConnState &state = mConnections[socket];
-        // Idle watchdog: restarted on every `readyRead`, so "idle"
-        // means "no activity for N ms".
+        // Starts again whenever data arrives.
         auto *timer = new QTimer(socket);
         timer->setSingleShot(true);
         timer->setInterval(CONNECTION_IDLE_TIMEOUT_MS);
@@ -362,18 +326,16 @@ void SingleInstanceGuard::HandleNewConnection()
             socket->deleteLater();
         });
 
-        // Re-parse from byte 0 on each `readyRead`. `QDataStream`
-        // is non-destructive; total bounded by `MAX_PAYLOAD_BYTES`.
+        // The data can arrive in pieces, so read it from the start each time.
         auto tryDecode = [this, socket]() {
             auto it = mConnections.find(socket);
             if (it == mConnections.end())
             {
-                return; // Disconnected between signal and slot.
+                return; // Disconnected in the meantime.
             }
             if (it->frameConsumed)
             {
-                // Disconnect is asynchronous. Drain trailing bytes
-                // without decoding the already-emitted frame again.
+                // The socket closes later. Ignore what still arrives, so that a message is not handled twice.
                 (void)socket->readAll();
                 return;
             }
@@ -390,8 +352,7 @@ void SingleInstanceGuard::HandleNewConnection()
                 it->idleTimer->start();
             }
 
-            // Magic + version peek so a junk peer never makes us
-            // allocate a large QStringList.
+            // Refuse a stranger before reading a list whose length it chose.
             if (buffer.size() >= MAGIC_FRAME_PEEK_BYTES)
             {
                 QDataStream magicPeek(buffer);
@@ -410,61 +371,36 @@ void SingleInstanceGuard::HandleNewConnection()
                 }
             }
 
-            QDataStream peek(buffer);
-            peek.setVersion(QDataStream::Qt_6_0);
+            QDataStream stream(buffer);
+            stream.setVersion(QDataStream::Qt_6_0);
             QByteArray magic;
-            peek >> magic;
             quint8 version = 0;
-            peek >> version;
             QStringList files;
-            peek >> files;
             quint32 truncatedCount = 0;
-            peek >> truncatedCount;
-            if (peek.status() != QDataStream::Ok)
-            {
-                return; // Wait for more bytes.
-            }
-            // Version 2 has no flags. Peek version 3 on a copied
-            // stream so a partial trailing field waits for more
-            // bytes instead of being mistaken for `None`.
+            stream >> magic >> version >> files >> truncatedCount;
             quint32 launchFlagsRaw = 0;
-            if (version >= 3)
+            if (version >= WIRE_VERSION_WITH_FLAGS)
             {
-                QDataStream flagsPeek(buffer);
-                flagsPeek.setVersion(QDataStream::Qt_6_0);
-                QByteArray unused;
-                flagsPeek >> unused;
-                quint8 v = 0;
-                flagsPeek >> v;
-                QStringList f;
-                flagsPeek >> f;
-                quint32 t = 0;
-                flagsPeek >> t;
-                quint32 raw = 0;
-                flagsPeek >> raw;
-                if (flagsPeek.status() != QDataStream::Ok)
-                {
-                    return; // Trailing field still in flight.
-                }
-                launchFlagsRaw = raw;
+                stream >> launchFlagsRaw;
             }
-            // Defence in depth: enforce the count cap post-decode
-            // in case a peer packed many short files past the limit.
+            if (stream.status() != QDataStream::Ok)
+            {
+                return; // Wait for the rest.
+            }
+            // The sender may not have applied the limit.
             if (files.size() > MAX_FORWARDED_FILES)
             {
                 const auto overrun = static_cast<quint32>(files.size() - MAX_FORWARDED_FILES);
                 truncatedCount += overrun;
                 files = files.mid(0, MAX_FORWARDED_FILES);
             }
-            // Preserve only known bits; unknown future flags use
-            // this version's default behaviour.
+            // A newer version may send flags that this one does not know. Ignore them.
             LaunchFlagsBitmask launchFlags;
             if ((launchFlagsRaw & static_cast<quint32>(LaunchFlags::DisableRotationHistory)) != 0)
             {
                 launchFlags |= LaunchFlags::DisableRotationHistory;
             }
-            // Latch before emitting: a direct slot may pump events
-            // and re-enter this decoder before disconnect completes.
+            // Set this first, because a receiver may run the event loop and get here again.
             it->frameConsumed = true;
             it->buffer.clear();
             emit openWindowRequested(files, static_cast<int>(truncatedCount), launchFlags);
@@ -473,10 +409,7 @@ void SingleInstanceGuard::HandleNewConnection()
 
         connect(socket, &QLocalSocket::readyRead, this, tryDecode);
 
-        // Windows named pipes may already have data buffered when
-        // `newConnection` fires; drain it now since `readyRead`
-        // won't replay it. Never `waitForReadyRead` -- a silent
-        // peer would freeze the GUI thread.
+        // On Windows, data may have arrived before the signal was connected. Waiting for more would block the windows.
         if (socket->bytesAvailable() > 0)
         {
             tryDecode();
@@ -486,8 +419,7 @@ void SingleInstanceGuard::HandleNewConnection()
 
 QString SingleInstanceGuard::DefaultSocketName()
 {
-    // Salt with `applicationName` so nightly / stable / sandboxed
-    // installs get independent primaries.
+    // Programs with different names, such as a nightly build, run beside each other.
     const QString appId = QCoreApplication::applicationName();
     Q_ASSERT_X(
         !appId.isEmpty(),
@@ -495,8 +427,7 @@ QString SingleInstanceGuard::DefaultSocketName()
         "QCoreApplication::applicationName() is empty; call setApplicationName before constructing the guard"
     );
 
-    // Per-user salt so two users on the same host get independent
-    // primaries.
+    // Every user of the computer has an instance of their own.
     const QString user = CurrentUserId();
     const QByteArray salt = (user + QLatin1Char('|') + appId).toUtf8();
 
