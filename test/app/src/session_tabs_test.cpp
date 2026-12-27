@@ -527,88 +527,6 @@ private slots:
         QVERIFY(!window.isWindowModified());
     }
 
-    // `UnbindActiveSessionForTest()`
-    // disconnects the scoped bag so post-unbind emits from the
-    // session's SCOPED subscriptions do not reach the shell.
-    // Observable through the rotation flash channel: pre-unbind
-    // a `rotationFlashChanged` emit routes into
-    // `UpdateStreamingStatus`; post-unbind it does not.
-    // `filtersDirtyChanged -> UpdateWindowTitle` is persistent per
-    // tab and is therefore not a valid scoped signal to observe here.
-
-    static void TestUnbindActiveSessionDropsPresentationSubscriptions()
-    {
-        TestWindow window;
-        const LogSession *session = window.activeSession();
-        QVERIFY(session != nullptr);
-
-        // Baseline: bag population is non-trivial (~40+ connects).
-        const std::size_t pre = window.SessionConnectionCountForTest();
-        QVERIFY2(pre > 30U, "Ctor install produced an unexpectedly small subscription bag.");
-
-        // Sever the bag.
-        window.UnbindActiveSessionForTest();
-        QCOMPARE(window.SessionConnectionCountForTest(), static_cast<std::size_t>(0));
-    }
-
-    // A minimum bag size catches constructor connections that omit
-    // the `mSessionConnections +=` ownership prefix. The exact count
-    // remains flexible for legitimate connection changes.
-
-    static void TestScopedConnectionBagSizeMatchesCtorPopulation()
-    {
-        const TestWindow window;
-        // The exact connection count can vary, so enforce a floor
-        // that still detects unowned constructor connections.
-        constexpr int MINIMUM_EXPECTED_BAG_SIZE = 35;
-        QVERIFY2(
-            window.SessionConnectionCountForTest() >= MINIMUM_EXPECTED_BAG_SIZE,
-            "ctor scoped-connection bag shrank suspiciously -- did a `connect(...)` line "
-            "drop its `mSessionConnections +=` prefix?"
-        );
-    }
-
-    // The aggregate-state test exercises only one bag entry. Emit
-    // `rotationFlashChanged` from the active session (which the
-    // shell subscribes into `mSessionConnections`) and confirm the
-    // subscription is live pre-unbind (session state changes as
-    // expected and the shell tolerates the fan) and severed
-    // post-unbind (a further trigger cannot land on a torn-down
-    // shell path). The pin is deliberately structural -- there is
-    // no accessor into the private `UpdateStreamingStatus` output --
-    // so it asserts on the state channel that IS observable
-    // (`session->IsRotationFlashActive()`) plus a no-crash guarantee
-    // for the post-unbind emit.
-
-    static void TestSessionRotationEmitReachesSessionAndSevers()
-    {
-        TestWindow window;
-        LogSession *session = window.activeSession();
-        QVERIFY(session != nullptr);
-        // Fold the initial state check into the null-guarded arm
-        // to keep clang-analyzer's `CallAndMessage` model happy
-        // (it does not always see `QVERIFY` as returning, so
-        // consecutive QVERIFYs before a deref can misfire).
-        QVERIFY(session != nullptr && !session->IsRotationFlashActive());
-
-        // Pre-unbind: session-side state responds; the shell's
-        // subscription runs UpdateStreamingStatus (side-effect on
-        // the status label, not observable from here) without
-        // crashing.
-        session->TriggerRotationFlash();
-        QVERIFY(session->IsRotationFlashActive());
-
-        // Sever the bag.
-        window.UnbindActiveSessionForTest();
-
-        // Session-side state still tracks (the session's own
-        // `mRotationFlashActive` is unaffected by the shell's
-        // subscription being gone); the shell no longer receives
-        // the edge. The raw emit path remains safe after unbinding.
-        session->TriggerRotationFlash();
-        QVERIFY(session->IsRotationFlashActive());
-    }
-
     static void TestRotationHistoryPreferenceClearsCliOverride()
     {
         TestWindow window;
@@ -1558,30 +1476,6 @@ private slots:
         QCOMPARE(window.ActiveTabIndex(), 0);
     }
 
-    // `InstallActiveSessionConnections` reinstates the full scoped
-    // subscription bag on every tab switch.
-
-    static void TestScopedConnectionBagSurvivesTabSwitch()
-    {
-        TestWindow window;
-        const std::size_t initialBagSize = window.SessionConnectionCountForTest();
-        // A non-trivial bag confirms that the constructor installed
-        // the active-session connections.
-        QVERIFY2(initialBagSize > 30U, "Ctor install produced an unexpectedly small subscription bag.");
-
-        window.AddNewTabForTest(/*makeActive=*/false);
-        QCOMPARE(window.TabCount(), 2);
-        window.ActivateTabForTest(1);
-        const std::size_t postSwitchBagSize = window.SessionConnectionCountForTest();
-        QCOMPARE(postSwitchBagSize, initialBagSize);
-
-        // Switch back and re-check; the alias round-trip must not
-        // shed subscriptions either.
-        window.ActivateTabForTest(0);
-        const std::size_t postReturnBagSize = window.SessionConnectionCountForTest();
-        QCOMPARE(postReturnBagSize, initialBagSize);
-    }
-
     // Closing a background tab must not swap the
     // strip's current index onto the closing tab and then leave the
     // user on a neighbour. The three-tab case distinguishes the
@@ -1668,41 +1562,6 @@ private slots:
         QVERIFY(!window.TabWidgetForTest()->tabText(0).contains(QStringLiteral("\u25CF")));
 
         background->ClearFiltersDirty();
-    }
-
-    // Tab switches preserve the active session's full scoped
-    // connection bag.
-
-    static void TestTabSwitchPreservesScopedConnectionBag()
-    {
-        TestWindow window;
-        const std::size_t initialBagSize = window.SessionConnectionCountForTest();
-        constexpr std::size_t MINIMUM_EXPECTED = 35;
-        QVERIFY(initialBagSize >= MINIMUM_EXPECTED);
-
-        window.AddNewTabForTest(/*makeActive=*/true);
-        QCOMPARE(window.TabCount(), 2);
-        QCOMPARE(window.ActiveTabIndex(), 1);
-        // After the switch the bag must be re-populated by
-        // `InstallActiveSessionConnections()` at parity with the
-        // ctor's population. Allow +/- 5 to tolerate the handful of
-        // ctor-only connects that guard tab 0's initial setup
-        // (e.g. one-shot bootstrapping) which do not re-run on
-        // switch. Anything below the floor indicates the switch
-        // path is silently unwiring the shell.
-        const std::size_t postSwitchBagSize = window.SessionConnectionCountForTest();
-        QVERIFY2(
-            postSwitchBagSize >= MINIMUM_EXPECTED,
-            "Tab switch dropped the scoped-connection bag below the ctor floor; "
-            "InstallActiveSessionConnections() is not reinstalling the ctor set."
-        );
-
-        // Round-trip back to tab 0 and re-check: the bag must be
-        // repopulated again, not left in the "post-switch" state.
-        window.ActivateTabForTest(0);
-        QCOMPARE(window.ActiveTabIndex(), 0);
-        const std::size_t roundTripBagSize = window.SessionConnectionCountForTest();
-        QVERIFY(roundTripBagSize >= MINIMUM_EXPECTED);
     }
 
     // `Ctrl+Shift+T` is owned by
@@ -2266,30 +2125,6 @@ private slots:
         QCOMPARE(window.activeSession(), sessionB);
         QCOMPARE(sessionB->Model()->rowCount(), 0);
         QVERIFY(!sessionB->IsSessionActive());
-    }
-
-    // Persistent connections live on each WindowTab, not the active-session bag.
-    // Unbinding the active bag and closing a sibling must not drop them.
-
-    static void TestPerTabConnectionsSurviveActiveUnbindAndSiblingClose()
-    {
-        TestWindow window;
-        QVERIFY(window.PerTabConnectionCountForTest(0) >= 3U);
-        window.UnbindActiveSessionForTest();
-        QCOMPARE(window.SessionConnectionCountForTest(), static_cast<std::size_t>(0));
-        QVERIFY(window.PerTabConnectionCountForTest(0) >= 3U);
-
-        window.AddNewTabForTest(/*makeActive=*/true);
-        QCOMPARE(window.TabCount(), 2);
-        const std::size_t tab0Count = window.PerTabConnectionCountForTest(0);
-        const std::size_t tab1Count = window.PerTabConnectionCountForTest(1);
-        QVERIFY(tab0Count >= 3U);
-        QVERIFY(tab1Count >= 3U);
-
-        window.CloseTabForTest(1);
-        QCOMPARE(window.TabCount(), 1);
-        QCOMPARE(window.PerTabConnectionCountForTest(0), tab0Count);
-        QCOMPARE(window.PerTabConnectionCountForTest(1), static_cast<std::size_t>(0));
     }
 
     // Closing a tab with a queued follow-up file must not start that file

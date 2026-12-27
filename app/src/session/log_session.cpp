@@ -1589,6 +1589,18 @@ int LogSession::FindFirstRowAtOrAfterTimestamp(int timeCol, std::int64_t targetM
     return -1;
 }
 
+std::size_t LogSession::NetworkDroppedBytes() const
+{
+    const bool isNetwork =
+        mCurrentSource.has_value() && mCurrentSource->kind == loglib::SourceDescriptor::Kind::NetworkStream;
+    return isNetwork ? mModel->DroppedByteCount() : 0;
+}
+
+QString LogSession::NetworkDropExplanation()
+{
+    return tr("The network stream was read more slowly than the sender wrote, so the oldest bytes were dropped.");
+}
+
 int LogSession::FindColumnIndexByKeys(const std::vector<std::string> &keys) const
 {
     if (mModel == nullptr || keys.empty())

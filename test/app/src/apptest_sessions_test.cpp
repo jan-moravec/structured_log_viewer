@@ -966,10 +966,6 @@ private slots:
         const QAction *menuAction = recentMenu->menuAction();
         QVERIFY2(menuAction != nullptr, "menuRecentSessions must have a menuAction");
         QVERIFY2(!menuAction->icon().isNull(), "menuRecentSessions menuAction must carry a themed icon");
-        // The path stays as a property so `RefreshThemedIcons` can
-        // re-tint without a per-action switch -- the value here is
-        // the contract checked in `BuildMainToolbar`.
-        QCOMPARE(menuAction->property("svgIconPath").toString(), QStringLiteral(":/icons/file-clock.svg"));
         // NOLINTEND(clang-analyzer-core.CallAndMessage)
     }
 

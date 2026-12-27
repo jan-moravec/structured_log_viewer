@@ -73,7 +73,11 @@ class QTabWidget;
 QT_END_NAMESPACE
 
 class FilterEditor;
+class MainToolbar;
 class ProgressPresenter;
+class StatusPanel;
+class StreamControls;
+class ThemedIcons;
 class SessionHistoryManager;
 class ThemeControl;
 class RegexTemplateRegistry;
@@ -273,22 +277,6 @@ public:
     }
 
     /**
-     * @brief Returns the number of active-session-scoped connections.
-     * @return The current scoped connection count.
-     */
-    [[nodiscard]] std::size_t SessionConnectionCountForTest() const noexcept
-    {
-        return mSessionConnections.Size();
-    }
-
-    /**
-     * @brief Returns the number of persistent connections stored on a tab.
-     * @param index The tab index to inspect.
-     * @return The connection count, or zero when the index is not hosted.
-     */
-    [[nodiscard]] std::size_t PerTabConnectionCountForTest(int index) const noexcept;
-
-    /**
      * @brief Open a live-tail session over the process's standard input.
      * The CLI parses `-` / `--stdin` in argv and routes here via
      * `main()`. Session shape mirrors `OpenNetworkStream` (live-
@@ -469,15 +457,6 @@ public:
 
     /** @brief Gives tests the text of ClosePromptInformativeText without showing the prompt. */
     [[nodiscard]] static QString ClosePromptInformativeTextForTest(const LogSession &session);
-
-    /**
-     * @brief Disconnects all active-session-scoped subscriptions for tests.
-     *
-     * This operation is idempotent and does not clear session or view aliases.
-     * Production tab switches reinstall the bag through
-     * `InstallActiveSessionConnections()`.
-     */
-    void UnbindActiveSessionForTest() noexcept;
 
     /**
      * @brief Rebinds shared docks and session-scoped dialogs in dependency order.
@@ -1167,13 +1146,6 @@ private slots:
     void StartNetworkStream(const NetworkStreamDialog::Config &cfg, std::optional<std::size_t> maxQueueBytes);
 
     /**
-     * @brief Bytes the network producer of @p session dropped because the GUI read slower than the sender wrote.
-     * @return Zero for a session that is not a network session.
-     */
-    [[nodiscard]] static std::size_t NetworkDroppedBytes(const LogSession *session);
-    /** @brief Explains a non-zero drop count to the user. */
-    [[nodiscard]] static QString NetworkDropExplanation();
-    /**
      * @brief "Save Configuration\u2026" -- writes the portable
      * columns-only slice.
      */
@@ -1217,41 +1189,6 @@ private slots:
      * A second call raises the existing instance.
      */
     void ShowConfigurationDiagnostics();
-
-    /**
-     * @brief Refresh the status-bar mismatch summary. Wired to
-     * `LogModel::columnHealthChanged`; hides the button when zero
-     * mismatches are present.
-     */
-    void UpdateDiagnosticsStatus();
-
-    /**
-     * @brief Refresh the status-bar parse-errors indicator. Hooked to
-     * `ParseErrorsDock::countChanged`; hides when the dock is empty.
-     * @param count The `count` value.
-     * @param droppedCount The `droppedCount` value.
-     */
-    void UpdateParseErrorsStatus(int count, int droppedCount);
-
-    /**
-     * @brief Refresh the "*n* shown of *m*" status-bar label and toggle
-     * the inline Clear-filters button. Wired to source + proxy
-     * row signals; the label tracks `mModel->rowCount()` (not
-     * `IsSessionActive`) so the indicator survives the post-load
-     * `Static -> Idle` flip and stays visible while the user
-     * browses the parsed rows. Hides both widgets when the source
-     * model is empty.
-     */
-    void UpdateRowsShownStatus();
-
-    /**
-     * @brief Shows the active filter's first problem in the status bar.
-     *
-     * The label is hidden when the filter has no problem or the model has
-     * no rows. A filter on an unknown column stays in force as no constraint,
-     * and the label clears once the column appears.
-     */
-    void UpdateFilterProblemStatus();
 
     /**
      * @brief Recount matches for the current find query and push the
@@ -1382,17 +1319,6 @@ private slots:
     void FilterBooleanSubmitted(
         LogSession *session, const QString &filterID, int row, bool includeTrue, bool includeFalse
     );
-
-    /**
-     * @brief Pause / resume on the bridging sink. Bound to `actionPauseStream`.
-     * @param paused The `paused` value.
-     */
-    void TogglePauseStream(bool paused);
-
-    /**
-     * @brief Stop the active stream. Bound to `actionStopStream`.
-     */
-    void StopStream();
 
     /**
      * @brief Translate a header drag into a source-side `LogModel::
@@ -1608,25 +1534,6 @@ private:
     [[nodiscard]] int FindColumnIndexByKeys(const std::vector<std::string> &keys) const;
 
     /**
-     * @brief Menu label for one column: the header, or `header [keys]`
-     * when the header is shared with another column. Empty when
-     * @p columnIndex is out of range. For all columns at once,
-     * prefer `BuildAllColumnMenuLabels` (this entry point is O(N)
-     * per call).
-     * @param columnIndex The logical column index.
-     * @return The result described above.
-     */
-    [[nodiscard]] QString ColumnMenuLabel(size_t columnIndex) const;
-
-    /**
-     * @brief Menu labels for every column in one O(N) pass (tallies
-     * duplicate headers once and reuses the count). Use this from
-     * the `View` menu rebuild instead of looping `ColumnMenuLabel`.
-     * @return The result described above.
-     */
-    [[nodiscard]] std::vector<QString> BuildAllColumnMenuLabels() const;
-
-    /**
      * @brief Opens files that were dropped, chosen or named on the command line. They may include a configuration.
      *
      * - Only logs are opened in the active tab, as the mode says.
@@ -1740,8 +1647,6 @@ private:
      */
     void SyncConfigurationUi(const LogSession *session);
 
-    void UpdateStreamingStatus();
-
     /**
      * @brief Posts a status message for the session currently aliased as active.
      * @param message The message text.
@@ -1795,49 +1700,17 @@ private:
      */
     void FinaliseActionMetadata();
 
-    /**
-     * @brief Build the persistent primary `QToolBar` and `insertToolBar`
-     * it ahead of `mStreamToolbar` so the two bars share the top
-     * dock area as one strip (main first, stream second). Tags
-     * every populated action with a `svgIconPath` property (and,
-     * where applicable, `svgIconPathChecked` for a distinct
-     * On-state glyph) so `RefreshThemedIcons` can re-tint without
-     * a per-action switch. Called once at the end of the
-     * constructor, after `mStreamToolbar`, `mActionToggleFind`
-     * and `mActionToggleAnchors` are wired (every action the
-     * builder references must already exist) but before persisted
-     * dock state is restored.
-     */
+    /** @brief Creates the main toolbar and paints the icons. Every action and dock has to exist already. */
     void BuildMainToolbar();
 
-    /**
-     * @brief Re-render every themed icon at the current palette
-     * `WindowText` colour and device-pixel ratio. Walks
-     * `mThemedActions` (every entry was registered with its
-     * preferred anchor widget at `BuildMainToolbar` time) and
-     * reads the `svgIconPath` / `svgIconPathChecked` properties
-     * each action carries. Actions without the property are
-     * skipped, so it's safe to run before `BuildMainToolbar`
-     * (no-op when `mMainToolbar` is still null) and idempotent
-     * under duplicate triggers (theme switch + DPR change firing
-     * within the same event loop pass).
-     *
-     * Anchor-driven (not toolbar-iteration-driven) so actions
-     * reached through `QToolBar::addWidget` (the open-stream
-     * split button's default action, its popup-menu entries)
-     * participate in the refresh -- those are wrapped in an
-     * internal `QWidgetAction` that does NOT appear in the
-     * toolbar's `actions()` list and would otherwise be missed,
-     * leaving the split button blank on theme flip.
-     */
-    void RefreshThemedIcons();
+    /** @brief Paints the icons of the window and of all tables again. */
+    void RefreshIcons();
 
-    /**
-     * @brief Gives the float and close buttons of the docks icons in the theme's text color.
-     *
-     * The icons that the style supplies are dark in every theme, so they are almost invisible in a dark one.
-     */
-    void RefreshDockButtonIcons();
+    /** @brief Enables the action that clears the sort while the selected tab is sorted. */
+    void UpdateClearSortAction();
+
+    /** @brief Shows the list of parse errors in front of the docks that share its place. */
+    void RevealParseErrors();
 
     /**
      * @brief Repopulate the Add-filter split-button dropdown with one
@@ -1908,17 +1781,6 @@ private:
     void AppendSortEntriesOrPlaceholder(QMenu *menu);
 
     /**
-     * @brief Sync `actionClearSort`'s enabled state and
-     * `mClearSortStatusButton`'s visibility with the proxy's
-     * current sort. Hidden when the model is empty; visible
-     * while a sort is active. Hooked to `layoutChanged`, the
-     * source's row signals, and horizontal `headerDataChanged`
-     * (so a column rename refreshes the tooltip without
-     * waiting for the next sort / filter event).
-     */
-    void UpdateSortStatus();
-
-    /**
      * @brief Repopulate the Clear-filters split-button dropdown with
      * one `Remove "<col>": <title>` entry per active filter,
      * grouped by column index then sorted by display title.
@@ -1953,17 +1815,6 @@ private:
 
     /** @brief Makes the toolbar, the status bar, the title and the menus match the state of the active session. */
     void ShowStateOfActiveSession();
-
-    /**
-     * @brief Re-evaluate the stream toolbar's visibility against the current
-     * session mode.
-     */
-    void UpdateStreamToolbarVisibility();
-
-    /**
-     * @brief Scrolls the active tab to the newest row if it shows a live tail and Follow newest is on.
-     */
-    void ScrollToNewestRowIfFollowing();
 
     /**
      * @brief Connect the current selection model to the Record Details refresh
@@ -2099,6 +1950,10 @@ private:
 
     /** @brief Shows how far files are opened and exported. Owned by this window. */
     ProgressPresenter *mProgress = nullptr;
+    ThemedIcons *mIcons = nullptr;
+    MainToolbar *mMainToolbar = nullptr;
+    StreamControls *mStreamControls = nullptr;
+    StatusPanel *mStatusPanel = nullptr;
 
     /**
      * @brief Non-owning active-tab alias. Each session is parented to this
@@ -2182,12 +2037,6 @@ private:
      * @brief Enabled while the current session can undo its expansion.
      */
     QAction *mActionUndoRotationExpansion = nullptr;
-    /**
-     * @brief Status-bar indicator that surfaces when the parse-errors dock
-     * has entries; clicking it opens the dock.
-     */
-    QPushButton *mParseErrorsStatusButton = nullptr;
-
     // Keep the short shell-local spelling for the session-owned cap.
     static constexpr int MAX_FIND_MATCH_COUNT = LogSession::MAX_FIND_MATCH_COUNT;
 
@@ -2312,47 +2161,6 @@ private:
     QAction *mActionClearAllAnchors = nullptr;
 
     /**
-     * @brief Status-bar label shown while a streaming session is active.
-     */
-    QLabel *mStatusLabel = nullptr;
-
-    /**
-     * @brief Status-bar label for the problem from `UpdateFilterProblemStatus`.
-     */
-    QLabel *mFilterProblemLabel = nullptr;
-
-    /**
-     * @brief Status-bar label that reads "*n* of *m* shown" while a
-     * filter is hiding rows, or "*m* lines" otherwise. Hidden
-     * when the source model is empty. Updated via
-     * `UpdateRowsShownStatus` from source / proxy row signals.
-     */
-    QLabel *mRowsShownLabel = nullptr;
-
-    /**
-     * @brief Status-bar button that triggers `actionClearAllFilters`.
-     * Visible only when at least one filter is active and the
-     * source model has rows. Mirrors the UX of
-     * `mDiagnosticsButton` / `mParseErrorsStatusButton`.
-     */
-    QPushButton *mClearFiltersStatusButton = nullptr;
-
-    /**
-     * @brief Status-bar button bound to `actionClearSort`. Visible
-     * only while a sort is active and the source has rows.
-     * Same flat / clickable styling as
-     * `mClearFiltersStatusButton`.
-     */
-    QPushButton *mClearSortStatusButton = nullptr;
-
-    /**
-     * @brief Status-bar button showing the per-column type-mismatch
-     * summary. Hidden when zero columns are mismatched; opens the
-     * diagnostics dialog on click.
-     */
-    QPushButton *mDiagnosticsButton = nullptr;
-
-    /**
      * @brief Lazy-owned diagnostics dialog; survives close so a second
      * open reuses the same window.
      */
@@ -2429,67 +2237,6 @@ private:
     QHash<quintptr, TrackedSnapshotWindow> mRecordDetailWindows;
 
     /**
-     * @brief Toolbar holding Pause/Follow tail/Stop; visible only during a
-     * live-tail session.
-     */
-    QToolBar *mStreamToolbar = nullptr;
-
-    /**
-     * @brief Persistent primary toolbar (Open / Filter / View toggles /
-     * Preferences). Inserted ahead of `mStreamToolbar` in the top
-     * dock area, so the combined strip reads "Main | Stream"
-     * left-to-right when both are visible. `QPointer` because
-     * `RefreshThemedIcons` can be invoked during shutdown after
-     * Qt has begun tearing down child widgets but before the
-     * `MainWindow` destructor finishes; a dangling raw pointer
-     * would crash on the next palette change. `objectName` is
-     * `mainToolbar` so `restoreState` round-trips its dock area
-     * and visibility.
-     */
-    QPointer<QToolBar> mMainToolbar;
-
-    /**
-     * @brief One themed action plus the widget that drives its tinting
-     * policy (palette / iconSize / DPR). Used by
-     * `RefreshThemedIcons` as the single registry of "actions
-     * that need re-tinting on palette / theme / DPR change".
-     *
-     * The anchor is a hint, not an ownership relation: most
-     * toolbar actions point at their host toolbar so the pixmap
-     * is rasterised at the toolbar's exact `iconSize` (avoiding
-     * downsample on platforms whose style reports a larger
-     * `PM_LargeIconSize`). Actions reached only via menus
-     * (`menuRecentSessions`) point at the window because there
-     * is no toolbar to anchor against.
-     *
-     * Both fields are `QPointer` so an action / widget torn down
-     * out of order during shutdown surfaces as null instead of
-     * dangling.
-     */
-    struct ThemedActionEntry
-    {
-        QPointer<QAction> action;
-        QPointer<QWidget> anchor;
-    };
-
-    /**
-     * @brief Every action whose icon is generated by `icon_loader` and
-     * needs re-tinting on palette / theme / DPR change.
-     * Populated once by `BuildMainToolbar`; cleared on rebuild
-     * for idempotency. Includes:
-     *   * Main-toolbar actions (anchor = `mMainToolbar`).
-     *   * Stream-toolbar actions (anchor = `mStreamToolbar`).
-     *   * Open-stream split button's default + dropdown actions
-     *     (anchor = `mMainToolbar`) -- these would be missed by
-     *     a toolbar-iteration refresh because `addWidget` wraps
-     *     the button in an internal `QWidgetAction` and the
-     *     underlying action is not in `toolbar->actions()`.
-     *   * `File -> Recent Sessions` submenu indicator (anchor =
-     *     `this`) and other menu-only themed actions.
-     */
-    QList<ThemedActionEntry> mThemedActions;
-
-    /**
      * @brief Ctrl+/ action that opens the shortcuts reference dialog.
      */
     QAction *mActionShowShortcuts = nullptr;
@@ -2498,11 +2245,6 @@ private:
      * @brief Lazy-built shortcuts dialog; kept alive so reopening preserves geometry.
      */
     QPointer<class ShortcutsDialog> mShortcutsDialog;
-
-    /**
-     * @brief 1 Hz timer that refreshes the live-tail elapsed-time display.
-     */
-    QTimer *mLiveTailTickTimer = nullptr;
 
     /** @brief Tells the user how an export ended. */
     void ShowExportResult(LogSession *session, const ExportResult &result);

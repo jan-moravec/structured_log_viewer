@@ -652,6 +652,12 @@ public:
     /** @brief Like ShouldAutoDetectRotationHistory, but the source of this session can also turn it off. */
     [[nodiscard]] bool EffectiveAutoDetectRotationHistory() const;
 
+    /** @brief Returns how much a network stream lost because it was read too slowly. It is 0 for any other source. */
+    [[nodiscard]] std::size_t NetworkDroppedBytes() const;
+
+    /** @brief Tells the user why NetworkDroppedBytes is not 0. */
+    [[nodiscard]] static QString NetworkDropExplanation();
+
     /** @brief Runs since the live tail started. */
     [[nodiscard]] const QElapsedTimer &LiveTailElapsedTimer() const noexcept
     {

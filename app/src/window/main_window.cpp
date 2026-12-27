@@ -25,6 +25,7 @@
 #include "settings/app_settings.hpp"
 #include "settings/regex_template_registry.hpp"
 #include "settings/remembered_state.hpp"
+#include "support/column_labels.hpp"
 #include "support/log_warning.hpp"
 #include "support/menu_text.hpp"
 #include "support/qstring_path.hpp"
@@ -34,7 +35,11 @@
 #include "theme/icon_loader.hpp"
 #include "theme/theme_control.hpp"
 #include "views/log_session_view.hpp"
+#include "window/main_toolbar.hpp"
 #include "window/progress_presenter.hpp"
+#include "window/status_panel.hpp"
+#include "window/stream_controls.hpp"
+#include "window/themed_icons.hpp"
 
 #include <loglib/config/anchor_entry.hpp>
 #include <loglib/config/column.hpp>
@@ -169,9 +174,7 @@ QString FormatRelativeTimestamp(qint64 timestampMsEpoch, qint64 nowMs)
     return QDateTime::fromMSecsSinceEpoch(timestampMsEpoch).toLocalTime().toString(QStringLiteral("yyyy-MM-dd"));
 }
 
-// How long transient status-bar messages (filter rejection / drop notices)
-// linger before the bar reverts to default state.
-constexpr int STATUS_BAR_MESSAGE_TIMEOUT_MS = 5000;
+constexpr int STATUS_MESSAGE_TIMEOUT_MS = static_cast<int>(StatusPanel::MESSAGE_TIMEOUT.count());
 
 // Extract stable column keys; out-of-range rows produce an inert empty key set.
 [[nodiscard]] std::vector<std::string> ColumnKeysForRow(int rowIndex, const std::vector<loglib::Column> &columns)
@@ -575,36 +578,11 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         connect(ui->menuSort, &QMenu::aboutToShow, this, &MainWindow::RebuildSortMenu);
     }
 
-    // Stream toolbar; hidden until a live-tail stream is opened. The
-    // same actions are also in the Stream menu.
-    mStreamToolbar = addToolBar(tr("Stream"));
-    mStreamToolbar->setObjectName(QStringLiteral("streamToolbar"));
-    mStreamToolbar->addAction(ui->actionPauseStream);
-    mStreamToolbar->addAction(ui->actionFollowTail);
-    mStreamToolbar->addAction(ui->actionStopStream);
-    mStreamToolbar->setVisible(false);
-    // Both are Qt defaults; pinned explicitly so `TestStreamToolbarIsMovable`
-    // keeps them from regressing.
-    mStreamToolbar->setMovable(true);
-    mStreamToolbar->setAllowedAreas(Qt::AllToolBarAreas);
-
-    // Disable while idle so a checked state cannot leak into the next
-    // session; `UpdateStreamToolbarVisibility` keeps these in sync after.
-    ui->actionPauseStream->setEnabled(false);
-    ui->actionFollowTail->setEnabled(false);
-    ui->actionStopStream->setEnabled(false);
-
-    connect(ui->actionPauseStream, &QAction::toggled, this, &MainWindow::TogglePauseStream);
-    connect(ui->actionStopStream, &QAction::triggered, this, &MainWindow::StopStream);
-
-    // Seed from the action's initial checked state: the `.ui`
-    // declares Follow on by default but `toggled` only fires on
-    // changes, so without this one-shot the view would start
-    // un-suppressed.
-    if (mTableView != nullptr)
-    {
-        mTableView->SetPendingNewRowsSuppressed(mSession->FollowsNewest());
-    }
+    mIcons = new ThemedIcons(this);
+    mStreamControls = new StreamControls(
+        {.pause = ui->actionPauseStream, .follow = ui->actionFollowTail, .stop = ui->actionStopStream}, *mIcons, this
+    );
+    connect(mStreamControls, &StreamControls::ticked, this, &MainWindow::UpdateWindowTitle);
 
     // Find bar lives in a dockable host so the user can float / dock
     // it and the layout round-trips through `saveState`. The hosted
@@ -667,6 +645,13 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         }
     });
 
+    mStatusPanel = new StatusPanel(statusBar());
+    connect(mStatusPanel, &StatusPanel::clearFiltersClicked, ui->actionClearAllFilters, &QAction::trigger);
+    connect(mStatusPanel, &StatusPanel::clearSortClicked, ui->actionClearSort, &QAction::trigger);
+    connect(mStatusPanel, &StatusPanel::mismatchedColumnsClicked, this, &MainWindow::ShowConfigurationDiagnostics);
+    connect(mStatusPanel, &StatusPanel::parseErrorsClicked, this, &MainWindow::RevealParseErrors);
+    connect(mStreamControls, &StreamControls::ticked, mStatusPanel, &StatusPanel::RefreshSource);
+
     // Hidden until the first error of a session.
     mParseErrorsDock = new ParseErrorsDock(this);
     addDockWidget(Qt::BottomDockWidgetArea, mParseErrorsDock);
@@ -678,7 +663,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     mActionToggleParseErrors->setToolTip(tr("Show or hide the Parse Errors panel."));
     addAction(mActionToggleParseErrors);
     WireDockToggle(mParseErrorsDock.data(), mActionToggleParseErrors, &ParseErrorsDock::closed);
-    connect(mParseErrorsDock, &ParseErrorsDock::countChanged, this, &MainWindow::UpdateParseErrorsStatus);
+    connect(mParseErrorsDock, &ParseErrorsDock::countChanged, mStatusPanel, &StatusPanel::ShowParseErrorCount);
     // The dock lists the errors of the session it is bound to, so the jump goes to that session's table.
     connect(
         mParseErrorsDock,
@@ -695,19 +680,10 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     // bar holds focus -- raising would yank focus mid-search. The
     // status-bar indicator is enough notice in that case.
     connect(mParseErrorsDock, &ParseErrorsDock::firstBatchArrived, this, [this]() {
-        if (mParseErrorsDock == nullptr)
+        if (!FindBarHoldsFocus())
         {
-            return;
+            RevealParseErrors();
         }
-        if (FindBarHoldsFocus())
-        {
-            return;
-        }
-        if (!mParseErrorsDock->isVisible())
-        {
-            mParseErrorsDock->show();
-        }
-        mParseErrorsDock->raise();
     });
 
     // Record-detail dock: hidden by default; the View menu's Ctrl+I
@@ -860,104 +836,6 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
     addAction(mActionShowShortcuts);
     connect(mActionShowShortcuts, &QAction::triggered, this, &MainWindow::ShowShortcutsDialog);
 
-    mStatusLabel = new QLabel(this);
-    mStatusLabel->setObjectName(QStringLiteral("streamingStatusLabel"));
-    statusBar()->addPermanentWidget(mStatusLabel);
-    mStatusLabel->hide();
-
-    // Rows-shown indicator + inline Clear-filters button. Placed
-    // immediately after `mStatusLabel` so the status reads
-    // left-to-right as "Parsing foo - 12,345 lines | 8,432 of
-    // 12,345 shown [Clear filters] [diagnostics] [parse errors]".
-    // Both widgets are hidden by `UpdateRowsShownStatus` when the
-    // source model is empty (e.g. before the first batch lands or
-    // after `LogModel::Reset`).
-    mRowsShownLabel = new QLabel(this);
-    mRowsShownLabel->setObjectName(QStringLiteral("rowsShownLabel"));
-    mRowsShownLabel->hide();
-    statusBar()->addPermanentWidget(mRowsShownLabel);
-
-    mFilterProblemLabel = new QLabel(this);
-    mFilterProblemLabel->setObjectName(QStringLiteral("filterProblemLabel"));
-    mFilterProblemLabel->hide();
-    statusBar()->addPermanentWidget(mFilterProblemLabel);
-
-    mClearFiltersStatusButton = new QPushButton(this);
-    mClearFiltersStatusButton->setObjectName(QStringLiteral("clearFiltersStatusButton"));
-    mClearFiltersStatusButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_LineEditClearButton));
-    mClearFiltersStatusButton->setText(tr("Clear filters"));
-    mClearFiltersStatusButton->setToolTip(tr("Clear all active filters and show every row."));
-    mClearFiltersStatusButton->setAccessibleName(tr("Clear all filters"));
-    mClearFiltersStatusButton->setFlat(true);
-    mClearFiltersStatusButton->setCursor(Qt::PointingHandCursor);
-    mClearFiltersStatusButton->hide();
-    statusBar()->addPermanentWidget(mClearFiltersStatusButton);
-    // Route through the existing action so its enable/disable
-    // logic stays the single source of truth and the menu, the
-    // menus and this button stay in lock-
-    // step.
-    connect(mClearFiltersStatusButton, &QPushButton::clicked, ui->actionClearAllFilters, &QAction::trigger);
-
-    // Status-bar Clear-sort indicator. Mirrors the
-    // Clear-filters button: hidden by default, surfaced by
-    // `UpdateSortStatus` while a sort is active, click-routes
-    // through `actionClearSort`.
-    mClearSortStatusButton = new QPushButton(this);
-    mClearSortStatusButton->setObjectName(QStringLiteral("clearSortStatusButton"));
-    mClearSortStatusButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_LineEditClearButton));
-    mClearSortStatusButton->setText(tr("Clear sort"));
-    mClearSortStatusButton->setAccessibleName(tr("Clear column sort"));
-    // Fallback tooltip until `UpdateSortStatus` writes the
-    // column-aware variant.
-    mClearSortStatusButton->setToolTip(tr("Clear the active column sort."));
-    mClearSortStatusButton->setFlat(true);
-    mClearSortStatusButton->setCursor(Qt::PointingHandCursor);
-    mClearSortStatusButton->hide();
-    statusBar()->addPermanentWidget(mClearSortStatusButton);
-    connect(mClearSortStatusButton, &QPushButton::clicked, ui->actionClearSort, &QAction::trigger);
-
-    // 1 Hz tick that refreshes the live-tail elapsed time and the title's
-    // running line count, so neither has to be rewritten per batch.
-    constexpr int LIVE_TAIL_TICK_INTERVAL_MS = 1000;
-    mLiveTailTickTimer = new QTimer(this);
-    mLiveTailTickTimer->setInterval(LIVE_TAIL_TICK_INTERVAL_MS);
-    connect(mLiveTailTickTimer, &QTimer::timeout, this, [this]() {
-        UpdateStreamingStatus();
-        UpdateWindowTitle();
-    });
-
-    mDiagnosticsButton = new QPushButton(this);
-    mDiagnosticsButton->setObjectName(QStringLiteral("diagnosticsButton"));
-    mDiagnosticsButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
-    mDiagnosticsButton->setFlat(true);
-    mDiagnosticsButton->setCursor(Qt::PointingHandCursor);
-    mDiagnosticsButton->hide();
-    statusBar()->addPermanentWidget(mDiagnosticsButton);
-    connect(mDiagnosticsButton, &QPushButton::clicked, this, &MainWindow::ShowConfigurationDiagnostics);
-
-    // Status-bar indicator for the parse-errors dock. Same UX as
-    // `mDiagnosticsButton`: hides when empty, opens the dock on click.
-    mParseErrorsStatusButton = new QPushButton(this);
-    mParseErrorsStatusButton->setObjectName(QStringLiteral("parseErrorsStatusButton"));
-    // Warning (not Critical): these are recoverable line-level
-    // failures, not application-level fatals.
-    mParseErrorsStatusButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
-    mParseErrorsStatusButton->setFlat(true);
-    mParseErrorsStatusButton->setCursor(Qt::PointingHandCursor);
-    mParseErrorsStatusButton->hide();
-    statusBar()->addPermanentWidget(mParseErrorsStatusButton);
-    connect(mParseErrorsStatusButton, &QPushButton::clicked, this, [this]() {
-        if (mParseErrorsDock == nullptr)
-        {
-            return;
-        }
-        if (!mParseErrorsDock->isVisible())
-        {
-            mParseErrorsDock->show();
-        }
-        mParseErrorsDock->raise();
-    });
-
     // Run after every action is wired so they can all be decorated in one pass.
     FinaliseActionMetadata();
 
@@ -978,10 +856,7 @@ MainWindow::MainWindow(WindowServices services, ChromeRestore chromeRestore, QWi
         RestoreWindowChrome();
     }
 
-    // Settle the sort indicator's initial state. Earlier signal
-    // hooks fired before the status-bar button existed, so sync
-    // once now that both ends are wired.
-    UpdateSortStatus();
+    UpdateClearSortAction();
 
     // Install scoped subscriptions only after all receivers exist.
     InstallActiveSessionConnections();
@@ -1113,14 +988,6 @@ void MainWindow::SetActiveSessionAliases(LogSession *session, LogSessionView *vi
     }
 }
 
-void MainWindow::UnbindActiveSessionForTest() noexcept
-{
-    // Idempotent: `ScopedConnections::Clear` handles an already-empty
-    // bag and disconnects only valid connections. Also called
-    // Test teardown uses the same idempotent bag clear.
-    mSessionConnections.Clear();
-}
-
 LogSessionView *MainWindow::LogSessionViewForSession(const LogSession *session) const
 {
     if (session == nullptr)
@@ -1210,7 +1077,7 @@ void MainWindow::OpenHighlightRulesEditor()
                     statusBar()->showMessage(
                         tr("%1 highlight rule(s) inactive against current columns.")
                             .arg(static_cast<qulonglong>(inactive)),
-                        STATUS_BAR_MESSAGE_TIMEOUT_MS
+                        STATUS_MESSAGE_TIMEOUT_MS
                     );
                 }
                 if (!mHighlightRulesEditor.isNull())
@@ -1344,15 +1211,6 @@ LogSession *MainWindow::HostedSession(SessionInstanceId id) const noexcept
     return SessionAtTab(TabIndexForSession(id));
 }
 
-std::size_t MainWindow::PerTabConnectionCountForTest(int index) const noexcept
-{
-    if (index < 0 || std::cmp_greater_equal(index, mTabs.size()) || mTabs[index] == nullptr)
-    {
-        return 0;
-    }
-    return mTabs[index]->persistentConnections.Size();
-}
-
 LogSession *MainWindow::SessionAtTab(int index) const noexcept
 {
     if (index < 0 || std::cmp_greater_equal(index, mTabs.size()) || mTabs[index] == nullptr)
@@ -1472,7 +1330,7 @@ void MainWindow::InstallPerTabPersistentConnections(LogSession *session)
         }
     );
     connections += connect(session, &LogSession::statusMessage, this, [this, session](const QString &message) {
-        PostStatusMessage(session, message, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        PostStatusMessage(session, message, STATUS_MESSAGE_TIMEOUT_MS);
     });
     connections += connect(
         session,
@@ -1587,13 +1445,9 @@ void MainWindow::ApplyPendingPresentation(LogSession *session)
     {
         statusBar()->showMessage(pending.statusMessage, pending.statusTimeoutMs);
     }
-    if (pending.raiseParseErrors && mParseErrorsDock != nullptr)
+    if (pending.raiseParseErrors)
     {
-        if (!mParseErrorsDock->isVisible())
-        {
-            mParseErrorsDock->show();
-        }
-        mParseErrorsDock->raise();
+        RevealParseErrors();
     }
     if (pending.failureMessage.isEmpty())
     {
@@ -1779,15 +1633,11 @@ void MainWindow::OnActiveTabChanged(int newIndex)
 
     // (3) Refresh shell-owned UI mirrors from the new active session.
     ShowStateOfActiveSession();
-    UpdateRowsShownStatus();
-    UpdateSortStatus();
-    UpdateDiagnosticsStatus();
+    UpdateClearSortAction();
     ShowFiltersOfActiveSession();
     ApplyColumnVisibility();
     SyncConfigurationUi(newSession);
     mProgress->SetActiveSession(newSession);
-    // Rows that arrived while the tab was hidden did not scroll its table.
-    ScrollToNewestRowIfFollowing();
 
     // (4) Restore focus. Prefer the tab's last-known focus widget;
     // fall back to the table view so keyboard nav is immediate.
@@ -1915,11 +1765,12 @@ void MainWindow::RefreshTabChrome(const LogSession *session)
         tooltip += QLatin1Char('\n');
         tooltip += tr("%n parse error(s)", nullptr, static_cast<int>(snapshot.errorCount));
     }
-    if (const std::size_t dropped = NetworkDroppedBytes(session); dropped > 0)
+    if (const std::size_t dropped = session->NetworkDroppedBytes(); dropped > 0)
     {
         tooltip += QLatin1Char('\n');
-        tooltip += tr("%1 bytes dropped. %2")
-                       .arg(QLocale::system().toString(static_cast<qlonglong>(dropped)), NetworkDropExplanation());
+        tooltip +=
+            tr("%1 bytes dropped. %2")
+                .arg(QLocale::system().toString(static_cast<qlonglong>(dropped)), LogSession::NetworkDropExplanation());
     }
     mTabWidget->setTabToolTip(index, tooltip);
 
@@ -2054,24 +1905,10 @@ void MainWindow::InstallActiveSessionConnections()
         return;
     }
 
-    // --- State of the session that the status bar and the menus show -----
-    // The session follows its model first, so its values are up to date here.
-    mSessionConnections += connect(mSession, &LogSession::displayOrderApplied, this, [this] {
-        if (mModel->IsStreamingActive())
-        {
-            ScrollToNewestRowIfFollowing();
-        }
-    });
-    mSessionConnections +=
-        connect(mSession, &LogSession::rotationFlashChanged, this, &MainWindow::UpdateStreamingStatus);
+    mStatusPanel->Bind(mSession);
+    mStreamControls->Bind(mSession, mSessionView);
     mSessionConnections +=
         connect(mSession, &LogSession::filtersChanged, this, &MainWindow::ShowFiltersOfActiveSession);
-    mSessionConnections += connect(mModel, &LogModel::errorCountChanged, this, &MainWindow::UpdateStreamingStatus);
-    mSessionConnections += connect(mModel, &LogModel::sourceStatusChanged, this, &MainWindow::UpdateStreamingStatus);
-    mSessionConnections += connect(mModel, &LogModel::lineCountChanged, this, [this] {
-        UpdateStreamingStatus();
-        ScrollToNewestRowIfFollowing();
-    });
 
     // --- Model-owned signals: columns/level delegate/highlight sync ----
     mSessionConnections +=
@@ -2088,17 +1925,11 @@ void MainWindow::InstallActiveSessionConnections()
         mOverviewRailWidget, &OverviewRailWidget::proxyRowClicked, mSessionView, &LogSessionView::ScrollToProxyRow
     );
     mSessionConnections += connect(mSessionView, &LogSessionView::rowNotVisible, this, [this]() {
-        statusBar()->showMessage(tr("Row is not currently visible."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
-    });
-    mSessionConnections += connect(mSessionView, &LogSessionView::followTailDisengageRequested, this, [this]() {
-        if (ui != nullptr && ui->actionFollowTail != nullptr && ui->actionFollowTail->isChecked())
-        {
-            ui->actionFollowTail->setChecked(false);
-        }
+        statusBar()->showMessage(tr("Row is not currently visible."), STATUS_MESSAGE_TIMEOUT_MS);
     });
     mSessionConnections +=
         connect(mSessionView, &LogSessionView::statusMessageRequested, this, [this](const QString &message) {
-            statusBar()->showMessage(message, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+            statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
         });
     mSessionConnections += connect(mOverviewRailModel, &OverviewRailModel::bucketsChanged, this, [this]() {
         const auto &findCacheOpt = mSession->FindMatchCacheState();
@@ -2136,76 +1967,15 @@ void MainWindow::InstallActiveSessionConnections()
     // double-click details) --------------------------------------------
     mSessionConnections +=
         connect(ui->actionCopy, &QAction::triggered, mTableView, &LogTableView::CopySelectedRowsToClipboard);
-    mSessionConnections += connect(mTableView, &LogTableView::userScrolledAwayFromTail, this, [this]() {
-        if (ui->actionFollowTail->isChecked())
-        {
-            ui->actionFollowTail->setChecked(false);
-        }
-    });
-    mSessionConnections += connect(mTableView, &LogTableView::userScrolledToTail, this, [this]() {
-        if (!ui->actionFollowTail->isChecked() && mSession->IsLiveTailSession())
-        {
-            ui->actionFollowTail->setChecked(true);
-        }
-    });
-    mSessionConnections += connect(ui->actionFollowTail, &QAction::toggled, this, [this](bool checked) {
-        mSession->SetFollowsNewest(checked);
-        if (mTableView != nullptr)
-        {
-            mTableView->SetPendingNewRowsSuppressed(checked);
-        }
-    });
-    mSessionConnections += connect(mTableView, &LogTableView::jumpToTailRequested, this, [this]() {
-        if (mTableView != nullptr)
-        {
-            mTableView->AcknowledgePendingNewRows();
-        }
-        mSessionView->JumpToNewestRow();
-        if (mSession->IsLiveTailSession() && !ui->actionFollowTail->isChecked())
-        {
-            ui->actionFollowTail->setChecked(true);
-        }
-    });
 
     // --- Find ----------------------------------------------------------
     mSessionConnections +=
         connect(mSession, &LogSession::findMatchesOutdated, this, &MainWindow::OnFindMatchesOutdated);
 
-    // --- Rows-shown status ---------------------------------------------
-    mSessionConnections += connect(mModel, &QAbstractItemModel::rowsInserted, this, &MainWindow::UpdateRowsShownStatus);
-    mSessionConnections += connect(mModel, &QAbstractItemModel::rowsRemoved, this, &MainWindow::UpdateRowsShownStatus);
-    mSessionConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &MainWindow::UpdateRowsShownStatus);
     mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::rowsInserted, this, &MainWindow::UpdateRowsShownStatus);
+        connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &MainWindow::UpdateClearSortAction);
     mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::rowsRemoved, this, &MainWindow::UpdateRowsShownStatus);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &MainWindow::UpdateRowsShownStatus);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &MainWindow::UpdateRowsShownStatus);
-
-    // --- Sort status ---------------------------------------------------
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::layoutChanged, this, &MainWindow::UpdateSortStatus);
-    mSessionConnections +=
-        connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &MainWindow::UpdateSortStatus);
-    mSessionConnections += connect(mModel, &QAbstractItemModel::rowsInserted, this, &MainWindow::UpdateSortStatus);
-    mSessionConnections += connect(mModel, &QAbstractItemModel::rowsRemoved, this, &MainWindow::UpdateSortStatus);
-    mSessionConnections += connect(mModel, &QAbstractItemModel::modelReset, this, &MainWindow::UpdateSortStatus);
-    mSessionConnections += connect(
-        mModel, &QAbstractItemModel::headerDataChanged, this, [this](Qt::Orientation orientation, int first, int last) {
-            if (orientation != Qt::Horizontal || mSortFilterProxyModel == nullptr)
-            {
-                return;
-            }
-            const int sortColumn = mSortFilterProxyModel->SortColumn();
-            if (sortColumn < 0 || sortColumn < first || sortColumn > last)
-            {
-                return;
-            }
-            UpdateSortStatus();
-        }
-    );
+        connect(mSortFilterProxyModel, &QAbstractItemModel::modelReset, this, &MainWindow::UpdateClearSortAction);
 
     // --- Double-click -> details ---------------------------------------
     mSessionConnections +=
@@ -2229,8 +1999,6 @@ void MainWindow::InstallActiveSessionConnections()
         mSessionConnections +=
             connect(mActionClearRowAnchor, &QAction::triggered, mTableView, &LogTableView::ClearAnchorOnSelection);
     }
-
-    mSessionConnections += connect(mModel, &LogModel::columnHealthChanged, this, &MainWindow::UpdateDiagnosticsStatus);
 
     // --- Selection tracking for the Record Details dock ----------------
     // Reinstall after the alias swap so the connection targets the
@@ -2541,13 +2309,6 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
 
-    // Qt updates the window's palette before the toolbars', so the icons
-    // must be tinted again once a toolbar has its new palette.
-    if (event->type() == QEvent::PaletteChange && (watched == mMainToolbar || watched == mStreamToolbar))
-    {
-        RefreshThemedIcons();
-    }
-
     if (watched == mTabRenameEditor.data() && event->type() == QEvent::KeyPress)
     {
         auto *keyEvent = static_cast<QKeyEvent *>(event); // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
@@ -2678,7 +2439,7 @@ void MainWindow::OpenFilesForCli(const QStringList &files)
         const QString message =
             tr("Loaded '%1' as a configuration. Open log files (File -> Open...) to populate the view.")
                 .arg(result.appliedConfigPath);
-        statusBar()->showMessage(message, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
         qInfo().noquote() << "OpenFilesForCli:" << message;
     }
     else if (result.outcome == MixedInputDispatch::AppliedConfigThenLogs)
@@ -2687,7 +2448,7 @@ void MainWindow::OpenFilesForCli(const QStringList &files)
         // log file is large and rows take a moment to appear.
         const QString message =
             tr("Loaded '%1' as a configuration; streaming queued log files into it.").arg(result.appliedConfigPath);
-        statusBar()->showMessage(message, STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(message, STATUS_MESSAGE_TIMEOUT_MS);
         qInfo().noquote() << "OpenFilesForCli:" << message;
     }
 }
@@ -3037,7 +2798,7 @@ MainWindow::MixedInputResult MainWindow::DispatchMixedOpenInput(const QStringLis
                 tr("'%1' was not applied, because this tab is still reading its log. Stop the stream or wait for the "
                    "file to load first.")
                     .arg(QFileInfo(path).fileName()),
-                STATUS_BAR_MESSAGE_TIMEOUT_MS
+                STATUS_MESSAGE_TIMEOUT_MS
             );
             return {.outcome = MixedInputDispatch::RejectedConfigWhileStreaming, .appliedConfigPath = {}};
         }
@@ -3332,7 +3093,7 @@ void MainWindow::ExportSessionBundle()
         {
             return;
         }
-        StopStream();
+        mSession->StopStreaming();
     }
     // Export all retained rows; the filter is preserved as view state.
     const std::size_t rowCount = mModel->Table().Data().Lines().size();
@@ -3400,7 +3161,7 @@ void MainWindow::ExportSessionBundleToPathForTest(const QString &destination)
         {
             return;
         }
-        StopStream();
+        mSession->StopStreaming();
     }
     constexpr int DEFAULT_TEST_COMPRESSION_LEVEL = 3;
     constexpr int DEFAULT_TEST_TOTAL_WORKERS = 0;
@@ -3414,7 +3175,7 @@ void MainWindow::ShowExportResult(LogSession *session, const ExportResult &resul
     if (result.cancelled)
     {
         const QString text = result.isBundle ? tr("Session bundle export cancelled: %1") : tr("Export cancelled: %1");
-        PostStatusMessage(session, text.arg(name), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        PostStatusMessage(session, text.arg(name), STATUS_MESSAGE_TIMEOUT_MS);
         return;
     }
     if (!result.error.isEmpty())
@@ -3430,7 +3191,7 @@ void MainWindow::ShowExportResult(LogSession *session, const ExportResult &resul
         result.isBundle
             ? tr("Exported session bundle with %L1 rows to %2 in %3").arg(result.rows).arg(name, elapsed)
             : tr("Exported %L1 rows to %2 (%3) in %4").arg(result.rows).arg(name, result.formatLabel, elapsed),
-        STATUS_BAR_MESSAGE_TIMEOUT_MS
+        STATUS_MESSAGE_TIMEOUT_MS
     );
     // Only a folder that could be written to is worth offering again.
     remembered::RememberExportFolderOf(result.destination);
@@ -3504,7 +3265,7 @@ void MainWindow::OpenStdinStream()
     {
         statusBar()->showMessage(
             tr("Reading from standard input. This session will not be added to Recent Sessions."),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
+            STATUS_MESSAGE_TIMEOUT_MS
         );
     }
 }
@@ -3557,16 +3318,6 @@ bool MainWindow::OpenLiveStream(
     }
     mSession->Loader()->OpenLiveStream(std::move(stream));
     return true;
-}
-
-void MainWindow::TogglePauseStream(bool paused)
-{
-    mSession->SetPaused(paused);
-}
-
-void MainWindow::StopStream()
-{
-    mSession->StopStreaming();
 }
 
 void MainWindow::SyncConfigurationUi(const LogSession *session)
@@ -3807,34 +3558,6 @@ void MainWindow::FinaliseActionMetadata()
     }
 }
 
-namespace
-{
-// Omit the hour field for sub-hour elapsed times.
-QString FormatElapsed(qint64 ms)
-{
-    constexpr qint64 MS_PER_SEC = 1000;
-    constexpr qint64 SEC_PER_MIN = 60;
-    constexpr qint64 SEC_PER_HOUR = 60 * SEC_PER_MIN;
-    constexpr int FIELD_WIDTH = 2;
-    constexpr int DECIMAL_BASE = 10;
-
-    const qint64 totalSec = ms / MS_PER_SEC;
-    const qint64 hours = totalSec / SEC_PER_HOUR;
-    const qint64 minutes = (totalSec % SEC_PER_HOUR) / SEC_PER_MIN;
-    const qint64 seconds = totalSec % SEC_PER_MIN;
-    if (hours > 0)
-    {
-        return QStringLiteral("%1:%2:%3")
-            .arg(hours, FIELD_WIDTH, DECIMAL_BASE, QLatin1Char('0'))
-            .arg(minutes, FIELD_WIDTH, DECIMAL_BASE, QLatin1Char('0'))
-            .arg(seconds, FIELD_WIDTH, DECIMAL_BASE, QLatin1Char('0'));
-    }
-    return QStringLiteral("%1:%2")
-        .arg(minutes, FIELD_WIDTH, DECIMAL_BASE, QLatin1Char('0'))
-        .arg(seconds, FIELD_WIDTH, DECIMAL_BASE, QLatin1Char('0'));
-}
-} // namespace
-
 void MainWindow::PostStatusMessage(const QString &message, int timeoutMs)
 {
     PostStatusMessage(mSession, message, timeoutMs);
@@ -3851,594 +3574,53 @@ void MainWindow::PostStatusMessage(LogSession *origin, const QString &message, i
     statusBar()->showMessage(message, timeoutMs);
 }
 
-QString MainWindow::NetworkDropExplanation()
-{
-    return tr("The network stream was read more slowly than the sender wrote, so the oldest bytes were dropped.");
-}
-
-std::size_t MainWindow::NetworkDroppedBytes(const LogSession *session)
-{
-    if (session == nullptr || !session->CurrentSource().has_value() ||
-        session->CurrentSource()->kind != loglib::SourceDescriptor::Kind::NetworkStream || session->Model() == nullptr)
-    {
-        return 0;
-    }
-    return session->Model()->DroppedByteCount();
-}
-
-void MainWindow::UpdateStreamingStatus()
-{
-    if (!mSession->IsSessionActive())
-    {
-        mStatusLabel->clear();
-        mStatusLabel->hide();
-        return;
-    }
-
-    // Locale-grouped digits so big counts read as "12,345 lines".
-    const QLocale loc = QLocale::system();
-    const QString lineCount = loc.toString(static_cast<qlonglong>(mSession->StreamingLineCount()));
-    const QString errorCount = loc.toString(static_cast<qlonglong>(mSession->StreamingErrorCount()));
-
-    QString text;
-    if (!mSession->IsLiveTailSession())
-    {
-        text = tr("Parsing %1 - %2 lines, %3 errors").arg(mSession->StreamingFileName(), lineCount, errorCount);
-    }
-    else if (
-        mSession->IsSourceWaiting() && mSession->CurrentSource().has_value() &&
-        mSession->CurrentSource()->kind == loglib::SourceDescriptor::Kind::NetworkStream
-    )
-    {
-        // Network producers wait only until the first sender delivers bytes.
-        text = tr("Listening on %1 - waiting for the first sender").arg(mSession->StreamingFileName());
-    }
-    else if (mSession->IsSourceWaiting())
-    {
-        // Source unavailable takes precedence over Paused.
-        text = tr("Source unavailable - last seen %1 - %2 lines, %3 errors")
-                   .arg(mSession->StreamingFileName(), lineCount, errorCount);
-    }
-    else if (mModel->Sink() && mModel->Sink()->IsPaused())
-    {
-        const auto buffered = static_cast<qlonglong>(mModel->Sink()->PausedLineCount());
-        text = tr("Paused - %1 lines, %2 buffered").arg(lineCount, loc.toString(buffered));
-    }
-    else
-    {
-        text = tr("Streaming %1 - %2 lines, %3 errors").arg(mSession->StreamingFileName(), lineCount, errorCount);
-    }
-
-    // Paused-drop telemetry stays non-zero across Resume so the user
-    // keeps seeing "lines were lost" until Stop.
-    if (mSession->IsLiveTailSession() && mModel->Sink())
-    {
-        const auto dropped = static_cast<qlonglong>(mModel->Sink()->PausedDropCount());
-        if (dropped > 0)
-        {
-            text += tr(", %1 dropped while paused").arg(loc.toString(dropped));
-        }
-    }
-
-    // TCP and UDP drop the oldest bytes when the reader falls behind. The count stays until the session ends.
-    const std::size_t networkDropped = mSession->IsLiveTailSession() ? NetworkDroppedBytes(mSession) : 0;
-    if (networkDropped > 0)
-    {
-        text += tr(", %1 bytes dropped").arg(loc.toString(static_cast<qlonglong>(networkDropped)));
-        mStatusLabel->setToolTip(NetworkDropExplanation());
-    }
-    else
-    {
-        mStatusLabel->setToolTip(QString{});
-    }
-
-    if (mSession->IsLiveTailSession() && mSession->LiveTailElapsedTimer().isValid())
-    {
-        text += tr(" - %1 since start").arg(FormatElapsed(mSession->LiveTailElapsedTimer().elapsed()));
-    }
-
-    if (mSession->IsLiveTailSession() && mSession->IsRotationFlashActive())
-    {
-        text += tr(" - rotated");
-    }
-
-    mStatusLabel->setText(text);
-    mStatusLabel->show();
-}
-
-void MainWindow::UpdateFilterProblemStatus()
-{
-    if (mFilterProblemLabel == nullptr)
-    {
-        return;
-    }
-    QString text;
-    if (mModel != nullptr && mModel->rowCount() > 0)
-    {
-        const std::vector<std::string> problems =
-            loglib::FindFilterProblems(mSession->View().expression, mModel->Layout());
-        if (!problems.empty())
-        {
-            text = tr("Filter: %1").arg(QString::fromStdString(problems.front()));
-        }
-    }
-    mFilterProblemLabel->setText(text);
-    mFilterProblemLabel->setVisible(!text.isEmpty());
-}
-
-void MainWindow::UpdateRowsShownStatus()
-{
-    UpdateFilterProblemStatus();
-    if (mRowsShownLabel == nullptr || mClearFiltersStatusButton == nullptr)
-    {
-        return;
-    }
-
-    // Gate on "is there data to count?" rather than session state.
-    // A session is idle again once its files are loaded, but the user keeps browsing the rows --
-    // hiding the count there would surface only during streaming
-    // and disappear the moment the parse completed.
-    const int sourceRows = (mModel != nullptr) ? mModel->rowCount() : 0;
-    const int proxyRows = (mSortFilterProxyModel != nullptr) ? mSortFilterProxyModel->rowCount() : 0;
-    if (sourceRows <= 0)
-    {
-        mRowsShownLabel->clear();
-        mRowsShownLabel->hide();
-        mClearFiltersStatusButton->hide();
-        return;
-    }
-
-    const QLocale loc = QLocale::system();
-    QString text;
-    if (proxyRows < sourceRows)
-    {
-        text =
-            tr("%1 of %2 shown")
-                .arg(loc.toString(static_cast<qlonglong>(proxyRows)), loc.toString(static_cast<qlonglong>(sourceRows)));
-    }
-    else if (sourceRows == 1)
-    {
-        text = tr("%1 line").arg(loc.toString(static_cast<qlonglong>(sourceRows)));
-    }
-    else
-    {
-        text = tr("%1 lines").arg(loc.toString(static_cast<qlonglong>(sourceRows)));
-    }
-    // Skip the `setText` (and the resulting repaint / re-layout of the
-    // permanent status-bar area) when the digits haven't moved.
-    // `rowsInserted` fires multiple times per streaming batch -- once
-    // from the source and once from the proxy -- so this elides one
-    // of every two paints under load.
-    if (mRowsShownLabel->text() != text)
-    {
-        mRowsShownLabel->setText(text);
-    }
-    mRowsShownLabel->show();
-
-    // Decoupled from `proxyRows < sourceRows`: a filter that matches
-    // every row leaves the counts equal but the expression is still
-    // non-match-all, and the user still wants the affordance to
-    // clear it. Gate on the whole expression, because the Filters
-    // menu does not list the parts that only the advanced editor
-    // can show.
-    // Mirrors the enabled-state check on `actionClearAllFilters` --
-    // the button triggers that action, so the two must agree or a
-    // visible button becomes a no-op on click.
-    const bool isMatchAll = (mModel != nullptr) && loglib::AcceptsEverything(mSession->View().expression);
-    mClearFiltersStatusButton->setVisible(!isMatchAll);
-}
-
 void MainWindow::BuildMainToolbar()
 {
-    // Two adjacent toolbars on the same row: the new primary
-    // toolbar hosts the persistent actions, and `mStreamToolbar`
-    // continues to surface only during live-tail. `insertToolBar`
-    // lands the new bar *before* the stream bar in the top dock
-    // area, so the combined strip reads "Main | Stream"
-    // left-to-right when both are visible.
-    mMainToolbar = new QToolBar(tr("Main"), this);
-    mMainToolbar->setObjectName(QStringLiteral("mainToolbar"));
-    mMainToolbar->setMovable(true);
-    mMainToolbar->setAllowedAreas(Qt::AllToolBarAreas);
-    // Icon-only keeps the bar compact; `FinaliseActionMetadata`
-    // has already populated each action's tooltip with the
-    // shortcut, so hover-help still names what every button does.
-    mMainToolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    // 20px is `PM_LargeIconSize` on Windows / macOS; pinning the
-    // edge length keeps the bar visually consistent even when a
-    // theme swaps the active `QStyle` (which can shift the metric).
-    constexpr int TOOLBAR_ICON_PX = 20;
-    const QSize toolbarIconSize{TOOLBAR_ICON_PX, TOOLBAR_ICON_PX};
-    mMainToolbar->setIconSize(toolbarIconSize);
+    mMainToolbar = new MainToolbar(
+        {.open = ui->actionOpen,
+         .openLogStream = ui->actionOpenLogStream,
+         .openNetworkStream = ui->actionOpenNetworkStream,
+         .addFilter = ui->actionAddFilter,
+         .clearFilters = ui->actionClearAllFilters,
+         .sortBy = ui->actionSortBy,
+         .clearSort = ui->actionClearSort,
+         .find = mActionToggleFind,
+         .recordDetails = ui->actionToggleRecordDetails,
+         .anchors = mActionToggleAnchors,
+         .histogram = mActionToggleHistogram,
+         .overviewRail = mActionToggleOverviewRail,
+         .preferences = ui->actionPreferences},
+        *mIcons,
+        this
+    );
+    insertToolBar(mStreamControls->Toolbar(), mMainToolbar);
+    connect(mMainToolbar, &MainToolbar::addFilterMenuOpening, this, &MainWindow::RebuildAddFilterMenu);
+    connect(mMainToolbar, &MainToolbar::clearFiltersMenuOpening, this, &MainWindow::RebuildClearFiltersMenu);
+    connect(mMainToolbar, &MainToolbar::sortMenuOpening, this, &MainWindow::RebuildSortByMenu);
 
-    insertToolBar(mStreamToolbar, mMainToolbar);
+    mIcons->Add(ui->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
+    mIcons->FollowDocks();
+    RefreshIcons();
+}
 
-    // Stream toolbar shares the row, so mirror the visual policy:
-    // icon-only + matching icon edge length. The actions on the
-    // stream toolbar get themed icons below; without this the
-    // combined strip would jump from compact-icon (main) to
-    // icon+text (stream) mid-row and look unfinished. Tooltips
-    // (assigned in the .ui) still name each button on hover.
-    if (mStreamToolbar != nullptr)
+void MainWindow::RefreshIcons()
+{
+    // Every tab has its own model, and switching tabs does not refresh the incoming one.
+    for (const LogSession *session : hostedSessions())
     {
-        mStreamToolbar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        mStreamToolbar->setIconSize(toolbarIconSize);
+        session->Model()->RefreshHeaderIcons();
     }
-
-    // Stash the SVG path on each action AND register it in
-    // `mThemedActions` paired with the widget that drives its
-    // render policy (palette / iconSize / DPR). `RefreshThemedIcons`
-    // walks the registry rather than `QToolBar::actions()`, so
-    // actions reached through `addWidget` (the split button's
-    // default action, its dropdown menu entries) participate in
-    // the refresh -- without this they would be wrapped in an
-    // internal `QWidgetAction` invisible to a toolbar-iteration
-    // refresh and the split button would render blank.
-    //
-    // Actions without an `svgIconPath` property are skipped by the
-    // refresh loop, so actions that ship their own QIcon
-    // don't accidentally get clobbered.
-    //
-    // `svgIconPathChecked` is a second optional property for
-    // checkable actions whose On state needs a different glyph
-    // (e.g. Pause -> Play when paused). When absent the refresh
-    // loop reuses the Off pixmap for the On state, so most actions
-    // need only the single tag.
-    //
-    // `mThemedActions.clear()` defends against any repeated caller
-    // that ever runs `BuildMainToolbar` twice: without it the
-    // registry would grow duplicate entries and `RefreshThemedIcons`
-    // would do redundant work, plus stale-anchor entries (the
-    // first build's toolbar is gone) would litter the list.
-    mThemedActions.clear();
-    const auto tag =
-        [this](QAction *action, QWidget *anchor, const QString &resourcePath, const QString &checkedResourcePath = {}) {
-            if (action == nullptr)
-            {
-                return;
-            }
-            action->setProperty("svgIconPath", resourcePath);
-            if (!checkedResourcePath.isEmpty())
-            {
-                action->setProperty("svgIconPathChecked", checkedResourcePath);
-            }
-            mThemedActions.append({.action = QPointer<QAction>(action), .anchor = QPointer<QWidget>(anchor)});
-        };
-
-    tag(ui->actionOpen, mMainToolbar, QStringLiteral(":/icons/folder-open.svg"));
-    // The open-stream actions live behind the split button (added
-    // via `addWidget` below). Anchor them to `mMainToolbar` so
-    // their pixmaps are rasterised at the toolbar's iconSize and
-    // the split button's default-action sync picks up a non-empty
-    // icon. `actionOpenNetworkStream` only appears in the popup
-    // menu but is anchored to the toolbar too so its size matches
-    // the rest of the strip and theme flips refresh it through
-    // the same loop.
-    tag(ui->actionOpenLogStream, mMainToolbar, QStringLiteral(":/icons/square-play.svg"));
-    tag(ui->actionOpenNetworkStream, mMainToolbar, QStringLiteral(":/icons/radio-tower.svg"));
-    tag(ui->actionAddFilter, mMainToolbar, QStringLiteral(":/icons/funnel-plus.svg"));
-    tag(ui->actionClearAllFilters, mMainToolbar, QStringLiteral(":/icons/funnel-x.svg"));
-    tag(ui->actionSortBy, mMainToolbar, QStringLiteral(":/icons/arrow-down-up.svg"));
-    tag(ui->actionClearSort, mMainToolbar, QStringLiteral(":/icons/circle-x.svg"));
-    tag(mActionToggleFind, mMainToolbar, QStringLiteral(":/icons/search.svg"));
-    tag(ui->actionToggleRecordDetails, mMainToolbar, QStringLiteral(":/icons/panel-right-open.svg"));
-    tag(mActionToggleAnchors, mMainToolbar, QStringLiteral(":/icons/bookmark.svg"));
-    tag(mActionToggleHistogram, mMainToolbar, QStringLiteral(":/icons/bar-chart-3.svg"));
-    tag(mActionToggleOverviewRail, mMainToolbar, QStringLiteral(":/icons/bar-chart-horizontal.svg"));
-    tag(ui->actionPreferences, mMainToolbar, QStringLiteral(":/icons/settings-2.svg"));
-    // Stream toolbar gets the same treatment so the combined strip
-    // looks uniform when both bars are visible. Pause is the one
-    // action where the On state is semantically distinct from Off
-    // (paused vs running), so we override its checked glyph with
-    // the play icon -- users expect the button to invite the
-    // opposite transition, mirroring media-player conventions.
-    tag(ui->actionPauseStream,
-        mStreamToolbar,
-        QStringLiteral(":/icons/pause.svg"),
-        QStringLiteral(":/icons/square-play.svg"));
-    tag(ui->actionFollowTail, mStreamToolbar, QStringLiteral(":/icons/arrow-down-to-line.svg"));
-    tag(ui->actionStopStream, mStreamToolbar, QStringLiteral(":/icons/square.svg"));
-
-    mMainToolbar->addAction(ui->actionOpen);
-
-    // Split button: primary click opens the log-file stream; the
-    // dropdown surfaces the network variant. `MenuButtonPopup`
-    // (not `InstantPopup`) keeps the more-common log path one
-    // click away while making the network entry discoverable.
-    // `setDefaultAction` would normally also wire the button's
-    // icon -- so the explicit `setIcon` from `RefreshThemedIcons`
-    // happens *after* the menu / default-action plumbing is in
-    // place and re-installs the themed icon.
-    auto *openStreamButton = new QToolButton(mMainToolbar);
-    openStreamButton->setObjectName(QStringLiteral("openStreamSplitButton"));
-    openStreamButton->setDefaultAction(ui->actionOpenLogStream);
-    openStreamButton->setPopupMode(QToolButton::MenuButtonPopup);
-    // `addWidget` keeps custom buttons out of the toolbar's
-    // auto-layout, so the toolbar's iconSize / button-style do
-    // NOT propagate. Mirror them explicitly so the split button
-    // sits in the strip at the same edge length and icon-only
-    // policy as every other action.
-    openStreamButton->setIconSize(toolbarIconSize);
-    openStreamButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    auto *streamMenu = new QMenu(openStreamButton);
-    streamMenu->setObjectName(QStringLiteral("openStreamSplitMenu"));
-    streamMenu->addAction(ui->actionOpenLogStream);
-    streamMenu->addAction(ui->actionOpenNetworkStream);
-    openStreamButton->setMenu(streamMenu);
-    mMainToolbar->addWidget(openStreamButton);
-
-    mMainToolbar->addSeparator();
-
-    // Add-filter split button. Face = open the generic
-    // filter editor (`actionAddFilter`'s existing slot, no
-    // preselected column). Dropdown = `Add filter on "<col>"…`
-    // entries, one per visible column, so a user who knows the
-    // target column can land in the editor pre-pointed at it
-    // without having to right-click the header section. Same
-    // entry shape as the header context menu so the muscle
-    // memory carries over.
-    //
-    // `MenuButtonPopup` (not `InstantPopup`) keeps the more-
-    // common generic path one click away (it matches the
-    // pre-split behaviour of the bare action) while making the
-    // per-column shortcut discoverable behind the arrow.
-    //
-    // `setDefaultAction` also tries to install the action's
-    // icon -- the split button's themed-icon refresh therefore
-    // runs through `mThemedActions` (already populated for
-    // `actionAddFilter` above) so a palette / theme flip
-    // re-tints the button face.
-    auto *addFilterButton = new QToolButton(mMainToolbar);
-    addFilterButton->setObjectName(QStringLiteral("addFilterSplitButton"));
-    addFilterButton->setDefaultAction(ui->actionAddFilter);
-    addFilterButton->setPopupMode(QToolButton::MenuButtonPopup);
-    addFilterButton->setIconSize(toolbarIconSize);
-    addFilterButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    auto *addFilterMenu = new QMenu(addFilterButton);
-    addFilterMenu->setObjectName(QStringLiteral("addFilterSplitMenu"));
-    addFilterButton->setMenu(addFilterMenu);
-    // Rebuild on every show so the listing reflects the live
-    // column set without us having to invalidate it from every
-    // column-mutation site (column reorder, hide/show, post-
-    // stream promotion, columns-manager edit, ...). The header
-    // right-click `RebuildViewMenu` uses the same idiom.
-    connect(addFilterMenu, &QMenu::aboutToShow, this, [this, addFilterMenu]() { RebuildAddFilterMenu(addFilterMenu); });
-    mMainToolbar->addWidget(addFilterButton);
-
-    // Clear-filters split button. Face = `actionClearAllFilters`
-    // (drop every active filter; same one-click clear the bare
-    // button used to offer). Dropdown = `Remove "<col>": <title>`
-    // entries, one per active filter, grouped by column index
-    // then sorted by display title -- lets a user with three
-    // filters drop just the misbehaving one without having to
-    // dive into the Filters menu's per-filter submenu.
-    //
-    // `actionClearAllFilters` is gated by `setDisabled(true)`
-    // when no filter is active, which on most styles disables
-    // the arrow too. That's intentional: there's nothing to
-    // remove either way, so the disabled arrow honestly reports
-    // "nothing to do" instead of opening to a placeholder.
-    auto *clearFiltersButton = new QToolButton(mMainToolbar);
-    clearFiltersButton->setObjectName(QStringLiteral("clearFiltersSplitButton"));
-    clearFiltersButton->setDefaultAction(ui->actionClearAllFilters);
-    clearFiltersButton->setPopupMode(QToolButton::MenuButtonPopup);
-    clearFiltersButton->setIconSize(toolbarIconSize);
-    clearFiltersButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    auto *clearFiltersMenu = new QMenu(clearFiltersButton);
-    clearFiltersMenu->setObjectName(QStringLiteral("clearFiltersSplitMenu"));
-    clearFiltersButton->setMenu(clearFiltersMenu);
-    connect(clearFiltersMenu, &QMenu::aboutToShow, this, [this, clearFiltersMenu]() {
-        RebuildClearFiltersMenu(clearFiltersMenu);
-    });
-    mMainToolbar->addWidget(clearFiltersButton);
-
-    // Sort dropdown button. The whole face opens the per-column
-    // menu (`InstantPopup`); sort has no generic editor, so a
-    // click-vs-arrow split would be redundant. The menu carries
-    // the same per-column rows as the Sort menu, minus the
-    // Clear-sort row (that lives in the dedicated button next
-    // to this one).
-    auto *sortByButton = new QToolButton(mMainToolbar);
-    sortByButton->setObjectName(QStringLiteral("sortBySplitButton"));
-    sortByButton->setDefaultAction(ui->actionSortBy);
-    sortByButton->setPopupMode(QToolButton::InstantPopup);
-    sortByButton->setIconSize(toolbarIconSize);
-    sortByButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    auto *sortByMenu = new QMenu(sortByButton);
-    sortByMenu->setObjectName(QStringLiteral("sortBySplitMenu"));
-    sortByButton->setMenu(sortByMenu);
-    connect(sortByMenu, &QMenu::aboutToShow, this, [this, sortByMenu]() { RebuildSortByMenu(sortByMenu); });
-    mMainToolbar->addWidget(sortByButton);
-
-    // Clear-sort plain button. Sort is single-column, so a
-    // per-X dropdown would always hold one entry. Enable state
-    // is driven by `UpdateSortStatus`.
-    mMainToolbar->addAction(ui->actionClearSort);
-
-    mMainToolbar->addSeparator();
-    if (mActionToggleFind != nullptr)
+    // The first palette change comes while the window is still being built.
+    if (mIcons != nullptr)
     {
-        mMainToolbar->addAction(mActionToggleFind);
-    }
-    mMainToolbar->addAction(ui->actionToggleRecordDetails);
-    if (mActionToggleAnchors != nullptr)
-    {
-        mMainToolbar->addAction(mActionToggleAnchors);
-    }
-    if (mActionToggleHistogram != nullptr)
-    {
-        mMainToolbar->addAction(mActionToggleHistogram);
-    }
-    if (mActionToggleOverviewRail != nullptr)
-    {
-        mMainToolbar->addAction(mActionToggleOverviewRail);
-    }
-
-    // Expanding spacer pushes Preferences to the far right edge,
-    // matching the "tools / settings on the right" convention used
-    // by VS Code, Sublime, JetBrains, etc.
-    auto *spacer = new QWidget(mMainToolbar);
-    spacer->setObjectName(QStringLiteral("mainToolbarSpacer"));
-    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    mMainToolbar->addWidget(spacer);
-    mMainToolbar->addAction(ui->actionPreferences);
-
-    // Themed actions outside of any toolbar. The File -> Recent
-    // Sessions submenu gets the `file-clock` glyph so the entry
-    // is recognisable at a glance. Anchored to the window because
-    // there is no host toolbar; the refresh loop falls back to
-    // `PM_LargeIconSize` for sizing.
-    if (ui->menuRecentSessions != nullptr)
-    {
-        tag(ui->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
-    }
-
-    // Primary-toolbar toggle action. Created once here so its
-    // metadata (objectName, text) does not get rewritten on every
-    // `RebuildViewMenu` (the menu rebuild only re-adds the cached
-    // action to the freshly cleared menu).
-    if (QAction *toggleMainToolbar = mMainToolbar->toggleViewAction(); toggleMainToolbar != nullptr)
-    {
-        toggleMainToolbar->setObjectName(QStringLiteral("actionToggleMainToolbar"));
-        toggleMainToolbar->setText(tr("Main &Toolbar"));
-    }
-
-    RefreshThemedIcons();
-    // Qt puts its own icons back when a dock is floated or docked.
-    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
-    for (const QDockWidget *dock : docks)
-    {
-        connect(dock, &QDockWidget::topLevelChanged, this, &MainWindow::RefreshDockButtonIcons, Qt::QueuedConnection);
-    }
-    mMainToolbar->installEventFilter(this);
-    if (mStreamToolbar != nullptr)
-    {
-        mStreamToolbar->installEventFilter(this);
+        mIcons->Refresh();
     }
 }
 
-void MainWindow::RefreshThemedIcons()
+void MainWindow::RevealParseErrors()
 {
-    // Drop the model's cached funnel pixmap before the toolbar
-    // null guard below: the model outlives the toolbar across
-    // construction and teardown, so the funnel refresh needs to
-    // run even when the toolbar leg is a no-op.
-    // Every tab has its own model, and switching tabs does not
-    // refresh the incoming one.
-    for (const auto &tab : mTabs)
-    {
-        if (tab != nullptr && !tab->session.isNull())
-        {
-            tab->session->Model()->RefreshHeaderIcons();
-        }
-    }
-
-    // Constructor-time `changeEvent` (an initial palette
-    // notification can land before `BuildMainToolbar` runs) and
-    // shutdown-time refreshes (Qt has already cleared the
-    // `QPointer`) both reach here harmlessly via the null guard.
-    if (mMainToolbar == nullptr)
-    {
-        return;
-    }
-
-    // Mints a `QIcon` whose Off pixmap is `offPath` and, when
-    // present, On pixmap is `onPath`. The render parameters are
-    // resolved once per anchor so both states share the same
-    // tint / size / DPR -- otherwise the checked-state glyph
-    // could land a pixel off-grid from the unchecked one when the
-    // action toggles. Returns an empty QIcon if the Off SVG fails
-    // to load; callers accept the text-only fallback.
-    const auto buildIcon = [](const QString &offPath, const QString &onPath, const QWidget *anchor) {
-        const icon_loader::IconRenderParams params = icon_loader::ResolveAnchorIconParams(anchor);
-        QIcon icon = icon_loader::MakeThemedIcon(offPath, params.tint, params.sizePx, params.devicePixelRatio);
-        if (icon.isNull() || onPath.isEmpty())
-        {
-            return icon;
-        }
-        const QPixmap onPixmap =
-            icon_loader::MakeThemedPixmap(onPath, params.tint, params.sizePx, params.devicePixelRatio);
-        if (!onPixmap.isNull())
-        {
-            // `QIcon::Normal / On` matches the state Qt asks for
-            // when rendering a checked QAction button.
-            icon.addPixmap(onPixmap, QIcon::Normal, QIcon::On);
-        }
-        return icon;
-    };
-    // The disabled icon that the style derives from a light glyph is
-    // almost as bright as the glyph, so a disabled action would look
-    // enabled in a dark theme.
-    const auto addDisabledPixmaps =
-        [](QIcon &icon, const QString &offPath, const QString &onPath, const QWidget *anchor) {
-            const icon_loader::IconRenderParams params = icon_loader::ResolveAnchorIconParams(anchor);
-            const QColor tint = anchor->palette().color(QPalette::Disabled, QPalette::WindowText);
-            const auto add = [&](const QString &path, QIcon::State state) {
-                const QPixmap pixmap =
-                    icon_loader::MakeThemedPixmap(path, tint, params.sizePx, params.devicePixelRatio);
-                if (!pixmap.isNull())
-                {
-                    icon.addPixmap(pixmap, QIcon::Disabled, state);
-                }
-            };
-            add(offPath, QIcon::Off);
-            add(onPath.isEmpty() ? offPath : onPath, QIcon::On);
-        };
-
-    for (const ThemedActionEntry &entry : std::as_const(mThemedActions))
-    {
-        QAction *action = entry.action.data();
-        if (action == nullptr)
-        {
-            // Action torn down out of order during shutdown; the
-            // `QPointer` keeps us honest.
-            continue;
-        }
-        const QString path = action->property("svgIconPath").toString();
-        if (path.isEmpty())
-        {
-            // Property cleared, e.g. by another caller swapping
-            // to a non-themed icon. Leave the existing icon alone.
-            continue;
-        }
-        const QString onPath = action->property("svgIconPathChecked").toString();
-        // Anchor falls back to the window so a registered action
-        // whose anchor widget has been torn down still re-tints
-        // (with the window's palette / DPR) instead of silently
-        // going stale.
-        const QWidget *anchor = entry.anchor.data() != nullptr ? entry.anchor.data() : this;
-        QIcon icon = buildIcon(path, onPath, anchor);
-        if (!icon.isNull())
-        {
-            addDisabledPixmaps(icon, path, onPath, anchor);
-        }
-        action->setIcon(icon);
-    }
-
-    RefreshDockButtonIcons();
-}
-
-void MainWindow::RefreshDockButtonIcons()
-{
-    // About the size of the glyphs that the style draws.
-    constexpr int DOCK_BUTTON_ICON_SIZE_PX = 12;
-    // The application palette, as a dock can still have the old one while the theme changes.
-    const QColor tint = QApplication::palette().color(QPalette::Active, QPalette::WindowText);
-    const auto docks = findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
-    for (const QDockWidget *dock : docks)
-    {
-        const auto setButtonIcon = [&](const QString &buttonName, const QString &path) {
-            auto *button = dock->findChild<QAbstractButton *>(buttonName, Qt::FindDirectChildrenOnly);
-            if (button != nullptr)
-            {
-                button->setIcon(
-                    icon_loader::MakeThemedIcon(path, tint, DOCK_BUTTON_ICON_SIZE_PX, dock->devicePixelRatioF())
-                );
-            }
-        };
-        setButtonIcon(QStringLiteral("qt_dockwidget_closebutton"), QStringLiteral(":/icons/x.svg"));
-        setButtonIcon(QStringLiteral("qt_dockwidget_floatbutton"), QStringLiteral(":/icons/copy.svg"));
-    }
+    mParseErrorsDock->show();
+    mParseErrorsDock->raise();
 }
 
 void MainWindow::RebuildAddFilterMenu(QMenu *menu)
@@ -4471,7 +3653,7 @@ void MainWindow::RebuildAddFilterMenu(QMenu *menu)
     // Header-disambiguated labels (e.g. `name` vs `name [user|id]`)
     // so two columns sharing the same display header still produce
     // unambiguous entries -- same helper the View menu uses.
-    const std::vector<QString> labels = BuildAllColumnMenuLabels();
+    const std::vector<QString> labels = logapp::ColumnLabels(columns);
 
     bool addedAny = false;
     for (size_t i = 0; i < columns.size(); ++i)
@@ -4531,7 +3713,7 @@ void MainWindow::RebuildClearFiltersMenu(QMenu *menu)
     // Disambiguated column labels (same helper the View menu /
     // Add-filter dropdown use) so two columns sharing a header
     // produce distinct entries.
-    const std::vector<QString> labels = BuildAllColumnMenuLabels();
+    const std::vector<QString> labels = logapp::ColumnLabels(mModel->Layout().Columns());
 
     // Flatten + sort so the menu order is deterministic.
     // The filters are an unordered map keyed by UUID, so without
@@ -4639,7 +3821,7 @@ bool MainWindow::AppendSortByEntries(QMenu *menu)
     // Header-disambiguated labels (`name` vs `name [user|id]`),
     // same helper the View / Add-filter / Clear-filters menus
     // use.
-    const std::vector<QString> labels = BuildAllColumnMenuLabels();
+    const std::vector<QString> labels = logapp::ColumnLabels(columns);
 
     bool addedAny = false;
     for (size_t i = 0; i < columns.size(); ++i)
@@ -4729,6 +3911,11 @@ bool MainWindow::AppendSortByEntries(QMenu *menu)
     return addedAny;
 }
 
+void MainWindow::UpdateClearSortAction()
+{
+    ui->actionClearSort->setEnabled(mSortFilterProxyModel->SortColumn() >= 0);
+}
+
 void MainWindow::AppendSortEntriesOrPlaceholder(QMenu *menu)
 {
     if (menu == nullptr)
@@ -4778,39 +3965,6 @@ void MainWindow::RebuildSortByMenu(QMenu *menu)
     AppendSortEntriesOrPlaceholder(menu);
 }
 
-void MainWindow::UpdateSortStatus()
-{
-    const int sortColumn = (mSortFilterProxyModel != nullptr) ? mSortFilterProxyModel->SortColumn() : -1;
-    const int sourceRows = (mModel != nullptr) ? mModel->rowCount() : 0;
-    const bool sortActive = sortColumn >= 0;
-
-    if (ui != nullptr && ui->actionClearSort != nullptr)
-    {
-        ui->actionClearSort->setEnabled(sortActive);
-    }
-
-    if (mClearSortStatusButton == nullptr)
-    {
-        return;
-    }
-    if (sourceRows <= 0 || !sortActive)
-    {
-        mClearSortStatusButton->hide();
-        return;
-    }
-
-    // Name the live column in the tooltip so renames and
-    // reorders show through. Labels are disambiguated by
-    // `[keys]` for duplicate headers.
-    const std::vector<QString> labels = BuildAllColumnMenuLabels();
-    const QString columnLabel =
-        std::cmp_less(sortColumn, labels.size()) ? labels[static_cast<size_t>(sortColumn)] : tr("(unknown column)");
-    const QString directionWord =
-        (mSortFilterProxyModel->SortOrder() == Qt::DescendingOrder) ? tr("descending") : tr("ascending");
-    mClearSortStatusButton->setToolTip(tr("Sorted by \"%1\" (%2) - click to clear.").arg(columnLabel, directionWord));
-    mClearSortStatusButton->show();
-}
-
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
@@ -4833,66 +3987,14 @@ void MainWindow::changeEvent(QEvent *event)
     if (type == QEvent::PaletteChange || type == QEvent::StyleChange || type == QEvent::ApplicationPaletteChange ||
         type == QEvent::ThemeChange || type == QEvent::DevicePixelRatioChange)
     {
-        RefreshThemedIcons();
+        RefreshIcons();
     }
 }
 
 void MainWindow::ShowStateOfActiveSession()
 {
-    UpdateStreamToolbarVisibility();
-    UpdateStreamingStatus();
     UpdateWindowTitle();
     SyncRotationHistoryActions();
-}
-
-void MainWindow::UpdateStreamToolbarVisibility()
-{
-    // The mode of the session is set before the model starts to stream.
-    const bool visible = mSession->IsLiveTailSession();
-    if (mStreamToolbar)
-    {
-        mStreamToolbar->setVisible(visible);
-    }
-    // Gate menu actions so an idle click cannot pre-flip a checkable
-    // action's state into the next session.
-    ui->actionPauseStream->setEnabled(visible);
-    ui->actionFollowTail->setEnabled(visible);
-    ui->actionStopStream->setEnabled(visible);
-
-    // One set of buttons serves all tabs, so they take the state of the session that is shown.
-    {
-        const QtStreamingLogSink *sink = mModel->Sink();
-        const QSignalBlocker blocker(ui->actionPauseStream);
-        ui->actionPauseStream->setChecked(visible && sink != nullptr && sink->IsPaused());
-    }
-    const bool follows = mSession->FollowsNewest();
-    {
-        const QSignalBlocker blocker(ui->actionFollowTail);
-        ui->actionFollowTail->setChecked(follows);
-    }
-    mTableView->SetPendingNewRowsSuppressed(follows);
-
-    // The ticker keeps the elapsed time in the status bar and the title current.
-    if (mLiveTailTickTimer != nullptr)
-    {
-        if (!visible)
-        {
-            mLiveTailTickTimer->stop();
-        }
-        else if (!mLiveTailTickTimer->isActive())
-        {
-            mLiveTailTickTimer->start();
-        }
-    }
-}
-
-void MainWindow::ScrollToNewestRowIfFollowing()
-{
-    // Rows can still arrive while the last tab closes, and then there is no view.
-    if (mSessionView != nullptr && mSession->IsLiveTailSession() && ui->actionFollowTail->isChecked())
-    {
-        mSessionView->JumpToNewestRow();
-    }
 }
 
 #ifdef LOGAPP_BUILD_TESTING
@@ -5436,7 +4538,7 @@ void MainWindow::SaveConfiguration()
     {
         DoSaveConfiguration(file, loglib::SaveScope::Columns);
         statusBar()->showMessage(
-            tr("Saved the columns to '%1'.").arg(QDir::toNativeSeparators(file)), STATUS_BAR_MESSAGE_TIMEOUT_MS
+            tr("Saved the columns to '%1'.").arg(QDir::toNativeSeparators(file)), STATUS_MESSAGE_TIMEOUT_MS
         );
     }
     catch (std::exception &e)
@@ -5494,7 +4596,7 @@ bool MainWindow::SaveSession()
         mSession->ClearFiltersDirty();
         const QString message = effectiveScope == loglib::SaveScope::Full ? tr("Saved the session to '%1'.")
                                                                           : tr("Saved the columns to '%1'.");
-        statusBar()->showMessage(message.arg(QDir::toNativeSeparators(file)), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(message.arg(QDir::toNativeSeparators(file)), STATUS_MESSAGE_TIMEOUT_MS);
         return true;
     }
     catch (std::exception &e)
@@ -5613,7 +4715,7 @@ void MainWindow::EditColumn(int columnIndex)
         // diagnostics summary; the editor already handled the
         // model-side state.
         ApplyColumnVisibility();
-        UpdateDiagnosticsStatus();
+        mStatusPanel->RefreshMismatchedColumns();
         UpdateUi();
     }
 }
@@ -5792,72 +4894,6 @@ void MainWindow::OpenRecordDetailWindow(int sourceRow)
     window->show();
     window->raise();
     window->activateWindow();
-}
-
-void MainWindow::UpdateDiagnosticsStatus()
-{
-    if (mDiagnosticsButton == nullptr)
-    {
-        return;
-    }
-    const int mismatched = ConfigurationDiagnosticsDialog::MismatchedColumnCount(*mModel);
-    if (mismatched == 0)
-    {
-        mDiagnosticsButton->hide();
-        mDiagnosticsButton->setText(QString());
-        mDiagnosticsButton->setToolTip(QString());
-        return;
-    }
-    const QString text = tr("%n column mismatch(es)", nullptr, mismatched);
-    mDiagnosticsButton->setText(text);
-    mDiagnosticsButton->setToolTip(tr("%1 column(s) have values that do not match the configured type. "
-                                      "Click to open Configuration Diagnostics.")
-                                       .arg(mismatched));
-    mDiagnosticsButton->show();
-}
-
-void MainWindow::UpdateParseErrorsStatus(int count, int droppedCount)
-{
-    if (mParseErrorsStatusButton == nullptr)
-    {
-        return;
-    }
-    if (count <= 0 && droppedCount <= 0)
-    {
-        mParseErrorsStatusButton->hide();
-        mParseErrorsStatusButton->setText(QString());
-        mParseErrorsStatusButton->setToolTip(QString());
-        return;
-    }
-    // `%Ln` -> locale-grouped digits matching the streaming-status
-    // text (no width jitter as counts grow).
-    const int displayedTotal = count + droppedCount;
-    if (droppedCount > 0)
-    {
-        // Surface the dropped-count on the label itself; otherwise
-        // the button says "12,345 parse errors" but the dock reads
-        // "11,345 errors; 1,000 earlier dropped" -- looks like a bug.
-        const QLocale locale = QLocale::system();
-        mParseErrorsStatusButton->setText(tr("%1 parse error(s) (+%2 dropped)")
-                                              .arg(locale.toString(static_cast<qlonglong>(count)))
-                                              .arg(locale.toString(static_cast<qlonglong>(droppedCount))));
-        // Two independent counts -> can't use a single `%Ln` plural.
-        mParseErrorsStatusButton->setToolTip(
-            tr("%1 parse error(s) in this session "
-               "(%2 visible, %3 earlier dropped). Click to open the Parse Errors panel.")
-                .arg(locale.toString(static_cast<qlonglong>(displayedTotal)))
-                .arg(locale.toString(static_cast<qlonglong>(count)))
-                .arg(locale.toString(static_cast<qlonglong>(droppedCount)))
-        );
-    }
-    else
-    {
-        mParseErrorsStatusButton->setText(tr("%Ln parse error(s)", nullptr, displayedTotal));
-        mParseErrorsStatusButton->setToolTip(
-            tr("%Ln parse error(s) in this session. Click to open the Parse Errors panel.", nullptr, count)
-        );
-    }
-    mParseErrorsStatusButton->show();
 }
 
 void MainWindow::UpdateFindMatchCount(const QString &text, bool wildcards, bool regularExpressions)
@@ -6201,7 +5237,7 @@ void MainWindow::JumpToFirstRowInBucket(std::size_t bucketIndex)
     {
         // Bucket exists but no live row falls in it (can happen after
         // a retention eviction before the histogram rebuild fires).
-        statusBar()->showMessage(tr("No visible row in the selected bucket."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("No visible row in the selected bucket."), STATUS_MESSAGE_TIMEOUT_MS);
         return;
     }
     mSessionView->SelectSourceRow(sourceRow);
@@ -6219,7 +5255,7 @@ void MainWindow::AddTimeRangeFilterFromHistogram(qint64 fromEpochMicros, qint64 
         // Hard gate against an out-of-band signal installing a filter
         // on a non-time column (the widget also guards, but be safe).
         statusBar()->showMessage(
-            tr("Cannot filter by time \u2014 this log has no time column."), STATUS_BAR_MESSAGE_TIMEOUT_MS
+            tr("Cannot filter by time \u2014 this log has no time column."), STATUS_MESSAGE_TIMEOUT_MS
         );
         return;
     }
@@ -6292,7 +5328,7 @@ void MainWindow::AddFilter(
         if (openEditor)
         {
             statusBar()->showMessage(
-                tr("Open a log file before adding or editing filters."), STATUS_BAR_MESSAGE_TIMEOUT_MS
+                tr("Open a log file before adding or editing filters."), STATUS_MESSAGE_TIMEOUT_MS
             );
         }
         return;
@@ -6315,7 +5351,7 @@ void MainWindow::AddFilter(
                 statusBar()->showMessage(
                     QString("Saved enumeration filter for '%1' had no values selected; ignoring")
                         .arg(QString::fromStdString(failure->columnHeader)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
+                    STATUS_MESSAGE_TIMEOUT_MS
                 );
                 mSession->RemoveFilter(filterId.toStdString());
                 return;
@@ -6324,7 +5360,7 @@ void MainWindow::AddFilter(
                 statusBar()->showMessage(
                     QString("Filter '%1' was removed because the column type changed")
                         .arg(QString::fromStdString(failure->columnHeader)),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
+                    STATUS_MESSAGE_TIMEOUT_MS
                 );
                 resolvedFilter.reset();
                 if (!openEditor)
@@ -6344,7 +5380,7 @@ void MainWindow::AddFilter(
                 mSession->RemoveFilter(filterId.toStdString());
                 statusBar()->showMessage(
                     QString("Filter '%1' was removed because its column no longer exists").arg(filterId),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
+                    STATUS_MESSAGE_TIMEOUT_MS
                 );
                 resolvedFilter.reset();
                 if (!openEditor)
@@ -6409,7 +5445,7 @@ void MainWindow::AddFilter(
             {
                 statusBar()->showMessage(
                     QString("Filter '%1' was dropped because its time range is missing").arg(filterId),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
+                    STATUS_MESSAGE_TIMEOUT_MS
                 );
                 mSession->RemoveFilter(filterId.toStdString());
                 delete filterEditor;
@@ -6437,7 +5473,7 @@ void MainWindow::AddFilter(
             {
                 statusBar()->showMessage(
                     QString("Filter '%1' was dropped because its numeric range is missing").arg(filterId),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
+                    STATUS_MESSAGE_TIMEOUT_MS
                 );
                 mSession->RemoveFilter(filterId.toStdString());
                 delete filterEditor;
@@ -6451,7 +5487,7 @@ void MainWindow::AddFilter(
             {
                 statusBar()->showMessage(
                     QString("Filter '%1' was dropped because no boolean side was selected").arg(filterId),
-                    STATUS_BAR_MESSAGE_TIMEOUT_MS
+                    STATUS_MESSAGE_TIMEOUT_MS
                 );
                 mSession->RemoveFilter(filterId.toStdString());
                 delete filterEditor;
@@ -6475,8 +5511,6 @@ const std::unordered_map<std::string, loglib::FilterCondition> &MainWindow::Filt
 void MainWindow::SyncClearAllFiltersEnabled()
 {
     ui->actionClearAllFilters->setDisabled(loglib::AcceptsEverything(mSession->View().expression));
-    // The button in the status bar follows the same condition.
-    UpdateRowsShownStatus();
 }
 
 void MainWindow::OpenAdvancedFilter()
@@ -6562,7 +5596,7 @@ void MainWindow::FilterSubmitted(
         if (!probe.isValid())
         {
             statusBar()->showMessage(
-                QString("Invalid regular expression: %1").arg(probe.errorString()), STATUS_BAR_MESSAGE_TIMEOUT_MS
+                QString("Invalid regular expression: %1").arg(probe.errorString()), STATUS_MESSAGE_TIMEOUT_MS
             );
             session->RemoveFilter(filterID.toStdString());
             return;
@@ -6596,7 +5630,7 @@ void MainWindow::FilterTimeStampSubmitted(
     {
         statusBar()->showMessage(
             QString("Time-range filter rejected: at least one bound (begin or end) must be set"),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
+            STATUS_MESSAGE_TIMEOUT_MS
         );
         session->RemoveFilter(filterID.toStdString());
         return;
@@ -6606,7 +5640,7 @@ void MainWindow::FilterTimeStampSubmitted(
     {
         statusBar()->showMessage(
             QString("Time-range filter rejected: begin (%1) is after end (%2)").arg(*beginTimeStamp).arg(*endTimeStamp),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
+            STATUS_MESSAGE_TIMEOUT_MS
         );
         session->RemoveFilter(filterID.toStdString());
         return;
@@ -6616,7 +5650,7 @@ void MainWindow::FilterTimeStampSubmitted(
     {
         statusBar()->showMessage(
             QString("Time-range filter rejected: end (%1) is before the epoch").arg(*endTimeStamp),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
+            STATUS_MESSAGE_TIMEOUT_MS
         );
         session->RemoveFilter(filterID.toStdString());
         return;
@@ -6679,7 +5713,7 @@ void MainWindow::FilterNumericRangeSubmitted(
         const QString maxStr = QString::fromStdString(loglib::FormatNumber(*maxValue));
         statusBar()->showMessage(
             QString("Numeric-range filter rejected: min (%1) is greater than max (%2)").arg(minStr, maxStr),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
+            STATUS_MESSAGE_TIMEOUT_MS
         );
         session->RemoveFilter(filterID.toStdString());
         return;
@@ -6687,7 +5721,7 @@ void MainWindow::FilterNumericRangeSubmitted(
     if (!minValue.has_value() && !maxValue.has_value())
     {
         statusBar()->showMessage(
-            QString("Numeric-range filter rejected: both bounds are unbounded"), STATUS_BAR_MESSAGE_TIMEOUT_MS
+            QString("Numeric-range filter rejected: both bounds are unbounded"), STATUS_MESSAGE_TIMEOUT_MS
         );
         session->RemoveFilter(filterID.toStdString());
         return;
@@ -6713,7 +5747,7 @@ void MainWindow::FilterBooleanSubmitted(
     {
         // Empty selection would hide every row.
         statusBar()->showMessage(
-            QString("Boolean filter rejected: neither true nor false selected"), STATUS_BAR_MESSAGE_TIMEOUT_MS
+            QString("Boolean filter rejected: neither true nor false selected"), STATUS_MESSAGE_TIMEOUT_MS
         );
         session->RemoveFilter(filterID.toStdString());
         return;
@@ -6907,7 +5941,7 @@ void MainWindow::OnThemeChanged()
     // land without an event-loop palette change (e.g. a Force-mode
     // toggle that pins the same OS scheme). Also drops the model's
     // cached funnel pixmap so the header decoration re-renders.
-    RefreshThemedIcons();
+    RefreshIcons();
 }
 
 void MainWindow::ApplyThemedWindowIcon()
@@ -7038,7 +6072,7 @@ void MainWindow::OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int 
                    << "(logicalIndex=" << logicalIndex << ", oldVisualIndex=" << oldVisualIndex
                    << ", newVisualIndex=" << newVisualIndex
                    << ", logical->visual=" << permutation.join(QLatin1Char(',')) << "); resetting and ignoring drag.";
-        statusBar()->showMessage(tr("Couldn't apply column move; please try again."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("Couldn't apply column move; please try again."), STATUS_MESSAGE_TIMEOUT_MS);
         ResetHeaderToIdentity();
         ApplyColumnVisibility();
         return;
@@ -7082,7 +6116,7 @@ void MainWindow::OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int 
     {
         qWarning() << "MainWindow::OnHeaderSectionMoved: exception while applying move:" << e.what();
         statusBar()->showMessage(
-            tr("Failed to apply column move: %1").arg(QString::fromLocal8Bit(e.what())), STATUS_BAR_MESSAGE_TIMEOUT_MS
+            tr("Failed to apply column move: %1").arg(QString::fromLocal8Bit(e.what())), STATUS_MESSAGE_TIMEOUT_MS
         );
         // Recover to a known baseline. `OnSourceColumnsMoved` only
         // fires on a committed move, so re-apply visibility here.
@@ -7092,7 +6126,7 @@ void MainWindow::OnHeaderSectionMoved(int logicalIndex, int oldVisualIndex, int 
     catch (...)
     {
         qWarning() << "MainWindow::OnHeaderSectionMoved: unknown exception while applying move";
-        statusBar()->showMessage(tr("Failed to apply column move."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("Failed to apply column move."), STATUS_MESSAGE_TIMEOUT_MS);
         ResetHeaderToIdentity();
         ApplyColumnVisibility();
     }
@@ -7209,7 +6243,8 @@ MainWindow::HeaderContextMenu MainWindow::BuildHeaderContextMenu(int logicalColu
 
     // Only the clicked column's label is needed -- re-showing hidden
     // columns is handled by the `View` menu, not this context menu.
-    const QString thisLabel = logapp::LiteralMenuText(ColumnMenuLabel(static_cast<size_t>(logicalColumn)));
+    const QString thisLabel =
+        logapp::LiteralMenuText(logapp::ColumnLabel(mModel->Layout().Columns(), static_cast<size_t>(logicalColumn)));
 
     // Only offer Hide for visible columns. Production right-clicks
     // always hit a visible section; the test seam may pass a hidden
@@ -7491,7 +6526,7 @@ QMenu *MainWindow::BuildRowContextMenu(int sourceRow, QWidget *parent)
         const std::vector<std::string> timeKeys = columns[*timeCol].keys;
         // `ColumnMenuLabel` appends `[key]` to disambiguate duplicate
         // headers, matching `BuildHeaderContextMenu`.
-        const QString colLabel = logapp::LiteralMenuText(ColumnMenuLabel(*timeCol));
+        const QString colLabel = logapp::LiteralMenuText(logapp::ColumnLabel(mModel->Layout().Columns(), *timeCol));
         const qint64 boundary = *micros;
 
         // Each action re-resolves the column by its captured keys at
@@ -7616,7 +6651,7 @@ void MainWindow::EditAnchorNoteForKey(const AnchorManager::Key &key)
     {
         // Stale key (row-menu after FIFO eviction) or the user
         // cleared the anchor via `Ctrl+0` before the trigger fired.
-        statusBar()->showMessage(tr("Row is not anchored."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("Row is not anchored."), STATUS_MESSAGE_TIMEOUT_MS);
         return;
     }
 
@@ -7651,7 +6686,7 @@ void MainWindow::EditAnchorNoteForKey(const AnchorManager::Key &key)
         if (!mAnchors->ColorFor(key).has_value())
         {
             statusBar()->showMessage(
-                tr("Anchor was removed while the note editor was open; note discarded."), STATUS_BAR_MESSAGE_TIMEOUT_MS
+                tr("Anchor was removed while the note editor was open; note discarded."), STATUS_MESSAGE_TIMEOUT_MS
             );
         }
         return;
@@ -7668,7 +6703,7 @@ void MainWindow::EditAnchorNoteForKey(const AnchorManager::Key &key)
         {
             statusBar()->showMessage(
                 tr("Note truncated to %1 bytes.").arg(static_cast<qulonglong>(AnchorManager::MAX_NOTE_BYTES)),
-                STATUS_BAR_MESSAGE_TIMEOUT_MS
+                STATUS_MESSAGE_TIMEOUT_MS
             );
         }
     }
@@ -7680,7 +6715,7 @@ void MainWindow::EditAnchorNoteForKey(const AnchorManager::Key &key)
     {
         statusBar()->showMessage(
             tr("Note stored for this session -- streaming anchors are not persisted across sessions."),
-            STATUS_BAR_MESSAGE_TIMEOUT_MS
+            STATUS_MESSAGE_TIMEOUT_MS
         );
     }
 }
@@ -7694,7 +6729,7 @@ void MainWindow::EditAnchorNoteForRow(int sourceRow)
     const auto key = mModel->AnchorKeyForRow(sourceRow);
     if (!key.has_value())
     {
-        statusBar()->showMessage(tr("Row is not anchored."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("Row is not anchored."), STATUS_MESSAGE_TIMEOUT_MS);
         return;
     }
     EditAnchorNoteForKey(*key);
@@ -7710,7 +6745,7 @@ bool MainWindow::SubmitAnchorNoteForRowForTest(int sourceRow, const QString &not
     const auto key = mModel->AnchorKeyForRow(sourceRow);
     if (!key.has_value() || !mAnchors->ColorFor(*key).has_value())
     {
-        statusBar()->showMessage(tr("Row is not anchored."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("Row is not anchored."), STATUS_MESSAGE_TIMEOUT_MS);
         return false;
     }
     // Return true iff the row was anchored; the manager sanitises
@@ -7756,13 +6791,13 @@ void MainWindow::EditAnchorNoteOnCurrentRow()
     const QModelIndex current = mTableView->currentIndex();
     if (!current.isValid())
     {
-        statusBar()->showMessage(tr("No row is currently selected."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("No row is currently selected."), STATUS_MESSAGE_TIMEOUT_MS);
         return;
     }
     const int sourceRow = MapProxyIndexToSourceRow(current, mSortFilterProxyModel, mRowOrderProxyModel);
     if (sourceRow < 0)
     {
-        statusBar()->showMessage(tr("No row is currently selected."), STATUS_BAR_MESSAGE_TIMEOUT_MS);
+        statusBar()->showMessage(tr("No row is currently selected."), STATUS_MESSAGE_TIMEOUT_MS);
         return;
     }
     EditAnchorNoteForRow(sourceRow);
@@ -7897,7 +6932,7 @@ void MainWindow::RebuildViewMenu()
         return;
     }
     viewMenu->addSeparator();
-    const std::vector<QString> labels = BuildAllColumnMenuLabels();
+    const std::vector<QString> labels = logapp::ColumnLabels(columns);
     for (size_t i = 0; i < columns.size(); ++i)
     {
         QAction *action = viewMenu->addAction(logapp::LiteralMenuText(labels[i]));
@@ -7913,82 +6948,6 @@ void MainWindow::RebuildViewMenu()
             }
         });
     }
-}
-
-QString MainWindow::ColumnMenuLabel(size_t columnIndex) const
-{
-    const auto &columns = mModel->Layout().Columns();
-    if (columnIndex >= columns.size())
-    {
-        return {};
-    }
-    // Disambiguate duplicate headers via `keys` (the stable id).
-    // Compare in `std::string` to avoid per-iteration UTF-8 alloc;
-    // short-circuit once a second match is found. For a full scan
-    // over every column, prefer `BuildAllColumnMenuLabels`.
-    const std::string &thisHeader = columns[columnIndex].header;
-    int duplicates = 0;
-    for (const auto &other : columns)
-    {
-        if (other.header == thisHeader)
-        {
-            if (++duplicates > 1)
-            {
-                break;
-            }
-        }
-    }
-    QString header = QString::fromStdString(thisHeader);
-    if (duplicates <= 1)
-    {
-        return header;
-    }
-    QStringList keys;
-    keys.reserve(static_cast<qsizetype>(columns[columnIndex].keys.size()));
-    for (const std::string &k : columns[columnIndex].keys)
-    {
-        keys.append(QString::fromStdString(k));
-    }
-    // `|` (not `,`) because JSON keys can legally contain commas.
-    return QStringLiteral("%1 [%2]").arg(std::move(header), keys.join(QLatin1Char('|')));
-}
-
-std::vector<QString> MainWindow::BuildAllColumnMenuLabels() const
-{
-    const auto &columns = mModel->Layout().Columns();
-    std::vector<QString> labels;
-    labels.reserve(columns.size());
-    if (columns.empty())
-    {
-        return labels;
-    }
-    // Tally duplicate-header counts once, then look up per entry.
-    // Whole helper is O(N) over the columns vector.
-    std::unordered_map<std::string, int> headerCounts;
-    headerCounts.reserve(columns.size());
-    for (const auto &c : columns)
-    {
-        ++headerCounts[c.header];
-    }
-    for (const auto &c : columns)
-    {
-        QString header = QString::fromStdString(c.header);
-        const auto it = headerCounts.find(c.header);
-        const int count = (it != headerCounts.end()) ? it->second : 1;
-        if (count <= 1)
-        {
-            labels.push_back(std::move(header));
-            continue;
-        }
-        QStringList keys;
-        keys.reserve(static_cast<qsizetype>(c.keys.size()));
-        for (const std::string &k : c.keys)
-        {
-            keys.append(QString::fromStdString(k));
-        }
-        labels.push_back(QStringLiteral("%1 [%2]").arg(std::move(header), keys.join(QLatin1Char('|'))));
-    }
-    return labels;
 }
 
 int MainWindow::FindColumnIndexByKeys(const std::vector<std::string> &keys) const

@@ -19,6 +19,14 @@ set(PROJECT_SOURCES
     src/window/main_window.cpp
     include/window/main_window.hpp
     include/window/window_services.hpp
+    src/window/main_toolbar.cpp
+    include/window/main_toolbar.hpp
+    src/window/status_panel.cpp
+    include/window/status_panel.hpp
+    src/window/stream_controls.cpp
+    include/window/stream_controls.hpp
+    src/window/themed_icons.cpp
+    include/window/themed_icons.hpp
     src/window/progress_presenter.cpp
     include/window/progress_presenter.hpp
     src/dialogs/advanced_filter_editor.cpp
@@ -133,6 +141,8 @@ set(PROJECT_SOURCES
     src/settings/shortcut_catalog.cpp
     include/settings/shortcut_catalog.hpp
     include/support/close_on_escape.hpp
+    src/support/column_labels.cpp
+    include/support/column_labels.hpp
     include/support/column_type_name.hpp
     include/support/diagnostics_loggers.hpp
     include/support/log_warning.hpp

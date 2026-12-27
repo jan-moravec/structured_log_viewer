@@ -278,6 +278,19 @@ add_test(
     WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_progress_presenter>
 )
 
+# The parts of a main window. Each is tested with a tab of its own, so these programs create no MainWindow.
+set(WINDOW_PARTS status_panel stream_controls)
+foreach(part IN LISTS WINDOW_PARTS)
+    qt_add_executable(apptest_${part} src/${part}_test.cpp)
+    target_link_libraries(apptest_${part} PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
+    target_include_directories(apptest_${part} PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
+    add_test(
+        NAME apptest_${part}
+        COMMAND apptest_${part}
+        WORKING_DIRECTORY $<TARGET_FILE_DIR:apptest_${part}>
+    )
+endforeach()
+
 qt_add_executable(apptest_dock_binding src/dock_binding_test.cpp)
 target_link_libraries(apptest_dock_binding PRIVATE Qt6::Test Qt6::Widgets logapp apptest_support)
 target_include_directories(apptest_dock_binding PRIVATE ${CMAKE_SOURCE_DIR}/lib/include)
