@@ -1271,16 +1271,16 @@ private slots:
         const LogSession &session = *mWindow->activeSession();
         QVERIFY(!session.Model()->TimestampsAreMonotonic());
 
-        const auto microsOf = [&session, timeCol](std::size_t row) {
+        const auto timestampOf = [&session, timeCol](std::size_t row) {
             const loglib::LogTable &table = session.Model()->Table();
             return loglib::AsEpochMicroseconds(table.ValueAt(row, static_cast<std::size_t>(timeCol))).value_or(0);
         };
-        QVERIFY(microsOf(0) > microsOf(1));
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, microsOf(0)), 0);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, microsOf(0) - 1), 0);
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, microsOf(1)), 1);
+        QVERIFY(timestampOf(0) > timestampOf(1));
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0)), 0);
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(0) - 1), 0);
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(1)), 1);
         // Past the last row -> -1.
-        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, microsOf(2) + 1), -1);
+        QCOMPARE(session.FindFirstRowAtOrAfterTimestamp(timeCol, timestampOf(2) + 1), -1);
     }
 
     // Streaming path: the monotonicity flag flips false when a
