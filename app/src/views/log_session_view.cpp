@@ -195,6 +195,9 @@ void LogSessionView::Initialise(ThemeControl *theme)
         });
     }
     mTableView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    // The arrow keys go from cell to cell. Tab has to lead out of the table.
+    mTableView->setTabKeyNavigation(false);
+    setFocusProxy(mTableView);
     // ExtendedSelection: plain click replaces, Ctrl toggles, Shift
     // extends a range, drag is contiguous (Explorer/Excel idiom).
     mTableView->setSelectionMode(QAbstractItemView::ExtendedSelection);

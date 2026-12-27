@@ -934,7 +934,13 @@ Changes apply to every tab of every open window. Click **Ok** to keep them (stor
 | Pause / Resume stream          | `Ctrl+Shift+P`                 |
 | Toggle Follow newest           | `Ctrl+Shift+T`                 |
 | Stop stream                    | `Ctrl+Shift+X`                 |
+| Next part of the window        | `F6`                           |
+| Previous part of the window    | `Shift+F6`                     |
 | Show keyboard shortcuts        | `Ctrl+/`                       |
+
+`F6` goes from one part of the window to the next: the tabs, the find bar, the table, each open panel, and the toolbar. Parts that are hidden are skipped, and so is a panel behind another one. `Tab` leads from the table to the next control, and the arrow keys move inside the table.
+
+A panel that you open with its shortcut gets the focus, so you can use it right away. When you close it, the focus returns to the table.
 
 On Windows and Linux, the menus and their entries can also be opened with `Alt` and the underlined letters, for example `Alt+F`, `O` for **File → Open…**.
 

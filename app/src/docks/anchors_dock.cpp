@@ -309,6 +309,7 @@ AnchorsDock::AnchorsDock(ThemeControl *theme, QWidget *parent)
         headerView->setStretchLastSection(false);
     }
     layout->addWidget(mTree, 1);
+    host->setFocusProxy(mTree);
 
     setWidget(host);
 

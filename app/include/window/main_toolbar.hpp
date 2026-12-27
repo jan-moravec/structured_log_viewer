@@ -42,6 +42,13 @@ public:
      */
     static constexpr int ICON_SIZE_PX = 20;
 
+    /**
+     * @brief Lets the keyboard reach the buttons of a toolbar, which Qt leaves out.
+     *
+     * A click still leaves the focus where it is. Call it after all actions were added.
+     */
+    static void LetTabReachButtons(QToolBar *toolbar);
+
 signals:
     /** @brief Fill the menu with one entry for every column that can get a filter. */
     void addFilterMenuOpening(QMenu *menu);

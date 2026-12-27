@@ -30,10 +30,12 @@ QT_END_NAMESPACE
 class ColumnMenus;
 class ExportActions;
 class FilterController;
+class FindBar;
 class FindController;
 class HighlightRulesDialog;
 class LogSession;
 class LogSessionView;
+class PaneNavigator;
 class PreferencesEditor;
 class ProgressPresenter;
 class RegexTemplatesEditor;
@@ -169,6 +171,8 @@ private:
     FilterController *mFilterController = nullptr;
     ColumnMenus *mColumnMenus = nullptr;
     WindowDocks *mDocks = nullptr;
+    FindBar *mFindBar = nullptr;
+    PaneNavigator *mPaneNavigator = nullptr;
     FindController *mFindController = nullptr;
     RowActions *mRowActions = nullptr;
     RotationActions *mRotationActions = nullptr;

@@ -39,6 +39,8 @@ set(PROJECT_SOURCES
     include/window/main_toolbar.hpp
     src/window/main_window.cpp
     include/window/main_window.hpp
+    src/window/pane_navigator.cpp
+    include/window/pane_navigator.hpp
     src/window/progress_presenter.cpp
     include/window/progress_presenter.hpp
     src/window/recent_sessions_menu.cpp

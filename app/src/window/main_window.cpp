@@ -23,6 +23,7 @@
 #include "window/find_controller.hpp"
 #include "window/highlight_rules_dialog.hpp"
 #include "window/main_toolbar.hpp"
+#include "window/pane_navigator.hpp"
 #include "window/progress_presenter.hpp"
 #include "window/recent_sessions_menu.hpp"
 #include "window/rotation_actions.hpp"
@@ -151,9 +152,9 @@ void MainWindow::CreateParts()
     mColumnMenus = new ColumnMenus(mUi->menuSort, mUi->actionClearSort, mFilterController, mServices.theme, this);
     mDocks =
         new WindowDocks(mUi->actionToggleRecordDetails, mFilterController, mServices.settings, mServices.theme, this);
-    auto *const findBar = new FindBar(mTabs);
-    mTabs->SetHeader(findBar);
-    mFindController = new FindController(findBar, this);
+    mFindBar = new FindBar(mTabs);
+    mTabs->SetHeader(mFindBar);
+    mFindController = new FindController(mFindBar, this);
     mRowActions = new RowActions(mFilterController, mDocks->Anchors(), mServices.theme, this);
     mRotationActions = new RotationActions(
         mUi->actionAutoDetectRotationHistory, mUi->actionUndoRotationExpansion, mServices.settings, mArchive, this
@@ -305,6 +306,10 @@ void MainWindow::CreateToolbar()
     connect(toolbar, &MainToolbar::addFilterMenuOpening, mFilterController, &FilterController::FillAddMenu);
     connect(toolbar, &MainToolbar::clearFiltersMenuOpening, mFilterController, &FilterController::FillRemoveMenu);
     connect(toolbar, &MainToolbar::sortMenuOpening, mColumnMenus, &ColumnMenus::FillSortMenu);
+
+    mPaneNavigator = new PaneNavigator(
+        mTabs, mFindBar, {.panels = mDocks->Panels(), .toolbars = {toolbar, mStreamControls->Toolbar()}}, this
+    );
 
     mIcons->Add(mUi->menuRecentSessions->menuAction(), this, QStringLiteral(":/icons/file-clock.svg"));
     mIcons->FollowDocks();
@@ -479,6 +484,8 @@ void MainWindow::FillViewMenu()
     menu->addAction(mFindController->ToggleAction());
     mDocks->AppendToggles(menu);
     menu->addAction(mToggleToolbar);
+    menu->addSeparator();
+    mPaneNavigator->AppendActions(menu);
     menu->addSeparator();
     mColumnMenus->AppendColumnToggles(menu);
 }

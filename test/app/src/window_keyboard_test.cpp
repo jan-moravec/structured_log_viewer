@@ -11,11 +11,14 @@
 #include "views/find_record_widget.hpp"
 #include "views/log_session_view.hpp"
 #include "views/log_table_view.hpp"
+#include "window/main_toolbar.hpp"
 #include "window/session_tabs.hpp"
+#include "window/window_docks.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QDockWidget>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -24,6 +27,7 @@
 #include <QSettings>
 #include <QStatusBar>
 #include <QTabBar>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeWidget>
@@ -114,6 +118,11 @@ private:
     [[nodiscard]] QPushButton *UndoButton() const
     {
         return mWindow->statusBar()->findChild<QPushButton *>(QStringLiteral("undoRemoveAnchorsStatusButton"));
+    }
+
+    [[nodiscard]] QDockWidget *Panel(const char *name) const
+    {
+        return mWindow->findChild<QDockWidget *>(QString::fromLatin1(name));
     }
 
     [[nodiscard]] QTreeWidget *AnchorList() const
@@ -379,6 +388,149 @@ private slots:
         QCOMPARE(CurrentRow(), 3);
         Press(Qt::Key_F8, Qt::ShiftModifier);
         QCOMPARE(CurrentRow(), 1);
+    }
+
+    void TestTabLeavesTheLogTable()
+    {
+        Table()->setCurrentIndex(Table()->model()->index(1, 0));
+        Press(Qt::Key_Right);
+        QCOMPARE(Table()->currentIndex(), Table()->model()->index(1, 1));
+        Press(Qt::Key_Tab);
+        QVERIFY(!Table()->hasFocus());
+        QCOMPARE(Table()->currentIndex(), Table()->model()->index(1, 1));
+        Press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(Table()->hasFocus());
+        Press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(!Table()->hasFocus());
+    }
+
+    void TestF6VisitsEveryVisiblePane()
+    {
+        // The record details are behind the anchors.
+        auto *const details = Panel("recordDetailDock");
+        auto *const anchors = Panel("anchorsDock");
+        mWindow->tabifyDockWidget(details, anchors);
+        details->show();
+        mWindow->Trigger("actionToggleHistogram");
+        mWindow->Trigger("actionToggleAnchors");
+        Press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(SearchField()->hasFocus());
+        QTRY_VERIFY(details->visibleRegion().isEmpty());
+
+        const QList<const QWidget *> panes{
+            SearchField(),
+            Table(),
+            anchors,
+            Panel("histogramDock"),
+            mWindow->findChild<MainToolbar *>(),
+            mWindow->Tabs()->tabBar(),
+        };
+        const auto isIn = [](const QWidget *pane) {
+            const QWidget *const focused = QApplication::focusWidget();
+            return pane == focused || pane->isAncestorOf(focused);
+        };
+        for (qsizetype i = 1; i <= panes.size(); ++i)
+        {
+            Press(Qt::Key_F6);
+            QVERIFY2(isIn(panes[i % panes.size()]), qPrintable(QStringLiteral("forward %1").arg(i)));
+        }
+        for (qsizetype i = panes.size() - 1; i >= 0; --i)
+        {
+            Press(Qt::Key_F6, Qt::ShiftModifier);
+            QVERIFY2(isIn(panes[i]), qPrintable(QStringLiteral("backward %1").arg(i)));
+        }
+
+        // What is hidden is skipped.
+        Press(Qt::Key_Escape);
+        QVERIFY(Table()->hasFocus());
+        anchors->close();
+        details->close();
+        Press(Qt::Key_F6);
+        QVERIFY(isIn(Panel("histogramDock")));
+        Press(Qt::Key_F6, Qt::ShiftModifier);
+        QVERIFY(Table()->hasFocus());
+        Press(Qt::Key_F6, Qt::ShiftModifier);
+        QVERIFY(isIn(mWindow->Tabs()->tabBar()));
+    }
+
+    void TestToolbarButtonsWorkWithTheKeyboard()
+    {
+        auto *const toolbar = mWindow->findChild<MainToolbar *>();
+        mWindow->Tabs()->tabBar()->setFocus();
+        Press(Qt::Key_F6, Qt::ShiftModifier);
+        QVERIFY(toolbar->isAncestorOf(QApplication::focusWidget()));
+        QAction *const find = mWindow->findChild<QAction *>(QStringLiteral("actionToggleFind"));
+        const auto *const button = toolbar->widgetForAction(find);
+        for (int i = 0; i < toolbar->actions().size() && QApplication::focusWidget() != button; ++i)
+        {
+            Press(Qt::Key_Tab);
+        }
+        QCOMPARE(QApplication::focusWidget(), button);
+        Press(Qt::Key_Space);
+        QTRY_VERIFY(SearchField()->hasFocus());
+    }
+
+    void TestPanelShortcutMovesTheFocus_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<int>("key");
+        QTest::newRow("anchors") << QStringLiteral("anchorsDock") << int{Qt::Key_K};
+        QTest::newRow("record details") << QStringLiteral("recordDetailDock") << int{Qt::Key_I};
+        QTest::newRow("histogram") << QStringLiteral("histogramDock") << int{Qt::Key_H};
+        QTest::newRow("parse errors") << QStringLiteral("parseErrorsDock") << 0;
+    }
+
+    void TestPanelShortcutMovesTheFocus()
+    {
+        QFETCH(const QString, name);
+        QFETCH(const int, key);
+        auto *const panel = mWindow->findChild<QDockWidget *>(name);
+        const auto toggle = [key, this] {
+            if (key == 0)
+            {
+                mWindow->Trigger("actionToggleParseErrors");
+                return;
+            }
+            Press(static_cast<Qt::Key>(key), Qt::ControlModifier);
+        };
+        const auto hasFocus = [panel] {
+            const QWidget *const focused = QApplication::focusWidget();
+            return panel == focused || panel->isAncestorOf(focused);
+        };
+        toggle();
+        QVERIFY(panel->isVisible());
+        QVERIFY(hasFocus());
+        toggle();
+        QVERIFY(!panel->isVisible());
+        QVERIFY(Table()->hasFocus());
+
+        // Closing it with its own button does the same.
+        toggle();
+        QVERIFY(hasFocus());
+        panel->close();
+        QVERIFY(Table()->hasFocus());
+
+        // The focus stays where it is if the panel does not have it.
+        toggle();
+        mWindow->Tabs()->tabBar()->setFocus();
+        panel->close();
+        QVERIFY(mWindow->Tabs()->tabBar()->hasFocus());
+    }
+
+    void TestRecordDetailsWithARowFocusItsFields()
+    {
+        Table()->selectRow(2);
+        Press(Qt::Key_I, Qt::ControlModifier);
+        const auto *const fields = mWindow->findChild<QTableWidget *>(QStringLiteral("fieldsTable"));
+        QTRY_VERIFY(fields->isVisible());
+        QTRY_VERIFY(fields->hasFocus());
+    }
+
+    void TestAPanelThatOpensOnItsOwnLeavesTheFocus()
+    {
+        mWindow->findChild<WindowDocks *>()->RevealParseErrors();
+        QTRY_VERIFY(Panel("parseErrorsDock")->isVisible());
+        QVERIFY(Table()->hasFocus());
     }
 };
 
